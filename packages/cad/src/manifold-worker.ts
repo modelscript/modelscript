@@ -28,6 +28,41 @@ export interface ManifoldSurfaceMesh {
 const MAX_CSG_MESH_CACHE = 256;
 const csgSubtreeMeshCache = new Map<string, ManifoldSurfaceMesh>();
 
+function computePolygonsAABB(polys: CsgPolygon[]): [number, number, number, number, number, number] {
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+  for (let i = 0; i < polys.length; i++) {
+    const verts = polys[i]!.vertices;
+    for (let j = 0; j < verts.length; j++) {
+      const p = verts[j]!.pos;
+      if (p[0] < minX) minX = p[0];
+      if (p[1] < minY) minY = p[1];
+      if (p[2] < minZ) minZ = p[2];
+      if (p[0] > maxX) maxX = p[0];
+      if (p[1] > maxY) maxY = p[1];
+      if (p[2] > maxZ) maxZ = p[2];
+    }
+  }
+  return [minX, minY, minZ, maxX, maxY, maxZ];
+}
+
+function arePolygonBoundsDisjoint(leftPolys: CsgPolygon[], rightPolys: CsgPolygon[], eps = 1e-6): boolean {
+  const a = computePolygonsAABB(leftPolys);
+  const b = computePolygonsAABB(rightPolys);
+  return (
+    a[3] < b[0] - eps ||
+    b[3] < a[0] - eps ||
+    a[4] < b[1] - eps ||
+    b[4] < a[1] - eps ||
+    a[5] < b[2] - eps ||
+    b[5] < a[2] - eps
+  );
+}
+
 function fmtNum(n: number): string {
   return Number.isFinite(n) ? Number(n.toFixed(6)).toString() : "0";
 }
@@ -268,7 +303,19 @@ class SurfaceMeshBuilder {
         const rightPolys = this.meshToPolygons(rightMesh, parentMat, activeTag);
 
         let resultPolys: CsgPolygon[];
-        if (solid.kind === SolidKind.Union) {
+        if (leftPolys.length === 0) {
+          resultPolys = solid.kind === SolidKind.Union ? rightPolys : [];
+        } else if (rightPolys.length === 0) {
+          resultPolys = solid.kind === SolidKind.Intersect ? [] : leftPolys;
+        } else if (arePolygonBoundsDisjoint(leftPolys, rightPolys)) {
+          if (solid.kind === SolidKind.Union) {
+            resultPolys = [...leftPolys, ...rightPolys];
+          } else if (solid.kind === SolidKind.Subtract) {
+            resultPolys = leftPolys;
+          } else {
+            resultPolys = [];
+          }
+        } else if (solid.kind === SolidKind.Union) {
           resultPolys = csgUnion(leftPolys, rightPolys);
         } else if (solid.kind === SolidKind.Subtract) {
           resultPolys = csgSubtract(leftPolys, rightPolys);

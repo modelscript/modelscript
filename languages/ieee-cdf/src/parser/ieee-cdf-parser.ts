@@ -674,6 +674,7 @@ export function parseBpaIpf(source: string): IeeeCdfNetwork {
     tieLines: [],
     comments,
     parseIssues,
+    rawText: source,
   };
 }
 
@@ -891,5 +892,6 @@ export function parseIeeeCdf(source: string): IeeeCdfNetwork {
     tieLines,
     comments,
     parseIssues,
+    rawText: source,
   };
 }

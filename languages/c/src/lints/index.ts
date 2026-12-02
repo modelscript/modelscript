@@ -4,9 +4,13 @@ export { CErrorCode, type CErrorCodeKey } from "../errors.js";
 export { STANDARD_C_HEADERS, preprocessCSource, type CFuncMacroDef, type PreprocessResult } from "./preprocess.js";
 export {
   extractCHeaderSymbols,
+  getStdCHeaderSymbols,
   lintCSource as lintC,
   lintCSource,
   type CDiagnostic,
+  type CDiagnosticRelatedInformation,
+  type CDiagnosticTag,
+  type CEmitOptions,
   type CExternalTypes,
   type CHeaderSymbols,
   type CLintOptions,

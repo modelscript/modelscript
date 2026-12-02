@@ -185,13 +185,13 @@ ModelScript embeds implement the standard [oEmbed specification](https://oembed.
 
 ### Auto-Discovery
 
-Every ModelScript post (`https://modelscript.org/p/:id`) includes standard auto-discovery `<link>` tags in the HTML header:
+Every ModelScript post (`https://modelscript.net/p/:id`) includes standard auto-discovery `<link>` tags in the HTML header:
 
 ```html
 <link
   rel="alternate"
   type="application/json+oembed"
-  href="https://api.modelscript.org/api/v1/oembed?url=https%3A%2F%2Fmodelscript.org%2Fp%2F123&format=json"
+  href="https://modelscript.net/api/v1/oembed?url=https%3A%2F%2Fmodelscript.net%2Fp%2F123&format=json"
   title="ModelScript Interactive Model"
 />
 ```
@@ -201,7 +201,7 @@ Every ModelScript post (`https://modelscript.org/p/:id`) includes standard auto-
 Clients can query the oEmbed endpoint directly using either a post URL or a ModelScript Editor permalink hash (`#m=...`):
 
 ```bash
-curl "https://api.modelscript.org/api/v1/oembed?url=https%3A%2F%2Fmodelscript.org%2F%23m%3DeJy...&maxwidth=800&format=json"
+curl "https://modelscript.net/api/v1/oembed?url=https%3A%2F%2Fmodelscript.net%2F%23m%3DeJy...&maxwidth=800&format=json"
 ```
 
 Response:
@@ -211,7 +211,7 @@ Response:
   "version": "1.0",
   "type": "rich",
   "provider_name": "ModelScript",
-  "provider_url": "https://modelscript.org",
+  "provider_url": "https://modelscript.net",
   "title": "Interactive Model Simulation",
   "width": 800,
   "height": 500,

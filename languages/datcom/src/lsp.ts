@@ -45,6 +45,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -173,19 +175,26 @@ export function validateDatcom(content: string, _uri: string = "aircraft.dcm"): 
   const deck = parseDatcomDeck(content);
   const diags = lintDatcom(deck);
   const cstIndex = buildDatcomCstLineIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
     const lineIdx = d.line ? Math.max(0, Math.min(cstIndex.lastRow, d.line - 1)) : 0;
-    const lineEnd = cstIndex.byRow.get(lineIdx)?.endCol ?? 0;
+    const endLineIdx = d.endLine ? Math.max(lineIdx, Math.min(cstIndex.lastRow, d.endLine - 1)) : lineIdx;
+    const lineEnd = cstIndex.byRow.get(endLineIdx)?.endCol ?? (rawLines[endLineIdx] ?? "").trimEnd().length;
     const startChar = d.column ? Math.max(0, d.column - 1) : 0;
-    const endChar = Math.max(startChar + 1, lineEnd);
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, lineEnd);
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "modelscript-datcom",
       message: d.message,
     };

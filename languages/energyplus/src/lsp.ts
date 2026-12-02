@@ -10,7 +10,7 @@ import { lowerEnergyPlusToDae } from "./dae/energyplus-to-dae.js";
 import { lintEnergyPlus } from "./lints/rules.js";
 import { parseEnergyPlus } from "./parser/index.js";
 import { energyPlusToModelica } from "./projections/energyplus-to-modelica.js";
-import type { EnergyPlusDocument } from "./types.js";
+import type { EnergyPlusDocument, IdfRange } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -60,12 +60,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -76,7 +90,35 @@ export interface LspHover {
   range?: LspRange | undefined;
 }
 
+function trimmedLineEnd(lines: string[], lineIdx: number, minChar: number): number {
+  const raw = lines[lineIdx] ?? "";
+  const trimmed = raw.trimEnd().length;
+  return trimmed > minChar ? trimmed : Math.max(minChar + 1, raw.length);
+}
+
+function idfRangeToLspRange(lines: string[], r: IdfRange): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const rawStart = lines[startLine] ?? "";
+  const firstNonWs = rawStart.search(/\S/);
+  const startChar = r.startColumn > 1 ? Math.max(0, r.startColumn - 1) : firstNonWs >= 0 ? firstNonWs : 0;
+  const endLine = Math.max(startLine, r.endLine - 1);
+  const rawEndChar = Math.max(0, r.endColumn - 1);
+  const endChar =
+    endLine === startLine
+      ? rawEndChar > startChar
+        ? rawEndChar
+        : trimmedLineEnd(lines, startLine, startChar)
+      : rawEndChar > 0
+        ? rawEndChar
+        : (lines[endLine] ?? "").trimEnd().length;
+  return {
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
+  };
+}
+
 export function validateEnergyPlus(content: string): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   let doc: EnergyPlusDocument;
   try {
     try {
@@ -87,14 +129,18 @@ export function validateEnergyPlus(content: string): LspDiagnostic[] {
     doc = parseEnergyPlus(content);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
+    const firstLine = lines[0] ?? "";
+    const firstNonWs = firstLine.search(/\S/);
+    const startChar = firstNonWs >= 0 ? firstNonWs : 0;
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: 0, character: startChar },
+          end: { line: 0, character: trimmedLineEnd(lines, 0, startChar) },
         },
         severity: 1,
         code: "M7900",
+        rule: "syntax-error",
         source: "energyplus-parser",
         message: `Parse error: ${message}`,
       },
@@ -108,20 +154,16 @@ export function validateEnergyPlus(content: string): LspDiagnostic[] {
     else if (d.severity === "info") sev = 3;
 
     return {
-      range: {
-        start: {
-          line: Math.max(0, d.range.startLine - 1),
-          character: Math.max(0, d.range.startColumn - 1),
-        },
-        end: {
-          line: Math.max(0, d.range.endLine - 1),
-          character: Math.max(0, d.range.endColumn - 1),
-        },
-      },
+      range: idfRangeToLspRange(lines, d.range),
       severity: sev,
       code: d.code,
       source: "energyplus-linter",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }
@@ -134,14 +176,12 @@ export function getEnergyPlusDocumentSymbols(content: string): LspDocumentSymbol
     return [];
   }
 
+  const lines = content.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
 
   // Building
   if (doc.building) {
-    const bRange: LspRange = {
-      start: { line: Math.max(0, doc.building.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, doc.building.range.endLine - 1), character: 0 },
-    };
+    const bRange = idfRangeToLspRange(lines, doc.building.range);
     symbols.push({
       name: `Building: ${doc.building.name}`,
       detail: `terrain=${doc.building.terrain ?? "Suburbs"}, north=${doc.building.northAxis ?? 0}°`,
@@ -153,17 +193,11 @@ export function getEnergyPlusDocumentSymbols(content: string): LspDocumentSymbol
 
   // Zones
   for (const zone of doc.zones) {
-    const zRange: LspRange = {
-      start: { line: Math.max(0, zone.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, zone.range.endLine - 1), character: 0 },
-    };
+    const zRange = idfRangeToLspRange(lines, zone.range);
 
     const zoneSurfaces = doc.surfaces.filter((s) => s.zoneName.toLowerCase() === zone.name.toLowerCase());
     const surfChildren: LspDocumentSymbol[] = zoneSurfaces.map((s) => {
-      const sRange: LspRange = {
-        start: { line: Math.max(0, s.range.startLine - 1), character: 0 },
-        end: { line: Math.max(0, s.range.endLine - 1), character: 0 },
-      };
+      const sRange = idfRangeToLspRange(lines, s.range);
       return {
         name: `Surface: ${s.name} (${s.surfaceType})`,
         detail: `construction=${s.constructionName}, bc=${s.boundaryCondition}`,
@@ -185,10 +219,7 @@ export function getEnergyPlusDocumentSymbols(content: string): LspDocumentSymbol
 
   // Materials
   for (const mat of doc.materials) {
-    const mRange: LspRange = {
-      start: { line: Math.max(0, mat.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, mat.range.endLine - 1), character: 0 },
-    };
+    const mRange = idfRangeToLspRange(lines, mat.range);
     symbols.push({
       name: `Material: ${mat.name}`,
       detail: `k=${mat.conductivity} W/m-K, thick=${mat.thickness}m`,
@@ -200,10 +231,7 @@ export function getEnergyPlusDocumentSymbols(content: string): LspDocumentSymbol
 
   // Constructions
   for (const c of doc.constructions) {
-    const cRange: LspRange = {
-      start: { line: Math.max(0, c.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, c.range.endLine - 1), character: 0 },
-    };
+    const cRange = idfRangeToLspRange(lines, c.range);
     symbols.push({
       name: `Construction: ${c.name}`,
       detail: `layers=[${c.layers.join(" -> ")}]`,

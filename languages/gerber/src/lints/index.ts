@@ -75,20 +75,25 @@ export function lintGerber(doc: GerberDocument, options: GerberLintOptions = {})
       id: GerberErrorCode.DFM_LEGACY_RS274D_MODE.id,
       rule: GerberErrorCode.DFM_LEGACY_RS274D_MODE.rule,
       severity: GerberErrorCode.DFM_LEGACY_RS274D_MODE.severity,
+      tags: [...GerberErrorCode.DFM_LEGACY_RS274D_MODE.tags],
       message: GerberErrorCode.DFM_LEGACY_RS274D_MODE.message("G70/G71"),
       line: 1,
       column: 1,
     });
   }
   if (doc.hasIncrementalMode) {
+    const fsSpan = doc.formatSpec?.coordNotation === "I" ? doc.formatSpec : undefined;
     diagnostics.push({
       code: GerberErrorCode.DFM_LEGACY_RS274D_MODE.code,
       id: GerberErrorCode.DFM_LEGACY_RS274D_MODE.id,
       rule: GerberErrorCode.DFM_LEGACY_RS274D_MODE.rule,
       severity: GerberErrorCode.DFM_LEGACY_RS274D_MODE.severity,
+      tags: [...GerberErrorCode.DFM_LEGACY_RS274D_MODE.tags],
       message: GerberErrorCode.DFM_LEGACY_RS274D_MODE.message("G91/Incremental"),
-      line: 1,
-      column: 1,
+      startOffset: fsSpan?.startOffset,
+      endOffset: fsSpan?.endOffset,
+      line: fsSpan?.line ?? 1,
+      column: fsSpan?.column ?? 1,
     });
   }
 

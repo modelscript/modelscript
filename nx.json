@@ -126,6 +126,7 @@
   "release": {
     "projects": [
       "packages/*",
+      "!packages/editor",
       "!packages/ide",
       "!packages/native",
       "!packages/ml-trainer",

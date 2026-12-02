@@ -15,8 +15,26 @@ export interface SegyDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   byteOffset?: number | undefined;
   traceIndex?: number | undefined;
+}
+
+function cardLineSpan(
+  raw: string | undefined,
+  line: number,
+): { line: number; column: number; endLine: number; endColumn: number } {
+  const text = raw ?? "";
+  const firstNonWs = text.search(/\S/);
+  const sChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const eChar = Math.max(sChar + 1, text.trimEnd().length);
+  return {
+    line,
+    column: sChar + 1,
+    endLine: line,
+    endColumn: eChar + 1,
+  };
 }
 
 /**
@@ -34,6 +52,8 @@ export function lintSegyTextualHeader(input: string | SegyTextualHeader): SegyDi
       message: SegyErrorCode.SYNTAX_STREAM_ERROR.message("Empty textual reel header"),
       line: 1,
       column: 1,
+      endLine: 1,
+      endColumn: 2,
     });
     return diags;
   }
@@ -48,29 +68,30 @@ export function lintSegyTextualHeader(input: string | SegyTextualHeader): SegyDi
         message: SegyErrorCode.SYNTAX_STREAM_ERROR.message(
           `Card on line ${card.line} does not begin with a valid C 1..C40 card prefix`,
         ),
-        line: card.line,
-        column: 1,
+        ...cardLineSpan(card.raw, card.line),
       });
     }
   }
 
   if (header.sampleIntervalUs !== undefined && header.sampleIntervalUs <= 0) {
+    const card = header.cards.find((c) => c.key === "SAMPLE INTERVAL");
     diags.push({
       code: SegyErrorCode.NON_POSITIVE_SAMPLE_INTERVAL.code,
       rule: SegyErrorCode.NON_POSITIVE_SAMPLE_INTERVAL.rule,
       severity: SegyErrorCode.NON_POSITIVE_SAMPLE_INTERVAL.severity,
       message: SegyErrorCode.NON_POSITIVE_SAMPLE_INTERVAL.message(header.sampleIntervalUs, "textual reel header"),
-      line: header.cards.find((c) => c.key === "SAMPLE INTERVAL")?.line ?? 1,
+      ...cardLineSpan(card?.raw, card?.line ?? 1),
     });
   }
 
   if (header.revision && header.revision.startsWith("1") && !header.hasEndTextualHeader) {
+    const lastCard = header.cards[header.cards.length - 1];
     diags.push({
       code: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.code,
       rule: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.rule,
       severity: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.severity,
       message: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.message(),
-      line: header.cards.length,
+      ...cardLineSpan(lastCard?.raw, lastCard?.line ?? header.cards.length),
     });
   }
 
@@ -172,12 +193,13 @@ export function lintSegy(file: SegyFile): SegyDiagnostic[] {
 
   // Rev 1 textual header END TEXTUAL HEADER check
   if (bh.segyRevision >= 0x0100 && !file.textualHeader.hasEndTextualHeader) {
+    const card40 = file.textualHeader.cards[39] ?? file.textualHeader.cards[file.textualHeader.cards.length - 1];
     diags.push({
       code: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.code,
       rule: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.rule,
       severity: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.severity,
       message: SegyErrorCode.MISSING_END_TEXTUAL_HEADER.message(),
-      line: 40,
+      ...cardLineSpan(card40?.raw, card40?.line ?? 40),
     });
   }
 

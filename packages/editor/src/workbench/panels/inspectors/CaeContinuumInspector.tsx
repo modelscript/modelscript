@@ -215,6 +215,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
   const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
 
   const { brep, gdt, fea, cfd } = useMemo(() => analyzeCaeContinuum(code, lines), [code, lines]);
 
@@ -283,7 +284,15 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
               {brep.csgPrimitives.map((p, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(p.line)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(p.line);
+                    }
+                  }}
                   style={{
                     padding: "6px 10px",
                     borderRadius: 6,
@@ -316,7 +325,15 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
               {gdt.map((item, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(item.line)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(item.line);
+                    }
+                  }}
                   style={{
                     padding: "7px 10px",
                     borderRadius: 6,
@@ -379,7 +396,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
               </div>
               <div style={{ padding: 10, borderRadius: 6, border: `1px solid ${borderCol}` }}>
                 <div style={{ fontSize: 12, color: textMuted }}>BCs / Loads</div>
-                <div style={{ fontSize: 16, fontWeight: 800, fontFamily: "monospace", color: "#3fb950" }}>
+                <div style={{ fontSize: 16, fontWeight: 800, fontFamily: "monospace", color: statusPassFg }}>
                   {fea.boundaryCount} BC / {fea.loadCount} Load
                 </div>
               </div>
@@ -405,7 +422,7 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
                 <span>Re: {cfd.reynolds?.toExponential(2) ?? "—"}</span>
                 <span>Turbulence: {cfd.turbModel ?? "Laminar / Euler"}</span>
                 {cfd.estimatedDeltaY1 !== null && (
-                  <span style={{ color: "#3fb950", fontWeight: 700 }}>
+                  <span style={{ color: statusPassFg, fontWeight: 700 }}>
                     Target Δy₁/L (y⁺ ≈ 1): {cfd.estimatedDeltaY1.toExponential(2)}
                   </span>
                 )}
@@ -413,7 +430,15 @@ export const CaeContinuumInspector: React.FC<CaeContinuumInspectorProps> = ({
               {cfd.markers.map((m, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(m.line)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(m.line);
+                    }
+                  }}
                   style={{
                     padding: "6px 10px",
                     borderRadius: 6,

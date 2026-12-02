@@ -9,7 +9,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { getSimscriptSchemasFromLibraries, lookupSimscriptModelSchema } from "./catalog/library-package-adapter.js";
-import { lintSimscript } from "./lints/index.js";
+import { lintSimscript, type SimscriptDiagnosticTag, type SimscriptRelatedLocation } from "./lints/index.js";
 import { parseSimscript } from "./parser/simscript-parser.js";
 
 export interface LspPosition {
@@ -64,8 +64,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SimscriptDiagnosticTag[] | undefined;
+  relatedInformation?: SimscriptRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -230,6 +233,22 @@ function lineRange(lineNum: number, entry: SimscriptCstLine | undefined, symbol?
   };
 }
 
+function firstNonEmptySimscriptRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return DEFAULT_RANGE;
+}
+
 /**
  * Validates a SIMSCRIPT II.5 program and returns LSP diagnostics.
  */
@@ -240,22 +259,40 @@ export function validateSimscript(content: string, _uri: string = "model.sim"): 
     const cstIndex = buildSimscriptCstIndex(content);
 
     return diags.map((d) => {
-      const lineNum = d.line ?? 1;
-      const entry = cstIndex.byRow.get(Math.max(0, lineNum - 1));
+      let lineNum = d.line;
+      let entry = lineNum !== undefined ? cstIndex.byRow.get(Math.max(0, lineNum - 1)) : undefined;
+      if (lineNum === undefined && d.symbol) {
+        const upperSym = d.symbol.toUpperCase();
+        for (const cand of cstIndex.byRow.values()) {
+          if (cand.colLine.toUpperCase().includes(upperSym)) {
+            lineNum = cand.row + 1;
+            entry = cand;
+            break;
+          }
+        }
+      }
+      if (lineNum === undefined) {
+        lineNum = 1;
+        entry = cstIndex.byRow.get(0);
+      }
       return {
         range: lineRange(lineNum, entry, d.symbol),
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-simscript",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
     return [
       {
-        range: DEFAULT_RANGE,
+        range: firstNonEmptySimscriptRange(content),
         severity: 1,
         code: "SIMS1001",
+        rule: "parse-error",
         source: "modelscript-simscript",
         message: `Failed to parse SIMSCRIPT II.5 program: ${err instanceof Error ? err.message : String(err)}`,
       },

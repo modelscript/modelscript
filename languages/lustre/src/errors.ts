@@ -4,6 +4,19 @@
  * Diagnostic error codes (`LUST1001`–`LUST5006`) for `@modelscript/lustre`.
  */
 
+export type LustreDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LustreRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LustreDiagnostic {
   code: number;
   id: string;
@@ -18,6 +31,8 @@ export interface LustreDiagnostic {
   endColumn?: number | undefined;
   nodeName?: string | undefined;
   symbolName?: string | undefined;
+  tags?: LustreDiagnosticTag[] | undefined;
+  relatedInformation?: LustreRelatedLocation[] | undefined;
 }
 
 export const LustreErrorCode = {
@@ -141,6 +156,7 @@ export const LustreErrorCode = {
     id: "LUST5006",
     rule: "unused-local-variable",
     severity: "warning" as const,
+    tags: ["unnecessary"] as LustreDiagnosticTag[],
     message: (varName: string, nodeName: string) =>
       `Local variable '${varName}' is declared but never used in node '${nodeName}'.`,
   },

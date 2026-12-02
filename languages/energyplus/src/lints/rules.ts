@@ -14,47 +14,55 @@ import type { EnergyPlusDocument, IdfDiagnostic, IdfRange, IdfVertex3D } from ".
 export const EnergyPlusErrorCode = {
   UNMATCHED_INTERZONE_SURFACE: {
     code: "M7901",
+    rule: "unmatched-interzone-surface",
     severity: "error" as const,
     message: (surfName: string, zoneName: string, targetSurf: string) =>
       `Interzone surface '${surfName}' in zone '${zoneName}' specifies outside boundary object '${targetSurf}' which does not exist or has mismatched reciprocal boundary.`,
   },
   NON_CONVEX_SURFACE_POLYGON: {
     code: "M7902",
+    rule: "non-convex-surface-polygon",
     severity: "warning" as const,
     message: (surfName: string, zoneName: string) =>
       `Surface polygon '${surfName}' in zone '${zoneName}' violates planar convexity, which may impair solar raytracing and view factor calculations.`,
   },
   MISSING_THERMAL_PROPERTIES: {
     code: "M7903",
+    rule: "missing-thermal-properties",
     severity: "error" as const,
     message: (matName: string, prop: string, val: number) =>
       `Material '${matName}' has non-positive thermal property '${prop}' (${val}), violating second law of thermodynamics.`,
   },
   UNCONNECTED_HVAC_ZONE: {
     code: "M7904",
+    rule: "unconnected-hvac-zone",
     severity: "error" as const,
     message: (hvacName: string, zoneName: string) =>
       `HVAC component '${hvacName}' references non-existent thermal zone '${zoneName}'.`,
   },
   EXCESSIVE_SURFACE_ABSORPTION: {
     code: "M7905",
+    rule: "excessive-surface-absorption",
     severity: "warning" as const,
     message: (matName: string, absorptance: number) =>
       `Material '${matName}' has solar absorptance coefficient ${absorptance.toFixed(3)}, which exceeds the physical maximum of 1.0.`,
   },
   DUPLICATE_ZONE_NAME: {
     code: "M7906",
+    rule: "duplicate-zone-name",
     severity: "error" as const,
     message: (zoneName: string) => `Duplicate thermal zone identifier '${zoneName}' detected in building model.`,
   },
   UNREFERENCED_CONSTRUCTION: {
     code: "M7907",
+    rule: "unreferenced-construction",
     severity: "error" as const,
     message: (surfName: string, constName: string) =>
       `Building surface '${surfName}' references undefined construction '${constName}'.`,
   },
   ZERO_THICKNESS_MATERIAL: {
     code: "M7908",
+    rule: "zero-thickness-material",
     severity: "error" as const,
     message: (matName: string, thickness: number) =>
       `Opaque material '${matName}' has invalid non-positive thickness (${thickness.toFixed(4)}m).`,
@@ -65,18 +73,31 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
   const diagnostics: IdfDiagnostic[] = [];
 
   // 1. Duplicate Zone Check (M7906)
-  const zoneNames = new Set<string>();
+  const zoneNames = new Map<string, { name: string; range: IdfRange }>();
   for (const zone of doc.zones) {
     const key = zone.name.toLowerCase();
-    if (zoneNames.has(key)) {
+    const priorZone = zoneNames.get(key);
+    if (priorZone) {
       diagnostics.push({
         code: EnergyPlusErrorCode.DUPLICATE_ZONE_NAME.code,
+        rule: EnergyPlusErrorCode.DUPLICATE_ZONE_NAME.rule,
         severity: EnergyPlusErrorCode.DUPLICATE_ZONE_NAME.severity,
         message: EnergyPlusErrorCode.DUPLICATE_ZONE_NAME.message(zone.name),
         range: zone.range,
+        relatedInformation: [
+          {
+            message: `Previous thermal zone '${priorZone.name}' defined here.`,
+            startOffset: priorZone.range.startOffset,
+            endOffset: priorZone.range.endOffset,
+            line: priorZone.range.startLine,
+            col: priorZone.range.startColumn,
+            endLine: priorZone.range.endLine,
+            endCol: priorZone.range.endColumn,
+          },
+        ],
       });
     } else {
-      zoneNames.add(key);
+      zoneNames.set(key, { name: zone.name, range: zone.range });
     }
   }
 
@@ -88,6 +109,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (mat.thickness <= 0.0) {
       diagnostics.push({
         code: EnergyPlusErrorCode.ZERO_THICKNESS_MATERIAL.code,
+        rule: EnergyPlusErrorCode.ZERO_THICKNESS_MATERIAL.rule,
         severity: EnergyPlusErrorCode.ZERO_THICKNESS_MATERIAL.severity,
         message: EnergyPlusErrorCode.ZERO_THICKNESS_MATERIAL.message(mat.name, mat.thickness),
         range: mat.range,
@@ -96,6 +118,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (mat.conductivity <= 0.0) {
       diagnostics.push({
         code: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.code,
+        rule: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.rule,
         severity: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.severity,
         message: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.message(mat.name, "conductivity", mat.conductivity),
         range: mat.range,
@@ -104,6 +127,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (mat.density <= 0.0) {
       diagnostics.push({
         code: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.code,
+        rule: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.rule,
         severity: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.severity,
         message: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.message(mat.name, "density", mat.density),
         range: mat.range,
@@ -112,6 +136,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (mat.specificHeat <= 0.0) {
       diagnostics.push({
         code: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.code,
+        rule: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.rule,
         severity: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.severity,
         message: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.message(mat.name, "specificHeat", mat.specificHeat),
         range: mat.range,
@@ -120,6 +145,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (mat.solarAbsorptance !== undefined && (mat.solarAbsorptance > 1.0 || mat.solarAbsorptance < 0.0)) {
       diagnostics.push({
         code: EnergyPlusErrorCode.EXCESSIVE_SURFACE_ABSORPTION.code,
+        rule: EnergyPlusErrorCode.EXCESSIVE_SURFACE_ABSORPTION.rule,
         severity: EnergyPlusErrorCode.EXCESSIVE_SURFACE_ABSORPTION.severity,
         message: EnergyPlusErrorCode.EXCESSIVE_SURFACE_ABSORPTION.message(mat.name, mat.solarAbsorptance),
         range: mat.range,
@@ -132,6 +158,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (matNM.thermalResistance <= 0.0) {
       diagnostics.push({
         code: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.code,
+        rule: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.rule,
         severity: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.severity,
         message: EnergyPlusErrorCode.MISSING_THERMAL_PROPERTIES.message(
           matNM.name,
@@ -165,6 +192,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (surf.constructionName && !constructionMap.has(surf.constructionName.toLowerCase())) {
       diagnostics.push({
         code: EnergyPlusErrorCode.UNREFERENCED_CONSTRUCTION.code,
+        rule: EnergyPlusErrorCode.UNREFERENCED_CONSTRUCTION.rule,
         severity: EnergyPlusErrorCode.UNREFERENCED_CONSTRUCTION.severity,
         message: EnergyPlusErrorCode.UNREFERENCED_CONSTRUCTION.message(surf.name, surf.constructionName),
         range: surf.range,
@@ -177,6 +205,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
       if (!targetName) {
         diagnostics.push({
           code: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.code,
+          rule: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.rule,
           severity: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.severity,
           message: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.message(surf.name, surf.zoneName, "undefined"),
           range: surf.range,
@@ -191,6 +220,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
         ) {
           diagnostics.push({
             code: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.code,
+            rule: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.rule,
             severity: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.severity,
             message: EnergyPlusErrorCode.UNMATCHED_INTERZONE_SURFACE.message(surf.name, surf.zoneName, targetName),
             range: surf.range,
@@ -203,6 +233,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (surf.vertices.length >= 4 && !isConvexPolygon(surf.vertices)) {
       diagnostics.push({
         code: EnergyPlusErrorCode.NON_CONVEX_SURFACE_POLYGON.code,
+        rule: EnergyPlusErrorCode.NON_CONVEX_SURFACE_POLYGON.rule,
         severity: EnergyPlusErrorCode.NON_CONVEX_SURFACE_POLYGON.severity,
         message: EnergyPlusErrorCode.NON_CONVEX_SURFACE_POLYGON.message(surf.name, surf.zoneName),
         range: surf.range,
@@ -215,6 +246,7 @@ export function lintEnergyPlus(doc: EnergyPlusDocument): IdfDiagnostic[] {
     if (!zoneNames.has(hvac.zoneName.toLowerCase())) {
       diagnostics.push({
         code: EnergyPlusErrorCode.UNCONNECTED_HVAC_ZONE.code,
+        rule: EnergyPlusErrorCode.UNCONNECTED_HVAC_ZONE.rule,
         severity: EnergyPlusErrorCode.UNCONNECTED_HVAC_ZONE.severity,
         message: EnergyPlusErrorCode.UNCONNECTED_HVAC_ZONE.message(hvac.name, hvac.zoneName),
         range: hvac.range,

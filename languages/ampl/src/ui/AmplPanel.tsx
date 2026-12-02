@@ -139,9 +139,20 @@ const AmplConstraints2DSvg: React.FC<{
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
       <div style={{ display: "flex", gap: "8px", alignItems: "center", fontSize: "11px" }}>
-        <label>
-          X:{" "}
-          <select value={xVar} onChange={(e) => setXVar(e.target.value)}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+          X:
+          <select
+            value={xVar}
+            onChange={(e) => setXVar(e.target.value)}
+            style={{
+              padding: "3px 6px",
+              borderRadius: "5px",
+              border: "1px solid var(--ms-border)",
+              background: "var(--ms-bg-alt, var(--ms-bg))",
+              color: "var(--ms-text-1)",
+              fontSize: "11px",
+            }}
+          >
             {geometry.variables.map((v) => (
               <option key={v.name} value={v.name}>
                 {v.name}
@@ -149,9 +160,20 @@ const AmplConstraints2DSvg: React.FC<{
             ))}
           </select>
         </label>
-        <label>
-          Y:{" "}
-          <select value={yVar} onChange={(e) => setYVar(e.target.value)}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+          Y:
+          <select
+            value={yVar}
+            onChange={(e) => setYVar(e.target.value)}
+            style={{
+              padding: "3px 6px",
+              borderRadius: "5px",
+              border: "1px solid var(--ms-border)",
+              background: "var(--ms-bg-alt, var(--ms-bg))",
+              color: "var(--ms-text-1)",
+              fontSize: "11px",
+            }}
+          >
             {geometry.variables.map((v) => (
               <option key={v.name} value={v.name}>
                 {v.name}
@@ -527,11 +549,13 @@ export const AmplPanel: React.FC<LanguagePanelProps> = ({
         >
           {solveError && (
             <div
+              role="alert"
               style={{
                 padding: "8px 10px",
                 borderRadius: "6px",
-                border: "1px solid #ef4444",
-                color: "#ef4444",
+                background: "var(--ms-status-fail-bg, rgba(225,29,72,0.08))",
+                border: "1px solid var(--ms-status-fail-border, rgba(225,29,72,0.35))",
+                color: "var(--ms-status-fail-fg, #e11d48)",
                 fontSize: "12px",
               }}
             >
@@ -541,8 +565,18 @@ export const AmplPanel: React.FC<LanguagePanelProps> = ({
 
           {!solveResult ? (
             <div style={{ color: "var(--ms-text-2)", fontSize: "12px" }}>
-              Click <strong>Solve</strong> to run the COIN-OR / HiGHS / IPOPT solver and unlock 2D constraint,
-              sensitivity sweep, and Pareto front visualizations.
+              {host.requestLsp ? (
+                <>
+                  Click <strong>Solve</strong> to run the COIN-OR / HiGHS / IPOPT solver and unlock 2D constraint,
+                  sensitivity sweep, and Pareto front visualizations.
+                </>
+              ) : (
+                <>
+                  Optimization solver is available inside the full editor. Click{" "}
+                  <strong>Open in ModelScript Editor</strong> above to run COIN-OR / HiGHS / IPOPT and inspect 2D
+                  constraints, sensitivity sweeps, and Pareto fronts.
+                </>
+              )}
             </div>
           ) : (
             <>

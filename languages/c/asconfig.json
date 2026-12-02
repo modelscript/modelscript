@@ -1,0 +1,23 @@
+{
+  "targets": {
+    "release": {
+      "outFile": "dist/c-vm.wasm",
+      "textFile": "dist/c-vm.wat",
+      "sourceMap": false,
+      "optimizeLevel": 3,
+      "shrinkLevel": 1,
+      "converge": false,
+      "noAssert": true
+    }
+  },
+  "options": {
+    "bindings": "raw",
+    "runtime": "stub",
+    "initialMemory": 64,
+    "maximumMemory": 2048,
+    "optimizeLevel": 3,
+    "shrinkLevel": 1,
+    "noAssert": true,
+    "disableWarning": ["235"]
+  }
+}

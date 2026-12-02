@@ -45,20 +45,34 @@ export function lintSbol(doc: SbolDocument): DiagnosticItem[] {
   const allKnownIds = new Set<string>();
 
   // M9509: Duplicate displayId check across top-level entities in the document namespace
-  const seenTopIds = new Set<string>();
+  const seenTopIds = new Map<string, SbolRange | undefined>();
   const checkDuplicateTopId = (id: string, ns: string, range?: SbolRange): void => {
     if (!id) return;
     const key = `${ns}::${id}`;
     if (seenTopIds.has(key)) {
+      const prior = seenTopIds.get(key);
       diagnostics.push({
         code: SbolErrorCode.DUPLICATE_DISPLAY_ID.code,
         rule: SbolErrorCode.DUPLICATE_DISPLAY_ID.rule,
         severity: SbolErrorCode.DUPLICATE_DISPLAY_ID.severity,
         message: SbolErrorCode.DUPLICATE_DISPLAY_ID.message(id, ns),
         range,
+        ...(prior
+          ? {
+              relatedInformation: [
+                {
+                  message: `First declaration of displayId '${id}' in namespace '${ns}'.`,
+                  line: prior.startLine,
+                  col: prior.startColumn,
+                  endLine: prior.endLine,
+                  endCol: prior.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     } else {
-      seenTopIds.add(key);
+      seenTopIds.set(key, range);
     }
   };
 

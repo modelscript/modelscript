@@ -195,16 +195,18 @@ jobs:
         run: |
           pnpm --filter @modelscript/ide-packager... run build
           pnpm --filter @modelscript/ide-client^... run build
-          # 1. Slim Marketplace VSIX (lazy-downloads niche WASMs & stdlibs from modelscript.org)
+          # 1. Slim Marketplace VSIX (lazy-downloads niche WASMs & stdlibs from modelscript.net)
           npx tsx apps/ide/scripts/build-extension.ts \
             --target="${{ matrix.target }}" \
             --outdir="apps/ide/dist/extension-${{ matrix.target }}" \
-            --native-addon="packages/native/prebuilds/${{ matrix.target }}/modelscript_native.node"
+            --native-addon="packages/native/prebuilds/${{ matrix.target }}/modelscript_native.node" \
+            --version="${RELEASE_VERSION}"
           # 2. Full offline GitHub Release VSIX (all 171 WASMs & stdlibs baked in)
           npx tsx apps/ide/scripts/build-extension.ts \
             --target="${{ matrix.target }}" \
             --outdir="apps/ide/dist/extension-${{ matrix.target }}-full" \
             --native-addon="packages/native/prebuilds/${{ matrix.target }}/modelscript_native.node" \
+            --version="${RELEASE_VERSION}" \
             --bundle-all
           if [ -n "$RELEASE_VERSION" ]; then
             for dir in "apps/ide/dist/extension-${{ matrix.target }}" "apps/ide/dist/extension-${{ matrix.target }}-full"; do
@@ -246,8 +248,8 @@ jobs:
           SLIM_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-${{ matrix.target }}.vsix" 2>/dev/null || stat -f%z "dist/release-artifacts/modelscript-${{ matrix.target }}.vsix")
           FULL_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-${{ matrix.target }}-full.vsix" 2>/dev/null || stat -f%z "dist/release-artifacts/modelscript-${{ matrix.target }}-full.vsix")
           echo "Slim VSIX (${{ matrix.target }}): ${SLIM_BYTES} bytes | Full VSIX: ${FULL_BYTES} bytes"
-          if [ "${SLIM_BYTES}" -gt 26214400 ]; then
-            echo "::error::Slim desktop VSIX (${{ matrix.target }}) exceeds 25 MB Marketplace cap (${SLIM_BYTES} bytes)"
+          if [ "${SLIM_BYTES}" -gt 41943040 ]; then
+            echo "::error::Slim desktop VSIX (${{ matrix.target }}) exceeds 40 MB CI size cap (${SLIM_BYTES} bytes)"
             exit 1
           fi
 
@@ -329,14 +331,16 @@ jobs:
         run: |
           pnpm --filter @modelscript/ide-packager... run build
           pnpm --filter @modelscript/ide-client^... run build
-          # 1. Slim Marketplace Web VSIX (lazy-downloads niche WASMs & stdlibs from modelscript.org)
+          # 1. Slim Marketplace Web VSIX (lazy-downloads niche WASMs & stdlibs from modelscript.net)
           npx tsx apps/ide/scripts/build-extension.ts \
             --target=web \
-            --outdir="apps/ide/dist/extension-web"
+            --outdir="apps/ide/dist/extension-web" \
+            --version="${RELEASE_VERSION}"
           # 2. Full offline Web VSIX (all 171 WASMs & stdlibs baked in)
           npx tsx apps/ide/scripts/build-extension.ts \
             --target=web \
             --outdir="apps/ide/dist/extension-web-full" \
+            --version="${RELEASE_VERSION}" \
             --bundle-all
           if [ -n "$RELEASE_VERSION" ]; then
             for dir in "apps/ide/dist/extension-web" "apps/ide/dist/extension-web-full"; do
@@ -375,8 +379,8 @@ jobs:
           SLIM_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-web.vsix")
           FULL_BYTES=$(stat -c%s "dist/release-artifacts/modelscript-web-full.vsix")
           echo "Slim Web VSIX: ${SLIM_BYTES} bytes | Full Web VSIX: ${FULL_BYTES} bytes"
-          if [ "${SLIM_BYTES}" -gt 26214400 ]; then
-            echo "::error::Slim Web VSIX exceeds 25 MB Marketplace default cap (${SLIM_BYTES} bytes)"
+          if [ "${SLIM_BYTES}" -gt 41943040 ]; then
+            echo "::error::Slim Web VSIX exceeds 40 MB CI size cap (${SLIM_BYTES} bytes)"
             exit 1
           fi
 

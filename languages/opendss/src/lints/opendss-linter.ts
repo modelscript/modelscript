@@ -13,6 +13,19 @@ export interface OpenDssDiagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   range: DssRange;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 const DEFAULT_DSS_RANGE: DssRange = { startLine: 1, startCol: 1, endLine: 1, endCol: 2 };

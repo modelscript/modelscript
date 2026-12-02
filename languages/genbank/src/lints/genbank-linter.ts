@@ -231,21 +231,37 @@ export function extractFeatureSequence(record: GenbankRecord, feat: GenbankFeatu
 
 export function lintGenbank(doc: GenbankDocument): DiagnosticItem[] {
   const diagnostics: DiagnosticItem[] = [];
-  const seenLoci = new Set<string>();
+  const seenLoci = new Map<string, GenbankRecord>();
 
   for (const record of doc.records) {
     // M9360: Duplicate LOCUS or FASTA identifier
     if (record.locus) {
-      if (seenLoci.has(record.locus)) {
+      const priorRecord = seenLoci.get(record.locus);
+      if (priorRecord) {
         diagnostics.push({
           code: GenbankErrorCode.DUPLICATE_LOCUS_IDENTIFIER.code,
           rule: GenbankErrorCode.DUPLICATE_LOCUS_IDENTIFIER.rule,
           severity: GenbankErrorCode.DUPLICATE_LOCUS_IDENTIFIER.severity,
           message: GenbankErrorCode.DUPLICATE_LOCUS_IDENTIFIER.message(record.locus),
           range: record.range,
+          ...(priorRecord.range
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous LOCUS/FASTA identifier '${priorRecord.locus}' defined here.`,
+                    startOffset: priorRecord.range.startOffset,
+                    endOffset: priorRecord.range.endOffset,
+                    line: priorRecord.range.startLine,
+                    col: priorRecord.range.startColumn,
+                    endLine: priorRecord.range.endLine,
+                    endCol: priorRecord.range.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       } else {
-        seenLoci.add(record.locus);
+        seenLoci.set(record.locus, record);
       }
     }
 

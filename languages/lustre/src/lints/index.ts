@@ -15,7 +15,12 @@
  */
 
 import { LUSTRE_OPERATOR_SPECS } from "../catalog/lustre-std-schemas.js";
-import { LustreErrorCode, type LustreDiagnostic } from "../errors.js";
+import {
+  LustreErrorCode,
+  type LustreDiagnostic,
+  type LustreDiagnosticTag,
+  type LustreRelatedLocation,
+} from "../errors.js";
 import { parseLustre } from "../parser/lustre-parser.js";
 import type {
   LustreClock,
@@ -89,11 +94,28 @@ function exprSummary(expr: LustreExpr): string {
   }
 }
 
+function spanToRelated(span: LustreSpan, message: string): LustreRelatedLocation {
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.line,
+    col: span.column,
+    endLine: span.endLine,
+    endCol: span.endColumn,
+  };
+}
+
 function makeDiag(
-  spec: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
+  spec: {
+    code: number;
+    id: string;
+    rule: string;
+    severity: "error" | "warning" | "info";
+    tags?: readonly LustreDiagnosticTag[] | undefined;
+  },
   message: string,
   span?: LustreSpan,
-  extra?: { nodeName?: string; symbolName?: string },
+  extra?: { nodeName?: string; symbolName?: string; relatedInformation?: LustreRelatedLocation[] | undefined },
 ): LustreDiagnostic {
   return {
     code: spec.code,
@@ -109,6 +131,10 @@ function makeDiag(
     endColumn: span?.endColumn,
     nodeName: extra?.nodeName,
     symbolName: extra?.symbolName,
+    ...(spec.tags && spec.tags.length > 0 ? { tags: [...spec.tags] } : {}),
+    ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+      ? { relatedInformation: extra.relatedInformation }
+      : {}),
   };
 }
 
@@ -156,19 +182,23 @@ export function lintLustre(program: LustreProgram): LustreDiagnostic[] {
   }
 
   const constTypes = new Map<string, string>();
-  const seenConsts = new Set<string>();
+  const seenConsts = new Map<string, LustreSpan>();
   for (const c of program.consts) {
-    if (seenConsts.has(c.name)) {
+    const prevConstSpan = seenConsts.get(c.name);
+    if (prevConstSpan) {
       diags.push(
         makeDiag(
           LustreErrorCode.DUPLICATE_VARIABLE,
           LustreErrorCode.DUPLICATE_VARIABLE.message(c.name, "global const"),
           c.span,
-          { symbolName: c.name },
+          {
+            symbolName: c.name,
+            relatedInformation: [spanToRelated(prevConstSpan, `Previous declaration of constant '${c.name}'.`)],
+          },
         ),
       );
     } else {
-      seenConsts.add(c.name);
+      seenConsts.set(c.name, c.span);
     }
     if (c.type) {
       constTypes.set(c.name, resolveTypeAlias(c.type, typeMap));
@@ -183,16 +213,18 @@ export function lintLustre(program: LustreProgram): LustreDiagnostic[] {
   }
 
   const nodeSigs = buildBuiltinSignatures();
-  const seenNodes = new Set<string>();
+  const seenNodes = new Map<string, LustreSpan>();
   for (const node of program.nodes) {
-    if (seenNodes.has(node.name)) {
+    const prevNodeSpan = seenNodes.get(node.name);
+    if (prevNodeSpan) {
       diags.push(
         makeDiag(LustreErrorCode.DUPLICATE_NODE, LustreErrorCode.DUPLICATE_NODE.message(node.name), node.span, {
           nodeName: node.name,
+          relatedInformation: [spanToRelated(prevNodeSpan, `Previous declaration of node '${node.name}'.`)],
         }),
       );
     } else {
-      seenNodes.add(node.name);
+      seenNodes.set(node.name, node.span);
     }
     nodeSigs.set(node.name, {
       inputs: node.inputs.map((v) => resolveTypeAlias(v.type, typeMap)),
@@ -229,13 +261,18 @@ function lintNode(
   const referencedVars = new Set<string>();
 
   for (const v of [...node.inputs, ...node.outputs, ...node.locals]) {
-    if (varMap.has(v.name)) {
+    const prevVar = varMap.get(v.name);
+    if (prevVar) {
       diags.push(
         makeDiag(
           LustreErrorCode.DUPLICATE_VARIABLE,
           LustreErrorCode.DUPLICATE_VARIABLE.message(v.name, node.name),
           v.span,
-          { nodeName: node.name, symbolName: v.name },
+          {
+            nodeName: node.name,
+            symbolName: v.name,
+            relatedInformation: [spanToRelated(prevVar.span, `Previous declaration of '${v.name}'.`)],
+          },
         ),
       );
     } else {
@@ -248,7 +285,7 @@ function lintNode(
   }
 
   // Track definitions for completeness & single-assignment
-  const definedVars = new Set<string>();
+  const definedVars = new Map<string, LustreSpan>();
   // Instantaneous dependency graph (var -> Set<var> not guarded by `pre`)
   const instDeps = new Map<string, Set<string>>();
 
@@ -712,17 +749,23 @@ function lintNode(
           ),
         );
       }
-      if (definedVars.has(name)) {
+      const prevDefSpan = definedVars.get(name);
+      if (prevDefSpan) {
         diags.push(
           makeDiag(
             LustreErrorCode.MULTIPLE_DEFINITION,
             LustreErrorCode.MULTIPLE_DEFINITION.message(name, node.name),
             eq.span,
-            { nodeName: node.name, symbolName: name },
+            {
+              nodeName: node.name,
+              symbolName: name,
+              relatedInformation: [spanToRelated(prevDefSpan, `Previous equation defining '${name}'.`)],
+            },
           ),
         );
+      } else {
+        definedVars.set(name, eq.span);
       }
-      definedVars.add(name);
     }
 
     const rhsInfo = checkExpr(eq.rhs, eq.lhs, false, false);

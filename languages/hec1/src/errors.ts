@@ -12,6 +12,9 @@ export interface Hec1Diagnostic {
   message: string;
   line: number;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   stationId?: string | undefined;
 }
 

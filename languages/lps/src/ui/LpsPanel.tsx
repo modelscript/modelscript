@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import {
@@ -71,6 +73,53 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.model, computed.steady, activeTab]);
+
+  const pipes = computed.model?.pipes ?? [];
+  const codeLines = useMemo(() => code.split(/\r?\n/), [code]);
+
+  const findLineForTarget = (needle?: string, message?: string): number | undefined => {
+    const hint = needle ?? message?.match(/'([^']+)'/)?.[1];
+    if (!hint) return undefined;
+    const idx = codeLines.findIndex((l) => l.includes(hint));
+    return idx >= 0 ? idx + 1 : undefined;
+  };
+
+  type PipeRow = (typeof pipes)[number];
+  const pipeColumns = useMemo<PanelDataGridColumn<PipeRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Pipe",
+        mono: true,
+        sortValue: (p) => p.name,
+        render: (p) => <strong>{p.name}</strong>,
+      },
+      {
+        key: "route",
+        label: "From → To",
+        mono: true,
+        sortValue: (p) => `${p.fromNode} -> ${p.toNode}`,
+        render: (p) => `${p.fromNode} → ${p.toNode}`,
+      },
+      {
+        key: "length",
+        label: "Length (m)",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.length,
+        render: (p) => p.length,
+      },
+      {
+        key: "diameter",
+        label: "Diameter (m)",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.diameter,
+        render: (p) => p.diameter,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const pipes = computed.model?.pipes?.length ?? 0;
@@ -138,39 +187,28 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "pipes" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Pipe</th>
-                <th style={{ padding: "5px 6px" }}>From → To</th>
-                <th style={{ padding: "5px 6px" }}>Length (m)</th>
-                <th style={{ padding: "5px 6px" }}>Diameter (m)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.model?.pipes ?? []).map((p, idx) => (
-                <tr
-                  key={`${p.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{p.name}</td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {p.fromNode} → {p.toNode}
-                  </td>
-                  <td style={{ padding: "4px 6px" }}>{p.length}</td>
-                  <td style={{ padding: "4px 6px" }}>{p.diameter}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={pipes}
+          columns={pipeColumns}
+          rowKey={(p, idx) => `${p.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine
+              ? (p) => {
+                  const line = findLineForTarget(p.name);
+                  if (line) host.onRevealLine?.(line, p.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter pipes by name or node…"
+          emptyMessage={computed.error ?? "No LPS pipes parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -181,22 +219,29 @@ export const LpsPanel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No LPS lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const diagLine = d.relatedInformation?.[0]?.line ?? findLineForTarget(d.target, d.message);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  onClick={
+                    diagLine && host.onRevealLine ? () => host.onRevealLine?.(diagLine, d.target ?? d.code) : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: diagLine && host.onRevealLine ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

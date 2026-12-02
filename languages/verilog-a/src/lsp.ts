@@ -11,7 +11,7 @@ import { lintVerilogA } from "./lints/rules.js";
 import { parseVerilogA } from "./parser/verilog-a-parser.js";
 import { verilogAToModelica } from "./projections/verilog-a-to-modelica.js";
 import { verilogAToSpice } from "./projections/verilog-a-to-spice.js";
-import type { VerilogADocument } from "./types.js";
+import type { VerilogADiagnosticTag, VerilogADocument, VerilogARelatedLocation } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -65,8 +65,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: VerilogADiagnosticTag[] | undefined;
+  relatedInformation?: VerilogARelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -95,6 +98,7 @@ export function validateVerilogA(content: string): LspDiagnostic[] {
         },
         severity: 1,
         code: "M7600",
+        rule: "parse-error",
         source: "verilog-a-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -120,8 +124,11 @@ export function validateVerilogA(content: string): LspDiagnostic[] {
       },
       severity: sev,
       code: d.code,
+      rule: d.rule,
       source: "verilog-a-linter",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

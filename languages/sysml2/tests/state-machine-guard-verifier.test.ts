@@ -39,6 +39,10 @@ state def SafetyMonitor {
     assert.equal(dead.length, 2, `Expected 2 unreachable diagnostics, got: ${JSON.stringify(res.diagnostics)}`);
     assert.equal(dead[0]!.transitionName, "impossible");
     assert.equal(dead[1]!.transitionName, "alsoDead");
+    assert.deepEqual(dead[0]!.tags, ["unnecessary"]);
+    assert.equal(dead[0]!.rule, "unreachable-transition");
+    assert.ok(dead[0]!.endOffset > dead[0]!.startOffset);
+    assert.ok(dead[0]!.endCol > dead[0]!.column || dead[0]!.endLine > dead[0]!.line);
   });
 
   it("flags nondeterministic overlapping guards with concrete witness values", () => {
@@ -61,6 +65,10 @@ state def SpeedController {
     assert.equal(diag.sourceState, "Cruise");
     assert.equal(diag.transitionName, "toSport");
     assert.equal(diag.otherTransitionName, "toEco");
+    assert.equal(diag.rule, "overlapping-guards");
+    assert.ok(diag.endOffset > diag.startOffset);
+    assert.ok(Array.isArray(diag.relatedInformation) && diag.relatedInformation.length === 1);
+    assert.ok(diag.relatedInformation[0]!.message.includes("toEco"));
     assert.ok(diag.witness !== undefined, "Expected concrete witness object");
     assert.ok(typeof diag.witness!.x === "number", `Expected numeric witness.x, got: ${JSON.stringify(diag.witness)}`);
     assert.ok(

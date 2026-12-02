@@ -102,6 +102,19 @@ export const Nmea0183ErrorCode = {
 
 export type Nmea0183ErrorKey = keyof typeof Nmea0183ErrorCode;
 
+export type NmeaDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface NmeaDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface Nmea0183Diagnostic {
   code: string;
   rule: string;
@@ -112,4 +125,6 @@ export interface Nmea0183Diagnostic {
   endColumn?: number | undefined;
   sentenceIndex?: number | undefined;
   address?: string | undefined;
+  tags?: NmeaDiagnosticTag[] | undefined;
+  relatedInformation?: NmeaDiagnosticRelatedInformation[] | undefined;
 }

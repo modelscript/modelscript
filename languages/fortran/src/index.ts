@@ -19,6 +19,7 @@ import {
   type FortranSubscript,
   type FortranUnitAst,
 } from "./ast.js";
+import { compileFortranToBytecode, type CompiledFortranBytecode } from "./codegen/bytecode-compiler.js";
 import {
   buildStepFunction,
   compileFortranSegment,
@@ -82,6 +83,7 @@ export {
   buildStepFunction,
   compileFortranSegment,
   compileFortranStep,
+  compileFortranToBytecode,
   compileUserComponentStep,
   createFortranZipArchive,
   evaluateCondition,
@@ -111,6 +113,7 @@ export * from "./lsp.js";
 export * from "./semantic-tokens.js";
 
 export type {
+  CompiledFortranBytecode,
   CompiledFortranComponent,
   CompiledUserComponentStep,
   FortranArraySpec,
@@ -187,7 +190,9 @@ export async function parseFortran(source: string): Promise<SyntaxNode | null> {
   return tree?.rootNode ?? null;
 }
 
+export * from "./formal/array-aliasing-verifier.js";
 export * from "./formal/fortran-cfg-lowerer.js";
+export * from "./formal/udm-safety-verifier.js";
 export * from "./formal/workspace-verifier.js";
 export * from "./lints/workspace.js";
 export * from "./lsp-actions.js";

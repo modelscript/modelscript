@@ -453,6 +453,13 @@ export const Simulate: CommandModule<{}, SimulateArgs> = {
       Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
       const context = Context.createBatch(new NodeFileSystem());
 
+      // Auto-load workspace `.modelscript/packages` and root package from MODELICAPATH if specified
+      await context.loadWorkspacePackages();
+      const rootName = args.name.split(".")[0];
+      if (rootName) {
+        await context.loadFromModelicaPath(rootName);
+      }
+
       // Build mapping from absolute resolved paths to user-provided paths
       const pathMap = new Map<string, string>();
       for (const p of paths) {

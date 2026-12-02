@@ -33,6 +33,7 @@ import {
   hasHeaderKeyword,
   isSysmlLanguageSymbol,
   isTruthyMeta,
+  makeSysmlRelatedLocation,
   parseExplicitMultiplicity,
   resolveSpecializationTarget,
   resolveTypeOrClassifierByName,
@@ -775,14 +776,30 @@ export function checkParallelStateAndSingletonMembers(
   ) {
     const subjects = children.filter((c) => c.ruleName === "SubjectUsage");
     if (subjects.length > 1) {
+      const firstRel = makeSysmlRelatedLocation(db, `First 'subject' member in '${selfName}'.`, subjects[0]!, self);
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER, ["subject", selfName], subjects[1]!),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER,
+          ["subject", selfName],
+          subjects[1]!,
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
     const objectives = children.filter((c) => c.ruleName === "ObjectiveRequirementUsage");
     if (objectives.length > 1) {
+      const firstRel = makeSysmlRelatedLocation(db, `First 'objective' member in '${selfName}'.`, objectives[0]!, self);
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER, ["objective", selfName], objectives[1]!),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER,
+          ["objective", selfName],
+          objectives[1]!,
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
   }
@@ -796,27 +813,57 @@ export function checkParallelStateAndSingletonMembers(
     const dos = bodyItems.filter((b) => b.type === "DoActionMember");
     const exits = bodyItems.filter((b) => b.type === "ExitActionMember");
     if (entries.length > 1) {
+      const firstRel = makeSysmlRelatedLocation(
+        db,
+        `First 'entry' action in '${selfName}'.`,
+        { node: entries[0]!, baseOffset },
+        self,
+      );
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER, ["entry", selfName], {
-          node: entries[1]!,
-          baseOffset,
-        }),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER,
+          ["entry", selfName],
+          { node: entries[1]!, baseOffset },
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
     if (dos.length > 1) {
+      const firstRel = makeSysmlRelatedLocation(
+        db,
+        `First 'do' action in '${selfName}'.`,
+        { node: dos[0]!, baseOffset },
+        self,
+      );
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER, ["do", selfName], {
-          node: dos[1]!,
-          baseOffset,
-        }),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER,
+          ["do", selfName],
+          { node: dos[1]!, baseOffset },
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
     if (exits.length > 1) {
+      const firstRel = makeSysmlRelatedLocation(
+        db,
+        `First 'exit' action in '${selfName}'.`,
+        { node: exits[0]!, baseOffset },
+        self,
+      );
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER, ["exit", selfName], {
-          node: exits[1]!,
-          baseOffset,
-        }),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER,
+          ["exit", selfName],
+          { node: exits[1]!, baseOffset },
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
   }
@@ -825,11 +872,21 @@ export function checkParallelStateAndSingletonMembers(
     const bodyItems = collectDirectBodyMemberNodes(cst);
     const returns = bodyItems.filter((b) => b.type === "ReturnParameterMember");
     if (returns.length > 1) {
+      const firstRel = makeSysmlRelatedLocation(
+        db,
+        `First 'return' parameter in '${selfName}'.`,
+        { node: returns[0]!, baseOffset },
+        self,
+      );
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER, ["return", selfName], {
-          node: returns[1]!,
-          baseOffset,
-        }),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.DUPLICATE_SINGLETON_MEMBER,
+          ["return", selfName],
+          { node: returns[1]!, baseOffset },
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
   }

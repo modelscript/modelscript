@@ -181,12 +181,28 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
   // 2. M9310: Duplicate <component> or <variable> declarations
   if (doc.duplicateComponents) {
     for (const dupComp of doc.duplicateComponents) {
+      const origRange = doc.components.get(dupComp.name)?.range;
       diagnostics.push({
         code: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.code,
         rule: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.rule,
         severity: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.severity,
         message: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.message("component", dupComp.name),
         range: resolveRange(dupComp.range, docRange),
+        ...(origRange
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous component '${dupComp.name}' declared here.`,
+                  startOffset: origRange.startOffset,
+                  endOffset: origRange.endOffset,
+                  line: origRange.startLine,
+                  col: origRange.startColumn,
+                  endLine: origRange.endLine,
+                  endCol: origRange.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     }
   }
@@ -195,12 +211,28 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
     const compFallback = resolveRange(comp.range, docRange);
     if (comp.duplicateVariables) {
       for (const dupVar of comp.duplicateVariables) {
+        const origRange = comp.variables.get(dupVar.name)?.range;
         diagnostics.push({
           code: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.code,
           rule: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.rule,
           severity: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.severity,
           message: CellmlErrorCode.DUPLICATE_VARIABLE_OR_COMPONENT.message("variable", dupVar.name, comp.name),
           range: resolveRange(dupVar.range, compFallback),
+          ...(origRange
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous variable '${dupVar.name}' declared here.`,
+                    startOffset: origRange.startOffset,
+                    endOffset: origRange.endOffset,
+                    line: origRange.startLine,
+                    col: origRange.startColumn,
+                    endLine: origRange.endLine,
+                    endCol: origRange.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       }
     }
@@ -308,7 +340,7 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
   // 5. Component Equations Checks: M9305, M9308, M9309
   for (const comp of doc.components.values()) {
     const compFallback = resolveRange(comp.range, docRange);
-    const assignedInComponent = new Set<string>();
+    const assignedInComponent = new Map<string, CellmlSourceRange>();
 
     for (const eq of comp.equations) {
       const eqRange = resolveRange(eq.range, compFallback);
@@ -344,20 +376,33 @@ export function lintCellmlDocument(doc: CellmlDocument): CellmlDiagnostic[] {
         });
       }
 
-      if (
-        targetVar.publicInterface === "in" ||
-        targetVar.privateInterface === "in" ||
-        assignedInComponent.has(targetVar.name)
-      ) {
+      const priorAssignRange = assignedInComponent.get(targetVar.name);
+      if (targetVar.publicInterface === "in" || targetVar.privateInterface === "in" || priorAssignRange !== undefined) {
+        const refRange = priorAssignRange ?? targetVar.range;
         diagnostics.push({
           code: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.code,
           rule: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.rule,
           severity: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.severity,
           message: CellmlErrorCode.OVERCONSTRAINED_VARIABLE.message(targetVar.name, comp.name),
           range: eqRange,
+          relatedInformation: [
+            {
+              message: priorAssignRange
+                ? `Prior assignment to '${targetVar.name}' here.`
+                : `Variable '${targetVar.name}' declared with 'in' interface here.`,
+              startOffset: refRange.startOffset,
+              endOffset: refRange.endOffset,
+              line: refRange.startLine,
+              col: refRange.startColumn,
+              endLine: refRange.endLine,
+              endCol: refRange.endColumn,
+            },
+          ],
         });
       }
-      assignedInComponent.add(targetVar.name);
+      if (!priorAssignRange) {
+        assignedInComponent.set(targetVar.name, eqRange);
+      }
     }
   }
 

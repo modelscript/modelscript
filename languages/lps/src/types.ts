@@ -167,12 +167,27 @@ export interface LpsModel {
   simulationControls: SimulationControls;
 }
 
+export type LpsDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LpsRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LpsDiagnostic {
   code: string;
   rule: string;
   severity: "error" | "warning" | "info";
   message: string;
   target?: string | undefined;
+  tags?: LpsDiagnosticTag[] | undefined;
+  relatedInformation?: LpsRelatedLocation[] | undefined;
 }
 
 export interface NodeState {

@@ -3,8 +3,10 @@
 import { type Connection, type Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { ThreadDiagnosticsProvider } from "../../providers/threadDiagnosticsProvider.js";
+import { globalLanguageRegistry } from "../../registry/LanguageRegistry.js";
 import { deduplicateAllDiagnostics } from "../diagnostic-dedup.js";
 import type { DocumentManager } from "../document-manager.js";
+import type { PolyglotProviderFileHint } from "../polyglot-coordinator-loader.js";
 import { resolveCstNameSpan, type WorkspaceManager } from "../workspace-manager.js";
 
 export interface DigitalThreadValidationContext {
@@ -18,7 +20,7 @@ export interface DigitalThreadValidationContext {
   setLastDigitalThreadFingerprint: (fp: string) => void;
   getIsDigitalThreadRunning: () => boolean;
   setIsDigitalThreadRunning: (running: boolean) => void;
-  getPolyglotProviders: () => Promise<Record<string, unknown>>;
+  getPolyglotProviders: (files?: ReadonlyArray<PolyglotProviderFileHint>) => Promise<Record<string, unknown>>;
   applyDiagnosticFilters: (diagnostics: Diagnostic[]) => Diagnostic[];
   requestCodeLensRefresh: (delayMs?: number) => void;
 }
@@ -368,7 +370,15 @@ export async function runLiveDigitalThreadValidationImpl(
   }
 
   const files = Array.from(byUri.values());
-  const uniqueExts = new Set(files.map((f) => f.fileName.split(".").pop()?.toLowerCase() ?? "").filter(Boolean));
+  const uniqueLangs = new Set(
+    files
+      .map((f) => {
+        const pluginId = globalLanguageRegistry.getPluginForUri(f.uri)?.id?.toLowerCase();
+        if (pluginId) return pluginId;
+        return f.fileName.split(".").pop()?.toLowerCase() ?? "";
+      })
+      .filter(Boolean),
+  );
   const hasDirectives = files.some(
     (f) =>
       f.content.includes("@twin:") ||
@@ -376,7 +386,7 @@ export async function runLiveDigitalThreadValidationImpl(
       f.content.includes("@mesh_source:") ||
       f.content.includes("annotation(twin"),
   );
-  if (files.length < 2 || (!hasDirectives && uniqueExts.size < 2)) {
+  if (files.length < 2 || (!hasDirectives && uniqueLangs.size < 2)) {
     ctx.setLastDigitalThreadFingerprint("");
     if (ctx.digitalThreadDiagnosticsByUri.size > 0) {
       mergeDigitalThreadDiagnosticsImpl(ctx, new Map());
@@ -402,7 +412,7 @@ export async function runLiveDigitalThreadValidationImpl(
   try {
     const [{ createPolyglotCoordinator }, providers] = await Promise.all([
       import("@modelscript/runtime"),
-      ctx.getPolyglotProviders(),
+      ctx.getPolyglotProviders(files),
     ]);
     const { evaluatePolyglotDigitalThreadFromFiles } = createPolyglotCoordinator(
       providers as unknown as Parameters<typeof createPolyglotCoordinator>[0],

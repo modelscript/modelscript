@@ -177,23 +177,81 @@ export function analyzeRequirementsOntology(code: string, lines: string[]) {
     }
 
     // OSCAL JSON / YAML / XML controls & components
+    const extractBlock = (centerIdx: number, boundaryRe: RegExp, closeTagRe: RegExp): string => {
+      const collected: string[] = [];
+      let backDepth = 0;
+      for (let j = centerIdx - 1; j >= Math.max(0, centerIdx - 8); j--) {
+        const l = lines[j]!;
+        if (boundaryRe.test(l)) break;
+        for (let k = l.length - 1; k >= 0; k--) {
+          const ch = l[k];
+          if (ch === "}") backDepth++;
+          else if (ch === "{") backDepth--;
+        }
+        collected.unshift(l);
+        if (backDepth < 0 || /<(?:control|component|implemented-requirement)\b/i.test(l)) break;
+      }
+      collected.push(lines[centerIdx]!);
+      let fwdDepth = 0;
+      for (let j = centerIdx + 1; j <= Math.min(lines.length - 1, centerIdx + 16); j++) {
+        const l = lines[j]!;
+        if (boundaryRe.test(l)) break;
+        collected.push(l);
+        if (closeTagRe.test(l)) break;
+        for (let k = 0; k < l.length; k++) {
+          const ch = l[k];
+          if (ch === "{") fwdDepth++;
+          else if (ch === "}") fwdDepth--;
+        }
+        if (fwdDepth < 0) break;
+      }
+      return collected.join("\n");
+    };
+
     const ctrlM =
       /"control-id"\s*:\s*"([^"]+)"|control-id:\s*["']?([A-Za-z0-9.-]+)|<control\b[^>]*\bid=["']([^"']+)["']/i.exec(t);
     if (ctrlM) {
       const cid = (ctrlM[1] ?? ctrlM[2] ?? ctrlM[3])!;
+      const block = extractBlock(
+        i,
+        /"control-id"\s*:|control-id:|<control\b/i,
+        /<\/(?:control|implemented-requirement)>/i,
+      );
+      const titleM = /"title"\s*:\s*"([^"]+)"|^\s*title:\s*["']?([^"'\r\n]+)|<title[^>]*>([^<]+)<\/title>/im.exec(
+        block,
+      );
+      const parsedTitle = (titleM?.[1] ?? titleM?.[2] ?? titleM?.[3])?.trim();
+      const statusM =
+        /"implementation-status"\s*:\s*\{[^}]*"state"\s*:\s*"([^"]+)"/i.exec(block) ??
+        /"implementation-status"\s*:\s*"([^"]+)"/i.exec(block) ??
+        /<implementation-status\b[^>]*\bstate=["']([^"']+)["']/i.exec(block) ??
+        /<implementation-status[^>]*>([^<]+)<\/implementation-status>/i.exec(block) ??
+        /"state"\s*:\s*"([^"]+)"/i.exec(block) ??
+        /^\s*(?:implementation-status|state):\s*["']?([A-Za-z0-9 _-]+)/im.exec(block);
+      const parsedStatus = statusM?.[1]?.trim();
       controls.push({
         id: cid.toUpperCase(),
-        title: `Security Control ${cid.toUpperCase()}`,
-        status: "Implemented",
+        title: parsedTitle || `Security Control ${cid.toUpperCase()}`,
+        status: parsedStatus || "Implemented",
         line: i + 1,
       });
     }
 
-    const compM = /"component-type"\s*:\s*"([^"]+)"|<component\b[^>]*\btype=["']([^"']+)["']/i.exec(t);
+    const compM =
+      /"component-type"\s*:\s*"([^"]+)"|component-type:\s*["']?([A-Za-z0-9 _-]+)|<component\b[^>]*\btype=["']([^"']+)["']/i.exec(
+        t,
+      );
     if (compM) {
+      const compType = (compM[1] ?? compM[2] ?? compM[3])!.trim();
+      const block = extractBlock(i, /"component-type"\s*:|component-type:|<component\b/i, /<\/component>/i);
+      const nameM =
+        /"title"\s*:\s*"([^"]+)"|^\s*title:\s*["']?([^"'\r\n]+)|<title[^>]*>([^<]+)<\/title>|"name"\s*:\s*"([^"]+)"|\bname=["']([^"']+)["']/im.exec(
+          block,
+        );
+      const parsedName = (nameM?.[1] ?? nameM?.[2] ?? nameM?.[3] ?? nameM?.[4] ?? nameM?.[5])?.trim();
       components.push({
-        name: `Component_${components.length + 1}`,
-        type: (compM[1] ?? compM[2])!,
+        name: parsedName || `Component_${components.length + 1}`,
+        type: compType,
         line: i + 1,
       });
     }
@@ -275,6 +333,10 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
   const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
+  const brandFg = isDark ? "var(--ms-brand, #22d3ee)" : "var(--ms-brand, #0891b2)";
 
   const { requirements, owl, oscal } = useMemo(() => analyzeRequirementsOntology(code, lines), [code, lines]);
   const seasonalSpec = useMemo(() => extractSysML2SeasonalSpec(code), [code]);
@@ -346,10 +408,10 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
         value={subView}
         onChange={(id) => setSubView(id as typeof subView)}
         tabs={[
-          { id: "matrix", label: `🎯 Traceability Matrix (${requirements.length} reqs)` },
-          { id: "seasonal", label: `🌦️ Seasonal & Cross-Tool (${seasonalSpec.variants.length} variants)` },
-          { id: "owl", label: `🧠 OWL2 Description Logic (${owl.classes.length} classes)` },
-          { id: "compliance", label: `🛡️ OSCAL Controls (${oscal.controls.length})` },
+          { id: "matrix", label: `Traceability Matrix (${requirements.length} reqs)` },
+          { id: "seasonal", label: `Seasonal & Cross-Tool (${seasonalSpec.variants.length} variants)` },
+          { id: "owl", label: `OWL2 Description Logic (${owl.classes.length} classes)` },
+          { id: "compliance", label: `OSCAL Controls (${oscal.controls.length})` },
         ]}
       />
 
@@ -364,50 +426,64 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
               this buffer.
             </div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
-              <thead>
-                <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
-                  <th style={{ padding: "6px 8px" }}>ID / Name</th>
-                  <th style={{ padding: "6px 8px" }}>Satisfied By</th>
-                  <th style={{ padding: "6px 8px" }}>Verified By</th>
-                  <th style={{ padding: "6px 8px" }}>Coverage</th>
-                </tr>
-              </thead>
-              <tbody>
-                {requirements.map((r, idx) => {
-                  const full = r.satisfiedBy.length > 0 && r.verifiedBy.length > 0;
-                  const partial = r.satisfiedBy.length > 0 || r.verifiedBy.length > 0;
-                  return (
-                    <tr
-                      key={idx}
-                      onClick={() => onRevealLine?.(r.line, r.id)}
-                      style={{ borderBottom: `1px solid ${borderCol}`, cursor: "pointer" }}
-                    >
-                      <td
-                        style={{ padding: "6px 8px", fontWeight: 700, color: "var(--fgColor-accent, var(--ms-brand))" }}
-                      >
-                        {r.id !== r.title ? `${r.id} (${r.title})` : r.id}
-                      </td>
-                      <td style={{ padding: "6px 8px", color: r.satisfiedBy.length ? "#3fb950" : "#f85149" }}>
-                        {r.satisfiedBy.join(", ") || "⚠ Unsatisfied"}
-                      </td>
-                      <td style={{ padding: "6px 8px", color: r.verifiedBy.length ? "#3fb950" : "#d29922" }}>
-                        {r.verifiedBy.join(", ") || "⚠ Unverified"}
-                      </td>
-                      <td
-                        style={{
-                          padding: "6px 8px",
-                          fontWeight: 700,
-                          color: full ? "#3fb950" : partial ? "#d29922" : "#f85149",
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
+                <thead>
+                  <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
+                    <th style={{ padding: "6px 8px" }}>ID / Name</th>
+                    <th style={{ padding: "6px 8px" }}>Satisfied By</th>
+                    <th style={{ padding: "6px 8px" }}>Verified By</th>
+                    <th style={{ padding: "6px 8px" }}>Coverage</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {requirements.map((r, idx) => {
+                    const full = r.satisfiedBy.length > 0 && r.verifiedBy.length > 0;
+                    const partial = r.satisfiedBy.length > 0 || r.verifiedBy.length > 0;
+                    return (
+                      <tr
+                        key={idx}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onRevealLine?.(r.line, r.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRevealLine?.(r.line, r.id);
+                          }
                         }}
+                        style={{ borderBottom: `1px solid ${borderCol}`, cursor: "pointer" }}
                       >
-                        {full ? "100% Closed" : partial ? "50% Partial" : "0% Orphan"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        <td
+                          style={{
+                            padding: "6px 8px",
+                            fontWeight: 700,
+                            color: "var(--fgColor-accent, var(--ms-brand))",
+                          }}
+                        >
+                          {r.id !== r.title ? `${r.id} (${r.title})` : r.id}
+                        </td>
+                        <td style={{ padding: "6px 8px", color: r.satisfiedBy.length ? statusPassFg : statusFailFg }}>
+                          {r.satisfiedBy.join(", ") || "⚠ Unsatisfied"}
+                        </td>
+                        <td style={{ padding: "6px 8px", color: r.verifiedBy.length ? statusPassFg : statusWarnFg }}>
+                          {r.verifiedBy.join(", ") || "⚠ Unverified"}
+                        </td>
+                        <td
+                          style={{
+                            padding: "6px 8px",
+                            fontWeight: 700,
+                            color: full ? statusPassFg : partial ? statusWarnFg : statusFailFg,
+                          }}
+                        >
+                          {full ? "100% Closed" : partial ? "50% Partial" : "0% Orphan"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -427,7 +503,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
                 style={{
                   fontSize: 12,
                   fontWeight: 600,
-                  color: owl.unsatisfiableClasses.length === 0 ? "#3fb950" : "#f85149",
+                  color: owl.unsatisfiableClasses.length === 0 ? statusPassFg : statusFailFg,
                 }}
               >
                 {owl.unsatisfiableClasses.length === 0
@@ -437,7 +513,15 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
               {owl.subClassAxioms.map((ax, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(ax.line, ax.sub)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(ax.line, ax.sub);
+                    }
+                  }}
                   style={{
                     padding: "6px 10px",
                     borderRadius: 6,
@@ -448,7 +532,7 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
                   }}
                 >
                   <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontWeight: 700 }}>{ax.sub}</span> ⊑{" "}
-                  <span style={{ color: "#a371f7", fontWeight: 700 }}>{ax.sup}</span> (L{ax.line})
+                  <span style={{ color: brandFg, fontWeight: 700 }}>{ax.sup}</span> (L{ax.line})
                 </div>
               ))}
             </div>
@@ -467,10 +551,59 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {oscal.controls.map((c, idx) => (
+              {oscal.controls.map((c, idx) => {
+                const lowerStatus = c.status.toLowerCase();
+                const statusColor = /not[-_ ]?applicable|not[-_ ]?implemented|fail|open/.test(lowerStatus)
+                  ? statusFailFg
+                  : /partial|planned|pending/.test(lowerStatus)
+                    ? statusWarnFg
+                    : statusPassFg;
+                return (
+                  <div
+                    key={idx}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onRevealLine?.(c.line, c.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onRevealLine?.(c.line, c.id);
+                      }
+                    }}
+                    style={{
+                      padding: "7px 10px",
+                      borderRadius: 6,
+                      border: `1px solid ${borderCol}`,
+                      cursor: "pointer",
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      fontSize: 12,
+                      fontFamily: "monospace",
+                    }}
+                  >
+                    <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontWeight: 700 }}>
+                      {c.id}
+                      {c.title !== `Security Control ${c.id}` ? ` — ${c.title}` : ""}
+                    </span>
+                    <span style={{ color: statusColor, fontWeight: 600 }}>
+                      {c.status} (L{c.line})
+                    </span>
+                  </div>
+                );
+              })}
+              {oscal.components.map((comp, idx) => (
                 <div
-                  key={idx}
-                  onClick={() => onRevealLine?.(c.line, c.id)}
+                  key={`comp-${idx}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onRevealLine?.(comp.line, comp.name)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(comp.line, comp.name);
+                    }
+                  }}
                   style={{
                     padding: "7px 10px",
                     borderRadius: 6,
@@ -478,13 +611,14 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
+                    gap: 8,
                     fontSize: 12,
                     fontFamily: "monospace",
                   }}
                 >
-                  <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontWeight: 700 }}>{c.id}</span>
-                  <span style={{ color: "#3fb950", fontWeight: 600 }}>
-                    {c.status} (L{c.line})
+                  <span style={{ color: brandFg, fontWeight: 700 }}>{comp.name}</span>
+                  <span style={{ color: textMuted }}>
+                    {comp.type} (L{comp.line})
                   </span>
                 </div>
               ))}
@@ -527,44 +661,56 @@ export const RequirementsOntologyInspector: React.FC<RequirementsOntologyInspect
             </button>
           </div>
           {sweepError && (
-            <div style={{ fontSize: 12, color: "#f85149", marginBottom: 8 }}>Sweep error: {sweepError}</div>
+            <div style={{ fontSize: 12, color: statusFailFg, marginBottom: 8 }}>Sweep error: {sweepError}</div>
           )}
           {sweepMatrix && (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: sweepMatrix.overallPassed ? "#3fb950" : "#f85149" }}>
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: sweepMatrix.overallPassed ? statusPassFg : statusFailFg,
+                }}
+              >
                 Overall: {sweepMatrix.overallPassed ? "PASS" : "FAIL"} ({sweepMatrix.passedVariants}/
                 {sweepMatrix.totalVariants} variants satisfied)
               </div>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
-                <thead>
-                  <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
-                    <th style={{ padding: "5px 6px" }}>Variant / Season</th>
-                    <th style={{ padding: "5px 6px" }}>Powerflow Parity</th>
-                    <th style={{ padding: "5px 6px" }}>Max |ΔV| (pu)</th>
-                    <th style={{ padding: "5px 6px" }}>Requirements</th>
-                    <th style={{ padding: "5px 6px" }}>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sweepMatrix.variants.map((v) => (
-                    <tr key={v.name} style={{ borderBottom: `1px solid ${borderCol}` }}>
-                      <td style={{ padding: "5px 6px", fontWeight: 600 }}>{v.name}</td>
-                      <td style={{ padding: "5px 6px" }}>{v.powerFlowComparison?.overallStatus ?? "N/A"}</td>
-                      <td style={{ padding: "5px 6px" }}>
-                        {v.powerFlowComparison ? v.powerFlowComparison.maxDeltaVmPu.toFixed(4) : "—"}
-                      </td>
-                      <td style={{ padding: "5px 6px" }}>
-                        {v.verification.results.filter((r) => r.satisfied).length}/{v.verification.results.length}
-                      </td>
-                      <td
-                        style={{ padding: "5px 6px", color: v.allSatisfied ? "#3fb950" : "#f85149", fontWeight: 700 }}
-                      >
-                        {v.allSatisfied ? "PASS" : "FAIL"}
-                      </td>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
+                  <thead>
+                    <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
+                      <th style={{ padding: "5px 6px" }}>Variant / Season</th>
+                      <th style={{ padding: "5px 6px" }}>Powerflow Parity</th>
+                      <th style={{ padding: "5px 6px" }}>Max |ΔV| (pu)</th>
+                      <th style={{ padding: "5px 6px" }}>Requirements</th>
+                      <th style={{ padding: "5px 6px" }}>Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {sweepMatrix.variants.map((v) => (
+                      <tr key={v.name} style={{ borderBottom: `1px solid ${borderCol}` }}>
+                        <td style={{ padding: "5px 6px", fontWeight: 600 }}>{v.name}</td>
+                        <td style={{ padding: "5px 6px" }}>{v.powerFlowComparison?.overallStatus ?? "N/A"}</td>
+                        <td style={{ padding: "5px 6px" }}>
+                          {v.powerFlowComparison ? v.powerFlowComparison.maxDeltaVmPu.toFixed(4) : "—"}
+                        </td>
+                        <td style={{ padding: "5px 6px" }}>
+                          {v.verification.results.filter((r) => r.satisfied).length}/{v.verification.results.length}
+                        </td>
+                        <td
+                          style={{
+                            padding: "5px 6px",
+                            color: v.allSatisfied ? statusPassFg : statusFailFg,
+                            fontWeight: 700,
+                          }}
+                        >
+                          {v.allSatisfied ? "PASS" : "FAIL"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

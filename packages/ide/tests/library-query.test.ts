@@ -27,5 +27,9 @@ describe("URL-Driven Stdlib and Custom Package Preloading Query Parser", () => {
     const noParams = parseLibrarySpecsFromQuery("#memfs:empty");
     assert.equal(noParams.explicit, false);
     assert.deepEqual(noParams.deps, []);
+
+    const cStdlib = parseLibrarySpecsFromQuery("#memfs:empty?stdlib=c");
+    assert.equal(cStdlib.explicit, true);
+    assert.deepEqual(cStdlib.deps, [{ name: "libc", version: "11.0.0" }]);
   });
 });

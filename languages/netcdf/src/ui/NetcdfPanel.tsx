@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -16,7 +18,7 @@ import { lintNetcdf } from "../lints/index.js";
 import { parseCdl } from "../parser/cdl-parser.js";
 import { computeFieldStats, computeVariableShape, unpackVariableValues } from "../solver/field-ops.js";
 
-type NetcdfTabId = "heatmap" | "variables" | "lints";
+type NetcdfTabId = "heatmap" | "dimensions" | "variables" | "globalAttributes" | "lints";
 
 export const NetcdfPanel: React.FC<LanguagePanelProps> = ({
   code,
@@ -90,6 +92,96 @@ export const NetcdfPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.dataset, activeVarName, safeSliceIndex, colorMode]);
+
+  const dimensions = computed.dataset?.dimensions ?? [];
+  const variables = computed.dataset?.variables ?? [];
+  const globalAttributes = computed.dataset?.globalAttributes ?? [];
+
+  type DimRow = (typeof dimensions)[number];
+  const dimensionColumns = useMemo<PanelDataGridColumn<DimRow>[]>(
+    () => [
+      { key: "name", label: "Name", mono: true, sortValue: (d) => d.name, render: (d) => <strong>{d.name}</strong> },
+      { key: "size", label: "Size", align: "right", mono: true, sortValue: (d) => d.size, render: (d) => d.size },
+      {
+        key: "kind",
+        label: "Kind",
+        mono: true,
+        sortValue: (d) => (d.isUnlimited ? "UNLIMITED" : "Fixed"),
+        render: (d) => <span style={{ color: "var(--ms-text-2)" }}>{d.isUnlimited ? "UNLIMITED" : "Fixed"}</span>,
+      },
+    ],
+    [],
+  );
+
+  const variableRows = useMemo(
+    () =>
+      variables.map((v) => {
+        const unitsAttr = v.attributes.find((a) => a.name === "units");
+        const stats = v.type !== "char" ? computeFieldStats(unpackVariableValues(v)) : null;
+        const rangeStr = stats && stats.validCount > 0 ? `${stats.min.toFixed(2)} .. ${stats.max.toFixed(2)}` : "—";
+        return {
+          ...v,
+          unitsText: unitsAttr ? String(unitsAttr.value) : "—",
+          rangeStr,
+        };
+      }),
+    [variables],
+  );
+
+  type VarRow = (typeof variableRows)[number];
+  const variableColumns = useMemo<PanelDataGridColumn<VarRow>[]>(
+    () => [
+      { key: "name", label: "Name", mono: true, sortValue: (v) => v.name, render: (v) => <strong>{v.name}</strong> },
+      { key: "type", label: "Type", mono: true, sortValue: (v) => v.type, render: (v) => v.type },
+      {
+        key: "shape",
+        label: "Shape",
+        mono: true,
+        sortValue: (v) => `(${v.dimensions.join(", ")})`,
+        render: (v) => `(${v.dimensions.join(", ")})`,
+      },
+      {
+        key: "unitsText",
+        label: "Units",
+        mono: true,
+        sortValue: (v) => v.unitsText,
+        render: (v) => <span style={{ color: "var(--ms-text-2)" }}>{v.unitsText}</span>,
+      },
+      {
+        key: "rangeStr",
+        label: "Min / Max",
+        mono: true,
+        sortValue: (v) => v.rangeStr,
+        render: (v) => <span style={{ color: "var(--ms-text-2)" }}>{v.rangeStr}</span>,
+      },
+    ],
+    [],
+  );
+
+  type GlobalAttrRow = (typeof globalAttributes)[number];
+  const globalAttrColumns = useMemo<PanelDataGridColumn<GlobalAttrRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Attribute",
+        mono: true,
+        sortValue: (ga) => ga.name,
+        render: (ga) => <strong>:{ga.name}</strong>,
+      },
+      {
+        key: "value",
+        label: "Value",
+        mono: true,
+        sortValue: (ga) => (Array.isArray(ga.value) ? ga.value.join(", ") : String(ga.value)),
+        render: (ga) => (
+          <span style={{ color: "var(--ms-text-2)" }}>
+            {Array.isArray(ga.value) ? ga.value.join(", ") : String(ga.value)}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const dimCount = computed.dataset?.dimensions.length ?? 0;
@@ -186,7 +278,9 @@ export const NetcdfPanel: React.FC<LanguagePanelProps> = ({
         onSelect={setActiveTab}
         tabs={[
           { id: "heatmap", label: "2D Heatmap" },
-          { id: "variables", label: "Schema & Metadata", count: computed.dataset?.variables.length ?? 0 },
+          { id: "dimensions", label: "Dimensions", count: dimensions.length },
+          { id: "variables", label: "Variables", count: variables.length },
+          { id: "globalAttributes", label: "Global Attributes", count: globalAttributes.length },
           { id: "lints", label: "Lints", count: computed.lints.length },
         ]}
       />
@@ -199,124 +293,62 @@ export const NetcdfPanel: React.FC<LanguagePanelProps> = ({
         />
       )}
 
+      {activeTab === "dimensions" && (
+        <PanelDataGrid
+          rows={dimensions}
+          columns={dimensionColumns}
+          rowKey={(d, idx) => `${d.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine && dimensions.some((d) => d.line)
+              ? (d) => {
+                  if (d.line) host.onRevealLine?.(d.line, d.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter NetCDF dimensions by name or kind…"
+          emptyMessage={computed.error ?? "No NetCDF dimensions parsed."}
+        />
+      )}
+
       {activeTab === "variables" && (
-        <div
-          style={{
-            flex: 1,
-            overflow: "auto",
-            padding: "10px 12px",
-            display: "flex",
-            flexDirection: "column",
-            gap: "14px",
-          }}
-        >
-          <div>
-            <div style={{ fontSize: "11px", fontWeight: 600, marginBottom: "6px", color: "var(--ms-text-2)" }}>
-              Dimensions ({computed.dataset?.dimensions.length ?? 0})
-            </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-              <thead>
-                <tr
-                  style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}
-                >
-                  <th style={{ padding: "4px 6px" }}>Name</th>
-                  <th style={{ padding: "4px 6px" }}>Size</th>
-                  <th style={{ padding: "4px 6px" }}>Kind</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(computed.dataset?.dimensions ?? []).map((d, idx) => (
-                  <tr
-                    key={`${d.name}-${idx}`}
-                    style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{d.name}</td>
-                    <td style={{ padding: "4px 6px" }}>{d.size}</td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                      {d.isUnlimited ? "UNLIMITED" : "Fixed"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <PanelDataGrid
+          rows={variableRows}
+          columns={variableColumns}
+          rowKey={(v, idx) => `${v.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine && variableRows.some((v) => v.line)
+              ? (v) => {
+                  if (v.line) host.onRevealLine?.(v.line, v.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter NetCDF variables by name, type, or units…"
+          emptyMessage={computed.error ?? "No NetCDF variables parsed."}
+        />
+      )}
 
-          <div>
-            <div style={{ fontSize: "11px", fontWeight: 600, marginBottom: "6px", color: "var(--ms-text-2)" }}>
-              Variables ({computed.dataset?.variables.length ?? 0})
-            </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-              <thead>
-                <tr
-                  style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}
-                >
-                  <th style={{ padding: "4px 6px" }}>Name</th>
-                  <th style={{ padding: "4px 6px" }}>Type</th>
-                  <th style={{ padding: "4px 6px" }}>Shape</th>
-                  <th style={{ padding: "4px 6px" }}>Units</th>
-                  <th style={{ padding: "4px 6px" }}>Min / Max</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(computed.dataset?.variables ?? []).map((v, idx) => {
-                  const unitsAttr = v.attributes.find((a) => a.name === "units");
-                  const stats = v.type !== "char" ? computeFieldStats(unpackVariableValues(v)) : null;
-                  const rangeStr =
-                    stats && stats.validCount > 0 ? `${stats.min.toFixed(2)} .. ${stats.max.toFixed(2)}` : "—";
-                  return (
-                    <tr
-                      key={`${v.name}-${idx}`}
-                      style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                    >
-                      <td style={{ padding: "4px 6px", fontWeight: 600 }}>{v.name}</td>
-                      <td style={{ padding: "4px 6px" }}>{v.type}</td>
-                      <td style={{ padding: "4px 6px" }}>({v.dimensions.join(", ")})</td>
-                      <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                        {unitsAttr ? String(unitsAttr.value) : "—"}
-                      </td>
-                      <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{rangeStr}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div>
-            <div style={{ fontSize: "11px", fontWeight: 600, marginBottom: "6px", color: "var(--ms-text-2)" }}>
-              Global Attributes ({computed.dataset?.globalAttributes.length ?? 0})
-            </div>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-              <thead>
-                <tr
-                  style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}
-                >
-                  <th style={{ padding: "4px 6px" }}>Attribute</th>
-                  <th style={{ padding: "4px 6px" }}>Value</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(computed.dataset?.globalAttributes ?? []).map((ga, idx) => (
-                  <tr
-                    key={`${ga.name}-${idx}`}
-                    style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>:{ga.name}</td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                      {Array.isArray(ga.value) ? ga.value.join(", ") : String(ga.value)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      {activeTab === "globalAttributes" && (
+        <PanelDataGrid
+          rows={globalAttributes}
+          columns={globalAttrColumns}
+          rowKey={(ga, idx) => `${ga.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine && globalAttributes.some((ga) => ga.line)
+              ? (ga) => {
+                  if (ga.line) host.onRevealLine?.(ga.line, ga.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter NetCDF global attributes by name or value…"
+          emptyMessage={computed.error ?? "No NetCDF global attributes parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",

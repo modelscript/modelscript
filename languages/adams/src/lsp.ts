@@ -64,6 +64,20 @@ export interface LspDiagnostic {
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -144,8 +158,33 @@ function findPatternInCst(entries: AdamsCstLineEntry[], searchPattern: string): 
   }
   return {
     start: { line: 0, character: 0 },
-    end: { line: 0, character: 1 },
+    end: { line: 0, character: 0 },
   };
+}
+
+function trimmedLineRange(content: string, preferredLine?: number): LspRange {
+  const lines = content.split(/\r?\n/);
+  if (preferredLine !== undefined && preferredLine >= 0 && preferredLine < lines.length) {
+    const raw = lines[preferredLine] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: preferredLine, character: lead },
+        end: { line: preferredLine, character: raw.trimEnd().length },
+      };
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
 }
 
 /**
@@ -164,6 +203,7 @@ export function validateAdams(content: string): LspDiagnostic[] {
         },
         severity: 1,
         code: "M7300",
+        rule: "syntax-error",
         source: "adams-parser",
         message: err.message,
       });
@@ -171,12 +211,10 @@ export function validateAdams(content: string): LspDiagnostic[] {
     if (syntaxDiagnostics.length === 0 && cstTree?.rootNode?.hasError) {
       const ep = cstTree.rootNode.endPosition ?? { row: 0, column: 0 };
       syntaxDiagnostics.push({
-        range: {
-          start: { line: Math.max(0, ep.row), character: Math.max(0, ep.column - 1) },
-          end: { line: Math.max(0, ep.row), character: Math.max(1, ep.column) },
-        },
+        range: trimmedLineRange(content, ep.row),
         severity: 1,
         code: "M7300",
+        rule: "syntax-error",
         source: "adams-parser",
         message: "Syntax error: incomplete or invalid construct.",
       });
@@ -185,12 +223,10 @@ export function validateAdams(content: string): LspDiagnostic[] {
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(content),
         severity: 1,
         code: "M7300",
+        rule: "parse-error",
         source: "adams-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -212,6 +248,9 @@ export function validateAdams(content: string): LspDiagnostic[] {
       code: d.code,
       source: "adams-linter",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 

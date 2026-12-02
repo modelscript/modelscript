@@ -332,7 +332,7 @@ function indexScadFromCst(
     if (type === "ForStatement" || type === "ListComprehension") {
       const varNode = typeof node.childForFieldName === "function" ? node.childForFieldName("var") : null;
       for (const child of node.namedChildren ?? node.children ?? []) {
-        if (child !== varNode) walk(child, currentModuleId);
+        if (child !== varNode && child.type !== "IDENTIFIER") walk(child, currentModuleId);
       }
       return;
     }

@@ -48,6 +48,7 @@ export type GcodeFormalDiagnosticCode =
 
 export interface GcodeFormalDiagnostic {
   code: GcodeFormalDiagnosticCode;
+  rule?: string | undefined;
   severity: "error" | "warning";
   message: string;
   line: number;
@@ -55,6 +56,19 @@ export interface GcodeFormalDiagnostic {
   startOffset: number;
   endOffset: number;
   details?: Record<string, unknown> | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface GcodeAxisEnvelope {

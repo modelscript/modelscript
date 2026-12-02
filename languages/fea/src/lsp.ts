@@ -57,12 +57,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -78,10 +92,21 @@ const DEFAULT_RANGE: LspRange = {
   end: { line: 0, character: 1 },
 };
 
+function trimmedLineSpan(lines: string[], lineIdx: number): { line: number; startChar: number; endChar: number } {
+  const safeLine = Math.max(0, Math.min(Math.max(0, lines.length - 1), lineIdx));
+  const raw = lines[safeLine] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, raw.length);
+  return { line: safeLine, startChar, endChar };
+}
+
 /**
  * Validates an FEA structural deck and returns LSP diagnostics.
  */
 export function validateFea(content: string, uri: string = "model.inp"): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   try {
     const ext = uri.split(".").pop() ?? "inp";
     const model = parseFeaDeck(content, ext);
@@ -93,38 +118,52 @@ export function validateFea(content: string, uri: string = "model.inp"): LspDiag
       },
       severity: 1,
       code: "M7400",
+      rule: "syntax-error",
       source: "modelscript-fea",
       message: sp.message,
     }));
 
     const diags = lintFeaModel(model);
-    const lines = content.split(/\r?\n/);
 
     const semanticDiags: LspDiagnostic[] = diags.map((d) => {
       const lineNum = d.line ? Math.max(0, d.line - 1) : 0;
-      const colNum = d.column ? Math.max(0, d.column - 1) : 0;
-      const lineLen = lines[lineNum]?.length ?? 1;
+      const lineSpan = trimmedLineSpan(lines, lineNum);
+      const colNum = d.column > 1 ? Math.max(0, d.column - 1) : lineSpan.startChar;
+      const endLineNum = d.endLine ? Math.max(lineNum, d.endLine - 1) : lineSpan.line;
+      const endLineSpan = trimmedLineSpan(lines, endLineNum);
+      const rawEndChar = d.endColumn ? Math.max(0, d.endColumn - 1) : endLineSpan.endChar;
+      const endChar = endLineNum === lineNum ? Math.max(colNum + 1, rawEndChar) : rawEndChar;
 
       return {
         range: {
           start: { line: lineNum, character: colNum },
-          end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
+          end: { line: endLineNum, character: endChar },
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: `M${d.code}`,
         source: "modelscript-fea",
         message: d.message,
+        ...(d.rule !== undefined ? { rule: d.rule } : {}),
+        ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
     return [...syntaxDiags, ...semanticDiags];
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstSpan = trimmedLineSpan(lines, 0);
     return [
       {
-        range: DEFAULT_RANGE,
+        range: {
+          start: { line: firstSpan.line, character: firstSpan.startChar },
+          end: { line: firstSpan.line, character: firstSpan.endChar },
+        },
         severity: 1,
         code: "M7400",
+        rule: "syntax-error",
         source: "modelscript-fea",
         message: `Failed to parse FEA deck: ${errMsg}`,
       },

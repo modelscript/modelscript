@@ -2,8 +2,10 @@
 
 import {
   computeSolidAABB,
+  IDENTITY,
   linearExtrude,
   ManifoldWorker,
+  mat4Multiply,
   polyhedron,
   SolidKind,
   subtract,
@@ -11,29 +13,54 @@ import {
   union,
   type LoadedMeshBuffers,
   type ManifoldSurfaceMesh,
+  type Mat4,
   type Solid,
   type Vec3,
 } from "@modelscript/cad";
 import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
 
-/**
- * Extracts unique 3D vertices from a Solid by evaluating its surface mesh.
- */
-export function extractSolidVertices(solid: Solid): Vec3[] {
+function transformPointMat4(mat: Mat4, x: number, y: number, z: number): Vec3 {
+  return [
+    mat[0] * x + mat[4] * y + mat[8] * z + mat[12],
+    mat[1] * x + mat[5] * y + mat[9] * z + mat[13],
+    mat[2] * x + mat[6] * y + mat[10] * z + mat[14],
+  ];
+}
+
+function collectSolidVertices(solid: Solid, mat: Mat4, out: Vec3[], seen: Set<string>): void {
+  if (solid.kind === SolidKind.Union) {
+    collectSolidVertices(solid.left, mat, out, seen);
+    collectSolidVertices(solid.right, mat, out, seen);
+    return;
+  }
+  if (solid.kind === SolidKind.Transform) {
+    collectSolidVertices(solid.child, mat4Multiply(mat, solid.matrix), out, seen);
+    return;
+  }
+  if (solid.kind === SolidKind.TaggedPatch) {
+    collectSolidVertices(solid.child, mat, out, seen);
+    return;
+  }
+
   const mesh = ManifoldWorker.evaluateSolid(solid);
   const verts = mesh.vertices;
-  const out: Vec3[] = [];
-  const seen = new Set<string>();
   for (let i = 0; i + 2 < verts.length; i += 3) {
-    const x = verts[i]!;
-    const y = verts[i + 1]!;
-    const z = verts[i + 2]!;
+    const [x, y, z] = transformPointMat4(mat, verts[i]!, verts[i + 1]!, verts[i + 2]!);
     const key = `${Math.round(x * 1e4)},${Math.round(y * 1e4)},${Math.round(z * 1e4)}`;
     if (!seen.has(key)) {
       seen.add(key);
       out.push([x, y, z]);
     }
   }
+}
+
+/**
+ * Extracts unique 3D vertices from a Solid without materializing intermediate Union CSG meshes.
+ */
+export function extractSolidVertices(solid: Solid): Vec3[] {
+  const out: Vec3[] = [];
+  const seen = new Set<string>();
+  collectSolidVertices(solid, IDENTITY, out, seen);
   return out;
 }
 

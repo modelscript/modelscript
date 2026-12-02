@@ -21,9 +21,23 @@ export type IdfDiagnosticSeverity = "error" | "warning" | "info";
 
 export interface IdfDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: IdfDiagnosticSeverity;
   message: string;
   range: IdfRange;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

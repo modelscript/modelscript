@@ -124,6 +124,7 @@ export const ReqifPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -131,20 +132,26 @@ export const ReqifPanel: React.FC<LanguagePanelProps> = ({
             gap: "6px",
           }}
         >
-          {specRelations.map((rel, idx) => (
-            <div
-              key={`${rel.identifier}-${idx}`}
-              style={{
-                padding: "7px 10px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-              }}
-            >
-              {rel.sourceId} → {rel.targetId}
+          {specRelations.length === 0 ? (
+            <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>
+              {computed.error ?? "No ReqIF trace relations parsed."}
             </div>
-          ))}
+          ) : (
+            specRelations.map((rel, idx) => (
+              <div
+                key={`${rel.identifier}-${idx}`}
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: "6px",
+                  background: "var(--ms-bg-alt)",
+                  border: "1px solid var(--ms-border)",
+                  fontFamily: "var(--ms-font-mono)",
+                }}
+              >
+                {rel.sourceId} → {rel.targetId}
+              </div>
+            ))
+          )}
         </div>
       )}
 
@@ -152,6 +159,7 @@ export const ReqifPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -159,19 +167,25 @@ export const ReqifPanel: React.FC<LanguagePanelProps> = ({
             gap: "6px",
           }}
         >
-          {specTypes.map((st, idx) => (
-            <div
-              key={`${st.identifier}-${idx}`}
-              style={{
-                padding: "7px 10px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-              }}
-            >
-              <strong>{st.longName ?? st.identifier}</strong>
+          {specTypes.length === 0 ? (
+            <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>
+              {computed.error ?? "No ReqIF specification types parsed."}
             </div>
-          ))}
+          ) : (
+            specTypes.map((st, idx) => (
+              <div
+                key={`${st.identifier}-${idx}`}
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: "6px",
+                  background: "var(--ms-bg-alt)",
+                  border: "1px solid var(--ms-border)",
+                }}
+              >
+                <strong>{st.longName ?? st.identifier}</strong>
+              </div>
+            ))
+          )}
         </div>
       )}
     </PanelShell>

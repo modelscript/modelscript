@@ -59,8 +59,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -118,7 +132,38 @@ function collectAllWasmErrors(rootNode: unknown) {
   ];
 }
 
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function pdbSpanToLspRange(
+  range: { startLine: number; startColumn: number; endLine: number; endColumn: number } | undefined,
+  lines: string[],
+  fallbackLine = 0,
+): LspRange {
+  if (!range) return trimmedLineRange(lines, fallbackLine);
+  const startLine = Math.max(0, range.startLine - 1);
+  const startCol = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(startLine, range.endLine - 1);
+  const endLineLen = (lines[endLine] ?? "").trimEnd().length;
+  const rawEndCol = range.endColumn > 1 ? range.endColumn - 1 : endLineLen;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validatePdb(text: string, sourceFile?: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getPdbWasmParser().parse(text);
     const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => ({
@@ -128,6 +173,7 @@ export function validatePdb(text: string, sourceFile?: string): LspDiagnostic[] 
       },
       severity: 1,
       code: "M9250",
+      rule: "parse-error",
       source: "pdb-parser",
       message: err.message,
     }));
@@ -138,38 +184,34 @@ export function validatePdb(text: string, sourceFile?: string): LspDiagnostic[] 
     );
 
     const lintDiags: LspDiagnostic[] = diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: pdbSpanToLspRange(d.range, lines),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "pdb-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
     return [...syntaxDiags, ...lintDiags];
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "M9250",
+        rule: "parse-error",
         source: "pdb-parser",
         message: `PDB/mmCIF parse error: ${errMsg}`,
       },
@@ -180,28 +222,21 @@ export function validatePdb(text: string, sourceFile?: string): LspDiagnostic[] 
 export function getPdbDocumentSymbols(text: string, sourceFile?: string): LspDocumentSymbol[] {
   const doc = parsePdb(text, sourceFile);
   const bio = solveProteinBiophysics(doc);
+  const lines = text.split(/\r?\n/);
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
   };
 
   const chainSymbols: LspDocumentSymbol[] = [];
   for (const chain of doc.chains) {
-    const startLine = chain.range ? Math.max(0, chain.range.startLine - 1) : 0;
-    const endLine = chain.range ? Math.max(0, chain.range.endLine - 1) : startLine;
-    const cRange: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 80 },
-    };
+    const cRange = pdbSpanToLspRange(chain.range, lines);
 
     const resSymbols: LspDocumentSymbol[] = chain.residues.map((res) => {
-      const rStart = res.range ? Math.max(0, res.range.startLine - 1) : startLine;
-      const rEnd = res.range ? Math.max(0, res.range.endLine - 1) : rStart;
-      const rRange: LspRange = {
-        start: { line: rStart, character: 0 },
-        end: { line: rEnd, character: 80 },
-      };
+      const rRange = pdbSpanToLspRange(res.range, lines, cRange.start.line);
       return {
         name: `${res.resName}${res.resSeq}`,
         detail: `${res.atoms.length} atoms (${res.oneLetterCode})`,

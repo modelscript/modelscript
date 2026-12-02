@@ -8,6 +8,8 @@ export interface CstDiagramNodeLike {
   endIndex?: number | undefined;
   children?: readonly CstDiagramNodeLike[] | undefined;
   namedChildren?: readonly CstDiagramNodeLike[] | undefined;
+  childCount?: number | undefined;
+  child?: ((index: number) => CstDiagramNodeLike | null) | undefined;
   parent?: CstDiagramNodeLike | null | undefined;
 }
 
@@ -36,7 +38,17 @@ export type StyledEdgeFn = (
 ) => unknown;
 
 function getCstChildren(node: CstNodeLike | null | undefined): readonly CstNodeLike[] {
-  return Array.isArray(node?.children) ? node.children : [];
+  if (!node) return [];
+  if (Array.isArray(node.children)) return node.children;
+  if (typeof node.childCount === "number" && typeof node.child === "function") {
+    const out: CstNodeLike[] = [];
+    for (let i = 0; i < node.childCount; i++) {
+      const c = node.child(i);
+      if (c) out.push(c);
+    }
+    return out;
+  }
+  return [];
 }
 
 function findCstChild(node: CstNodeLike | null | undefined, type: string): CstNodeLike | undefined {
@@ -87,7 +99,7 @@ export function buildScadDiagramFromCst(
   const unwrapStmt = (node: CstNodeLike | null | undefined): CstNodeLike | null => {
     if (!node) return null;
     if (node.type === "Statement") {
-      return getCstChildren(node).find((c) => c.isNamed) ?? null;
+      return getCstChildren(node).find((c) => c.isNamed !== false) ?? null;
     }
     return node;
   };
@@ -152,7 +164,7 @@ export function buildScadDiagramFromCst(
         (c) =>
           c.type === "TagPortOp" || c.type === "BooleanOp" || c.type === "TransformOp" || c.type === "LinearExtrudeOp",
       );
-      const bodyNodes = children.filter((c) => c !== opNode && c.isNamed);
+      const bodyNodes = children.filter((c) => c !== opNode && c.isNamed !== false);
       let nextParentId = parentId;
 
       if (opNode?.type === "TagPortOp") {
@@ -248,7 +260,7 @@ export function buildScadDiagramFromCst(
     }
 
     if (node.type === "PrimarySolid") {
-      const target = getCstChildren(node).find((c) => c.isNamed);
+      const target = getCstChildren(node).find((c) => c.isNamed !== false);
       if (target) visitScadNode(target, parentId);
       return;
     }

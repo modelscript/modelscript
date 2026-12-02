@@ -10,6 +10,7 @@ import {
   autoPlaceNetlist,
   autoRouteLayout,
   buildGerber3dScene,
+  buildPcb3dScene,
   runPcbTapeout,
   type PCBLayout,
   type Pcb3dSceneResult,
@@ -109,12 +110,14 @@ export async function runPcbDialectPipeline(
     heatmapEnabled?: boolean | undefined;
     layerPeelMm?: number | undefined;
     includeVrSignoffOverlays?: boolean | undefined;
+    sceneOnly?: boolean | undefined;
   },
 ): Promise<PcbDialectSceneAndTapeout> {
   const boardName = options?.activeFileName?.replace(/\.[^.]+$/, "") || "PCB_Board";
   const heatmapEnabled = Boolean(options?.heatmapEnabled);
   const layerPeelMm = options?.layerPeelMm ?? 0;
-  const includeVrSignoffOverlays = options?.includeVrSignoffOverlays !== false;
+  const includeVrSignoffOverlays = Boolean(options?.includeVrSignoffOverlays);
+  const sceneOnly = Boolean(options?.sceneOnly);
   const tapeoutOpts: PcbTapeoutOptions = {
     boardName,
     drcPreset: options?.drcPreset ?? "standard",
@@ -198,6 +201,28 @@ export async function runPcbDialectPipeline(
       }
       netHeatmap = Object.keys(rawScores).length > 0 ? normalizeHeatmapScores(rawScores) : computeLayoutHeatmap(layout);
     }
+    if (sceneOnly && !includeVrSignoffOverlays) {
+      const scene3d = buildPcb3dScene(layout, {
+        solderMaskColor: tapeoutOpts.solderMaskColor,
+        detailLevel: tapeoutOpts.detailLevel,
+        netHeatmap,
+        modelAssets: options?.projectFiles,
+      });
+      const sceneConverted = toCadScene(scene3d);
+      const peeledComponents =
+        layerPeelMm > 0
+          ? applyLayerPeelTo3dComponents(sceneConverted.components, layerPeelMm)
+          : sceneConverted.components;
+      return {
+        dialect,
+        components: peeledComponents,
+        tour: sceneConverted.tour,
+        callouts: sceneConverted.callouts,
+        tapeout: null,
+        gerberSummary: null,
+      };
+    }
+
     const tapeout = runPcbTapeout(layout, { ...tapeoutOpts, netHeatmap, sourceFormat: "KiCad PCB" });
     const sceneConverted = toCadScene(tapeout.scene3d);
     const peeledComponents =
@@ -207,7 +232,7 @@ export async function runPcbDialectPipeline(
     let mergedCallouts = sceneConverted.callouts;
     if (includeVrSignoffOverlays) {
       try {
-        const vrOverlays = buildKiCadVrSignoffOverlays(board);
+        const vrOverlays = buildKiCadVrSignoffOverlays(board, { maxPins: 32 });
         const overlayCallouts: CalloutPin3D[] = vrOverlays.pins.map((pin) => ({
           id: pin.id,
           code: pin.kind.toUpperCase(),

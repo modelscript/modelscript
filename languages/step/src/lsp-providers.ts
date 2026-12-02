@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { lintStepContent, type StepDiagnosticTag, type StepRelatedLocation } from "./lints/step-linter.js";
 import { parseStepReferences, scanStepEntities, STEP_SCHEMA } from "./schema.js";
 import { splitStepArgs } from "./step-utils.js";
 
@@ -471,8 +472,12 @@ export function getStepCodeLenses(
 export interface StepLspDiagnostic {
   severity: 1 | 2 | 3 | 4;
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
+  code?: string | number | undefined;
+  rule?: string | undefined;
   message: string;
   source: string;
+  tags?: StepDiagnosticTag[] | undefined;
+  relatedInformation?: StepRelatedLocation[] | undefined;
 }
 
 const KNOWN_ISO10303_ENTITIES = new Set<string>([
@@ -636,6 +641,8 @@ export function validateStepReferencesAndSchema(
       diagnostics.push({
         severity: 1,
         range: { start: positionAt(ref.startOffset), end: positionAt(ref.endOffset) },
+        code: "T1005",
+        rule: "unresolved-entity-reference",
         message: `Reference to undefined entity '${ref.id}'`,
         source: "step",
       });
@@ -693,6 +700,8 @@ export function validateStepReferencesAndSchema(
               start: positionAt(typeStartOffset),
               end: positionAt(typeStartOffset + def.type.length),
             },
+            code: "T1001",
+            rule: "step-schema-arity",
             message: `Schema violation for ${def.type}: expected ${expectedLabel} arguments, got ${argCount}.`,
             source: "step",
           });
@@ -711,6 +720,8 @@ export function validateStepReferencesAndSchema(
           start: positionAt(typeStartOffset),
           end: positionAt(typeStartOffset + def.type.length),
         },
+        code: "T1008",
+        rule: "undefined-step-entity-type",
         message: `Undefined STEP entity type '${def.type}'`,
         source: "step",
       });
@@ -718,6 +729,47 @@ export function validateStepReferencesAndSchema(
   }
 
   return diagnostics;
+}
+
+/**
+ * Validates STEP content with both reference/schema checks and `lintStepContent`,
+ * propagating `code`, `rule`, `tags`, and `relatedInformation`.
+ */
+export function validateStep(
+  text: string,
+  positionAt: (offset: number) => { line: number; character: number } = (off) => offsetToPos(text, off),
+): StepLspDiagnostic[] {
+  const refSchemaDiags = validateStepReferencesAndSchema(text, positionAt);
+  const lines = text.split(/\r?\n/);
+  const lintDiags: StepLspDiagnostic[] = lintStepContent(text)
+    .filter((d) => d.code !== "T1007")
+    .map((d) => {
+      const startLine = Math.max(0, d.line - 1);
+      const startChar = Math.max(0, d.column - 1);
+      const endLine = Math.max(startLine, (d.endLine ?? d.line) - 1);
+      let endChar =
+        d.endColumn !== undefined
+          ? Math.max(startLine === endLine ? startChar + 1 : 0, d.endColumn - 1)
+          : Math.max(startChar + 1, (lines[endLine] ?? "").trimEnd().length);
+      if (endLine === startLine && endChar <= startChar) {
+        endChar = Math.max(startChar + 1, (lines[startLine] ?? "").trimEnd().length);
+      }
+      return {
+        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        code: d.code,
+        rule: d.rule,
+        message: d.message,
+        source: "step",
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
+      };
+    });
+
+  return [...refSchemaDiags, ...lintDiags];
 }
 
 export function findStepEntityDefSpanInDocuments(

@@ -62,6 +62,10 @@
       "types": "./dist/simulation/wasm_verifier.d.ts",
       "default": "./dist/simulation/wasm_verifier.js"
     },
+    "./procedural-vm": {
+      "types": "./dist/simulation/wasm_procedural_vm.d.ts",
+      "default": "./dist/simulation/wasm_procedural_vm.js"
+    },
     "./zonotope-reach": {
       "types": "./dist/analysis/wasm_zonotope_reach.d.ts",
       "default": "./dist/analysis/wasm_zonotope_reach.js"

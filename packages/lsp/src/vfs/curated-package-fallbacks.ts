@@ -6,6 +6,8 @@
  * workspaces where local `.zip` archives or registry endpoints are unavailable.
  */
 
+import { C_STD_LIB_HEADERS, C_STD_LIB_NAME, C_STD_LIB_VERSION } from "@modelscript/c/stdlib";
+
 export interface CuratedCatalogMeta {
   packageName: string;
   version: string;
@@ -17,7 +19,18 @@ export interface CuratedCatalogMeta {
 
 const SVG_ATTRS = 'xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"';
 
+const C_STD_LIB_VFS_FILES: Record<string, string> = Object.fromEntries(
+  Object.entries(C_STD_LIB_HEADERS).map(([rel, src]) => [`include/${rel}`, src]),
+);
+
 export const CURATED_PACKAGE_FALLBACKS: Record<string, CuratedCatalogMeta> = {
+  libc: {
+    packageName: C_STD_LIB_NAME,
+    version: C_STD_LIB_VERSION,
+    filename: `${C_STD_LIB_NAME}-${C_STD_LIB_VERSION}.zip`,
+    language: "c",
+    files: C_STD_LIB_VFS_FILES,
+  },
   PlanarMechanics: {
     packageName: "PlanarMechanics",
     version: "1.6.1",
@@ -196,82 +209,112 @@ end Buildings;
     filename: "SPICE-Standard-1.0.0.zip",
     language: "spice",
     files: {
-      "SPICE/package.mo": `package SPICE "Standard discrete semiconductor, BJT, MOSFET & op-amp behavioral models"
-  connector Pin "Electrical node pin"
-    Real v "Node potential [V]";
-    flow Real i "Pin current [A]";
-  end Pin;
+      "diodes.lib": `* SPICE-Standard Diodes Library
+* Switching, rectifier, Schottky, Zener, and LED models
 
-  package Semiconductors "Discrete diodes and transistors"
-    model Diode1N4148 "High-speed silicon switching diode (1N4148)"
-      parameter Real Is = 2.52e-9 "Saturation current [A]";
-      parameter Real Vt = 0.02585 "Thermal voltage [V]";
-      SPICE.Pin p;
-      SPICE.Pin n;
-    equation
-      p.i + n.i = 0;
-      p.i = Is * (exp((p.v - n.v) / (1.752 * Vt)) - 1);
-    end Diode1N4148;
+.MODEL D1N4148 D(IS=2.52E-9 RS=0.568 N=1.752 BV=100 IBV=100U CJO=4P VJ=0.7 M=0.33 TT=6N)
+.MODEL D1N4001 D(IS=14.11E-9 RS=0.03389 N=1.984 BV=50 IBV=10U CJO=25.89P VJ=0.7 M=0.33 TT=5.7U)
+.MODEL D1N4007 D(IS=7.02E-9 RS=0.034 N=1.8 BV=1000 IBV=5U CJO=10P VJ=0.7 M=0.33 TT=2U)
+.MODEL D1N5819 D(IS=31.7U RS=0.05 N=1.05 BV=40 IBV=1M CJO=110P VJ=0.4 M=0.4)
+.MODEL D1N4733A D(IS=1E-14 RS=1.2 N=1.0 BV=5.1 IBV=20M CJO=100P)
+.MODEL DBAV99 D(IS=2.5E-9 RS=0.6 N=1.75 BV=85 IBV=10U CJO=1.5P TT=4N)
+.MODEL LED_RED D(IS=9.32E-12 RS=4.2 N=3.73 BV=5 IBV=10U CJO=20P)
+.MODEL LED_GREEN D(IS=1.2E-12 RS=3.8 N=3.9 BV=5 IBV=10U CJO=18P)
+`,
+      "bjt.lib": `* SPICE-Standard Bipolar Junction Transistors (BJT) Library
+* General-purpose NPN and PNP small-signal and power BJTs
 
-    model Transistor2N2222 "General-purpose NPN bipolar junction transistor (2N2222)"
-      parameter Real Bf = 200 "Forward current gain";
-      SPICE.Pin c;
-      SPICE.Pin b;
-      SPICE.Pin e;
-    equation
-      c.i = Bf * b.i;
-      c.i + b.i + e.i = 0;
-      b.v - e.v = 0.7;
-    end Transistor2N2222;
+.MODEL Q2N2222 NPN(IS=14.34F BF=255.9 VAF=74.03 IKF=0.2847 ISE=14.34F NE=1.307 BR=6.092 VAR=24 ISC=0 NC=2 RB=10 RC=1 RE=0.2 CJE=22P VJE=0.75 MJE=0.33 CJC=7.3P VJC=0.75 MJC=0.33 TF=411P TR=46.9N)
+.MODEL Q2N2907 PNP(IS=650.6E-18 BF=231.7 VAF=115.7 IKF=1.079 ISE=54.81F NE=1.829 BR=3.563 RB=10 RC=0.715 RE=0.2 CJE=19.82P VJE=0.75 MJE=0.33 CJC=14.7P VJC=0.75 MJC=0.53 TF=603.7P TR=111.3N)
+.MODEL Q2N3904 NPN(IS=6.734F BF=416.4 VAF=74.03 IKF=0.06678 ISE=6.734F NE=1.259 BR=0.7371 RB=10 RC=1 RE=0.2 CJE=4.493P VJE=0.75 MJE=0.2593 CJC=3.638P VJC=0.75 MJC=0.3085 TF=301.2P TR=239.5N)
+.MODEL Q2N3906 PNP(IS=1.41F BF=180.7 VAF=18.7 IKF=0.08 ISE=1.41F NE=1.5 BR=4.977 RB=10 RC=2.6 RE=0.5 CJE=8.06P VJE=0.75 MJE=0.33 CJC=10.4P VJC=0.75 MJC=0.33 TF=179.3P TR=66.4N)
+.MODEL QBC547B NPN(IS=23.9F BF=294.3 VAF=63.2 IKF=0.135 ISE=23.9F NE=1.54 BR=7.94 RB=10 RC=0.5 RE=0.3 CJE=12P CJC=4.5P TF=450P TR=50N)
+.MODEL QBC557B PNP(IS=20F BF=270 VAF=45 IKF=0.12 ISE=20F NE=1.5 BR=5 RB=10 RC=0.6 RE=0.3 CJE=11P CJC=5P TF=500P TR=60N)
+.MODEL QTIP31C NPN(IS=100F BF=80 VAF=100 IKF=3.0 RB=2 RC=0.05 RE=0.02 CJE=120P CJC=60P TF=5N TR=200N)
+.MODEL QTIP32C PNP(IS=100F BF=80 VAF=100 IKF=3.0 RB=2 RC=0.05 RE=0.02 CJE=120P CJC=60P TF=5N TR=200N)
+`,
+      "mosfet.lib": `* SPICE-Standard MOSFET & JFET Library
+* Small-signal, logic-level, and power FETs
 
-    model MOSFET_NMOS "Enhancement-mode N-channel MOSFET behavioral device"
-      parameter Real Vth = 1.5 "Threshold voltage [V]";
-      parameter Real Kp = 2e-3 "Transconductance parameter [A/V2]";
-      SPICE.Pin d;
-      SPICE.Pin g;
-      SPICE.Pin s;
-    equation
-      g.i = 0;
-      d.i + s.i = 0;
-      d.i = if g.v - s.v > Vth then 0.5 * Kp * (g.v - s.v - Vth) ^ 2 else 0;
-    end MOSFET_NMOS;
-  end Semiconductors;
+.MODEL M2N7000 NMOS(VTO=2.1 KP=0.32 LAMBDA=0.01 RD=0.5 RS=0.5 CGSO=15P CGDO=4P CBD=20P)
+.MODEL MBS170 NMOS(VTO=2.0 KP=0.35 LAMBDA=0.015 RD=0.4 RS=0.4 CGSO=18P CGDO=5P CBD=22P)
+.MODEL MBSS138 NMOS(VTO=1.3 KP=0.45 LAMBDA=0.01 RD=0.8 RS=0.8 CGSO=12P CGDO=3P CBD=15P)
+.MODEL MIRF540N NMOS(VTO=3.5 KP=22.0 LAMBDA=0.005 RD=0.03 RS=0.015 CGSO=800P CGDO=120P CBD=500P)
+.MODEL MIRF9540N PMOS(VTO=-3.5 KP=14.0 LAMBDA=0.005 RD=0.06 RS=0.025 CGSO=900P CGDO=150P CBD=600P)
+.MODEL J2N5457 NJF(VTO=-1.5 BETA=1.125M LAMBDA=2.3M RD=1 RS=1 CGS=4.6P CGD=4P)
+`,
+      "opamps.lib": `* SPICE-Standard Operational Amplifiers, Comparators & Analog ICs
+* Behavioral macromodels
 
-  package OpAmps "Operational amplifier macromodels"
-    model LM741 "Classic general-purpose operational amplifier macromodel"
-      parameter Real Av = 200000 "Open-loop voltage gain";
-      SPICE.Pin in_p;
-      SPICE.Pin in_n;
-      SPICE.Pin out;
-    equation
-      in_p.i = 0;
-      in_n.i = 0;
-      out.v = Av * (in_p.v - in_n.v);
-    end LM741;
-  end OpAmps;
+.SUBCKT LM741 INP INN VCC VEE OUT
+RIN INP INN 2MEG
+EGAIN NINT 0 INP INN 200K
+RP1 NINT NPOLE 1K
+CP1 NPOLE 0 15.9U
+EOUT OUT 0 NPOLE 0 1
+ROUT OUT 0 75
+.ENDS LM741
 
-  package Examples "Runnable analog & mixed-signal SPICE stages"
-    model ActiveClampStage "NMOS switching stage with 1N4148 clamp diode and LM741 buffer"
-      SPICE.Semiconductors.MOSFET_NMOS nmos1(Vth = 1.5) annotation(Placement(transformation(extent={{-68,-14},{-42,14}})));
-      SPICE.Semiconductors.Diode1N4148 clampDiode annotation(Placement(transformation(extent={{-10,14},{14,34}})));
-      SPICE.OpAmps.LM741 bufferAmp annotation(Placement(transformation(extent={{44,-14},{74,14}})));
-    equation
-      nmos1.s.v = 0;
-      nmos1.g.v = 3.3 * sin(62.83 * time);
-      clampDiode.n.v = 5.0;
-      connect(nmos1.d, clampDiode.p) annotation(Line(points={{-42,8},{-24,8},{-24,24},{-10,24}}, color={37,99,235}));
-      connect(nmos1.d, bufferAmp.in_p) annotation(Line(points={{-42,8},{44,-6}}, color={37,99,235}));
-      connect(bufferAmp.out, bufferAmp.in_n) annotation(Line(points={{74,0},{86,0},{86,26},{32,26},{32,6},{44,6}}, color={37,99,235}));
-    end ActiveClampStage;
-  end Examples;
-end SPICE;
+.SUBCKT TL072 INP INN VCC VEE OUT
+RIN INP INN 1000G
+EGAIN NINT 0 INP INN 200K
+RP1 NINT NPOLE 1K
+CP1 NPOLE 0 5.3U
+EOUT OUT 0 NPOLE 0 1
+ROUT OUT 0 50
+.ENDS TL072
+
+.SUBCKT LM358 INP INN VCC VEE OUT
+RIN INP INN 2MEG
+EGAIN NINT 0 INP INN 100K
+RP1 NINT NPOLE 1K
+CP1 NPOLE 0 15.9U
+EOUT OUT 0 NPOLE 0 1
+ROUT OUT 0 50
+.ENDS LM358
+
+.SUBCKT LM324 INP INN VCC VEE OUT
+RIN INP INN 2MEG
+EGAIN NINT 0 INP INN 100K
+RP1 NINT NPOLE 1K
+CP1 NPOLE 0 15.9U
+EOUT OUT 0 NPOLE 0 1
+ROUT OUT 0 50
+.ENDS LM324
+
+.SUBCKT OP07 INP INN VCC VEE OUT
+RIN INP INN 50MEG
+EGAIN NINT 0 INP INN 400K
+RP1 NINT NPOLE 1K
+CP1 NPOLE 0 26.5U
+EOUT OUT 0 NPOLE 0 1
+ROUT OUT 0 60
+.ENDS OP07
+
+.SUBCKT LM7805 IN GND OUT
+RBIAS IN GND 1K
+VREF NREF GND DC 5.0
+EOUT OUT GND NREF GND 1
+ROUT OUT GND 0.02
+.ENDS LM7805
+`,
+      "examples/SallenKeyFilter.cir": `* Second-Order Sallen-Key Low-Pass Filter (fc = 1 kHz)
+V1 in 0 SIN(0 1.0 1000) AC 1.0
+R1 in n1 10k
+R2 n1 out 10k
+C1 n1 out 15.9n
+C2 out 0 15.9n
+Rload out 0 100k
+.tran 10u 5m
+.ac dec 20 10 100k
+.end
 `,
     },
     icons: {
-      "SPICE.Semiconductors.Diode1N4148": `<svg ${SVG_ATTRS}><line x1="6" y1="32" x2="22" y2="32" stroke="#2563eb" stroke-width="2.5"/><polygon points="22,18 42,32 22,46" stroke="#2563eb" stroke-width="2.5" fill="#dbeafe"/><line x1="42" y1="18" x2="42" y2="46" stroke="#2563eb" stroke-width="3"/><line x1="42" y1="32" x2="58" y2="32" stroke="#2563eb" stroke-width="2.5"/></svg>`,
-      "SPICE.Semiconductors.Transistor2N2222": `<svg ${SVG_ATTRS}><circle cx="34" cy="32" r="20" stroke="#64748b" stroke-width="1.8"/><line x1="8" y1="32" x2="26" y2="32" stroke="#2563eb" stroke-width="2.5"/><line x1="26" y1="18" x2="26" y2="46" stroke="#1e293b" stroke-width="3"/><line x1="26" y1="25" x2="44" y2="12" stroke="#2563eb" stroke-width="2.5"/><line x1="26" y1="39" x2="44" y2="52" stroke="#2563eb" stroke-width="2.5"/><polygon points="43,51 35,50 40,44" fill="#2563eb"/></svg>`,
-      "SPICE.Semiconductors.MOSFET_NMOS": `<svg ${SVG_ATTRS}><line x1="8" y1="40" x2="22" y2="40" stroke="#2563eb" stroke-width="2.5"/><line x1="22" y1="20" x2="22" y2="44" stroke="#1e293b" stroke-width="2.5"/><line x1="28" y1="18" x2="28" y2="46" stroke="#1e293b" stroke-width="2.5" stroke-dasharray="6 3"/><line x1="28" y1="22" x2="48" y2="22" stroke="#2563eb" stroke-width="2.5"/><line x1="48" y1="22" x2="48" y2="10" stroke="#2563eb" stroke-width="2.5"/><line x1="28" y1="42" x2="48" y2="42" stroke="#2563eb" stroke-width="2.5"/><line x1="48" y1="42" x2="48" y2="54" stroke="#2563eb" stroke-width="2.5"/></svg>`,
-      "SPICE.OpAmps.LM741": `<svg ${SVG_ATTRS}><polygon points="14,12 52,32 14,52" stroke="#2563eb" stroke-width="2.5" fill="#eff6ff"/><line x1="4" y1="24" x2="14" y2="24" stroke="#2563eb" stroke-width="2.5"/><line x1="4" y1="40" x2="14" y2="40" stroke="#2563eb" stroke-width="2.5"/><line x1="52" y1="32" x2="60" y2="32" stroke="#2563eb" stroke-width="2.5"/><text x="18" y="28" font-size="12" fill="#ef4444" font-family="monospace">-</text><text x="18" y="44" font-size="12" fill="#2563eb" font-family="monospace">+</text></svg>`,
+      D1N4148: `<svg ${SVG_ATTRS}><line x1="6" y1="32" x2="22" y2="32" stroke="#2563eb" stroke-width="2.5"/><polygon points="22,18 42,32 22,46" stroke="#2563eb" stroke-width="2.5" fill="#dbeafe"/><line x1="42" y1="18" x2="42" y2="46" stroke="#2563eb" stroke-width="3"/><line x1="42" y1="32" x2="58" y2="32" stroke="#2563eb" stroke-width="2.5"/></svg>`,
+      Q2N2222: `<svg ${SVG_ATTRS}><circle cx="34" cy="32" r="20" stroke="#64748b" stroke-width="1.8"/><line x1="8" y1="32" x2="26" y2="32" stroke="#2563eb" stroke-width="2.5"/><line x1="26" y1="18" x2="26" y2="46" stroke="#1e293b" stroke-width="3"/><line x1="26" y1="25" x2="44" y2="12" stroke="#2563eb" stroke-width="2.5"/><line x1="26" y1="39" x2="44" y2="52" stroke="#2563eb" stroke-width="2.5"/><polygon points="43,51 35,50 40,44" fill="#2563eb"/></svg>`,
+      M2N7000: `<svg ${SVG_ATTRS}><line x1="8" y1="40" x2="22" y2="40" stroke="#2563eb" stroke-width="2.5"/><line x1="22" y1="20" x2="22" y2="44" stroke="#1e293b" stroke-width="2.5"/><line x1="28" y1="18" x2="28" y2="46" stroke="#1e293b" stroke-width="2.5" stroke-dasharray="6 3"/><line x1="28" y1="22" x2="48" y2="22" stroke="#2563eb" stroke-width="2.5"/><line x1="48" y1="22" x2="48" y2="10" stroke="#2563eb" stroke-width="2.5"/><line x1="28" y1="42" x2="48" y2="42" stroke="#2563eb" stroke-width="2.5"/><line x1="48" y1="42" x2="48" y2="54" stroke="#2563eb" stroke-width="2.5"/></svg>`,
+      LM741: `<svg ${SVG_ATTRS}><polygon points="14,12 52,32 14,52" stroke="#2563eb" stroke-width="2.5" fill="#eff6ff"/><line x1="4" y1="24" x2="14" y2="24" stroke="#2563eb" stroke-width="2.5"/><line x1="4" y1="40" x2="14" y2="40" stroke="#2563eb" stroke-width="2.5"/><line x1="52" y1="32" x2="60" y2="32" stroke="#2563eb" stroke-width="2.5"/><text x="18" y="28" font-size="12" fill="#ef4444" font-family="monospace">-</text><text x="18" y="44" font-size="12" fill="#2563eb" font-family="monospace">+</text></svg>`,
     },
   },
 

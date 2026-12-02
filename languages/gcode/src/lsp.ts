@@ -51,12 +51,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -155,19 +169,39 @@ function buildGCodeCstIndex(content: string): GCodeCstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
+function resolveGCodeEndChar(
+  rawLines: string[],
+  entry: CstLineEntry | undefined,
+  lineIdx: number,
+  startChar: number,
+  startOffset: number,
+  endOffset: number,
+): number {
+  const rawLine = rawLines[lineIdx] ?? "";
+  const trimmedEnd = rawLine.trimEnd().length;
+  const lineEnd = entry?.endCol ?? trimmedEnd;
+  if (endOffset > startOffset) {
+    const spanEnd = startChar + (endOffset - startOffset);
+    return Math.max(startChar + 1, lineEnd > startChar ? Math.min(lineEnd, spanEnd) : spanEnd);
+  }
+  return lineEnd > startChar ? lineEnd : Math.max(startChar + 1, rawLine.length);
+}
+
 /**
  * Validates an RS-274 / ISO 6983 G-code document and returns LSP diagnostics.
  */
 export function validateGCode(content: string, _uri = "program.nc"): LspDiagnostic[] {
   const diags = lintGCode(content);
   const cstIndex = buildGCodeCstIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   const lspDiags: LspDiagnostic[] = diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
     const entry = cstIndex.byRow.get(lineIdx);
-    const startChar = Math.max(0, d.column - 1);
-    const maxEnd = entry?.endCol ?? startChar + Math.max(1, d.endOffset - d.startOffset);
-    const endChar = Math.max(startChar + 1, Math.min(maxEnd, startChar + Math.max(1, d.endOffset - d.startOffset)));
+    const firstNonWs = (rawLines[lineIdx] ?? "").search(/\S/);
+    const startChar =
+      d.column > 1 ? Math.max(0, d.column - 1) : (entry?.startCol ?? (firstNonWs >= 0 ? firstNonWs : 0));
+    const endChar = resolveGCodeEndChar(rawLines, entry, lineIdx, startChar, d.startOffset, d.endOffset);
     return {
       range: {
         start: { line: lineIdx, character: startChar },
@@ -177,6 +211,11 @@ export function validateGCode(content: string, _uri = "program.nc"): LspDiagnost
       code: d.id,
       source: "modelscript-gcode",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 
@@ -185,10 +224,11 @@ export function validateGCode(content: string, _uri = "program.nc"): LspDiagnost
     for (const fd of formalResult.diagnostics) {
       const lineIdx = Math.max(0, fd.line - 1);
       const entry = cstIndex.byRow.get(lineIdx);
-      const startChar = Math.max(0, fd.column - 1);
-      const spanLen = Math.max(1, fd.endOffset - fd.startOffset);
-      const maxEnd = entry?.endCol ?? startChar + spanLen;
-      const endChar = Math.max(startChar + 1, Math.min(maxEnd, startChar + spanLen));
+      const firstNonWs = (rawLines[lineIdx] ?? "").search(/\S/);
+      const startChar =
+        fd.column > 1 ? Math.max(0, fd.column - 1) : (entry?.startCol ?? (firstNonWs >= 0 ? firstNonWs : 0));
+      const endChar = resolveGCodeEndChar(rawLines, entry, lineIdx, startChar, fd.startOffset, fd.endOffset);
+      const rule = fd.rule ?? fd.code.toLowerCase().replace(/_/g, "-");
       lspDiags.push({
         range: {
           start: { line: lineIdx, character: startChar },
@@ -196,8 +236,13 @@ export function validateGCode(content: string, _uri = "program.nc"): LspDiagnost
         },
         severity: fd.severity === "error" ? 1 : 2,
         code: fd.code,
+        rule,
         source: "modelscript-gcode",
         message: fd.message,
+        ...(fd.tags !== undefined && fd.tags.length > 0 ? { tags: fd.tags } : {}),
+        ...(fd.relatedInformation !== undefined && fd.relatedInformation.length > 0
+          ? { relatedInformation: fd.relatedInformation }
+          : {}),
       });
     }
   } catch {

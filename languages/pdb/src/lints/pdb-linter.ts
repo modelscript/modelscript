@@ -9,11 +9,29 @@ import { parsePdb } from "../parser/pdb-parser.js";
 import type {
   PdbAtom,
   PdbDocument,
+  PdbRange,
   PdbResidue,
   PdbStructure,
   RamachandranAngle,
   RamachandranRegion,
 } from "../types.js";
+
+function toRelatedLocation(
+  message: string,
+  range: PdbRange | undefined,
+): NonNullable<DiagnosticItem["relatedInformation"]>[number] | undefined {
+  if (!range) return undefined;
+  return {
+    message,
+    ...(range.endOffset !== undefined && range.startOffset !== undefined && range.endOffset > range.startOffset
+      ? { startOffset: range.startOffset, endOffset: range.endOffset }
+      : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
 
 export function atomDistance(a: PdbAtom, b: PdbAtom): number {
   const dx = a.x - b.x;
@@ -200,27 +218,29 @@ export function lintPdb(input: PdbStructure | PdbDocument | string): DiagnosticI
   }
 
   // M9259: Duplicate atom serial, M9253: Invalid occupancy, M9254: Non-positive B-factor
-  const seenSerialsByModel = new Map<number, Set<number>>();
+  const seenSerialsByModel = new Map<number, Map<number, PdbRange | undefined>>();
   const allSerials = new Set<number>();
 
   for (const atom of allAtoms) {
     allSerials.add(atom.serial);
     const modelId = atom.modelNum ?? 1;
-    let modelSet = seenSerialsByModel.get(modelId);
-    if (!modelSet) {
-      modelSet = new Set<number>();
-      seenSerialsByModel.set(modelId, modelSet);
+    let modelMap = seenSerialsByModel.get(modelId);
+    if (!modelMap) {
+      modelMap = new Map<number, PdbRange | undefined>();
+      seenSerialsByModel.set(modelId, modelMap);
     }
-    if (modelSet.has(atom.serial)) {
+    if (modelMap.has(atom.serial)) {
+      const rel = toRelatedLocation(`First declaration of atom serial '${atom.serial}'.`, modelMap.get(atom.serial));
       diagnostics.push({
         code: PdbErrorCode.DUPLICATE_ATOM_SERIAL.code,
         rule: PdbErrorCode.DUPLICATE_ATOM_SERIAL.rule,
         severity: PdbErrorCode.DUPLICATE_ATOM_SERIAL.severity,
         message: PdbErrorCode.DUPLICATE_ATOM_SERIAL.message(atom.serial, atom.name),
         ...(atom.range ? { range: atom.range } : {}),
+        ...(rel ? { relatedInformation: [rel] } : {}),
       });
     } else {
-      modelSet.add(atom.serial);
+      modelMap.set(atom.serial, atom.range);
     }
 
     if (atom.occupancy < 0.0 || atom.occupancy > 1.0) {
@@ -274,6 +294,7 @@ export function lintPdb(input: PdbStructure | PdbDocument | string): DiagnosticI
       if (cAtom && nAtom) {
         const dist = atomDistance(cAtom, nAtom);
         if (dist > 2.0) {
+          const rel = toRelatedLocation(`Preceding residue '${resA.resName}${resA.resSeq}' C atom.`, resA.range);
           diagnostics.push({
             code: PdbErrorCode.BROKEN_PEPTIDE_BACKBONE.code,
             rule: PdbErrorCode.BROKEN_PEPTIDE_BACKBONE.rule,
@@ -287,6 +308,7 @@ export function lintPdb(input: PdbStructure | PdbDocument | string): DiagnosticI
               dist.toFixed(2),
             ),
             ...(resB.range ? { range: resB.range } : {}),
+            ...(rel ? { relatedInformation: [rel] } : {}),
           });
         }
       }
@@ -390,6 +412,10 @@ export function lintPdb(input: PdbStructure | PdbDocument | string): DiagnosticI
 
       const dist = atomDistance(a, b);
       if (dist < 1.2) {
+        const rel = toRelatedLocation(
+          `Clashing partner atom '${a.resName}${a.resSeq}.${a.name}' (serial ${a.serial}).`,
+          a.range,
+        );
         diagnostics.push({
           code: PdbErrorCode.STERIC_CLASH.code,
           rule: PdbErrorCode.STERIC_CLASH.rule,
@@ -402,6 +428,7 @@ export function lintPdb(input: PdbStructure | PdbDocument | string): DiagnosticI
             dist.toFixed(2),
           ),
           ...(b.range ? { range: b.range } : {}),
+          ...(rel ? { relatedInformation: [rel] } : {}),
         });
       }
     }

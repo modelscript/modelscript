@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -112,6 +114,59 @@ export const IhexPanel: React.FC<LanguagePanelProps> = ({
   }, [computed.solved, computed.lints]);
 
   const segments = computed.solved?.memoryMap.segments ?? [];
+  type SegmentRow = (typeof segments)[number];
+
+  const segmentColumns = useMemo<PanelDataGridColumn<SegmentRow>[]>(
+    () => [
+      { key: "index", label: "Seg", mono: true, sortValue: (s) => s.index, render: (s) => `#${s.index}` },
+      {
+        key: "startAddress",
+        label: "Start",
+        mono: true,
+        sortValue: (s) => s.startAddress,
+        render: (s) => `0x${hexDword(s.startAddress)}`,
+      },
+      {
+        key: "endAddress",
+        label: "End",
+        mono: true,
+        sortValue: (s) => s.endAddress,
+        render: (s) => `0x${hexDword(s.endAddress)}`,
+      },
+      {
+        key: "length",
+        label: "Length",
+        mono: true,
+        align: "right",
+        sortValue: (s) => s.length,
+        render: (s) => `${s.length} B`,
+      },
+      {
+        key: "crc32",
+        label: "CRC-32",
+        mono: true,
+        sortValue: (s) => `0x${hexDword(s.crc32)}`,
+        render: (s) => `0x${hexDword(s.crc32)}`,
+      },
+      {
+        key: "fletcher16",
+        label: "Fletcher-16",
+        mono: true,
+        sortValue: (s) => `0x${s.fletcher16.toString(16).toUpperCase().padStart(4, "0")}`,
+        render: (s) => `0x${s.fletcher16.toString(16).toUpperCase().padStart(4, "0")}`,
+      },
+      {
+        key: "recordCount",
+        label: "Records",
+        mono: true,
+        align: "right",
+        sortValue: (s) => s.recordCount,
+        render: (s) => s.recordCount,
+      },
+    ],
+    [],
+  );
+
   const activeSegment = segments[Math.min(selectedSegIdx, Math.max(0, segments.length - 1))];
   const dumpRows = useMemo(() => {
     if (!activeSegment) return [];
@@ -172,7 +227,16 @@ export const IhexPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "dump" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px", fontFamily: "monospace", fontSize: "11px" }}>
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            padding: "10px 12px",
+            fontFamily: "monospace",
+            fontSize: "11px",
+          }}
+        >
           {segments.length > 1 && (
             <div style={{ marginBottom: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
               {segments.map((seg) => (
@@ -226,62 +290,53 @@ export const IhexPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "segments" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px", fontFamily: "monospace" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Seg</th>
-                <th style={{ padding: "5px 6px" }}>Start</th>
-                <th style={{ padding: "5px 6px" }}>End</th>
-                <th style={{ padding: "5px 6px" }}>Length</th>
-                <th style={{ padding: "5px 6px" }}>CRC-32</th>
-                <th style={{ padding: "5px 6px" }}>Fletcher-16</th>
-                <th style={{ padding: "5px 6px" }}>Records</th>
-              </tr>
-            </thead>
-            <tbody>
-              {segments.map((seg) => (
-                <tr
-                  key={seg.index}
-                  onClick={() => host.onRevealLine?.(seg.startLine)}
-                  style={{ borderBottom: "1px solid var(--ms-border)", cursor: "pointer" }}
-                >
-                  <td style={{ padding: "5px 6px" }}>#{seg.index}</td>
-                  <td style={{ padding: "5px 6px" }}>0x{hexDword(seg.startAddress)}</td>
-                  <td style={{ padding: "5px 6px" }}>0x{hexDword(seg.endAddress)}</td>
-                  <td style={{ padding: "5px 6px" }}>{seg.length} B</td>
-                  <td style={{ padding: "5px 6px" }}>0x{hexDword(seg.crc32)}</td>
-                  <td style={{ padding: "5px 6px" }}>0x{seg.fletcher16.toString(16).toUpperCase().padStart(4, "0")}</td>
-                  <td style={{ padding: "5px 6px" }}>{seg.recordCount}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={segments}
+          columns={segmentColumns}
+          rowKey={(seg) => `seg-${seg.index}`}
+          onRowClick={host.onRevealLine ? (seg) => seg.startLine && host.onRevealLine?.(seg.startLine) : undefined}
+          searchPlaceholder="Filter segments by index, address, or checksum…"
+          emptyMessage="No Intel HEX segments parsed."
+        />
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px", fontSize: "11px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px", fontSize: "11px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)", padding: "12px 0" }}>
               No diagnostics — all Intel HEX records, checksums, and segments are valid.
             </div>
           ) : (
-            computed.lints.map((diag, i) => (
-              <div
-                key={`${diag.code}-${diag.line}-${i}`}
-                onClick={() => host.onRevealLine?.(diag.line)}
-                style={{
-                  padding: "6px 8px",
-                  marginBottom: "6px",
-                  borderRadius: "4px",
-                  border: "1px solid var(--ms-border)",
-                  cursor: "pointer",
-                }}
-              >
-                <strong>[{diag.code}]</strong> ({diag.severity}) Line {diag.line}: {diag.message}
-              </div>
-            ))
+            computed.lints.map((diag, i) => {
+              const clickable = Boolean(diag.line && host.onRevealLine);
+              return (
+                <div
+                  key={`${diag.code}-${diag.line}-${i}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(diag.line) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(diag.line);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "6px 8px",
+                    marginBottom: "6px",
+                    borderRadius: "4px",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <strong>[{diag.code}]</strong> ({diag.severity}) Line {diag.line}: {diag.message}
+                </div>
+              );
+            })
           )}
         </div>
       )}

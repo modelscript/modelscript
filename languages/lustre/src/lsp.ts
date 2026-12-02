@@ -9,6 +9,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { LUSTRE_OPERATOR_SPECS } from "./catalog/lustre-std-schemas.js";
+import type { LustreDiagnosticTag, LustreRelatedLocation } from "./errors.js";
 import { verifyLustreModule } from "./formal/lustre-verifier.js";
 import { formatClock, lintLustre } from "./lints/index.js";
 import { parseLustre } from "./parser/lustre-parser.js";
@@ -66,8 +67,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LustreDiagnosticTag[] | undefined;
+  relatedInformation?: LustreRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -136,23 +140,35 @@ export function validateLustre(content: string, _uri: string = "program.lus"): L
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
       source: "modelscript-lustre",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 
   try {
     if (program.syntaxErrors.length === 0) {
       const formalResult = verifyLustreModule(content);
+      const lines = content.split(/\r?\n/);
       for (const fd of formalResult.diagnostics) {
-        const line0 = Math.max(0, fd.line - 1);
+        const line0 = Math.min(Math.max(0, fd.line - 1), Math.max(0, lines.length - 1));
+        const lineText = lines[line0] ?? "";
+        let startChar = 0;
+        while (startChar < lineText.length && (lineText[startChar] === " " || lineText[startChar] === "\t")) {
+          startChar++;
+        }
+        if (startChar >= lineText.length) startChar = 0;
+        const endChar = Math.max(startChar + 1, lineText.trimEnd().length);
         lspDiags.push({
           range: {
-            start: { line: line0, character: 0 },
-            end: { line: line0, character: 1 },
+            start: { line: line0, character: startChar },
+            end: { line: line0, character: endChar },
           },
           severity: fd.severity === "error" ? 1 : 2,
           code: fd.code,
+          rule: fd.code.toLowerCase().replace(/_/g, "-"),
           source: "modelscript-lustre",
           message: fd.message,
         });

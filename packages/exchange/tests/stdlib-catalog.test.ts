@@ -63,6 +63,12 @@ test("getStdlibsForLanguage finds language libraries correctly", () => {
   const spiceLibs = getStdlibsForLanguage("spice");
   assert.ok(spiceLibs.length >= 1);
   assert.equal(spiceLibs[0]?.packageName, "SPICE-Standard");
+
+  const cLibs = getStdlibsForLanguage("c");
+  assert.ok(cLibs.length >= 1);
+  assert.equal(cLibs[0]?.packageName, "libc");
+  assert.equal(cLibs[0]?.version, "11.0.0");
+  assert.equal(cLibs[0]?.tier, "tier1_core");
 });
 
 test("getStdlibsByPack groups correctly", () => {

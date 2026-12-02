@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export interface SourceSpan {
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+}
+
 export interface GridCell {
   layer: number;
   row: number;
@@ -14,6 +21,7 @@ export interface DiscretizationData {
   delc: number[];
   top: number;
   botm: number[]; // elevations of bottom for each layer (length = nlay)
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface NpfData {
@@ -25,6 +33,7 @@ export interface NpfData {
   kLayers?: number[] | undefined;
   k33Layers?: number[] | undefined;
   icelltypeLayers?: number[] | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface WellData {
@@ -32,6 +41,7 @@ export interface WellData {
   q: number; // volumetric rate (negative for pumping/extraction, positive for injection)
   name?: string | undefined;
   line?: number | undefined;
+  span?: SourceSpan | undefined;
 }
 
 export interface RiverData {
@@ -40,12 +50,14 @@ export interface RiverData {
   cond: number; // riverbed hydraulic conductance (m^2/day or m^2/s)
   rbot: number; // elevation of bottom of riverbed
   line?: number | undefined;
+  span?: SourceSpan | undefined;
 }
 
 export interface ChdData {
   cell: GridCell;
   head: number; // constant head elevation
   line?: number | undefined;
+  span?: SourceSpan | undefined;
 }
 
 export interface ModflowModel {

@@ -50,12 +50,26 @@ export function lintHecRasWorkspace(workspace: WorkspaceDocumentInput, rootUri?:
         if (!ext) continue;
         const candidate = ext.includes(".") ? ext : `${baseStem}.${ext}`;
         if (!resolveRelativeUri(uri, candidate, docs)) {
+          const first = tokens[0];
+          const last = tokens[tokens.length - 1] as
+            ((typeof tokens)[number] & { endPosition?: { row: number; column: number } }) | undefined;
+          const line = (first?.startPosition?.row ?? 0) + 1;
+          const column = (first?.startPosition?.column ?? 0) + 1;
+          const endLine = (last?.endPosition?.row ?? line - 1) + 1;
+          const lastCol0 =
+            last?.endPosition?.column ??
+            (last?.startPosition?.column ?? column - 1) + Math.max(1, last?.text?.length ?? 1);
+          const endColumn = Math.max(column + 1, lastCol0 + 1);
           diagnostics.push({
             uri,
             code: "HR3001",
             rule: "unresolved-hecras-project-file",
             severity: "error",
             message: `HEC-RAS project references '${candidate}', which was not found in the workspace.`,
+            line,
+            column,
+            endLine,
+            endColumn,
           });
         }
       }
@@ -74,9 +88,13 @@ export function lintHecRasWorkspace(workspace: WorkspaceDocumentInput, rootUri?:
       diagnostics.push({
         uri: geomUri,
         code: String(d.code),
-        rule: "hecras-lint",
+        rule: d.rule,
         severity: d.severity,
         message: d.message,
+        line: d.line,
+        column: d.column,
+        endLine: d.endLine,
+        endColumn: d.endColumn,
       });
     }
   } else if (entries.length === 1) {
@@ -86,9 +104,13 @@ export function lintHecRasWorkspace(workspace: WorkspaceDocumentInput, rootUri?:
         diagnostics.push({
           uri: entries[0]![0],
           code: String(d.code),
-          rule: "hecras-lint",
+          rule: d.rule,
           severity: d.severity,
           message: d.message,
+          line: d.line,
+          column: d.column,
+          endLine: d.endLine,
+          endColumn: d.endColumn,
         });
       }
     }

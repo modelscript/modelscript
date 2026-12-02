@@ -141,11 +141,38 @@ export async function compileScadToSolid(source: string, options?: ScadEvaluatio
   return evaluator.evaluate(tree.rootNode);
 }
 
+function mergeDistributedMeta(
+  outerMeta: SolidSourceMetadata | undefined,
+  innerMeta: SolidSourceMetadata | undefined,
+): SolidSourceMetadata | undefined {
+  if (!outerMeta && !innerMeta) return undefined;
+  return {
+    ...outerMeta,
+    ...innerMeta,
+    color: innerMeta?.color ?? outerMeta?.color,
+  };
+}
+
 function collectSelectableParts(solid: Solid, out: Solid[]): void {
   if (solid.kind === SolidKind.Union) {
     collectSelectableParts(solid.left, out);
     collectSelectableParts(solid.right, out);
     return;
+  }
+  if (solid.kind === SolidKind.Transform || solid.kind === SolidKind.TaggedPatch) {
+    const innerParts: Solid[] = [];
+    collectSelectableParts(solid.child, innerParts);
+    if (innerParts.length > 1) {
+      for (const childPart of innerParts) {
+        out.push({
+          ...solid,
+          name: childPart.name || solid.name,
+          child: childPart,
+          sourceMetadata: mergeDistributedMeta(solid.sourceMetadata, childPart.sourceMetadata),
+        });
+      }
+      return;
+    }
   }
   out.push(solid);
 }

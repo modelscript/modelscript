@@ -37,7 +37,7 @@ import {
   SemanticDiagnosticLineIndex,
   tryDeduplicateOrMergeSemanticDiagnostic,
 } from "./diagnostic-dedup.js";
-import { loadPolyglotCoordinatorProviders } from "./polyglot-coordinator-loader.js";
+import { loadPolyglotCoordinatorProviders, type PolyglotProviderFileHint } from "./polyglot-coordinator-loader.js";
 import {
   collectDroneSimulationParityDiagnosticsImpl,
   collectLiveTggCorrespondenceDiagnosticsImpl,
@@ -572,6 +572,8 @@ export class ValidationService {
         defaultModelicaFacade: this.parserService?.getFacade?.(
           "modelica",
         ) as SyntaxCollectionContext["defaultModelicaFacade"],
+        getFacade: (langId) =>
+          this.parserService?.getFacade?.(langId) as SyntaxCollectionContext["defaultModelicaFacade"],
         console: this.connection.console,
       },
       rootNode,
@@ -677,6 +679,7 @@ export class ValidationService {
       },
       computeTokenEndCharacter: (t, l, c) => this.computeTokenEndCharacter(t, l, c),
       parseIncrementalWasmTree: (u, l, t, p) => this.parseIncrementalWasmTree(u, l, t, p),
+      collectSyntaxErrors: (rootNode, doc, plugin) => this.collectSyntaxErrors(rootNode, doc, plugin),
       indexNativeDslDocument: (u, t, l, d) => this.indexNativeDslDocument(u, t, l, d),
       createDefaultQueryEngine: (l, idx, cst) => this.createDefaultQueryEngine(l, idx, cst),
       syncWorkspaceStateAfterIndex: (e, c, s, n) => this.syncWorkspaceStateAfterIndex(e, c, s, n),
@@ -715,7 +718,7 @@ export class ValidationService {
       convertWasmLintDiagnostics: (w, d, p, t, b) => this.convertWasmLintDiagnostics(w, d, p, t, b),
       reconcileCrossLanguageWasmDiagnostics: (w, idx, eng, ed, eUri, l, t, td, p) =>
         this.reconcileCrossLanguageWasmDiagnostics(w, idx, eng, ed, eUri, l, t, td, p),
-      applyDiagnosticFilters: (d) => this.applyDiagnosticFilters(d),
+      applyDiagnosticFilters: (d, c) => this.applyDiagnosticFilters(d, c),
       filterPendingStdlibDiagnostics: (d, l, t) => this.filterPendingStdlibDiagnostics(d, l, t),
       sendProjectTreeChanged: (u) => this.sendProjectTreeChanged(u),
       postValidateOwl2: (e, t, txt, d) => this.postValidateOwl2(e, t, txt, d),
@@ -774,10 +777,14 @@ export class ValidationService {
   public diagnosticsConfig: DiagnosticsFilterConfig = {};
 
   /**
-   * Applies user diagnostic configuration (`disabledRules`, `crossDomainDrift`, and `maxProblems` / `maxNumberOfProblems`).
+   * Applies user diagnostic configuration (`disabledRules`, `crossDomainDrift`, and `maxProblems` / `maxNumberOfProblems`),
+   * inline suppression directives, and diagnostic metadata enrichment.
    */
-  public applyDiagnosticFilters(diagnostics: Diagnostic[]): Diagnostic[] {
-    return applyDiagnosticFiltersImpl(this.diagnosticsConfig, diagnostics);
+  public applyDiagnosticFilters(
+    diagnostics: Diagnostic[],
+    context?: { text?: string | undefined; langId?: string | undefined; uri?: string | undefined },
+  ): Diagnostic[] {
+    return applyDiagnosticFiltersImpl(this.diagnosticsConfig, diagnostics, context);
   }
 
   /**
@@ -1082,6 +1089,7 @@ export class ValidationService {
         langId,
         text,
       ),
+      { text, langId, uri },
     );
     const unchangedFromPrev =
       prevPublished !== undefined &&
@@ -1635,13 +1643,9 @@ export class ValidationService {
 
   private digitalThreadTimer: ReturnType<typeof setTimeout> | null = null;
   private isDigitalThreadRunning = false;
-  private polyglotProvidersPromise: Promise<Record<string, unknown>> | null = null;
 
-  private getPolyglotProviders(): Promise<Record<string, unknown>> {
-    if (!this.polyglotProvidersPromise) {
-      this.polyglotProvidersPromise = loadPolyglotCoordinatorProviders();
-    }
-    return this.polyglotProvidersPromise;
+  private getPolyglotProviders(files?: ReadonlyArray<PolyglotProviderFileHint>): Promise<Record<string, unknown>> {
+    return loadPolyglotCoordinatorProviders(files);
   }
 
   /**

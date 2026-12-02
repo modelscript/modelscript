@@ -315,7 +315,15 @@ int control_violations(unsigned int u) {
     assert.ok(report.diagnostics.some((d) => d.code === "MISRA_14_1_FLOAT_LOOP_COUNTER"));
     assert.ok(report.diagnostics.filter((d) => d.code === "MISRA_14_2_MALFORMED_FOR_LOOP").length >= 2);
     assert.ok(report.diagnostics.filter((d) => d.code === "MISRA_14_3_INVARIANT_CONDITION").length >= 2);
-    assert.ok(report.diagnostics.filter((d) => d.code === "MISRA_2_1_UNREACHABLE_CODE").length >= 3);
+    const deadDiags = report.diagnostics.filter((d) => d.code === "MISRA_2_1_UNREACHABLE_CODE");
+    assert.ok(deadDiags.length >= 3);
+    for (const dd of deadDiags) {
+      assert.equal(dd.rule, "2.1");
+      assert.deepEqual(dd.tags, ["unnecessary"]);
+      assert.ok(dd.endLine !== undefined && dd.endCol !== undefined);
+      assert.ok(dd.startOffset !== undefined && dd.endOffset !== undefined);
+      assert.ok(dd.relatedInformation && dd.relatedInformation.length >= 1);
+    }
 
     const goodSrc = `
 int clean_control(int n) {
@@ -335,6 +343,23 @@ int clean_control(int n) {
       0,
       `Expected 0 diagnostics, got: ${JSON.stringify(goodReport.diagnostics)}`,
     );
+
+    const multiDeadSrc = `
+int multi_dead(int x) {
+  return x + 1;
+  int dead_a = 1;
+  int dead_b = dead_a + 2;
+}
+`;
+    const multiReport = verifyMisraSemanticRules(multiDeadSrc);
+    const multiDead = multiReport.diagnostics.filter((d) => d.code === "MISRA_2_1_UNREACHABLE_CODE");
+    assert.equal(multiDead.length, 1, `Expected 1 spanning MISRA_2_1 diagnostic, got: ${JSON.stringify(multiDead)}`);
+    assert.equal(multiDead[0]!.rule, "2.1");
+    assert.deepEqual(multiDead[0]!.tags, ["unnecessary"]);
+    assert.equal(multiDead[0]!.line, 4);
+    assert.equal(multiDead[0]!.endLine, 5);
+    assert.equal(multiDead[0]!.relatedInformation?.[0]?.line, 3);
+    assert.equal(multiDead[0]!.relatedInformation?.[0]?.message, "Control flow terminated here.");
   });
 
   test("Rules 18.2, 18.3, 18.6: detects cross-object pointer subtraction/comparison and stack address escape", () => {

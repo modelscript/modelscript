@@ -20,8 +20,10 @@ import { resolveOscalProfile, substituteControlProse } from "./resolver/index.js
 import type {
   OscalControl,
   OscalDiagnostic,
+  OscalDiagnosticTag,
   OscalDocument,
   OscalGroup,
+  OscalRelatedLocation,
   OscalResolvedCatalog,
   OscalSourceRange,
 } from "./types.js";
@@ -78,8 +80,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: OscalDiagnosticTag[] | undefined;
+  relatedInformation?: OscalRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -170,6 +175,7 @@ export function validateOscal(
         },
         severity: 1,
         code: "M8200",
+        rule: "parse-error",
         source: "oscal-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -186,8 +192,11 @@ export function validateOscal(
       range: toLspRange(d.range),
       severity: sev,
       code: d.code,
+      rule: d.rule,
       source: "oscal-linter",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

@@ -4,7 +4,7 @@
  * Semantic, structural, and X.690 BER/DER canonicality linter for ASN.1 (`ASN11001`–`ASN15006`).
  */
 
-import { Asn1ErrorCode, type Asn1Severity } from "../errors.js";
+import { Asn1ErrorCode, type Asn1DiagnosticTag, type Asn1RelatedLocation, type Asn1Severity } from "../errors.js";
 import { parseAsn1 } from "../parser/asn1-parser.js";
 import { decodeBer } from "../parser/ber-der.js";
 import { buildAsn1TypeGraph } from "../solver/wire-analyzer.js";
@@ -19,6 +19,10 @@ export interface Asn1Diagnostic {
   column: number;
   endLine?: number | undefined;
   endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: Asn1DiagnosticTag[] | undefined;
+  relatedInformation?: Asn1RelatedLocation[] | undefined;
 }
 
 const BUILTIN_PRIMITIVES = new Set([
@@ -78,10 +82,20 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
   const mod = typeof input === "string" ? parseAsn1(input) : input;
   const diags: Asn1Diagnostic[] = [];
 
+  const spanToRelated = (span: Asn1Span, message: string): Asn1RelatedLocation => ({
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.startLine,
+    col: span.startColumn,
+    endLine: span.endLine,
+    endCol: span.endColumn,
+  });
+
   const push = (
     def: { readonly code: string; readonly rule: string; readonly severity: Asn1Severity },
     message: string,
     span?: Asn1Span,
+    relatedInformation?: Asn1RelatedLocation[] | undefined,
   ): void => {
     diags.push({
       code: def.code,
@@ -92,6 +106,9 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
       column: span?.startColumn ?? 1,
       endLine: span?.endLine,
       endColumn: span?.endColumn,
+      startOffset: span?.startOffset,
+      endOffset: span?.endOffset,
+      ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
     });
   };
 
@@ -107,16 +124,21 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
 
   // Collect defined + imported symbols & check ASN12001 duplicate types
   const definedTypes = new Map<string, Asn1TypeExpr>();
+  const definedTypeSpans = new Map<string, Asn1Span>();
   const importedSymbols = new Set<string>();
   for (const imp of mod.imports) {
     for (const sym of imp.symbols) importedSymbols.add(sym);
   }
 
   for (const t of mod.types) {
-    if (definedTypes.has(t.name)) {
-      push(Asn1ErrorCode.DUPLICATE_TYPE_DEFINITION, Asn1ErrorCode.DUPLICATE_TYPE_DEFINITION.message(t.name), t.span);
+    const prevSpan = definedTypeSpans.get(t.name);
+    if (prevSpan) {
+      push(Asn1ErrorCode.DUPLICATE_TYPE_DEFINITION, Asn1ErrorCode.DUPLICATE_TYPE_DEFINITION.message(t.name), t.span, [
+        spanToRelated(prevSpan, `Previous definition of ASN.1 type '${t.name}'.`),
+      ]);
     } else {
       definedTypes.set(t.name, t.type);
+      definedTypeSpans.set(t.name, t.span);
     }
   }
 
@@ -148,42 +170,52 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
   };
 
   const inspectFields = (fields: Asn1Field[], container: string, kind: "sequence" | "set" | "choice"): void => {
-    const seenNames = new Set<string>();
-    const seenTags = new Map<string, string>();
+    const seenNames = new Map<string, Asn1Span>();
+    const seenTags = new Map<string, { name: string; span: Asn1Span }>();
 
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i]!;
       // ASN12002: Duplicate field name
-      if (seenNames.has(f.name)) {
-        push(Asn1ErrorCode.DUPLICATE_FIELD_NAME, Asn1ErrorCode.DUPLICATE_FIELD_NAME.message(f.name, container), f.span);
+      const prevFieldSpan = seenNames.get(f.name);
+      if (prevFieldSpan) {
+        push(
+          Asn1ErrorCode.DUPLICATE_FIELD_NAME,
+          Asn1ErrorCode.DUPLICATE_FIELD_NAME.message(f.name, container),
+          f.span,
+          [spanToRelated(prevFieldSpan, `Previous declaration of field '${f.name}'.`)],
+        );
       } else {
-        seenNames.add(f.name);
+        seenNames.set(f.name, f.span);
       }
 
       // ASN13002: Duplicate context/explicit tag in CHOICE or SET (or explicit duplicate tags in SEQUENCE)
       if (f.tag) {
         const key = `${f.tag.tagClass}:${f.tag.number}`;
-        if (seenTags.has(key)) {
+        const prevTag = seenTags.get(key);
+        if (prevTag) {
           push(
             Asn1ErrorCode.DUPLICATE_CONTEXT_TAG,
             Asn1ErrorCode.DUPLICATE_CONTEXT_TAG.message(String(f.tag.number), container),
             f.tag.span,
+            [spanToRelated(prevTag.span, `Previous field '${prevTag.name}' uses the same tag '[${f.tag.number}]'.`)],
           );
         } else {
-          seenTags.set(key, f.name);
+          seenTags.set(key, { name: f.name, span: f.tag.span });
         }
       } else if (kind === "choice" || kind === "set") {
         // In CHOICE/SET, untagged alternatives with identical outer tag also collide unless AUTOMATIC TAGS is active
         if (mod.tagDefault !== "AUTOMATIC") {
           const sig = outerTagSignature(f, definedTypes);
-          if (sig !== "CHOICE" && seenTags.has(sig)) {
+          const prevTag = seenTags.get(sig);
+          if (sig !== "CHOICE" && prevTag) {
             push(
               Asn1ErrorCode.DUPLICATE_CONTEXT_TAG,
               Asn1ErrorCode.DUPLICATE_CONTEXT_TAG.message(sig, container),
               f.span,
+              [spanToRelated(prevTag.span, `Previous field '${prevTag.name}' has outer tag '${sig}'.`)],
             );
           } else {
-            seenTags.set(sig, f.name);
+            seenTags.set(sig, { name: f.name, span: f.span });
           }
         }
       }
@@ -199,6 +231,12 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
               Asn1ErrorCode.AMBIGUOUS_OPTIONAL_FIELDS,
               Asn1ErrorCode.AMBIGUOUS_OPTIONAL_FIELDS.message(f.name, next.name, container),
               next.span,
+              [
+                spanToRelated(
+                  f.span,
+                  `Preceding untagged OPTIONAL field '${f.name}' has matching outer tag '${sig1}'.`,
+                ),
+              ],
             );
           }
         }
@@ -213,25 +251,29 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
       case "primitive":
         checkConstraint(expr.constraint, context);
         if (expr.namedNumbers) {
-          const seenNames = new Set<string>();
-          const seenVals = new Set<number>();
+          const seenNames = new Map<string, Asn1Span>();
+          const seenVals = new Map<number, Asn1Span>();
           for (const nn of expr.namedNumbers) {
-            if (seenNames.has(nn.name)) {
+            const prevNameSpan = seenNames.get(nn.name);
+            if (prevNameSpan) {
               push(
                 Asn1ErrorCode.DUPLICATE_ENUM_VALUE,
                 Asn1ErrorCode.DUPLICATE_ENUM_VALUE.message(`name '${nn.name}'`, context),
                 nn.span,
+                [spanToRelated(prevNameSpan, `Previous entry with name '${nn.name}'.`)],
               );
             }
-            if (seenVals.has(nn.value)) {
+            const prevValSpan = seenVals.get(nn.value);
+            if (prevValSpan) {
               push(
                 Asn1ErrorCode.DUPLICATE_ENUM_VALUE,
                 Asn1ErrorCode.DUPLICATE_ENUM_VALUE.message(`value ${nn.value}`, context),
                 nn.span,
+                [spanToRelated(prevValSpan, `Previous entry with value ${nn.value}.`)],
               );
             }
-            seenNames.add(nn.name);
-            seenVals.add(nn.value);
+            if (!prevNameSpan) seenNames.set(nn.name, nn.span);
+            if (!prevValSpan) seenVals.set(nn.value, nn.span);
           }
         }
         break;
@@ -263,25 +305,29 @@ export function lintAsn1(input: string | Asn1Module, berSamples?: Uint8Array[]):
         inspectTypeExpr(expr.elementType, context);
         break;
       case "enumerated": {
-        const seenNames = new Set<string>();
-        const seenVals = new Set<number>();
+        const seenNames = new Map<string, Asn1Span>();
+        const seenVals = new Map<number, Asn1Span>();
         for (const item of expr.items) {
-          if (seenNames.has(item.name)) {
+          const prevNameSpan = seenNames.get(item.name);
+          if (prevNameSpan) {
             push(
               Asn1ErrorCode.DUPLICATE_ENUM_VALUE,
               Asn1ErrorCode.DUPLICATE_ENUM_VALUE.message(`name '${item.name}'`, context),
               item.span,
+              [spanToRelated(prevNameSpan, `Previous entry with name '${item.name}'.`)],
             );
           }
-          if (seenVals.has(item.value)) {
+          const prevValSpan = seenVals.get(item.value);
+          if (prevValSpan) {
             push(
               Asn1ErrorCode.DUPLICATE_ENUM_VALUE,
               Asn1ErrorCode.DUPLICATE_ENUM_VALUE.message(`value ${item.value}`, context),
               item.span,
+              [spanToRelated(prevValSpan, `Previous entry with value ${item.value}.`)],
             );
           }
-          seenNames.add(item.name);
-          seenVals.add(item.value);
+          if (!prevNameSpan) seenNames.set(item.name, item.span);
+          if (!prevValSpan) seenVals.set(item.value, item.span);
         }
         break;
       }

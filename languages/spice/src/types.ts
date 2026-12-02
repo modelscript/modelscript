@@ -239,6 +239,18 @@ export interface AcResult {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type SpiceDiagnosticSeverity = "error" | "warning" | "info";
+export type SpiceDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SpiceRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface SpiceQuickFix {
   title: string;
@@ -252,5 +264,7 @@ export interface SpiceDiagnostic {
   severity: SpiceDiagnosticSeverity;
   message: string;
   span?: SpiceSourceSpan | undefined;
+  tags?: SpiceDiagnosticTag[] | undefined;
+  relatedInformation?: SpiceRelatedLocation[] | undefined;
   quickFix?: SpiceQuickFix | undefined;
 }

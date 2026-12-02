@@ -7,6 +7,7 @@ import { LSPBridge } from "../lsp-bridge.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstTreeLike } from "../utils/ast-utils.js";
 import { getWasmCstCompletions } from "./wasm-cst-intelligence.js";
+import { getGenericXmlCompletions, isXmlCompletionTarget } from "./xml-completion.js";
 
 export type CompletionTreeEntryLike =
   { tree?: Tree | CstTreeLike | null | undefined } | Tree | CstTreeLike | null | undefined;
@@ -33,6 +34,13 @@ export function registerCompletionProvider(
       const customItems = plugin.customHandlers.complete(offset, text, params.textDocument.uri);
       if (customItems && customItems.length > 0) {
         return customItems;
+      }
+    }
+
+    if (isXmlCompletionTarget(params.textDocument.uri, text, plugin)) {
+      const xmlItems = getGenericXmlCompletions(text, offset, plugin);
+      if (xmlItems.length > 0) {
+        return xmlItems;
       }
     }
 

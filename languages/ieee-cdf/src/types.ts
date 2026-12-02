@@ -148,4 +148,5 @@ export interface IeeeCdfNetwork {
   tieLines: IeeeCdfTieLine[];
   comments: string[];
   parseIssues: IeeeCdfParseIssue[];
+  rawText?: string | undefined;
 }

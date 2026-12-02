@@ -1,4 +1,4 @@
-# Caddy configuration for ModelScript ({$DOCS_DOMAIN:modelscript.org}) & ModelScript Network ({$PUBLIC_DOMAIN:ansatz.social})
+# Caddy configuration for ModelScript ({$DOCS_DOMAIN:modelscript.org}) & ModelScript Network ({$PUBLIC_DOMAIN:modelscript.net})
 # Automatically provisions and renews Let's Encrypt / ZeroSSL TLS certificates
 
 # Canonical 301 redirects from www. subdomains to apex domains
@@ -7,9 +7,9 @@ www.{$DOCS_DOMAIN:modelscript.org} {
     redir https://{$DOCS_DOMAIN:modelscript.org}{uri} permanent
 }
 
-www.{$PUBLIC_DOMAIN:ansatz.social} {
+www.{$PUBLIC_DOMAIN:modelscript.net} {
     header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
-    redir https://{$PUBLIC_DOMAIN:ansatz.social}{uri} permanent
+    redir https://{$PUBLIC_DOMAIN:modelscript.net}{uri} permanent
 }
 
 {$PUBLIC_DOMAIN:localhost}, {$DOCS_DOMAIN:modelscript.org} {

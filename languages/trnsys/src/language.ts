@@ -20,6 +20,8 @@ export const trnsysLanguage = language({
   },
   errorCodes: TrnsysErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) =>
       repeat(

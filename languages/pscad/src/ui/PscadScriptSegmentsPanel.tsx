@@ -28,10 +28,10 @@ export const PscadScriptSegmentsPanel: React.FC<PscadScriptSegmentsPanelProps> =
   onCodeChange,
 }) => {
   const isDark = colorMode === "dark";
-  const borderColor = isDark ? "#30363d" : "#d0d7de";
-  const bg = isDark ? "#121214" : "#f6f8fa";
-  const cardBg = isDark ? "#1b1d22" : "#ffffff";
-  const muted = isDark ? "#8b949e" : "#57606a";
+  const borderColor = `var(--ms-border, ${isDark ? "#30363d" : "#d0d7de"})`;
+  const bg = `var(--ms-bg-alt, ${isDark ? "#121214" : "#f6f8fa"})`;
+  const cardBg = `var(--ms-bg-elv, ${isDark ? "#1b1d22" : "#ffffff"})`;
+  const muted = `var(--ms-text-2, ${isDark ? "#8b949e" : "#57606a"})`;
 
   const { definitions, parsedSettings } = useMemo(() => {
     try {
@@ -296,7 +296,7 @@ export const PscadScriptSegmentsPanel: React.FC<PscadScriptSegmentsPanelProps> =
               fontWeight: 600,
               border: "none",
               background: "var(--ms-brand, #2f81f7)",
-              color: "#ffffff",
+              color: "var(--ms-brand-contrast, #ffffff)",
               cursor: "pointer",
             }}
           >

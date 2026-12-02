@@ -44,16 +44,24 @@
       "types": "./dist/src/ide/index.d.ts",
       "default": "./dist/src/ide/index.js"
     },
+    "./stdlib": {
+      "types": "./dist/src/stdlib/index.d.ts",
+      "default": "./dist/src/stdlib/index.js"
+    },
     "./parser.wasm": "./dist/parser.wasm",
-    "./dist/parser.wasm": "./dist/parser.wasm"
+    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./c-vm.wasm": "./dist/c-vm.wasm"
   },
   "files": [
     "src-gen/**",
-    "dist/**"
+    "dist/**",
+    "stdlib/**"
   ],
   "scripts": {
-    "build": "node ../../scripts/build/build-language-parser.js && tsc",
+    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && node scripts/build-wasm.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
+    "build:stdlib": "node scripts/build-stdlib.js",
+    "build:wasm": "node scripts/build-wasm.js",
     "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src --no-warn-ignored",

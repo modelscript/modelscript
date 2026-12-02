@@ -10,12 +10,27 @@ import type { NmtranRange } from "./types.js";
 
 export type DiagnosticSeverity = "error" | "warning" | "info";
 
+export type NmtranDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface NmtranDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface DiagnosticItem {
   code: number;
   rule: string;
   severity: DiagnosticSeverity;
   message: string;
   range?: NmtranRange | undefined;
+  tags?: NmtranDiagnosticTag[] | undefined;
+  relatedInformation?: NmtranDiagnosticRelatedInformation[] | undefined;
 }
 
 export const NmtranErrorCode = {

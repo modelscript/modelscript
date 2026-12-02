@@ -5,7 +5,7 @@ import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
-import { useWorkbenchUrls } from "./util/network";
+import { useNetworkOrigin, useWorkbenchUrls } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
 const LanguageExample = defineAsyncComponent(() => import("./components/LanguageExample.vue"));
@@ -15,7 +15,46 @@ const PostFooter = defineAsyncComponent(() => import("./components/PostFooter.vu
 const { Layout } = DefaultTheme;
 const route = useRoute();
 const { frontmatter } = useData();
+const { networkOrigin } = useNetworkOrigin();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
+let lastTrackedPath = "";
+
+function recordDocsPageView(rawPath: string): void {
+  if (!inBrowser || typeof window === "undefined") return;
+  const hostname = window.location.hostname || "";
+  if (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    hostname === "[::1]" ||
+    hostname.endsWith(".localhost")
+  ) {
+    return;
+  }
+  const cleanPath = (rawPath || "/").split(/[?#]/)[0] || "/";
+  if (cleanPath === lastTrackedPath) return;
+  lastTrackedPath = cleanPath;
+
+  const endpoint = `${networkOrigin.value.replace(/\/$/, "")}/api/v1/analytics/pageview`;
+  const payload = JSON.stringify({ path: cleanPath, surface: "docs" });
+  try {
+    if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+      navigator.sendBeacon(endpoint, new Blob([payload], { type: "text/plain" }));
+      return;
+    }
+  } catch {
+    // Fall back to keepalive fetch below
+  }
+  if (typeof fetch === "function") {
+    fetch(endpoint, {
+      method: "POST",
+      keepalive: true,
+      mode: "cors",
+      credentials: "omit",
+      headers: { "Content-Type": "text/plain" },
+      body: payload,
+    }).catch(() => {});
+  }
+}
 const isLanguageDetailPage = computed(
   () => route.path.startsWith("/languages/") && !route.path.startsWith("/languages/overview"),
 );
@@ -42,12 +81,14 @@ function syncLocalOriginLinks(): void {
 
 onMounted(() => {
   syncLocalOriginLinks();
+  recordDocsPageView(route.path);
 });
 
 watch(
   [() => route.path, editorUrl, studioUrl],
-  () => {
+  ([nextPath]) => {
     nextTick(() => syncLocalOriginLinks());
+    recordDocsPageView(nextPath);
   },
   { flush: "post" },
 );

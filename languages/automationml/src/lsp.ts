@@ -77,6 +77,20 @@ export interface LspDiagnostic {
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -125,6 +139,21 @@ function containsOffset(r: AmlSourceRange, offset: number): boolean {
   return offset >= r.startOffset && offset <= r.endOffset;
 }
 
+function trimmedLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 /**
  * Validates an AutomationML document and returns LSP diagnostics.
  */
@@ -135,12 +164,10 @@ export function validateAutomationML(content: string, options?: AmlLintOptions):
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(content),
         severity: 1,
         code: "M8300",
+        rule: "parse-error",
         source: "automationml-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -159,6 +186,9 @@ export function validateAutomationML(content: string, options?: AmlLintOptions):
       code: d.code,
       source: "automationml-linter",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

@@ -51,12 +51,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -153,15 +167,22 @@ function gribLineRange(cstIndex: GribCstIndex, lineZeroBased: number, fallbackLe
  * Validates textual GRIB1 descriptor content and returns LSP diagnostics.
  */
 export function validateGrib(content: string, uri?: string): LspDiagnostic[] {
+  const rawLines = content.split(/\r?\n/);
   let doc: GribDocument;
   try {
     doc = parseGribDescriptor(content, uri);
   } catch (err: unknown) {
+    const firstLine = rawLines[0] ?? "";
+    const firstNonWs = firstLine.search(/\S/);
+    const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+    const trimmedEnd = firstLine.trimEnd().length;
+    const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, firstLine.length);
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: { start: { line: 0, character: startChar }, end: { line: 0, character: endChar } },
         severity: 1,
         code: "GRIB1001",
+        rule: "invalid-magic",
         source: "grib-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -170,12 +191,21 @@ export function validateGrib(content: string, uri?: string): LspDiagnostic[] {
 
   const cstIndex = buildGribCstIndex(content);
   return lintGribDocument(doc).map((d) => {
-    const startLine = Math.max(0, d.line - 1);
-    const endLine = Math.max(startLine, d.endLine - 1);
+    const startLine = Math.max(0, Math.min(Math.max(0, rawLines.length - 1), d.line - 1));
+    const endLine = Math.max(startLine, Math.min(Math.max(0, rawLines.length - 1), d.endLine - 1));
     const startEntry = cstIndex.byRow.get(startLine);
     const endEntry = cstIndex.byRow.get(endLine);
-    const startChar = d.column > 1 ? d.column - 1 : (startEntry?.startCol ?? 0);
-    const endChar = d.endColumn > 1 ? d.endColumn - 1 : Math.max(startChar + 1, endEntry?.endCol ?? startChar + 1);
+    const rawStart = rawLines[startLine] ?? "";
+    const rawEndTrimmed = (rawLines[endLine] ?? "").trimEnd().length;
+    const firstNonWs = rawStart.search(/\S/);
+    const startChar = d.column > 1 ? d.column - 1 : (startEntry?.startCol ?? (firstNonWs >= 0 ? firstNonWs : 0));
+    const endChar =
+      d.endColumn > 1
+        ? d.endColumn - 1
+        : Math.max(
+            endLine === startLine ? startChar + 1 : 0,
+            endEntry?.endCol ?? (rawEndTrimmed > 0 ? rawEndTrimmed : startChar + 1),
+          );
     return {
       range: {
         start: { line: startLine, character: startChar },
@@ -185,6 +215,11 @@ export function validateGrib(content: string, uri?: string): LspDiagnostic[] {
       code: d.code,
       source: "grib-linter",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

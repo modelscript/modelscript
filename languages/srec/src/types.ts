@@ -115,6 +115,19 @@ export interface SrecSolveResult {
   overlappingAddresses: number[];
 }
 
+export type SrecDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SrecRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SrecDiagnostic {
   code: string;
   rule: string;
@@ -123,6 +136,8 @@ export interface SrecDiagnostic {
   line: number;
   column: number;
   endColumn?: number | undefined;
+  tags?: SrecDiagnosticTag[] | undefined;
+  relatedInformation?: SrecRelatedLocation[] | undefined;
 }
 
 export interface SrecEncodeOptions {

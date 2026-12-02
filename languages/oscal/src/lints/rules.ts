@@ -14,6 +14,7 @@ import { extractReferencedParamIds } from "../resolver/index.js";
 import type {
   OscalControl,
   OscalDiagnostic,
+  OscalDiagnosticTag,
   OscalDocument,
   OscalGroup,
   OscalPoamItem,
@@ -99,6 +100,7 @@ export const OscalErrorCode = {
     code: "M8211",
     rule: "oscal-deprecated-cryptographic-hash",
     severity: "error" as const,
+    tags: ["deprecated"] as OscalDiagnosticTag[],
     message: (algorithm: string) =>
       `Cryptographic verification algorithm '${algorithm}' in asset baseline is deprecated (use SHA-256 or SHA-3).`,
   },
@@ -106,8 +108,7 @@ export const OscalErrorCode = {
     code: "M8212",
     rule: "oscal-unresolved-party-uuid",
     severity: "error" as const,
-    message: (partyUuid: string) =>
-      `Responsible party references unknown party UUID '${partyUuid}'.`,
+    message: (partyUuid: string) => `Responsible party references unknown party UUID '${partyUuid}'.`,
   },
   EXPIRED_POAM_MILESTONE: {
     code: "M8213",
@@ -151,7 +152,7 @@ export function lintOscalDocument(doc: OscalDocument, options?: OscalLintOptions
   // ───────────────────────────────────────────────────────────────────────────
   // 1. M8201: Invalid or duplicate UUIDs across document elements
   // ───────────────────────────────────────────────────────────────────────────
-  const seenUuids = new Set<string>();
+  const seenUuids = new Map<string, { elementKind: string; range: OscalSourceRange }>();
   const checkUuid = (uuid: string | undefined, elementKind: string, range?: OscalSourceRange) => {
     const targetRange = range ?? doc.uuidRange ?? defaultRange;
     if (!uuid || !UUID_REGEX.test(uuid)) {
@@ -165,16 +166,29 @@ export function lintOscalDocument(doc: OscalDocument, options?: OscalLintOptions
       return;
     }
     const norm = uuid.toLowerCase();
-    if (seenUuids.has(norm)) {
+    const prev = seenUuids.get(norm);
+    if (prev) {
       diagnostics.push({
         code: OscalErrorCode.INVALID_UUID.code,
         rule: OscalErrorCode.INVALID_UUID.rule,
         severity: OscalErrorCode.INVALID_UUID.severity,
         message: OscalErrorCode.INVALID_UUID.duplicateMessage(uuid, elementKind),
         range: targetRange,
+        relatedInformation: [
+          {
+            message: `Previous declaration of UUID '${uuid}' on '${prev.elementKind}'.`,
+            ...(prev.range.endOffset > prev.range.startOffset
+              ? { startOffset: prev.range.startOffset, endOffset: prev.range.endOffset }
+              : {}),
+            line: prev.range.startLine,
+            col: prev.range.startColumn,
+            endLine: prev.range.endLine,
+            endCol: prev.range.endColumn,
+          },
+        ],
       });
     } else {
-      seenUuids.add(norm);
+      seenUuids.set(norm, { elementKind, range: targetRange });
     }
   };
 
@@ -681,6 +695,7 @@ export function lintOscalDocument(doc: OscalDocument, options?: OscalLintOptions
           code: OscalErrorCode.DEPRECATED_CRYPTOGRAPHIC_HASH.code,
           rule: OscalErrorCode.DEPRECATED_CRYPTOGRAPHIC_HASH.rule,
           severity: OscalErrorCode.DEPRECATED_CRYPTOGRAPHIC_HASH.severity,
+          tags: [...OscalErrorCode.DEPRECATED_CRYPTOGRAPHIC_HASH.tags],
           message: OscalErrorCode.DEPRECATED_CRYPTOGRAPHIC_HASH.message(prop.value.trim()),
           range: prop.range ?? fallback,
         });

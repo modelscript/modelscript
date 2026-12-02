@@ -19,6 +19,8 @@ export const lsdynaLanguage = language({
   },
   errorCodes: LsDynaErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) =>
       repeat(

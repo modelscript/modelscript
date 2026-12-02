@@ -10,8 +10,8 @@
  * - State Variables (SV)
  */
 
-import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
-import type { CgmesModel } from "../types.js";
+import { offsetToLspPosition, parseXml, type XmlElement } from "@modelscript/dsl/xml";
+import type { CgmesModel, CgmesSourceLocation } from "../types.js";
 
 /** Creates a fresh empty CGMES model. */
 export function createEmptyCgmesModel(): CgmesModel {
@@ -117,6 +117,25 @@ export function parseCgmesRdf(xmlSource: string, targetModel?: CgmesModel): Cgme
   const doc = parseXml(xmlSource);
   if (!doc.root) return model;
 
+  const toLoc = (startOffset: number, endOffset: number): CgmesSourceLocation => {
+    const safeEnd = Math.max(startOffset + 1, endOffset);
+    const s = offsetToLspPosition(xmlSource, startOffset);
+    const e = offsetToLspPosition(xmlSource, safeEnd);
+    return {
+      startOffset,
+      endOffset: safeEnd,
+      line: s.line + 1,
+      column: s.character + 1,
+      endLine: e.line + 1,
+      endColumn: e.character + 1,
+    };
+  };
+
+  model.sourceLocations ??= new Map();
+  if (!model.sourceLocations.has("__root__")) {
+    model.sourceLocations.set("__root__", toLoc(doc.root.start, doc.root.openEnd));
+  }
+
   // Process root children (the CIM entities)
   const entities = doc.root.children;
 
@@ -137,6 +156,27 @@ export function parseCgmesRdf(xmlSource: string, targetModel?: CgmesModel): Cgme
     const type = localName(el.name);
     const mRID = extractMRid(el);
     if (!mRID) continue;
+
+    if (!model.sourceLocations.has(mRID)) {
+      const idAttr = el.attributes.find((a) => {
+        const loc = localName(a.name);
+        return loc === "ID" || loc === "about";
+      });
+      if (idAttr && idAttr.valueEnd > idAttr.valueStart) {
+        model.sourceLocations.set(mRID, toLoc(idAttr.valueStart, idAttr.valueEnd));
+      } else {
+        model.sourceLocations.set(mRID, toLoc(el.start, el.openEnd));
+      }
+    }
+    for (const child of el.children) {
+      const cname = localName(child.name).toLowerCase();
+      const dot = cname.indexOf(".");
+      const prop = dot >= 0 ? cname.slice(dot + 1) : cname;
+      const key = `${mRID}#${prop}`;
+      if (!model.sourceLocations.has(key)) {
+        model.sourceLocations.set(key, toLoc(child.start, child.end));
+      }
+    }
 
     const name = getPropertyText(el, "name") ?? mRID;
     const description = getPropertyText(el, "description");

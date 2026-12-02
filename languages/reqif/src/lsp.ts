@@ -71,8 +71,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -83,12 +97,45 @@ export interface LspHover {
   range?: LspRange | undefined;
 }
 
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function reqifSpanToRange(span?: SourceSpan, lines?: string[]): LspRange {
+  if (!span) {
+    if (lines) {
+      const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+      return trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
+    }
+    return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+  }
+  const startLine = Math.max(0, span.startLine - 1);
+  const startCol = Math.max(0, span.startCol - 1);
+  const endLine = Math.max(startLine, span.endLine - 1);
+  const lineLen = lines ? (lines[endLine] ?? "").trimEnd().length : startCol + 1;
+  const rawEndCol = span.endCol > 1 ? span.endCol - 1 : lineLen;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 /**
  * Validates a ReqIF document text and produces LSP diagnostics.
  */
 export function validateReqif(content: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
   const xml = parseReqIfXmlDocument(content, cstTree);
   const diags: LspDiagnostic[] = [];
+  const lines = content.split(/\r?\n/);
 
   if (xml.errors && xml.errors.length > 0) {
     for (const err of xml.errors) {
@@ -96,6 +143,7 @@ export function validateReqif(content: string, cstTree?: { rootNode?: unknown } 
         range: xmlErrorToLspRange(content, err),
         severity: 1,
         code: "REQIF-PARSE-ERROR",
+        rule: "parse-error",
         source: "reqif",
         message: err.message || "XML syntax error in ReqIF document",
       });
@@ -104,16 +152,15 @@ export function validateReqif(content: string, cstTree?: { rootNode?: unknown } 
 
   let doc: ReqIfDocument;
   try {
-    doc = parseReqIf(content, { cstTree });
+    doc = parseReqIf(content, { cstTree, xmlDoc: xml });
   } catch (err: unknown) {
     if (diags.length === 0) {
+      const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
       diags.push({
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "REQIF-PARSE-ERROR",
+        rule: "parse-error",
         source: "reqif",
         message: (err instanceof Error ? err.message : String(err)) || "Failed to parse ReqIF XML document",
       });
@@ -123,20 +170,15 @@ export function validateReqif(content: string, cstTree?: { rootNode?: unknown } 
 
   const lintDiags = lintReqIf(doc);
   for (const d of lintDiags) {
-    const startLine = d.span ? Math.max(0, d.span.startLine - 1) : 0;
-    const startCol = d.span ? Math.max(0, d.span.startCol - 1) : 0;
-    const endLine = d.span ? Math.max(0, d.span.endLine - 1) : startLine;
-    const endCol = d.span ? Math.max(0, d.span.endCol - 1) : startCol + 10;
-
     diags.push({
-      range: {
-        start: { line: startLine, character: startCol },
-        end: { line: endLine, character: endCol },
-      },
+      range: reqifSpanToRange(d.span, lines),
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
       source: "reqif",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     });
   }
 
@@ -154,21 +196,14 @@ export function getReqifDocumentSymbols(content: string): LspDocumentSymbol[] {
     return [];
   }
 
+  const lines = content.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
 
   function hierarchyToSymbol(h: ReqIfSpecHierarchy): LspDocumentSymbol | null {
     const obj = doc.specObjects.get(h.objectRef);
     if (!obj) return null;
 
-    const startLine = obj.span ? Math.max(0, obj.span.startLine - 1) : 0;
-    const startCol = obj.span ? Math.max(0, obj.span.startCol - 1) : 0;
-    const endLine = obj.span ? Math.max(0, obj.span.endLine - 1) : startLine;
-    const endCol = obj.span ? Math.max(0, obj.span.endCol - 1) : startCol + 20;
-
-    const range: LspRange = {
-      start: { line: startLine, character: startCol },
-      end: { line: endLine, character: endCol },
-    };
+    const range = reqifSpanToRange(obj.span, lines);
 
     const asilStr = obj.asilLevel ? ` [${obj.asilLevel}]` : "";
     const contractStr = obj.contract
@@ -195,15 +230,7 @@ export function getReqifDocumentSymbols(content: string): LspDocumentSymbol[] {
   }
 
   for (const spec of doc.specifications) {
-    const startLine = spec.span ? Math.max(0, spec.span.startLine - 1) : 0;
-    const startCol = spec.span ? Math.max(0, spec.span.startCol - 1) : 0;
-    const endLine = spec.span ? Math.max(0, spec.span.endLine - 1) : startLine;
-    const endCol = spec.span ? Math.max(0, spec.span.endCol - 1) : startCol + 20;
-
-    const specRange: LspRange = {
-      start: { line: startLine, character: startCol },
-      end: { line: endLine, character: endCol },
-    };
+    const specRange = reqifSpanToRange(spec.span, lines);
 
     const children: LspDocumentSymbol[] = [];
     for (const h of spec.children) {
@@ -219,6 +246,24 @@ export function getReqifDocumentSymbols(content: string): LspDocumentSymbol[] {
       selectionRange: specRange,
       children: children.length > 0 ? children : undefined,
     });
+  }
+
+  if (symbols.length === 0 && doc.specObjects.size > 0) {
+    for (const obj of doc.specObjects.values()) {
+      const range = reqifSpanToRange(obj.span, lines);
+      const asilStr = obj.asilLevel ? ` [${obj.asilLevel}]` : "";
+      const contractStr = obj.contract
+        ? ` (${obj.contract.variable} ${obj.contract.comparator} ${obj.contract.limitValue}${obj.contract.unit ? " " + obj.contract.unit : ""})`
+        : "";
+      const detail = `${obj.longName ?? ""}${asilStr}${contractStr}`.trim();
+      symbols.push({
+        name: `[${obj.identifier}] ${obj.longName ?? obj.text.slice(0, 30)}`,
+        detail: detail.length > 0 ? detail : undefined,
+        kind: LspSymbolKind.Interface,
+        range,
+        selectionRange: range,
+      });
+    }
   }
 
   return symbols;
@@ -300,19 +345,7 @@ function formatSpecObjectHover(obj: ReqIfSpecObject, doc: ReqIfDocument): LspHov
   };
 }
 
-function reqifSpanToRange(span?: SourceSpan): LspRange {
-  if (!span) {
-    return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
-  }
-  const startLine = Math.max(0, span.startLine - 1);
-  const startCol = Math.max(0, span.startCol - 1);
-  const endLine = Math.max(0, span.endLine - 1);
-  const endCol = Math.max(0, span.endCol - 1);
-  return {
-    start: { line: startLine, character: startCol },
-    end: { line: endLine, character: endCol },
-  };
-}
+// reqifSpanToRange moved above validateReqif
 
 function reqifOffsetToPosition(text: string, offset: number): LspPosition {
   const clamped = Math.max(0, Math.min(text.length, offset));

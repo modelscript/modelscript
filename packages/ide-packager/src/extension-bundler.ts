@@ -809,6 +809,7 @@ ${tailSlice}`;
     [path.join(repoRoot, "packages/runtime/build/release.wasm"), "server/dist/release.wasm"],
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.wasm"), "server/dist/sundials.wasm"],
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.js"), "server/dist/sundials.js"],
+    [path.join(repoRoot, "languages/modelscript/assets/icon.svg"), "assets/modelscript/icon.svg"],
     ...(bundleAllAssets
       ? ([
           [

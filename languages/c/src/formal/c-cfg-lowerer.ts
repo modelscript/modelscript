@@ -15,7 +15,11 @@ import {
   CFGEdgeKind,
   checkIntegerOverflow,
   checkShiftUB,
+  CongruenceDomain,
+  CongruenceValue,
   FILE_PROTOCOL,
+  FloatErrorDomain,
+  FloatErrorValue,
   GenericCFG,
   HEAP_LEAK_PROTOCOL,
   INTEGER_TYPE_SPECS,
@@ -36,6 +40,7 @@ import {
   type CFGInstruction,
   type DerefCheckReport,
   type EdgeTransferFunction,
+  type FloatPrecision,
   type FunctionSummaryRegistry,
   type InstructionTransferFunction,
   type OwnershipSummary,
@@ -59,6 +64,16 @@ export interface CCfgTransferOptions {
   summaries?: FunctionSummaryRegistry | undefined;
   /** Whether scope-exit heap leak checks should also emit RTE diagnostics (default false). */
   checkHeapLeaks?: boolean | undefined;
+  /** Default floating-point precision for `FloatErrorDomain` analysis (default `"float64"`). */
+  defaultFloatPrecision?: FloatPrecision | undefined;
+  /** Maximum acceptable absolute floating-point rounding error tolerance. */
+  floatErrorTolerance?: number | undefined;
+  /** Maximum acceptable relative floating-point rounding error tolerance. */
+  floatRelErrorTolerance?: number | undefined;
+  /** Emit `nan_propagation` RTE checks for reachable `NaN`/`±Inf` flags in `FloatErrorDomain`. */
+  checkFloatNanInf?: boolean | undefined;
+  /** Enable floating-point precision/cancellation RTE checks via `FloatErrorDomain`. */
+  checkFloatPrecision?: boolean | undefined;
 }
 
 export interface COwnershipAnalysisResult {
@@ -111,6 +126,30 @@ export function formatCExpr(expr: CExpr): string {
       return `${expr.callee}(${expr.args.map(formatCExpr).join(", ")})`;
     case "math":
       return `${expr.func}(${expr.args.map(formatCExpr).join(", ")})`;
+    case "update":
+      return expr.prefix ? `${expr.op}${formatCExpr(expr.target)}` : `${formatCExpr(expr.target)}${expr.op}`;
+    case "sizeof":
+      return expr.targetType
+        ? `sizeof(${expr.targetType})`
+        : expr.targetExpr
+          ? `sizeof(${formatCExpr(expr.targetExpr)})`
+          : "sizeof";
+    case "indirectCall":
+      return `${formatCExpr(expr.calleeExpr)}(${expr.args.map(formatCExpr).join(", ")})`;
+    case "compoundLiteral":
+      return `(${expr.targetType}){...}`;
+    case "assignExpr":
+      return `(${formatCExpr(expr.target)} ${expr.op} ${formatCExpr(expr.value)})`;
+    case "comma":
+      return `(${expr.exprs.map(formatCExpr).join(", ")})`;
+    case "alignof":
+      return expr.targetType
+        ? `_Alignof(${expr.targetType})`
+        : expr.targetExpr
+          ? `_Alignof(${formatCExpr(expr.targetExpr)})`
+          : "_Alignof";
+    case "generic":
+      return `_Generic(${formatCExpr(expr.controlExpr)}, ...)`;
   }
 }
 
@@ -244,7 +283,13 @@ export class CtoCFGLowerer {
               ? `$${stmt.target.portName}`
               : stmt.target.type === "deref"
                 ? `*${stmt.target.pointerName}`
-                : `${stmt.target.arrayName}[]`;
+                : stmt.target.type === "subscript"
+                  ? `${stmt.target.arrayName}[]`
+                  : stmt.target.type === "member"
+                    ? `${formatCExpr(stmt.target.object)}${stmt.target.isArrow ? "->" : "."}${stmt.target.field}`
+                    : stmt.target.type === "derefExpr"
+                      ? `*${formatCExpr(stmt.target.expr)}`
+                      : `${formatCExpr(stmt.target.base)}[]`;
         cur.addInstruction(
           this.cfg.createInstruction("c_assign", targetVar, [stmt.op, formatCExpr(stmt.expr)], {
             stmt,
@@ -499,6 +544,25 @@ export class CtoCFGLowerer {
         this.cfg.addEdge(cur.id, this.returnTargetId, CFGEdgeKind.Return);
         return null;
       }
+
+      case "doWhile": {
+        const bodyBlock = this.cfg.createBlock("dowhile_body");
+        const condBlock = this.cfg.createBlock("dowhile_cond");
+        const exitBlock = this.cfg.createBlock("dowhile_exit");
+        this.cfg.addEdge(cur.id, bodyBlock.id, CFGEdgeKind.Normal);
+        this.loopStack.push({ breakTarget: exitBlock.id, continueTarget: condBlock.id });
+        const bodyEnd = this.lowerStmtList(stmt.body, bodyBlock);
+        this.loopStack.pop();
+        if (bodyEnd !== null) {
+          this.cfg.addEdge(bodyEnd.id, condBlock.id, CFGEdgeKind.Normal);
+        }
+        this.cfg.addEdge(condBlock.id, bodyBlock.id, CFGEdgeKind.TrueBranch, makeEdgeCondition(stmt.condition, false));
+        this.cfg.addEdge(condBlock.id, exitBlock.id, CFGEdgeKind.FalseBranch, makeEdgeCondition(stmt.condition, true));
+        return exitBlock;
+      }
+
+      default:
+        return cur;
     }
   }
 }
@@ -594,7 +658,79 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
   const summaries = options.summaries;
   const knownBitsDomain = new KnownBitsDomain(32);
   const typestateDomain = new TypestateDomain();
+  const defaultFloatPrecision: FloatPrecision = options.defaultFloatPrecision ?? "float64";
+  const floatErrorDomain = new FloatErrorDomain(defaultFloatPrecision);
+  const congruenceDomain = new CongruenceDomain();
+  const varPrecisions = new Map<string, FloatPrecision>();
+  const varIsFloat = new Set<string>();
+  const varIsInteger = new Set<string>();
+  const floatErrorTolerance = options.floatErrorTolerance;
+  const floatRelErrorTolerance = options.floatRelErrorTolerance;
+  const checkFloatNanInf = options.checkFloatNanInf ?? false;
+  const checkFloatPrecision = options.checkFloatPrecision ?? false;
   const checkHeapLeaks = options.checkHeapLeaks ?? false;
+
+  function exprIsFloatingPoint(expr: CExpr): boolean {
+    switch (expr.kind) {
+      case "number":
+        return !Number.isInteger(expr.value) || Boolean(expr.raw && /[.eEfF]/.test(expr.raw));
+      case "var":
+        return (
+          varIsFloat.has(expr.name) ||
+          expr.name === "NAN" ||
+          expr.name === "INFINITY" ||
+          expr.name === "HUGE_VAL" ||
+          expr.name === "HUGE_VALF"
+        );
+      case "cast":
+        return classifyCType(expr.targetType).isFloat || exprIsFloatingPoint(expr.expr);
+      case "unary":
+        return exprIsFloatingPoint(expr.expr);
+      case "binary":
+        return exprIsFloatingPoint(expr.left) || exprIsFloatingPoint(expr.right);
+      case "ternary":
+        return exprIsFloatingPoint(expr.thenExpr) || exprIsFloatingPoint(expr.elseExpr);
+      case "math":
+        return true;
+      case "call": {
+        const fn = expr.callee.toLowerCase();
+        return (
+          fn === "sqrt" ||
+          fn === "log" ||
+          fn === "log10" ||
+          fn === "sin" ||
+          fn === "cos" ||
+          fn === "tan" ||
+          fn === "asin" ||
+          fn === "acos" ||
+          fn === "exp" ||
+          fn === "fabs" ||
+          fn === "fmin" ||
+          fn === "fmax"
+        );
+      }
+      default:
+        return false;
+    }
+  }
+
+  function classifyCType(varType: string): { isFloat: boolean; isInteger: boolean; precision: FloatPrecision } {
+    const norm = varType.trim().toLowerCase();
+    if (/\bfloat\b/.test(norm)) {
+      return { isFloat: true, isInteger: false, precision: "float32" };
+    }
+    if (/\b(double|real_t)\b/.test(norm)) {
+      return { isFloat: true, isInteger: false, precision: "float64" };
+    }
+    if (
+      /\b(int|short|long|char|bool|_bool|size_t|uint|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t|intptr_t|uintptr_t)\b/.test(
+        norm,
+      )
+    ) {
+      return { isFloat: false, isInteger: true, precision: defaultFloatPrecision };
+    }
+    return { isFloat: false, isInteger: false, precision: defaultFloatPrecision };
+  }
 
   function emitTypestateViolations(
     violations: readonly TypestateViolation[],
@@ -882,46 +1018,391 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
     }
   }
 
-  function withMemory(state: ReducedProductState, mem: ReducedProductState["memory"]): ReducedProductState {
+  function cloneWith(
+    state: ReducedProductState,
+    patch: {
+      intervals?: ReducedProductState["intervals"];
+      octagon?: ReducedProductState["octagon"];
+      varIndices?: ReducedProductState["varIndices"];
+      arraySegments?: ReducedProductState["arraySegments"];
+      isBottomState?: boolean;
+      tvpi?: ReducedProductState["tvpi"];
+      memory?: ReducedProductState["memory"];
+      knownBits?: ReducedProductState["knownBits"];
+      typestate?: ReducedProductState["typestate"];
+      floatErrors?: ReducedProductState["floatErrors"];
+      congruence?: ReducedProductState["congruence"];
+    },
+  ): ReducedProductState {
     return new ReducedProductState(
-      state.intervals,
-      state.octagon,
-      state.varIndices,
-      state.arraySegments,
-      state.isBottomState,
-      state.tvpi,
-      mem,
-      state.knownBits,
-      state.typestate,
+      patch.intervals ?? state.intervals,
+      patch.octagon ?? state.octagon,
+      patch.varIndices ?? state.varIndices,
+      patch.arraySegments ?? state.arraySegments,
+      patch.isBottomState ?? state.isBottomState,
+      patch.tvpi ?? state.tvpi,
+      patch.memory ?? state.memory,
+      patch.knownBits ?? state.knownBits,
+      patch.typestate ?? state.typestate,
+      patch.floatErrors ?? state.floatErrors,
+      patch.congruence ?? state.congruence,
     );
+  }
+
+  function withMemory(state: ReducedProductState, mem: ReducedProductState["memory"]): ReducedProductState {
+    return cloneWith(state, { memory: mem });
   }
 
   function withKnownBits(state: ReducedProductState, knownBits: ReducedProductState["knownBits"]): ReducedProductState {
-    return new ReducedProductState(
-      state.intervals,
-      state.octagon,
-      state.varIndices,
-      state.arraySegments,
-      state.isBottomState || knownBits.isBottomState,
-      state.tvpi,
-      state.memory,
+    return cloneWith(state, {
+      isBottomState: state.isBottomState || knownBits.isBottomState,
       knownBits,
-      state.typestate,
-    );
+    });
   }
 
   function withTypestate(state: ReducedProductState, typestate: ReducedProductState["typestate"]): ReducedProductState {
-    return new ReducedProductState(
-      state.intervals,
-      state.octagon,
-      state.varIndices,
-      state.arraySegments,
-      state.isBottomState || typestate.isBottomState,
-      state.tvpi,
-      state.memory,
-      state.knownBits,
+    return cloneWith(state, {
+      isBottomState: state.isBottomState || typestate.isBottomState,
       typestate,
-    );
+    });
+  }
+
+  function evalCongruence(expr: CExpr, state: ReducedProductState): CongruenceValue {
+    switch (expr.kind) {
+      case "number":
+        return Number.isInteger(expr.value) && Number.isSafeInteger(expr.value)
+          ? CongruenceValue.const(expr.value)
+          : CongruenceValue.TOP;
+      case "boolean":
+        return CongruenceValue.const(expr.value ? 1 : 0);
+      case "var": {
+        const cong = state.congruence.get(expr.name);
+        if (!cong.isTop()) return cong;
+        const iv = state.intervals.get(expr.name);
+        if (iv.isConstant() && Number.isSafeInteger(iv.low)) {
+          return CongruenceValue.const(iv.low);
+        }
+        return CongruenceValue.TOP;
+      }
+      case "port": {
+        const key = hasIntervalVar(state.intervals, expr.portName) ? expr.portName : `$${expr.portName}`;
+        return state.congruence.get(key);
+      }
+      case "cast": {
+        const cls = classifyCType(expr.targetType);
+        return cls.isInteger ? evalCongruence(expr.expr, state) : CongruenceValue.TOP;
+      }
+      case "unary": {
+        const inner = evalCongruence(expr.expr, state);
+        if (expr.op === "-") return inner.neg();
+        if (expr.op === "+") return inner;
+        return CongruenceValue.TOP;
+      }
+      case "binary": {
+        const l = evalCongruence(expr.left, state);
+        const r = evalCongruence(expr.right, state);
+        switch (expr.op) {
+          case "+":
+            return l.add(r);
+          case "-":
+            return l.sub(r);
+          case "*":
+            return l.mul(r);
+          case "%":
+            return l.rem(r);
+          case "<<":
+            if (r.isConstant() && r.offset >= 0n && r.offset < 32n) {
+              return l.mul(CongruenceValue.const(1n << r.offset));
+            }
+            return CongruenceValue.TOP;
+          default:
+            return CongruenceValue.TOP;
+        }
+      }
+      case "ternary": {
+        const condIv = evalInterval(expr.cond, { state }, -1, () => {});
+        if (condIv.low > 0 || condIv.high < 0) return evalCongruence(expr.thenExpr, state);
+        if (condIv.isDefiniteZero()) return evalCongruence(expr.elseExpr, state);
+        return evalCongruence(expr.thenExpr, state).join(evalCongruence(expr.elseExpr, state));
+      }
+      default:
+        return CongruenceValue.TOP;
+    }
+  }
+
+  function exprUsesUnconstrainedTopFloat(expr: CExpr, state: ReducedProductState): boolean {
+    switch (expr.kind) {
+      case "number":
+      case "boolean":
+      case "string":
+        return false;
+      case "var": {
+        if (expr.name === "NAN" || expr.name === "INFINITY" || expr.name === "HUGE_VAL" || expr.name === "HUGE_VALF") {
+          return false;
+        }
+        if (state.floatErrors.has(expr.name)) {
+          const fe = state.floatErrors.get(expr.name);
+          return fe.isTop() || !fe.hasFiniteRealRange() || !Number.isFinite(fe.realLo) || !Number.isFinite(fe.realHi);
+        }
+        const iv = state.intervals.get(expr.name);
+        return (!Number.isFinite(iv.low) || !Number.isFinite(iv.high)) && !iv.canBeNaN && !iv.canBeInf;
+      }
+      case "port": {
+        const key = hasIntervalVar(state.intervals, expr.portName) ? expr.portName : `$${expr.portName}`;
+        if (state.floatErrors.has(key)) {
+          const fe = state.floatErrors.get(key);
+          return fe.isTop() || !fe.hasFiniteRealRange() || !Number.isFinite(fe.realLo) || !Number.isFinite(fe.realHi);
+        }
+        const iv = state.intervals.get(key);
+        return (!Number.isFinite(iv.low) || !Number.isFinite(iv.high)) && !iv.canBeNaN && !iv.canBeInf;
+      }
+      case "cast":
+      case "unary":
+        return exprUsesUnconstrainedTopFloat(expr.expr, state);
+      case "binary":
+        return exprUsesUnconstrainedTopFloat(expr.left, state) || exprUsesUnconstrainedTopFloat(expr.right, state);
+      case "ternary":
+        return (
+          exprUsesUnconstrainedTopFloat(expr.thenExpr, state) || exprUsesUnconstrainedTopFloat(expr.elseExpr, state)
+        );
+      case "math":
+      case "call":
+        return expr.args.some((a) => exprUsesUnconstrainedTopFloat(a, state));
+      default:
+        return false;
+    }
+  }
+
+  function evalFloatError(expr: CExpr, state: ReducedProductState, precisionHint?: FloatPrecision): FloatErrorValue {
+    const prec = precisionHint ?? defaultFloatPrecision;
+    switch (expr.kind) {
+      case "number": {
+        const raw = expr.raw?.toLowerCase() ?? "";
+        const litPrec: FloatPrecision = raw.endsWith("f") ? "float32" : prec;
+        return FloatErrorValue.const(expr.value, litPrec);
+      }
+      case "boolean":
+        return FloatErrorValue.const(expr.value ? 1 : 0, prec);
+      case "var": {
+        if (expr.name === "NAN") return FloatErrorValue.const(NaN, prec);
+        if (expr.name === "INFINITY" || expr.name === "HUGE_VAL" || expr.name === "HUGE_VALF") {
+          return FloatErrorValue.const(Infinity, prec);
+        }
+        const varPrec = varPrecisions.get(expr.name) ?? prec;
+        if (state.floatErrors.has(expr.name)) {
+          const v = state.floatErrors.get(expr.name);
+          return precisionHint && v.precision !== precisionHint ? v.castTo(precisionHint) : v;
+        }
+        const iv = state.intervals.get(expr.name);
+        if (!iv.isBottom() && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
+          return new FloatErrorValue({
+            precision: varPrec,
+            realLo: iv.low,
+            realHi: iv.high,
+            canBeNaN: iv.canBeNaN,
+            canBeInf: iv.canBeInf,
+          });
+        }
+        if (iv.canBeNaN || iv.canBeInf) {
+          return new FloatErrorValue({
+            precision: varPrec,
+            realLo: iv.low,
+            realHi: iv.high,
+            canBeNaN: iv.canBeNaN,
+            canBeInf: iv.canBeInf,
+          });
+        }
+        return FloatErrorValue.top(varPrec);
+      }
+      case "port": {
+        const key = hasIntervalVar(state.intervals, expr.portName) ? expr.portName : `$${expr.portName}`;
+        if (state.floatErrors.has(key)) return state.floatErrors.get(key);
+        const iv = state.intervals.get(key);
+        if (!iv.isBottom() && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
+          return FloatErrorValue.interval(iv.low, iv.high, prec);
+        }
+        return FloatErrorValue.top(prec);
+      }
+      case "cast": {
+        const cls = classifyCType(expr.targetType);
+        const inner = evalFloatError(expr.expr, state, cls.isFloat ? cls.precision : prec);
+        return cls.isFloat ? inner.castTo(cls.precision) : inner;
+      }
+      case "unary": {
+        const inner = evalFloatError(expr.expr, state, prec);
+        if (expr.op === "-") return inner.neg();
+        if (expr.op === "+") return inner;
+        return FloatErrorValue.interval(0, 1, prec);
+      }
+      case "binary": {
+        const l = evalFloatError(expr.left, state, prec);
+        const r = evalFloatError(expr.right, state, l.precision);
+        switch (expr.op) {
+          case "+":
+            return l.add(r);
+          case "-":
+            return l.sub(r);
+          case "*":
+            return l.mul(r);
+          case "/":
+            return l.div(r);
+          default:
+            return FloatErrorValue.interval(0, 1, prec);
+        }
+      }
+      case "ternary": {
+        const condIv = evalInterval(expr.cond, { state }, -1, () => {});
+        if (condIv.low > 0 || condIv.high < 0) return evalFloatError(expr.thenExpr, state, prec);
+        if (condIv.isDefiniteZero()) return evalFloatError(expr.elseExpr, state, prec);
+        return evalFloatError(expr.thenExpr, state, prec).join(evalFloatError(expr.elseExpr, state, prec));
+      }
+      case "math":
+      case "call": {
+        const fnName = (expr.kind === "math" ? expr.func : expr.callee).toLowerCase();
+        const a0 = expr.args[0] ? evalFloatError(expr.args[0], state, prec) : FloatErrorValue.top(prec);
+        const a1 = expr.args[1] ? evalFloatError(expr.args[1], state, a0.precision) : FloatErrorValue.top(prec);
+        if (fnName === "sqrt") return a0.sqrt();
+        if (fnName === "fabs" || fnName === "abs") return a0.abs();
+        if (fnName === "sin" || fnName === "cos") {
+          return FloatErrorValue.interval(-1, 1, a0.precision, a0.maxAbsError);
+        }
+        if (fnName === "log" || fnName === "log10") {
+          if (a0.isBottom()) return FloatErrorValue.bottom(a0.precision);
+          const fn = fnName === "log10" ? Math.log10 : Math.log;
+          const mayNeg = a0.realLo < 0 || a0.floatLo < 0 || !a0.hasFiniteRealRange();
+          const mayZero = a0.canBeZero() || a0.realLo <= 0 || !a0.hasFiniteRealRange();
+          const lo = a0.hasFiniteRealRange() && a0.realLo > 0 ? fn(a0.realLo) : -Infinity;
+          const hi = a0.hasFiniteRealRange() && a0.realHi > 0 ? fn(a0.realHi) : Infinity;
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: lo,
+            realHi: hi,
+            errSlack: a0.maxAbsError,
+            canBeNaN: a0.canBeNaN || mayNeg,
+            canBeInf: a0.canBeInf || mayZero,
+          });
+        }
+        if (fnName === "asin" || fnName === "acos") {
+          const mayOob =
+            !a0.hasFiniteRealRange() || a0.realLo < -1 || a0.realHi > 1 || a0.floatLo < -1 || a0.floatHi > 1;
+          const lo = fnName === "asin" ? -Math.PI / 2 : 0;
+          const hi = fnName === "asin" ? Math.PI / 2 : Math.PI;
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: lo,
+            realHi: hi,
+            errSlack: a0.maxAbsError,
+            canBeNaN: a0.canBeNaN || mayOob,
+            canBeInf: a0.canBeInf,
+          });
+        }
+        if (fnName === "exp") {
+          if (!a0.hasFiniteRealRange()) {
+            return new FloatErrorValue({
+              precision: a0.precision,
+              realLo: Infinity,
+              realHi: -Infinity,
+              errSlack: Infinity,
+              canBeNaN: a0.canBeNaN,
+              canBeInf: true,
+            });
+          }
+          const eLo = Math.exp(a0.realLo);
+          const eHi = Math.exp(a0.realHi);
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: eLo,
+            realHi: eHi,
+            errSlack: a0.maxAbsError,
+            canBeNaN: a0.canBeNaN,
+            canBeInf: a0.canBeInf || !Number.isFinite(eHi),
+          });
+        }
+        if (fnName === "fmin" || fnName === "fmax") {
+          if (!a0.hasFiniteRealRange() || !a1.hasFiniteRealRange()) {
+            return FloatErrorValue.top(a0.precision);
+          }
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: fnName === "fmin" ? Math.min(a0.realLo, a1.realLo) : Math.max(a0.realLo, a1.realLo),
+            realHi: fnName === "fmin" ? Math.min(a0.realHi, a1.realHi) : Math.max(a0.realHi, a1.realHi),
+            errSlack: Math.max(a0.maxAbsError, a1.maxAbsError),
+            canBeNaN: a0.canBeNaN || a1.canBeNaN,
+            canBeInf: a0.canBeInf || a1.canBeInf,
+          });
+        }
+        const iv = evalInterval(expr, { state }, -1, () => {});
+        if (!iv.isBottom() && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
+          return FloatErrorValue.interval(iv.low, iv.high, prec);
+        }
+        return FloatErrorValue.top(prec);
+      }
+      default:
+        return FloatErrorValue.top(prec);
+    }
+  }
+
+  function isDirectDivOrMathDomainExpr(expr: CExpr | undefined): boolean {
+    if (!expr) return false;
+    if (expr.kind === "binary" && (expr.op === "/" || expr.op === "%")) return true;
+    if (expr.kind === "math" || expr.kind === "call") {
+      const fn = (expr.kind === "math" ? expr.func : expr.callee).toLowerCase();
+      return fn === "sqrt" || fn === "log" || fn === "log10" || fn === "asin" || fn === "acos";
+    }
+    return false;
+  }
+
+  function checkFloatErrorAndEmit(
+    feVal: FloatErrorValue,
+    targetLabel: string | undefined,
+    rhsExpr: CExpr | undefined,
+    state: ReducedProductState,
+    instId: number,
+    collector: (c: RTECheckResult) => void,
+  ): void {
+    const usesTop = rhsExpr ? exprUsesUnconstrainedTopFloat(rhsExpr, state) : false;
+    const isExplicitSpecial =
+      rhsExpr?.kind === "var" &&
+      (rhsExpr.name === "NAN" ||
+        rhsExpr.name === "INFINITY" ||
+        rhsExpr.name === "HUGE_VAL" ||
+        rhsExpr.name === "HUGE_VALF");
+
+    if (usesTop && !isExplicitSpecial) return;
+
+    const alreadyCovered = !checkFloatNanInf && isDirectDivOrMathDomainExpr(rhsExpr);
+    if ((feVal.canBeNaN || feVal.canBeInf) && !alreadyCovered) {
+      const kindLabel = feVal.canBeNaN && feVal.canBeInf ? "NaN/Inf" : feVal.canBeNaN ? "NaN" : "Inf";
+      const definite = !feVal.hasFiniteRealRange() && (feVal.canBeNaN || feVal.canBeInf);
+      collector({
+        instId,
+        category: "nan_propagation",
+        verdict: definite ? "definite_bug" : "potential_bug",
+        description: `Potential IEEE-754 ${kindLabel} reachability${targetLabel ? ` for '${targetLabel}'` : ""} (${feVal.precision}).`,
+      });
+    }
+
+    if (feVal.hasFiniteRealRange()) {
+      const absTol = floatErrorTolerance;
+      const relTol = floatRelErrorTolerance;
+      const absExceeded = absTol !== undefined && feVal.maxAbsError > absTol;
+      const nonZeroRange = feVal.realLo > 0 || feVal.realHi < 0;
+      const relExceeded = relTol !== undefined && nonZeroRange && feVal.maxRelError > relTol;
+      const defaultCancellation =
+        (checkFloatPrecision || absTol !== undefined || relTol !== undefined || feVal.precision === "float32") &&
+        nonZeroRange &&
+        feVal.maxRelError > 1e-3 &&
+        feVal.maxAbsError > 1e-6;
+
+      if (absExceeded || relExceeded || defaultCancellation) {
+        collector({
+          instId,
+          category: "nan_propagation",
+          verdict: "definite_bug",
+          description: `Floating-point precision loss${targetLabel ? ` on '${targetLabel}'` : ""}: maxAbsError=${feVal.maxAbsError.toExponential(3)}, maxRelError=${feVal.maxRelError.toExponential(3)} (${feVal.precision})${absTol !== undefined ? ` exceeds tolerance ${absTol}` : ""}.`,
+        });
+      }
+    }
   }
 
   function evalInterval(
@@ -947,7 +1428,13 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
       case "special":
         return state.intervals.get(expr.name);
       case "subscript": {
-        const idxIv = evalInterval(expr.indexExpr, stateRef, instId, collector);
+        const rawIdxIv = evalInterval(expr.indexExpr, stateRef, instId, collector);
+        const idxCong = evalCongruence(expr.indexExpr, stateRef.state);
+        const idxIv =
+          !idxCong.isTop() && !idxCong.isBottom() ? idxCong.tightenInterval(rawIdxIv.low, rawIdxIv.high) : rawIdxIv;
+        if (idxIv.isBottom()) {
+          return state.intervals.get(`${expr.arrayName}[]`);
+        }
         const cap =
           pointerSizes.get(expr.arrayName) ??
           staticArraySizes.get(expr.arrayName) ??
@@ -1268,6 +1755,8 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         }
         return NumericalInterval.TOP;
       }
+      default:
+        return NumericalInterval.TOP;
     }
   }
 
@@ -1277,6 +1766,8 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
     newIv: NumericalInterval,
     rhsExpr?: CExpr,
     kbOverride?: KnownBitsValue,
+    feOverride?: FloatErrorValue,
+    congOverride?: CongruenceValue,
   ): ReducedProductState {
     const next = state.clone();
     forgetVarInRelational(next, targetVar);
@@ -1298,19 +1789,49 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
       updatedKb = updatedKb.set(targetVar, KnownBitsValue.const(BigInt(newIv.low), 32));
     }
 
-    const out = new ReducedProductState(
-      updatedIntervals,
-      next.octagon,
-      next.varIndices,
-      next.arraySegments,
-      false,
-      next.tvpi,
-      next.memory,
-      updatedKb,
-      next.typestate,
-    );
+    let updatedFloatErrors = next.floatErrors;
+    if (feOverride !== undefined) {
+      updatedFloatErrors = updatedFloatErrors.set(targetVar, feOverride);
+    } else if (varIsFloat.has(targetVar) || targetVar === "__return__") {
+      const targetPrec = varPrecisions.get(targetVar) ?? defaultFloatPrecision;
+      if (rhsExpr) {
+        updatedFloatErrors = updatedFloatErrors.set(targetVar, evalFloatError(rhsExpr, next, targetPrec));
+      } else if (!newIv.isBottom() && Number.isFinite(newIv.low) && Number.isFinite(newIv.high)) {
+        updatedFloatErrors = updatedFloatErrors.set(
+          targetVar,
+          new FloatErrorValue({
+            precision: targetPrec,
+            realLo: newIv.low,
+            realHi: newIv.high,
+            canBeNaN: newIv.canBeNaN,
+            canBeInf: newIv.canBeInf,
+          }),
+        );
+      }
+    }
 
-    // Record exact relational constraints for simple affine assignments (x = y, x = y +- c, x = a*y + c)
+    let updatedCongruence = next.congruence;
+    if (congOverride !== undefined) {
+      updatedCongruence = updatedCongruence.set(targetVar, congOverride);
+    } else if (!varIsFloat.has(targetVar)) {
+      if (rhsExpr) {
+        updatedCongruence = updatedCongruence.set(targetVar, evalCongruence(rhsExpr, next));
+      } else if (newIv.isConstant() && Number.isSafeInteger(newIv.low)) {
+        updatedCongruence = updatedCongruence.set(targetVar, CongruenceValue.const(newIv.low));
+      } else {
+        updatedCongruence = updatedCongruence.set(targetVar, CongruenceValue.TOP);
+      }
+    }
+
+    const out = cloneWith(next, {
+      intervals: updatedIntervals,
+      isBottomState: false,
+      knownBits: updatedKb,
+      floatErrors: updatedFloatErrors,
+      congruence: updatedCongruence,
+    });
+
+    // Record exact relational constraints for simple affine assignments (x = y, x = y +- c, x = a*y, x = a*y +- c)
     if (rhsExpr) {
       if (rhsExpr.kind === "var" && rhsExpr.name !== targetVar) {
         const idxX = out.getVarIndex(targetVar);
@@ -1351,6 +1872,31 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         if (Number.isFinite(coeff)) {
           out.tvpi.addInequality(targetVar, srcVar, 1, -coeff, 0);
           out.tvpi.addInequality(targetVar, srcVar, -1, coeff, 0);
+        }
+      } else if (
+        rhsExpr.kind === "binary" &&
+        (rhsExpr.op === "+" || rhsExpr.op === "-") &&
+        rhsExpr.left.kind === "binary" &&
+        rhsExpr.left.op === "*" &&
+        rhsExpr.right.kind === "number" &&
+        Number.isFinite(rhsExpr.right.value) &&
+        ((rhsExpr.left.left.kind === "number" &&
+          rhsExpr.left.right.kind === "var" &&
+          rhsExpr.left.right.name !== targetVar) ||
+          (rhsExpr.left.right.kind === "number" &&
+            rhsExpr.left.left.kind === "var" &&
+            rhsExpr.left.left.name !== targetVar))
+      ) {
+        const coeff =
+          rhsExpr.left.left.kind === "number"
+            ? rhsExpr.left.left.value
+            : (rhsExpr.left.right as { value: number }).value;
+        const srcVar =
+          rhsExpr.left.left.kind === "var" ? rhsExpr.left.left.name : (rhsExpr.left.right as { name: string }).name;
+        const c = rhsExpr.op === "+" ? rhsExpr.right.value : -rhsExpr.right.value;
+        if (Number.isFinite(coeff)) {
+          out.tvpi.addInequality(targetVar, srcVar, 1, -coeff, c);
+          out.tvpi.addInequality(targetVar, srcVar, -1, coeff, -c);
         }
       }
     }
@@ -1434,17 +1980,11 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         if (meet.isBottom()) return ReducedProductState.bottom(next.octagon.numVars);
         const kbZero = knownBitsDomain.assumeEqualConst(next.knownBits, cond.name, 0n);
         if (kbZero.isBottomState) return ReducedProductState.bottom(next.octagon.numVars);
-        return new ReducedProductState(
-          next.intervals.set(cond.name, meet),
-          next.octagon,
-          next.varIndices,
-          next.arraySegments,
-          false,
-          next.tvpi,
-          next.memory,
-          kbZero,
-          next.typestate,
-        ).reduce();
+        return cloneWith(next, {
+          intervals: next.intervals.set(cond.name, meet),
+          isBottomState: false,
+          knownBits: kbZero,
+        }).reduce();
       }
       if (cur.isDefiniteZero()) return ReducedProductState.bottom(next.octagon.numVars);
       return next;
@@ -1505,6 +2045,43 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
                 return ReducedProductState.bottom(next.octagon.numVars);
               }
               return withKnownBits(next, refinedKb).reduce();
+            }
+          }
+        }
+
+        // Modulo congruence guard: `(x % k) == c` or `(x % k) != c`
+        const modExpr =
+          cond.left.kind === "binary" && cond.left.op === "%"
+            ? cond.left
+            : cond.right.kind === "binary" && cond.right.op === "%"
+              ? cond.right
+              : null;
+        const modRhsExpr = modExpr === cond.left ? cond.right : cond.left;
+        if (modExpr && modExpr.left.kind === "var") {
+          const modK = tryEvalConstBigInt(modExpr.right);
+          const modC = tryEvalConstBigInt(modRhsExpr);
+          if (modK !== null && modK > 0n && modC !== null) {
+            const targetVarName = modExpr.left.name;
+            if (rawOp === "==") {
+              const reqCong = CongruenceValue.from(modK, modC);
+              const refinedCong = congruenceDomain.assumeCongruence(next.congruence, targetVarName, reqCong);
+              if (refinedCong.isBottomState) {
+                return ReducedProductState.bottom(next.octagon.numVars);
+              }
+              return cloneWith(next, { congruence: refinedCong }).reduce();
+            }
+            // rawOp === "!="
+            const curRem = next.congruence.get(targetVarName).rem(CongruenceValue.const(modK));
+            if (curRem.isConstant() && curRem.offset === modC) {
+              return ReducedProductState.bottom(next.octagon.numVars);
+            }
+            if (modK === 2n && (modC === 0n || modC === 1n)) {
+              const opposite = CongruenceValue.from(2n, modC === 0n ? 1n : 0n);
+              const refinedCong = congruenceDomain.assumeCongruence(next.congruence, targetVarName, opposite);
+              if (refinedCong.isBottomState) {
+                return ReducedProductState.bottom(next.octagon.numVars);
+              }
+              return cloneWith(next, { congruence: refinedCong }).reduce();
             }
           }
         }
@@ -1575,17 +2152,10 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           intervals = intervals.set(lName, meet).set(rName, meet);
         }
 
-        return new ReducedProductState(
+        return cloneWith(next, {
           intervals,
-          next.octagon,
-          next.varIndices,
-          next.arraySegments,
-          false,
-          next.tvpi,
-          next.memory,
-          next.knownBits,
-          next.typestate,
-        ).reduce();
+          isBottomState: false,
+        }).reduce();
       }
 
       // Variable vs expression: `i < 10`, `0 < i`, etc.
@@ -1633,24 +2203,39 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         }
 
         let refinedKb = next.knownBits;
-        if (effectiveOp === "==" && boundIv.isConstant() && Number.isInteger(boundIv.low) && boundIv.low >= 0) {
-          refinedKb = knownBitsDomain.assumeEqualConst(refinedKb, varName, BigInt(boundIv.low));
-          if (refinedKb.isBottomState) {
+        let refinedCong = next.congruence;
+        if (effectiveOp === "==" && boundIv.isConstant() && Number.isInteger(boundIv.low)) {
+          refinedCong = congruenceDomain.assumeEqualConst(refinedCong, varName, boundIv.low);
+          if (refinedCong.isBottomState) {
             return ReducedProductState.bottom(next.octagon.numVars);
+          }
+          if (boundIv.low >= 0) {
+            refinedKb = knownBitsDomain.assumeEqualConst(refinedKb, varName, BigInt(boundIv.low));
+            if (refinedKb.isBottomState) {
+              return ReducedProductState.bottom(next.octagon.numVars);
+            }
           }
         }
 
-        return new ReducedProductState(
-          next.intervals.set(varName, refined),
-          next.octagon,
-          next.varIndices,
-          next.arraySegments,
-          false,
-          next.tvpi,
-          next.memory,
-          refinedKb,
-          next.typestate,
-        ).reduce();
+        let refinedFe = next.floatErrors;
+        if (refinedFe.has(varName) || varIsFloat.has(varName)) {
+          const curFe = refinedFe.has(varName)
+            ? refinedFe.get(varName)
+            : FloatErrorValue.top(varPrecisions.get(varName) ?? defaultFloatPrecision);
+          const metFe = curFe.meetWithInterval(refined);
+          if (metFe.isBottom()) {
+            return ReducedProductState.bottom(next.octagon.numVars);
+          }
+          refinedFe = refinedFe.set(varName, metFe);
+        }
+
+        return cloneWith(next, {
+          intervals: next.intervals.set(varName, refined),
+          isBottomState: false,
+          knownBits: refinedKb,
+          floatErrors: refinedFe,
+          congruence: refinedCong,
+        }).reduce();
       }
     }
 
@@ -1686,20 +2271,34 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             .writeSlot(paramLoc, ptrTo(paramLoc, undefined, NumericalInterval.ZERO, false));
           return withMemory(stateRef.state, mem);
         }
-        if (!hasIntervalVar(stateRef.state.intervals, param.name)) {
-          return new ReducedProductState(
-            stateRef.state.intervals.set(param.name, NumericalInterval.TOP),
-            stateRef.state.octagon,
-            stateRef.state.varIndices,
-            stateRef.state.arraySegments,
-            false,
-            stateRef.state.tvpi,
-            stateRef.state.memory,
-            stateRef.state.knownBits,
-            stateRef.state.typestate,
-          );
+        const cls = classifyCType(param.type);
+        if (cls.isFloat) {
+          varIsFloat.add(param.name);
+          varPrecisions.set(param.name, cls.precision);
+        } else if (cls.isInteger) {
+          varIsInteger.add(param.name);
         }
-        return stateRef.state;
+        let nextState = stateRef.state;
+        if (!hasIntervalVar(nextState.intervals, param.name)) {
+          nextState = cloneWith(nextState, {
+            intervals: nextState.intervals.set(param.name, NumericalInterval.TOP),
+            isBottomState: false,
+          });
+        } else if (cls.isFloat && !nextState.floatErrors.has(param.name)) {
+          const iv = nextState.intervals.get(param.name);
+          if (!iv.isBottom() && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
+            nextState = cloneWith(nextState, {
+              floatErrors: floatErrorDomain.assignInterval(
+                nextState.floatErrors,
+                param.name,
+                iv.low,
+                iv.high,
+                cls.precision,
+              ),
+            });
+          }
+        }
+        return nextState;
       }
 
       case "c_decl": {
@@ -1720,17 +2319,10 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
               elemIv = elemIv.join(evalInterval(stmt.initElements[i]!, stateRef, inst.id, collector));
             }
           }
-          return new ReducedProductState(
-            stateRef.state.intervals.set(`${stmt.name}[]`, elemIv),
-            stateRef.state.octagon,
-            stateRef.state.varIndices,
-            stateRef.state.arraySegments,
-            false,
-            stateRef.state.tvpi,
-            stateRef.state.memory,
-            stateRef.state.knownBits,
-            stateRef.state.typestate,
-          );
+          return cloneWith(stateRef.state, {
+            intervals: stateRef.state.intervals.set(`${stmt.name}[]`, elemIv),
+            isBottomState: false,
+          });
         }
 
         if (stmt.isPointer) {
@@ -1785,6 +2377,14 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           stateRef.state = withTypestate(stateRef.state, ts);
         }
 
+        const cls = classifyCType(stmt.varType);
+        if (cls.isFloat) {
+          varIsFloat.add(stmt.name);
+          varPrecisions.set(stmt.name, cls.precision);
+        } else if (cls.isInteger) {
+          varIsInteger.add(stmt.name);
+        }
+
         const initIv = stmt.init ? evalInterval(stmt.init, stateRef, inst.id, collector) : NumericalInterval.ZERO;
         const normType = stmt.varType.trim().toLowerCase();
         const intSpec = INTEGER_TYPE_SPECS[normType];
@@ -1799,12 +2399,28 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             });
           }
         }
+
+        let initFe: FloatErrorValue | undefined;
+        if (cls.isFloat) {
+          initFe = stmt.init
+            ? evalFloatError(stmt.init, stateRef.state, cls.precision)
+            : FloatErrorValue.const(0, cls.precision);
+          checkFloatErrorAndEmit(initFe, stmt.name, stmt.init, stateRef.state, inst.id, collector);
+        }
+        const initCong = !cls.isFloat
+          ? stmt.init
+            ? evalCongruence(stmt.init, stateRef.state)
+            : CongruenceValue.const(0)
+          : undefined;
+
         return assignScalarWithRelations(
           stateRef.state,
           stmt.name,
           initIv,
           stmt.init,
           stmt.init ? evalKnownBits(stmt.init, stateRef.state) : KnownBitsValue.const(0n, 32),
+          initFe,
+          initCong,
         );
       }
 
@@ -1884,19 +2500,15 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           );
           const arrKey = `${stmt.target.arrayName}[]`;
           const prev = hasIntervalVar(stateRef.state.intervals, arrKey) ? stateRef.state.intervals.get(arrKey) : rhsIv;
-          return new ReducedProductState(
-            stateRef.state.intervals.set(arrKey, prev.join(rhsIv)),
-            stateRef.state.octagon,
-            stateRef.state.varIndices,
-            stateRef.state.arraySegments,
-            false,
-            stateRef.state.tvpi,
-            stateRef.state.memory,
-            stateRef.state.knownBits,
-            stateRef.state.typestate,
-          );
+          return cloneWith(stateRef.state, {
+            intervals: stateRef.state.intervals.set(arrKey, prev.join(rhsIv)),
+            isBottomState: false,
+          });
         }
 
+        if (stmt.target.type !== "var" && stmt.target.type !== "port") {
+          return stateRef.state;
+        }
         const targetName = stmt.target.type === "var" ? stmt.target.name : `$${stmt.target.portName}`;
         const prevIv = hasIntervalVar(stateRef.state.intervals, targetName)
           ? stateRef.state.intervals.get(targetName)
@@ -1907,13 +2519,31 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
         const rhsKb = evalKnownBits(stmt.expr, stateRef.state);
         let nextKb: KnownBitsValue = rhsKb;
 
+        const isFloatVar = varIsFloat.has(targetName);
+        const targetPrec = varPrecisions.get(targetName) ?? defaultFloatPrecision;
+        const prevFe = stateRef.state.floatErrors.has(targetName)
+          ? stateRef.state.floatErrors.get(targetName)
+          : isFloatVar && Number.isFinite(prevIv.low) && Number.isFinite(prevIv.high)
+            ? FloatErrorValue.interval(prevIv.low, prevIv.high, targetPrec)
+            : FloatErrorValue.top(targetPrec);
+        const rhsFe = isFloatVar ? evalFloatError(stmt.expr, stateRef.state, targetPrec) : undefined;
+        let nextFe: FloatErrorValue | undefined = rhsFe;
+
+        const prevCong = stateRef.state.congruence.get(targetName);
+        const rhsCong = !isFloatVar ? evalCongruence(stmt.expr, stateRef.state) : CongruenceValue.TOP;
+        let nextCong: CongruenceValue | undefined = !isFloatVar ? rhsCong : undefined;
+
         let nextIv = rhsIv;
         if (stmt.op === "+=") {
           nextIv = new NumericalInterval(prevIv.low + rhsIv.low, prevIv.high + rhsIv.high);
           nextKb = prevKb.add(rhsKb);
+          if (isFloatVar && rhsFe) nextFe = prevFe.add(rhsFe);
+          if (!isFloatVar) nextCong = prevCong.add(rhsCong);
         } else if (stmt.op === "-=") {
           nextIv = new NumericalInterval(prevIv.low - rhsIv.high, prevIv.high - rhsIv.low);
           nextKb = prevKb.sub(rhsKb);
+          if (isFloatVar && rhsFe) nextFe = prevFe.sub(rhsFe);
+          if (!isFloatVar) nextCong = prevCong.sub(rhsCong);
         } else if (stmt.op === "*=") {
           const prods = [
             prevIv.low * rhsIv.low,
@@ -1924,6 +2554,8 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           nextIv =
             prods.length === 0 ? NumericalInterval.TOP : new NumericalInterval(Math.min(...prods), Math.max(...prods));
           nextKb = KnownBitsValue.top(32);
+          if (isFloatVar && rhsFe) nextFe = prevFe.mul(rhsFe);
+          if (!isFloatVar) nextCong = prevCong.mul(rhsCong);
         } else if (stmt.op === "/=") {
           if (rhsIv.canBeZero()) {
             collector({
@@ -1946,6 +2578,19 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
                 : new NumericalInterval(Math.min(...quots), Math.max(...quots));
           }
           nextKb = KnownBitsValue.top(32);
+          if (isFloatVar && rhsFe) nextFe = prevFe.div(rhsFe);
+          if (!isFloatVar) nextCong = CongruenceValue.TOP;
+        }
+
+        if (isFloatVar && nextFe) {
+          checkFloatErrorAndEmit(
+            nextFe,
+            targetName,
+            stmt.op === "=" ? stmt.expr : undefined,
+            stateRef.state,
+            inst.id,
+            collector,
+          );
         }
 
         return assignScalarWithRelations(
@@ -1954,6 +2599,8 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
           nextIv,
           stmt.op === "=" ? stmt.expr : undefined,
           nextKb,
+          nextFe,
+          nextCong,
         );
       }
 
@@ -2004,7 +2651,12 @@ export function createCCfgTransferFunctions(options: CCfgTransferOptions = {}): 
             }
           }
           const retIv = evalInterval(stmt.expr, stateRef, inst.id, collector);
-          return assignScalarWithRelations(stateRef.state, "__return__", retIv);
+          const isFloatRet = exprIsFloatingPoint(stmt.expr);
+          const retFe = isFloatRet ? evalFloatError(stmt.expr, stateRef.state, defaultFloatPrecision) : undefined;
+          if (retFe) {
+            checkFloatErrorAndEmit(retFe, "__return__", stmt.expr, stateRef.state, inst.id, collector);
+          }
+          return assignScalarWithRelations(stateRef.state, "__return__", retIv, stmt.expr, undefined, retFe);
         }
         return stateRef.state;
       }
@@ -2346,6 +2998,9 @@ export function analyzeCOwnershipAndBorrows(stmts: CStmt[], functionName?: strin
 
       case "func":
         return walkStmtList(stmt.body, runner);
+
+      default:
+        return false;
     }
   }
 

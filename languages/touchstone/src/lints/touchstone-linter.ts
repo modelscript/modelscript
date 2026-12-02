@@ -15,12 +15,27 @@ export interface TouchstoneRange {
   endCol: number;
 }
 
+export type TouchstoneDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface TouchstoneRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface TouchstoneDiagnostic {
   code: number;
   rule: string;
   severity: "error" | "warning" | "info";
   message: string;
   range: TouchstoneRange;
+  tags?: TouchstoneDiagnosticTag[] | undefined;
+  relatedInformation?: TouchstoneRelatedLocation[] | undefined;
 }
 
 function ensureNonEmptyTouchstoneRange(range: TouchstoneRange): TouchstoneRange {
@@ -139,6 +154,15 @@ export function lintTouchstone(deck: TouchstoneDeck): TouchstoneDiagnostic[] {
             endLine: pt.line,
             endCol: 15,
           },
+          relatedInformation: [
+            {
+              message: `Previous frequency sample at ${prevPt.frequency} ${deck.options.frequencyUnit}.`,
+              line: prevPt.line,
+              col: 1,
+              endLine: prevPt.line,
+              endCol: String(prevPt.frequency).length + 1,
+            },
+          ],
         });
       } else if (pt.frequencyHz < prevPt.frequencyHz) {
         diags.push({

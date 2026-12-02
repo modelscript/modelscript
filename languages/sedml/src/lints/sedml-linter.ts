@@ -7,8 +7,22 @@
  * Version 3 and Version 4 documents.
  */
 
-import { type DiagnosticItem, SedmlErrorCode } from "../errors.js";
+import { type DiagnosticItem, SedmlErrorCode, type SedmlRelatedLocation } from "../errors.js";
 import type { SedmlDocument, SedmlModel, SedmlRange } from "../types.js";
+
+function toRelatedLocation(message: string, range?: SedmlRange): SedmlRelatedLocation | undefined {
+  if (!range) return undefined;
+  return {
+    message,
+    ...(range.endOffset !== undefined && range.startOffset !== undefined && range.endOffset > range.startOffset
+      ? { startOffset: range.startOffset, endOffset: range.endOffset }
+      : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
 
 const BUILTIN_MATH_SYMBOLS = new Set([
   "time",
@@ -126,19 +140,22 @@ export function lintSedml(doc: SedmlDocument): DiagnosticItem[] {
   }
 
   // M9160: Duplicate SED-ML IDs across top-level elements and scoped child elements
-  const seenGlobalIds = new Set<string>();
+  const seenGlobalIds = new Map<string, { elementKind: string; range?: SedmlRange | undefined }>();
   const checkDuplicateId = (id: string, elementKind: string, range?: SedmlRange): void => {
     if (!id) return;
-    if (seenGlobalIds.has(id)) {
+    const prev = seenGlobalIds.get(id);
+    if (prev) {
+      const prevRel = toRelatedLocation(`Previous declaration of '${id}' (${prev.elementKind}).`, prev.range);
       diagnostics.push({
         code: SedmlErrorCode.DUPLICATE_SEDML_ID.code,
         rule: SedmlErrorCode.DUPLICATE_SEDML_ID.rule,
         severity: SedmlErrorCode.DUPLICATE_SEDML_ID.severity,
         message: SedmlErrorCode.DUPLICATE_SEDML_ID.message(id, elementKind),
         range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     } else {
-      seenGlobalIds.add(id);
+      seenGlobalIds.set(id, { elementKind, range });
     }
   };
 
@@ -168,34 +185,46 @@ export function lintSedml(doc: SedmlDocument): DiagnosticItem[] {
 
   for (const out of doc.outputs) {
     checkDuplicateId(out.id, out.type, out.range);
-    const seenOutputChildIds = new Set<string>();
+    const seenOutputChildIds = new Map<string, { kind: string; range?: SedmlRange | undefined }>();
     for (const c of out.curves) {
       if (c.id) {
-        if (seenOutputChildIds.has(c.id)) {
+        const prev = seenOutputChildIds.get(c.id);
+        if (prev) {
+          const prevRel = toRelatedLocation(
+            `Previous declaration of '${c.id}' (${prev.kind}) in output '${out.id}'.`,
+            prev.range,
+          );
           diagnostics.push({
             code: SedmlErrorCode.DUPLICATE_SEDML_ID.code,
             rule: SedmlErrorCode.DUPLICATE_SEDML_ID.rule,
             severity: SedmlErrorCode.DUPLICATE_SEDML_ID.severity,
             message: SedmlErrorCode.DUPLICATE_SEDML_ID.message(c.id, "curve"),
             range: c.range ?? out.range,
+            ...(prevRel ? { relatedInformation: [prevRel] } : {}),
           });
         } else {
-          seenOutputChildIds.add(c.id);
+          seenOutputChildIds.set(c.id, { kind: "curve", range: c.range ?? out.range });
         }
       }
     }
     for (const ds of out.dataSets) {
       if (ds.id) {
-        if (seenOutputChildIds.has(ds.id)) {
+        const prev = seenOutputChildIds.get(ds.id);
+        if (prev) {
+          const prevRel = toRelatedLocation(
+            `Previous declaration of '${ds.id}' (${prev.kind}) in output '${out.id}'.`,
+            prev.range,
+          );
           diagnostics.push({
             code: SedmlErrorCode.DUPLICATE_SEDML_ID.code,
             rule: SedmlErrorCode.DUPLICATE_SEDML_ID.rule,
             severity: SedmlErrorCode.DUPLICATE_SEDML_ID.severity,
             message: SedmlErrorCode.DUPLICATE_SEDML_ID.message(ds.id, "dataSet"),
             range: ds.range ?? out.range,
+            ...(prevRel ? { relatedInformation: [prevRel] } : {}),
           });
         } else {
-          seenOutputChildIds.add(ds.id);
+          seenOutputChildIds.set(ds.id, { kind: "dataSet", range: ds.range ?? out.range });
         }
       }
     }
@@ -308,12 +337,14 @@ export function lintSedml(doc: SedmlDocument): DiagnosticItem[] {
       if (visited.has(nextId)) {
         if (!reportedCycleModels.has(model.id)) {
           reportedCycleModels.add(model.id);
+          const targetRel = toRelatedLocation(`Cyclic model source target '${nextId}'.`, modelById.get(nextId)?.range);
           diagnostics.push({
             code: SedmlErrorCode.CIRCULAR_MODEL_SOURCE.code,
             rule: SedmlErrorCode.CIRCULAR_MODEL_SOURCE.rule,
             severity: SedmlErrorCode.CIRCULAR_MODEL_SOURCE.severity,
             message: SedmlErrorCode.CIRCULAR_MODEL_SOURCE.message(model.id, chain.join(" -> ")),
             range: model.range,
+            ...(targetRel ? { relatedInformation: [targetRel] } : {}),
           });
         }
         break;

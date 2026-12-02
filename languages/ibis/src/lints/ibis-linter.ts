@@ -14,12 +14,27 @@ export interface IbisRange {
   endCol: number;
 }
 
+export type IbisDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface IbisDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface IbisDiagnostic {
   code: number;
   rule: string;
   severity: "error" | "warning" | "info";
   message: string;
   range: IbisRange;
+  tags?: IbisDiagnosticTag[] | undefined;
+  relatedInformation?: IbisDiagnosticRelatedInformation[] | undefined;
 }
 
 function makeLineRange(line: number, textLength: number): IbisRange {

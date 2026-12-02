@@ -6,7 +6,7 @@ import { createWasmParserSync } from "../src-gen/bindings.js";
 import { ESTEREL_PATTERN_SPECS, lookupEsterelPatternSchema } from "./catalog/index.js";
 import { lintEsterel } from "./lints/index.js";
 import { parseEsterel } from "./parser/esterel-parser.js";
-import type { EsterelStatement } from "./types.js";
+import type { EsterelDiagnosticTag, EsterelRelatedLocation, EsterelStatement } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -60,8 +60,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: EsterelDiagnosticTag[] | undefined;
+  relatedInformation?: EsterelRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -157,20 +160,28 @@ export function validateEsterel(content: string, _uri = "module.strl"): LspDiagn
     const lineNum = Math.max(0, d.line - 1);
     const lineEnd = cstLines.get(lineNum)?.endCol ?? 0;
     const startChar = Math.max(0, d.column - 1);
+    const endLineNum = d.endLine !== undefined ? Math.max(lineNum, d.endLine - 1) : lineNum;
     const endChar =
-      d.endLine === d.line && d.endColumn !== undefined
-        ? Math.max(startChar + 1, d.endColumn - 1)
-        : Math.min(lineEnd, startChar + Math.max(1, d.symbol?.length ?? 1));
+      d.endColumn !== undefined
+        ? endLineNum === lineNum
+          ? Math.max(startChar + 1, d.endColumn - 1)
+          : Math.max(0, d.endColumn - 1)
+        : d.symbol
+          ? Math.min(Math.max(startChar + 1, lineEnd), startChar + d.symbol.length)
+          : Math.max(startChar + 1, lineEnd);
 
     return {
       range: {
         start: { line: lineNum, character: startChar },
-        end: { line: lineNum, character: Math.max(startChar + 1, endChar) },
+        end: { line: endLineNum, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
       source: "modelscript-esterel",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

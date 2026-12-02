@@ -18,6 +18,8 @@ export const ieeeCdfLanguage = language({
   },
   errorCodes: IeeeCdfErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Document: ($) =>
       repeat(

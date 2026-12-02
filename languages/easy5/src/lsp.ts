@@ -2,7 +2,7 @@
 
 import { easy5ToDae } from "./dae/easy5-to-dae.js";
 import { computeBodePlot, linearizeEasy5 } from "./linear/index.js";
-import { type Easy5Diagnostic, lintEasy5 } from "./lints/index.js";
+import { type Easy5Diagnostic, type Easy5DiagnosticTag, type Easy5RelatedLocation, lintEasy5 } from "./lints/index.js";
 import { parseEasy5 } from "./parser/easy5-parser.js";
 import { easy5ToModelica, easy5ToSsp } from "./projections/index.js";
 import { type SyncOptions, type SyncResult, synchronizeModelicaToEasy5 } from "./tgg/index.js";
@@ -60,8 +60,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Easy5DiagnosticTag[] | undefined;
+  relatedInformation?: Easy5RelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -77,6 +80,26 @@ const DEFAULT_RANGE: LspRange = {
   end: { line: 0, character: 1 },
 };
 
+function buildLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToPos(lineStarts: number[], offset: number): LspPosition {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, offset - lineStarts[line]!) };
+}
+
 /**
  * Validates an EASY5 model deck and returns diagnostics.
  */
@@ -85,38 +108,51 @@ export function validateEasy5(content: string, _uri: string = "model.ez5"): LspD
     const model = parseEasy5(content);
     const diags = lintEasy5(model);
     const lines = content.split(/\r?\n/);
+    const lineStarts = buildLineStarts(content);
 
     return diags.map((d) => {
-      let lineNum = d.line ? Math.max(0, d.line - 1) : 0;
-      if (lineNum === 0 && d.componentId) {
-        const found = lines.findIndex((l) => l.includes(d.componentId!));
-        if (found >= 0) lineNum = found;
-      }
-      const lt = lines[lineNum] ?? "";
-      let startChar = d.column ? Math.max(0, d.column - 1) : 0;
-      let endChar = 0;
-      if (!d.column && d.componentId) {
-        const idx = lt.indexOf(d.componentId);
-        if (idx >= 0) {
-          startChar = idx;
-          endChar = idx + d.componentId.length;
+      let range: LspRange;
+      if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+        range = {
+          start: offsetToPos(lineStarts, d.startOffset),
+          end: offsetToPos(lineStarts, d.endOffset),
+        };
+      } else {
+        let lineNum = d.line ? Math.max(0, d.line - 1) : 0;
+        if (lineNum === 0 && d.componentId) {
+          const found = lines.findIndex((l) => l.includes(d.componentId!));
+          if (found >= 0) lineNum = found;
         }
-      }
-      if (endChar <= startChar) {
-        while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
-        const tok = lt.slice(startChar).match(/^[^\s=,;]+/);
-        endChar = Math.min(lt.length, startChar + (tok ? tok[0].length : 1));
+        const lt = lines[lineNum] ?? "";
+        let startChar = d.column ? Math.max(0, d.column - 1) : 0;
+        let endChar = 0;
+        if (!d.column && d.componentId) {
+          const idx = lt.indexOf(d.componentId);
+          if (idx >= 0) {
+            startChar = idx;
+            endChar = idx + d.componentId.length;
+          }
+        }
+        if (endChar <= startChar) {
+          while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+          const tok = lt.slice(startChar).match(/^[^\s=,;]+/);
+          endChar = Math.min(lt.length, startChar + (tok ? tok[0].length : 1));
+        }
+        range = {
+          start: { line: lineNum, character: startChar },
+          end: { line: lineNum, character: Math.max(startChar + 1, endChar) },
+        };
       }
 
       return {
-        range: {
-          start: { line: lineNum, character: startChar },
-          end: { line: lineNum, character: Math.max(startChar + 1, endChar) },
-        },
+        range,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-easy5",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
@@ -126,6 +162,7 @@ export function validateEasy5(content: string, _uri: string = "model.ez5"): LspD
         range: DEFAULT_RANGE,
         severity: 1,
         code: "M7000",
+        rule: "parse-error",
         source: "modelscript-easy5",
         message: `Failed to parse EASY5 model: ${errMsg}`,
       },

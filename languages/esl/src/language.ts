@@ -24,6 +24,8 @@ export const eslLanguage = language({
 
   conflicts: ($) => [[$["StudyBlock"]!, $["Identifier"]!], [$["BlockEnd"]!], [$["BlockEnd"]!, $["Identifier"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) => repeat(choice($["TopBlock"]!, $["Comment"]!)),
 

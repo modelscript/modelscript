@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -78,6 +80,62 @@ export const UsgsDemPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.model, showContours, transectPct]);
+
+  const profiles = computed.model?.profiles ?? [];
+  type ProfileRow = (typeof profiles)[number];
+  const profileColumns = useMemo<PanelDataGridColumn<ProfileRow>[]>(
+    () => [
+      {
+        key: "colIndex",
+        label: "Col",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.colIndex,
+        render: (p) => <strong>{p.colIndex}</strong>,
+      },
+      {
+        key: "samples",
+        label: "Samples",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.elevations.length,
+        render: (p) => p.elevations.length,
+      },
+      {
+        key: "xOrigin",
+        label: "X Origin",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.xOrigin,
+        render: (p) => p.xOrigin.toFixed(1),
+      },
+      {
+        key: "yOrigin",
+        label: "Y Origin",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.yOrigin,
+        render: (p) => p.yOrigin.toFixed(1),
+      },
+      {
+        key: "minElevation",
+        label: "Min Z",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.minElevation,
+        render: (p) => p.minElevation.toFixed(2),
+      },
+      {
+        key: "maxElevation",
+        label: "Max Z",
+        align: "right",
+        mono: true,
+        sortValue: (p) => p.maxElevation,
+        render: (p) => p.maxElevation.toFixed(2),
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const grid = computed.model?.grid;
@@ -184,40 +242,18 @@ export const UsgsDemPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "profiles" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Col</th>
-                <th style={{ padding: "5px 6px" }}>Samples</th>
-                <th style={{ padding: "5px 6px" }}>X Origin</th>
-                <th style={{ padding: "5px 6px" }}>Y Origin</th>
-                <th style={{ padding: "5px 6px" }}>Min Z</th>
-                <th style={{ padding: "5px 6px" }}>Max Z</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.model?.profiles ?? []).map((p) => (
-                <tr
-                  key={p.colIndex}
-                  onClick={() => host.onRevealLine?.(p.line)}
-                  style={{ borderBottom: "1px solid var(--ms-border)", cursor: "pointer" }}
-                >
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{p.colIndex}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{p.elevations.length}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{p.xOrigin.toFixed(1)}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{p.yOrigin.toFixed(1)}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{p.minElevation.toFixed(2)}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{p.maxElevation.toFixed(2)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={profiles}
+          columns={profileColumns}
+          rowKey={(p, idx) => `${p.colIndex}-${idx}`}
+          onRowClick={host.onRevealLine ? (p) => host.onRevealLine?.(p.line) : undefined}
+          searchPlaceholder="Filter Type B profiles by column or coordinates…"
+          emptyMessage={computed.error ?? "No USGS DEM profiles parsed."}
+        />
       )}
 
       {activeTab === "topography" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "12px", fontSize: "12px", lineHeight: 1.6 }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "12px", fontSize: "12px", lineHeight: 1.6 }}>
           {computed.hypso && computed.metrics && computed.d8 ? (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div>
@@ -248,7 +284,7 @@ export const UsgsDemPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)", fontSize: "12px" }}>No USGS DEM lint diagnostics found.</div>
           ) : (

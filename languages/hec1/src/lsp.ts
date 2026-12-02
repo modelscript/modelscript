@@ -59,6 +59,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -203,16 +205,22 @@ export function validateHec1(content: string): LspDiagnostic[] {
 
   return diags.map((d) => {
     const lineIdx = Math.max(0, Math.min(lines.length - 1, d.line - 1));
-    const lineText = lines[lineIdx] ?? "";
+    const endLineIdx = Math.max(lineIdx, Math.min(lines.length - 1, (d.endLine ?? d.line) - 1));
+    const lineText = lines[endLineIdx] ?? "";
     const startChar = d.column ? Math.max(0, d.column - 1) : 0;
-    const endChar = Math.max(startChar + 1, lineText.trimEnd().length);
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, lineText.trimEnd().length);
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "modelscript-hec1",
       message: d.message,
     };

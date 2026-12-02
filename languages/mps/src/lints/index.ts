@@ -10,6 +10,19 @@ import type { MpsModel } from "../types.js";
 
 export { MpsErrorCode };
 
+export type MpsDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface MpsDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface MpsDiagnostic {
   code: number;
   id: string;
@@ -18,9 +31,13 @@ export interface MpsDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   startOffset?: number | undefined;
   endOffset?: number | undefined;
   symbol?: string | undefined;
+  tags?: MpsDiagnosticTag[] | undefined;
+  relatedInformation?: MpsDiagnosticRelatedInformation[] | undefined;
 }
 
 /**
@@ -85,7 +102,8 @@ export function lintMps(input: MpsModel | string): MpsDiagnostic[] {
           ...loc,
         });
         break;
-      case "duplicate-row":
+      case "duplicate-row": {
+        const origSpan = issue.symbol ? model.rows.get(issue.symbol)?.span : undefined;
         diags.push({
           code: MpsErrorCode.DUPLICATE_ROW.code,
           id: MpsErrorCode.DUPLICATE_ROW.id,
@@ -94,8 +112,22 @@ export function lintMps(input: MpsModel | string): MpsDiagnostic[] {
           message: MpsErrorCode.DUPLICATE_ROW.message(issue.symbol ?? ""),
           symbol: issue.symbol,
           ...loc,
+          ...(origSpan
+            ? {
+                relatedInformation: [
+                  {
+                    message: `First declaration of row '${issue.symbol ?? ""}' at line ${origSpan.line}.`,
+                    line: origSpan.line,
+                    col: origSpan.column,
+                    startOffset: origSpan.startOffset,
+                    endOffset: origSpan.endOffset,
+                  },
+                ],
+              }
+            : {}),
         });
         break;
+      }
       case "invalid-row-type":
         diags.push({
           code: MpsErrorCode.INVALID_ROW_TYPE.code,
@@ -177,6 +209,7 @@ export function lintMps(input: MpsModel | string): MpsDiagnostic[] {
         break;
       case "duplicate-column-entry": {
         const [colName = "", rowName = ""] = (issue.symbol ?? "").split("|");
+        const colSpan = model.columns.get(colName)?.span;
         diags.push({
           code: MpsErrorCode.DUPLICATE_COLUMN_ENTRY.code,
           id: MpsErrorCode.DUPLICATE_COLUMN_ENTRY.id,
@@ -185,6 +218,19 @@ export function lintMps(input: MpsModel | string): MpsDiagnostic[] {
           message: MpsErrorCode.DUPLICATE_COLUMN_ENTRY.message(colName, rowName),
           symbol: colName,
           ...loc,
+          ...(colSpan
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Earlier matrix entry for column '${colName}' starts at line ${colSpan.line}.`,
+                    line: colSpan.line,
+                    col: colSpan.column,
+                    startOffset: colSpan.startOffset,
+                    endOffset: colSpan.endOffset,
+                  },
+                ],
+              }
+            : {}),
         });
         break;
       }
@@ -196,6 +242,7 @@ export function lintMps(input: MpsModel | string): MpsDiagnostic[] {
           severity: MpsErrorCode.RANGE_ON_OBJECTIVE_ROW.severity,
           message: MpsErrorCode.RANGE_ON_OBJECTIVE_ROW.message(issue.symbol ?? ""),
           symbol: issue.symbol,
+          tags: ["unnecessary"],
           ...loc,
         });
         break;
@@ -289,6 +336,9 @@ export function lintMps(input: MpsModel | string): MpsDiagnostic[] {
         symbol: row.name,
         line: row.span?.line,
         column: row.span?.column,
+        startOffset: row.span?.startOffset,
+        endOffset: row.span?.endOffset,
+        tags: ["unnecessary"],
       });
     }
   }

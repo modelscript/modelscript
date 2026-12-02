@@ -4,11 +4,26 @@ import { SimpackErrorCode } from "../errors.js";
 import { analyzeMobility } from "../kinematics/mobility.js";
 import type { SimpackModel } from "../types.js";
 
+export type SimpackDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SimpackRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SimpackDiagnostic {
   code: string;
   rule?: string;
   severity: "error" | "warning";
   message: string;
+  tags?: SimpackDiagnosticTag[] | undefined;
+  relatedInformation?: SimpackRelatedLocation[] | undefined;
 }
 
 export function lintSimpackModel(model: SimpackModel): SimpackDiagnostic[] {
@@ -28,14 +43,7 @@ export function lintSimpackModel(model: SimpackModel): SimpackDiagnostic[] {
       });
     }
     const { ixx, iyy, izz } = body.inertia;
-    if (
-      ixx <= 0 ||
-      iyy <= 0 ||
-      izz <= 0 ||
-      ixx + iyy < izz ||
-      iyy + izz < ixx ||
-      izz + ixx < iyy
-    ) {
+    if (ixx <= 0 || iyy <= 0 || izz <= 0 || ixx + iyy < izz || iyy + izz < ixx || izz + ixx < iyy) {
       diagnostics.push({
         code: SimpackErrorCode.DEGENERATE_INERTIA_TENSOR.code,
         rule: SimpackErrorCode.DEGENERATE_INERTIA_TENSOR.rule,
@@ -92,6 +100,7 @@ export function lintSimpackModel(model: SimpackModel): SimpackDiagnostic[] {
         rule: SimpackErrorCode.UNCONNECTED_SUBSYSTEM_MARKER.rule,
         severity: SimpackErrorCode.UNCONNECTED_SUBSYSTEM_MARKER.severity,
         message: SimpackErrorCode.UNCONNECTED_SUBSYSTEM_MARKER.message(id),
+        tags: ["unnecessary"],
       });
     }
   }
@@ -149,4 +158,3 @@ export function lintSimpackModel(model: SimpackModel): SimpackDiagnostic[] {
 
   return diagnostics;
 }
-

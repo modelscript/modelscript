@@ -83,13 +83,22 @@ function stripSurroundingQuotesAndTrim(raw: string): string {
   return s.trim();
 }
 
-function extractHashIncludesNoRegex(text: string): string[] {
-  const results: string[] = [];
+interface IncludeRef {
+  target: string;
+  line: number;
+  column: number;
+  endColumn: number;
+}
+
+function extractHashIncludesNoRegex(text: string): IncludeRef[] {
+  const results: IncludeRef[] = [];
   const rawLines = splitLinesNoRegex(text);
-  for (const rawLine of rawLines) {
+  for (let row = 0; row < rawLines.length; row++) {
+    const rawLine = rawLines[row]!;
     let i = 0;
     while (i < rawLine.length && isSpaceOrTab(rawLine.charCodeAt(i))) i++;
     if (i >= rawLine.length || rawLine.charCodeAt(i) !== 35) continue; // '#'
+    const hashCol = i;
     i++;
     while (i < rawLine.length && isSpaceOrTab(rawLine.charCodeAt(i))) i++;
     const kwStart = i;
@@ -104,10 +113,12 @@ function extractHashIncludesNoRegex(text: string): string[] {
       let endPath = startPath;
       while (endPath < rawLine.length && rawLine.charCodeAt(endPath) !== closeChar) endPath++;
       const inc = rawLine.slice(startPath, endPath).trim();
-      if (inc) results.push(inc);
+      const endCol = endPath < rawLine.length ? endPath + 1 : endPath;
+      if (inc) results.push({ target: inc, line: row + 1, column: hashCol + 1, endColumn: endCol + 1 });
     } else {
       const inc = rawLine.slice(i).trim();
-      if (inc) results.push(inc);
+      if (inc)
+        results.push({ target: inc, line: row + 1, column: hashCol + 1, endColumn: rawLine.trimEnd().length + 1 });
     }
   }
   return results;
@@ -161,8 +172,10 @@ function scanFortranLinesFallback(text: string): ReturnType<typeof groupCstLeave
   return result;
 }
 
-function collectUseModulesFromCst(root: SyntaxNode): string[] {
-  const used: string[] = [];
+function collectUseModulesFromCst(
+  root: SyntaxNode,
+): Array<{ name: string; line: number; column: number; endLine: number; endColumn: number }> {
+  const used: Array<{ name: string; line: number; column: number; endLine: number; endColumn: number }> = [];
   const stack: SyntaxNode[] = [root];
   while (stack.length > 0) {
     const node = stack.pop()!;
@@ -170,7 +183,15 @@ function collectUseModulesFromCst(root: SyntaxNode): string[] {
       const modNode = node.childForFieldName("module");
       if (modNode) {
         const modName = modNode.text.trim();
-        if (modName) used.push(modName);
+        if (modName) {
+          used.push({
+            name: modName,
+            line: modNode.startPosition.row + 1,
+            column: modNode.startPosition.column + 1,
+            endLine: modNode.endPosition.row + 1,
+            endColumn: modNode.endPosition.column + 1,
+          });
+        }
       }
       continue;
     }
@@ -246,22 +267,26 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
       });
     }
 
-    for (const inc of extractHashIncludesNoRegex(text)) {
-      const resolved = resolveRelativeUri(uri, inc, docs);
+    for (const incRef of extractHashIncludesNoRegex(text)) {
+      const resolved = resolveRelativeUri(uri, incRef.target, docs);
       if (!resolved) {
         diagnostics.push({
           uri,
           code: "F3001",
           rule: "unresolved-fortran-include",
           severity: "error",
-          message: `Fortran INCLUDE '${inc}' was not found in the workspace.`,
+          message: `Fortran INCLUDE '${incRef.target}' was not found in the workspace.`,
+          line: incRef.line,
+          column: incRef.column,
+          endLine: incRef.line,
+          endColumn: incRef.endColumn,
         });
       } else {
         outEdges.push(resolved);
       }
     }
 
-    for (const { tokens } of parsedLines.get(uri) ?? []) {
+    for (const { row, tokens } of parsedLines.get(uri) ?? []) {
       const first = tokens[0]?.text.toLowerCase();
       if (first === "include") {
         const rest = tokens
@@ -272,12 +297,20 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
         if (!inc) continue;
         const resolved = resolveRelativeUri(uri, inc, docs);
         if (!resolved) {
+          const firstTok = tokens[0]!;
+          const lastTok = tokens[tokens.length - 1]!;
+          const startCol = (firstTok.startPosition?.column ?? 0) + 1;
+          const endCol = (lastTok.startPosition?.column ?? 0) + lastTok.text.length + 1;
           diagnostics.push({
             uri,
             code: "F3001",
             rule: "unresolved-fortran-include",
             severity: "error",
             message: `Fortran INCLUDE '${inc}' was not found in the workspace.`,
+            line: row + 1,
+            column: startCol,
+            endLine: row + 1,
+            endColumn: Math.max(startCol + 1, endCol),
           });
         } else {
           outEdges.push(resolved);
@@ -286,25 +319,33 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
     }
 
     const root = parsedRoots.get(uri) ?? null;
-    const usedModNames: string[] = root
+    const usedMods: Array<{ name: string; line: number; column: number; endLine: number; endColumn: number }> = root
       ? collectUseModulesFromCst(root)
       : (parsedLines.get(uri) ?? [])
           .filter((l) => l.tokens[0]?.text.toLowerCase() === "use")
-          .map(
-            (l) =>
-              l.tokens
-                .slice(1)
-                .find(
-                  (t) =>
-                    t.type === "IDENTIFIER" &&
-                    t.text.toLowerCase() !== "intrinsic" &&
-                    t.text.toLowerCase() !== "non_intrinsic",
-                )?.text ?? "",
-          )
-          .filter(Boolean);
+          .map((l) => {
+            const tok = l.tokens
+              .slice(1)
+              .find(
+                (t) =>
+                  t.type === "IDENTIFIER" &&
+                  t.text.toLowerCase() !== "intrinsic" &&
+                  t.text.toLowerCase() !== "non_intrinsic",
+              );
+            if (!tok) return null;
+            const tokCol = tok.startPosition?.column ?? 0;
+            return {
+              name: tok.text,
+              line: l.row + 1,
+              column: tokCol + 1,
+              endLine: l.row + 1,
+              endColumn: tokCol + tok.text.length + 1,
+            };
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    for (const rawModName of usedModNames) {
-      const modLower = rawModName.toLowerCase();
+    for (const usedMod of usedMods) {
+      const modLower = usedMod.name.toLowerCase();
       if (!modLower || BUILTIN_FORTRAN_MODULES.has(modLower)) continue;
       const targetUri = moduleToUri.get(modLower);
       if (!targetUri) {
@@ -313,7 +354,11 @@ export function lintFortranWorkspace(workspace: WorkspaceDocumentInput, rootUri?
           code: "F3002",
           rule: "unresolved-fortran-module",
           severity: "error",
-          message: `Fortran USE module '${rawModName}' is not defined in the workspace.`,
+          message: `Fortran USE module '${usedMod.name}' is not defined in the workspace.`,
+          line: usedMod.line,
+          column: usedMod.column,
+          endLine: usedMod.endLine,
+          endColumn: usedMod.endColumn,
         });
       } else if (targetUri !== uri) {
         outEdges.push(targetUri);

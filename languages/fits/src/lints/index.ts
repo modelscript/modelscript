@@ -130,6 +130,7 @@ function lintHeaderCards(hdu: FitsHdu, diagnostics: FitsDiagnostic[]): void {
   const mandatorySet = hduIndex === 0 ? MANDATORY_PRIMARY_KEYWORDS : MANDATORY_EXT_KEYWORDS;
   for (const dup of header.duplicateKeywords) {
     if (mandatorySet.has(dup.keyword) || /^NAXIS\d+$/.test(dup.keyword)) {
+      const priorCard = header.keywords[dup.keyword];
       diagnostics.push({
         code: FitsErrorCode.DUPLICATE_MANDATORY_KEYWORD.code,
         rule: FitsErrorCode.DUPLICATE_MANDATORY_KEYWORD.rule,
@@ -137,6 +138,19 @@ function lintHeaderCards(hdu: FitsHdu, diagnostics: FitsDiagnostic[]): void {
         message: FitsErrorCode.DUPLICATE_MANDATORY_KEYWORD.message(dup.keyword, String(hduIndex)),
         range: makeRange(dup.line),
         hduIndex,
+        ...(priorCard && priorCard.line !== dup.line
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous mandatory keyword '${dup.keyword}' defined here.`,
+                  line: priorCard.line,
+                  col: 1,
+                  endLine: priorCard.line,
+                  endCol: Math.max(2, priorCard.raw.trimEnd().length + 1),
+                },
+              ],
+            }
+          : {}),
       });
     }
   }

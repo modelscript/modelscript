@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -174,6 +176,35 @@ export const ObjPanel: React.FC<LanguagePanelProps> = ({
 
   const materialList = useMemo(() => Array.from(computed.materials.values()), [computed.materials]);
 
+  const objectRows = useMemo(
+    () => [
+      ...(computed.obj?.objects ?? []).map((o) => ({
+        kind: "object" as const,
+        name: o.name,
+        faces: o.faceIndices.length,
+        line: o.line,
+      })),
+      ...(computed.obj?.groups ?? []).map((g) => ({
+        kind: "group" as const,
+        name: g.name,
+        faces: g.faceIndices.length,
+        line: g.line,
+      })),
+    ],
+    [computed.obj],
+  );
+
+  type ObjRow = (typeof objectRows)[number];
+  const objectColumns = useMemo<PanelDataGridColumn<ObjRow>[]>(
+    () => [
+      { key: "kind", label: "Kind", mono: true, sortValue: (r) => r.kind, render: (r) => r.kind },
+      { key: "name", label: "Name", mono: true, sortValue: (r) => r.name, render: (r) => <strong>{r.name}</strong> },
+      { key: "faces", label: "Faces", align: "right", mono: true, sortValue: (r) => r.faces, render: (r) => r.faces },
+      { key: "line", label: "Line", align: "right", mono: true, sortValue: (r) => r.line, render: (r) => r.line },
+    ],
+    [],
+  );
+
   return (
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
       <PanelToolbar
@@ -247,46 +278,18 @@ export const ObjPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "objects" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Kind</th>
-                <th style={{ padding: "5px 6px" }}>Name</th>
-                <th style={{ padding: "5px 6px" }}>Faces</th>
-                <th style={{ padding: "5px 6px" }}>Line</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.obj?.objects ?? []).map((o, idx) => (
-                <tr
-                  key={`obj-${o.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px" }}>object</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{o.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{o.faceIndices.length}</td>
-                  <td style={{ padding: "4px 6px" }}>{o.line}</td>
-                </tr>
-              ))}
-              {(computed.obj?.groups ?? []).map((g, idx) => (
-                <tr
-                  key={`grp-${g.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px" }}>group</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{g.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{g.faceIndices.length}</td>
-                  <td style={{ padding: "4px 6px" }}>{g.line}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={objectRows}
+          columns={objectColumns}
+          rowKey={(r, idx) => `${r.kind}-${r.name}-${idx}`}
+          onRowClick={host.onRevealLine ? (r) => host.onRevealLine?.(r.line, r.name) : undefined}
+          searchPlaceholder="Filter OBJ objects & groups by kind or name…"
+          emptyMessage={computed.error ?? "No Wavefront OBJ objects or groups parsed."}
+        />
       )}
 
       {activeTab === "materials" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {materialList.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)", fontSize: "12px" }}>
               No MTL materials defined or bound in this document.
@@ -342,6 +345,7 @@ export const ObjPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             fontFamily: "var(--ms-font-mono)",
@@ -391,6 +395,7 @@ export const ObjPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -404,11 +409,13 @@ export const ObjPanel: React.FC<LanguagePanelProps> = ({
             computed.lints.map((d, idx) => (
               <div
                 key={`${d.id}-${idx}`}
+                onClick={d.line && host.onRevealLine ? () => host.onRevealLine?.(d.line, d.id) : undefined}
                 style={{
                   padding: "7px 10px",
                   borderRadius: "6px",
                   background: "var(--ms-bg-alt)",
                   border: "1px solid var(--ms-border)",
+                  cursor: d.line && host.onRevealLine ? "pointer" : "default",
                 }}
               >
                 <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>

@@ -55,12 +55,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -70,41 +86,78 @@ export interface LspHover {
   };
 }
 
+function getTrimmedLineBounds(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
+function getFirstNonEmptyLineRange(lines: readonly string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (raw.trim().length > 0) {
+      const { start, end } = getTrimmedLineBounds(lines, i);
+      return {
+        start: { line: i, character: start },
+        end: { line: i, character: end },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
 export function validateJsbsim(text: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const doc = parseJsbsim(text, undefined, { cstTree });
     const diags = lintJsbsim(doc);
 
     return diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
+      let range: LspRange;
+      if (d.range) {
+        const line = Math.max(0, d.range.startLine - 1);
+        const endLine = Math.max(line, d.range.endLine - 1);
+        const startBounds = getTrimmedLineBounds(lines, line);
+        const col = Math.max(0, d.range.startColumn - 1);
+        const endCol =
+          d.range.endColumn > 1 || endLine > line
+            ? Math.max(endLine === line ? col + 1 : 0, d.range.endColumn - 1)
+            : Math.max(col + 1, startBounds.end);
+        range = {
+          start: { line, character: col },
+          end: { line: endLine, character: endCol },
+        };
+      } else {
+        range = getFirstNonEmptyLineRange(lines);
+      }
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range,
         severity: sev,
         code: `M${d.code}`,
+        ...(d.rule ? { rule: d.rule } : {}),
         source: "jsbsim-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: getFirstNonEmptyLineRange(lines),
         severity: 1,
         code: "M8900",
+        rule: "parse-error",
         source: "jsbsim-parser",
         message: `JSBSim parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -116,10 +169,13 @@ export function getJsbsimDocumentSymbols(text: string): LspDocumentSymbol[] {
   const doc = parseJsbsim(text);
   const model = doc.model;
   const symbols: LspDocumentSymbol[] = [];
+  const lines = text.split(/\r?\n/);
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineEnd = (lines[lastLineIdx] ?? "").trimEnd().length;
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lastLineIdx, character: lastLineEnd },
   };
 
   const children: LspDocumentSymbol[] = [];

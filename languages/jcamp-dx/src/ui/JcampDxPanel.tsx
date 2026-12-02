@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -101,6 +103,84 @@ export const JcampDxPanel: React.FC<LanguagePanelProps> = ({
     (computed.block?.dataType ?? "").toUpperCase().includes("INFRARED") ||
     (computed.block?.xUnits ?? "").toUpperCase().includes("1/CM");
 
+  const metadataRows = useMemo(
+    () => (computed.block?.ldrs ?? []).filter((l) => l.label !== "XYDATA" && l.label !== "PEAK TABLE"),
+    [computed.block],
+  );
+
+  type PeakRow = (typeof computed.peaks)[number];
+  const peakColumns = useMemo<PanelDataGridColumn<PeakRow>[]>(() => {
+    const cols: PanelDataGridColumn<PeakRow>[] = [
+      {
+        key: "x",
+        label: `X (${computed.block?.xUnits || "units"})`,
+        align: "right",
+        mono: true,
+        sortValue: (pk) => pk.x,
+        render: (pk) => pk.x.toFixed(2),
+      },
+      {
+        key: "y",
+        label: `Y (${computed.block?.yUnits || "intensity"})`,
+        align: "right",
+        mono: true,
+        sortValue: (pk) => pk.y,
+        render: (pk) => pk.y.toFixed(4),
+      },
+      {
+        key: "prominence",
+        label: "Prominence",
+        align: "right",
+        mono: true,
+        sortValue: (pk) => pk.prominence,
+        render: (pk) => pk.prominence.toFixed(4),
+      },
+    ];
+    if (isIr) {
+      cols.push({
+        key: "assignment",
+        label: "IR Assignment",
+        sortValue: (pk) => {
+          const fg = matchIrFunctionalGroup(pk.x);
+          return fg ? `${fg.bond} (${fg.group})` : "";
+        },
+        render: (pk) => {
+          const fg = matchIrFunctionalGroup(pk.x);
+          return fg ? `${fg.bond} (${fg.group})` : "—";
+        },
+      });
+    }
+    return cols;
+  }, [computed.block?.xUnits, computed.block?.yUnits, isIr]);
+
+  type LdrRow = (typeof metadataRows)[number];
+  const metadataColumns = useMemo<PanelDataGridColumn<LdrRow>[]>(
+    () => [
+      {
+        key: "label",
+        label: "LDR Label",
+        mono: true,
+        sortValue: (ldr) => ldr.label,
+        render: (ldr) => <strong>##{ldr.label}=</strong>,
+      },
+      {
+        key: "value",
+        label: "Value",
+        sortValue: (ldr) => ldr.value,
+        render: (ldr) => ldr.value.slice(0, 120),
+      },
+      {
+        key: "line",
+        label: "Line",
+        align: "right",
+        mono: true,
+        sortValue: (ldr) => ldr.line,
+        render: (ldr) => ldr.line,
+      },
+    ],
+    [],
+  );
+
   const nextYMode = (): void => {
     setYMode((prev) => (prev === "native" ? "absorbance" : prev === "absorbance" ? "transmittance" : "native"));
   };
@@ -169,67 +249,28 @@ export const JcampDxPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "peaks" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>X ({computed.block?.xUnits || "units"})</th>
-                <th style={{ padding: "5px 6px" }}>Y ({computed.block?.yUnits || "intensity"})</th>
-                <th style={{ padding: "5px 6px" }}>Prominence</th>
-                {isIr && <th style={{ padding: "5px 6px" }}>IR Assignment</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {computed.peaks.map((pk, idx) => {
-                const fg = isIr ? matchIrFunctionalGroup(pk.x) : undefined;
-                return (
-                  <tr key={idx} style={{ borderBottom: "1px solid var(--ms-border-subtle)" }}>
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{pk.x.toFixed(2)}</td>
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{pk.y.toFixed(4)}</td>
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{pk.prominence.toFixed(4)}</td>
-                    {isIr && <td style={{ padding: "5px 6px" }}>{fg ? `${fg.bond} (${fg.group})` : "—"}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={computed.peaks}
+          columns={peakColumns}
+          rowKey={(pk, idx) => `${pk.index}-${idx}`}
+          searchPlaceholder="Filter spectral peaks by position or assignment…"
+          emptyMessage={computed.error ?? "No spectral peaks detected."}
+        />
       )}
 
       {activeTab === "metadata" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>LDR Label</th>
-                <th style={{ padding: "5px 6px" }}>Value</th>
-                <th style={{ padding: "5px 6px" }}>Line</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.block?.ldrs ?? [])
-                .filter((l) => l.label !== "XYDATA" && l.label !== "PEAK TABLE")
-                .map((ldr, idx) => (
-                  <tr
-                    key={idx}
-                    style={{
-                      borderBottom: "1px solid var(--ms-border-subtle)",
-                      cursor: host.onRevealLine ? "pointer" : "default",
-                    }}
-                    onClick={() => host.onRevealLine?.(ldr.line)}
-                  >
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace", fontWeight: 600 }}>##{ldr.label}=</td>
-                    <td style={{ padding: "5px 6px" }}>{ldr.value.slice(0, 120)}</td>
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{ldr.line}</td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={metadataRows}
+          columns={metadataColumns}
+          rowKey={(ldr, idx) => `${ldr.label}-${ldr.line}-${idx}`}
+          onRowClick={host.onRevealLine ? (ldr) => host.onRevealLine?.(ldr.line, ldr.label) : undefined}
+          searchPlaceholder="Filter JCAMP-DX metadata LDRs by label or value…"
+          emptyMessage={computed.error ?? "No JCAMP-DX metadata LDRs parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ fontSize: "12px", color: "var(--ms-text-2)", padding: "12px 4px" }}>
               No diagnostics — spectrum conforms to JCAMP-DX rules.

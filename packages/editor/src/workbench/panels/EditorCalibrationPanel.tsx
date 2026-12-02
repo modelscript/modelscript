@@ -585,6 +585,7 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
                 <div key={p.name} style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <input
                     type="checkbox"
+                    aria-label={`Calibrate parameter ${p.name}`}
                     checked={Boolean(selectedParams[p.name])}
                     onChange={(e) => setSelectedParams((prev) => ({ ...prev, [p.name]: e.target.checked }))}
                   />
@@ -750,37 +751,39 @@ export const EditorCalibrationPanel: React.FC<EditorCalibrationPanelProps> = ({
             })()}
 
           {/* Parameter Comparison Table */}
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
-            <thead>
-              <tr style={{ borderBottom: `1px solid ${borderCol}`, textAlign: "left", color: mutedText }}>
-                <th style={{ padding: "4px 8px" }}>Parameter</th>
-                <th style={{ padding: "4px 8px" }}>Initial</th>
-                <th style={{ padding: "4px 8px" }}>Calibrated</th>
-                <th style={{ padding: "4px 8px" }}>Delta</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(result.parameters).map(([pName, optVal]) => {
-                const initVal = parsedParams.find((p) => p.name === pName)?.value;
-                const deltaPct =
-                  initVal !== undefined && Math.abs(initVal) > 1e-12
-                    ? `${(((optVal - initVal) / initVal) * 100).toFixed(1)}%`
-                    : "—";
-                return (
-                  <tr key={pName} style={{ borderBottom: `1px solid ${borderCol}` }}>
-                    <td style={{ padding: "4px 8px", fontFamily: "monospace", fontWeight: 600 }}>{pName}</td>
-                    <td style={{ padding: "4px 8px", fontFamily: "monospace" }}>
-                      {initVal !== undefined ? initVal.toPrecision(4) : "—"}
-                    </td>
-                    <td style={{ padding: "4px 8px", fontFamily: "monospace", color: "#0ea5e9", fontWeight: 600 }}>
-                      {optVal.toPrecision(5)}
-                    </td>
-                    <td style={{ padding: "4px 8px", fontFamily: "monospace", color: mutedText }}>{deltaPct}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+          <div style={{ overflowX: "auto" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+              <thead>
+                <tr style={{ borderBottom: `1px solid ${borderCol}`, textAlign: "left", color: mutedText }}>
+                  <th style={{ padding: "4px 8px" }}>Parameter</th>
+                  <th style={{ padding: "4px 8px" }}>Initial</th>
+                  <th style={{ padding: "4px 8px" }}>Calibrated</th>
+                  <th style={{ padding: "4px 8px" }}>Delta</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(result.parameters).map(([pName, optVal]) => {
+                  const initVal = parsedParams.find((p) => p.name === pName)?.value;
+                  const deltaPct =
+                    initVal !== undefined && Math.abs(initVal) > 1e-12
+                      ? `${(((optVal - initVal) / initVal) * 100).toFixed(1)}%`
+                      : "—";
+                  return (
+                    <tr key={pName} style={{ borderBottom: `1px solid ${borderCol}` }}>
+                      <td style={{ padding: "4px 8px", fontFamily: "monospace", fontWeight: 600 }}>{pName}</td>
+                      <td style={{ padding: "4px 8px", fontFamily: "monospace" }}>
+                        {initVal !== undefined ? initVal.toPrecision(4) : "—"}
+                      </td>
+                      <td style={{ padding: "4px 8px", fontFamily: "monospace", color: "#0ea5e9", fontWeight: 600 }}>
+                        {optVal.toPrecision(5)}
+                      </td>
+                      <td style={{ padding: "4px 8px", fontFamily: "monospace", color: mutedText }}>{deltaPct}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
 
           {/* Measured vs Simulated Overlay Charts */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 10 }}>

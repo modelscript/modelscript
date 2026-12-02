@@ -48,8 +48,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -258,13 +260,35 @@ export function validateLsDyna(content: string, _uri = "model.k"): LspDiagnostic
   const deck = parseLsDynaDeck(content);
   const diags = lintLsDynaDeck(deck);
   const cstIndex = buildLsDynaCstIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
+    const startLine = Math.max(0, Math.min(rawLines.length - 1, d.line - 1));
+    const endLine = Math.max(startLine, Math.min(rawLines.length - 1, (d.endLine ?? d.line) - 1));
+    let range: LspRange;
+    if (d.endColumn > d.column || endLine > startLine) {
+      const sLineText = rawLines[startLine] ?? "";
+      const eLineText = rawLines[endLine] ?? "";
+      const sChar = Math.max(0, Math.min(d.column - 1, sLineText.length));
+      const eChar =
+        endLine === startLine
+          ? Math.min(Math.max(sChar + 1, d.endColumn - 1), Math.max(sChar + 1, sLineText.trimEnd().length))
+          : Math.min(Math.max(0, d.endColumn - 1), eLineText.length);
+      range = { start: { line: startLine, character: sChar }, end: { line: endLine, character: eChar } };
+    } else if (cstIndex.byRow.has(startLine)) {
+      range = makeLineRange(cstIndex, startLine);
+    } else {
+      const lt = rawLines[startLine] ?? "";
+      const firstNonWs = lt.search(/\S/);
+      const sChar = firstNonWs >= 0 ? firstNonWs : 0;
+      const eChar = Math.max(sChar + 1, lt.trimEnd().length);
+      range = { start: { line: startLine, character: sChar }, end: { line: startLine, character: eChar } };
+    }
     return {
-      range: makeLineRange(cstIndex, lineIdx),
+      range,
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
       source: "modelscript-lsdyna",
       message: d.message,
     };

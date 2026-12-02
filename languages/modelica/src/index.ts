@@ -38,8 +38,11 @@ export * from "./extensions/index.js";
 // Formal Verification & Abstract Interpretation
 export * from "./analysis/static-formal-checks.js";
 export * from "./cosim-emt-participant.js";
+export * from "./formal/clock-sm-verifier.js";
 export * from "./formal/equation-domain-verifier.js";
+export * from "./formal/external-contract-bridge.js";
 export * from "./formal/formal-verifier.js";
+export * from "./formal/initialization-verifier.js";
 export * from "./formal/modelica-abstract-evaluator.js";
 export * from "./formal/modelica-analyzer.js";
 export * from "./formal/modelica-cfg-lowerer.js";

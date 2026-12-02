@@ -56,12 +56,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number | string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -118,7 +132,36 @@ function collectAllWasmErrors(rootNode: unknown) {
   ];
 }
 
+function trimmedLineSpan(lines: string[], lineIdx: number): { line: number; startChar: number; endChar: number } {
+  const safeLine = Math.max(0, Math.min(Math.max(0, lines.length - 1), lineIdx));
+  const raw = lines[safeLine] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, raw.length);
+  return { line: safeLine, startChar, endChar };
+}
+
+function gpromsRangeToLspRange(
+  lines: string[],
+  range?: { startLine: number; startColumn: number; endLine: number; endColumn: number },
+  fallbackLine = 0,
+): LspRange {
+  const startLine = range ? Math.max(0, range.startLine - 1) : Math.max(0, fallbackLine);
+  const startSpan = trimmedLineSpan(lines, startLine);
+  const startChar = range && range.startColumn > 1 ? Math.max(0, range.startColumn - 1) : startSpan.startChar;
+  const endLine = range ? Math.max(startLine, range.endLine - 1) : startSpan.line;
+  const endSpan = trimmedLineSpan(lines, endLine);
+  const rawEndChar = range ? Math.max(0, range.endColumn - 1) : endSpan.endChar;
+  const endChar = endLine === startLine ? Math.max(startChar + 1, rawEndChar) : rawEndChar;
+  return {
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
+  };
+}
+
 export function validateGproms(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getGpromsWasmParser().parse(text);
     const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => ({
@@ -128,6 +171,7 @@ export function validateGproms(text: string): LspDiagnostic[] {
       },
       severity: 1,
       code: "M9450",
+      rule: "syntax-error",
       source: "gproms-parser",
       message: err.message,
     }));
@@ -136,38 +180,37 @@ export function validateGproms(text: string): LspDiagnostic[] {
     const diags = lintGproms(doc);
 
     const lintDiags: LspDiagnostic[] = diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: gpromsRangeToLspRange(lines, d.range, 0),
         severity: sev,
         code: `M${d.code}`,
         source: "gproms-linter",
         message: d.message,
+        ...(d.rule !== undefined ? { rule: d.rule } : {}),
+        ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
     return [...syntaxDiags, ...lintDiags];
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstSpan = trimmedLineSpan(lines, 0);
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: firstSpan.line, character: firstSpan.startChar },
+          end: { line: firstSpan.line, character: firstSpan.endChar },
         },
         severity: 1,
         code: "M9450",
+        rule: "syntax-error",
         source: "gproms-parser",
         message: `gPROMS parse error: ${errMsg}`,
       },
@@ -182,15 +225,7 @@ export function getGpromsDocumentSymbols(text: string): LspDocumentSymbol[] {
   const lines = text.split(/\r?\n/);
 
   for (const vt of doc.variableTypes.values()) {
-    const startLine = vt.range ? Math.max(0, vt.range.startLine - 1) : 0;
-    const endLine = vt.range ? Math.max(0, vt.range.endLine - 1) : startLine;
-    const leadMatch = /\S/.exec(lines[startLine] ?? "");
-    const startChar = leadMatch ? leadMatch.index : 0;
-    const endChar = Math.max(startChar, (lines[endLine] ?? "").trimEnd().length);
-    const r: LspRange = {
-      start: { line: startLine, character: startChar },
-      end: { line: endLine, character: endChar },
-    };
+    const r = gpromsRangeToLspRange(lines, vt.range, 0);
     symbols.push({
       name: vt.name,
       detail: `TYPE [${vt.lowerBound} : ${vt.upperBound}] (${vt.unit ?? "dimensionless"})`,
@@ -202,19 +237,11 @@ export function getGpromsDocumentSymbols(text: string): LspDocumentSymbol[] {
 
   for (const model of doc.models.values()) {
     const mStart = model.range ? Math.max(0, model.range.startLine - 1) : 0;
-    const mEnd = model.range ? Math.max(0, model.range.endLine - 1) : mStart + 10;
-    const mRange: LspRange = {
-      start: { line: mStart, character: 0 },
-      end: { line: mEnd, character: 20 },
-    };
+    const mRange = gpromsRangeToLspRange(lines, model.range, mStart);
 
     const children: LspDocumentSymbol[] = [];
     for (const p of model.parameters.values()) {
-      const sLine = p.range ? Math.max(0, p.range.startLine - 1) : mStart;
-      const r: LspRange = {
-        start: { line: sLine, character: 0 },
-        end: { line: sLine, character: 30 },
-      };
+      const r = gpromsRangeToLspRange(lines, p.range, mStart);
       children.push({
         name: p.name,
         detail: `PARAMETER (${p.dataType})`,
@@ -225,11 +252,7 @@ export function getGpromsDocumentSymbols(text: string): LspDocumentSymbol[] {
     }
 
     for (const v of model.variables.values()) {
-      const sLine = v.range ? Math.max(0, v.range.startLine - 1) : mStart;
-      const r: LspRange = {
-        start: { line: sLine, character: 0 },
-        end: { line: sLine, character: 30 },
-      };
+      const r = gpromsRangeToLspRange(lines, v.range, mStart);
       const domSuffix = v.domains.length > 0 ? `(${v.domains.join(", ")})` : "";
       children.push({
         name: v.name,
@@ -251,12 +274,7 @@ export function getGpromsDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const proc of doc.processes.values()) {
-    const pStart = proc.range ? Math.max(0, proc.range.startLine - 1) : 0;
-    const pEnd = proc.range ? Math.max(0, proc.range.endLine - 1) : pStart + 10;
-    const pRange: LspRange = {
-      start: { line: pStart, character: 0 },
-      end: { line: pEnd, character: 20 },
-    };
+    const pRange = gpromsRangeToLspRange(lines, proc.range, 0);
     symbols.push({
       name: proc.name,
       detail: `PROCESS (${proc.units.size} units)`,

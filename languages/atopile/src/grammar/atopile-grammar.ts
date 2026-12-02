@@ -11,6 +11,7 @@ import { choice, field, language, optional, repeat, semanticToken, seq } from "@
 export const atopileGrammar = language({
   name: "Atopile",
   word: ($) => $.Identifier,
+  extras: () => [/\s+/],
   lsp: {
     folding: ["BlockDef"],
     outline: ["BlockDef", "ImportStmt", "InstanceStmt"],

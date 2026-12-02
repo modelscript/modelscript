@@ -43,7 +43,7 @@ export function lintSrec(input: SrecFile | string): SrecDiagnostic[] {
   let hasHeader = false;
   let hasTermination = false;
   let primaryDataType: SrecDataRecordType | undefined;
-  const writtenAddresses = new Set<number>();
+  const writtenAddresses = new Map<number, { line: number; addressBytes: number }>();
 
   for (const rec of file.records) {
     // SREC3001 — Reserved S4 record type
@@ -99,13 +99,18 @@ export function lintSrec(input: SrecFile | string): SrecDiagnostic[] {
       // SREC5001 — Overlapping address bytes
       let overlapCount = 0;
       let firstOverlapAddr = -1;
+      let prevOwner: { line: number; addressBytes: number } | undefined;
       for (let i = 0; i < rec.data.length; i++) {
         const addr = ((rec.address >>> 0) + i) >>> 0;
-        if (writtenAddresses.has(addr)) {
+        const owner = writtenAddresses.get(addr);
+        if (owner) {
           overlapCount++;
-          if (firstOverlapAddr === -1) firstOverlapAddr = addr;
+          if (firstOverlapAddr === -1) {
+            firstOverlapAddr = addr;
+            prevOwner = owner;
+          }
         } else {
-          writtenAddresses.add(addr);
+          writtenAddresses.set(addr, { line: rec.line, addressBytes: rec.addressBytes });
         }
       }
       if (overlapCount > 0) {
@@ -121,6 +126,19 @@ export function lintSrec(input: SrecFile | string): SrecDiagnostic[] {
           line: rec.line,
           column: 5,
           endColumn: 5 + rec.addressBytes * 2,
+          ...(prevOwner
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Address 0x${addrHex} was previously written on line ${prevOwner.line}.`,
+                    line: prevOwner.line,
+                    col: 5,
+                    endLine: prevOwner.line,
+                    endCol: 5 + prevOwner.addressBytes * 2,
+                  },
+                ],
+              }
+            : {}),
         });
       }
     } else if (rec.type === "S5" || rec.type === "S6") {

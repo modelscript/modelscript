@@ -34,8 +34,10 @@ export interface TrnsysLspDiagnostic {
   range: TrnsysLspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface TrnsysLspHover {
@@ -88,16 +90,25 @@ export function validateTrnsys(content: string, uri: string = "deck.dck"): Trnsy
 
   return diags.map((d) => {
     const lineIdx = Math.max(0, Math.min(lines.length - 1, d.line - 1));
+    const endLineIdx = Math.max(lineIdx, Math.min(lines.length - 1, (d.endLine ?? d.line) - 1));
     const lineText = lines[lineIdx] ?? "";
-    const startChar = Math.max(0, d.column - 1);
-    const endChar = Math.max(startChar + 1, lineText.length);
+    const endLineText = lines[endLineIdx] ?? "";
+    const firstNonWs = lineText.search(/\S/);
+    const startChar = d.column > 1 ? Math.max(0, d.column - 1) : Math.max(0, firstNonWs);
+    const endChar =
+      endLineIdx === lineIdx
+        ? d.endColumn && d.endColumn > d.column
+          ? Math.min(Math.max(startChar + 1, d.endColumn - 1), Math.max(startChar + 1, lineText.trimEnd().length))
+          : Math.max(startChar + 1, lineText.trimEnd().length)
+        : Math.max(0, (d.endColumn ?? 1) - 1, endLineText.length > 0 ? 0 : 0);
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
       source: "modelscript-trnsys",
       message: d.message,
     };

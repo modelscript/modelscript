@@ -63,11 +63,41 @@ function hasPositiveRadius(type: McnpSurfaceType, params: number[]): boolean {
   }
 }
 
+function spanFromOffsets(
+  line: number | undefined,
+  column: number | undefined,
+  startOffset: number | undefined,
+  endOffset: number | undefined,
+  fallbackSpan?: {
+    line: number;
+    column: number;
+    endLine: number;
+    endColumn: number;
+    startOffset: number;
+    endOffset: number;
+  },
+): Partial<McnpDiagnostic> {
+  const ln = line ?? fallbackSpan?.line ?? 1;
+  const col = column ?? fallbackSpan?.column ?? 1;
+  const sOff = startOffset ?? fallbackSpan?.startOffset;
+  const eOff = endOffset ?? fallbackSpan?.endOffset;
+  const len = sOff !== undefined && eOff !== undefined && eOff > sOff ? eOff - sOff : undefined;
+  return {
+    line: ln,
+    column: col,
+    endLine: ln,
+    endColumn: len !== undefined ? col + len : (fallbackSpan?.endColumn ?? col + 1),
+    ...(sOff !== undefined ? { startOffset: sOff } : {}),
+    ...(eOff !== undefined ? { endOffset: eOff } : {}),
+  };
+}
+
 /**
  * Validates an MCNP deck and returns all semantic and structural diagnostics (`MCNP1001`–`MCNP5006`).
  */
 export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
   const diags: McnpDiagnostic[] = [];
+  const firstSpan = deck.firstLineSpan;
 
   // MCNP1001: Syntax / parse errors
   for (const err of deck.parseErrors) {
@@ -77,8 +107,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.SYNTAX_ERROR.rule,
       severity: McnpErrorCode.SYNTAX_ERROR.severity,
       message: McnpErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...spanFromOffsets(err.line, err.column, err.startOffset, err.endOffset, firstSpan),
     });
   }
 
@@ -90,7 +119,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.DUPLICATE_CELL_ID.rule,
       severity: McnpErrorCode.DUPLICATE_CELL_ID.severity,
       message: McnpErrorCode.DUPLICATE_CELL_ID.message(String(dup.id)),
-      line: dup.line,
+      ...spanFromOffsets(dup.line, dup.column, dup.startOffset, dup.endOffset, firstSpan),
       entityId: `cell:${dup.id}`,
     });
   }
@@ -103,7 +132,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.DUPLICATE_SURFACE_ID.rule,
       severity: McnpErrorCode.DUPLICATE_SURFACE_ID.severity,
       message: McnpErrorCode.DUPLICATE_SURFACE_ID.message(String(dup.id)),
-      line: dup.line,
+      ...spanFromOffsets(dup.line, dup.column, dup.startOffset, dup.endOffset, firstSpan),
       entityId: `surf:${dup.id}`,
     });
   }
@@ -116,7 +145,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.DUPLICATE_MATERIAL_ID.rule,
       severity: McnpErrorCode.DUPLICATE_MATERIAL_ID.severity,
       message: McnpErrorCode.DUPLICATE_MATERIAL_ID.message(String(dup.id)),
-      line: dup.line,
+      ...spanFromOffsets(dup.line, dup.column, dup.startOffset, dup.endOffset, firstSpan),
       entityId: `M${dup.id}`,
     });
   }
@@ -124,6 +153,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
   // Surface validations (MCNP5001, MCNP5002)
   for (const surf of deck.surfaces.values()) {
     const spec = EXPECTED_SURFACE_PARAMS[surf.type];
+    const surfSpan = spanFromOffsets(surf.line, 1, surf.startOffset, surf.endOffset, firstSpan);
     if (surf.params.length < spec.min || surf.params.length > spec.max) {
       diags.push({
         id: McnpErrorCode.INVALID_SURFACE_PARAM_COUNT.id,
@@ -136,7 +166,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
           String(surf.params.length),
           spec.desc,
         ),
-        line: surf.line,
+        ...surfSpan,
         entityId: `surf:${surf.id}`,
       });
     } else if (!hasPositiveRadius(surf.type, surf.params)) {
@@ -146,7 +176,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.NON_POSITIVE_RADIUS.rule,
         severity: McnpErrorCode.NON_POSITIVE_RADIUS.severity,
         message: McnpErrorCode.NON_POSITIVE_RADIUS.message(String(surf.id), surf.type),
-        line: surf.line,
+        ...surfSpan,
         entityId: `surf:${surf.id}`,
       });
     }
@@ -157,6 +187,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
   const complementGraph = new Map<number, number[]>();
 
   for (const cell of deck.cells.values()) {
+    const cellSpan = spanFromOffsets(cell.line, 1, cell.startOffset, cell.endOffset, firstSpan);
     // Check graveyard importance
     for (const impVal of Object.values(cell.imp)) {
       if (impVal === 0) {
@@ -174,7 +205,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
           rule: McnpErrorCode.UNDEFINED_SURFACE_IN_CELL.rule,
           severity: McnpErrorCode.UNDEFINED_SURFACE_IN_CELL.severity,
           message: McnpErrorCode.UNDEFINED_SURFACE_IN_CELL.message(String(sid), String(cell.id)),
-          line: cell.line,
+          ...cellSpan,
           entityId: `cell:${cell.id}`,
         });
       }
@@ -194,7 +225,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.UNDEFINED_MATERIAL_IN_CELL.rule,
         severity: McnpErrorCode.UNDEFINED_MATERIAL_IN_CELL.severity,
         message: McnpErrorCode.UNDEFINED_MATERIAL_IN_CELL.message(String(cell.materialId), String(cell.id)),
-        line: cell.line,
+        ...cellSpan,
         entityId: `cell:${cell.id}`,
       });
     }
@@ -207,7 +238,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.INVALID_CELL_DENSITY.rule,
         severity: McnpErrorCode.INVALID_CELL_DENSITY.severity,
         message: McnpErrorCode.INVALID_CELL_DENSITY.message(String(cell.id)),
-        line: cell.line,
+        ...cellSpan,
         entityId: `cell:${cell.id}`,
       });
     }
@@ -220,7 +251,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.INVALID_CELL_VOLUME.rule,
         severity: McnpErrorCode.INVALID_CELL_VOLUME.severity,
         message: McnpErrorCode.INVALID_CELL_VOLUME.message(String(cell.id)),
-        line: cell.line,
+        ...cellSpan,
         entityId: `cell:${cell.id}`,
       });
     }
@@ -244,7 +275,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
             rule: McnpErrorCode.CIRCULAR_CELL_COMPLEMENT.rule,
             severity: McnpErrorCode.CIRCULAR_CELL_COMPLEMENT.severity,
             message: McnpErrorCode.CIRCULAR_CELL_COMPLEMENT.message(String(startId)),
-            line: c?.line,
+            ...spanFromOffsets(c?.line, 1, c?.startOffset, c?.endOffset, firstSpan),
             entityId: `cell:${startId}`,
           });
         } else if (!visited.has(nxt)) {
@@ -257,6 +288,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
 
   // Material validations (MCNP3001, MCNP3002)
   for (const mat of deck.materials.values()) {
+    const matSpan = spanFromOffsets(mat.line, 1, mat.startOffset, mat.endOffset, firstSpan);
     let hasPos = false;
     let hasNeg = false;
     for (const iso of mat.isotopes) {
@@ -267,7 +299,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
           rule: McnpErrorCode.INVALID_ZAID_FORMAT.rule,
           severity: McnpErrorCode.INVALID_ZAID_FORMAT.severity,
           message: McnpErrorCode.INVALID_ZAID_FORMAT.message(iso.zaid, String(mat.id)),
-          line: mat.line,
+          ...matSpan,
           entityId: `M${mat.id}`,
         });
       }
@@ -281,7 +313,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.MIXED_MATERIAL_FRACTION_SIGNS.rule,
         severity: McnpErrorCode.MIXED_MATERIAL_FRACTION_SIGNS.severity,
         message: McnpErrorCode.MIXED_MATERIAL_FRACTION_SIGNS.message(String(mat.id)),
-        line: mat.line,
+        ...matSpan,
         entityId: `M${mat.id}`,
       });
     }
@@ -295,7 +327,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.MISSING_GRAVEYARD_CELL.rule,
       severity: McnpErrorCode.MISSING_GRAVEYARD_CELL.severity,
       message: McnpErrorCode.MISSING_GRAVEYARD_CELL.message(),
-      line: 1,
+      ...spanFromOffsets(firstSpan?.line, firstSpan?.column, firstSpan?.startOffset, firstSpan?.endOffset, firstSpan),
     });
   }
 
@@ -307,13 +339,14 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.MISSING_SOURCE_CARD.rule,
       severity: McnpErrorCode.MISSING_SOURCE_CARD.severity,
       message: McnpErrorCode.MISSING_SOURCE_CARD.message(),
-      line: 1,
+      ...spanFromOffsets(firstSpan?.line, firstSpan?.column, firstSpan?.startOffset, firstSpan?.endOffset, firstSpan),
     });
   }
 
   // MCNP4003 & MCNP5005: KCODE validations
   if (deck.source.kcode) {
     const kc = deck.source.kcode;
+    const kcSpan = spanFromOffsets(kc.line, 1, kc.startOffset, kc.endOffset, firstSpan);
     if (deck.source.ksrc.length === 0) {
       diags.push({
         id: McnpErrorCode.KCODE_MISSING_KSRC.id,
@@ -321,7 +354,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.KCODE_MISSING_KSRC.rule,
         severity: McnpErrorCode.KCODE_MISSING_KSRC.severity,
         message: McnpErrorCode.KCODE_MISSING_KSRC.message(),
-        line: kc.line,
+        ...kcSpan,
       });
     }
     if (kc.nsrck <= 0 || kc.kct <= kc.ikz || kc.ikz < 0) {
@@ -331,7 +364,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
         rule: McnpErrorCode.INVALID_KCODE_PARAMS.rule,
         severity: McnpErrorCode.INVALID_KCODE_PARAMS.severity,
         message: McnpErrorCode.INVALID_KCODE_PARAMS.message(`nsrck=${kc.nsrck}, ikz=${kc.ikz}, kct=${kc.kct}`),
-        line: kc.line,
+        ...kcSpan,
       });
     }
   }
@@ -344,12 +377,19 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
       rule: McnpErrorCode.INVALID_NPS.rule,
       severity: McnpErrorCode.INVALID_NPS.severity,
       message: McnpErrorCode.INVALID_NPS.message(String(deck.nps)),
-      line: deck.npsLine,
+      ...spanFromOffsets(
+        deck.npsLine,
+        deck.npsSpan?.column,
+        deck.npsSpan?.startOffset,
+        deck.npsSpan?.endOffset,
+        firstSpan,
+      ),
     });
   }
 
   // MCNP2006: Tally target validation
   for (const tally of deck.tallies.values()) {
+    const tallySpan = spanFromOffsets(tally.line, 1, tally.startOffset, tally.endOffset, firstSpan);
     const isSurfaceTally = tally.type === 1 || tally.type === 2;
     const isCellTally = tally.type === 4 || tally.type === 6 || tally.type === 8;
     for (const targetId of tally.targets) {
@@ -360,7 +400,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
           rule: McnpErrorCode.TALLY_UNDEFINED_TARGET.rule,
           severity: McnpErrorCode.TALLY_UNDEFINED_TARGET.severity,
           message: McnpErrorCode.TALLY_UNDEFINED_TARGET.message(String(tally.id), "surface", String(targetId)),
-          line: tally.line,
+          ...tallySpan,
           entityId: `F${tally.id}`,
         });
       } else if (isCellTally && !deck.cells.has(targetId)) {
@@ -370,7 +410,7 @@ export function lintMcnpDeck(deck: McnpDeck): McnpDiagnostic[] {
           rule: McnpErrorCode.TALLY_UNDEFINED_TARGET.rule,
           severity: McnpErrorCode.TALLY_UNDEFINED_TARGET.severity,
           message: McnpErrorCode.TALLY_UNDEFINED_TARGET.message(String(tally.id), "cell", String(targetId)),
-          line: tally.line,
+          ...tallySpan,
           entityId: `F${tally.id}`,
         });
       }

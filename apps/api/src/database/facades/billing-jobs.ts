@@ -11,7 +11,7 @@ import type {
   TwinRow,
   UserBillingSummary,
 } from "../init/index.js";
-import type { BackupRepository } from "../repositories/index.js";
+import type { BackupRepository, PublicDbSnapshotEntry } from "../repositories/index.js";
 import { LibraryDatabaseRegistryFacade } from "./registry.js";
 
 export abstract class LibraryDatabaseBillingJobsFacade extends LibraryDatabaseRegistryFacade {
@@ -250,6 +250,22 @@ export abstract class LibraryDatabaseBillingJobsFacade extends LibraryDatabaseRe
 
   pruneBackups(keepCount: number = 7): { deletedCount: number; deletedFiles: string[] } {
     return this.backups.pruneBackups(keepCount);
+  }
+
+  createPublicDbSnapshot(customLabel?: string): PublicDbSnapshotEntry {
+    return this.backups.createPublicDbSnapshot(customLabel);
+  }
+
+  listPublicDbSnapshots(): PublicDbSnapshotEntry[] {
+    return this.backups.listPublicDbSnapshots();
+  }
+
+  resolvePublicDbSnapshotPath(fileName: string): string | null {
+    return this.backups.resolvePublicDbSnapshotPath(fileName);
+  }
+
+  prunePublicDbSnapshots(keepCount: number = 7): { deletedCount: number; deletedFiles: string[] } {
+    return this.backups.prunePublicDbSnapshots(keepCount);
   }
 
   restoreFromBackup(fileName: string): {

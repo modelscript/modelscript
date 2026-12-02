@@ -42,12 +42,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[];
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -65,6 +81,25 @@ export interface LspCompletionItem {
   insertText?: string;
 }
 
+function getLineSpan(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
+function getTokenEndChar(lineText: string, startChar: number): number {
+  const trimmedEnd = lineText.trimEnd().length;
+  if (trimmedEnd <= startChar) return Math.max(startChar + 1, trimmedEnd);
+  let end = startChar;
+  while (end < trimmedEnd && !/\s/.test(lineText[end] ?? "")) {
+    end++;
+  }
+  return Math.max(startChar + 1, end);
+}
+
 /**
  * Validate an IGES 5.3 file and return LSP diagnostics.
  */
@@ -75,18 +110,30 @@ export function validateIges(content: string, _uri = "model.igs"): LspDiagnostic
 
   return diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
+    const endLineIdx = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
     const lineText = lines[lineIdx] ?? "";
-    const startChar = d.column ? Math.max(0, d.column - 1) : 0;
-    const endChar = Math.max(startChar + 1, Math.min(lineText.length, startChar + 8));
+    const lineBounds = getLineSpan(lines, lineIdx);
+    const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : lineBounds.start;
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : endLineIdx === lineIdx
+          ? d.column !== undefined
+            ? getTokenEndChar(lineText, startChar)
+            : lineBounds.end
+          : getLineSpan(lines, endLineIdx).end;
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "modelscript-iges",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }
@@ -97,15 +144,20 @@ export function validateIges(content: string, _uri = "model.igs"): LspDiagnostic
 export function getIgesDocumentSymbols(content: string): LspDocumentSymbol[] {
   const doc = parseIges(content);
   const totalLines = Math.max(1, doc.rawLines.length);
+  const lastLineRaw = doc.rawLines[totalLines - 1]?.raw ?? "";
+  const firstLineRaw = doc.rawLines[0]?.raw ?? "";
 
   const entityChildren: LspDocumentSymbol[] = [];
   for (const [deNum, de] of doc.directoryEntries) {
     const typeName = IGES_ENTITY_TYPE_NAMES[de.entityType] ?? `Type ${de.entityType}`;
     const startLine = Math.max(0, de.startLine - 1);
     const endLine = Math.max(startLine, de.endLine - 1);
+    const startRaw = doc.rawLines[startLine]?.raw ?? "";
+    const endRaw = doc.rawLines[endLine]?.raw ?? "";
+    const selFieldEnd = Math.min(startRaw.trimEnd().length, Math.max(1, startRaw.slice(0, 8).trimEnd().length));
     const range: LspRange = {
       start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 80 },
+      end: { line: endLine, character: Math.max(1, endRaw.trimEnd().length) },
     };
     entityChildren.push({
       name: de.entityLabel ? `${de.entityLabel} (D${deNum})` : `D${deNum}`,
@@ -114,7 +166,7 @@ export function getIgesDocumentSymbols(content: string): LspDocumentSymbol[] {
       range,
       selectionRange: {
         start: { line: startLine, character: 0 },
-        end: { line: startLine, character: 8 },
+        end: { line: startLine, character: selFieldEnd },
       },
     });
   }
@@ -129,11 +181,11 @@ export function getIgesDocumentSymbols(content: string): LspDocumentSymbol[] {
       kind: LspSymbolKind.Package,
       range: {
         start: { line: 0, character: 0 },
-        end: { line: totalLines - 1, character: 80 },
+        end: { line: totalLines - 1, character: Math.max(1, lastLineRaw.trimEnd().length) },
       },
       selectionRange: {
         start: { line: 0, character: 0 },
-        end: { line: 0, character: 80 },
+        end: { line: 0, character: Math.max(1, firstLineRaw.trimEnd().length) },
       },
       children: entityChildren,
     },
@@ -197,7 +249,7 @@ export function getIgesHover(content: string, position: LspPosition): LspHover |
           },
           range: {
             start: { line: position.line, character: 0 },
-            end: { line: position.line, character: 80 },
+            end: { line: position.line, character: Math.max(1, rawLine.raw.trimEnd().length) },
           },
         };
       }

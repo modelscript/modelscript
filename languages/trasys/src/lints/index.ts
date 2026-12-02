@@ -5,11 +5,49 @@
  */
 
 import { TrasysErrorCode } from "../errors.js";
-import type { TrasysDeck, TrasysDiagnostic, TrasysSurface } from "../types.js";
+import type { TrasysDeck, TrasysDiagnostic, TrasysSourceSpan, TrasysSurface } from "../types.js";
 
 export { TrasysErrorCode };
 
-function checkSurfaceDimensions(surface: TrasysSurface, diagnostics: TrasysDiagnostic[]): void {
+function spanFields(
+  loc:
+    | {
+        line?: number | undefined;
+        column?: number | undefined;
+        endLine?: number | undefined;
+        endColumn?: number | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+      }
+    | undefined,
+  fallback?: TrasysSourceSpan | undefined,
+): Partial<TrasysDiagnostic> {
+  const src = loc?.line !== undefined ? loc : fallback;
+  const line = src?.line ?? fallback?.line ?? 1;
+  const column = src?.column ?? fallback?.column ?? 1;
+  const sOff = src?.startOffset ?? fallback?.startOffset;
+  const eOff = src?.endOffset ?? fallback?.endOffset;
+  const endLine = src?.endLine ?? fallback?.endLine ?? line;
+  const endColumn =
+    src?.endColumn ??
+    (sOff !== undefined && eOff !== undefined && eOff > sOff
+      ? column + (eOff - sOff)
+      : (fallback?.endColumn ?? column + 1));
+  return {
+    line,
+    column,
+    endLine,
+    endColumn,
+    ...(sOff !== undefined ? { startOffset: sOff } : {}),
+    ...(eOff !== undefined ? { endOffset: eOff } : {}),
+  };
+}
+
+function checkSurfaceDimensions(
+  surface: TrasysSurface,
+  diagnostics: TrasysDiagnostic[],
+  firstSpan?: TrasysSourceSpan,
+): void {
   const pushDimError = (dimName: string, value: number) => {
     const spec = TrasysErrorCode.NON_POSITIVE_DIMENSION;
     diagnostics.push({
@@ -18,7 +56,7 @@ function checkSurfaceDimensions(surface: TrasysSurface, diagnostics: TrasysDiagn
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(surface.id, dimName, value),
-      line: surface.line,
+      ...spanFields(surface.span ?? surface, firstSpan),
       surfaceId: surface.id,
     });
   };
@@ -77,7 +115,7 @@ function checkSurfaceDimensions(surface: TrasysSurface, diagnostics: TrasysDiagn
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(surface.id, count),
-          line: surface.line,
+          ...spanFields(surface.span ?? surface, firstSpan),
           surfaceId: surface.id,
         });
       }
@@ -91,6 +129,7 @@ function checkSurfaceDimensions(surface: TrasysSurface, diagnostics: TrasysDiagn
  */
 export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
   const diagnostics: TrasysDiagnostic[] = [];
+  const firstSpan = deck.firstLineSpan;
 
   // TRA1001: Syntax errors recorded by parser
   for (const err of deck.parseErrors) {
@@ -101,8 +140,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...spanFields(err, firstSpan),
     });
   }
 
@@ -115,6 +153,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(),
+      ...spanFields(firstSpan),
     });
   }
 
@@ -124,6 +163,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
   let activeCount = 0;
 
   for (const surf of deck.surfaces) {
+    const surfSpan = spanFields(surf.span ?? surf, firstSpan);
     // TRA2001: Duplicate surface ID
     if (seenSurfaceIds.has(surf.id)) {
       const spec = TrasysErrorCode.DUPLICATE_SURFACE_ID;
@@ -133,7 +173,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.id),
-        line: surf.line,
+        ...surfSpan,
         surfaceId: surf.id,
       });
     } else {
@@ -150,7 +190,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(surf.nodeId, surf.id),
-          line: surf.line,
+          ...surfSpan,
           surfaceId: surf.id,
         });
       } else {
@@ -167,7 +207,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.id, surf.prop.alpha),
-        line: surf.line,
+        ...surfSpan,
         surfaceId: surf.id,
       });
     }
@@ -181,13 +221,13 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(surf.id, surf.prop.epsilon),
-        line: surf.line,
+        ...surfSpan,
         surfaceId: surf.id,
       });
     }
 
     // TRA4001 / TRA4002: Geometric dimensions
-    checkSurfaceDimensions(surf, diagnostics);
+    checkSurfaceDimensions(surf, diagnostics, firstSpan);
 
     // TRA5005: Active surface without NODE mapping
     if (surf.active !== "NONE") {
@@ -200,7 +240,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(surf.id),
-          line: surf.line,
+          ...surfSpan,
           surfaceId: surf.id,
         });
       }
@@ -216,6 +256,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(),
+      ...spanFields(firstSpan),
     });
   }
 
@@ -230,7 +271,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(orb.altitudeKm),
-        line: orb.line,
+        ...spanFields(orb.fieldSpans?.["altitudeKm"] ?? orb.span ?? orb, firstSpan),
       });
     }
     if (!Number.isFinite(orb.betaDeg) || orb.betaDeg < -90 || orb.betaDeg > 90) {
@@ -241,7 +282,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(orb.betaDeg),
-        line: orb.line,
+        ...spanFields(orb.fieldSpans?.["betaDeg"] ?? orb.span ?? orb, firstSpan),
       });
     }
     if (!Number.isFinite(orb.albedo) || orb.albedo < 0 || orb.albedo > 1) {
@@ -252,7 +293,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(orb.albedo),
-        line: orb.line,
+        ...spanFields(orb.fieldSpans?.["albedo"] ?? orb.span ?? orb, firstSpan),
       });
     }
     if (!Number.isFinite(orb.solarFlux) || orb.solarFlux < 0) {
@@ -263,7 +304,7 @@ export function lintTrasys(deck: TrasysDeck): TrasysDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(orb.solarFlux),
-        line: orb.line,
+        ...spanFields(orb.fieldSpans?.["solarFlux"] ?? orb.span ?? orb, firstSpan),
       });
     }
   }

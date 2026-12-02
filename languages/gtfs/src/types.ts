@@ -35,12 +35,12 @@ export interface GtfsStopTime {
 }
 
 export interface VehicleKinematicsParams {
-  massKg: number;          // Total vehicle mass including passengers (kg)
-  frontalAreaM2: number;   // Frontal cross-sectional area (m^2)
-  dragCoeff: number;       // Aerodynamic drag coefficient C_d
-  rollingResist: number;   // Rolling resistance coefficient mu_rr
-  auxPowerKW: number;      // Auxiliary loads (HVAC, lighting, steering)
-  batteryKWh: number;      // Total usable battery capacity (kWh)
+  massKg: number; // Total vehicle mass including passengers (kg)
+  frontalAreaM2: number; // Frontal cross-sectional area (m^2)
+  dragCoeff: number; // Aerodynamic drag coefficient C_d
+  rollingResist: number; // Rolling resistance coefficient mu_rr
+  auxPowerKW: number; // Auxiliary loads (HVAC, lighting, steering)
+  batteryKWh: number; // Total usable battery capacity (kWh)
   regenEfficiency?: number | undefined; // Regenerative braking capture ratio (default 0.65)
 }
 
@@ -50,6 +50,7 @@ export interface GtfsFeed {
   trips: GtfsTrip[];
   stopTimes: GtfsStopTime[];
   vehicle?: VehicleKinematicsParams | undefined;
+  rawText?: string | undefined;
 }
 
 export interface TripTractionProfile {

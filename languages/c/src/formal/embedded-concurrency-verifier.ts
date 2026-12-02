@@ -26,11 +26,19 @@
 import {
   Aff,
   AffineDomain,
+  ArraySegmentState,
   checkCatastrophicCancellation,
   checkFloatSpecial,
   createAffineDomain,
+  IC3Engine,
   Interval,
   NumericalInterval,
+  ShapeDomain,
+  ShapeState,
+  type IC3ProofResult,
+  type LitId,
+  type SymbolicHeap,
+  type TransitionSystem,
 } from "@modelscript/runtime";
 import { parseCScript, type CExpr, type CStmt } from "../ast.js";
 
@@ -39,7 +47,12 @@ import { parseCScript, type CExpr, type CStmt } from "../ast.js";
 // =============================================================================
 
 export type EmbeddedConcurrencyDiagnosticCode =
-  "MISRA_22_11_DATA_RACE" | "MISRA_TORN_64BIT_ACCESS" | "MISRA_MISSING_VOLATILE";
+  | "MISRA_22_11_DATA_RACE"
+  | "MISRA_TORN_64BIT_ACCESS"
+  | "MISRA_MISSING_VOLATILE"
+  | "MISRA_PRIORITY_CEILING_VIOLATION"
+  | "ISR_RING_BUFFER_INVARIANT_VIOLATION"
+  | "MISRA_MEMCPY_OVERLAP";
 
 export interface EmbeddedConcurrencyDiagnostic {
   code: EmbeddedConcurrencyDiagnosticCode;
@@ -56,6 +69,32 @@ export interface EmbeddedConcurrencyDiagnostic {
 export interface EmbeddedConcurrencyOptions {
   isrFunctions?: string[] | undefined;
   pointerBits?: 32 | 64 | undefined;
+  /** Optional priority map for tasks, ISRs, and mutex/lock priority ceilings (higher number = higher priority). */
+  priorities?: Record<string, number> | undefined;
+  /** Enable IC3Engine priority-ceiling / ISR preemption interleaving & ring-buffer invariant verification (default: true). */
+  verifyPreemptionIc3?: boolean | undefined;
+  /** Enable ShapeDomain + ArraySegmentState buffer-overlap checks for memcpy/memmove (default: true). */
+  checkBufferOverlap?: boolean | undefined;
+}
+
+export interface IsrIc3CheckResult {
+  readonly kind: "priority_ceiling_interleaving" | "ring_buffer_invariant";
+  readonly target: string;
+  readonly ic3Result: IC3ProofResult;
+  readonly safe: boolean;
+}
+
+export interface BufferOverlapCheckResult {
+  readonly callee: string;
+  readonly dst: string;
+  readonly src: string;
+  readonly lengthBytes?: number | undefined;
+  readonly mayOverlap: boolean;
+  readonly definiteOverlap: boolean;
+  readonly safeViaMemmove: boolean;
+  readonly reason: string;
+  readonly line: number;
+  readonly col: number;
 }
 
 export interface SharedVariableInfo {
@@ -75,6 +114,8 @@ export interface EmbeddedConcurrencyReport {
   isrFunctions: string[];
   sharedVariables: SharedVariableInfo[];
   diagnostics: EmbeddedConcurrencyDiagnostic[];
+  ic3Checks?: IsrIc3CheckResult[] | undefined;
+  bufferOverlapChecks?: BufferOverlapCheckResult[] | undefined;
 }
 
 // =============================================================================
@@ -1512,11 +1553,175 @@ export function verifyEmbeddedConcurrency(
     }
   }
 
-  // Evaluate rules for each shared global variable
   const diagnostics: EmbeddedConcurrencyDiagnostic[] = [];
+  const ic3Checks: IsrIc3CheckResult[] = [];
+  const spscSynchronizedBuffers = new Set<string>();
 
+  // 0a. IC3Engine lock-free ring-buffer index invariant verification
+  if (options.verifyPreemptionIc3 !== false) {
+    const rbCandidates = detectRingBufferCandidates(meta.globals, stmts);
+    for (const rb of rbCandidates) {
+      let headWriters = 0;
+      let tailWriters = 0;
+      let hasFullGuard = false;
+      let hasEmptyGuard = false;
+      let hasWrapAround = false;
+      let headWriterFn = "<unknown>";
+      let tailWriterFn = "<unknown>";
+      let headLine = 1;
+      let headCol = 1;
+
+      for (const [fnName, fn] of functions) {
+        const role = analyzeRingBufferRoleInFn(fn.body, rb.headVar, rb.tailVar);
+        if (role.writesHead) {
+          headWriters++;
+          headWriterFn = fnName;
+        }
+        if (role.writesTail) {
+          tailWriters++;
+          tailWriterFn = fnName;
+        }
+        if (role.hasFullGuard) hasFullGuard = true;
+        if (role.hasEmptyGuard) hasEmptyGuard = true;
+        if (role.hasWrapAround) hasWrapAround = true;
+      }
+
+      const headInfo = meta.globals.get(rb.headVar);
+      const tailInfo = meta.globals.get(rb.tailVar);
+      if (headInfo) {
+        headLine = headInfo.line;
+        headCol = headInfo.col;
+      }
+
+      const headAccesses = accessesByVar.get(rb.headVar) ?? [];
+      const tailAccesses = accessesByVar.get(rb.tailVar) ?? [];
+      const indicesSynced =
+        (headInfo?.isAtomic && tailInfo?.isAtomic) ||
+        (headAccesses.every((a) => a.isAtomicOp || a.irqDisabled) &&
+          tailAccesses.every((a) => a.isAtomicOp || a.irqDisabled)) ||
+        (headInfo?.isVolatile &&
+          tailInfo?.isVolatile &&
+          headWriters === 1 &&
+          tailWriters === 1 &&
+          headWriterFn !== tailWriterFn);
+
+      const singleWriterPerIndex =
+        headWriters <= 1 &&
+        tailWriters <= 1 &&
+        (headWriters === 0 || tailWriters === 0 || headWriterFn !== tailWriterFn) &&
+        Boolean(indicesSynced);
+
+      if (headWriters > 0 || tailWriters > 0) {
+        const ts = buildRingBufferTransitionSystem({
+          singleWriterPerIndex,
+          hasFullGuard,
+          hasEmptyGuard,
+          hasWrapAround,
+        });
+        const ic3Result = new IC3Engine(ts).verify();
+        ic3Checks.push({
+          kind: "ring_buffer_invariant",
+          target: `${rb.headVar}/${rb.tailVar}${rb.bufferArray ? ` (${rb.bufferArray})` : ""}`,
+          ic3Result,
+          safe: ic3Result.isProvenInvariant,
+        });
+
+        if (ic3Result.isProvenInvariant) {
+          if (rb.bufferArray) spscSynchronizedBuffers.add(rb.bufferArray);
+          if (headInfo?.isVolatile && headWriters === 1) spscSynchronizedBuffers.add(rb.headVar);
+          if (tailInfo?.isVolatile && tailWriters === 1) spscSynchronizedBuffers.add(rb.tailVar);
+        } else {
+          const missingReasons: string[] = [];
+          if (!singleWriterPerIndex) missingReasons.push("single-writer atomic/volatile separation on head/tail");
+          if (!hasFullGuard) missingReasons.push("full-buffer check before producer write");
+          if (!hasEmptyGuard) missingReasons.push("empty-buffer check before consumer read");
+          if (!hasWrapAround) missingReasons.push("modulo/mask index wrap-around");
+          diagnostics.push({
+            code: "ISR_RING_BUFFER_INVARIANT_VIOLATION",
+            misraRule: "MISRA C:2023 Rule 22.11 / Lock-Free SPSC Ring Buffer Invariant",
+            severity: "error",
+            message: `Lock-free ring buffer (${rb.headVar}, ${rb.tailVar}) failed IC3 invariant proof (missing ${missingReasons.join(", ")}): ${ic3Result.summary}`,
+            variable: rb.headVar,
+            functionName: headWriterFn !== "<unknown>" ? headWriterFn : tailWriterFn,
+            line: headLine,
+            col: headCol,
+            column: headCol,
+          });
+        }
+      }
+    }
+
+    // 0b. IC3Engine Priority-Ceiling & ISR Preemption Interleaving Checks
+    const prioMap = options.priorities ?? {};
+    const getPriority = (fnName: string, isIsr: boolean): number => {
+      if (prioMap[fnName] !== undefined) return prioMap[fnName]!;
+      return isIsr ? 1 : 0;
+    };
+
+    for (const [varName, info] of meta.globals) {
+      if (info.isConst || info.isAtomic || spscSynchronizedBuffers.has(varName)) continue;
+      const accesses = accessesByVar.get(varName);
+      if (!accesses || accesses.length < 2) continue;
+
+      let checkedPair = false;
+      for (let i = 0; i < accesses.length && !checkedPair; i++) {
+        const a = accesses[i]!;
+        for (let j = i + 1; j < accesses.length && !checkedPair; j++) {
+          const b = accesses[j]!;
+          if (a.functionName === b.functionName) continue;
+          if (a.kind !== "write" && b.kind !== "write") continue;
+          if (a.isAtomicOp && b.isAtomicOp) continue;
+
+          const prioA = getPriority(a.functionName, a.isIsrContext);
+          const prioB = getPriority(b.functionName, b.isIsrContext);
+          if (prioA === prioB) continue;
+
+          const low = prioA < prioB ? a : b;
+          const high = prioA < prioB ? b : a;
+          const highPrio = Math.max(prioA, prioB);
+
+          // Determine whether low raises priority ceiling >= highPrio
+          const lowLockCeiling = low.mutexes.reduce((maxC, m) => Math.max(maxC, prioMap[m] ?? 0), -1);
+          const lowRaisesCeiling = low.irqDisabled || (low.mutexes.length > 0 && lowLockCeiling >= highPrio);
+
+          // Only run priority-ceiling IC3 when explicit priorities are supplied OR a mutex/IRQ-protected low task
+          // interacts with a higher-priority ISR
+          const shouldCheckPriorityCeiling =
+            options.priorities !== undefined || (low.mutexes.length > 0 && high.isIsrContext);
+
+          if (shouldCheckPriorityCeiling) {
+            checkedPair = true;
+            const ts = buildPriorityCeilingTransitionSystem(lowRaisesCeiling);
+            const ic3Result = new IC3Engine(ts).verify();
+            ic3Checks.push({
+              kind: "priority_ceiling_interleaving",
+              target: `${varName} (${low.functionName}[p=${Math.min(prioA, prioB)}] vs ${high.functionName}[p=${highPrio}])`,
+              ic3Result,
+              safe: ic3Result.isProvenInvariant,
+            });
+            if (!ic3Result.isProvenInvariant) {
+              diagnostics.push({
+                code: "MISRA_PRIORITY_CEILING_VIOLATION",
+                misraRule: "MISRA C:2023 Rule 22.11 / Priority Ceiling Protocol",
+                severity: "error",
+                message: `Priority-ceiling / ISR preemption interleaving violation on '${varName}': '${high.functionName}' (prio ${highPrio}) can preempt '${low.functionName}' (prio ${Math.min(prioA, prioB)}, lock ceiling ${lowLockCeiling}) — ${ic3Result.summary}`,
+                variable: varName,
+                functionName: low.functionName,
+                line: low.line,
+                col: low.col,
+                column: low.col,
+              });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Evaluate rules for each shared global variable
   for (const [varName, info] of meta.globals) {
     if (info.isConst) continue;
+    if (spscSynchronizedBuffers.has(varName)) continue;
     const accesses = accessesByVar.get(varName);
     if (!accesses || accesses.length === 0) continue;
 
@@ -1619,13 +1824,737 @@ export function verifyEmbeddedConcurrency(
     }
   }
 
+  let bufferOverlapChecks: BufferOverlapCheckResult[] | undefined;
+  if (options.checkBufferOverlap !== false) {
+    const overlapReport = verifyBufferOverlapWithShapeAndSegments(stmts);
+    bufferOverlapChecks = overlapReport.checks;
+    for (const d of overlapReport.diagnostics) {
+      diagnostics.push(d);
+    }
+  }
+
   return {
     verified: diagnostics.length === 0,
     pointerBits,
     isrFunctions: Array.from(isrEntryPoints),
     sharedVariables: Array.from(meta.globals.values()),
     diagnostics,
+    ...(ic3Checks.length > 0 ? { ic3Checks } : {}),
+    ...(bufferOverlapChecks && bufferOverlapChecks.length > 0 ? { bufferOverlapChecks } : {}),
   };
+}
+
+function buildPriorityCeilingTransitionSystem(lowRaisesCeiling: boolean): TransitionSystem {
+  // State vars: 1 = lowInCrit, 2 = highActive
+  // Next vars: 101 = lowInCrit', 102 = highActive'
+  // Aux input: 201 = lowStep (false => high preemption step)
+  const transClauses: LitId[][] = lowRaisesCeiling
+    ? [
+        // Low enters/runs critical section with priority ceiling >= highPrio (201 = true):
+        [-201, 101],
+        [-201, -102],
+        // High preemption step (201 = false): preserves lowInCrit; ceiling blocks preemption when lowInCrit (1)
+        [201, -1, 101],
+        [201, 1, -101],
+        [201, -1, -102],
+        [201, 1, 102],
+      ]
+    : [
+        // Low enters/runs critical section without raising ceiling >= highPrio (201 = true):
+        [-201, 101],
+        [-201, -102],
+        // High preemption step (201 = false): preserves lowInCrit; high ISR can preempt unconditionally (102)
+        [201, -1, 101],
+        [201, 1, -101],
+        [201, 102],
+      ];
+  return {
+    stateVars: [1, 2],
+    nextStateVars: [101, 102],
+    initClauses: [[-1], [-2]],
+    transClauses,
+    propClauses: [[-1, -2]], // !(lowInCrit && highActive)
+  };
+}
+
+function buildRingBufferTransitionSystem(spec: {
+  singleWriterPerIndex: boolean;
+  hasFullGuard: boolean;
+  hasEmptyGuard: boolean;
+  hasWrapAround: boolean;
+}): TransitionSystem {
+  // State vars: 1=hasItem, 2=isFull, 3=overflowErr, 4=underflowErr, 5=raceErr
+  // Aux input: 201 = producer step (false => consumer step)
+  const transClauses: LitId[][] = [spec.singleWriterPerIndex ? [-105] : [105]];
+
+  // Producer step (201 = true)
+  if (spec.hasFullGuard && spec.hasWrapAround) {
+    transClauses.push([-201, -103]);
+    transClauses.push([-201, 101]);
+    transClauses.push([-201, -2, 102]);
+  } else {
+    if (!spec.hasWrapAround) {
+      transClauses.push([-201, 103]);
+    } else {
+      // No full guard: writing when isFull (2) triggers overflowErr (103)
+      transClauses.push([-201, -2, 103]);
+      transClauses.push([-201, 2, -103]);
+    }
+    transClauses.push([-201, 101]); // producer sets hasItem'
+    transClauses.push([-201, -1, 102]); // if hasItem, can become isFull'
+    transClauses.push([-201, 1, -102]); // if !hasItem, not full yet
+  }
+  // Producer does not directly cause underflow
+  transClauses.push([-201, -104]);
+
+  // Consumer step (201 = false)
+  transClauses.push([201, -103]); // consumer does not overflow
+  if (spec.hasEmptyGuard) {
+    transClauses.push([201, -104]);
+    transClauses.push([201, 1, -101]);
+    transClauses.push([201, 1, -102]);
+  } else {
+    // No empty guard: reading when !hasItem (-1) triggers underflowErr (104)
+    transClauses.push([201, 1, 104]);
+    transClauses.push([201, -1, -104]);
+    transClauses.push([201, -102]);
+  }
+
+  return {
+    stateVars: [1, 2, 3, 4, 5],
+    nextStateVars: [101, 102, 103, 104, 105],
+    initClauses: [[-1], [-2], [-3], [-4], [-5]],
+    transClauses,
+    propClauses: [[-3], [-4], [-5]],
+  };
+}
+
+interface RingBufferCandidate {
+  headVar: string;
+  tailVar: string;
+  bufferArray?: string | undefined;
+}
+
+function detectRingBufferCandidates(
+  globals: ReadonlyMap<string, SharedVariableInfo>,
+  stmts: readonly CStmt[],
+): RingBufferCandidate[] {
+  const globalNames = new Set(globals.keys());
+  const arrayNames: string[] = [];
+  for (const s of stmts) {
+    if (s.kind === "decl" && s.arraySize !== undefined) {
+      arrayNames.push(s.name);
+    }
+  }
+  const pairs: Array<[string, string]> = [
+    ["head", "tail"],
+    ["wr_idx", "rd_idx"],
+    ["write_idx", "read_idx"],
+    ["prod_idx", "cons_idx"],
+    ["rx_head", "rx_tail"],
+    ["tx_head", "tx_tail"],
+    ["put_idx", "get_idx"],
+    ["in_idx", "out_idx"],
+  ];
+  const found: RingBufferCandidate[] = [];
+  const used = new Set<string>();
+  for (const [h, t] of pairs) {
+    if (globalNames.has(h) && globalNames.has(t)) {
+      used.add(h);
+      used.add(t);
+      const buf = arrayNames.find((a) => /buf|ring|fifo|queue/i.test(a)) ?? arrayNames[0];
+      found.push({ headVar: h, tailVar: t, ...(buf ? { bufferArray: buf } : {}) });
+    }
+  }
+  for (const g of globalNames) {
+    if (used.has(g)) continue;
+    if (g.endsWith("_head")) {
+      const prefix = g.slice(0, -5);
+      const tailCandidate = `${prefix}_tail`;
+      if (globalNames.has(tailCandidate)) {
+        const buf = arrayNames.find((a) => a.startsWith(prefix)) ?? arrayNames[0];
+        found.push({ headVar: g, tailVar: tailCandidate, ...(buf ? { bufferArray: buf } : {}) });
+      }
+    }
+  }
+  return found;
+}
+
+function exprMentionsVar(expr: CExpr | undefined, name: string): boolean {
+  if (!expr) return false;
+  switch (expr.kind) {
+    case "var":
+      return expr.name === name;
+    case "unary":
+    case "cast":
+    case "deref":
+      return exprMentionsVar(expr.expr, name);
+    case "binary":
+      return exprMentionsVar(expr.left, name) || exprMentionsVar(expr.right, name);
+    case "subscript":
+      return expr.arrayName === name || exprMentionsVar(expr.indexExpr, name);
+    case "ternary":
+      return (
+        exprMentionsVar(expr.cond, name) || exprMentionsVar(expr.thenExpr, name) || exprMentionsVar(expr.elseExpr, name)
+      );
+    case "call":
+    case "math":
+      return expr.args.some((a) => exprMentionsVar(a, name));
+    default:
+      return false;
+  }
+}
+
+function exprHasModuloOrMaskWrap(expr: CExpr | undefined): boolean {
+  if (!expr) return false;
+  if (expr.kind === "binary" && (expr.op === "%" || expr.op === "&")) return true;
+  if (expr.kind === "unary" || expr.kind === "cast") return exprHasModuloOrMaskWrap(expr.expr);
+  if (expr.kind === "binary") {
+    return exprHasModuloOrMaskWrap(expr.left) || exprHasModuloOrMaskWrap(expr.right);
+  }
+  return false;
+}
+
+function analyzeRingBufferRoleInFn(
+  body: readonly CStmt[],
+  headVar: string,
+  tailVar: string,
+): {
+  writesHead: boolean;
+  writesTail: boolean;
+  hasFullGuard: boolean;
+  hasEmptyGuard: boolean;
+  hasWrapAround: boolean;
+} {
+  let writesHead = false;
+  let writesTail = false;
+  let hasFullGuard = false;
+  let hasEmptyGuard = false;
+  let hasWrapAround = false;
+
+  const inspectIfCond = (cond: CExpr): void => {
+    const mentionsHead = exprMentionsVar(cond, headVar);
+    const mentionsTail = exprMentionsVar(cond, tailVar);
+    if (mentionsHead && mentionsTail) {
+      if (exprHasModuloOrMaskWrap(cond) || JSON.stringify(cond).includes('"+"')) {
+        hasFullGuard = true;
+      } else {
+        hasEmptyGuard = true;
+      }
+    }
+  };
+
+  const walk = (list: readonly CStmt[]): void => {
+    for (const s of list) {
+      switch (s.kind) {
+        case "decl":
+          if (s.init && exprMentionsVar(s.init, headVar) && exprHasModuloOrMaskWrap(s.init)) {
+            hasWrapAround = true;
+          }
+          break;
+        case "assign":
+          if (s.target.type === "var") {
+            if (s.target.name === headVar) {
+              writesHead = true;
+              if (exprHasModuloOrMaskWrap(s.expr)) hasWrapAround = true;
+            }
+            if (s.target.name === tailVar) {
+              writesTail = true;
+              if (exprHasModuloOrMaskWrap(s.expr)) hasWrapAround = true;
+            }
+          }
+          break;
+        case "if":
+          inspectIfCond(s.condition);
+          // Also check `if (head >= N) head = 0;` style wrap-around
+          if (
+            s.condition.kind === "binary" &&
+            (s.condition.op === ">=" || s.condition.op === "==") &&
+            (exprMentionsVar(s.condition.left, headVar) || exprMentionsVar(s.condition.left, tailVar))
+          ) {
+            hasWrapAround = true;
+          }
+          walk(s.thenBody);
+          if (s.elseBody) walk(s.elseBody);
+          break;
+        case "while":
+          inspectIfCond(s.condition);
+          walk(s.body);
+          break;
+        case "for":
+          if (s.condition) inspectIfCond(s.condition);
+          walk(s.body);
+          break;
+        case "block":
+          walk(s.body);
+          break;
+        default:
+          break;
+      }
+    }
+  };
+  walk(body);
+
+  return { writesHead, writesTail, hasFullGuard, hasEmptyGuard, hasWrapAround };
+}
+
+// =============================================================================
+// Buffer-Overlap Analysis via ShapeDomain + ArraySegmentState
+// =============================================================================
+
+interface BufferPtrRef {
+  base: string;
+  offset: NumericalInterval;
+}
+
+interface BufferEnvState {
+  shape: ShapeState;
+  segments: Map<string, ArraySegmentState>;
+  ptrRefs: Map<string, BufferPtrRef>;
+  scalars: Map<string, NumericalInterval>;
+}
+
+function cloneBufferEnv(env: BufferEnvState): BufferEnvState {
+  const segments = new Map<string, ArraySegmentState>();
+  for (const [k, v] of env.segments) segments.set(k, v.clone());
+  const ptrRefs = new Map<string, BufferPtrRef>();
+  for (const [k, v] of env.ptrRefs) ptrRefs.set(k, { base: v.base, offset: v.offset });
+  return {
+    shape: env.shape.clone(),
+    segments,
+    ptrRefs,
+    scalars: new Map(env.scalars),
+  };
+}
+
+function joinBufferEnvs(shapeDom: ShapeDomain, a: BufferEnvState, b: BufferEnvState): BufferEnvState {
+  const shape = shapeDom.join(a.shape, b.shape);
+  const segments = new Map<string, ArraySegmentState>();
+  for (const k of new Set([...a.segments.keys(), ...b.segments.keys()])) {
+    const sa = a.segments.get(k);
+    const sb = b.segments.get(k);
+    segments.set(k, sa && sb ? sa.join(sb) : (sa ?? sb)!.clone());
+  }
+  const ptrRefs = new Map<string, BufferPtrRef>();
+  for (const [k, pa] of a.ptrRefs) {
+    const pb = b.ptrRefs.get(k);
+    if (pb && pa.base === pb.base) {
+      ptrRefs.set(k, { base: pa.base, offset: pa.offset.join(pb.offset) });
+    } else if (!pb) {
+      ptrRefs.set(k, pa);
+    }
+  }
+  for (const [k, pb] of b.ptrRefs) {
+    if (!a.ptrRefs.has(k)) ptrRefs.set(k, pb);
+  }
+  const scalars = new Map<string, NumericalInterval>();
+  for (const k of new Set([...a.scalars.keys(), ...b.scalars.keys()])) {
+    const ia = a.scalars.get(k);
+    const ib = b.scalars.get(k);
+    scalars.set(k, ia && ib ? ia.join(ib) : (ia ?? ib)!);
+  }
+  return { shape, segments, ptrRefs, scalars };
+}
+
+function evalScalarIv(expr: CExpr | undefined, env: BufferEnvState): NumericalInterval {
+  if (!expr) return NumericalInterval.TOP;
+  switch (expr.kind) {
+    case "number":
+      return NumericalInterval.const(expr.value);
+    case "boolean":
+      return NumericalInterval.const(expr.value ? 1 : 0);
+    case "var":
+      return env.scalars.get(expr.name) ?? NumericalInterval.TOP;
+    case "cast":
+      return evalScalarIv(expr.expr, env);
+    case "unary": {
+      const inner = evalScalarIv(expr.expr, env);
+      if (expr.op === "-") return inner.neg();
+      if (expr.op === "+") return inner;
+      return NumericalInterval.TOP;
+    }
+    case "binary": {
+      const l = evalScalarIv(expr.left, env);
+      const r = evalScalarIv(expr.right, env);
+      if (expr.op === "+") return l.add(r);
+      if (expr.op === "-") return l.sub(r);
+      if (expr.op === "*") return l.mul(r);
+      return NumericalInterval.TOP;
+    }
+    default:
+      return NumericalInterval.TOP;
+  }
+}
+
+function resolveBufferRef(expr: CExpr | undefined, env: BufferEnvState): BufferPtrRef | null {
+  if (!expr) return null;
+  switch (expr.kind) {
+    case "var":
+      return env.ptrRefs.get(expr.name) ?? { base: expr.name, offset: NumericalInterval.ZERO };
+    case "cast":
+      return resolveBufferRef(expr.expr, env);
+    case "addressof": {
+      if (expr.target?.kind === "subscript") {
+        const baseRef = env.ptrRefs.get(expr.target.arrayName) ?? {
+          base: expr.target.arrayName,
+          offset: NumericalInterval.ZERO,
+        };
+        const idxIv = evalScalarIv(expr.target.indexExpr, env);
+        return { base: baseRef.base, offset: baseRef.offset.add(idxIv) };
+      }
+      if (expr.target?.kind === "var") {
+        return env.ptrRefs.get(expr.target.name) ?? { base: expr.target.name, offset: NumericalInterval.ZERO };
+      }
+      if (expr.varName) {
+        return env.ptrRefs.get(expr.varName) ?? { base: expr.varName, offset: NumericalInterval.ZERO };
+      }
+      return null;
+    }
+    case "binary": {
+      if (expr.op === "+" || expr.op === "-") {
+        const baseRef = resolveBufferRef(expr.left, env);
+        if (!baseRef) return null;
+        const delta = evalScalarIv(expr.right, env);
+        const signed = expr.op === "+" ? delta : delta.neg();
+        return { base: baseRef.base, offset: baseRef.offset.add(signed) };
+      }
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+function areDisjointInShapeState(shape: ShapeState, baseA: string, baseB: string): boolean {
+  if (baseA === baseB) return false;
+  if (shape.isBottom()) return true;
+  if (shape.isTop() || shape.disjuncts.length === 0) return false;
+  for (const heap of shape.disjuncts) {
+    const hasPtsA = heap.spatial.some((atom) => atom.kind === "pts" && atom.varName === baseA);
+    const hasPtsB = heap.spatial.some((atom) => atom.kind === "pts" && atom.varName === baseB);
+    const eqLinked = heap.pure.some(
+      (p) => p.kind === "eq" && ((p.lhs === baseA && p.rhs === baseB) || (p.lhs === baseB && p.rhs === baseA)),
+    );
+    if (!hasPtsA || !hasPtsB || eqLinked) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function addSpatialRegionToShape(shape: ShapeState, regionName: string, sizeLabel: string): ShapeState {
+  if (shape.isBottom()) return shape;
+  const baseHeaps: SymbolicHeap[] =
+    shape.isTop() || shape.disjuncts.length === 0 ? [{ pure: [], spatial: [] }] : shape.disjuncts;
+  const nextHeaps: SymbolicHeap[] = baseHeaps.map((h) => ({
+    pure: [...h.pure, { kind: "nonNull", varName: regionName }],
+    spatial: [
+      ...h.spatial.filter((a) => !(a.kind === "pts" && a.varName === regionName)),
+      { kind: "pts", varName: regionName, fields: { length: sizeLabel } },
+    ],
+  }));
+  return ShapeState.fromHeaps(nextHeaps);
+}
+
+function addAliasEqToShape(shape: ShapeState, ptrName: string, baseName: string): ShapeState {
+  if (shape.isBottom()) return shape;
+  const baseHeaps: SymbolicHeap[] =
+    shape.isTop() || shape.disjuncts.length === 0 ? [{ pure: [], spatial: [] }] : shape.disjuncts;
+  const nextHeaps: SymbolicHeap[] = baseHeaps.map((h) => ({
+    pure: [
+      ...h.pure.filter((c) => !(c.kind === "eq" && c.lhs === ptrName)),
+      { kind: "eq", lhs: ptrName, rhs: baseName },
+    ],
+    spatial: [...h.spatial],
+  }));
+  return ShapeState.fromHeaps(nextHeaps);
+}
+
+function formatCExprBrief(expr: CExpr | undefined): string {
+  if (!expr) return "<expr>";
+  switch (expr.kind) {
+    case "var":
+      return expr.name;
+    case "number":
+      return expr.raw ?? String(expr.value);
+    case "binary":
+      return `${formatCExprBrief(expr.left)} ${expr.op} ${formatCExprBrief(expr.right)}`;
+    case "addressof":
+      return expr.target?.kind === "subscript"
+        ? `&${expr.target.arrayName}[${formatCExprBrief(expr.target.indexExpr)}]`
+        : `&${expr.target?.kind === "var" ? expr.target.name : expr.varName}`;
+    case "cast":
+      return formatCExprBrief(expr.expr);
+    default:
+      return "<expr>";
+  }
+}
+
+/**
+ * Verifies buffer-overlap safety for `memcpy` / `memmove` calls using `ShapeDomain`
+ * (separation-logic spatial disjointness & pointer aliasing) and `ArraySegmentState`
+ * (symbolic offset-segment intersection).
+ */
+export function verifyBufferOverlapWithShapeAndSegments(sourceOrStmts: string | readonly CStmt[]): {
+  checks: BufferOverlapCheckResult[];
+  diagnostics: EmbeddedConcurrencyDiagnostic[];
+} {
+  const stmts =
+    typeof sourceOrStmts === "string"
+      ? parseCScript(scanAndSanitizeCSource(sourceOrStmts).sanitizedSource)
+      : sourceOrStmts;
+  const shapeDom = new ShapeDomain();
+  const checks: BufferOverlapCheckResult[] = [];
+  const diagnostics: EmbeddedConcurrencyDiagnostic[] = [];
+
+  const rootEnv: BufferEnvState = {
+    shape: ShapeState.empty(),
+    segments: new Map(),
+    ptrRefs: new Map(),
+    scalars: new Map(),
+  };
+
+  const checkCopyCall = (
+    callee: string,
+    args: readonly CExpr[],
+    env: BufferEnvState,
+    fnName: string,
+    line: number,
+    col: number,
+  ): void => {
+    const fnLower = callee.toLowerCase();
+    if (fnLower !== "memcpy" && fnLower !== "memmove") return;
+    if (args.length < 3) return;
+
+    const dstExpr = args[0];
+    const srcExpr = args[1];
+    const lenExpr = args[2];
+    const dstRef = resolveBufferRef(dstExpr, env);
+    const srcRef = resolveBufferRef(srcExpr, env);
+    if (!dstRef || !srcRef) return;
+
+    const lenIv = evalScalarIv(lenExpr, env);
+    const lenBytes = lenIv.isConstant() && Number.isFinite(lenIv.low) ? lenIv.low : undefined;
+
+    if (lenIv.high <= 0) {
+      checks.push({
+        callee: fnLower,
+        dst: formatCExprBrief(dstExpr),
+        src: formatCExprBrief(srcExpr),
+        ...(lenBytes !== undefined ? { lengthBytes: lenBytes } : {}),
+        mayOverlap: false,
+        definiteOverlap: false,
+        safeViaMemmove: fnLower === "memmove",
+        reason: "Zero-length copy cannot overlap.",
+        line,
+        col,
+      });
+      return;
+    }
+
+    if (areDisjointInShapeState(env.shape, dstRef.base, srcRef.base)) {
+      checks.push({
+        callee: fnLower,
+        dst: formatCExprBrief(dstExpr),
+        src: formatCExprBrief(srcExpr),
+        ...(lenBytes !== undefined ? { lengthBytes: lenBytes } : {}),
+        mayOverlap: false,
+        definiteOverlap: false,
+        safeViaMemmove: fnLower === "memmove",
+        reason: `ShapeDomain separating conjunction proves '${dstRef.base}' * '${srcRef.base}' are disjoint.`,
+        line,
+        col,
+      });
+      return;
+    }
+
+    if (dstRef.base === srcRef.base) {
+      const lenHigh = Number.isFinite(lenIv.high) ? lenIv.high : Infinity;
+      const lenLow = Number.isFinite(lenIv.low) && lenIv.low > 0 ? lenIv.low : 1;
+      const dstSeg = new NumericalInterval(dstRef.offset.low, dstRef.offset.high + lenHigh - 1);
+      const srcSeg = new NumericalInterval(srcRef.offset.low, srcRef.offset.high + lenHigh - 1);
+      const overlap = dstSeg.meet(srcSeg);
+
+      const arrSeg = env.segments.get(dstRef.base);
+      const maxLenInfo =
+        arrSeg && Number.isFinite(arrSeg.length.high) ? ` in '${dstRef.base}[${arrSeg.length.high}]'` : "";
+
+      if (overlap.isBottom()) {
+        checks.push({
+          callee: fnLower,
+          dst: formatCExprBrief(dstExpr),
+          src: formatCExprBrief(srcExpr),
+          ...(lenBytes !== undefined ? { lengthBytes: lenBytes } : {}),
+          mayOverlap: false,
+          definiteOverlap: false,
+          safeViaMemmove: fnLower === "memmove",
+          reason: `ArraySegmentState proves [${dstSeg.low}, ${dstSeg.high}] and [${srcSeg.low}, ${srcSeg.high}]${maxLenInfo} are disjoint.`,
+          line,
+          col,
+        });
+        return;
+      }
+
+      const definite =
+        dstRef.offset.isConstant() &&
+        srcRef.offset.isConstant() &&
+        lenLow > 0 &&
+        dstSeg.low <= srcSeg.high &&
+        srcSeg.low <= dstSeg.high;
+
+      const reason = `Buffer segments [${dstSeg.low}, ${dstSeg.high}] and [${srcSeg.low}, ${srcSeg.high}]${maxLenInfo} overlap on [${overlap.low}, ${overlap.high}].`;
+      checks.push({
+        callee: fnLower,
+        dst: formatCExprBrief(dstExpr),
+        src: formatCExprBrief(srcExpr),
+        ...(lenBytes !== undefined ? { lengthBytes: lenBytes } : {}),
+        mayOverlap: true,
+        definiteOverlap: definite,
+        safeViaMemmove: fnLower === "memmove",
+        reason,
+        line,
+        col,
+      });
+
+      if (fnLower === "memcpy") {
+        diagnostics.push({
+          code: "MISRA_MEMCPY_OVERLAP",
+          misraRule: "MISRA C:2023 Rule 19.1 / Overlapping memcpy",
+          severity: "error",
+          message: `Overlapping buffers passed to 'memcpy(${formatCExprBrief(dstExpr)}, ${formatCExprBrief(srcExpr)}, ${formatCExprBrief(lenExpr)})': ${reason} Use 'memmove' instead.`,
+          variable: dstRef.base,
+          functionName: fnName,
+          line,
+          col,
+          column: col,
+        });
+      }
+    }
+  };
+
+  const walkStmts = (list: readonly CStmt[], env: BufferEnvState, fnName: string): void => {
+    for (const s of list) {
+      switch (s.kind) {
+        case "func": {
+          const fnEnv = cloneBufferEnv(env);
+          walkStmts(s.body, fnEnv, s.name);
+          break;
+        }
+        case "block":
+          walkStmts(s.body, env, fnName);
+          break;
+        case "decl": {
+          if (s.arraySize !== undefined) {
+            env.shape = addSpatialRegionToShape(env.shape, s.name, String(s.arraySize));
+            env.segments.set(s.name, new ArraySegmentState(NumericalInterval.const(s.arraySize)));
+            env.ptrRefs.set(s.name, { base: s.name, offset: NumericalInterval.ZERO });
+          } else if (s.isPointer) {
+            if (s.init?.kind === "call") {
+              const fn = s.init.callee.toLowerCase();
+              if (fn === "malloc" || fn === "calloc" || fn === "realloc") {
+                const heapId = `heap_${s.line ?? 0}_${s.col ?? 0}_${s.name}`;
+                const szIv = evalScalarIv(s.init.args[0], env);
+                env.shape = addSpatialRegionToShape(
+                  env.shape,
+                  heapId,
+                  Number.isFinite(szIv.high) ? String(szIv.high) : "?",
+                );
+                env.segments.set(
+                  heapId,
+                  new ArraySegmentState(szIv.isBottom() ? new NumericalInterval(0, Infinity) : szIv),
+                );
+                env.ptrRefs.set(s.name, { base: heapId, offset: NumericalInterval.ZERO });
+              } else {
+                checkCopyCall(
+                  s.init.callee,
+                  s.init.args,
+                  env,
+                  fnName,
+                  s.init.line ?? s.line ?? 1,
+                  s.init.col ?? s.col ?? 1,
+                );
+              }
+            } else if (s.init) {
+              const ref = resolveBufferRef(s.init, env);
+              if (ref) {
+                env.ptrRefs.set(s.name, ref);
+                env.shape = addAliasEqToShape(env.shape, s.name, ref.base);
+              }
+            }
+          } else if (s.init) {
+            if (s.init.kind === "call") {
+              checkCopyCall(
+                s.init.callee,
+                s.init.args,
+                env,
+                fnName,
+                s.init.line ?? s.line ?? 1,
+                s.init.col ?? s.col ?? 1,
+              );
+            }
+            env.scalars.set(s.name, evalScalarIv(s.init, env));
+          } else {
+            env.scalars.set(s.name, NumericalInterval.ZERO);
+          }
+          break;
+        }
+        case "assign": {
+          if (s.expr.kind === "call") {
+            checkCopyCall(
+              s.expr.callee,
+              s.expr.args,
+              env,
+              fnName,
+              s.expr.line ?? s.line ?? 1,
+              s.expr.col ?? s.col ?? 1,
+            );
+          }
+          if (s.target.type === "var") {
+            const ref = resolveBufferRef(s.expr, env);
+            if (ref && (env.ptrRefs.has(s.target.name) || env.segments.has(ref.base) || env.ptrRefs.has(ref.base))) {
+              env.ptrRefs.set(s.target.name, ref);
+              env.shape = addAliasEqToShape(env.shape, s.target.name, ref.base);
+            } else {
+              env.scalars.set(s.target.name, evalScalarIv(s.expr, env));
+            }
+          }
+          break;
+        }
+        case "call":
+          checkCopyCall(s.callee, s.args, env, fnName, s.line ?? 1, s.col ?? 1);
+          break;
+        case "if": {
+          const thenEnv = cloneBufferEnv(env);
+          const elseEnv = cloneBufferEnv(env);
+          walkStmts(s.thenBody, thenEnv, fnName);
+          if (s.elseBody) walkStmts(s.elseBody, elseEnv, fnName);
+          const joined = joinBufferEnvs(shapeDom, thenEnv, elseEnv);
+          env.shape = joined.shape;
+          env.segments = joined.segments;
+          env.ptrRefs = joined.ptrRefs;
+          env.scalars = joined.scalars;
+          break;
+        }
+        case "while":
+        case "for":
+        case "doWhile":
+          walkStmts(s.body, env, fnName);
+          break;
+        default:
+          break;
+      }
+    }
+  };
+
+  // Seed top-level globals first, then walk functions
+  for (const s of stmts) {
+    if (s.kind !== "func") walkStmts([s], rootEnv, "<toplevel>");
+  }
+  for (const s of stmts) {
+    if (s.kind === "func") walkStmts([s], rootEnv, s.name);
+  }
+
+  return { checks, diagnostics };
 }
 
 // =============================================================================

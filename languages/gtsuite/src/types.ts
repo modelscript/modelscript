@@ -208,6 +208,19 @@ export interface GtModel {
   simulationSettings: GtSimulationSettings;
 }
 
+export type GtDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface GtDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface GtDiagnostic {
   code: number;
   rule: string;
@@ -218,6 +231,8 @@ export interface GtDiagnostic {
   column?: number;
   endLine?: number;
   endColumn?: number;
+  tags?: GtDiagnosticTag[] | undefined;
+  relatedInformation?: GtDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface GtSimulationResultPoint {

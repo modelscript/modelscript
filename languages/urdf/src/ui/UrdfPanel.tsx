@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -52,6 +54,50 @@ export const UrdfPanel: React.FC<LanguagePanelProps> = ({
 
   const links = useMemo(() => Array.from(computed.robot?.links?.values() ?? []), [computed.robot]);
   const joints = useMemo(() => Array.from(computed.robot?.joints?.values() ?? []), [computed.robot]);
+
+  type LinkRow = (typeof links)[number];
+  const linkColumns = useMemo<PanelDataGridColumn<LinkRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Link",
+        mono: true,
+        sortValue: (lk) => lk.name,
+        render: (lk) => <strong>{lk.name}</strong>,
+      },
+      {
+        key: "mass",
+        label: "Mass (kg)",
+        align: "right",
+        mono: true,
+        sortValue: (lk) => lk.inertial?.mass ?? -1,
+        render: (lk) => lk.inertial?.mass ?? "—",
+      },
+    ],
+    [],
+  );
+
+  type JointRow = (typeof joints)[number];
+  const jointColumns = useMemo<PanelDataGridColumn<JointRow>[]>(
+    () => [
+      { key: "name", label: "Joint", mono: true, sortValue: (j) => j.name, render: (j) => <strong>{j.name}</strong> },
+      {
+        key: "type",
+        label: "Type",
+        mono: true,
+        sortValue: (j) => j.type,
+        render: (j) => <span style={{ color: "var(--ms-brand)" }}>{j.type}</span>,
+      },
+      {
+        key: "chain",
+        label: "Parent → Child",
+        mono: true,
+        sortValue: (j) => `${j.parentLink} -> ${j.childLink}`,
+        render: (j) => `${j.parentLink} → ${j.childLink}`,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const dof = joints.filter((j) => j.type !== "fixed").length;
@@ -112,55 +158,37 @@ export const UrdfPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "links" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Link</th>
-                <th style={{ padding: "5px 6px" }}>Mass (kg)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {links.map((lk, idx) => (
-                <tr
-                  key={`${lk.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{lk.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{lk.inertial?.mass ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={links}
+          columns={linkColumns}
+          rowKey={(lk, idx) => `${lk.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine && links.some((lk) => lk.range?.startLine)
+              ? (lk) => {
+                  if (lk.range?.startLine) host.onRevealLine?.(lk.range.startLine, lk.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter URDF links by name…"
+          emptyMessage={computed.error ?? "No URDF links parsed."}
+        />
       )}
 
       {activeTab === "joints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Joint</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Parent → Child</th>
-              </tr>
-            </thead>
-            <tbody>
-              {joints.map((j, idx) => (
-                <tr
-                  key={`${j.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{j.name}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-brand)" }}>{j.type}</td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {j.parentLink} → {j.childLink}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={joints}
+          columns={jointColumns}
+          rowKey={(j, idx) => `${j.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine && joints.some((j) => j.range?.startLine)
+              ? (j) => {
+                  if (j.range?.startLine) host.onRevealLine?.(j.range.startLine, j.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter URDF joints by name, type, or links…"
+          emptyMessage={computed.error ?? "No URDF joints parsed."}
+        />
       )}
     </PanelShell>
   );

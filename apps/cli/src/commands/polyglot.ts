@@ -462,8 +462,8 @@ export function parseSourceToPolyglotNode(filePath: string, content?: string): P
   // 9. OLGA Multiphase Projects (.opi, .olga)
   if (ext === ".opi" || ext === ".olga") {
     try {
-      const { parseOpi, simulateDriftFlux } = require("@modelscript/olga");
-      const model = parseOpi(text);
+      const { parseOlga, simulateDriftFlux } = require("@modelscript/olga");
+      const model = parseOlga(text);
       const sim = simulateDriftFlux(model, { durationSeconds: 60 });
       const flowpath = model.flowpaths[0];
       const pipes = (flowpath?.pipes ?? []) as Array<{ length: number; elevation: number }>;

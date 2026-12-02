@@ -12,7 +12,7 @@ import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
 import { parseFortranModule } from "./ast.js";
 import { analyzeFortranOwnershipAndBorrows, verifyFortranCFGAndOwnership } from "./formal/fortran-cfg-lowerer.js";
 import { analyzeFortranMemoryAndContracts, verifyFortranSource } from "./formal/verifier.js";
-import { lintFortranSource, type FortranDiagnostic } from "./lints/index.js";
+import { lintFortranSource, type FortranDiagnostic, type FortranRelatedLocation } from "./lints/index.js";
 import { preprocessFortranSegment } from "./preprocessor.js";
 
 function tryParseFortranWasm(source: string, cstTree?: { rootNode?: unknown } | null): SyntaxNode | null {
@@ -224,8 +224,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1: Error, 2: Warning, 3: Info, 4: Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: FortranRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -319,8 +322,11 @@ export function validateFortran(
       },
       severity: sev,
       code: lint.id,
+      rule: lint.rule,
       source: "fortran-linter",
       message: lint.message,
+      ...(lint.tags ? { tags: lint.tags } : {}),
+      ...(lint.relatedInformation ? { relatedInformation: lint.relatedInformation } : {}),
     });
   }
 
@@ -360,6 +366,7 @@ export function validateFortran(
             end: { line: line0, character: Math.max(startChar + 1, lineText.length) },
           },
           code: "M4085",
+          rule: `formal-${check.category.replace(/_/g, "-")}`,
           message: `[M4085] Formal Verifier (${check.category}): ${check.description}`,
           source: "fortran-verifier",
         });
@@ -408,6 +415,7 @@ export function validateFortran(
           end: { line: line0, character: Math.max(startChar + 1, lineText.length) },
         },
         code,
+        rule: code.toLowerCase().replace(/_/g, "-"),
         message: `[${code}] ${check.description}`,
         source: "fortran-verifier",
       });
@@ -433,6 +441,7 @@ export function validateFortran(
             range,
             severity: v.severity === "error" ? 1 : 2,
             code: v.code,
+            rule: v.code.toLowerCase().replace(/_/g, "-"),
             source: "fortran-ownership",
             message: `[${v.code}] ${v.message}`,
           });
@@ -487,6 +496,7 @@ export function validateFortran(
             range,
             severity: v.kind === "definite" ? 1 : 2,
             code: v.protocol,
+            rule: v.rule.toLowerCase().replace(/_/g, "-"),
             source: "fortran-typestate",
             message: `[${v.rule}] ${v.message}`,
           });

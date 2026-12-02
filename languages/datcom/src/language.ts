@@ -21,6 +21,8 @@ export const datcomLanguage = language({
 
   conflicts: ($) => [[$["ValueList"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) => repeat(choice($["NamelistBlock"]!, $["ControlCard"]!, $["Comment"]!)),
 

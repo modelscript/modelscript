@@ -15,70 +15,95 @@ import type { OpenDriveDiagnostic, OpenDriveDocument, OpenDriveRange } from "../
 export const OpenDriveErrorCode = {
   ROAD_TANGENCY_DISCONTINUITY: {
     code: "M7801",
+    rule: "road-tangency-discontinuity",
     severity: "error" as const,
     message: (roadId: string, s: number, posGap: number, hdgGap: number) =>
       `Tangency discontinuity between geometry segments in road '${roadId}' at s=${s}: position gap ${posGap.toFixed(3)}m, heading gap ${hdgGap.toFixed(3)}rad.`,
   },
   UNLINKED_LANE_BOUNDARY: {
     code: "M7802",
+    rule: "unlinked-lane-boundary",
     severity: "error" as const,
     message: (roadId: string, laneId: number, dir: string, targetId: number) =>
       `Unlinked lane connection: lane '${laneId}' in road '${roadId}' links to non-existent ${dir} lane '${targetId}'.`,
   },
   CLOTHOID_CURVATURE_DIVERGENCE: {
     code: "M7803",
+    rule: "clothoid-curvature-divergence",
     severity: "error" as const,
     message: (roadId: string, s: number, kDot: number) =>
       `Clothoid curvature rate of change in road '${roadId}' at s=${s} diverges (${kDot.toFixed(4)} 1/m^2).`,
   },
   OVERLAPPING_JUNCTION_PATHS: {
     code: "M7804",
+    rule: "overlapping-junction-paths",
     severity: "warning" as const,
     message: (junctionId: string, road1: string, road2: string) =>
       `Connecting path in junction '${junctionId}' between road '${road1}' and '${road2}' conflicts without priority control.`,
   },
   ELEVATION_GRADIENT_EXTREME: {
     code: "M7805",
+    rule: "elevation-gradient-extreme",
     severity: "warning" as const,
     message: (roadId: string, s: number, slopePct: number) =>
       `Extreme elevation gradient in road '${roadId}' at s=${s}: slope ${slopePct.toFixed(1)}% exceeds standard 15% safety threshold.`,
   },
   NEGATIVE_LANE_WIDTH: {
     code: "M7806",
+    rule: "negative-lane-width",
     severity: "error" as const,
     message: (roadId: string, laneId: number, sOffset: number) =>
       `Negative or zero lane width in lane '${laneId}' of road '${roadId}' at sOffset=${sOffset}m.`,
   },
   DUPLICATE_ROAD_ID: {
     code: "M7807",
+    rule: "duplicate-road-id",
     severity: "error" as const,
     message: (roadId: string) => `Duplicate road ID '${roadId}' detected in roadway network.`,
   },
   MISSING_CENTER_LANE: {
     code: "M7808",
+    rule: "missing-center-lane",
     severity: "error" as const,
     message: (roadId: string, s: number) =>
       `Lane section in road '${roadId}' at s=${s} is missing mandatory center lane (ID 0).`,
   },
   DISCONTINUOUS_LANE_LINK: {
     code: "M7809",
+    rule: "discontinuous-lane-link",
     severity: "error" as const,
     message: (laneId: number, secA: number, secB: number) =>
       `Lane '${laneId}' in road section ${secA} has discontinuous successor link in section ${secB}.`,
   },
   SPIRAL_CLOTHOID_SINGULARITY: {
     code: "M7810",
+    rule: "spiral-clothoid-singularity",
     severity: "error" as const,
     message: (roadId: string) =>
       `Transition spiral in road '${roadId}' specifies zero length with non-zero curvature delta.`,
   },
   INVALID_SPEED_LIMIT: {
     code: "M7811",
+    rule: "invalid-speed-limit",
     severity: "error" as const,
     message: (roadId: string, speed: number) =>
       `Speed limit record in road '${roadId}' specifies non-positive maximum velocity (${speed} m/s).`,
   },
 };
+
+function toRelatedLocation(
+  message: string,
+  range: OpenDriveRange,
+): NonNullable<OpenDriveDiagnostic["relatedInformation"]>[number] {
+  return {
+    message,
+    ...(range.endOffset > range.startOffset ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
 
 export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
   const diagnostics: OpenDriveDiagnostic[] = [];
@@ -90,9 +115,11 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
     if (existing) {
       diagnostics.push({
         code: OpenDriveErrorCode.DUPLICATE_ROAD_ID.code,
+        rule: OpenDriveErrorCode.DUPLICATE_ROAD_ID.rule,
         severity: OpenDriveErrorCode.DUPLICATE_ROAD_ID.severity,
         message: OpenDriveErrorCode.DUPLICATE_ROAD_ID.message(road.id),
         range: road.range,
+        relatedInformation: [toRelatedLocation(`First declaration of road '${road.id}'.`, existing)],
       });
     } else {
       seenRoadIds.set(road.id, road.range);
@@ -111,6 +138,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
           if (Math.abs(g.curvEnd - g.curvStart) > 1e-9) {
             diagnostics.push({
               code: OpenDriveErrorCode.SPIRAL_CLOTHOID_SINGULARITY.code,
+              rule: OpenDriveErrorCode.SPIRAL_CLOTHOID_SINGULARITY.rule,
               severity: OpenDriveErrorCode.SPIRAL_CLOTHOID_SINGULARITY.severity,
               message: OpenDriveErrorCode.SPIRAL_CLOTHOID_SINGULARITY.message(road.id),
               range: g.range,
@@ -118,6 +146,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
           } else {
             diagnostics.push({
               code: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.code,
+              rule: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.rule,
               severity: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.severity,
               message: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.message(road.id, g.s, 0.0),
               range: g.range,
@@ -128,6 +157,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
           if (kDot > 10.0) {
             diagnostics.push({
               code: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.code,
+              rule: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.rule,
               severity: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.severity,
               message: OpenDriveErrorCode.CLOTHOID_CURVATURE_DIVERGENCE.message(road.id, g.s, kDot),
               range: g.range,
@@ -152,9 +182,11 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
         if (posGap > 0.05 || hdgGap > 0.05) {
           diagnostics.push({
             code: OpenDriveErrorCode.ROAD_TANGENCY_DISCONTINUITY.code,
+            rule: OpenDriveErrorCode.ROAD_TANGENCY_DISCONTINUITY.rule,
             severity: OpenDriveErrorCode.ROAD_TANGENCY_DISCONTINUITY.severity,
             message: OpenDriveErrorCode.ROAD_TANGENCY_DISCONTINUITY.message(road.id, nextG.s, posGap, hdgGap),
             range: nextG.range,
+            relatedInformation: [toRelatedLocation(`Preceding geometry segment ends at s=${g.s + g.length}.`, g.range)],
           });
         }
       }
@@ -166,6 +198,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
       if (slope > 0.15) {
         diagnostics.push({
           code: OpenDriveErrorCode.ELEVATION_GRADIENT_EXTREME.code,
+          rule: OpenDriveErrorCode.ELEVATION_GRADIENT_EXTREME.rule,
           severity: OpenDriveErrorCode.ELEVATION_GRADIENT_EXTREME.severity,
           message: OpenDriveErrorCode.ELEVATION_GRADIENT_EXTREME.message(road.id, elev.s, slope * 100),
           range: elev.range ?? road.range,
@@ -179,6 +212,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
         if (sl.max <= 0) {
           diagnostics.push({
             code: OpenDriveErrorCode.INVALID_SPEED_LIMIT.code,
+            rule: OpenDriveErrorCode.INVALID_SPEED_LIMIT.rule,
             severity: OpenDriveErrorCode.INVALID_SPEED_LIMIT.severity,
             message: OpenDriveErrorCode.INVALID_SPEED_LIMIT.message(road.id, sl.max),
             range: sl.range,
@@ -197,6 +231,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
       if (!sec.centerLane || sec.centerLane.id !== 0) {
         diagnostics.push({
           code: OpenDriveErrorCode.MISSING_CENTER_LANE.code,
+          rule: OpenDriveErrorCode.MISSING_CENTER_LANE.rule,
           severity: OpenDriveErrorCode.MISSING_CENTER_LANE.severity,
           message: OpenDriveErrorCode.MISSING_CENTER_LANE.message(road.id, sec.s),
           range: sec.range,
@@ -212,6 +247,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
             if (w.a <= 0.0) {
               diagnostics.push({
                 code: OpenDriveErrorCode.NEGATIVE_LANE_WIDTH.code,
+                rule: OpenDriveErrorCode.NEGATIVE_LANE_WIDTH.rule,
                 severity: OpenDriveErrorCode.NEGATIVE_LANE_WIDTH.severity,
                 message: OpenDriveErrorCode.NEGATIVE_LANE_WIDTH.message(road.id, lane.id, w.sOffset),
                 range: lane.range,
@@ -236,6 +272,7 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
             if (!targetLane) {
               diagnostics.push({
                 code: OpenDriveErrorCode.UNLINKED_LANE_BOUNDARY.code,
+                rule: OpenDriveErrorCode.UNLINKED_LANE_BOUNDARY.rule,
                 severity: OpenDriveErrorCode.UNLINKED_LANE_BOUNDARY.severity,
                 message: OpenDriveErrorCode.UNLINKED_LANE_BOUNDARY.message(
                   road.id,
@@ -251,9 +288,13 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
             ) {
               diagnostics.push({
                 code: OpenDriveErrorCode.DISCONTINUOUS_LANE_LINK.code,
+                rule: OpenDriveErrorCode.DISCONTINUOUS_LANE_LINK.rule,
                 severity: OpenDriveErrorCode.DISCONTINUOUS_LANE_LINK.severity,
                 message: OpenDriveErrorCode.DISCONTINUOUS_LANE_LINK.message(lane.id, si, si + 1),
                 range: lane.range,
+                relatedInformation: [
+                  toRelatedLocation(`Target lane '${targetLane.id}' in section ${si + 1}.`, targetLane.range),
+                ],
               });
             }
           }
@@ -264,12 +305,14 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
 
   // 5. Junction Overlapping Connections Check (M7804)
   for (const junc of doc.junctions) {
-    const seenPairs = new Set<string>();
+    const seenPairs = new Map<string, OpenDriveRange>();
     for (const conn of junc.connections) {
       const pairKey = `${conn.incomingRoad}->${conn.connectingRoad}`;
-      if (seenPairs.has(pairKey)) {
+      const priorRange = seenPairs.get(pairKey);
+      if (priorRange) {
         diagnostics.push({
           code: OpenDriveErrorCode.OVERLAPPING_JUNCTION_PATHS.code,
+          rule: OpenDriveErrorCode.OVERLAPPING_JUNCTION_PATHS.rule,
           severity: OpenDriveErrorCode.OVERLAPPING_JUNCTION_PATHS.severity,
           message: OpenDriveErrorCode.OVERLAPPING_JUNCTION_PATHS.message(
             junc.id,
@@ -277,9 +320,12 @@ export function lintOpenDrive(doc: OpenDriveDocument): OpenDriveDiagnostic[] {
             conn.connectingRoad,
           ),
           range: junc.range,
+          relatedInformation: [
+            toRelatedLocation(`Conflicting path '${pairKey}' in junction '${junc.id}' also declared here.`, priorRange),
+          ],
         });
       } else {
-        seenPairs.add(pairKey);
+        seenPairs.set(pairKey, junc.range);
       }
     }
   }

@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -52,6 +54,45 @@ export const GensysPanel: React.FC<LanguagePanelProps> = ({
 
   const masses = useMemo(() => Array.from(computed.model?.bodies?.values() ?? []), [computed.model]);
   const couplings = useMemo(() => Array.from(computed.model?.couplings?.values() ?? []), [computed.model]);
+
+  type MassRow = (typeof masses)[number];
+  type CouplingRow = (typeof couplings)[number];
+
+  const massColumns = useMemo<PanelDataGridColumn<MassRow>[]>(
+    () => [
+      { key: "name", label: "Mass", mono: true, sortValue: (m) => m.name, render: (m) => <strong>{m.name}</strong> },
+      {
+        key: "mass",
+        label: "m (kg)",
+        mono: true,
+        align: "right",
+        sortValue: (m) => m.mass ?? -Infinity,
+        render: (m) => m.mass ?? "—",
+      },
+    ],
+    [],
+  );
+
+  const couplingColumns = useMemo<PanelDataGridColumn<CouplingRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Coupling",
+        mono: true,
+        sortValue: (c) => c.name,
+        render: (c) => <strong>{c.name}</strong>,
+      },
+      { key: "type", label: "Type", mono: true, sortValue: (c) => c.type, render: (c) => c.type },
+      {
+        key: "bodies",
+        label: "Bodies",
+        mono: true,
+        sortValue: (c) => `${c.body1} ${c.body2}`,
+        render: (c) => `${c.body1} ↔ ${c.body2}`,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
@@ -111,47 +152,23 @@ export const GensysPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "masses" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Mass</th>
-                <th style={{ padding: "5px 6px" }}>m (kg)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {masses.map((m, idx) => (
-                <tr
-                  key={`${m.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{m.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{m.mass ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={masses}
+          columns={massColumns}
+          rowKey={(m, idx) => `${m.name}-${idx}`}
+          searchPlaceholder="Filter masses by name…"
+          emptyMessage="No GENSYS rigid body masses defined."
+        />
       )}
 
       {activeTab === "couplings" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          {couplings.map((c, idx) => (
-            <div
-              key={`${c.name}-${idx}`}
-              style={{
-                padding: "6px 10px",
-                marginBottom: "5px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-              }}
-            >
-              <strong>{c.name}</strong> ({c.type})
-            </div>
-          ))}
-        </div>
+        <PanelDataGrid
+          rows={couplings}
+          columns={couplingColumns}
+          rowKey={(c, idx) => `${c.name}-${idx}`}
+          searchPlaceholder="Filter couplings by name, type, or bodies…"
+          emptyMessage="No GENSYS spring-damper couplings defined."
+        />
       )}
     </PanelShell>
   );

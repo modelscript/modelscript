@@ -50,7 +50,7 @@ flowchart LR
 | :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
 | **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
-| **Static Analysis**          | Checked manually during design reviews                      | **2,615 static lint rules** across **173 formats** evaluated on every keystroke and CI push |
+| **Static Analysis**          | Checked manually during design reviews                      | **2,631 static lint rules** across **173 formats** evaluated on every keystroke and CI push |
 | **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
 | **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
 | **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |
@@ -248,7 +248,7 @@ pnpm run dev           # Start API backend (@modelscript/api) and Web SPA (@mode
 ## Next Steps
 
 - Follow the **[Getting Started Tutorial](./getting-started.md)** to build, verify, simulate, and export your first connected multi-domain model.
-- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 180 registered `msx` commands.
+- Explore **[CLI Overview](../cli/overview.md)** for global flags, environment variables, and all 183 registered `msx` commands.
 
 ================================================================================
 DOCUMENT: Getting Started
@@ -578,7 +578,7 @@ sequenceDiagram
     participant Verify as 22 Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
-    MCP->>Core: Parse CST & evaluate 2,615 static lint rules
+    MCP->>Core: Parse CST & evaluate 2,631 static lint rules
     Core-->>Agent: Structured diagnostics (line, col, rule, fix)
     Agent->>MCP: 2. modelscript_closed_loop_synthesize
     MCP->>Verify: Flatten DAE -> Integrate -> Check STL robustness
@@ -593,7 +593,7 @@ sequenceDiagram
 
 Rather than writing a Modelica controller in one shot and hoping it stabilizes the plant, instruct the agent to call **`modelscript_closed_loop_synthesize`**. This single tool orchestrates a five-stage compiler/solver loop:
 
-1. **GLR Parse & Semantic Lint** (`modelica_lint` across 330 Modelica rules)
+1. **GLR Parse & Semantic Lint** (`modelica_lint` across 334 Modelica rules)
 2. **Arena DAE Flattening & Pantelides Index Reduction** (`modelica_flatten`)
 3. **Time-Domain Integration** (`modelica_simulate` via SUNDIALS CVODE/IDA or Radau IIA)
 4. **Signal Temporal Logic (STL) & Formal Verification** (`sysml2_verify_formal` and integrated STL robustness checks)
@@ -733,7 +733,7 @@ flowchart LR
 
 | Stage                      | Command                                        | Output Format                             | Purpose                                                                                                                         |
 | :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,615 static syntax, type, unit, and structural rules across 173 documented formats. |
+| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,631 static syntax, type, unit, and structural rules across 173 documented formats. |
 | **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                                             |
 | **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                                         |
 | **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab.                         |
@@ -1049,7 +1049,7 @@ curl -fsSL -X POST "https://modelscript.internal.corp/api/v1/grid-gatekeeper/eva
 ## Next Steps
 
 - **[CLI Overview](../cli/overview.md)** — Global flags (`--daemon`), environment variables, and exit code conventions.
-- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 180 registered `msx` commands.
+- **[CLI Commands Reference](../cli/commands.md)** — Exhaustive flag tables for all 183 registered `msx` commands.
 - **[Standards & Export Formats](../reference/export-formats.md)** — Details on SARIF 2.1.0, FMI 2.0/3.0, SSP, ReqIF, OSLC 3.0, and FDA/ISO DHF bundles.
 
 ================================================================================
@@ -1239,13 +1239,13 @@ ModelScript embeds implement the standard [oEmbed specification](https://oembed.
 
 ### Auto-Discovery
 
-Every ModelScript post (`https://modelscript.org/p/:id`) includes standard auto-discovery `<link>` tags in the HTML header:
+Every ModelScript post (`https://modelscript.net/p/:id`) includes standard auto-discovery `<link>` tags in the HTML header:
 
 ```html
 <link
   rel="alternate"
   type="application/json+oembed"
-  href="https://api.modelscript.org/api/v1/oembed?url=https%3A%2F%2Fmodelscript.org%2Fp%2F123&format=json"
+  href="https://modelscript.net/api/v1/oembed?url=https%3A%2F%2Fmodelscript.net%2Fp%2F123&format=json"
   title="ModelScript Interactive Model"
 />
 ```
@@ -1255,7 +1255,7 @@ Every ModelScript post (`https://modelscript.org/p/:id`) includes standard auto-
 Clients can query the oEmbed endpoint directly using either a post URL or a ModelScript Editor permalink hash (`#m=...`):
 
 ```bash
-curl "https://api.modelscript.org/api/v1/oembed?url=https%3A%2F%2Fmodelscript.org%2F%23m%3DeJy...&maxwidth=800&format=json"
+curl "https://modelscript.net/api/v1/oembed?url=https%3A%2F%2Fmodelscript.net%2F%23m%3DeJy...&maxwidth=800&format=json"
 ```
 
 Response:
@@ -1265,7 +1265,7 @@ Response:
   "version": "1.0",
   "type": "rich",
   "provider_name": "ModelScript",
-  "provider_url": "https://modelscript.org",
+  "provider_url": "https://modelscript.net",
   "title": "Interactive Model Simulation",
   "width": 800,
   "height": 500,
@@ -2825,7 +2825,7 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/embed`          | `packages/embed`          | ModelScript & ModelScript Network embed client SDK — iframe bridge, Web Component custom elements, and permalink codec                                                                                                                                                                                                      |
 | `@modelscript/design-tokens`  | `packages/design-tokens`  | Shared CSS design tokens and primitive component styles for the documentation site, web application, and IDE webviews                                                                                                                                                                                                       |
 | _(workspace dir)_             | `packages/examples`       | Curated multi-domain reference workspaces (`alm-gitops`, `asme-bpvc-viii-1`, `drone-chassis`, `drone-reachability`, `emt-screening-pack`, `pscad-microgrid`, `rlvr-acsl-migration`, `rlvr-active-filter`, `rlvr-buck-controller`, `rlvr-grid-redispatch`, `rlvr-sensor-bracket`, `sysml-wasm-pack`, `telecom-co-microgrid`) |
-| `@modelscript/cli` (`msx`)    | `apps/cli`                | Unified command-line interface (180 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)                                                                                                                          |
+| `@modelscript/cli` (`msx`)    | `apps/cli`                | Unified command-line interface (183 commands across `flatten`, `simulate`, `verify`, `dossier`, `gatekeeper`, `ampl`, `powerfactory`, `pslf`, `fmu`, `csg`, `surrogate`, etc.)                                                                                                                          |
 | `@modelscript/api`            | `apps/api`                | REST, GraphQL, SPARQL, Regulatory Dossier, Grid Gatekeeper, and WebSocket simulation backend server                                                                                                                                                                                                                         |
 | `@modelscript/docs`           | `apps/docs`               | Unified `modelscript.org` website and VitePress documentation portal                                                                                                                                                                                                                                                        |
 | `@modelscript/ide`            | `apps/ide`                | ModelScript Studio (VS Code Web) with GitHub/GitLab repository integration                                                                                                                                                                                                                                                  |
@@ -6291,7 +6291,7 @@ When `--daemon` is passed, `msx` connects to the local Unix domain socket (`~/.m
 
 ## Complete Command Reference by Category
 
-The `msx` CLI registers **180 commands** organized across **173 documented engineering formats** (0 Beta, 19 Alpha, 154 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
+The `msx` CLI registers **183 commands** organized across **173 documented engineering formats** (0 Beta, 19 Alpha, 154 Pre-Alpha) and six functional domains. See [CLI Commands](./commands.md) for exhaustive flag tables and examples for every command.
 
 ### 1. Compilation, Simulation & Optimization
 
@@ -6512,7 +6512,7 @@ CANONICAL URL: https://modelscript.org/cli/commands
 
 # CLI Commands Reference
 
-This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **180 registered commands** across **173 documented engineering formats** (0 Beta, 19 Alpha, 154 Pre-Alpha) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
+This reference documents the core and domain-specific commands, subcommands, and flags registered in `@modelscript/cli` (`apps/cli/src/main.ts` and `apps/cli/src/commands/`). All **183 registered commands** across **173 documented engineering formats** (0 Beta, 19 Alpha, 154 Pre-Alpha) can be invoked via `modelscript` or its shorthand alias `msx`, and any command can be accelerated with the global `--daemon` flag.
 
 ---
 
@@ -8669,6 +8669,7 @@ Initializes a new `modelscript.yaml` package manifest in the current directory.
 Initialize a modelscript.yaml manifest for a ModelScript project
 
 Options:
+  - `--scope <string>`: Package scope/namespace without or with leading '@' (e.g. '@acme')
   - `--yes, -y <boolean>`: Accept all defaults without prompts (default: false)
 
 ---
@@ -8713,7 +8714,7 @@ Resolves semantic version constraints, verifies SHA-256 content-addressable dige
 Install registry, archive, or ALM remote dependencies into .modelscript/packages/
 
 Options:
-  - `--save, -s <boolean>`: Save installed package to package.json dependencies (default: true)
+  - `--save, -s <boolean>`: Save installed package to modelscript.yaml dependencies (default: true)
   - `--frozen-lockfile, --frozen, --ci <boolean>`: Enforce zero-trust installation against modelscript.lock (fails if lockfile is missing, out of sync, or tampered) (default: false)
   - `--dry-run <boolean>`: Simulate transitive dependency resolution without writing packages or lockfile to disk (default: false)
   - `--offline, -o <boolean>`: Install strictly from local vendor directory and global CAS store with zero network requests (default: false)
@@ -8768,7 +8769,7 @@ Options:
   - `--pre-index <boolean>`: Pre-index package symbols, metadata, and diagrams into an .lsp-bundle.zip for instant O(1) loading (default: false)
   - `--json <boolean>`: Output archive metadata as JSON (default: false)
 
-### CLI Command: `publish <path>`
+### CLI Command: `publish [path]`
 Publish a library directory or single Modelica file to the ModelScript Package Registry
 
 Options:
@@ -9407,8 +9408,12 @@ Inspect, lint, and bridge C99/ANSI C files and headers (`.c`, `.h`).
 Inspect, lint, and bridge C99/ANSI C files and headers (.c, .h)
 
 Options:
-  - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export)
+  - `--out, -o, --output <string>`: Output file path (e.g. for Modelica export or simulation JSON)
   - `--include <string>`: Header include directive name for Modelica external annotation
+  - `--start <number>`: Simulation start time (s) (default: 0)
+  - `--stop <number>`: Simulation stop time (s) (default: 1)
+  - `--dt <number>`: Simulation time step (s) (default: 0.01)
+  - `--backend`: Simulation execution backend (auto, wasm, ts) (default: "auto")
 
 ---
 
@@ -9684,10 +9689,10 @@ ModelScript is not a single-language compiler—it is a **polyglot systems engin
 
 Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **19 Alpha**, **154 Pre-Alpha** across **174 total workspace packages**):
 
-| Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| :------------ | :---------: | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Beta**      |   `Beta`    | Production-ready (**0 visible documented formats**) requiring external conformance certification (`modelscript.betaCertified: true`), $\ge 100$ test files, $\ge 500$ test cases, Ahead-of-Time WASM GLR parser, static domain linter, and `DAEBuilder` / solver lowering.                                                                                                                                                                                                                            |
-| **Alpha**     |   `Alpha`   | Domain-complete (**19 documented formats**: Modelica, SysML v2, KiCad, OWL 2, Verilog, PSS/E, PSCAD, C, Fortran, AMPL, OLGA, OpenSCAD, GDSII, URDF, STEP, SPICE, USD, QIF, and ReqIF) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, $\ge 10\text{k}$ LOC implementation depth (or curated priority coverage), and $\ge 8$–$10$ unit and integration test suites (`audit-language-maturity.ts`). |
+| Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| :------------ | :---------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Beta**      |   `Beta`    | Production-ready (**0 visible documented formats**) requiring external conformance certification (`modelscript.betaCertified: true`), $\ge 100$ test files, $\ge 500$ test cases, Ahead-of-Time WASM GLR parser, static domain linter, and `DAEBuilder` / solver lowering.                                                                                                                                                                                                                                                                                                           |
+| **Alpha**     |   `Alpha`   | Domain-complete (**19 documented formats**: Modelica, SysML v2, KiCad, OWL 2, Verilog, PSS/E, PSCAD, C, Fortran, AMPL, OLGA, OpenSCAD, GDSII, URDF, STEP, SPICE, USD, QIF, and ReqIF) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, $\ge 10\text{k}$ LOC implementation depth (or curated priority coverage), and $\ge 8$–$10$ unit and integration test suites (`audit-language-maturity.ts`).                                                                                                              |
 | **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**154 documented formats**, including Simulink, VHDL, SSP, ModelScript, OpenDSS, DIgSILENT PowerFactory, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, RELAP5, EPANET, SWMM, Cantera, ADAMS, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha promotion. |
 
 ---
@@ -9720,7 +9725,7 @@ ModelScript supports 173 modeling, simulation, and engineering formats across 5 
 | FEA (CalculiX / Abaqus / NASTRAN) | `pre-alpha` | `.inp` | Finite-element structural analysis | ✓ | ✓ | ✓ | ✓ | ✓ |
 | OpenUSD | `alpha` | `.usd / .usda / .usdz` | Universal Scene Description 3D stages & UsdPhysics digital twins | ✓ | ✓ | ✓ | — | ✓ |
 | CSV | `pre-alpha` | `.csv` | Time-series & sensor logs | ✓ | ✓ | — | — | ✓ |
-| C | `alpha` | `.c` | Numerical & embedded C integration | ✓ | ✓ | ✓ | — | ✓ |
+| C | `alpha` | `.c` | Numerical & embedded C integration | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Fortran | `alpha` | `.f90` | Legacy scientific subroutines | ✓ | ✓ | ✓ | — | — |
 | JSBSim | `pre-alpha` | `.xml` | 6-DOF flight dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | NASA ROCETS | `pre-alpha` | `.roc` | Liquid rocket engine transients | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -9948,7 +9953,7 @@ Beyond standard Modelica 3.x, `@modelscript/modelica` includes first-class compi
 
 ## Semantic Linter (`languages/modelica/src/lints/`)
 
-ModelScript enforces 330 OpenModelica-compatible diagnostic rules across six modular analyzers:
+ModelScript enforces 334 OpenModelica-compatible diagnostic rules across six modular analyzers:
 
 | Module                             | Representative Checks                                                                                             |
 | :--------------------------------- | :---------------------------------------------------------------------------------------------------------------- |
@@ -9959,7 +9964,7 @@ ModelScript enforces 330 OpenModelica-compatible diagnostic rules across six mod
 | `connections-streams.ts`           | `M3003`–`M3004`: Connector plug-compatibility, stream connector rules, cardinality checks                         |
 | `synchronous-clocks.ts` & `cfa.ts` | Clock partitioning rules, uninitialized discrete variables, structural singularity diagnostics                    |
 
-### Diagnostics for Modelica (330 rules)
+### Diagnostics for Modelica (334 rules)
 | Code | Severity | Identifier | Summary |
 | :--- | :--- | :--- | :--- |
 | `M1000` | error | `identity-arg-count` | Wrong number of arguments to identity. |
@@ -10245,6 +10250,8 @@ ModelScript enforces 330 OpenModelica-compatible diagnostic rules across six mod
 | `M7110` | error | `formal-under-determined-subsystem` | DAE system '<modelName>' has an under-determined subsystem with unconstrained variable(s) '<unmatchedVars>'. |
 | `M7111` | warning | `formal-initialization-unbalanced` | Initialization system of '<modelName>' is unbalanced: <detail>. |
 | `M7112` | warning | `formal-iteration-variable-no-start` | Tearing iteration variable '<varName>' has no explicit start attribute and defaults to 0.0. |
+| `M7113` | error | `formal-initialization-conflict` | Initialization system of '<modelName>' has an inconsistent constraint core: '<coreDesc>'. |
+| `M7114` | info | `formal-initialization-consistent` | Initialization system of '<modelName>' is certified consistent: '<detail>'. |
 | `M7201` | error | `formal-possible-division-by-zero` | Possible division by zero in '<expr>' (denominator interval '<intervalStr>' contains 0). |
 | `M7202` | error | `formal-sqrt-of-negative` | Domain error in '<expr>': argument to 'sqrt' reaches negative values ('<intervalStr>'). |
 | `M7203` | error | `formal-log-of-nonpositive` | Domain error in '<expr>': argument to logarithm reaches non-positive values ('<intervalStr>'). |
@@ -10275,6 +10282,8 @@ ModelScript enforces 330 OpenModelica-compatible diagnostic rules across six mod
 | `M7503` | warning | `formal-unreachable-state-machine-state` | State machine state '<stateName>' is provably unreachable from initial state '<initialState>' (IC3 inductive proof). |
 | `M7504` | error | `formal-function-postcondition-violation` | Function '<fnName>' can violate postcondition '<ensuresClause>': <detail>. |
 | `M7505` | error | `formal-function-nondeterministic` | Function '<fnName>' violates relational property '<propertyName>': <detail>. |
+| `M7506` | error | `formal-clock-domain-crossing-unsafe` | Unsafe synchronous clock-domain crossing or sample/hold freshness violation in '<modelName>': '<detail>'. |
+| `M7507` | warning | `formal-state-machine-livelock` | State machine livelock or non-progressing cycle detected in '<modelName>': '<detail>'. |
 | `M7601` | error | `formal-physical-bound-flowpipe` | Validated continuous reachability tube proves physical bound breach for '<varName>': '<valueStr>' violates '<limitStr>' within t in '[0, <timeStr>]'. |
 | `M7602` | info | `formal-barrier-certificate-not-found` | Heuristic quadratic SOS barrier certificate not found for '<modelName>': <detail>. |
 | `M7603` | error | `formal-requirement-stl-violated` | STL requirement '<formulaText>' violated for '<varName>' (robustness = <rhoStr> at t = <timeStr>s). |
@@ -10304,7 +10313,7 @@ The `@modelscript/mcp` server and `@modelscript/modelica` MCP adapter expose 10 
 | `modelica_load`           | Loads `.mo` files or Modelica Standard Library packages into the persistent workspace session                            |
 | `modelica_parse`          | Parses Modelica source code with the WASM GLR parser and returns CST nodes and syntax diagnostics                        |
 | `modelica_flatten`        | Flattens a Modelica class via `ModelicaFlattener` and returns the flat Modelica DAE representation                       |
-| `modelica_lint`           | Runs all 330 semantic and structural lint rules on a Modelica file or package                  |
+| `modelica_lint`           | Runs all 334 semantic and structural lint rules on a Modelica file or package                  |
 | `modelica_simulate`       | Flattens, runs BLT/index reduction, integrates the DAE over $[t_0, t_{\text{stop}}]$, and returns trajectory time-series |
 | `hybrid_simulate`         | Executes a hybrid continuous Modelica DAE + discrete-event DEVS simulation                                               |
 | `modelica_doe`            | Executes a multi-parameter Design of Experiments (Full Factorial / Latin Hypercube) batch sweep                          |
@@ -10512,7 +10521,7 @@ The `@modelscript/ampl` test suite includes automated benchmark verification aga
 
 The static compiler linter validates AMPL models before instantiation or solver execution:
 
-### Diagnostics for AMPL (12 rules)
+### Diagnostics for AMPL (19 rules)
 | Code | Severity | Identifier | Summary |
 | :--- | :--- | :--- | :--- |
 | `M9501` | error | `syntax-error` | Syntax error in AMPL source: <detail>. |
@@ -10527,6 +10536,13 @@ The static compiler linter validates AMPL models before instantiation or solver 
 | `M9510` | error | `duplicate-declaration` | Duplicate declaration of <kind> '<name>'. |
 | `M9511` | error | `set-arity-mismatch` | Set '<setName>' declared with dimen <expected> contains member tuple with arity <actual>. |
 | `M9512` | error | `subset-relation-violation` | Set '<setName>' member '<member>' is not in parent set '<parentSet>' required by 'within' clause. |
+| `M9520` | error | `early-infeasibility` | Model is provably infeasible prior to solver invocation: <detail>. |
+| `M9521` | error | `unbounded-model` | Model appears unbounded (<direction>) along '<target>'. |
+| `M9522` | warning | `weak-big-m` | Big-M constant (<currentM>) in '<conName>' is overly weak; synthesized tight sound Big-M bound is <tightM>. |
+| `M9523` | warning | `nonconvex-objective-or-constraint` | Nonconvex expression in '<target>': <reason>. Global optimality cannot be certified without global branch-and-bound. |
+| `M9524` | error | `kkt-certificate-failed` | Outward-rounded KKT/duality certificate failed: <reason>. |
+| `M9525` | error | `robust-infeasibility` | Constraint '<conName>' fails robust feasibility under parameter uncertainty: <reason>. |
+| `M9526` | error | `dimensional-mismatch` | Dimensional mismatch in '<context>': <detail>. |
 
 ---
 
@@ -12356,7 +12372,7 @@ CANONICAL URL: https://modelscript.org/languages/c
 
 The C analyzer surfaces common numeric defects, memory safety concerns, and algorithmic cycles (`M8401`–`M8410`):
 
-### Diagnostics for C (33 rules)
+### Diagnostics for C (34 rules)
 | Code | Severity | Identifier | Summary |
 | :--- | :--- | :--- | :--- |
 | `M8400` | error | `syntax-error` | Syntax error: <detail>. |
@@ -12392,6 +12408,7 @@ The C analyzer surfaces common numeric defects, memory safety concerns, and algo
 | `M8430` | warning | `return-local-address` | Function returns address of local variable '<varName>'. |
 | `M8431` | error | `duplicate-case-value` | Duplicate case value '<detail>' in 'switch' statement. |
 | `M8432` | warning | `unused-static-function` | '<fnName>' defined but not used. |
+| `M8433` | error | `hosted-header-in-freestanding` | Hosted or POSIX standard header '<<headerName>>' is not available in freestanding mode. |
 
 ---
 
@@ -14898,7 +14915,7 @@ flowchart TD
 
 `@modelscript/psse` runs pre-flight static checks across electrical topology, connection consistency, and equipment parameter bounds before simulation or projection:
 
-### Diagnostics for PSS/E (86 rules)
+### Diagnostics for PSS/E (90 rules)
 | Code | Severity | Identifier | Summary |
 | :--- | :--- | :--- | :--- |
 | `P1001` | error | `bus-not-found` | <entityKind> '<id>' references non-existent <busRole>bus <busId>. |
@@ -14987,6 +15004,10 @@ flowchart TD
 | `P8017` | error | `nlsat-parametric-voltage-collapse` | NLSAT parametric voltage-collapse proof found saddle-node bifurcation at bus <busId> at load factor <value>x (below required <value>x margin). |
 | `P8018` | warning | `sos-multi-machine-cct-unsafe` | SOS energy-barrier certificate indicates generator <busId>:<genId> has insufficient critical clearing margin (estimated CCT <value> ms < target <value> ms). |
 | `P8019` | info | `formal-proof-manifest-summary` | Formal verification proof manifest generated (<passed>/<total> obligations certified, digest=<digest>). |
+| `P8020` | error | `multibus-ac-solvability-certified` | Multi-bus AC power-flow solvability certification failed across <busCount>-bus network at bus <busId>: <detail>. |
+| `P8021` | warning | `certified-contingency-pruning-violation` | Certified contingency pruner flagged '<contingencyId>': <detail>. |
+| `P8022` | warning | `transient-dae-sos-cct-barrier` | Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound <value> ms < clearing time <value> ms for '<genKey>'. |
+| `P8023` | error | `relay-coordination-ic3-stl-selectivity` | Relay coordination IC3/STL selectivity proof failed for <relayDesc>: <detail>. |
 
 ---
 
@@ -29931,7 +29952,7 @@ CANONICAL URL: https://modelscript.org/reference/linter-rules
 
 # Linter Rules Reference
 
-ModelScript ships **2626 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **2642 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -29952,8 +29973,8 @@ The **CLI** column below shows which command reports each language's rules.
 
 | Language                                  | Package                     | Rules | CLI                     |
 | :---------------------------------------- | :-------------------------- | ----: | :---------------------- |
-| [Modelica](#modelica)                     | `@modelscript/modelica`     |   330 | `msx lint`              |
-| [AMPL](#ampl)                             | `@modelscript/ampl`         |    12 | `msx lint`              |
+| [Modelica](#modelica)                     | `@modelscript/modelica`     |   334 | `msx lint`              |
+| [AMPL](#ampl)                             | `@modelscript/ampl`         |    19 | `msx lint`              |
 | [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`       |   115 | `msx lint`              |
 | [ReqIF](#reqif)                           | `@modelscript/reqif`        |    13 | `msx reqif lint`        |
 | [MagicDraw / Cameo](#magicdraw)           | `@modelscript/magicdraw`    |    14 | `msx magicdraw lint`    |
@@ -29968,7 +29989,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`          |    12 | `msx lint`              |
 | [OpenUSD](#usd)                           | `@modelscript/usd`          |     7 | Language server / API   |
 | [CSV](#csv)                               | `@modelscript/csv`          |     7 | `msx lint`              |
-| [C](#c)                                   | `@modelscript/c`            |    33 | `msx lint`              |
+| [C](#c)                                   | `@modelscript/c`            |    34 | `msx lint`              |
 | [Fortran](#fortran)                       | `@modelscript/fortran`      |    34 | `msx lint`              |
 | [JSBSim](#jsbsim)                         | `@modelscript/jsbsim`       |    10 | `msx jsbsim lint`       |
 | [NASA ROCETS](#rocets)                    | `@modelscript/rocets`       |    14 | `msx lint`              |
@@ -29988,7 +30009,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [GENSYS](#gensys)                         | `@modelscript/gensys`       |    10 | `msx gensys lint`       |
 | [SIMPACK](#simpack)                       | `@modelscript/simpack`      |    10 | `msx simpack lint`      |
 | [PSCAD / EMTDC](#pscad)                   | `@modelscript/pscad`        |    55 | `msx lint`              |
-| [PSS/E](#psse)                            | `@modelscript/psse`         |    86 | `msx lint`              |
+| [PSS/E](#psse)                            | `@modelscript/psse`         |    90 | `msx lint`              |
 | [DIgSILENT PowerFactory](#powerfactory)   | `@modelscript/powerfactory` |     6 | `msx powerfactory`      |
 | [GE Vernova PSLF](#pslf)                  | `@modelscript/pslf`         |    10 | `msx pslf lint`         |
 | [CIM / CGMES](#cgmes)                     | `@modelscript/cgmes`        |    10 | `msx cgmes lint`        |
@@ -30129,7 +30150,7 @@ The **CLI** column below shows which command reports each language's rules.
 
 ## Modelica {#modelica}
 
-Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source: `languages/modelica/src/errors.ts` · [Language guide](../languages/modelica.md)
+Acausal multi-domain physics. **334 rules** · `@modelscript/modelica` · Source: `languages/modelica/src/errors.ts` · [Language guide](../languages/modelica.md)
 
 **`M1xxx` — Syntax & parse**
 
@@ -30448,6 +30469,8 @@ Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source
 | <span id="modelica-m7110"></span>`M7110` | `formal-under-determined-subsystem`          | [error]    | DAE system '<code>&lt;modelName&gt;</code>' has an under-determined subsystem with unconstrained variable(s) '<code>&lt;unmatchedVars&gt;</code>'.                                                                                        |
 | <span id="modelica-m7111"></span>`M7111` | `formal-initialization-unbalanced`           | [warning] | Initialization system of '<code>&lt;modelName&gt;</code>' is unbalanced: <code>&lt;detail&gt;</code>.                                                                                                                                     |
 | <span id="modelica-m7112"></span>`M7112` | `formal-iteration-variable-no-start`         | [warning] | Tearing iteration variable '<code>&lt;varName&gt;</code>' has no explicit start attribute and defaults to 0.0.                                                                                                                            |
+| <span id="modelica-m7113"></span>`M7113` | `formal-initialization-conflict`             | [error]    | Initialization system of '<code>&lt;modelName&gt;</code>' has an inconsistent constraint core: '<code>&lt;coreDesc&gt;</code>'.                                                                                                           |
+| <span id="modelica-m7114"></span>`M7114` | `formal-initialization-consistent`           | [info]       | Initialization system of '<code>&lt;modelName&gt;</code>' is certified consistent: '<code>&lt;detail&gt;</code>'.                                                                                                                         |
 | <span id="modelica-m7201"></span>`M7201` | `formal-possible-division-by-zero`           | [error]    | Possible division by zero in '<code>&lt;expr&gt;</code>' (denominator interval '<code>&lt;intervalStr&gt;</code>' contains 0).                                                                                                            |
 | <span id="modelica-m7202"></span>`M7202` | `formal-sqrt-of-negative`                    | [error]    | Domain error in '<code>&lt;expr&gt;</code>': argument to 'sqrt' reaches negative values ('<code>&lt;intervalStr&gt;</code>').                                                                                                             |
 | <span id="modelica-m7203"></span>`M7203` | `formal-log-of-nonpositive`                  | [error]    | Domain error in '<code>&lt;expr&gt;</code>': argument to logarithm reaches non-positive values ('<code>&lt;intervalStr&gt;</code>').                                                                                                      |
@@ -30478,6 +30501,8 @@ Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source
 | <span id="modelica-m7503"></span>`M7503` | `formal-unreachable-state-machine-state`     | [warning] | State machine state '<code>&lt;stateName&gt;</code>' is provably unreachable from initial state '<code>&lt;initialState&gt;</code>' (IC3 inductive proof).                                                                                |
 | <span id="modelica-m7504"></span>`M7504` | `formal-function-postcondition-violation`    | [error]    | Function '<code>&lt;fnName&gt;</code>' can violate postcondition '<code>&lt;ensuresClause&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                       |
 | <span id="modelica-m7505"></span>`M7505` | `formal-function-nondeterministic`           | [error]    | Function '<code>&lt;fnName&gt;</code>' violates relational property '<code>&lt;propertyName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                     |
+| <span id="modelica-m7506"></span>`M7506` | `formal-clock-domain-crossing-unsafe`        | [error]    | Unsafe synchronous clock-domain crossing or sample/hold freshness violation in '<code>&lt;modelName&gt;</code>': '<code>&lt;detail&gt;</code>'.                                                                                           |
+| <span id="modelica-m7507"></span>`M7507` | `formal-state-machine-livelock`              | [warning] | State machine livelock or non-progressing cycle detected in '<code>&lt;modelName&gt;</code>': '<code>&lt;detail&gt;</code>'.                                                                                                              |
 | <span id="modelica-m7601"></span>`M7601` | `formal-physical-bound-flowpipe`             | [error]    | Validated continuous reachability tube proves physical bound breach for '<code>&lt;varName&gt;</code>': '<code>&lt;valueStr&gt;</code>' violates '<code>&lt;limitStr&gt;</code>' within t in '&#91;0, <code>&lt;timeStr&gt;</code>&#93;'. |
 | <span id="modelica-m7602"></span>`M7602` | `formal-barrier-certificate-not-found`       | [info]       | Heuristic quadratic SOS barrier certificate not found for '<code>&lt;modelName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                  |
 | <span id="modelica-m7603"></span>`M7603` | `formal-requirement-stl-violated`            | [error]    | STL requirement '<code>&lt;formulaText&gt;</code>' violated for '<code>&lt;varName&gt;</code>' (robustness = <code>&lt;rhoStr&gt;</code> at t = <code>&lt;timeStr&gt;</code>s).                                                           |
@@ -30498,22 +30523,29 @@ Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source
 
 ## AMPL {#ampl}
 
-Mathematical programming & optimization (LP, MILP, NLP). **12 rules** · `@modelscript/ampl` · Source: `languages/ampl/src/errors.ts` · [Language guide](../languages/ampl.md)
+Mathematical programming & optimization (LP, MILP, NLP). **19 rules** · `@modelscript/ampl` · Source: `languages/ampl/src/errors.ts` · [Language guide](../languages/ampl.md)
 
-| Code                                 | Rule                           | Severity                                | Message                                                                                                                                                                  |
-| :----------------------------------- | :----------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span id="ampl-m9501"></span>`M9501` | `syntax-error`                 | [error]    | Syntax error in AMPL source: <code>&lt;detail&gt;</code>.                                                                                                                |
-| <span id="ampl-m9502"></span>`M9502` | `undeclared-set`               | [error]    | Reference to undeclared set '<code>&lt;setName&gt;</code>'.                                                                                                              |
-| <span id="ampl-m9503"></span>`M9503` | `undeclared-param`             | [error]    | Reference to undeclared parameter '<code>&lt;paramName&gt;</code>'.                                                                                                      |
-| <span id="ampl-m9504"></span>`M9504` | `undeclared-var`               | [error]    | Reference to undeclared variable '<code>&lt;varName&gt;</code>'.                                                                                                         |
-| <span id="ampl-m9505"></span>`M9505` | `dimension-mismatch`           | [error]    | Dimension mismatch for '<code>&lt;name&gt;</code>': expected <code>&lt;expected&gt;</code> indices, but found <code>&lt;actual&gt;</code>.                               |
-| <span id="ampl-m9506"></span>`M9506` | `bounds-conflict`              | [error]    | Variable or constraint '<code>&lt;name&gt;</code>' specifies conflicting bounds: lower bound (<code>&lt;lb&gt;</code>) exceeds upper bound (<code>&lt;ub&gt;</code>).    |
-| <span id="ampl-m9507"></span>`M9507` | `division-by-zero`             | [error]    | Division by zero detected in expression '<code>&lt;context&gt;</code>'.                                                                                                  |
-| <span id="ampl-m9508"></span>`M9508` | `nonlinear-integer-constraint` | [warning] | Constraint '<code>&lt;conName&gt;</code>' contains nonlinear terms with integer/binary variable '<code>&lt;varName&gt;</code>'. Global solver (Couenne/Bonmin) required. |
-| <span id="ampl-m9509"></span>`M9509` | `empty-index-set`              | [warning] | Index set '<code>&lt;setName&gt;</code>' is empty during instantiation of '<code>&lt;context&gt;</code>'.                                                                |
-| <span id="ampl-m9510"></span>`M9510` | `duplicate-declaration`        | [error]    | Duplicate declaration of <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>'.                                                                                          |
-| <span id="ampl-m9511"></span>`M9511` | `set-arity-mismatch`           | [error]    | Set '<code>&lt;setName&gt;</code>' declared with dimen <code>&lt;expected&gt;</code> contains member tuple with arity <code>&lt;actual&gt;</code>.                       |
-| <span id="ampl-m9512"></span>`M9512` | `subset-relation-violation`    | [error]    | Set '<code>&lt;setName&gt;</code>' member '<code>&lt;member&gt;</code>' is not in parent set '<code>&lt;parentSet&gt;</code>' required by 'within' clause.               |
+| Code                                 | Rule                                | Severity                                | Message                                                                                                                                                                  |
+| :----------------------------------- | :---------------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="ampl-m9501"></span>`M9501` | `syntax-error`                      | [error]    | Syntax error in AMPL source: <code>&lt;detail&gt;</code>.                                                                                                                |
+| <span id="ampl-m9502"></span>`M9502` | `undeclared-set`                    | [error]    | Reference to undeclared set '<code>&lt;setName&gt;</code>'.                                                                                                              |
+| <span id="ampl-m9503"></span>`M9503` | `undeclared-param`                  | [error]    | Reference to undeclared parameter '<code>&lt;paramName&gt;</code>'.                                                                                                      |
+| <span id="ampl-m9504"></span>`M9504` | `undeclared-var`                    | [error]    | Reference to undeclared variable '<code>&lt;varName&gt;</code>'.                                                                                                         |
+| <span id="ampl-m9505"></span>`M9505` | `dimension-mismatch`                | [error]    | Dimension mismatch for '<code>&lt;name&gt;</code>': expected <code>&lt;expected&gt;</code> indices, but found <code>&lt;actual&gt;</code>.                               |
+| <span id="ampl-m9506"></span>`M9506` | `bounds-conflict`                   | [error]    | Variable or constraint '<code>&lt;name&gt;</code>' specifies conflicting bounds: lower bound (<code>&lt;lb&gt;</code>) exceeds upper bound (<code>&lt;ub&gt;</code>).    |
+| <span id="ampl-m9507"></span>`M9507` | `division-by-zero`                  | [error]    | Division by zero detected in expression '<code>&lt;context&gt;</code>'.                                                                                                  |
+| <span id="ampl-m9508"></span>`M9508` | `nonlinear-integer-constraint`      | [warning] | Constraint '<code>&lt;conName&gt;</code>' contains nonlinear terms with integer/binary variable '<code>&lt;varName&gt;</code>'. Global solver (Couenne/Bonmin) required. |
+| <span id="ampl-m9509"></span>`M9509` | `empty-index-set`                   | [warning] | Index set '<code>&lt;setName&gt;</code>' is empty during instantiation of '<code>&lt;context&gt;</code>'.                                                                |
+| <span id="ampl-m9510"></span>`M9510` | `duplicate-declaration`             | [error]    | Duplicate declaration of <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>'.                                                                                          |
+| <span id="ampl-m9511"></span>`M9511` | `set-arity-mismatch`                | [error]    | Set '<code>&lt;setName&gt;</code>' declared with dimen <code>&lt;expected&gt;</code> contains member tuple with arity <code>&lt;actual&gt;</code>.                       |
+| <span id="ampl-m9512"></span>`M9512` | `subset-relation-violation`         | [error]    | Set '<code>&lt;setName&gt;</code>' member '<code>&lt;member&gt;</code>' is not in parent set '<code>&lt;parentSet&gt;</code>' required by 'within' clause.               |
+| <span id="ampl-m9520"></span>`M9520` | `early-infeasibility`               | [error]    | Model is provably infeasible prior to solver invocation: <code>&lt;detail&gt;</code>.                                                                                    |
+| <span id="ampl-m9521"></span>`M9521` | `unbounded-model`                   | [error]    | Model appears unbounded (<code>&lt;direction&gt;</code>) along '<code>&lt;target&gt;</code>'.                                                                            |
+| <span id="ampl-m9522"></span>`M9522` | `weak-big-m`                        | [warning] | Big-M constant (<code>&lt;currentM&gt;</code>) in '<code>&lt;conName&gt;</code>' is overly weak; synthesized tight sound Big-M bound is <code>&lt;tightM&gt;</code>.     |
+| <span id="ampl-m9523"></span>`M9523` | `nonconvex-objective-or-constraint` | [warning] | Nonconvex expression in '<code>&lt;target&gt;</code>': <code>&lt;reason&gt;</code>. Global optimality cannot be certified without global branch-and-bound.               |
+| <span id="ampl-m9524"></span>`M9524` | `kkt-certificate-failed`            | [error]    | Outward-rounded KKT/duality certificate failed: <code>&lt;reason&gt;</code>.                                                                                             |
+| <span id="ampl-m9525"></span>`M9525` | `robust-infeasibility`              | [error]    | Constraint '<code>&lt;conName&gt;</code>' fails robust feasibility under parameter uncertainty: <code>&lt;reason&gt;</code>.                                             |
+| <span id="ampl-m9526"></span>`M9526` | `dimensional-mismatch`              | [error]    | Dimensional mismatch in '<code>&lt;context&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                     |
 
 ## SysML v2 / KerML {#sysml2}
 
@@ -30926,7 +30958,7 @@ Time-series & sensor logs. **7 rules** · `@modelscript/csv` · Source: `languag
 
 ## C {#c}
 
-Numerical & embedded C integration. **33 rules** · `@modelscript/c` · Source: `languages/c/src/errors.ts` · [Language guide](../languages/c.md)
+Numerical & embedded C integration. **34 rules** · `@modelscript/c` · Source: `languages/c/src/errors.ts` · [Language guide](../languages/c.md)
 
 | Code                              | Rule                            | Severity                                | Message                                                                                                                                                               |
 | :-------------------------------- | :------------------------------ | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30963,6 +30995,7 @@ Numerical & embedded C integration. **33 rules** · `@modelscript/c` · Source: 
 | <span id="c-m8430"></span>`M8430` | `return-local-address`          | [warning] | Function returns address of local variable '<code>&lt;varName&gt;</code>'.                                                                                            |
 | <span id="c-m8431"></span>`M8431` | `duplicate-case-value`          | [error]    | Duplicate case value '<code>&lt;detail&gt;</code>' in 'switch' statement.                                                                                             |
 | <span id="c-m8432"></span>`M8432` | `unused-static-function`        | [warning] | '<code>&lt;fnName&gt;</code>' defined but not used.                                                                                                                   |
+| <span id="c-m8433"></span>`M8433` | `hosted-header-in-freestanding` | [error]    | Hosted or POSIX standard header '&lt;<code>&lt;headerName&gt;</code>&gt;' is not available in freestanding mode.                                                      |
 
 ## Fortran {#fortran}
 
@@ -31371,7 +31404,7 @@ Electromagnetic transients (EMT). **55 rules** · `@modelscript/pscad` · Source
 
 ## PSS/E {#psse}
 
-Transmission power flow & transient stability. **86 rules** · `@modelscript/psse` · Source: `languages/psse/src/errors.ts` · [Language guide](../languages/psse.md)
+Transmission power flow & transient stability. **90 rules** · `@modelscript/psse` · Source: `languages/psse/src/errors.ts` · [Language guide](../languages/psse.md)
 
 | Code                                 | Rule                                              | Severity                                | Message                                                                                                                                                                                                                                                       |
 | :----------------------------------- | :------------------------------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -31461,6 +31494,10 @@ Transmission power flow & transient stability. **86 rules** · `@modelscript/pss
 | <span id="psse-p8017"></span>`P8017` | `nlsat-parametric-voltage-collapse`               | [error]    | NLSAT parametric voltage-collapse proof found saddle-node bifurcation at bus <code>&lt;busId&gt;</code> at load factor <code>&lt;value&gt;</code>x (below required <code>&lt;value&gt;</code>x margin).                                                       |
 | <span id="psse-p8018"></span>`P8018` | `sos-multi-machine-cct-unsafe`                    | [warning] | SOS energy-barrier certificate indicates generator <code>&lt;busId&gt;</code>:<code>&lt;genId&gt;</code> has insufficient critical clearing margin (estimated CCT <code>&lt;value&gt;</code> ms &lt; target <code>&lt;value&gt;</code> ms).                   |
 | <span id="psse-p8019"></span>`P8019` | `formal-proof-manifest-summary`                   | [info]       | Formal verification proof manifest generated (<code>&lt;passed&gt;</code>/<code>&lt;total&gt;</code> obligations certified, digest=<code>&lt;digest&gt;</code>).                                                                                              |
+| <span id="psse-p8020"></span>`P8020` | `multibus-ac-solvability-certified`               | [error]    | Multi-bus AC power-flow solvability certification failed across <code>&lt;busCount&gt;</code>-bus network at bus <code>&lt;busId&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                     |
+| <span id="psse-p8021"></span>`P8021` | `certified-contingency-pruning-violation`         | [warning] | Certified contingency pruner flagged '<code>&lt;contingencyId&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                                       |
+| <span id="psse-p8022"></span>`P8022` | `transient-dae-sos-cct-barrier`                   | [warning] | Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound <code>&lt;value&gt;</code> ms &lt; clearing time <code>&lt;value&gt;</code> ms for '<code>&lt;genKey&gt;</code>'.                                                                     |
+| <span id="psse-p8023"></span>`P8023` | `relay-coordination-ic3-stl-selectivity`          | [error]    | Relay coordination IC3/STL selectivity proof failed for <code>&lt;relayDesc&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                                                                          |
 
 ## DIgSILENT PowerFactory {#powerfactory}
 
@@ -34715,7 +34752,7 @@ The official ModelScript extension (`modelscript.modelscript`, source in `apps/i
 
 A single unified Language Server Protocol instance provides incremental language intelligence across all 173 documented engineering formats (`.mo`, `.sysml`, `.kerml`, `.msx`, `.mod`, `.pscx`, `.pswx`, `.raw`, `.dyr`, `.dsl`, `.dgs`, `.epc`, `.dyd`, `.dss`, `.ocpp`, `.oadr`, `.opt`, `.ran`, `.fbr`, `.inp`, `.ras`, `.tough`, `.nam`, `.lgm`, `.gtfs`, `.scad`, `.stp`, `.step`, `.usda`, `.owl`, `.ssp`, `.ssd`, `.ssv`, `.csv`, `.su2`, `.cfg`, `.gbr`, `.qif`, `.oscal.json`, `.aml`, `.osim`, `.rtplan`, `.cellml`, `.mlxtran`, `.3mf`, `.igtl`, and more):
 
-- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 2,615 static diagnostic rules.
+- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 2,631 static diagnostic rules.
 - **Navigation & Refactoring**: Go-to-Definition, Find All References (across `.sysml` $\leftrightarrow$ `.mo` $\leftrightarrow$ `.msx` boundaries), Workspace Symbol Search, Rename Symbol, and Document Outline.
 - **Code Lenses & Inlay Hints**: Inline equation/variable balance badges (`[Balanced: 14 vars / 14 eqs]`), inferred SI unit inlay hints, and one-click `▶ Simulate`, `⚡ Verify`, and `📐 Render Diagram` CodeLenses above every `model`, `part def`, and `verification def`.
 

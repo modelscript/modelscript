@@ -2,6 +2,7 @@
 
 import { Router as createRouter, type Router } from "express";
 import type { LibraryDatabase } from "../database.js";
+import { waitlistRateLimiter } from "../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { defaultMailer } from "../services/mailer.js";
 import { verifyCaptchaToken } from "../util/captcha.js";
@@ -79,10 +80,6 @@ const WAITLIST_APPLY_SCHEMA = {
   },
 } as const;
 
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 10;
-const RATE_LIMIT_MAX_KEYS = 10_000;
-
 function formatLeadStatement(input: {
   statement?: unknown;
   plan?: unknown;
@@ -115,24 +112,6 @@ function formatLeadStatement(input: {
 
 export function waitlistRouter(database: LibraryDatabase): Router {
   const router = createRouter();
-  const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
-
-  const checkRateLimit = (clientIp: string): boolean => {
-    const now = Date.now();
-    const bucket = rateLimitBuckets.get(clientIp);
-    if (bucket && bucket.resetAt > now) {
-      if (bucket.count >= RATE_LIMIT_MAX_REQUESTS) {
-        return true;
-      }
-      bucket.count += 1;
-      return false;
-    }
-    if (rateLimitBuckets.size >= RATE_LIMIT_MAX_KEYS) {
-      rateLimitBuckets.clear();
-    }
-    rateLimitBuckets.set(clientIp, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return false;
-  };
 
   registerTypedRoute(
     router,
@@ -181,6 +160,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
       description:
         "Verifies Cloudflare Turnstile CAPTCHA and emails the inquiry directly without persisting applicant PII.",
       tags: ["waitlist"],
+      middleware: [waitlistRateLimiter],
       validateRequestBody: true,
       body: WAITLIST_APPLY_SCHEMA,
       responses: {
@@ -217,10 +197,6 @@ export function waitlistRouter(database: LibraryDatabase): Router {
     async ({ req, res, body, send }) => {
       try {
         const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
-        if (checkRateLimit(clientIp)) {
-          res.status(429).json({ error: "Too many requests. Please try again in a few minutes." });
-          return;
-        }
 
         const {
           email,
@@ -357,6 +333,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
       summary: "Submit a waitlist access application",
       description: "Public endpoint allowing engineers, researchers, and students to request access keys.",
       tags: ["waitlist"],
+      middleware: [waitlistRateLimiter],
       validateRequestBody: true,
       body: WAITLIST_APPLY_SCHEMA,
       responses: {
@@ -404,10 +381,6 @@ export function waitlistRouter(database: LibraryDatabase): Router {
         }
 
         const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
-        if (checkRateLimit(clientIp)) {
-          res.status(429).json({ error: "Too many requests. Please try again in a few minutes." });
-          return;
-        }
 
         const {
           email,

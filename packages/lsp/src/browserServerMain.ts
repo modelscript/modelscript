@@ -325,7 +325,7 @@ connection.onInitialize(async (params): Promise<InitializeResult> => {
     },
     completionProvider: {
       resolveProvider: false,
-      triggerCharacters: [".", ":", "$", "@"],
+      triggerCharacters: [".", ":", "$", "@", "<", "/", " "],
     },
     hoverProvider: true,
     semanticTokensProvider: {

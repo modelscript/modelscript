@@ -54,6 +54,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -157,13 +159,24 @@ export function validateDxf(content: string, _uri = "drawing.dxf"): LspDiagnosti
   const diags = lintDxf(doc);
   const cstLines = buildDxfCstLineMap(content);
 
-  return diags.map((d) => ({
-    range: lineRange(d.line, cstLines),
-    severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-    code: d.id,
-    source: "modelscript-dxf",
-    message: d.message,
-  }));
+  return diags.map((d) => {
+    const range: LspRange =
+      d.column !== undefined && d.endColumn !== undefined
+        ? {
+            start: { line: Math.max(0, d.line - 1), character: Math.max(0, d.column - 1) },
+            end: { line: Math.max(0, (d.endLine ?? d.line) - 1), character: Math.max(1, d.endColumn - 1) },
+          }
+        : lineRange(d.line, cstLines);
+    return {
+      range,
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.id,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
+      source: "modelscript-dxf",
+      message: d.message,
+    };
+  });
 }
 
 /**

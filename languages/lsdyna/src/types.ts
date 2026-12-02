@@ -7,6 +7,8 @@
 export interface LsDynaSourceLoc {
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   startOffset?: number | undefined;
   endOffset?: number | undefined;
 }
@@ -189,6 +191,10 @@ export interface LsDynaParseError {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
   keyword?: string | undefined;
 }
 
@@ -196,6 +202,11 @@ export interface LsDynaDuplicateRecord {
   kind: "node" | "element" | "part" | "material" | "section";
   id: number;
   line: number;
+  column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface LsDynaDeck {
@@ -218,4 +229,5 @@ export interface LsDynaDeck {
   keywordsFound: string[];
   duplicates: LsDynaDuplicateRecord[];
   parseErrors: LsDynaParseError[];
+  firstLineSpan?: LsDynaSourceLoc | undefined;
 }

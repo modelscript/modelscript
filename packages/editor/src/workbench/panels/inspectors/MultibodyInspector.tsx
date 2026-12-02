@@ -291,6 +291,9 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textPrimary = isDark ? "#e6edf3" : "#1f2328";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
 
   const summary = useMemo(() => analyzeMultibodyKinematics(code, lines), [code, lines]);
   const { bodies, joints, bodyCountWithGround, jointDofSum, grublerMobility, hasClosedLoops, totalMassKg } = summary;
@@ -302,9 +305,9 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
         value={subView}
         onChange={(id) => setSubView(id as typeof subView)}
         tabs={[
-          { id: "mobility", label: `🦾 Grübler-Kutzbach Mobility (M = ${grublerMobility})` },
-          { id: "inertia", label: `⚖️ Rigid Bodies & Inertia (${bodies.length})` },
-          { id: "limits", label: `🧭 Joint Topology & Limits (${joints.length})` },
+          { id: "mobility", label: `Grübler-Kutzbach Mobility (M = ${grublerMobility})` },
+          { id: "inertia", label: `Rigid Bodies & Inertia (${bodies.length})` },
+          { id: "limits", label: `Joint Topology & Limits (${joints.length})` },
         ]}
       />
 
@@ -336,7 +339,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
                     fontSize: 18,
                     fontWeight: 800,
                     fontFamily: "monospace",
-                    color: grublerMobility >= 0 ? "#3fb950" : "#f0883e",
+                    color: grublerMobility >= 0 ? statusPassFg : statusWarnFg,
                   }}
                 >
                   {grublerMobility} DOF
@@ -351,7 +354,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
                   style={{
                     fontSize: 14,
                     fontWeight: 800,
-                    color: hasClosedLoops ? "#f0883e" : "var(--fgColor-accent, var(--ms-brand))",
+                    color: hasClosedLoops ? statusWarnFg : "var(--fgColor-accent, var(--ms-brand))",
                     marginTop: 4,
                   }}
                 >
@@ -372,48 +375,68 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
           {bodies.length === 0 ? (
             <div style={{ fontSize: 12, color: textMuted }}>No rigid-body mass/inertia records declared.</div>
           ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
-              <thead>
-                <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
-                  <th style={{ padding: "6px 8px" }}>Body</th>
-                  <th style={{ padding: "6px 8px" }}>Mass (kg)</th>
-                  <th style={{ padding: "6px 8px" }}>COM [x, y, z] (m)</th>
-                  <th style={{ padding: "6px 8px" }}>[Ixx, Iyy, Izz]</th>
-                  <th style={{ padding: "6px 8px" }}>Triangle Inequality</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bodies.map((b, idx) => {
-                  const hasInertia = b.ixx > 0 || b.iyy > 0 || b.izz > 0;
-                  const triangleOk =
-                    !hasInertia ||
-                    (b.ixx + b.iyy >= b.izz - 1e-9 && b.iyy + b.izz >= b.ixx - 1e-9 && b.izz + b.ixx >= b.iyy - 1e-9);
-                  return (
-                    <tr
-                      key={idx}
-                      onClick={() => onRevealLine?.(b.line, b.name)}
-                      style={{ borderBottom: `1px solid ${borderCol}`, cursor: "pointer" }}
-                    >
-                      <td
-                        style={{ padding: "6px 8px", fontWeight: 700, color: "var(--fgColor-accent, var(--ms-brand))" }}
+            <div style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12, fontFamily: "monospace" }}>
+                <thead>
+                  <tr style={{ borderBottom: `1px solid ${borderCol}`, color: textMuted, textAlign: "left" }}>
+                    <th style={{ padding: "6px 8px" }}>Body</th>
+                    <th style={{ padding: "6px 8px" }}>Mass (kg)</th>
+                    <th style={{ padding: "6px 8px" }}>COM [x, y, z] (m)</th>
+                    <th style={{ padding: "6px 8px" }}>[Ixx, Iyy, Izz]</th>
+                    <th style={{ padding: "6px 8px" }}>Triangle Inequality</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bodies.map((b, idx) => {
+                    const hasInertia = b.ixx > 0 || b.iyy > 0 || b.izz > 0;
+                    const triangleOk =
+                      !hasInertia ||
+                      (b.ixx + b.iyy >= b.izz - 1e-9 && b.iyy + b.izz >= b.ixx - 1e-9 && b.izz + b.ixx >= b.iyy - 1e-9);
+                    return (
+                      <tr
+                        key={idx}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => onRevealLine?.(b.line, b.name)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRevealLine?.(b.line, b.name);
+                          }
+                        }}
+                        style={{ borderBottom: `1px solid ${borderCol}`, cursor: "pointer" }}
                       >
-                        {b.name}
-                      </td>
-                      <td style={{ padding: "6px 8px" }}>{b.isGround ? "Ground" : b.mass.toFixed(3)}</td>
-                      <td style={{ padding: "6px 8px" }}>
-                        [{b.com[0]}, {b.com[1]}, {b.com[2]}]
-                      </td>
-                      <td style={{ padding: "6px 8px" }}>
-                        [{b.ixx}, {b.iyy}, {b.izz}]
-                      </td>
-                      <td style={{ padding: "6px 8px", color: triangleOk ? "#3fb950" : "#f85149", fontWeight: 600 }}>
-                        {b.isGround ? "Fixed Frame" : triangleOk ? "✓ SPD Valid" : "⚠ Violates Iᵢ+Iⱼ ≥ Iₖ"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        <td
+                          style={{
+                            padding: "6px 8px",
+                            fontWeight: 700,
+                            color: "var(--fgColor-accent, var(--ms-brand))",
+                          }}
+                        >
+                          {b.name}
+                        </td>
+                        <td style={{ padding: "6px 8px" }}>{b.isGround ? "Ground" : b.mass.toFixed(3)}</td>
+                        <td style={{ padding: "6px 8px" }}>
+                          [{b.com[0]}, {b.com[1]}, {b.com[2]}]
+                        </td>
+                        <td style={{ padding: "6px 8px" }}>
+                          [{b.ixx}, {b.iyy}, {b.izz}]
+                        </td>
+                        <td
+                          style={{
+                            padding: "6px 8px",
+                            color: triangleOk ? statusPassFg : statusFailFg,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {b.isGround ? "Fixed Frame" : triangleOk ? "✓ SPD Valid" : "⚠ Violates Iᵢ+Iⱼ ≥ Iₖ"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
@@ -430,7 +453,15 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
               {joints.map((j, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(j.line, j.name)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(j.line, j.name);
+                    }
+                  }}
                   style={{
                     padding: "8px 10px",
                     borderRadius: 6,
@@ -451,7 +482,7 @@ export const MultibodyInspector: React.FC<MultibodyInspectorProps> = ({ code, li
                     </span>
                   </div>
                   <div style={{ display: "flex", gap: 12 }}>
-                    <span style={{ color: "#3fb950", fontWeight: 600 }}>
+                    <span style={{ color: statusPassFg, fontWeight: 600 }}>
                       {j.type} ({j.dof} DOF)
                     </span>
                     <span style={{ color: textMuted }}>

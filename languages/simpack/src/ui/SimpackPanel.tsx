@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -54,6 +56,37 @@ export const SimpackPanel: React.FC<LanguagePanelProps> = ({
 
   const bodies = useMemo(() => Array.from(computed.model?.bodies?.values() ?? []), [computed.model]);
   const joints = useMemo(() => Array.from(computed.model?.joints?.values() ?? []), [computed.model]);
+
+  type BodyRow = (typeof bodies)[number];
+  const bodyColumns = useMemo<PanelDataGridColumn<BodyRow>[]>(
+    () => [
+      { key: "name", label: "Body", mono: true, sortValue: (b) => b.name, render: (b) => <strong>{b.name}</strong> },
+      {
+        key: "mass",
+        label: "Mass (kg)",
+        align: "right",
+        mono: true,
+        sortValue: (b) => b.mass ?? 0,
+        render: (b) => b.mass ?? "—",
+      },
+    ],
+    [],
+  );
+
+  type JointRow = (typeof joints)[number];
+  const jointColumns = useMemo<PanelDataGridColumn<JointRow>[]>(
+    () => [
+      { key: "name", label: "Joint", mono: true, sortValue: (j) => j.name, render: (j) => <strong>{j.name}</strong> },
+      {
+        key: "type",
+        label: "Type",
+        mono: true,
+        sortValue: (j) => j.type,
+        render: (j) => <span style={{ color: "var(--ms-brand)" }}>{j.type}</span>,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
@@ -113,51 +146,23 @@ export const SimpackPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "bodies" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Body</th>
-                <th style={{ padding: "5px 6px" }}>Mass (kg)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bodies.map((b, idx) => (
-                <tr
-                  key={`${b.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{b.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{b.mass ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={bodies}
+          columns={bodyColumns}
+          rowKey={(b, idx) => `${b.name}-${idx}`}
+          searchPlaceholder="Filter SIMPACK bodies by name…"
+          emptyMessage={computed.error ?? "No SIMPACK bodies parsed."}
+        />
       )}
 
       {activeTab === "joints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Joint</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-              </tr>
-            </thead>
-            <tbody>
-              {joints.map((j, idx) => (
-                <tr
-                  key={`${j.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{j.name}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-brand)" }}>{j.type}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={joints}
+          columns={jointColumns}
+          rowKey={(j, idx) => `${j.name}-${idx}`}
+          searchPlaceholder="Filter SIMPACK joints by name or type…"
+          emptyMessage={computed.error ?? "No SIMPACK joints parsed."}
+        />
       )}
     </PanelShell>
   );

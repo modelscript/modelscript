@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getVhdlSchemasFromLibraries, lookupVhdlModelSchema } from "./catalog/library-package-adapter.js";
+import type { VhdlDiagnosticTag, VhdlRelatedLocation } from "./errors.js";
 import { verifyVhdlArchitecture } from "./formal/vhdl-verifier.js";
 import { lintVhdl } from "./lints/index.js";
 import { parseVhdl } from "./parser/vhdl-parser.js";
@@ -45,8 +46,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: VhdlDiagnosticTag[] | undefined;
+  relatedInformation?: VhdlRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -123,8 +127,11 @@ export function validateVhdl(content: string, _uri = "design.vhd"): LspDiagnosti
     },
     severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
     code: d.id,
+    rule: d.rule,
     source: "modelscript-vhdl",
     message: d.message,
+    ...(d.tags ? { tags: d.tags } : {}),
+    ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
   }));
 
   try {
@@ -132,14 +139,21 @@ export function validateVhdl(content: string, _uri = "design.vhd"): LspDiagnosti
     const lines = content.split(/\r?\n/);
     for (const vDiag of verifyRes.diagnostics) {
       const lineNum = Math.min(Math.max(0, (vDiag.line ?? 1) - 1), Math.max(0, lines.length - 1));
-      const lineLen = (lines[lineNum] ?? "").length;
+      const lineText = lines[lineNum] ?? "";
+      let startChar = 0;
+      while (startChar < lineText.length && (lineText[startChar] === " " || lineText[startChar] === "\t")) {
+        startChar++;
+      }
+      if (startChar >= lineText.length) startChar = 0;
+      const lineLen = lineText.trimEnd().length;
       out.push({
         range: {
-          start: { line: lineNum, character: 0 },
-          end: { line: lineNum, character: Math.max(1, lineLen) },
+          start: { line: lineNum, character: startChar },
+          end: { line: lineNum, character: Math.max(startChar + 1, lineLen) },
         },
         severity: vDiag.severity === "error" ? 1 : 2,
         code: vDiag.code,
+        rule: vDiag.code.toLowerCase().replace(/_/g, "-"),
         source: "vhdl-verifier",
         message: vDiag.message,
       });

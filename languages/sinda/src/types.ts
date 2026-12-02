@@ -119,15 +119,33 @@ export interface SindaBlock {
   endLine: number;
 }
 
+export interface SindaSourceSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset: number;
+  endOffset: number;
+}
+
 export interface SindaParseError {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface SindaDuplicateRef {
   id: number;
   line: number;
+  column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface SindaModel {
@@ -147,6 +165,10 @@ export interface SindaModel {
   sources: SindaSource[];
   /** Control constants from HEADER CONSTANTS DATA (TIMEO, TIMEND, DTIMEI, etc.). */
   constants: Record<string, number>;
+  /** Optional source spans for control constants. */
+  constantSpans?: Record<string, SindaSourceSpan> | undefined;
+  /** Optional source span of the first non-empty line. */
+  firstLineSpan?: SindaSourceSpan | undefined;
   /** Lookup arrays from HEADER ARRAY DATA. */
   arrays: Map<number, SindaArray>;
   /** Execution calls from HEADER EXECUTION. */

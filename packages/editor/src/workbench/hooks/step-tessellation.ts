@@ -325,13 +325,52 @@ export function tessellateStepSource(
   const advancedFaces: { id: number; name: string; bounds: number[]; surfaceId?: number; sameSense: boolean }[] = [];
   const manifoldBreps: { id: number; name: string; shellId: number }[] = [];
   const products: { id: number; name: string }[] = [];
-  const placements: { id: number; name: string; ptId: number }[] = [];
+  const productDefs = new Map<number, { id: number; formationId: number }>();
+  const productDefShapes = new Map<number, { id: number; defOrNauoId: number }>();
+  const shapeReps = new Map<number, { id: number; items: number[] }>();
+  const shapeDefReps: { pdsId: number; repId: number }[] = [];
   const nauos: { id: number; name: string; relating: number; related: number }[] = [];
+  const itemDefinedTransforms = new Map<number, { fromAxisId: number; toAxisId: number }>();
+  const repRelationships = new Map<number, { rep1: number; rep2: number; transformId?: number }>();
+  const contextDependentShapeReps: { srrId: number; pdsId: number }[] = [];
+  const colourRgb = new Map<number, [number, number, number]>();
+  const entityRefs = new Map<number, number[]>();
+  const styledItems: { styleIds: number[]; targetId: number }[] = [];
 
-  const stmtRegex = /#(\d+)\s*=\s*([A-Z0-9_]+)\s*\(([\s\S]*?)\)\s*;/gi;
+  const extractRefs = (text: string): number[] => {
+    const out: number[] = [];
+    const re = /#(\d+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      out.push(parseInt(m[1]!, 10));
+    }
+    return out;
+  };
+
+  // Scan both simple `#id = TYPE(args);` and complex `#id = (TYPE1(...) TYPE2(...));` STEP statements
+  const stmtRegex = /#(\d+)\s*=\s*(?:([A-Z0-9_]+)\s*\(([\s\S]*?)\)|(\([\s\S]*?\)))\s*;/gi;
   let match: RegExpExecArray | null;
   while ((match = stmtRegex.exec(stepCode)) !== null) {
     const id = parseInt(match[1]!, 10);
+    if (match[4]) {
+      // Complex entity (e.g. REPRESENTATION_RELATIONSHIP + REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION)
+      const complexBody = match[4];
+      const rrMatch = /REPRESENTATION_RELATIONSHIP\s*\(([^)]*)\)/i.exec(complexBody);
+      const rrtMatch = /REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION\s*\(([^)]*)\)/i.exec(complexBody);
+      if (rrMatch) {
+        const rrRefs = extractRefs(rrMatch[1]!);
+        const rrtRefs = rrtMatch ? extractRefs(rrtMatch[1]!) : [];
+        if (rrRefs.length >= 2) {
+          repRelationships.set(id, {
+            rep1: rrRefs[0]!,
+            rep2: rrRefs[1]!,
+            ...(rrtRefs[0] !== undefined ? { transformId: rrtRefs[0] } : {}),
+          });
+        }
+      }
+      continue;
+    }
+
     const type = match[2]!.toUpperCase();
     const args = match[3]!;
 
@@ -356,22 +395,20 @@ export function tessellateStepSource(
       const refMatch = /#(\d+)/.exec(args);
       if (refMatch) vertexPoints.set(id, parseInt(refMatch[1]!, 10));
     } else if (type === "EDGE_CURVE") {
-      const refs = Array.from(args.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10));
+      const refs = extractRefs(args);
       if (refs.length >= 2) edgeCurves.set(id, [refs[0]!, refs[1]!]);
     } else if (type === "ORIENTED_EDGE") {
-      const refs = Array.from(args.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10));
+      const refs = extractRefs(args);
       const sense = !args.includes(".F.");
       if (refs.length > 0) {
         orientedEdges.set(id, { edge: refs[refs.length - 1]!, sense });
       }
     } else if (type === "EDGE_LOOP") {
       const innerList = /\(([\s\S]*)\)/.exec(args)?.[1] ?? args;
-      const refs = Array.from(innerList.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10));
-      edgeLoops.set(id, refs);
+      edgeLoops.set(id, extractRefs(innerList));
     } else if (type === "POLY_LOOP") {
       const innerList = /\(([\s\S]*)\)/.exec(args)?.[1] ?? args;
-      const refs = Array.from(innerList.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10));
-      polyLoops.set(id, refs);
+      polyLoops.set(id, extractRefs(innerList));
     } else if (type === "FACE_OUTER_BOUND" || type === "FACE_BOUND") {
       const refMatch = /#(\d+)/.exec(args);
       if (refMatch) faceBounds.set(id, { loopId: parseInt(refMatch[1]!, 10), isOuter: type === "FACE_OUTER_BOUND" });
@@ -412,9 +449,7 @@ export function tessellateStepSource(
     } else if (type === "ADVANCED_FACE" || type === "FACE_SURFACE") {
       const nameMatch = /'([^']*)'/.exec(args);
       const boundListMatch = /\(([^)]*)\)/.exec(args);
-      const bounds = boundListMatch
-        ? Array.from(boundListMatch[1]!.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10))
-        : [];
+      const bounds = boundListMatch ? extractRefs(boundListMatch[1]!) : [];
       const tailArgs = boundListMatch ? args.slice(boundListMatch.index + boundListMatch[0].length) : args;
       const surfMatch = /#(\d+)/.exec(tailArgs);
       const surfaceId = surfMatch ? parseInt(surfMatch[1]!, 10) : undefined;
@@ -424,11 +459,8 @@ export function tessellateStepSource(
       faceById.set(id, faceObj);
     } else if (type === "CLOSED_SHELL" || type === "OPEN_SHELL") {
       const faceListMatch = /\(([\s\S]*)\)/.exec(args);
-      const faceIds = faceListMatch
-        ? Array.from(faceListMatch[1]!.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10))
-        : [];
-      shells.set(id, faceIds);
-    } else if (type === "MANIFOLD_SOLID_BREP") {
+      shells.set(id, faceListMatch ? extractRefs(faceListMatch[1]!) : []);
+    } else if (type === "MANIFOLD_SOLID_BREP" || type === "BREP_WITH_VOIDS" || type === "FACETED_BREP") {
       const nameMatch = /'([^']*)'/.exec(args);
       const refMatch = /#(\d+)/.exec(args);
       manifoldBreps.push({
@@ -440,21 +472,80 @@ export function tessellateStepSource(
       const strMatches = Array.from(args.matchAll(/'([^']*)'/g)).map((m) => m[1]!);
       const name = strMatches[1] || strMatches[0] || `Product_${id}`;
       products.push({ id, name });
+    } else if (type === "PRODUCT_DEFINITION") {
+      const refs = extractRefs(args);
+      productDefs.set(id, { id, formationId: refs[0] ?? 0 });
+    } else if (type === "PRODUCT_DEFINITION_SHAPE") {
+      const refs = extractRefs(args);
+      if (refs[0] !== undefined) {
+        productDefShapes.set(id, { id, defOrNauoId: refs[0] });
+      }
+    } else if (
+      type === "SHAPE_REPRESENTATION" ||
+      type === "ADVANCED_BREP_SHAPE_REPRESENTATION" ||
+      type === "FACETED_BREP_SHAPE_REPRESENTATION" ||
+      type === "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+    ) {
+      const itemsMatch = /\(([^)]*)\)/.exec(args);
+      shapeReps.set(id, { id, items: itemsMatch ? extractRefs(itemsMatch[1]!) : [] });
+    } else if (type === "SHAPE_DEFINITION_REPRESENTATION") {
+      const refs = extractRefs(args);
+      if (refs.length >= 2) {
+        shapeDefReps.push({ pdsId: refs[0]!, repId: refs[1]! });
+      }
     } else if (type === "AXIS2_PLACEMENT_3D") {
-      const nameMatch = /'([^']*)'/.exec(args);
-      const refs = Array.from(args.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10));
+      const refs = extractRefs(args);
       const ptId = refs[0] ?? 0;
-      placements.push({ id, name: nameMatch?.[1] || `Axis_${id}`, ptId });
       axisPlacements.set(id, { ptId, zDirId: refs[1], xDirId: refs[2] });
     } else if (type === "NEXT_ASSEMBLY_USAGE_OCCURRENCE") {
       const strMatches = Array.from(args.matchAll(/'([^']*)'/g)).map((m) => m[1]!);
-      const refs = Array.from(args.matchAll(/#(\d+)/g)).map((m) => parseInt(m[1]!, 10));
+      const refs = extractRefs(args);
       nauos.push({
         id,
         name: strMatches[1] || strMatches[0] || `Assy_${id}`,
         relating: refs[0] ?? 0,
         related: refs[1] ?? 0,
       });
+    } else if (type === "ITEM_DEFINED_TRANSFORMATION") {
+      const refs = extractRefs(args);
+      if (refs.length >= 2) {
+        itemDefinedTransforms.set(id, { fromAxisId: refs[0]!, toAxisId: refs[1]! });
+      }
+    } else if (type === "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION") {
+      const refs = extractRefs(args);
+      if (refs.length >= 1) {
+        repRelationships.set(id, { rep1: 0, rep2: 0, transformId: refs[0] });
+      }
+    } else if (type === "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION") {
+      const refs = extractRefs(args);
+      if (refs.length >= 2) {
+        contextDependentShapeReps.push({ srrId: refs[0]!, pdsId: refs[1]! });
+      }
+    } else if (type === "COLOUR_RGB") {
+      const nums = Array.from(args.replace(/'[^']*'/g, "").matchAll(/([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)/g)).map((m) =>
+        parseFloat(m[1]!),
+      );
+      if (nums.length >= 3) {
+        colourRgb.set(id, [nums[0]!, nums[1]!, nums[2]!]);
+      }
+    } else if (
+      type === "PRESENTATION_STYLE_ASSIGNMENT" ||
+      type === "SURFACE_STYLE_USAGE" ||
+      type === "SURFACE_SIDE_STYLE" ||
+      type === "SURFACE_STYLE_FILL_AREA" ||
+      type === "FILL_AREA_STYLE" ||
+      type === "FILL_AREA_STYLE_COLOUR"
+    ) {
+      entityRefs.set(id, extractRefs(args));
+    } else if (type === "STYLED_ITEM" || type === "OVER_RIDING_STYLED_ITEM") {
+      const listMatch = /\(([^)]*)\)/.exec(args);
+      const styleIds = listMatch ? extractRefs(listMatch[1]!) : [];
+      const tailArgs = listMatch ? args.slice(listMatch.index + listMatch[0].length) : args;
+      const tailRefs = extractRefs(tailArgs);
+      const targetId = tailRefs[tailRefs.length - 1];
+      if (targetId !== undefined && styleIds.length > 0) {
+        styledItems.push({ styleIds, targetId });
+      }
     }
   }
 
@@ -794,6 +885,8 @@ export function tessellateStepSource(
 
   // 1. Tessellate per-solid meshes when MANIFOLD_SOLID_BREP -> CLOSED_SHELL -> ADVANCED_FACE hierarchy is present
   const attributedFaceIds = new Set<number>();
+  const solidMeshByBrepId = new Map<number, TriangulatedMesh>();
+  const brepById = new Map<number, { id: number; name: string; shellId: number }>();
   const solidMeshes: TriangulatedMesh[] = manifoldBreps.map((brep) => {
     const partMesh: TriangulatedMesh = { positions: [], normals: [] };
     const shellFaces = shells.get(brep.shellId) ?? [];
@@ -804,6 +897,8 @@ export function tessellateStepSource(
         tessellateFace(face, partMesh);
       }
     }
+    solidMeshByBrepId.set(brep.id, partMesh);
+    brepById.set(brep.id, brep);
     return partMesh;
   });
 
@@ -830,10 +925,236 @@ export function tessellateStepSource(
     }
   }
 
-  const vtkBuffer = buildVtkXmlBuffer(mesh);
-  const stlBuffer = buildBinaryStlBuffer(mesh);
+  // Resolve STYLED_ITEM -> COLOUR_RGB per target entity
+  const resolveColourRgb = (startId: number): [number, number, number, number] | undefined => {
+    const queue = [startId];
+    const seen = new Set<number>();
+    while (queue.length > 0) {
+      const cur = queue.pop()!;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      const rgb = colourRgb.get(cur);
+      if (rgb) return [rgb[0], rgb[1], rgb[2], 1.0];
+      const refs = entityRefs.get(cur);
+      if (refs) {
+        for (const r of refs) queue.push(r);
+      }
+    }
+    return undefined;
+  };
+  const colorByTargetId = new Map<number, [number, number, number, number]>();
+  for (const si of styledItems) {
+    for (const sId of si.styleIds) {
+      const col = resolveColourRgb(sId);
+      if (col) {
+        colorByTargetId.set(si.targetId, col);
+        break;
+      }
+    }
+  }
 
-  // Build CadComponent list from PRODUCT / MANIFOLD_SOLID_BREP / NEXT_ASSEMBLY_USAGE_OCCURRENCE
+  // 4x4 column-major rigid transform helpers for STEP assembly hierarchy
+  type Mat4 = [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  const identityMat4 = (): Mat4 => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const mat4Mul = (a: Mat4, b: Mat4): Mat4 => {
+    const out = new Array<number>(16).fill(0) as Mat4;
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 4; row++) {
+        out[col * 4 + row] =
+          a[row]! * b[col * 4]! +
+          a[4 + row]! * b[col * 4 + 1]! +
+          a[8 + row]! * b[col * 4 + 2]! +
+          a[12 + row]! * b[col * 4 + 3]!;
+      }
+    }
+    return out;
+  };
+  const axisFrameToMat4 = (axisId: number): Mat4 => {
+    const { origin, xAxis, yAxis, zAxis } = resolveAxisFrame(axisId);
+    return [
+      xAxis[0],
+      xAxis[1],
+      xAxis[2],
+      0,
+      yAxis[0],
+      yAxis[1],
+      yAxis[2],
+      0,
+      zAxis[0],
+      zAxis[1],
+      zAxis[2],
+      0,
+      origin[0],
+      origin[1],
+      origin[2],
+      1,
+    ];
+  };
+  const rigidInverseMat4 = (m: Mat4): Mat4 => {
+    const tx = m[12],
+      ty = m[13],
+      tz = m[14];
+    const itx = -(m[0] * tx + m[1] * ty + m[2] * tz);
+    const ity = -(m[4] * tx + m[5] * ty + m[6] * tz);
+    const itz = -(m[8] * tx + m[9] * ty + m[10] * tz);
+    return [m[0], m[4], m[8], 0, m[1], m[5], m[9], 0, m[2], m[6], m[10], 0, itx, ity, itz, 1];
+  };
+  const transformMesh = (src: TriangulatedMesh, m: Mat4, toYUp: boolean): TriangulatedMesh => {
+    const len = src.positions.length;
+    const positions = new Array<number>(len);
+    const normals = new Array<number>(len);
+    for (let i = 0; i + 2 < len; i += 3) {
+      const px = src.positions[i]!,
+        py = src.positions[i + 1]!,
+        pz = src.positions[i + 2]!;
+      const wx = m[0] * px + m[4] * py + m[8] * pz + m[12];
+      const wy = m[1] * px + m[5] * py + m[9] * pz + m[13];
+      const wz = m[2] * px + m[6] * py + m[10] * pz + m[14];
+      const nx = src.normals[i] ?? 0,
+        ny = src.normals[i + 1] ?? 0,
+        nz = src.normals[i + 2] ?? 1;
+      const wnx = m[0] * nx + m[4] * ny + m[8] * nz;
+      const wny = m[1] * nx + m[5] * ny + m[9] * nz;
+      const wnz = m[2] * nx + m[6] * ny + m[10] * nz;
+      if (toYUp) {
+        positions[i] = wx;
+        positions[i + 1] = wz;
+        positions[i + 2] = -wy;
+        normals[i] = wnx;
+        normals[i + 1] = wnz;
+        normals[i + 2] = -wny;
+      } else {
+        positions[i] = wx;
+        positions[i + 1] = wy;
+        positions[i + 2] = wz;
+        normals[i] = wnx;
+        normals[i + 1] = wny;
+        normals[i + 2] = wnz;
+      }
+    }
+    return { positions, normals };
+  };
+
+  // Resolve PRODUCT_DEFINITION -> B-Rep solids & NAUO assembly transforms
+  const repsByPdId = new Map<number, number[]>();
+  for (const sdr of shapeDefReps) {
+    const pds = productDefShapes.get(sdr.pdsId);
+    if (pds) {
+      const list = repsByPdId.get(pds.defOrNauoId) ?? [];
+      list.push(sdr.repId);
+      repsByPdId.set(pds.defOrNauoId, list);
+    }
+  }
+  const brepsByPdId = new Map<number, number[]>();
+  for (const [pdId, repIds] of repsByPdId.entries()) {
+    const brepIds: number[] = [];
+    for (const repId of repIds) {
+      const rep = shapeReps.get(repId);
+      if (!rep) continue;
+      for (const itemId of rep.items) {
+        if (solidMeshByBrepId.has(itemId)) brepIds.push(itemId);
+      }
+    }
+    if (brepIds.length > 0) brepsByPdId.set(pdId, brepIds);
+  }
+  const nauoTransformByNauoId = new Map<number, Mat4>();
+  for (const cdsr of contextDependentShapeReps) {
+    const pds = productDefShapes.get(cdsr.pdsId);
+    const rr = repRelationships.get(cdsr.srrId);
+    if (!pds || !rr || rr.transformId === undefined) continue;
+    const idt = itemDefinedTransforms.get(rr.transformId);
+    if (!idt) continue;
+    const fromMat = axisFrameToMat4(idt.fromAxisId);
+    const toMat = axisFrameToMat4(idt.toAxisId);
+    nauoTransformByNauoId.set(pds.defOrNauoId, mat4Mul(toMat, rigidInverseMat4(fromMat)));
+  }
+
+  interface InstancedPart {
+    name: string;
+    brepId: number;
+    worldMat: Mat4;
+    color?: [number, number, number, number] | undefined;
+  }
+  const instancedParts: InstancedPart[] = [];
+  if (nauos.length > 0 && brepsByPdId.size > 0) {
+    const childrenByParent = new Map<number, typeof nauos>();
+    const relatedPds = new Set<number>();
+    for (const n of nauos) {
+      const list = childrenByParent.get(n.relating) ?? [];
+      list.push(n);
+      childrenByParent.set(n.relating, list);
+      relatedPds.add(n.related);
+    }
+    const rootPds: number[] = [];
+    for (const pdId of childrenByParent.keys()) {
+      if (!relatedPds.has(pdId)) rootPds.push(pdId);
+    }
+    for (const pdId of brepsByPdId.keys()) {
+      if (!relatedPds.has(pdId) && !childrenByParent.has(pdId)) rootPds.push(pdId);
+    }
+    const visitPd = (pdId: number, worldMat: Mat4, instanceLabel: string, depth: number) => {
+      if (depth > 32) return;
+      const ownBreps = brepsByPdId.get(pdId) ?? [];
+      for (let i = 0; i < ownBreps.length; i++) {
+        const brepId = ownBreps[i]!;
+        const solidMesh = solidMeshByBrepId.get(brepId);
+        if (!solidMesh || solidMesh.positions.length === 0) continue;
+        const brepName = brepById.get(brepId)?.name ?? `Solid_${brepId}`;
+        const partName = ownBreps.length > 1 ? `${instanceLabel || brepName}_${i + 1}` : instanceLabel || brepName;
+        instancedParts.push({
+          name: partName,
+          brepId,
+          worldMat,
+          color: colorByTargetId.get(brepId),
+        });
+      }
+      const children = childrenByParent.get(pdId) ?? [];
+      for (const child of children) {
+        const localMat = nauoTransformByNauoId.get(child.id) ?? identityMat4();
+        visitPd(child.related, mat4Mul(worldMat, localMat), child.name, depth + 1);
+      }
+    };
+    for (const rootPd of rootPds) {
+      visitPd(rootPd, identityMat4(), "", 0);
+    }
+  }
+
+  let exportMesh = mesh;
+  if (instancedParts.length > 0) {
+    const combined: TriangulatedMesh = { positions: [], normals: [] };
+    for (const inst of instancedParts) {
+      const src = solidMeshByBrepId.get(inst.brepId);
+      if (!src || src.positions.length === 0) continue;
+      const xformed = transformMesh(src, inst.worldMat, false);
+      combined.positions.push(...xformed.positions);
+      combined.normals.push(...xformed.normals);
+    }
+    if (combined.positions.length > 0) {
+      exportMesh = combined;
+    }
+  }
+
+  const vtkBuffer = buildVtkXmlBuffer(exportMesh);
+  const stlBuffer = buildBinaryStlBuffer(exportMesh);
+
+  // Build CadComponent list from instanced assembly tree or flat solids
   const components: CadComponent[] = [];
   const palette: [number, number, number, number][] = [
     [0.24, 0.62, 0.92, 1.0],
@@ -842,58 +1163,82 @@ export function tessellateStepSource(
     [0.72, 0.45, 0.92, 1.0],
   ];
 
-  const namedEntities =
-    nauos.length > 0
-      ? nauos.map((n) => n.name)
-      : manifoldBreps.length > 0
+  if (instancedParts.length > 0) {
+    instancedParts.forEach((inst, idx) => {
+      const cleanName = inst.name.replace(/[^A-Za-z0-9_.-]/g, "_") || `Part_${idx + 1}`;
+      const partColor = inst.color ?? palette[idx % palette.length]!;
+      const src = solidMeshByBrepId.get(inst.brepId);
+      if (!src || src.positions.length === 0) return;
+      const glbMesh = transformMesh(src, inst.worldMat, true);
+      const glbUri = buildGlbDataUri(glbMesh, cleanName, partColor);
+      if (glbUri) {
+        components.push({
+          name: cleanName,
+          cad: {
+            uri: glbUri,
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+          ports: [],
+        });
+      }
+    });
+  } else {
+    const namedEntities =
+      manifoldBreps.length > 0
         ? manifoldBreps.map((b) => b.name)
         : products.length > 0
           ? products.map((p) => p.name)
           : [extractStepFilename(stepCode)?.replace(/\.(step|stp|p21)$/i, "") || "STEP_Solid"];
 
-  const hasExactSolidMeshes = solidMeshes.some((m) => m.positions.length > 0);
-  const totalTriangles = Math.floor(mesh.positions.length / 9);
-  const entityCount = Math.max(1, namedEntities.length);
+    const hasExactSolidMeshes = solidMeshes.some((m) => m.positions.length > 0);
+    const totalTriangles = Math.floor(mesh.positions.length / 9);
+    const entityCount = Math.max(1, namedEntities.length);
+    const identMat = identityMat4();
 
-  namedEntities.forEach((rawName, idx) => {
-    const cleanName = rawName.replace(/[^A-Za-z0-9_.-]/g, "_") || `Part_${idx + 1}`;
-    const partColor = palette[idx % palette.length]!;
-    let partMesh: TriangulatedMesh;
-    const exactSolidMesh = hasExactSolidMeshes ? solidMeshes[idx] : undefined;
-    if (exactSolidMesh && exactSolidMesh.positions.length > 0) {
-      partMesh = exactSolidMesh;
-    } else if (entityCount === 1) {
-      partMesh = mesh;
-    } else if (totalTriangles >= entityCount) {
-      const startTri = Math.floor((idx * totalTriangles) / entityCount);
-      const endTri = Math.floor(((idx + 1) * totalTriangles) / entityCount);
-      partMesh = {
-        positions: mesh.positions.slice(startTri * 9, endTri * 9),
-        normals: mesh.normals.slice(startTri * 9, endTri * 9),
-      };
-    } else if (idx < totalTriangles) {
-      partMesh = {
-        positions: mesh.positions.slice(idx * 9, (idx + 1) * 9),
-        normals: mesh.normals.slice(idx * 9, (idx + 1) * 9),
-      };
-    } else {
-      partMesh = { positions: [], normals: [] };
-    }
-    const glbUri = buildGlbDataUri(partMesh, cleanName, partColor);
-    if (glbUri) {
-      const offsetPt = placements[idx]?.ptId ? getPoint(placements[idx]!.ptId) : null;
-      components.push({
-        name: cleanName,
-        cad: {
-          uri: glbUri,
-          position: offsetPt ?? [0, 0, 0],
-          rotation: [0, 0, 0],
-          scale: [1, 1, 1],
-        },
-        ports: [],
-      });
-    }
-  });
+    namedEntities.forEach((rawName, idx) => {
+      const cleanName = rawName.replace(/[^A-Za-z0-9_.-]/g, "_") || `Part_${idx + 1}`;
+      const brepId = manifoldBreps[idx]?.id;
+      const partColor =
+        (brepId !== undefined ? colorByTargetId.get(brepId) : undefined) ?? palette[idx % palette.length]!;
+      let partMesh: TriangulatedMesh;
+      const exactSolidMesh = hasExactSolidMeshes ? solidMeshes[idx] : undefined;
+      if (exactSolidMesh && exactSolidMesh.positions.length > 0) {
+        partMesh = exactSolidMesh;
+      } else if (entityCount === 1) {
+        partMesh = mesh;
+      } else if (totalTriangles >= entityCount) {
+        const startTri = Math.floor((idx * totalTriangles) / entityCount);
+        const endTri = Math.floor(((idx + 1) * totalTriangles) / entityCount);
+        partMesh = {
+          positions: mesh.positions.slice(startTri * 9, endTri * 9),
+          normals: mesh.normals.slice(startTri * 9, endTri * 9),
+        };
+      } else if (idx < totalTriangles) {
+        partMesh = {
+          positions: mesh.positions.slice(idx * 9, (idx + 1) * 9),
+          normals: mesh.normals.slice(idx * 9, (idx + 1) * 9),
+        };
+      } else {
+        partMesh = { positions: [], normals: [] };
+      }
+      const glbMesh = transformMesh(partMesh, identMat, true);
+      const glbUri = buildGlbDataUri(glbMesh, cleanName, partColor);
+      if (glbUri) {
+        components.push({
+          name: cleanName,
+          cad: {
+            uri: glbUri,
+            position: [0, 0, 0],
+            rotation: [0, 0, 0],
+            scale: [1, 1, 1],
+          },
+          ports: [],
+        });
+      }
+    });
+  }
 
   return { vtkBuffer, stlBuffer, components };
 }

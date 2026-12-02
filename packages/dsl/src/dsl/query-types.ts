@@ -55,6 +55,42 @@ export interface DiagnosticContext<FieldName extends string = string> {
 }
 
 /**
+ * Semantic diagnostic tag names mapped to LSP `DiagnosticTag` values.
+ */
+export type DiagnosticTagName = "unnecessary" | "deprecated";
+
+/**
+ * Secondary source location attached to a diagnostic (mapped to LSP `DiagnosticRelatedInformation`).
+ */
+export interface LintRelatedLocation {
+  /** Explanation of why this related location is relevant. */
+  message: string;
+  /** Optional target document URI (defaults to the current document URI). */
+  uri?: string | undefined;
+  /** Zero-indexed starting character offset of the related span. */
+  startOffset?: number | undefined;
+  /** Zero-indexed ending character offset (exclusive) of the related span. */
+  endOffset?: number | undefined;
+  /** One-indexed starting line number of the related span. */
+  line?: number | undefined;
+  /** One-indexed starting column number of the related span. */
+  col?: number | undefined;
+  /** One-indexed ending line number of the related span. */
+  endLine?: number | undefined;
+  /** One-indexed ending column number of the related span. */
+  endCol?: number | undefined;
+}
+
+/**
+ * A single text replacement edit computed by a `CompilerLintFix`.
+ */
+export interface LintTextEdit {
+  startOffset: number;
+  endOffset: number;
+  newText: string;
+}
+
+/**
  * Describes an automated code action (quick-fix or refactoring) attached to a `CompilerLint` diagnostic.
  */
 export interface CompilerLintFix<
@@ -68,17 +104,14 @@ export interface CompilerLintFix<
   kind?: "quickfix" | "refactor" | undefined;
   /** Whether this fix should be marked as the preferred default action in the IDE. */
   isPreferred?: boolean | undefined;
-  /** Computes the character offset text replacement edit to apply when the user invokes this fix. */
+  /** Computes one or more character offset text replacement edits to apply when the user invokes this fix. */
   generateEdit?:
     | ((
         db: CodeGraph<ModelAttrs, RuleName, FieldName>,
         node: number,
         $: Record<RuleName | (string & {}), number>,
-      ) => {
-        startOffset: number;
-        endOffset: number;
-        newText: string;
-      } | null)
+        context?: { startOffset: number; endOffset: number; text: string },
+      ) => LintTextEdit | LintTextEdit[] | null)
     | undefined;
 }
 
@@ -107,7 +140,9 @@ export interface CompilerLint<
         arg2: DiagnosticContext<FieldName>,
       ) => string);
   /** Diagnostic severity level emitted when this lint rule triggers. */
-  severity: "error" | "warning" | "info" | "notification";
+  severity: "error" | "warning" | "info" | "hint" | "notification";
+  /** Optional LSP diagnostic tags (`"unnecessary"`, `"deprecated"`) attached to diagnostics from this rule. */
+  tags?: DiagnosticTagName[] | undefined;
   /** Optional quick-fix or refactoring code actions offered for diagnostics produced by this rule. */
   fixes?: CompilerLintFix<RuleName, FieldName, ModelAttrs>[] | undefined;
 }
@@ -151,6 +186,12 @@ export interface LintRangeOptions {
   endOffset?: number | undefined;
   /** Numeric diagnostic code associated with the lint result. */
   code?: number | undefined;
+  /** Canonical kebab-case rule slug associated with the lint result. */
+  rule?: string | undefined;
+  /** Optional LSP diagnostic tags (`"unnecessary"`, `"deprecated"`). */
+  tags?: DiagnosticTagName[] | undefined;
+  /** Optional secondary locations providing causal or declaration context. */
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 /**
@@ -169,6 +210,12 @@ export interface LintResult {
   endOffset?: number | undefined;
   /** Numeric diagnostic error/warning code. */
   code?: number | undefined;
+  /** Canonical kebab-case rule slug associated with the lint result. */
+  rule?: string | undefined;
+  /** Optional LSP diagnostic tags (`"unnecessary"`, `"deprecated"`). */
+  tags?: DiagnosticTagName[] | undefined;
+  /** Optional secondary locations providing causal or declaration context. */
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 /**

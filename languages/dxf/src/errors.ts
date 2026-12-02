@@ -161,6 +161,9 @@ export interface DxfDiagnostic {
   message: string;
   line: number;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   entityType?: string | undefined;
   symbolName?: string | undefined;
 }

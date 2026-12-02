@@ -11,6 +11,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
 import {
   generateBackupCodes,
@@ -273,6 +274,10 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
       },
     },
     ({ req, res, send }): void => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
+        return;
+      }
       if (isScopedApiToken(req)) {
         res.status(403).json({ error: "Personal access tokens cannot modify two-factor authentication settings" });
         return;
@@ -356,6 +361,10 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
       },
     },
     ({ req, res, body, send }): void => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
+        return;
+      }
       if (isScopedApiToken(req)) {
         res.status(403).json({ error: "Personal access tokens cannot modify two-factor authentication settings" });
         return;
@@ -683,6 +692,10 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
       },
     },
     async ({ req, res, body, send }): Promise<void> => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
+        return;
+      }
       if (isScopedApiToken(req)) {
         res.status(403).json({ error: "Personal access tokens cannot modify two-factor authentication settings" });
         return;

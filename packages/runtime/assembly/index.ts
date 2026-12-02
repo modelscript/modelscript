@@ -1004,4 +1004,5 @@ export * from "./dense_linalg";
 export * from "./domain_physics";
 export * from "./eda_kernels";
 export * from "./dynamic_zonotope";
+export * from "../src/wasm/simulation/procedural_vm";
 

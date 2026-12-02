@@ -13,8 +13,10 @@
  */
 
 import {
+  AiCegarRefiner,
   ArraySegmentState,
   CFGEdgeKind,
+  CongruenceValue,
   DaeBltReachabilityEngine,
   DAEBuilder,
   FixpointSolver,
@@ -26,8 +28,13 @@ import {
   ptrTo,
   ReducedProductDomain,
   ReducedProductState,
+  type AiCfgAlarmSpec,
   type CFGEdge,
   type CFGInstruction,
+  type ExprNode,
+  type ExternalRoutineContract,
+  type NonlinearConstraint,
+  type RelationalFunctionSummary,
   type RTECheckResult,
 } from "@modelscript/runtime";
 import {
@@ -43,6 +50,14 @@ import {
 } from "../ast.js";
 import { lowerFortranToDae } from "../dae/lowering.js";
 import { preprocessFortranSegment } from "../preprocessor.js";
+import { verifyFortranArraysAndAliasing, type FortranArrayAliasingReport } from "./array-aliasing-verifier.js";
+import {
+  verifyFortranUdmSafety,
+  type PscadStorageCapacities,
+  type PsseStorageCapacities,
+  type UdmFramework,
+  type UdmSafetyReport,
+} from "./udm-safety-verifier.js";
 
 const productDomain = new ReducedProductDomain(32);
 
@@ -63,6 +78,20 @@ export interface FortranVerificationOptions {
   moduleConstants?: Record<string, number> | undefined;
   /** Optional observer invoked at routine call sites with evaluated argument intervals */
   onCallSite?: ((calleeUpper: string, argIntervals: NumericalInterval[]) => void) | undefined;
+  /** Enable AiCegarRefiner loop-bound refinement when potential_bug checks remain (default: true) */
+  enableCegarRefinement?: boolean | undefined;
+  /** Enable multi-D arbitrary-lower-bound / strided slice / COMMON-EQUIVALENCE verifier (default: true) */
+  enableArrayAliasing?: boolean | undefined;
+  /** Enable PSS/E & PSCAD UDM safety, re-entrancy, and REAL*4/REAL*8 audit (default: true) */
+  enableUdmSafety?: boolean | undefined;
+  /** Override UDM framework classification (`"auto"` detects from source) */
+  udmKind?: "auto" | UdmFramework | undefined;
+  /** Optional PSS/E storage array budgets (`CON`, `STATE`, `VAR`, `ICON`) */
+  psseCapacities?: PsseStorageCapacities | undefined;
+  /** Optional PSCAD storage array budgets (`STORF`, `STORI`, `NEXC`, `NCON`) */
+  pscadCapacities?: PscadStorageCapacities | undefined;
+  /** Relative error threshold for flagging potential floating-point cancellation */
+  precisionLossRelThreshold?: number | undefined;
 }
 
 export interface FortranVerificationReport {
@@ -86,6 +115,18 @@ export interface FortranVerificationReport {
         singularLoopsCount: number;
       }
     | undefined;
+  arrayAliasing?: FortranArrayAliasingReport | undefined;
+  udmSafety?: UdmSafetyReport | undefined;
+  cegarRefinement?:
+    | {
+        dischargedCount: number;
+        witnessedCount: number;
+        secondAiPassTriggered: boolean;
+        extractedThresholds: number[];
+      }
+    | undefined;
+  routineContract?: ExternalRoutineContract | undefined;
+  relationalSummary?: RelationalFunctionSummary | undefined;
   formattedSummary: string;
 }
 
@@ -123,6 +164,11 @@ function setStateInterval(state: ReducedProductState, name: string, iv: Numerica
     new Map(state.arraySegments),
     state.isBottomState,
     state.tvpi.clone(),
+    state.memory.clone(),
+    state.knownBits.clone(),
+    state.typestate.clone(),
+    state.floatErrors.clone(),
+    state.congruence.clone(),
   );
 }
 
@@ -136,6 +182,11 @@ function setArraySegment(state: ReducedProductState, name: string, seg: ArraySeg
     nextSegments,
     state.isBottomState,
     state.tvpi.clone(),
+    state.memory.clone(),
+    state.knownBits.clone(),
+    state.typestate.clone(),
+    state.floatErrors.clone(),
+    state.congruence.clone(),
   );
 }
 
@@ -211,15 +262,49 @@ function verifyArraySubscripts(
     lowIv?: NumericalInterval | undefined;
     highIv?: NumericalInterval | undefined;
     isFullRange?: boolean | undefined;
+    isEmptySlice?: boolean | undefined;
   }[] = [];
   for (const sub of subscripts) {
     if (sub.kind === "index") {
       const iv = evalAbstractExpr(sub.expr, state, inst, collector, ctx);
       subIntervals.push({ lowIv: iv, highIv: iv });
     } else {
-      const lowIv = sub.start ? evalAbstractExpr(sub.start, state, inst, collector, ctx) : undefined;
-      const highIv = sub.end ? evalAbstractExpr(sub.end, state, inst, collector, ctx) : undefined;
-      if (sub.stride) evalAbstractExpr(sub.stride, state, inst, collector, ctx);
+      let lowIv = sub.start ? evalAbstractExpr(sub.start, state, inst, collector, ctx) : undefined;
+      let highIv = sub.end ? evalAbstractExpr(sub.end, state, inst, collector, ctx) : undefined;
+      const strideIv = sub.stride ? evalAbstractExpr(sub.stride, state, inst, collector, ctx) : undefined;
+      if (strideIv && strideIv.isConstant() && strideIv.low === 0) {
+        collector({
+          instId: inst.id,
+          category: "array_out_of_bounds",
+          verdict: "definite_bug",
+          description: `Array '${arrName}' slice has invalid zero stride (0).`,
+          astNodeId: inst.astNodeId,
+        });
+      }
+      if (
+        lowIv &&
+        highIv &&
+        strideIv &&
+        strideIv.isConstant() &&
+        strideIv.low !== 0 &&
+        Number.isInteger(strideIv.low)
+      ) {
+        const stride = Math.trunc(strideIv.low);
+        if ((stride > 0 && highIv.high < lowIv.low) || (stride < 0 && lowIv.low > highIv.high)) {
+          subIntervals.push({ isEmptySlice: true });
+          continue;
+        }
+        const rawLo = stride > 0 ? lowIv.low : highIv.low;
+        const rawHi = stride > 0 ? highIv.high : lowIv.high;
+        if (lowIv.isConstant() && Number.isInteger(lowIv.low)) {
+          const cong = CongruenceValue.from(Math.abs(stride), Math.trunc(lowIv.low));
+          const tightened = cong.tightenInterval(rawLo, rawHi);
+          if (!tightened.isBottom()) {
+            lowIv = NumericalInterval.const(tightened.low);
+            highIv = NumericalInterval.const(tightened.high);
+          }
+        }
+      }
       subIntervals.push({ lowIv, highIv, isFullRange: !sub.start && !sub.end });
     }
   }
@@ -239,6 +324,16 @@ function verifyArraySubscripts(
 
   for (let d = 0; d < subIntervals.length; d++) {
     const sub = subIntervals[d]!;
+    if (sub.isEmptySlice) {
+      collector({
+        instId: inst.id,
+        category: "array_out_of_bounds",
+        verdict: "proven_safe",
+        description: `Array '${arrName}' dimension ${d + 1} empty strided slice (0 trips) proven safe.`,
+        astNodeId: inst.astNodeId,
+      });
+      continue;
+    }
     if (sub.isFullRange) {
       collector({
         instId: inst.id,
@@ -1034,7 +1129,7 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
     const cond = edge.conditionExpr as FortranExpr | undefined;
     if (!cond || cond.kind !== "binary") return refined;
 
-    // Simple interval branch refinement: var <= const, var < const, var > const, var >= const
+    // Interval branch refinement: var <= const, var < const, var > const, var >= const
     if (cond.left.kind === "var" && cond.right.kind === "number") {
       const vName = cond.left.name;
       const cVal = cond.right.value;
@@ -1051,6 +1146,29 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
         mask = new NumericalInterval(cVal, Infinity);
       }
       refined = setStateInterval(refined, vName, cur.meet(mask));
+    } else if (cond.left.kind === "var" && cond.right.kind === "var") {
+      // Symbolic loop/branch bound refinement (e.g. `I <= N` in `DO I = 1, N`)
+      const lName = cond.left.name;
+      const rName = cond.right.name;
+      const lCur = getStateInterval(refined, lName) ?? NumericalInterval.TOP;
+      const rCur = getStateInterval(refined, rName) ?? NumericalInterval.TOP;
+      const isTrue = edge.kind === CFGEdgeKind.TrueBranch;
+      if ((cond.op === "<=" && isTrue) || (cond.op === ">" && !isTrue)) {
+        refined.tvpi.addInequality(lName, rName, 1, -1, 0);
+        if (Number.isFinite(rCur.high)) {
+          refined = setStateInterval(refined, lName, lCur.meet(new NumericalInterval(-Infinity, rCur.high)));
+        }
+      } else if ((cond.op === "<" && isTrue) || (cond.op === ">=" && !isTrue)) {
+        refined.tvpi.addInequality(lName, rName, 1, -1, -1);
+        if (Number.isFinite(rCur.high)) {
+          refined = setStateInterval(refined, lName, lCur.meet(new NumericalInterval(-Infinity, rCur.high - 1)));
+        }
+      } else if ((cond.op === ">=" && isTrue) || (cond.op === "<" && !isTrue)) {
+        refined.tvpi.addInequality(rName, lName, 1, -1, 0);
+        if (Number.isFinite(rCur.low)) {
+          refined = setStateInterval(refined, lName, lCur.meet(new NumericalInterval(rCur.low, Infinity)));
+        }
+      }
     }
     return refined;
   };
@@ -1058,9 +1176,361 @@ function createFortranTransferFunctions(ctx: VerificationContext) {
   return { transferFn, edgeTransferFn };
 }
 
+function toChcExprNode(expr: FortranExpr): ExprNode | null {
+  switch (expr.kind) {
+    case "number":
+      return { kind: "const", value: expr.value };
+    case "var":
+      return { kind: "var", name: expr.name.toLowerCase() };
+    case "unary": {
+      const inner = toChcExprNode(expr.expr);
+      return inner && expr.op === "-" ? { kind: "neg", child: inner } : inner;
+    }
+    case "binary": {
+      const l = toChcExprNode(expr.left);
+      const r = toChcExprNode(expr.right);
+      if (!l || !r) return null;
+      if (expr.op === "+") return { kind: "add", left: l, right: r };
+      if (expr.op === "-") return { kind: "sub", left: l, right: r };
+      if (expr.op === "*") return { kind: "mul", left: l, right: r };
+      return null;
+    }
+    default:
+      return null;
+  }
+}
+
+interface LoopTransitionInfo {
+  readonly loopVar: string;
+  readonly vars: string[];
+  readonly initScalars: ReadonlyMap<string, number>;
+  readonly startVal?: number | undefined;
+  readonly endVal?: number | undefined;
+  readonly endVar?: string | undefined;
+  readonly stepVal: number;
+  readonly counters: Array<{ name: string; initVal?: number | undefined; delta: number; line: number }>;
+  readonly boundInitConstraints: NonlinearConstraint[];
+  readonly boundTransitionConstraints: NonlinearConstraint[];
+  readonly startLine: number;
+  readonly endLine: number;
+}
+
+function collectLoopTransitionInfos(
+  stmts: readonly FortranStmt[],
+  initialState: ReducedProductState,
+): LoopTransitionInfo[] {
+  const infos: LoopTransitionInfo[] = [];
+  const initScalars = new Map<string, number>();
+
+  for (const [k, iv] of initialState.intervals.entries()) {
+    if (iv.isConstant() && Number.isFinite(iv.low)) {
+      initScalars.set(k.toLowerCase(), iv.low);
+    }
+  }
+
+  for (const stmt of stmts) {
+    if (stmt.kind === "assign" && stmt.target.type === "var" && stmt.expr.kind === "number") {
+      initScalars.set(stmt.target.name.toLowerCase(), stmt.expr.value);
+      continue;
+    }
+    if (stmt.kind !== "do") continue;
+
+    const lv = stmt.loopVar.toLowerCase();
+    const vars = new Set<string>([lv]);
+    const boundInitConstraints: NonlinearConstraint[] = [];
+    const boundTransitionConstraints: NonlinearConstraint[] = [];
+
+    const startVal =
+      stmt.startExpr.kind === "number"
+        ? stmt.startExpr.value
+        : stmt.startExpr.kind === "var"
+          ? initScalars.get(stmt.startExpr.name.toLowerCase())
+          : undefined;
+    const stepVal = stmt.stepExpr && stmt.stepExpr.kind === "number" ? stmt.stepExpr.value : 1;
+
+    let endVal: number | undefined;
+    let endVar: string | undefined;
+    if (stmt.endExpr.kind === "number") {
+      endVal = stmt.endExpr.value;
+    } else if (stmt.endExpr.kind === "var") {
+      endVar = stmt.endExpr.name.toLowerCase();
+      vars.add(endVar);
+      const boundConst = initScalars.get(endVar);
+      if (boundConst !== undefined) {
+        boundInitConstraints.push({ expr: { kind: "var", name: endVar }, rel: "==", rhs: boundConst });
+      } else {
+        const iv = getStateInterval(initialState, stmt.endExpr.name);
+        if (iv && Number.isFinite(iv.low) && Number.isFinite(iv.high)) {
+          boundInitConstraints.push({ expr: { kind: "var", name: endVar }, rel: ">=", rhs: iv.low });
+          boundInitConstraints.push({ expr: { kind: "var", name: endVar }, rel: "<=", rhs: iv.high });
+        }
+      }
+      boundTransitionConstraints.push({
+        expr: { kind: "sub", left: { kind: "var", name: `${endVar}_prime` }, right: { kind: "var", name: endVar } },
+        rel: "==",
+        rhs: 0,
+      });
+    }
+
+    const counters: Array<{ name: string; initVal?: number | undefined; delta: number; line: number }> = [];
+    const bodyWriteCounts = new Map<string, number>();
+    let maxBodyLine = stmt.line ?? 1;
+    for (const bs of stmt.body) {
+      if (bs.line && bs.line > maxBodyLine) maxBodyLine = bs.line;
+      if (bs.kind === "assign" && bs.target.type === "var") {
+        const tv = bs.target.name.toLowerCase();
+        bodyWriteCounts.set(tv, (bodyWriteCounts.get(tv) ?? 0) + 1);
+      }
+    }
+    for (const bs of stmt.body) {
+      if (bs.kind !== "assign" || bs.target.type !== "var" || bs.expr.kind !== "binary") continue;
+      const tv = bs.target.name.toLowerCase();
+      if ((bodyWriteCounts.get(tv) ?? 0) !== 1) continue;
+      if (
+        (bs.expr.op === "+" || bs.expr.op === "-") &&
+        bs.expr.left.kind === "var" &&
+        bs.expr.left.name.toLowerCase() === tv &&
+        bs.expr.right.kind === "number"
+      ) {
+        const delta = bs.expr.op === "+" ? bs.expr.right.value : -bs.expr.right.value;
+        vars.add(tv);
+        counters.push({ name: tv, initVal: initScalars.get(tv), delta, line: bs.line ?? stmt.line ?? 1 });
+      }
+    }
+
+    infos.push({
+      loopVar: lv,
+      vars: Array.from(vars),
+      initScalars: new Map(initScalars),
+      startVal,
+      endVal,
+      endVar,
+      stepVal,
+      counters,
+      boundInitConstraints,
+      boundTransitionConstraints,
+      startLine: stmt.line ?? 1,
+      endLine: maxBodyLine,
+    });
+  }
+
+  return infos;
+}
+
+function substituteCoupledVarsInExpr(
+  expr: ExprNode,
+  aliases: ReadonlyMap<string, { targetVar: string; offset: number }>,
+): ExprNode {
+  switch (expr.kind) {
+    case "var": {
+      const al = aliases.get(expr.name);
+      if (!al) return expr;
+      if (al.offset === 0) return { kind: "var", name: al.targetVar };
+      return {
+        kind: "add",
+        left: { kind: "var", name: al.targetVar },
+        right: { kind: "const", value: al.offset },
+      };
+    }
+    case "const":
+      return expr;
+    case "neg":
+    case "sqr":
+    case "sqrt":
+    case "sin":
+    case "cos":
+      return { kind: expr.kind, child: substituteCoupledVarsInExpr(expr.child, aliases) };
+    case "add":
+    case "sub":
+    case "mul":
+    case "div":
+    case "pow":
+      return {
+        kind: expr.kind,
+        left: substituteCoupledVarsInExpr(expr.left, aliases),
+        right: substituteCoupledVarsInExpr(expr.right, aliases),
+      };
+    case "call":
+      return {
+        kind: "call",
+        fn: expr.fn,
+        args: expr.args.map((a) => substituteCoupledVarsInExpr(a, aliases)),
+      };
+    default:
+      return expr;
+  }
+}
+
+function buildLoopConstraintsForAlarm(
+  loop: LoopTransitionInfo,
+  alarmLine: number,
+  rawSafety: readonly NonlinearConstraint[],
+): {
+  variables: string[];
+  initConstraints: NonlinearConstraint[];
+  transitionConstraints: NonlinearConstraint[];
+  safetyCondition: NonlinearConstraint[];
+} | null {
+  if (loop.startVal === undefined) return null;
+  const initConstraints: NonlinearConstraint[] = [...loop.boundInitConstraints];
+  const transitionConstraints: NonlinearConstraint[] = [...loop.boundTransitionConstraints];
+  const vars = new Set<string>([loop.loopVar]);
+  if (loop.endVar) vars.add(loop.endVar);
+
+  // If the alarm is inside the loop body, Inv models the state at the alarm line across iterations 1..N:
+  //   - initial iteration: loopVar = startVal, and any counter updated *before* alarmLine has already stepped once.
+  //   - transition from iteration i to i+1 only occurs while loopVar <= end - stepVal.
+  // If the alarm is after the loop, Inv models pre-step states from 0 iterations to N iterations.
+  const isInsideLoop = alarmLine >= loop.startLine && alarmLine <= loop.endLine;
+
+  initConstraints.push({ expr: { kind: "var", name: loop.loopVar }, rel: "==", rhs: loop.startVal });
+  transitionConstraints.push({
+    expr: {
+      kind: "sub",
+      left: { kind: "var", name: `${loop.loopVar}_prime` },
+      right: { kind: "var", name: loop.loopVar },
+    },
+    rel: "==",
+    rhs: loop.stepVal,
+  });
+
+  const guardOffset = isInsideLoop ? -loop.stepVal : 0;
+  if (loop.endVal !== undefined) {
+    transitionConstraints.push({
+      expr: { kind: "var", name: loop.loopVar },
+      rel: "<=",
+      rhs: loop.endVal + guardOffset,
+    });
+  } else if (loop.endVar !== undefined) {
+    transitionConstraints.push({
+      expr: {
+        kind: "sub",
+        left: { kind: "var", name: loop.loopVar },
+        right: { kind: "var", name: loop.endVar },
+      },
+      rel: "<=",
+      rhs: guardOffset,
+    });
+  }
+
+  const aliases = new Map<string, { targetVar: string; offset: number }>();
+  for (const c of loop.counters) {
+    if (c.initVal !== undefined) {
+      const firstVal = isInsideLoop && c.line < alarmLine ? c.initVal + c.delta : c.initVal;
+      if (c.delta === loop.stepVal) {
+        aliases.set(c.name, { targetVar: loop.loopVar, offset: firstVal - loop.startVal });
+        continue;
+      }
+      vars.add(c.name);
+      initConstraints.push({ expr: { kind: "var", name: c.name }, rel: "==", rhs: firstVal });
+      transitionConstraints.push({
+        expr: {
+          kind: "sub",
+          left: { kind: "var", name: `${c.name}_prime` },
+          right: { kind: "var", name: c.name },
+        },
+        rel: "==",
+        rhs: c.delta,
+      });
+    }
+  }
+
+  const safetyCondition: NonlinearConstraint[] = rawSafety.map((sc) => ({
+    expr: substituteCoupledVarsInExpr(sc.expr, aliases),
+    rel: sc.rel,
+    rhs: sc.rhs,
+  }));
+
+  return {
+    variables: Array.from(vars),
+    initConstraints,
+    transitionConstraints,
+    safetyCondition,
+  };
+}
+
+function findCheckExprOnLine(
+  stmts: readonly FortranStmt[],
+  line: number,
+  category: RTECheckResult["category"],
+  arrayBounds: ReadonlyMap<string, { lower: number; upper: number }[]>,
+): NonlinearConstraint[] | null {
+  const visitExpr = (expr: FortranExpr): NonlinearConstraint[] | null => {
+    if (category === "array_out_of_bounds" && expr.kind === "arrayAccess") {
+      const bounds = arrayBounds.get(expr.name.toUpperCase());
+      const sub0 = expr.subscripts[0];
+      if (bounds && bounds[0] && sub0?.kind === "index") {
+        const node = toChcExprNode(sub0.expr);
+        if (node) {
+          return [
+            { expr: node, rel: ">=", rhs: bounds[0].lower },
+            { expr: node, rel: "<=", rhs: bounds[0].upper },
+          ];
+        }
+      }
+    }
+    if (category === "division_by_zero" && expr.kind === "binary" && expr.op === "/") {
+      const node = toChcExprNode(expr.right);
+      if (node) {
+        return [{ expr: node, rel: ">=", rhs: 1 }];
+      }
+    }
+    if (category === "math_domain" && expr.kind === "math" && expr.func === "sqrt" && expr.args[0]) {
+      const node = toChcExprNode(expr.args[0]);
+      if (node) {
+        return [{ expr: node, rel: ">=", rhs: 0 }];
+      }
+    }
+    if (expr.kind === "unary") return visitExpr(expr.expr);
+    if (expr.kind === "binary") return visitExpr(expr.left) ?? visitExpr(expr.right);
+    if (expr.kind === "math") {
+      for (const a of expr.args) {
+        const r = visitExpr(a);
+        if (r) return r;
+      }
+    }
+    return null;
+  };
+
+  const visitList = (list: readonly FortranStmt[]): NonlinearConstraint[] | null => {
+    for (const s of list) {
+      if (s.line === line) {
+        if (s.kind === "assign") {
+          if (category === "array_out_of_bounds" && s.target.type === "array") {
+            const bounds = arrayBounds.get(s.target.name.toUpperCase());
+            const sub0 = s.target.subscripts[0];
+            if (bounds && bounds[0] && sub0?.kind === "index") {
+              const node = toChcExprNode(sub0.expr);
+              if (node) {
+                return [
+                  { expr: node, rel: ">=", rhs: bounds[0].lower },
+                  { expr: node, rel: "<=", rhs: bounds[0].upper },
+                ];
+              }
+            }
+          }
+          const r = visitExpr(s.expr);
+          if (r) return r;
+        }
+      }
+      if (s.kind === "do") {
+        const r = visitList(s.body);
+        if (r) return r;
+      } else if (s.kind === "if") {
+        const r = visitList(s.thenBody) ?? (s.elseBody ? visitList(s.elseBody) : null);
+        if (r) return r;
+      }
+    }
+    return null;
+  };
+
+  return visitList(stmts);
+}
+
 /**
- * Runs both Abstract Interpretation (`GenericCFG` + `FixpointSolver`) and DAE BLT Reachability
- * (`lowerFortranToDae` + `DaeBltReachabilityEngine`) on a Fortran source file.
+ * Runs both Abstract Interpretation (`GenericCFG` + `FixpointSolver`) with `AiCegarRefiner`,
+ * multi-D/strided/COMMON-EQUIVALENCE array aliasing verification, PSS/E & PSCAD UDM safety
+ * auditing, and DAE BLT Reachability on a Fortran source file.
  */
 export function verifyFortranSource(
   source: string,
@@ -1076,6 +1546,21 @@ export function verifyFortranSource(
 
   const numRealStates = options.numRealStates ?? Math.max(prep.numRealStates, 16);
   const numIntStates = options.numIntStates ?? Math.max(prep.numIntStates, 16);
+
+  const allConstants: Record<string, number> = {
+    ...moduleAst.moduleConstants,
+    ...sig.constants,
+    ...(options.moduleConstants ?? {}),
+  };
+
+  // Run multi-D arbitrary-lower-bound, strided slice, and COMMON/EQUIVALENCE verifier
+  const arrayAliasing =
+    options.enableArrayAliasing !== false
+      ? verifyFortranArraysAndAliasing(cleanSource, {
+          inputBounds: options.inputBounds,
+          moduleConstants: allConstants,
+        })
+      : undefined;
 
   const cfg = buildFortranCFG(stmts);
   let initialState = ReducedProductState.top(32);
@@ -1093,7 +1578,7 @@ export function verifyFortranSource(
     initialState = setStateInterval(initialState, k, NumericalInterval.const(v));
   }
 
-  // Seed array segments from unit declarations
+  // Seed array segments from unit declarations (preferring symbolic/arbitrary bounds when resolved)
   initialState = seedArraysFromSignature(initialState, sig);
 
   // Seed inputs (and any dummy args explicitly bounded by options.inputBounds)
@@ -1134,6 +1619,27 @@ export function verifyFortranSource(
     }
   }
 
+  // Override symbolic array bounds where ast.ts fell back to upper=1
+  if (arrayAliasing) {
+    const unitUpper = sig.name.toUpperCase();
+    for (const arrDecl of arrayAliasing.arrays) {
+      if (arrDecl.unitName.toUpperCase() !== unitUpper && arrDecl.unitName !== "main") continue;
+      const hasSymbolicDim = arrDecl.dims.some(
+        (d) =>
+          (d.upperConst === undefined && d.upperExpr !== ":" && d.upperExpr !== "*") ||
+          (d.lowerConst !== undefined && d.lowerConst !== 1),
+      );
+      if (hasSymbolicDim && !arrDecl.allocatable) {
+        const resolvedDims = arrDecl.dims.map((d) => ({
+          lower: Number.isFinite(d.lowerBound.low) ? Math.trunc(d.lowerBound.low) : 1,
+          upper: Number.isFinite(d.upperBound.high) ? Math.trunc(d.upperBound.high) : 100,
+        }));
+        arrayBounds.set(arrDecl.upperName, resolvedDims);
+        initialState = setArraySegment(initialState, arrDecl.upperName, arrDecl.segment.clone());
+      }
+    }
+  }
+
   const ctx: VerificationContext = {
     numRealStates,
     numIntStates,
@@ -1147,8 +1653,131 @@ export function verifyFortranSource(
   };
 
   const { transferFn, edgeTransferFn } = createFortranTransferFunctions(ctx);
-  const solver = new FixpointSolver(cfg, transferFn, [-100, -1, 0, 1, 10, 100, 1000, 1e7], 20, edgeTransferFn);
-  const summary = solver.solve(initialState);
+  const baseThresholds = [-100, -1, 0, 1, 10, 100, 1000, 1e7];
+  const solver = new FixpointSolver(cfg, transferFn, baseThresholds, 20, edgeTransferFn);
+  let summary = solver.solve(initialState);
+
+  // Stage 1a-refinement: AiCegarRefiner loop-bound refinement when potential_bug checks remain
+  let cegarRefinement: FortranVerificationReport["cegarRefinement"];
+  if (options.enableCegarRefinement !== false && summary.potentialBugCount > 0) {
+    const loopInfos = collectLoopTransitionInfos(stmts, initialState);
+    if (loopInfos.length > 0) {
+      const maxLoopEnd = loopInfos.reduce(
+        (mx, l) => Math.max(mx, l.endVal !== undefined && Number.isFinite(l.endVal) ? Math.abs(l.endVal) : 16),
+        16,
+      );
+      const refiner = new AiCegarRefiner({
+        maxCegarIterations: 6,
+        maxFrames: Math.max(16, Math.min(128, Math.ceil(maxLoopEnd) + 8)),
+        baseThresholds,
+      });
+      const cegarReport = refiner.refineWithThresholds(
+        {
+          cfg,
+          transferFn,
+          edgeTransferFn,
+          initialState,
+          thresholds: baseThresholds,
+        },
+        (check): AiCfgAlarmSpec | null => {
+          if (check.verdict !== "potential_bug" || check.astNodeId === undefined) return null;
+          const safety = findCheckExprOnLine(stmts, check.astNodeId, check.category, arrayBounds);
+          if (!safety || safety.length === 0) return null;
+          const loop = loopInfos.find((l) => l.startLine <= check.astNodeId!) ?? loopInfos[loopInfos.length - 1]!;
+          const loopChc = buildLoopConstraintsForAlarm(loop, check.astNodeId, safety);
+          if (!loopChc || loopChc.initConstraints.length === 0 || loopChc.transitionConstraints.length === 0)
+            return null;
+          return {
+            id: `fortran_alarm_${check.instId}`,
+            instId: check.instId,
+            kind:
+              check.category === "division_by_zero"
+                ? "div_by_zero"
+                : check.category === "array_out_of_bounds"
+                  ? "array_oob"
+                  : "assertion",
+            nodeId: `line_${check.astNodeId}`,
+            line: check.astNodeId,
+            message: check.description,
+            variables: loopChc.variables,
+            initConstraints: loopChc.initConstraints,
+            transitionConstraints: loopChc.transitionConstraints,
+            safetyCondition: loopChc.safetyCondition,
+          };
+        },
+      );
+
+      if (cegarReport.outcomes.length > 0) {
+        const refinedChecks = cegarReport.refinedChecks;
+        let provenSafeCount = 0;
+        let definiteBugCount = 0;
+        let potentialBugCount = 0;
+        for (const chk of refinedChecks) {
+          if (chk.verdict === "proven_safe") provenSafeCount++;
+          else if (chk.verdict === "definite_bug") definiteBugCount++;
+          else if (chk.verdict === "potential_bug") potentialBugCount++;
+        }
+        summary = {
+          ...(cegarReport.refinedSummary ?? summary),
+          checks: refinedChecks,
+          provenSafeCount,
+          definiteBugCount,
+          potentialBugCount,
+        };
+        cegarRefinement = {
+          dischargedCount: cegarReport.dischargedCount,
+          witnessedCount: cegarReport.witnessedCount,
+          secondAiPassTriggered: cegarReport.secondAiPassTriggered,
+          extractedThresholds: cegarReport.extractedThresholds,
+        };
+      }
+    }
+  }
+
+  // Reconcile TVPI/Congruence array-aliasing proofs against any remaining FixpointSolver potential_bug checks
+  if (arrayAliasing) {
+    const safeLinesFromAliasing = new Set<number>();
+    const bugLinesFromAliasing = new Set<number>();
+    for (const ac of arrayAliasing.checks) {
+      if (ac.astNodeId === undefined) continue;
+      if (ac.verdict === "definite_bug" || ac.verdict === "potential_bug") {
+        bugLinesFromAliasing.add(ac.astNodeId);
+      } else if (ac.verdict === "proven_safe") {
+        safeLinesFromAliasing.add(ac.astNodeId);
+      }
+    }
+    const reconciledChecks = summary.checks.map((chk) => {
+      if (
+        chk.verdict === "potential_bug" &&
+        chk.category === "array_out_of_bounds" &&
+        chk.astNodeId !== undefined &&
+        safeLinesFromAliasing.has(chk.astNodeId) &&
+        !bugLinesFromAliasing.has(chk.astNodeId)
+      ) {
+        return {
+          ...chk,
+          verdict: "proven_safe" as const,
+          description: `${chk.description} [TVPI/Congruence proved safe]`,
+        };
+      }
+      return chk;
+    });
+    let provenSafeCount = 0;
+    let definiteBugCount = 0;
+    let potentialBugCount = 0;
+    for (const chk of reconciledChecks) {
+      if (chk.verdict === "proven_safe") provenSafeCount++;
+      else if (chk.verdict === "definite_bug") definiteBugCount++;
+      else if (chk.verdict === "potential_bug") potentialBugCount++;
+    }
+    summary = {
+      ...summary,
+      checks: reconciledChecks,
+      provenSafeCount,
+      definiteBugCount,
+      potentialBugCount,
+    };
+  }
 
   // Extract exit variable intervals & array segment summaries
   const variableIntervals: Record<string, { low: number; high: number }> = {};
@@ -1156,10 +1785,12 @@ export function verifyFortranSource(
     string,
     { dimensions: { low: number; high: number }[]; elementInterval: { low: number; high: number } }
   > = {};
+  let convergedExitState: ReducedProductState | undefined;
 
   for (const exitId of cfg.exitBlockIds) {
     const exitState = summary.blockExitStates.get(exitId);
     if (exitState) {
+      convergedExitState = convergedExitState ?? exitState;
       for (const [k, iv] of exitState.intervals.entries()) {
         if (!iv.isBottom() && !iv.isTop()) {
           variableIntervals[k] = { low: iv.low, high: iv.high };
@@ -1205,10 +1836,47 @@ export function verifyFortranSource(
 
   // Stage 1b: Fortran MemoryStoreState checks (ALLOCATABLE lifecycle, INTENT(INOUT) aliasing, implicit SAVE, INTENT(OUT))
   const memoryChecks = analyzeFortranMemoryAndContracts(source);
-  const allChecks: RTECheckResult[] = [...summary.checks, ...memoryChecks];
+
+  // Stage 1c: PSS/E & PSCAD UDM safety audit + ExternalRoutineContract / RelationalFunctionSummary
+  const udmSafety =
+    options.enableUdmSafety !== false
+      ? verifyFortranUdmSafety(cleanSource, {
+          udmKind: options.udmKind,
+          inputBounds: options.inputBounds,
+          psseCapacities: options.psseCapacities,
+          pscadCapacities: options.pscadCapacities,
+          precisionLossRelThreshold: options.precisionLossRelThreshold,
+          relationalState: convergedExitState,
+        })
+      : undefined;
+
+  // Merge non-duplicate checks from arrayAliasing and udmSafety
+  const seenCheckKey = new Set<string>(
+    [...summary.checks, ...memoryChecks].map((c) => `${c.astNodeId ?? 0}:${c.category}`),
+  );
+  const extraExtensionChecks: RTECheckResult[] = [];
+  const pushExtraCheck = (c: RTECheckResult) => {
+    if (c.verdict !== "definite_bug" && c.verdict !== "potential_bug") return;
+    const key = `${c.astNodeId ?? 0}:${c.category}`;
+    if (c.category === "array_out_of_bounds" && seenCheckKey.has(key)) return;
+    if (c.description.includes("implicit SAVE") && memoryChecks.some((m) => m.description.includes("Implicit SAVE"))) {
+      return;
+    }
+    seenCheckKey.add(key);
+    extraExtensionChecks.push(c);
+  };
+
+  if (arrayAliasing) {
+    for (const c of arrayAliasing.checks) pushExtraCheck(c);
+  }
+  if (udmSafety) {
+    for (const c of udmSafety.checks) pushExtraCheck(c);
+  }
+
+  const allChecks: RTECheckResult[] = [...summary.checks, ...memoryChecks, ...extraExtensionChecks];
   let extraDefinite = 0;
   let extraPotential = 0;
-  for (const c of memoryChecks) {
+  for (const c of [...memoryChecks, ...extraExtensionChecks]) {
     if (c.verdict === "definite_bug") extraDefinite++;
     else if (c.verdict === "potential_bug") extraPotential++;
   }
@@ -1246,6 +1914,12 @@ export function verifyFortranSource(
     variableIntervals,
     arraySummaries,
     daeReachability,
+    ...(arrayAliasing !== undefined ? { arrayAliasing } : {}),
+    ...(udmSafety !== undefined ? { udmSafety } : {}),
+    ...(cegarRefinement !== undefined ? { cegarRefinement } : {}),
+    ...(udmSafety !== undefined
+      ? { routineContract: udmSafety.contract, relationalSummary: udmSafety.relationalSummary }
+      : {}),
     formattedSummary,
   };
 }

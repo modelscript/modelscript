@@ -175,7 +175,7 @@ export function AnimationTimeline({
       className="animation-timeline"
       style={{
         position: "absolute",
-        bottom: fitInsets ? Math.max(72, fitInsets.bottom + 16) : 72,
+        bottom: fitInsets ? fitInsets.bottom + 56 : 72,
         left: fitInsets ? `calc(50% + ${(fitInsets.left - fitInsets.right) / 2}px)` : "50%",
         transform: "translateX(-50%)",
         display: "flex",

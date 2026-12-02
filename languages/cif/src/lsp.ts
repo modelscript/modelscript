@@ -47,6 +47,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -74,17 +76,23 @@ export function validateCif(content: string, _uri: string = "layout.cif", option
     const lines = content.split(/\r?\n/);
 
     return diags.map((d) => {
-      const lineNum = Math.max(0, d.line - 1);
-      const lineText = lines[lineNum] ?? "";
+      const startLine = Math.max(0, d.line - 1);
       const startChar = Math.max(0, d.column - 1);
-      const endChar = Math.max(startChar + 1, Math.min(lineText.length, startChar + 16));
+      const endLine = Math.max(startLine, (d.endLine ?? d.line) - 1);
+      const endLineText = lines[endLine] ?? "";
+      const endChar =
+        d.endColumn !== undefined
+          ? Math.max(endLine === startLine ? startChar + 1 : 0, d.endColumn - 1)
+          : Math.max(startChar + 1, endLineText.trimEnd().length);
       return {
         range: {
-          start: { line: lineNum, character: startChar },
-          end: { line: lineNum, character: endChar },
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.code,
+        rule: d.rule,
+        ...(d.tags ? { tags: d.tags } : {}),
         source: "modelscript-cif",
         message: d.message,
       };
@@ -95,6 +103,7 @@ export function validateCif(content: string, _uri: string = "layout.cif", option
         range: DEFAULT_RANGE,
         severity: 1,
         code: "CIF1001",
+        rule: "syntax-error",
         source: "modelscript-cif",
         message: `Failed to parse CIF layout: ${err instanceof Error ? err.message : String(err)}`,
       },

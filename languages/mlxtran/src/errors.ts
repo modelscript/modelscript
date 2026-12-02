@@ -10,12 +10,27 @@ import type { MlxtranRange } from "./types.js";
 
 export type DiagnosticSeverity = "error" | "warning" | "info";
 
+export type MlxtranDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface MlxtranDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface DiagnosticItem {
   code: number;
   rule: string;
   severity: DiagnosticSeverity;
   message: string;
   range?: MlxtranRange | undefined;
+  tags?: MlxtranDiagnosticTag[] | undefined;
+  relatedInformation?: MlxtranDiagnosticRelatedInformation[] | undefined;
 }
 
 export const MlxtranErrorCode = {

@@ -15,6 +15,7 @@ import type {
   UsgsDemAccuracy,
   UsgsDemGrid,
   UsgsDemHeader,
+  UsgsDemLineSpan,
   UsgsDemModel,
   UsgsDemProfile,
   UsgsDemSyntaxError,
@@ -638,6 +639,16 @@ export function parseUsgsDem(text: string): UsgsDemModel {
   const format: DemFormatKind = isFixedColumnDem(text) ? "fixed-1024" : "free-format";
   const parsed = format === "fixed-1024" ? parseFixedFormatDem(text) : parseFreeFormatDem(text);
   const grid = buildGrid(parsed.header, parsed.profiles);
+  const lineSpans: Record<number, UsgsDemLineSpan> = {};
+  const rawLines = text.split(/\r?\n/);
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i] ?? "";
+    const trimmedEnd = raw.trimEnd().length;
+    const firstNonWs = raw.search(/\S/);
+    if (firstNonWs >= 0 && trimmedEnd > firstNonWs) {
+      lineSpans[i + 1] = { col: firstNonWs + 1, endCol: trimmedEnd + 1 };
+    }
+  }
   return {
     header: parsed.header,
     profiles: parsed.profiles,
@@ -645,6 +656,7 @@ export function parseUsgsDem(text: string): UsgsDemModel {
     format,
     grid,
     syntaxErrors: parsed.syntaxErrors,
+    lineSpans,
   };
 }
 

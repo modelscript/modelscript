@@ -9,33 +9,82 @@ import { lintEpanet } from "./lints/rules.js";
 import { parseInp } from "./parser/index.js";
 import { epanetToModelica } from "./projections/epanet-to-modelica.js";
 import { solveHydraulics } from "./solver/todini-ggm.js";
-import type { EpanetNetwork } from "./types.js";
+import type { EpanetNetwork, EpanetRange } from "./types.js";
 
 import {
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
   LspSymbolKind,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+
+function trimmedLineEnd(lines: string[], lineIdx: number, minChar: number): number {
+  const raw = lines[lineIdx] ?? "";
+  const trimmed = raw.trimEnd().length;
+  return trimmed > minChar ? trimmed : Math.max(minChar + 1, raw.length);
+}
+
+function epanetRangeToLspRange(lines: string[], r: EpanetRange): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const rawStart = lines[startLine] ?? "";
+  const firstNonWs = rawStart.search(/\S/);
+  const startChar = r.startColumn > 1 ? Math.max(0, r.startColumn - 1) : firstNonWs >= 0 ? firstNonWs : 0;
+  const endLine = Math.max(startLine, r.endLine - 1);
+  const rawEndChar = Math.max(0, r.endColumn - 1);
+  const endChar =
+    endLine === startLine
+      ? rawEndChar > startChar
+        ? rawEndChar
+        : trimmedLineEnd(lines, startLine, startChar)
+      : rawEndChar > 0
+        ? rawEndChar
+        : (lines[endLine] ?? "").trimEnd().length;
+  return {
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
+  };
+}
 
 export function validateEpanet(content: string): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   let net: EpanetNetwork;
   try {
     net = parseInp(content);
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstLine = lines[0] ?? "";
+    const firstNonWs = firstLine.search(/\S/);
+    const startChar = firstNonWs >= 0 ? firstNonWs : 0;
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: 0, character: startChar },
+          end: { line: 0, character: trimmedLineEnd(lines, 0, startChar) },
         },
         severity: 1,
         code: "M8100",
+        rule: "syntax-error",
         source: "epanet-parser",
         message: `Parse error: ${errMsg}`,
       },
@@ -49,20 +98,16 @@ export function validateEpanet(content: string): LspDiagnostic[] {
     else if (d.severity === "info") sev = 3;
 
     return {
-      range: {
-        start: {
-          line: Math.max(0, d.range.startLine - 1),
-          character: Math.max(0, d.range.startColumn - 1),
-        },
-        end: {
-          line: Math.max(0, d.range.endLine - 1),
-          character: Math.max(0, d.range.endColumn - 1),
-        },
-      },
+      range: epanetRangeToLspRange(lines, d.range),
       severity: sev,
       code: d.code,
       source: "epanet-linter",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }
@@ -75,14 +120,12 @@ export function getEpanetDocumentSymbols(content: string): LspDocumentSymbol[] {
     return [];
   }
 
+  const lines = content.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
 
   // Junctions
   for (const j of net.junctions) {
-    const jRange: LspRange = {
-      start: { line: Math.max(0, j.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, j.range.endLine - 1), character: 0 },
-    };
+    const jRange = epanetRangeToLspRange(lines, j.range);
     symbols.push({
       name: `Junction: ${j.id}`,
       detail: `elev=${j.elevation}m, demand=${j.demand}`,
@@ -94,10 +137,7 @@ export function getEpanetDocumentSymbols(content: string): LspDocumentSymbol[] {
 
   // Reservoirs & Tanks
   for (const r of net.reservoirs) {
-    const rRange: LspRange = {
-      start: { line: Math.max(0, r.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, r.range.endLine - 1), character: 0 },
-    };
+    const rRange = epanetRangeToLspRange(lines, r.range);
     symbols.push({
       name: `Reservoir: ${r.id}`,
       detail: `totalHead=${r.totalHead}m`,
@@ -109,10 +149,7 @@ export function getEpanetDocumentSymbols(content: string): LspDocumentSymbol[] {
 
   // Pipes
   for (const p of net.pipes) {
-    const pRange: LspRange = {
-      start: { line: Math.max(0, p.range.startLine - 1), character: 0 },
-      end: { line: Math.max(0, p.range.endLine - 1), character: 0 },
-    };
+    const pRange = epanetRangeToLspRange(lines, p.range);
     symbols.push({
       name: `Pipe: ${p.id} (${p.node1} -> ${p.node2})`,
       detail: `len=${p.length}m, diam=${p.diameter}mm`,

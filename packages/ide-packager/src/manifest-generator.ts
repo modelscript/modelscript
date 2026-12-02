@@ -761,6 +761,30 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           default: 250,
           description: "Maximum number of diagnostics reported per file.",
         },
+        "modelscript.diagnostics.disabledRules": {
+          type: "array",
+          items: { type: "string" },
+          default: [],
+          description: 'List of diagnostic codes or rule slugs to suppress (e.g. ["M4146", "unused-variable"]).',
+        },
+        "modelscript.diagnostics.crossDomainDrift": {
+          type: "string",
+          enum: ["error", "warning", "information", "off"],
+          default: "warning",
+          description: "Severity level for cross-domain Digital Thread parameter drift diagnostics.",
+        },
+        "modelscript.diagnostics.lintProfile": {
+          type: "string",
+          enum: ["default", "relaxed", "strict", "misra"],
+          default: "default",
+          description:
+            "Diagnostic severity profile: 'relaxed' downgrades unnecessary code warnings to hints; 'strict'/'misra' elevates hints to warnings.",
+        },
+        "modelscript.diagnostics.unnecessaryAsHint": {
+          type: "boolean",
+          default: false,
+          description: "Downgrade warnings tagged as Unnecessary (e.g., dead or unused code) to subtle faded hints.",
+        },
       },
     },
     {

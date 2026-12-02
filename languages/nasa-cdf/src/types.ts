@@ -150,6 +150,11 @@ export interface CdfParseIssue {
   column: number;
 }
 
+export interface CdfLineSpan {
+  col: number;
+  endCol: number;
+}
+
 export interface CdfDocument {
   uri?: string | undefined;
   isBinary: boolean;
@@ -162,4 +167,5 @@ export interface CdfDocument {
   variables: CdfVariable[];
   parseIssues: CdfParseIssue[];
   rawByteLength?: number | undefined;
+  lineSpans?: Record<number, CdfLineSpan> | undefined;
 }

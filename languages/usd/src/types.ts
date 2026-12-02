@@ -81,11 +81,27 @@ export interface UsdStage {
   overrides?: UsdPrim[] | undefined;
 }
 
+export type UsdDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface UsdRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface UsdDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: "error" | "warning" | "info";
   message: string;
   range: SourceRange;
+  tags?: UsdDiagnosticTag[] | undefined;
+  relatedInformation?: UsdRelatedLocation[] | undefined;
 }
 
 // ── Physics Domain Models ───────────────────────────────────────────────────

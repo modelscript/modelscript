@@ -9,6 +9,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { SLAM_BLOCK_SPECS, lookupSlamModelSchema } from "./catalog/index.js";
+import type { SlamDiagnosticTag, SlamRelatedLocation } from "./errors.js";
 import { lintSlam } from "./lints/index.js";
 import { parseSlamDeck } from "./parser/slam-parser.js";
 
@@ -53,8 +54,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SlamDiagnosticTag[] | undefined;
+  relatedInformation?: SlamRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -78,10 +82,27 @@ const DEFAULT_RANGE: LspRange = {
   end: { line: 0, character: 1 },
 };
 
+function firstNonEmptySlamRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return DEFAULT_RANGE;
+}
+
 /**
  * Validates a SLAM II simulation deck and returns LSP diagnostics.
  */
 export function validateSlam(content: string, _uri: string = "model.slam"): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   try {
     const model = parseSlamDeck(content);
     const diags = lintSlam(model);
@@ -90,7 +111,13 @@ export function validateSlam(content: string, _uri: string = "model.slam"): LspD
       const startLine = Math.max(0, d.line - 1);
       const startChar = Math.max(0, d.column - 1);
       const endLine = d.endLine ? Math.max(startLine, d.endLine - 1) : startLine;
-      const endChar = d.endColumn ? Math.max(startChar + 1, d.endColumn - 1) : startChar + 1;
+      let endChar: number;
+      if (d.endColumn !== undefined) {
+        endChar = Math.max(startLine === endLine ? startChar + 1 : 0, d.endColumn - 1);
+      } else {
+        const lineLen = (lines[endLine] ?? "").trimEnd().length;
+        endChar = Math.max(startChar + 1, lineLen);
+      }
 
       return {
         range: {
@@ -99,16 +126,20 @@ export function validateSlam(content: string, _uri: string = "model.slam"): LspD
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-slam",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
     return [
       {
-        range: DEFAULT_RANGE,
+        range: firstNonEmptySlamRange(content),
         severity: 1,
         code: "SLAM1001",
+        rule: "parse-error",
         source: "modelscript-slam",
         message: `Failed to parse SLAM II deck: ${err instanceof Error ? err.message : String(err)}`,
       },

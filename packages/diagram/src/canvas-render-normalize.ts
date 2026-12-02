@@ -39,6 +39,33 @@ function isDarkSurfaceColor(color: unknown): boolean {
 }
 
 /**
+ * Returns true if an X6 markup tree is already authored for dark mode (i.e. its
+ * top-level background `<rect>` at `(0, 0)` uses a dark surface fill color).
+ */
+export function isDarkAuthoredMarkup(markup: unknown): boolean {
+  if (!markup || typeof markup !== "object") return false;
+  const items: unknown[] = Array.isArray(markup) ? markup : [markup];
+  for (const item of items) {
+    if (!item || typeof item !== "object") continue;
+    const node = item as Record<string, unknown>;
+    const tag = typeof node["tagName"] === "string" ? node["tagName"].toLowerCase() : "";
+    if (tag === "rect") {
+      const attrs = node["attrs"];
+      if (!attrs || typeof attrs !== "object") return false;
+      const a = attrs as Record<string, unknown>;
+      const x = a["x"];
+      const y = a["y"];
+      const atOrigin = (x === undefined || x === 0 || x === "0") && (y === undefined || y === 0 || y === "0");
+      return atOrigin && isDarkSurfaceColor(a["fill"]);
+    }
+    if ((tag === "svg" || tag === "g") && Array.isArray(node["children"])) {
+      return isDarkAuthoredMarkup(node["children"]);
+    }
+  }
+  return false;
+}
+
+/**
  * Normalizes incoming `RenderDiagramInput` nodes and edges for theme adaptation,
  * synthesizes coordinate-system background/axes nodes, executes layout phases
  * (Sequence, Swimlane, TSM orthogonal, or 3-phase hierarchical Dagre), and
@@ -85,7 +112,9 @@ export function prepareDiagramRenderModel(
     }
 
     const effectiveMarkup =
-      isDark && node.markup ? adaptX6Markup(node.markup, { isDark, targetBg: "#121212" }) : node.markup;
+      isDark && node.markup && !isDarkAuthoredMarkup(node.markup)
+        ? adaptX6Markup(node.markup, { isDark, targetBg: "#121212" })
+        : node.markup;
     const portsObj =
       isDark && normalizedPorts && typeof normalizedPorts === "object"
         ? (normalizedPorts as { items?: unknown[] })

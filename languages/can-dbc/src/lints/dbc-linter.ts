@@ -14,8 +14,86 @@ export interface DbcDiagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   line?: number | undefined;
+  column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   messageId?: number | undefined;
   signalName?: string | undefined;
+}
+
+interface DbcSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findDbcSpan(
+  lines: string[] | null,
+  line1Based: number | undefined,
+  ...patterns: Array<RegExp | string>
+): DbcSpan {
+  const safeLine = Math.max(1, line1Based ?? 1);
+  if (!lines || safeLine > lines.length) {
+    const firstStr = patterns.find((p): p is string => typeof p === "string" && p.length > 0);
+    return {
+      line: safeLine,
+      column: 1,
+      endLine: safeLine,
+      endColumn: firstStr ? 1 + firstStr.length : 2,
+    };
+  }
+  const raw = lines[safeLine - 1] ?? "";
+  for (const pat of patterns) {
+    if (!pat) continue;
+    const re =
+      typeof pat === "string"
+        ? new RegExp(
+            `(?<!\\S)${pat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\S)|${pat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+          )
+        : pat;
+    const m = re.exec(raw);
+    if (m && m.index !== undefined && m[0].length > 0) {
+      const col = m.index + 1;
+      return {
+        line: safeLine,
+        column: col,
+        endLine: safeLine,
+        endColumn: col + m[0].length,
+      };
+    }
+  }
+  const trimmed = raw.trim();
+  const lead = raw.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    const col = lead + 1;
+    return {
+      line: safeLine,
+      column: col,
+      endLine: safeLine,
+      endColumn: col + trimmed.length,
+    };
+  }
+  return {
+    line: safeLine,
+    column: 1,
+    endLine: safeLine,
+    endColumn: Math.max(2, raw.trimEnd().length + 1),
+  };
+}
+
+function findFirstNonEmptyDbcLine(lines: string[] | null, preferredPrefix?: RegExp): number {
+  if (!lines) return 1;
+  if (preferredPrefix) {
+    for (let i = 0; i < lines.length; i++) {
+      if (preferredPrefix.test((lines[i] ?? "").trim())) return i + 1;
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if ((lines[i] ?? "").trim().length > 0) return i + 1;
+  }
+  return 1;
 }
 
 export interface DbcLintOptions {
@@ -80,6 +158,7 @@ export function computeCanBusUtilization(doc: DbcDocument, options?: DbcLintOpti
  */
 export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnostic[] {
   const diagnostics: DbcDiagnostic[] = [];
+  const lines = doc.rawText !== undefined ? doc.rawText.split(/\r?\n/) : null;
 
   const declaredNodes = new Set(doc.nodes.map((n) => n.name));
   const seenMessageIds = new Set<string>();
@@ -96,7 +175,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
         rule: def.rule,
         severity: def.severity,
         message: def.message(idHex, msg.name),
-        line: msg.line,
+        ...findDbcSpan(lines, msg.line, String(msg.rawId ?? msg.id), msg.name),
         messageId: msg.id,
       });
     } else {
@@ -111,7 +190,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
         rule: def.rule,
         severity: def.severity,
         message: def.message(msg.name, msg.dlc),
-        line: msg.line,
+        ...findDbcSpan(lines, msg.line, new RegExp(`:\\s*(${msg.dlc})\\b`), String(msg.dlc)),
         messageId: msg.id,
       });
     }
@@ -124,7 +203,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
         rule: def.rule,
         severity: def.severity,
         message: def.message(msg.transmitter, "transmitter", msg.name),
-        line: msg.line,
+        ...findDbcSpan(lines, msg.line, msg.transmitter),
         messageId: msg.id,
       });
     }
@@ -140,6 +219,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
     const muxBranchBits = new Map<number, Map<number, string>>();
 
     for (const sig of msg.signals) {
+      const sigLine = sig.line ?? msg.line;
       // M9608: duplicate signal name in same message
       if (seenSignalNames.has(sig.name)) {
         const def = CanDbcErrorCode.DUPLICATE_SIGNAL_NAME;
@@ -148,7 +228,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
           rule: def.rule,
           severity: def.severity,
           message: def.message(sig.name, msg.name),
-          line: sig.line ?? msg.line,
+          ...findDbcSpan(lines, sigLine, sig.name),
           messageId: msg.id,
           signalName: sig.name,
         });
@@ -164,7 +244,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
           rule: def.rule,
           severity: def.severity,
           message: def.message(sig.name, msg.name, `factor=${sig.factor} must be finite and non-zero`),
-          line: sig.line ?? msg.line,
+          ...findDbcSpan(lines, sigLine, /\([^)]+\)/, sig.name),
           messageId: msg.id,
           signalName: sig.name,
         });
@@ -176,7 +256,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
           rule: def.rule,
           severity: def.severity,
           message: def.message(sig.name, msg.name, `bitLength=${sig.bitLength} must be in 1..64`),
-          line: sig.line ?? msg.line,
+          ...findDbcSpan(lines, sigLine, `${sig.startBit}|${sig.bitLength}`, sig.name),
           messageId: msg.id,
           signalName: sig.name,
         });
@@ -190,7 +270,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
           rule: def.rule,
           severity: def.severity,
           message: def.message(sig.name, msg.name, sig.min, sig.max),
-          line: sig.line ?? msg.line,
+          ...findDbcSpan(lines, sigLine, /\[[^\]]+\]/, sig.name),
           messageId: msg.id,
           signalName: sig.name,
         });
@@ -205,7 +285,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
             rule: def.rule,
             severity: def.severity,
             message: def.message(rx, "receiver", `${msg.name}.${sig.name}`),
-            line: sig.line ?? msg.line,
+            ...findDbcSpan(lines, sigLine, rx, sig.name),
             messageId: msg.id,
             signalName: sig.name,
           });
@@ -220,7 +300,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
           rule: def.rule,
           severity: def.severity,
           message: def.message(sig.name, msg.name),
-          line: sig.line ?? msg.line,
+          ...findDbcSpan(lines, sigLine, `m${sig.muxIndicator}`, sig.name),
           messageId: msg.id,
           signalName: sig.name,
         });
@@ -229,6 +309,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
       // Compute occupied bits if bitLength is valid
       if (sig.bitLength > 0 && sig.bitLength <= 64) {
         const positions = getSignalBitPositions(sig.startBit, sig.bitLength, sig.byteOrder);
+        const bitSpan = findDbcSpan(lines, sigLine, `${sig.startBit}|${sig.bitLength}`, sig.name);
 
         // M9603: signal exceeds frame DLC
         if (msg.dlc >= 0 && msg.dlc <= 64) {
@@ -240,7 +321,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
               rule: def.rule,
               severity: def.severity,
               message: def.message(sig.name, msg.name, outOfBoundsBit, maxBits),
-              line: sig.line ?? msg.line,
+              ...bitSpan,
               messageId: msg.id,
               signalName: sig.name,
             });
@@ -264,7 +345,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
                 rule: def.rule,
                 severity: def.severity,
                 message: def.message(collider, sig.name, msg.name, bitPos),
-                line: sig.line ?? msg.line,
+                ...bitSpan,
                 messageId: msg.id,
                 signalName: sig.name,
               });
@@ -291,7 +372,7 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
                 rule: def.rule,
                 severity: def.severity,
                 message: def.message(collider, sig.name, msg.name, bitPos),
-                line: sig.line ?? msg.line,
+                ...bitSpan,
                 messageId: msg.id,
                 signalName: sig.name,
               });
@@ -309,11 +390,13 @@ export function lintDbc(doc: DbcDocument, options?: DbcLintOptions): DbcDiagnost
   const { utilizationPct, baudrate } = computeCanBusUtilization(doc, options);
   if (utilizationPct > threshold) {
     const def = CanDbcErrorCode.BUS_UTILIZATION_WARNING;
+    const busLine = findFirstNonEmptyDbcLine(lines, /^(?:BA_\s+"Baudrate"|BS_:|BO_\s+)/);
     diagnostics.push({
       code: def.code,
       rule: def.rule,
       severity: def.severity,
       message: def.message(utilizationPct, baudrate),
+      ...findDbcSpan(lines, busLine),
     });
   }
 

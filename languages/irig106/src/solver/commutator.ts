@@ -38,6 +38,7 @@ export interface CommutatorConflict {
   measurementA: string;
   measurementB: string;
   line: number;
+  firstLine?: number | undefined;
 }
 
 export type CommutationType = "normal" | "supercommutated" | "subcommutated" | "super-subcommutated";
@@ -222,6 +223,7 @@ export function buildCommutatorGrid(model: TmatsModel, pcmIndex?: number): Commu
               measurementA: existing.measurementName,
               measurementB: meas.name,
               line: meas.line,
+              firstLine: existing.line,
             });
           }
         }

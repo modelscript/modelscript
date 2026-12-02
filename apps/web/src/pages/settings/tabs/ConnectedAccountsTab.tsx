@@ -321,7 +321,7 @@ export const ConnectedAccountsTab: React.FC<ConnectedAccountsTabProps> = ({ onBa
                   )
                 ) : !isSupported ? (
                   <SecondaryButton type="button" disabled style={{ opacity: 0.6, cursor: "not-allowed" }}>
-                    Coming Soon (Not Enabled)
+                    Not configured on this instance
                   </SecondaryButton>
                 ) : (
                   <SaveButton

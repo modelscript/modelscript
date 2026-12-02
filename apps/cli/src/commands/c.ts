@@ -8,9 +8,17 @@
  * - `msx c lint <file>`
  * - `msx c to-modelica <header.h> -o <out.mo>`
  * - `msx c to-dae <file.c>`
+ * - `msx c simulate <file.c>`
  */
 
-import { bindCHeaderToModelica, compileCStep, lintC, lowerCToDae, scrapeCHeader } from "@modelscript/c";
+import {
+  bindCHeaderToModelica,
+  compileCStep,
+  lintC,
+  lowerCToDae,
+  scrapeCHeader,
+  simulateCRoutine,
+} from "@modelscript/c";
 import fs from "node:fs";
 import path from "node:path";
 import type { CommandModule } from "yargs";
@@ -18,13 +26,13 @@ import { hasErrorDiagnostics, writeOrPreviewTextOutput } from "../util/language-
 
 export const CCommand: CommandModule<Record<string, unknown>, Record<string, unknown>> = {
   command: "c <action> [files...]",
-  describe: "Inspect, lint, and bridge C99/ANSI C files and headers (.c, .h)",
+  describe: "Inspect, lint, simulate, and bridge C99/ANSI C files and headers (.c, .h)",
   builder: (yargs) => {
     return yargs
       .positional("action", {
-        description: "Action to perform (inspect, summary, lint, to-modelica, to-dae, step)",
+        description: "Action to perform (inspect, summary, lint, to-modelica, to-dae, step, simulate)",
         type: "string",
-        choices: ["inspect", "summary", "lint", "to-modelica", "to-dae", "step"],
+        choices: ["inspect", "summary", "lint", "to-modelica", "to-dae", "step", "simulate"],
         demandOption: true,
       })
       .positional("files", {
@@ -34,12 +42,32 @@ export const CCommand: CommandModule<Record<string, unknown>, Record<string, unk
       })
       .option("out", {
         alias: ["o", "output"],
-        description: "Output file path (e.g. for Modelica export)",
+        description: "Output file path (e.g. for Modelica export or simulation JSON)",
         type: "string",
       })
       .option("include", {
         description: "Header include directive name for Modelica external annotation",
         type: "string",
+      })
+      .option("start", {
+        description: "Simulation start time (s)",
+        type: "number",
+        default: 0,
+      })
+      .option("stop", {
+        description: "Simulation stop time (s)",
+        type: "number",
+        default: 1.0,
+      })
+      .option("dt", {
+        description: "Simulation time step (s)",
+        type: "number",
+        default: 0.01,
+      })
+      .option("backend", {
+        description: "Simulation execution backend (auto, wasm, ts)",
+        choices: ["auto", "wasm", "ts"] as const,
+        default: "auto",
       });
   },
   handler: async (argv) => {
@@ -47,6 +75,11 @@ export const CCommand: CommandModule<Record<string, unknown>, Record<string, unk
     const files = (argv["files"] as string[]) ?? [];
     const out = argv["out"] as string | undefined;
     const includeDirective = argv["include"] as string | undefined;
+    const startTime = typeof argv["start"] === "number" ? argv["start"] : 0;
+    const stopTime = typeof argv["stop"] === "number" ? argv["stop"] : 1.0;
+    const dt = typeof argv["dt"] === "number" ? argv["dt"] : 0.01;
+    const backend: "auto" | "wasm" | "ts" =
+      argv["backend"] === "wasm" || argv["backend"] === "ts" ? argv["backend"] : "auto";
 
     if (files.length === 0) {
       console.error("[c] Error: No input C files (.c, .h) specified.");
@@ -130,6 +163,43 @@ export const CCommand: CommandModule<Record<string, unknown>, Record<string, unk
           console.log(`  Real states: ${compiled.numRealStates}, Int states: ${compiled.numIntStates}`);
           console.log(`  Referenced ports: ${compiled.referencedPorts.join(", ") || "none"}`);
           console.log(`  Assigned ports: ${compiled.assignedPorts.join(", ") || "none"}`);
+          break;
+        }
+
+        case "simulate": {
+          const res = await simulateCRoutine(content, { startTime, stopTime, dt, backend });
+          console.log(
+            `[c] Simulated '${res.routineName}' (${res.t.length} steps, t=[${startTime}, ${stopTime}], dt=${dt})`,
+          );
+          console.log(`  Tracked signals: ${res.states.join(", ") || "none"}`);
+          const lastRow = res.y[res.y.length - 1] ?? [];
+          for (let i = 0; i < res.states.length; i++) {
+            console.log(`  ${res.states[i]} = ${lastRow[i] ?? 0}`);
+          }
+          if (res.stdout && res.stdout.length > 0) {
+            console.log("  Stdout:");
+            for (const line of res.stdout) {
+              process.stdout.write(`    ${line.endsWith("\n") ? line : `${line}\n`}`);
+            }
+          }
+          if (res.stderr && res.stderr.length > 0) {
+            console.error("  Stderr:");
+            for (const line of res.stderr) {
+              process.stderr.write(`    ${line.endsWith("\n") ? line : `${line}\n`}`);
+            }
+          }
+          if (res.assertions && res.assertions.length > 0) {
+            console.error("  Assertion failures:");
+            for (const msg of res.assertions) {
+              console.error(`    ${msg}`);
+            }
+            process.exitCode = 1;
+          }
+          if (out) {
+            writeOrPreviewTextOutput(JSON.stringify(res, null, 2), out, {
+              writtenMessage: (resolvedOut) => `[c] Saved simulation results to ${resolvedOut}`,
+            });
+          }
           break;
         }
       }

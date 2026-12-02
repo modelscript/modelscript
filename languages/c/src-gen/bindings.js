@@ -578,8 +578,8 @@ export class NativeRuntime {
   }
 }
 export const SYNTAX_NAMES =
-  typeof ["ERROR","/[ \\t\\r\\n]+/","/\\/\\/[^\\n]*/","/\\/\\*([^*]|\\*+[^*/])*\\*+\\//","\";\"","\"__attribute__\"","\"(\"","\")\"","\",\"","\":\"","\"=\"","\".\"","\"->\"","\"+\"","\"-\"","\"*\"","\"/\"","\"[\"","\"]\"","\"typedef\"","\"extern\"","\"static\"","\"auto\"","\"register\"","\"const\"","\"volatile\"","\"restrict\"","\"_Atomic\"","\"inline\"","\"_Noreturn\"","\"void\"","\"char\"","\"short\"","\"int\"","\"long\"","\"float\"","\"double\"","\"signed\"","\"unsigned\"","\"_Bool\"","\"_Complex\"","\"_Imaginary\"","\"bool\"","\"size_t\"","\"uint8_t\"","\"uint16_t\"","\"uint32_t\"","\"uint64_t\"","\"int8_t\"","\"int16_t\"","\"int32_t\"","\"int64_t\"","\"float32_t\"","\"float64_t\"","\"struct\"","\"union\"","\"{\"","\"}\"","\"enum\"","\"...\"","\"if\"","\"else\"","\"switch\"","\"case\"","\"default\"","\"goto\"","\"while\"","\"do\"","\"for\"","\"return\"","\"break\"","\"continue\"","\"+=\"","\"-=\"","\"*=\"","\"/=\"","\"%=\"","\"&=\"","\"|=\"","\"^=\"","\"<<=\"","\">>=\"","\"?\"","\"||\"","\"&&\"","\"|\"","\"^\"","\"&\"","\"==\"","\"!=\"","\"<\"","\"<=\"","\">\"","\">=\"","\"<<\"","\">>\"","\"%\"","\"!\"","\"~\"","\"++\"","\"--\"","\"sizeof\"","/[A-Za-z_][A-Za-z0-9_]*/","/(?:0[xX][0-9a-fA-F]+(?:\\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/'(?:[^'\\\\]|\\\\.)*'/","SourceFile","Declaration","_DeclSpecifiers","AttributeSpecifier","_AttributeToken","StorageClassSpecifier","TypeQualifier","FunctionSpecifier","AtomicTypeSpecifier","TypeSpecifier","PrimitiveType","TypedefName","TypeName","AbstractDeclarator","StructSpecifier","UnionSpecifier","StructDeclarationList","StructFieldDeclaration","StructDeclaratorList","StructDeclarator","EnumSpecifier","EnumeratorList","Enumerator","InitDeclaratorList","InitDeclarator","InitializerList","Designator","DesignatedInitializer","Declarator","_PointerPrefix","VariableDeclarator","ArrayDeclarator","FunctionDeclarator","FunctionPointerDeclarator","ParameterList","ParameterDeclaration","FunctionDefinition","Statement","CompoundStatement","ExpressionStatement","IfStatement","_OptionalElse","SwitchStatement","CaseClause","DefaultClause","LabeledStatement","GotoStatement","WhileStatement","DoWhileStatement","ForStatement","ReturnStatement","BreakStatement","ContinueStatement","Expression","AssignmentExpression","ConditionalExpression","BinaryExpression","CastExpression","UnaryExpression","PostfixExpression","CompoundLiteral","CallExpression","ArgumentList","SubscriptExpression","MemberExpression","PointerMemberExpression","PostfixIncrement","PrimaryExpression","_START","_(FunctionDefinition | Declaration | Statement)","_(FunctionDefinition | Declaration | Statement)*","_(TypeQualifier | AttributeSpecifier)","_(TypeQualifier | AttributeSpecifier)*","_InitDeclaratorList?","_(StorageClassSpecifier | TypeQualifier |_77a80ce7","_(StorageClassSpecifier | TypeQualifier |_2a8c26b7","__AttributeToken*","_(IDENTIFIER | NUMBER | STRING_LITERAL | _bf6cd9c7","_(\"typedef\" | \"extern\" | \"static\" | \"auto_b643c73f","_(\"const\" | \"volatile\" | \"restrict\" | \"_Atomic\")","_(\"inline\" | \"_Noreturn\")","_(PrimitiveType | AtomicTypeSpecifier | S_26849e81","_(\"void\" | \"char\" | \"short\" | \"int\" | \"lo_c0f355d2","_(\"char\" | \"short\" | \"int\" | \"long\")","_TypeQualifier*","_AbstractDeclarator?","_(\"*\" TypeQualifier*)+","_Expression?","_(\"[\" Expression? \"]\")+","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_67ad596d","_ParameterList?","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_87e39c16","_(((\"*\" TypeQualifier*)+ ((\"[\" Expression_42fd92ae","_StructDeclarationList?","_((IDENTIFIER StructDeclarationList?) | S_e9f6e0ad","_StructFieldDeclaration*","_(\",\" StructDeclarator)*","_(\":\" Expression)?","_((Declarator (\":\" Expression)?) | (\":\" E_87ef69ef","_EnumeratorList?","_((IDENTIFIER EnumeratorList?) | EnumeratorList)","_(\",\" Enumerator)*","_\",\"?","_(\"=\" Expression)?","_(\",\" InitDeclarator)*","_AttributeSpecifier*","_(InitializerList | Expression)","_(\"=\" (InitializerList | Expression))?","_(DesignatedInitializer | InitializerList_41f36ffa","_(\",\" (DesignatedInitializer | Initialize_b5e3ec5f","_((DesignatedInitializer | InitializerLis_acfd4159","_((\".\" IDENTIFIER) | (\"[\" Expression \"]\"))","_Designator+","_(InitializerList | Expression)_1","_(FunctionPointerDeclarator | FunctionDec_cb2846aa","_(\"*\" TypeQualifier*)*","_Expression?_1","_(\"[\" Expression? \"]\")+_1","_ParameterList?_1","_IDENTIFIER?","_(\",\" ParameterDeclaration)*","_(\",\" \"...\")?","_((ParameterDeclaration (\",\" ParameterDec_cdb40810","_(Declarator | AbstractDeclarator)","_(Declarator | AbstractDeclarator)?","_(CompoundStatement | ExpressionStatement_26238b77","_(Declaration | Statement)","_(Declaration | Statement)*","_Expression?_2","_(\"else\" Statement)?","_(Declaration | ExpressionStatement)","_Expression?_3","_Expression?_4","_Expression?_5","_(AssignmentExpression | ConditionalExpre_89c073fe","_(\"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" _1957784f","_((Expression \"||\" Expression) | (Express_27a86f5a","_(\"==\" | \"!=\")","_(\"<\" | \"<=\" | \">\" | \">=\")","_(\"<<\" | \">>\")","_(\"+\" | \"-\")","_(\"*\" | \"/\" | \"%\")","_(\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\")","_(((\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\") Ex_3b8ee453","_(\"++\" | \"--\")","_(TypeName | Expression)","_(CallExpression | SubscriptExpression | _2aeaf3ee","_ArgumentList?","_(\",\" Expression)*","_(\"++\" | \"--\")_1","_(IDENTIFIER | NUMBER | STRING_LITERAL | _d79dc57b","IDENTIFIER","NUMBER","STRING_LITERAL","CHAR_LITERAL","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
-    ? ["ERROR","/[ \\t\\r\\n]+/","/\\/\\/[^\\n]*/","/\\/\\*([^*]|\\*+[^*/])*\\*+\\//","\";\"","\"__attribute__\"","\"(\"","\")\"","\",\"","\":\"","\"=\"","\".\"","\"->\"","\"+\"","\"-\"","\"*\"","\"/\"","\"[\"","\"]\"","\"typedef\"","\"extern\"","\"static\"","\"auto\"","\"register\"","\"const\"","\"volatile\"","\"restrict\"","\"_Atomic\"","\"inline\"","\"_Noreturn\"","\"void\"","\"char\"","\"short\"","\"int\"","\"long\"","\"float\"","\"double\"","\"signed\"","\"unsigned\"","\"_Bool\"","\"_Complex\"","\"_Imaginary\"","\"bool\"","\"size_t\"","\"uint8_t\"","\"uint16_t\"","\"uint32_t\"","\"uint64_t\"","\"int8_t\"","\"int16_t\"","\"int32_t\"","\"int64_t\"","\"float32_t\"","\"float64_t\"","\"struct\"","\"union\"","\"{\"","\"}\"","\"enum\"","\"...\"","\"if\"","\"else\"","\"switch\"","\"case\"","\"default\"","\"goto\"","\"while\"","\"do\"","\"for\"","\"return\"","\"break\"","\"continue\"","\"+=\"","\"-=\"","\"*=\"","\"/=\"","\"%=\"","\"&=\"","\"|=\"","\"^=\"","\"<<=\"","\">>=\"","\"?\"","\"||\"","\"&&\"","\"|\"","\"^\"","\"&\"","\"==\"","\"!=\"","\"<\"","\"<=\"","\">\"","\">=\"","\"<<\"","\">>\"","\"%\"","\"!\"","\"~\"","\"++\"","\"--\"","\"sizeof\"","/[A-Za-z_][A-Za-z0-9_]*/","/(?:0[xX][0-9a-fA-F]+(?:\\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/'(?:[^'\\\\]|\\\\.)*'/","SourceFile","Declaration","_DeclSpecifiers","AttributeSpecifier","_AttributeToken","StorageClassSpecifier","TypeQualifier","FunctionSpecifier","AtomicTypeSpecifier","TypeSpecifier","PrimitiveType","TypedefName","TypeName","AbstractDeclarator","StructSpecifier","UnionSpecifier","StructDeclarationList","StructFieldDeclaration","StructDeclaratorList","StructDeclarator","EnumSpecifier","EnumeratorList","Enumerator","InitDeclaratorList","InitDeclarator","InitializerList","Designator","DesignatedInitializer","Declarator","_PointerPrefix","VariableDeclarator","ArrayDeclarator","FunctionDeclarator","FunctionPointerDeclarator","ParameterList","ParameterDeclaration","FunctionDefinition","Statement","CompoundStatement","ExpressionStatement","IfStatement","_OptionalElse","SwitchStatement","CaseClause","DefaultClause","LabeledStatement","GotoStatement","WhileStatement","DoWhileStatement","ForStatement","ReturnStatement","BreakStatement","ContinueStatement","Expression","AssignmentExpression","ConditionalExpression","BinaryExpression","CastExpression","UnaryExpression","PostfixExpression","CompoundLiteral","CallExpression","ArgumentList","SubscriptExpression","MemberExpression","PointerMemberExpression","PostfixIncrement","PrimaryExpression","_START","_(FunctionDefinition | Declaration | Statement)","_(FunctionDefinition | Declaration | Statement)*","_(TypeQualifier | AttributeSpecifier)","_(TypeQualifier | AttributeSpecifier)*","_InitDeclaratorList?","_(StorageClassSpecifier | TypeQualifier |_77a80ce7","_(StorageClassSpecifier | TypeQualifier |_2a8c26b7","__AttributeToken*","_(IDENTIFIER | NUMBER | STRING_LITERAL | _bf6cd9c7","_(\"typedef\" | \"extern\" | \"static\" | \"auto_b643c73f","_(\"const\" | \"volatile\" | \"restrict\" | \"_Atomic\")","_(\"inline\" | \"_Noreturn\")","_(PrimitiveType | AtomicTypeSpecifier | S_26849e81","_(\"void\" | \"char\" | \"short\" | \"int\" | \"lo_c0f355d2","_(\"char\" | \"short\" | \"int\" | \"long\")","_TypeQualifier*","_AbstractDeclarator?","_(\"*\" TypeQualifier*)+","_Expression?","_(\"[\" Expression? \"]\")+","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_67ad596d","_ParameterList?","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_87e39c16","_(((\"*\" TypeQualifier*)+ ((\"[\" Expression_42fd92ae","_StructDeclarationList?","_((IDENTIFIER StructDeclarationList?) | S_e9f6e0ad","_StructFieldDeclaration*","_(\",\" StructDeclarator)*","_(\":\" Expression)?","_((Declarator (\":\" Expression)?) | (\":\" E_87ef69ef","_EnumeratorList?","_((IDENTIFIER EnumeratorList?) | EnumeratorList)","_(\",\" Enumerator)*","_\",\"?","_(\"=\" Expression)?","_(\",\" InitDeclarator)*","_AttributeSpecifier*","_(InitializerList | Expression)","_(\"=\" (InitializerList | Expression))?","_(DesignatedInitializer | InitializerList_41f36ffa","_(\",\" (DesignatedInitializer | Initialize_b5e3ec5f","_((DesignatedInitializer | InitializerLis_acfd4159","_((\".\" IDENTIFIER) | (\"[\" Expression \"]\"))","_Designator+","_(InitializerList | Expression)_1","_(FunctionPointerDeclarator | FunctionDec_cb2846aa","_(\"*\" TypeQualifier*)*","_Expression?_1","_(\"[\" Expression? \"]\")+_1","_ParameterList?_1","_IDENTIFIER?","_(\",\" ParameterDeclaration)*","_(\",\" \"...\")?","_((ParameterDeclaration (\",\" ParameterDec_cdb40810","_(Declarator | AbstractDeclarator)","_(Declarator | AbstractDeclarator)?","_(CompoundStatement | ExpressionStatement_26238b77","_(Declaration | Statement)","_(Declaration | Statement)*","_Expression?_2","_(\"else\" Statement)?","_(Declaration | ExpressionStatement)","_Expression?_3","_Expression?_4","_Expression?_5","_(AssignmentExpression | ConditionalExpre_89c073fe","_(\"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" _1957784f","_((Expression \"||\" Expression) | (Express_27a86f5a","_(\"==\" | \"!=\")","_(\"<\" | \"<=\" | \">\" | \">=\")","_(\"<<\" | \">>\")","_(\"+\" | \"-\")","_(\"*\" | \"/\" | \"%\")","_(\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\")","_(((\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\") Ex_3b8ee453","_(\"++\" | \"--\")","_(TypeName | Expression)","_(CallExpression | SubscriptExpression | _2aeaf3ee","_ArgumentList?","_(\",\" Expression)*","_(\"++\" | \"--\")_1","_(IDENTIFIER | NUMBER | STRING_LITERAL | _d79dc57b","IDENTIFIER","NUMBER","STRING_LITERAL","CHAR_LITERAL","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
+  typeof ["ERROR","/[ \\t\\r\\n]+/","/\\/\\/[^\\n]*/","/\\/\\*([^*]|\\*+[^*/])*\\*+\\//","\";\"","\"_Static_assert\"","\"static_assert\"","\"(\"","\",\"","\")\"","\"_Alignas\"","\"alignas\"","\"__attribute__\"","\":\"","\"=\"","\".\"","\"->\"","\"+\"","\"-\"","\"*\"","\"/\"","\"[\"","\"]\"","\"typedef\"","\"extern\"","\"static\"","\"auto\"","\"register\"","\"const\"","\"volatile\"","\"restrict\"","\"_Atomic\"","\"inline\"","\"_Noreturn\"","\"void\"","\"char\"","\"short\"","\"int\"","\"long\"","\"float\"","\"double\"","\"signed\"","\"unsigned\"","\"_Bool\"","\"_Complex\"","\"_Imaginary\"","\"bool\"","\"size_t\"","\"uint8_t\"","\"uint16_t\"","\"uint32_t\"","\"uint64_t\"","\"int8_t\"","\"int16_t\"","\"int32_t\"","\"int64_t\"","\"float32_t\"","\"float64_t\"","\"struct\"","\"union\"","\"{\"","\"}\"","\"enum\"","\"...\"","\"if\"","\"else\"","\"switch\"","\"case\"","\"default\"","\"goto\"","\"while\"","\"do\"","\"for\"","\"return\"","\"break\"","\"continue\"","\"+=\"","\"-=\"","\"*=\"","\"/=\"","\"%=\"","\"&=\"","\"|=\"","\"^=\"","\"<<=\"","\">>=\"","\"?\"","\"||\"","\"&&\"","\"|\"","\"^\"","\"&\"","\"==\"","\"!=\"","\"<\"","\"<=\"","\">\"","\">=\"","\"<<\"","\">>\"","\"%\"","\"!\"","\"~\"","\"++\"","\"--\"","\"sizeof\"","\"_Alignof\"","\"alignof\"","\"_Generic\"","/[A-Za-z_][A-Za-z0-9_]*/","/(?:0[xX][0-9a-fA-F]+(?:\\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/'(?:[^'\\\\]|\\\\.)*'/","SourceFile","Declaration","StaticAssertDeclaration","AlignasSpecifier","_DeclSpecifiers","AttributeSpecifier","_AttributeToken","StorageClassSpecifier","TypeQualifier","FunctionSpecifier","AtomicTypeSpecifier","TypeSpecifier","PrimitiveType","TypedefName","TypeName","AbstractDeclarator","StructSpecifier","UnionSpecifier","StructDeclarationList","StructFieldDeclaration","StructDeclaratorList","StructDeclarator","EnumSpecifier","EnumeratorList","Enumerator","InitDeclaratorList","InitDeclarator","InitializerList","Designator","DesignatedInitializer","Declarator","ArrayPointerDeclarator","_PointerPrefix","VariableDeclarator","ArrayDeclarator","FunctionDeclarator","FunctionPointerDeclarator","ParameterList","ParameterDeclaration","FuncReturningFuncPtrDeclarator","FunctionDefinition","Statement","CompoundStatement","ExpressionStatement","CommaExpression","IfStatement","_OptionalElse","SwitchStatement","CaseClause","DefaultClause","LabeledStatement","GotoStatement","WhileStatement","DoWhileStatement","ForStatement","ReturnStatement","BreakStatement","ContinueStatement","Expression","AssignmentExpression","ConditionalExpression","BinaryExpression","CastExpression","UnaryExpression","PostfixExpression","CompoundLiteral","CallExpression","ArgumentList","SubscriptExpression","MemberExpression","PointerMemberExpression","PostfixIncrement","PrimaryExpression","GenericSelection","GenericAssociation","_START","_(FunctionDefinition | Declaration | Statement)","_(FunctionDefinition | Declaration | Statement)*","_(TypeQualifier | AttributeSpecifier)","_(TypeQualifier | AttributeSpecifier)*","_InitDeclaratorList?","_(\"_Static_assert\" | \"static_assert\")","_(\",\" STRING_LITERAL)?","_(\"_Alignas\" | \"alignas\")","_(TypeName | Expression)","_(StorageClassSpecifier | TypeQualifier |_3b34090c","_(StorageClassSpecifier | TypeQualifier |_58ea66d2","__AttributeToken*","_(IDENTIFIER | NUMBER | STRING_LITERAL | _bf6cd9c7","_(\"typedef\" | \"extern\" | \"static\" | \"auto_b643c73f","_(\"const\" | \"volatile\" | \"restrict\" | \"_Atomic\")","_(\"inline\" | \"_Noreturn\")","_(PrimitiveType | AtomicTypeSpecifier | S_26849e81","_(\"void\" | \"char\" | \"short\" | \"int\" | \"lo_fba0dc7d","_(\"char\" | \"short\" | \"int\" | \"long\")","_(\"float\" | \"double\")","_TypeQualifier*","_AbstractDeclarator?","_(\"*\" TypeQualifier*)+","_Expression?","_(\"[\" Expression? \"]\")+","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_67ad596d","_ParameterList?","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_87e39c16","_(((\"*\" TypeQualifier*)+ ((\"[\" Expression_42fd92ae","_StructDeclarationList?","_((IDENTIFIER StructDeclarationList?) | S_e9f6e0ad","_(StructFieldDeclaration | StaticAssertDe_86daadc9","_(StructFieldDeclaration | StaticAssertDe_2d3fbc59","_(TypeQualifier | AlignasSpecifier)","_(TypeQualifier | AlignasSpecifier)*","_StructDeclaratorList?","_(\",\" StructDeclarator)*","_(\":\" Expression)?","_((Declarator (\":\" Expression)?) | (\":\" E_87ef69ef","_EnumeratorList?","_((IDENTIFIER EnumeratorList?) | EnumeratorList)","_(\",\" Enumerator)*","_\",\"?","_(\"=\" Expression)?","_(\",\" InitDeclarator)*","_AttributeSpecifier*","_(InitializerList | Expression)","_(\"=\" (InitializerList | Expression))?","_(DesignatedInitializer | InitializerList_41f36ffa","_(\",\" (DesignatedInitializer | Initialize_b5e3ec5f","_((DesignatedInitializer | InitializerLis_acfd4159","_((\".\" IDENTIFIER) | (\"[\" Expression \"]\"))","_Designator+","_(InitializerList | Expression)_1","_(FunctionPointerDeclarator | ArrayPointe_d8a8ba93","_Expression?_1","_(\"[\" Expression? \"]\")+_1","_(\"*\" TypeQualifier*)*","_ParameterList?_1","_IDENTIFIER?","_(\"[\" Expression? \"]\")*","_(\",\" ParameterDeclaration)*","_(\",\" \"...\")?","_((ParameterDeclaration (\",\" ParameterDec_cdb40810","_(Declarator | AbstractDeclarator)","_(Declarator | AbstractDeclarator)?","_ParameterList?_2","_(FunctionDeclarator | FuncReturningFuncP_03f8991e","_(CompoundStatement | ExpressionStatement_08bd2ff3","_(Declaration | Statement)","_(Declaration | Statement)*","_(CommaExpression | Expression)","_(CommaExpression | Expression)?","_(\",\" Expression)*","_(\"else\" Statement)?","_(Declaration | ExpressionStatement)","_Expression?_2","_(CommaExpression | Expression)_1","_(CommaExpression | Expression)?_1","_Expression?_3","_(AssignmentExpression | ConditionalExpre_89c073fe","_(\"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" _1957784f","_((Expression \"||\" Expression) | (Express_27a86f5a","_(\"==\" | \"!=\")","_(\"<\" | \"<=\" | \">\" | \">=\")","_(\"<<\" | \">>\")","_(\"+\" | \"-\")","_(\"*\" | \"/\" | \"%\")","_(\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\")","_(((\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\") Un_70faca27","_(\"++\" | \"--\")","_(TypeName | Expression)_1","_(\"_Alignof\" | \"alignof\")","_(CallExpression | SubscriptExpression | _2aeaf3ee","_ArgumentList?","_(\"++\" | \"--\")_1","_(IDENTIFIER | NUMBER | STRING_LITERAL | _0f080db2","_(CommaExpression | Expression)_2","_(\",\" GenericAssociation)*","_((\"default\" \":\" Expression) | (TypeName _dd7cae86","IDENTIFIER","NUMBER","STRING_LITERAL","CHAR_LITERAL","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
+    ? ["ERROR","/[ \\t\\r\\n]+/","/\\/\\/[^\\n]*/","/\\/\\*([^*]|\\*+[^*/])*\\*+\\//","\";\"","\"_Static_assert\"","\"static_assert\"","\"(\"","\",\"","\")\"","\"_Alignas\"","\"alignas\"","\"__attribute__\"","\":\"","\"=\"","\".\"","\"->\"","\"+\"","\"-\"","\"*\"","\"/\"","\"[\"","\"]\"","\"typedef\"","\"extern\"","\"static\"","\"auto\"","\"register\"","\"const\"","\"volatile\"","\"restrict\"","\"_Atomic\"","\"inline\"","\"_Noreturn\"","\"void\"","\"char\"","\"short\"","\"int\"","\"long\"","\"float\"","\"double\"","\"signed\"","\"unsigned\"","\"_Bool\"","\"_Complex\"","\"_Imaginary\"","\"bool\"","\"size_t\"","\"uint8_t\"","\"uint16_t\"","\"uint32_t\"","\"uint64_t\"","\"int8_t\"","\"int16_t\"","\"int32_t\"","\"int64_t\"","\"float32_t\"","\"float64_t\"","\"struct\"","\"union\"","\"{\"","\"}\"","\"enum\"","\"...\"","\"if\"","\"else\"","\"switch\"","\"case\"","\"default\"","\"goto\"","\"while\"","\"do\"","\"for\"","\"return\"","\"break\"","\"continue\"","\"+=\"","\"-=\"","\"*=\"","\"/=\"","\"%=\"","\"&=\"","\"|=\"","\"^=\"","\"<<=\"","\">>=\"","\"?\"","\"||\"","\"&&\"","\"|\"","\"^\"","\"&\"","\"==\"","\"!=\"","\"<\"","\"<=\"","\">\"","\">=\"","\"<<\"","\">>\"","\"%\"","\"!\"","\"~\"","\"++\"","\"--\"","\"sizeof\"","\"_Alignof\"","\"alignof\"","\"_Generic\"","/[A-Za-z_][A-Za-z0-9_]*/","/(?:0[xX][0-9a-fA-F]+(?:\\.[0-9a-fA-F]*)?(?:[pP][+-]?[0-9]+)?|0[bB][01]+|0[0-7]+|(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)[fFlLuU]*/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/'(?:[^'\\\\]|\\\\.)*'/","SourceFile","Declaration","StaticAssertDeclaration","AlignasSpecifier","_DeclSpecifiers","AttributeSpecifier","_AttributeToken","StorageClassSpecifier","TypeQualifier","FunctionSpecifier","AtomicTypeSpecifier","TypeSpecifier","PrimitiveType","TypedefName","TypeName","AbstractDeclarator","StructSpecifier","UnionSpecifier","StructDeclarationList","StructFieldDeclaration","StructDeclaratorList","StructDeclarator","EnumSpecifier","EnumeratorList","Enumerator","InitDeclaratorList","InitDeclarator","InitializerList","Designator","DesignatedInitializer","Declarator","ArrayPointerDeclarator","_PointerPrefix","VariableDeclarator","ArrayDeclarator","FunctionDeclarator","FunctionPointerDeclarator","ParameterList","ParameterDeclaration","FuncReturningFuncPtrDeclarator","FunctionDefinition","Statement","CompoundStatement","ExpressionStatement","CommaExpression","IfStatement","_OptionalElse","SwitchStatement","CaseClause","DefaultClause","LabeledStatement","GotoStatement","WhileStatement","DoWhileStatement","ForStatement","ReturnStatement","BreakStatement","ContinueStatement","Expression","AssignmentExpression","ConditionalExpression","BinaryExpression","CastExpression","UnaryExpression","PostfixExpression","CompoundLiteral","CallExpression","ArgumentList","SubscriptExpression","MemberExpression","PointerMemberExpression","PostfixIncrement","PrimaryExpression","GenericSelection","GenericAssociation","_START","_(FunctionDefinition | Declaration | Statement)","_(FunctionDefinition | Declaration | Statement)*","_(TypeQualifier | AttributeSpecifier)","_(TypeQualifier | AttributeSpecifier)*","_InitDeclaratorList?","_(\"_Static_assert\" | \"static_assert\")","_(\",\" STRING_LITERAL)?","_(\"_Alignas\" | \"alignas\")","_(TypeName | Expression)","_(StorageClassSpecifier | TypeQualifier |_3b34090c","_(StorageClassSpecifier | TypeQualifier |_58ea66d2","__AttributeToken*","_(IDENTIFIER | NUMBER | STRING_LITERAL | _bf6cd9c7","_(\"typedef\" | \"extern\" | \"static\" | \"auto_b643c73f","_(\"const\" | \"volatile\" | \"restrict\" | \"_Atomic\")","_(\"inline\" | \"_Noreturn\")","_(PrimitiveType | AtomicTypeSpecifier | S_26849e81","_(\"void\" | \"char\" | \"short\" | \"int\" | \"lo_fba0dc7d","_(\"char\" | \"short\" | \"int\" | \"long\")","_(\"float\" | \"double\")","_TypeQualifier*","_AbstractDeclarator?","_(\"*\" TypeQualifier*)+","_Expression?","_(\"[\" Expression? \"]\")+","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_67ad596d","_ParameterList?","_((\"[\" Expression? \"]\")+ | (\"(\" Parameter_87e39c16","_(((\"*\" TypeQualifier*)+ ((\"[\" Expression_42fd92ae","_StructDeclarationList?","_((IDENTIFIER StructDeclarationList?) | S_e9f6e0ad","_(StructFieldDeclaration | StaticAssertDe_86daadc9","_(StructFieldDeclaration | StaticAssertDe_2d3fbc59","_(TypeQualifier | AlignasSpecifier)","_(TypeQualifier | AlignasSpecifier)*","_StructDeclaratorList?","_(\",\" StructDeclarator)*","_(\":\" Expression)?","_((Declarator (\":\" Expression)?) | (\":\" E_87ef69ef","_EnumeratorList?","_((IDENTIFIER EnumeratorList?) | EnumeratorList)","_(\",\" Enumerator)*","_\",\"?","_(\"=\" Expression)?","_(\",\" InitDeclarator)*","_AttributeSpecifier*","_(InitializerList | Expression)","_(\"=\" (InitializerList | Expression))?","_(DesignatedInitializer | InitializerList_41f36ffa","_(\",\" (DesignatedInitializer | Initialize_b5e3ec5f","_((DesignatedInitializer | InitializerLis_acfd4159","_((\".\" IDENTIFIER) | (\"[\" Expression \"]\"))","_Designator+","_(InitializerList | Expression)_1","_(FunctionPointerDeclarator | ArrayPointe_d8a8ba93","_Expression?_1","_(\"[\" Expression? \"]\")+_1","_(\"*\" TypeQualifier*)*","_ParameterList?_1","_IDENTIFIER?","_(\"[\" Expression? \"]\")*","_(\",\" ParameterDeclaration)*","_(\",\" \"...\")?","_((ParameterDeclaration (\",\" ParameterDec_cdb40810","_(Declarator | AbstractDeclarator)","_(Declarator | AbstractDeclarator)?","_ParameterList?_2","_(FunctionDeclarator | FuncReturningFuncP_03f8991e","_(CompoundStatement | ExpressionStatement_08bd2ff3","_(Declaration | Statement)","_(Declaration | Statement)*","_(CommaExpression | Expression)","_(CommaExpression | Expression)?","_(\",\" Expression)*","_(\"else\" Statement)?","_(Declaration | ExpressionStatement)","_Expression?_2","_(CommaExpression | Expression)_1","_(CommaExpression | Expression)?_1","_Expression?_3","_(AssignmentExpression | ConditionalExpre_89c073fe","_(\"=\" | \"+=\" | \"-=\" | \"*=\" | \"/=\" | \"%=\" _1957784f","_((Expression \"||\" Expression) | (Express_27a86f5a","_(\"==\" | \"!=\")","_(\"<\" | \"<=\" | \">\" | \">=\")","_(\"<<\" | \">>\")","_(\"+\" | \"-\")","_(\"*\" | \"/\" | \"%\")","_(\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\")","_(((\"-\" | \"+\" | \"!\" | \"~\" | \"*\" | \"&\") Un_70faca27","_(\"++\" | \"--\")","_(TypeName | Expression)_1","_(\"_Alignof\" | \"alignof\")","_(CallExpression | SubscriptExpression | _2aeaf3ee","_ArgumentList?","_(\"++\" | \"--\")_1","_(IDENTIFIER | NUMBER | STRING_LITERAL | _0f080db2","_(CommaExpression | Expression)_2","_(\",\" GenericAssociation)*","_((\"default\" \":\" Expression) | (TypeName _dd7cae86","IDENTIFIER","NUMBER","STRING_LITERAL","CHAR_LITERAL","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
     : [];
 export const LINT_MESSAGES =
   typeof {} !== "undefined"
@@ -593,7 +593,7 @@ export const LINT_CODES =
   typeof {} !== "undefined" ? {} : {};
 export const EXTRAS_PATTERN = "\\s";
 export const FIELD_NAMES =
-  typeof {"type":1,"declarators":2,"storage":3,"name":4,"declarator":5,"body":6,"bitWidth":7,"value":8,"initializer":9,"field":10,"index":11,"size":12,"parameters":13,"abstractDeclarator":14,"returnType":15,"expr":16,"condition":17,"consequence":18,"alternative":19,"label":20,"init":21,"step":22,"left":23,"operator":24,"right":25,"operand":26,"callee":27,"arguments":28,"array":29,"target":30,"number":31,"string":32,"char":33,"expression":34} !== "undefined" ? {"type":1,"declarators":2,"storage":3,"name":4,"declarator":5,"body":6,"bitWidth":7,"value":8,"initializer":9,"field":10,"index":11,"size":12,"parameters":13,"abstractDeclarator":14,"returnType":15,"expr":16,"condition":17,"consequence":18,"alternative":19,"label":20,"init":21,"step":22,"left":23,"operator":24,"right":25,"operand":26,"callee":27,"arguments":28,"array":29,"target":30,"number":31,"string":32,"char":33,"expression":34} : {};
+  typeof {"type":1,"declarators":2,"condition":3,"message":4,"alignment":5,"storage":6,"name":7,"declarator":8,"body":9,"bitWidth":10,"value":11,"initializer":12,"field":13,"index":14,"size":15,"parameters":16,"abstractDeclarator":17,"retParams":18,"returnType":19,"expr":20,"consequence":21,"alternative":22,"label":23,"init":24,"step":25,"left":26,"operator":27,"right":28,"operand":29,"callee":30,"arguments":31,"array":32,"target":33,"number":34,"string":35,"char":36,"expression":37,"controlling":38} !== "undefined" ? {"type":1,"declarators":2,"condition":3,"message":4,"alignment":5,"storage":6,"name":7,"declarator":8,"body":9,"bitWidth":10,"value":11,"initializer":12,"field":13,"index":14,"size":15,"parameters":16,"abstractDeclarator":17,"retParams":18,"returnType":19,"expr":20,"consequence":21,"alternative":22,"label":23,"init":24,"step":25,"left":26,"operator":27,"right":28,"operand":29,"callee":30,"arguments":31,"array":32,"target":33,"number":34,"string":35,"char":36,"expression":37,"controlling":38} : {};
 let ID_TO_FIELD_NAME = null;
 export function getFieldNameById(id) {
   if (ID_TO_FIELD_NAME === null) {
@@ -7194,86 +7194,93 @@ export const semanticLegend = { tokenTypes: ["keyword","type","class","variable"
 
 export const SyntaxKind = {
   ERROR: 0,
-  SourceFile: 106,
-  Declaration: 107,
-  DeclSpecifiers: 108,
-  _DeclSpecifiers: 108,
-  AttributeSpecifier: 109,
-  AttributeToken: 110,
-  _AttributeToken: 110,
-  StorageClassSpecifier: 111,
-  TypeQualifier: 112,
-  FunctionSpecifier: 113,
-  AtomicTypeSpecifier: 114,
-  TypeSpecifier: 115,
-  PrimitiveType: 116,
-  TypedefName: 117,
-  TypeName: 118,
-  AbstractDeclarator: 119,
-  StructSpecifier: 120,
-  UnionSpecifier: 121,
-  StructDeclarationList: 122,
-  StructFieldDeclaration: 123,
-  StructDeclaratorList: 124,
-  StructDeclarator: 125,
-  EnumSpecifier: 126,
-  EnumeratorList: 127,
-  Enumerator: 128,
-  InitDeclaratorList: 129,
-  InitDeclarator: 130,
-  InitializerList: 131,
-  Designator: 132,
-  DesignatedInitializer: 133,
-  Declarator: 134,
-  PointerPrefix: 135,
-  _PointerPrefix: 135,
-  VariableDeclarator: 136,
-  ArrayDeclarator: 137,
-  FunctionDeclarator: 138,
-  FunctionPointerDeclarator: 139,
-  ParameterList: 140,
-  ParameterDeclaration: 141,
-  FunctionDefinition: 142,
-  Statement: 143,
-  CompoundStatement: 144,
-  ExpressionStatement: 145,
-  IfStatement: 146,
-  OptionalElse: 147,
-  _OptionalElse: 147,
-  SwitchStatement: 148,
-  CaseClause: 149,
-  DefaultClause: 150,
-  LabeledStatement: 151,
-  GotoStatement: 152,
-  WhileStatement: 153,
-  DoWhileStatement: 154,
-  ForStatement: 155,
-  ReturnStatement: 156,
-  BreakStatement: 157,
-  ContinueStatement: 158,
-  Expression: 159,
-  AssignmentExpression: 160,
-  ConditionalExpression: 161,
-  BinaryExpression: 162,
-  CastExpression: 163,
-  UnaryExpression: 164,
-  PostfixExpression: 165,
-  CompoundLiteral: 166,
-  CallExpression: 167,
-  ArgumentList: 168,
-  SubscriptExpression: 169,
-  MemberExpression: 170,
-  PointerMemberExpression: 171,
-  PostfixIncrement: 172,
-  PrimaryExpression: 173,
-  START: 174,
-  _START: 174,
-  IDENTIFIER: 257,
-  NUMBER: 258,
-  STRINGLITERAL: 259,
-  STRING_LITERAL: 259,
-  CHARLITERAL: 260,
-  CHAR_LITERAL: 260,
+  SourceFile: 113,
+  Declaration: 114,
+  StaticAssertDeclaration: 115,
+  AlignasSpecifier: 116,
+  DeclSpecifiers: 117,
+  _DeclSpecifiers: 117,
+  AttributeSpecifier: 118,
+  AttributeToken: 119,
+  _AttributeToken: 119,
+  StorageClassSpecifier: 120,
+  TypeQualifier: 121,
+  FunctionSpecifier: 122,
+  AtomicTypeSpecifier: 123,
+  TypeSpecifier: 124,
+  PrimitiveType: 125,
+  TypedefName: 126,
+  TypeName: 127,
+  AbstractDeclarator: 128,
+  StructSpecifier: 129,
+  UnionSpecifier: 130,
+  StructDeclarationList: 131,
+  StructFieldDeclaration: 132,
+  StructDeclaratorList: 133,
+  StructDeclarator: 134,
+  EnumSpecifier: 135,
+  EnumeratorList: 136,
+  Enumerator: 137,
+  InitDeclaratorList: 138,
+  InitDeclarator: 139,
+  InitializerList: 140,
+  Designator: 141,
+  DesignatedInitializer: 142,
+  Declarator: 143,
+  ArrayPointerDeclarator: 144,
+  PointerPrefix: 145,
+  _PointerPrefix: 145,
+  VariableDeclarator: 146,
+  ArrayDeclarator: 147,
+  FunctionDeclarator: 148,
+  FunctionPointerDeclarator: 149,
+  ParameterList: 150,
+  ParameterDeclaration: 151,
+  FuncReturningFuncPtrDeclarator: 152,
+  FunctionDefinition: 153,
+  Statement: 154,
+  CompoundStatement: 155,
+  ExpressionStatement: 156,
+  CommaExpression: 157,
+  IfStatement: 158,
+  OptionalElse: 159,
+  _OptionalElse: 159,
+  SwitchStatement: 160,
+  CaseClause: 161,
+  DefaultClause: 162,
+  LabeledStatement: 163,
+  GotoStatement: 164,
+  WhileStatement: 165,
+  DoWhileStatement: 166,
+  ForStatement: 167,
+  ReturnStatement: 168,
+  BreakStatement: 169,
+  ContinueStatement: 170,
+  Expression: 171,
+  AssignmentExpression: 172,
+  ConditionalExpression: 173,
+  BinaryExpression: 174,
+  CastExpression: 175,
+  UnaryExpression: 176,
+  PostfixExpression: 177,
+  CompoundLiteral: 178,
+  CallExpression: 179,
+  ArgumentList: 180,
+  SubscriptExpression: 181,
+  MemberExpression: 182,
+  PointerMemberExpression: 183,
+  PostfixIncrement: 184,
+  PrimaryExpression: 185,
+  GenericSelection: 186,
+  GenericAssociation: 187,
+  START: 188,
+  _START: 188,
+  IDENTIFIER: 289,
+  NUMBER: 290,
+  STRINGLITERAL: 291,
+  STRING_LITERAL: 291,
+  CHARLITERAL: 292,
+  CHAR_LITERAL: 292,
   EOF: 1023,
 };
 
@@ -7282,70 +7289,78 @@ export const FieldId = {
   type: 1,
   Declarators: 2,
   declarators: 2,
-  Storage: 3,
-  storage: 3,
-  Name: 4,
-  name: 4,
-  Declarator: 5,
-  declarator: 5,
-  Body: 6,
-  body: 6,
-  BitWidth: 7,
-  bitWidth: 7,
-  Value: 8,
-  value: 8,
-  Initializer: 9,
-  initializer: 9,
-  Field: 10,
-  field: 10,
-  Index: 11,
-  index: 11,
-  Size: 12,
-  size: 12,
-  Parameters: 13,
-  parameters: 13,
-  AbstractDeclarator: 14,
-  abstractDeclarator: 14,
-  ReturnType: 15,
-  returnType: 15,
-  Expr: 16,
-  expr: 16,
-  Condition: 17,
-  condition: 17,
-  Consequence: 18,
-  consequence: 18,
-  Alternative: 19,
-  alternative: 19,
-  Label: 20,
-  label: 20,
-  Init: 21,
-  init: 21,
-  Step: 22,
-  step: 22,
-  Left: 23,
-  left: 23,
-  Operator: 24,
-  operator: 24,
-  Right: 25,
-  right: 25,
-  Operand: 26,
-  operand: 26,
-  Callee: 27,
-  callee: 27,
-  Arguments: 28,
-  arguments: 28,
-  Array: 29,
-  array: 29,
-  Target: 30,
-  target: 30,
-  NumberNode: 31,
-  number: 31,
-  StringNode: 32,
-  string: 32,
-  Char: 33,
-  char: 33,
-  Expression: 34,
-  expression: 34,
+  Condition: 3,
+  condition: 3,
+  Message: 4,
+  message: 4,
+  Alignment: 5,
+  alignment: 5,
+  Storage: 6,
+  storage: 6,
+  Name: 7,
+  name: 7,
+  Declarator: 8,
+  declarator: 8,
+  Body: 9,
+  body: 9,
+  BitWidth: 10,
+  bitWidth: 10,
+  Value: 11,
+  value: 11,
+  Initializer: 12,
+  initializer: 12,
+  Field: 13,
+  field: 13,
+  Index: 14,
+  index: 14,
+  Size: 15,
+  size: 15,
+  Parameters: 16,
+  parameters: 16,
+  AbstractDeclarator: 17,
+  abstractDeclarator: 17,
+  RetParams: 18,
+  retParams: 18,
+  ReturnType: 19,
+  returnType: 19,
+  Expr: 20,
+  expr: 20,
+  Consequence: 21,
+  consequence: 21,
+  Alternative: 22,
+  alternative: 22,
+  Label: 23,
+  label: 23,
+  Init: 24,
+  init: 24,
+  Step: 25,
+  step: 25,
+  Left: 26,
+  left: 26,
+  Operator: 27,
+  operator: 27,
+  Right: 28,
+  right: 28,
+  Operand: 29,
+  operand: 29,
+  Callee: 30,
+  callee: 30,
+  Arguments: 31,
+  arguments: 31,
+  Array: 32,
+  array: 32,
+  Target: 33,
+  target: 33,
+  NumberNode: 34,
+  number: 34,
+  StringNode: 35,
+  string: 35,
+  Char: 36,
+  char: 36,
+  Expression: 37,
+  expression: 37,
+  Controlling: 38,
+  controlling: 38,
 };
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -7361,221 +7376,242 @@ export function cstKind(node) {
   return node ? normalizeToken(node.type) : "";
 }
 export function isSourceFile(node) {
-  return node != null && node.typeId === 106;
-}
-export function isDeclaration(node) {
-  return node != null && node.typeId === 107;
-}
-export function isAttributeSpecifier(node) {
-  return node != null && node.typeId === 109;
-}
-export function isStorageClassSpecifier(node) {
-  return node != null && node.typeId === 111;
-}
-export function isTypeQualifier(node) {
-  return node != null && node.typeId === 112;
-}
-export function isFunctionSpecifier(node) {
   return node != null && node.typeId === 113;
 }
-export function isAtomicTypeSpecifier(node) {
+export function isDeclaration(node) {
   return node != null && node.typeId === 114;
 }
-export function isTypeSpecifier(node) {
+export function isStaticAssertDeclaration(node) {
   return node != null && node.typeId === 115;
 }
-export function isPrimitiveType(node) {
+export function isAlignasSpecifier(node) {
   return node != null && node.typeId === 116;
 }
-export function isTypedefName(node) {
-  return node != null && node.typeId === 117;
-}
-export function isTypeName(node) {
+export function isAttributeSpecifier(node) {
   return node != null && node.typeId === 118;
 }
-export function isAbstractDeclarator(node) {
-  return node != null && node.typeId === 119;
-}
-export function isStructSpecifier(node) {
+export function isStorageClassSpecifier(node) {
   return node != null && node.typeId === 120;
 }
-export function isUnionSpecifier(node) {
+export function isTypeQualifier(node) {
   return node != null && node.typeId === 121;
 }
-export function isStructDeclarationList(node) {
+export function isFunctionSpecifier(node) {
   return node != null && node.typeId === 122;
 }
-export function isStructFieldDeclaration(node) {
+export function isAtomicTypeSpecifier(node) {
   return node != null && node.typeId === 123;
 }
-export function isStructDeclaratorList(node) {
+export function isTypeSpecifier(node) {
   return node != null && node.typeId === 124;
 }
-export function isStructDeclarator(node) {
+export function isPrimitiveType(node) {
   return node != null && node.typeId === 125;
 }
-export function isEnumSpecifier(node) {
+export function isTypedefName(node) {
   return node != null && node.typeId === 126;
 }
-export function isEnumeratorList(node) {
+export function isTypeName(node) {
   return node != null && node.typeId === 127;
 }
-export function isEnumerator(node) {
+export function isAbstractDeclarator(node) {
   return node != null && node.typeId === 128;
 }
-export function isInitDeclaratorList(node) {
+export function isStructSpecifier(node) {
   return node != null && node.typeId === 129;
 }
-export function isInitDeclarator(node) {
+export function isUnionSpecifier(node) {
   return node != null && node.typeId === 130;
 }
-export function isInitializerList(node) {
+export function isStructDeclarationList(node) {
   return node != null && node.typeId === 131;
 }
-export function isDesignator(node) {
+export function isStructFieldDeclaration(node) {
   return node != null && node.typeId === 132;
 }
-export function isDesignatedInitializer(node) {
+export function isStructDeclaratorList(node) {
   return node != null && node.typeId === 133;
 }
-export function isDeclarator(node) {
+export function isStructDeclarator(node) {
   return node != null && node.typeId === 134;
 }
-export function isVariableDeclarator(node) {
+export function isEnumSpecifier(node) {
+  return node != null && node.typeId === 135;
+}
+export function isEnumeratorList(node) {
   return node != null && node.typeId === 136;
 }
-export function isArrayDeclarator(node) {
+export function isEnumerator(node) {
   return node != null && node.typeId === 137;
 }
-export function isFunctionDeclarator(node) {
+export function isInitDeclaratorList(node) {
   return node != null && node.typeId === 138;
 }
-export function isFunctionPointerDeclarator(node) {
+export function isInitDeclarator(node) {
   return node != null && node.typeId === 139;
 }
-export function isParameterList(node) {
+export function isInitializerList(node) {
   return node != null && node.typeId === 140;
 }
-export function isParameterDeclaration(node) {
+export function isDesignator(node) {
   return node != null && node.typeId === 141;
 }
-export function isFunctionDefinition(node) {
+export function isDesignatedInitializer(node) {
   return node != null && node.typeId === 142;
 }
-export function isStatement(node) {
+export function isDeclarator(node) {
   return node != null && node.typeId === 143;
 }
-export function isCompoundStatement(node) {
+export function isArrayPointerDeclarator(node) {
   return node != null && node.typeId === 144;
 }
-export function isExpressionStatement(node) {
-  return node != null && node.typeId === 145;
-}
-export function isIfStatement(node) {
+export function isVariableDeclarator(node) {
   return node != null && node.typeId === 146;
 }
-export function isSwitchStatement(node) {
+export function isArrayDeclarator(node) {
+  return node != null && node.typeId === 147;
+}
+export function isFunctionDeclarator(node) {
   return node != null && node.typeId === 148;
 }
-export function isCaseClause(node) {
+export function isFunctionPointerDeclarator(node) {
   return node != null && node.typeId === 149;
 }
-export function isDefaultClause(node) {
+export function isParameterList(node) {
   return node != null && node.typeId === 150;
 }
-export function isLabeledStatement(node) {
+export function isParameterDeclaration(node) {
   return node != null && node.typeId === 151;
 }
-export function isGotoStatement(node) {
+export function isFuncReturningFuncPtrDeclarator(node) {
   return node != null && node.typeId === 152;
 }
-export function isWhileStatement(node) {
+export function isFunctionDefinition(node) {
   return node != null && node.typeId === 153;
 }
-export function isDoWhileStatement(node) {
+export function isStatement(node) {
   return node != null && node.typeId === 154;
 }
-export function isForStatement(node) {
+export function isCompoundStatement(node) {
   return node != null && node.typeId === 155;
 }
-export function isReturnStatement(node) {
+export function isExpressionStatement(node) {
   return node != null && node.typeId === 156;
 }
-export function isBreakStatement(node) {
+export function isCommaExpression(node) {
   return node != null && node.typeId === 157;
 }
-export function isContinueStatement(node) {
+export function isIfStatement(node) {
   return node != null && node.typeId === 158;
 }
-export function isExpression(node) {
-  return node != null && node.typeId === 159;
-}
-export function isAssignmentExpression(node) {
+export function isSwitchStatement(node) {
   return node != null && node.typeId === 160;
 }
-export function isConditionalExpression(node) {
+export function isCaseClause(node) {
   return node != null && node.typeId === 161;
 }
-export function isBinaryExpression(node) {
+export function isDefaultClause(node) {
   return node != null && node.typeId === 162;
 }
-export function isCastExpression(node) {
+export function isLabeledStatement(node) {
   return node != null && node.typeId === 163;
 }
-export function isUnaryExpression(node) {
+export function isGotoStatement(node) {
   return node != null && node.typeId === 164;
 }
-export function isPostfixExpression(node) {
+export function isWhileStatement(node) {
   return node != null && node.typeId === 165;
 }
-export function isCompoundLiteral(node) {
+export function isDoWhileStatement(node) {
   return node != null && node.typeId === 166;
 }
-export function isCallExpression(node) {
+export function isForStatement(node) {
   return node != null && node.typeId === 167;
 }
-export function isArgumentList(node) {
+export function isReturnStatement(node) {
   return node != null && node.typeId === 168;
 }
-export function isSubscriptExpression(node) {
+export function isBreakStatement(node) {
   return node != null && node.typeId === 169;
 }
-export function isMemberExpression(node) {
+export function isContinueStatement(node) {
   return node != null && node.typeId === 170;
 }
-export function isPointerMemberExpression(node) {
+export function isExpression(node) {
   return node != null && node.typeId === 171;
 }
-export function isPostfixIncrement(node) {
+export function isAssignmentExpression(node) {
   return node != null && node.typeId === 172;
 }
-export function isPrimaryExpression(node) {
+export function isConditionalExpression(node) {
   return node != null && node.typeId === 173;
 }
+export function isBinaryExpression(node) {
+  return node != null && node.typeId === 174;
+}
+export function isCastExpression(node) {
+  return node != null && node.typeId === 175;
+}
+export function isUnaryExpression(node) {
+  return node != null && node.typeId === 176;
+}
+export function isPostfixExpression(node) {
+  return node != null && node.typeId === 177;
+}
+export function isCompoundLiteral(node) {
+  return node != null && node.typeId === 178;
+}
+export function isCallExpression(node) {
+  return node != null && node.typeId === 179;
+}
+export function isArgumentList(node) {
+  return node != null && node.typeId === 180;
+}
+export function isSubscriptExpression(node) {
+  return node != null && node.typeId === 181;
+}
+export function isMemberExpression(node) {
+  return node != null && node.typeId === 182;
+}
+export function isPointerMemberExpression(node) {
+  return node != null && node.typeId === 183;
+}
+export function isPostfixIncrement(node) {
+  return node != null && node.typeId === 184;
+}
+export function isPrimaryExpression(node) {
+  return node != null && node.typeId === 185;
+}
+export function isGenericSelection(node) {
+  return node != null && node.typeId === 186;
+}
+export function isGenericAssociation(node) {
+  return node != null && node.typeId === 187;
+}
 export function isIDENTIFIER(node) {
-  return node != null && node.typeId === 257;
+  return node != null && node.typeId === 289;
 }
 export function isNUMBER(node) {
-  return node != null && node.typeId === 258;
+  return node != null && node.typeId === 290;
 }
 export function isSTRINGLITERAL(node) {
-  return node != null && node.typeId === 259;
+  return node != null && node.typeId === 291;
 }
 export function isCHARLITERAL(node) {
-  return node != null && node.typeId === 260;
+  return node != null && node.typeId === 292;
 }
 export const Cst = {
   kind: cstKind,
   normalize: normalizeToken,
   SourceFile: {
-    typeId: 106,
+    typeId: 113,
     type: "SourceFile",
-    is(node) { return node != null && node.typeId === 106; },
+    is(node) { return node != null && node.typeId === 113; },
   },
   Declaration: {
-    typeId: 107,
+    typeId: 114,
     type: "Declaration",
-    is(node) { return node != null && node.typeId === 107; },
+    is(node) { return node != null && node.typeId === 114; },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7589,36 +7625,64 @@ export const Cst = {
       return node ? node.childrenForFieldId(2) : [];
     },
     storage(node) {
-      return node ? node.childForFieldId(3) : null;
+      return node ? node.childForFieldId(6) : null;
     },
     storageList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  StaticAssertDeclaration: {
+    typeId: 115,
+    type: "StaticAssertDeclaration",
+    is(node) { return node != null && node.typeId === 115; },
+    condition(node) {
+      return node ? node.childForFieldId(3) : null;
+    },
+    conditionList(node) {
       return node ? node.childrenForFieldId(3) : [];
+    },
+    message(node) {
+      return node ? node.childForFieldId(4) : null;
+    },
+    messageList(node) {
+      return node ? node.childrenForFieldId(4) : [];
+    },
+  },
+  AlignasSpecifier: {
+    typeId: 116,
+    type: "AlignasSpecifier",
+    is(node) { return node != null && node.typeId === 116; },
+    alignment(node) {
+      return node ? node.childForFieldId(5) : null;
+    },
+    alignmentList(node) {
+      return node ? node.childrenForFieldId(5) : [];
     },
   },
   AttributeSpecifier: {
-    typeId: 109,
+    typeId: 118,
     type: "AttributeSpecifier",
-    is(node) { return node != null && node.typeId === 109; },
+    is(node) { return node != null && node.typeId === 118; },
   },
   StorageClassSpecifier: {
-    typeId: 111,
+    typeId: 120,
     type: "StorageClassSpecifier",
-    is(node) { return node != null && node.typeId === 111; },
+    is(node) { return node != null && node.typeId === 120; },
   },
   TypeQualifier: {
-    typeId: 112,
+    typeId: 121,
     type: "TypeQualifier",
-    is(node) { return node != null && node.typeId === 112; },
+    is(node) { return node != null && node.typeId === 121; },
   },
   FunctionSpecifier: {
-    typeId: 113,
+    typeId: 122,
     type: "FunctionSpecifier",
-    is(node) { return node != null && node.typeId === 113; },
+    is(node) { return node != null && node.typeId === 122; },
   },
   AtomicTypeSpecifier: {
-    typeId: 114,
+    typeId: 123,
     type: "AtomicTypeSpecifier",
-    is(node) { return node != null && node.typeId === 114; },
+    is(node) { return node != null && node.typeId === 123; },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7627,30 +7691,30 @@ export const Cst = {
     },
   },
   TypeSpecifier: {
-    typeId: 115,
+    typeId: 124,
     type: "TypeSpecifier",
-    is(node) { return node != null && node.typeId === 115; },
+    is(node) { return node != null && node.typeId === 124; },
   },
   PrimitiveType: {
-    typeId: 116,
+    typeId: 125,
     type: "PrimitiveType",
-    is(node) { return node != null && node.typeId === 116; },
+    is(node) { return node != null && node.typeId === 125; },
   },
   TypedefName: {
-    typeId: 117,
+    typeId: 126,
     type: "TypedefName",
-    is(node) { return node != null && node.typeId === 117; },
+    is(node) { return node != null && node.typeId === 126; },
     name(node) {
-      return node ? node.childForFieldId(4) : null;
+      return node ? node.childForFieldId(7) : null;
     },
     nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
+      return node ? node.childrenForFieldId(7) : [];
     },
   },
   TypeName: {
-    typeId: 118,
+    typeId: 127,
     type: "TypeName",
-    is(node) { return node != null && node.typeId === 118; },
+    is(node) { return node != null && node.typeId === 127; },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7658,60 +7722,60 @@ export const Cst = {
       return node ? node.childrenForFieldId(1) : [];
     },
     declarator(node) {
-      return node ? node.childForFieldId(5) : null;
+      return node ? node.childForFieldId(8) : null;
     },
     declaratorList(node) {
-      return node ? node.childrenForFieldId(5) : [];
+      return node ? node.childrenForFieldId(8) : [];
     },
   },
   AbstractDeclarator: {
-    typeId: 119,
+    typeId: 128,
     type: "AbstractDeclarator",
-    is(node) { return node != null && node.typeId === 119; },
+    is(node) { return node != null && node.typeId === 128; },
   },
   StructSpecifier: {
-    typeId: 120,
+    typeId: 129,
     type: "StructSpecifier",
-    is(node) { return node != null && node.typeId === 120; },
+    is(node) { return node != null && node.typeId === 129; },
     name(node) {
-      return node ? node.childForFieldId(4) : null;
+      return node ? node.childForFieldId(7) : null;
     },
     nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
+      return node ? node.childrenForFieldId(7) : [];
     },
     body(node) {
-      return node ? node.childForFieldId(6) : null;
+      return node ? node.childForFieldId(9) : null;
     },
     bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+      return node ? node.childrenForFieldId(9) : [];
     },
   },
   UnionSpecifier: {
-    typeId: 121,
+    typeId: 130,
     type: "UnionSpecifier",
-    is(node) { return node != null && node.typeId === 121; },
+    is(node) { return node != null && node.typeId === 130; },
     name(node) {
-      return node ? node.childForFieldId(4) : null;
+      return node ? node.childForFieldId(7) : null;
     },
     nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
+      return node ? node.childrenForFieldId(7) : [];
     },
     body(node) {
-      return node ? node.childForFieldId(6) : null;
+      return node ? node.childForFieldId(9) : null;
     },
     bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+      return node ? node.childrenForFieldId(9) : [];
     },
   },
   StructDeclarationList: {
-    typeId: 122,
+    typeId: 131,
     type: "StructDeclarationList",
-    is(node) { return node != null && node.typeId === 122; },
+    is(node) { return node != null && node.typeId === 131; },
   },
   StructFieldDeclaration: {
-    typeId: 123,
+    typeId: 132,
     type: "StructFieldDeclaration",
-    is(node) { return node != null && node.typeId === 123; },
+    is(node) { return node != null && node.typeId === 132; },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7726,494 +7790,545 @@ export const Cst = {
     },
   },
   StructDeclaratorList: {
-    typeId: 124,
+    typeId: 133,
     type: "StructDeclaratorList",
-    is(node) { return node != null && node.typeId === 124; },
+    is(node) { return node != null && node.typeId === 133; },
   },
   StructDeclarator: {
-    typeId: 125,
+    typeId: 134,
     type: "StructDeclarator",
-    is(node) { return node != null && node.typeId === 125; },
+    is(node) { return node != null && node.typeId === 134; },
     bitWidth(node) {
-      return node ? node.childForFieldId(7) : null;
+      return node ? node.childForFieldId(10) : null;
     },
     bitWidthList(node) {
-      return node ? node.childrenForFieldId(7) : [];
+      return node ? node.childrenForFieldId(10) : [];
     },
   },
   EnumSpecifier: {
-    typeId: 126,
+    typeId: 135,
     type: "EnumSpecifier",
-    is(node) { return node != null && node.typeId === 126; },
+    is(node) { return node != null && node.typeId === 135; },
     name(node) {
-      return node ? node.childForFieldId(4) : null;
+      return node ? node.childForFieldId(7) : null;
     },
     nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
+      return node ? node.childrenForFieldId(7) : [];
     },
     body(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  EnumeratorList: {
-    typeId: 127,
-    type: "EnumeratorList",
-    is(node) { return node != null && node.typeId === 127; },
-  },
-  Enumerator: {
-    typeId: 128,
-    type: "Enumerator",
-    is(node) { return node != null && node.typeId === 128; },
-    name(node) {
-      return node ? node.childForFieldId(4) : null;
-    },
-    nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
-    },
-    value(node) {
-      return node ? node.childForFieldId(8) : null;
-    },
-    valueList(node) {
-      return node ? node.childrenForFieldId(8) : [];
-    },
-  },
-  InitDeclaratorList: {
-    typeId: 129,
-    type: "InitDeclaratorList",
-    is(node) { return node != null && node.typeId === 129; },
-  },
-  InitDeclarator: {
-    typeId: 130,
-    type: "InitDeclarator",
-    is(node) { return node != null && node.typeId === 130; },
-    declarator(node) {
-      return node ? node.childForFieldId(5) : null;
-    },
-    declaratorList(node) {
-      return node ? node.childrenForFieldId(5) : [];
-    },
-    initializer(node) {
       return node ? node.childForFieldId(9) : null;
     },
-    initializerList(node) {
+    bodyList(node) {
       return node ? node.childrenForFieldId(9) : [];
     },
   },
-  InitializerList: {
-    typeId: 131,
-    type: "InitializerList",
-    is(node) { return node != null && node.typeId === 131; },
+  EnumeratorList: {
+    typeId: 136,
+    type: "EnumeratorList",
+    is(node) { return node != null && node.typeId === 136; },
   },
-  Designator: {
-    typeId: 132,
-    type: "Designator",
-    is(node) { return node != null && node.typeId === 132; },
-    field(node) {
-      return node ? node.childForFieldId(10) : null;
+  Enumerator: {
+    typeId: 137,
+    type: "Enumerator",
+    is(node) { return node != null && node.typeId === 137; },
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
     },
-    fieldList(node) {
-      return node ? node.childrenForFieldId(10) : [];
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
     },
-    index(node) {
+    value(node) {
       return node ? node.childForFieldId(11) : null;
     },
-    indexList(node) {
+    valueList(node) {
       return node ? node.childrenForFieldId(11) : [];
     },
   },
-  DesignatedInitializer: {
-    typeId: 133,
-    type: "DesignatedInitializer",
-    is(node) { return node != null && node.typeId === 133; },
-    value(node) {
+  InitDeclaratorList: {
+    typeId: 138,
+    type: "InitDeclaratorList",
+    is(node) { return node != null && node.typeId === 138; },
+  },
+  InitDeclarator: {
+    typeId: 139,
+    type: "InitDeclarator",
+    is(node) { return node != null && node.typeId === 139; },
+    declarator(node) {
       return node ? node.childForFieldId(8) : null;
     },
-    valueList(node) {
+    declaratorList(node) {
       return node ? node.childrenForFieldId(8) : [];
     },
-  },
-  Declarator: {
-    typeId: 134,
-    type: "Declarator",
-    is(node) { return node != null && node.typeId === 134; },
-  },
-  VariableDeclarator: {
-    typeId: 136,
-    type: "VariableDeclarator",
-    is(node) { return node != null && node.typeId === 136; },
-    name(node) {
-      return node ? node.childForFieldId(4) : null;
-    },
-    nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
-    },
-  },
-  ArrayDeclarator: {
-    typeId: 137,
-    type: "ArrayDeclarator",
-    is(node) { return node != null && node.typeId === 137; },
-    name(node) {
-      return node ? node.childForFieldId(4) : null;
-    },
-    nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
-    },
-    size(node) {
+    initializer(node) {
       return node ? node.childForFieldId(12) : null;
     },
-    sizeList(node) {
+    initializerList(node) {
       return node ? node.childrenForFieldId(12) : [];
     },
   },
-  FunctionDeclarator: {
-    typeId: 138,
-    type: "FunctionDeclarator",
-    is(node) { return node != null && node.typeId === 138; },
-    name(node) {
-      return node ? node.childForFieldId(4) : null;
-    },
-    nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
-    },
-    parameters(node) {
-      return node ? node.childForFieldId(13) : null;
-    },
-    parametersList(node) {
-      return node ? node.childrenForFieldId(13) : [];
-    },
-  },
-  FunctionPointerDeclarator: {
-    typeId: 139,
-    type: "FunctionPointerDeclarator",
-    is(node) { return node != null && node.typeId === 139; },
-    name(node) {
-      return node ? node.childForFieldId(4) : null;
-    },
-    nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
-    },
-    parameters(node) {
-      return node ? node.childForFieldId(13) : null;
-    },
-    parametersList(node) {
-      return node ? node.childrenForFieldId(13) : [];
-    },
-  },
-  ParameterList: {
+  InitializerList: {
     typeId: 140,
-    type: "ParameterList",
+    type: "InitializerList",
     is(node) { return node != null && node.typeId === 140; },
   },
-  ParameterDeclaration: {
+  Designator: {
     typeId: 141,
-    type: "ParameterDeclaration",
+    type: "Designator",
     is(node) { return node != null && node.typeId === 141; },
-    typeField(node) {
-      return node ? node.childForFieldId(1) : null;
+    field(node) {
+      return node ? node.childForFieldId(13) : null;
     },
-    typeList(node) {
-      return node ? node.childrenForFieldId(1) : [];
+    fieldList(node) {
+      return node ? node.childrenForFieldId(13) : [];
     },
-    declarator(node) {
-      return node ? node.childForFieldId(5) : null;
-    },
-    declaratorList(node) {
-      return node ? node.childrenForFieldId(5) : [];
-    },
-    abstractDeclarator(node) {
+    index(node) {
       return node ? node.childForFieldId(14) : null;
     },
-    abstractDeclaratorList(node) {
+    indexList(node) {
       return node ? node.childrenForFieldId(14) : [];
     },
   },
-  FunctionDefinition: {
+  DesignatedInitializer: {
     typeId: 142,
-    type: "FunctionDefinition",
+    type: "DesignatedInitializer",
     is(node) { return node != null && node.typeId === 142; },
-    returnType(node) {
-      return node ? node.childForFieldId(15) : null;
+    value(node) {
+      return node ? node.childForFieldId(11) : null;
     },
-    returnTypeList(node) {
-      return node ? node.childrenForFieldId(15) : [];
-    },
-    declarator(node) {
-      return node ? node.childForFieldId(5) : null;
-    },
-    declaratorList(node) {
-      return node ? node.childrenForFieldId(5) : [];
-    },
-    body(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-    storage(node) {
-      return node ? node.childForFieldId(3) : null;
-    },
-    storageList(node) {
-      return node ? node.childrenForFieldId(3) : [];
+    valueList(node) {
+      return node ? node.childrenForFieldId(11) : [];
     },
   },
-  Statement: {
+  Declarator: {
     typeId: 143,
-    type: "Statement",
+    type: "Declarator",
     is(node) { return node != null && node.typeId === 143; },
   },
-  CompoundStatement: {
+  ArrayPointerDeclarator: {
     typeId: 144,
-    type: "CompoundStatement",
+    type: "ArrayPointerDeclarator",
     is(node) { return node != null && node.typeId === 144; },
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
+    },
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
+    size(node) {
+      return node ? node.childForFieldId(15) : null;
+    },
+    sizeList(node) {
+      return node ? node.childrenForFieldId(15) : [];
+    },
   },
-  ExpressionStatement: {
-    typeId: 145,
-    type: "ExpressionStatement",
-    is(node) { return node != null && node.typeId === 145; },
-    expr(node) {
+  VariableDeclarator: {
+    typeId: 146,
+    type: "VariableDeclarator",
+    is(node) { return node != null && node.typeId === 146; },
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
+    },
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
+  },
+  ArrayDeclarator: {
+    typeId: 147,
+    type: "ArrayDeclarator",
+    is(node) { return node != null && node.typeId === 147; },
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
+    },
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
+    size(node) {
+      return node ? node.childForFieldId(15) : null;
+    },
+    sizeList(node) {
+      return node ? node.childrenForFieldId(15) : [];
+    },
+  },
+  FunctionDeclarator: {
+    typeId: 148,
+    type: "FunctionDeclarator",
+    is(node) { return node != null && node.typeId === 148; },
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
+    },
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
+    parameters(node) {
       return node ? node.childForFieldId(16) : null;
     },
-    exprList(node) {
+    parametersList(node) {
       return node ? node.childrenForFieldId(16) : [];
     },
   },
-  IfStatement: {
-    typeId: 146,
-    type: "IfStatement",
-    is(node) { return node != null && node.typeId === 146; },
-    condition(node) {
-      return node ? node.childForFieldId(17) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(17) : [];
-    },
-    consequence(node) {
-      return node ? node.childForFieldId(18) : null;
-    },
-    consequenceList(node) {
-      return node ? node.childrenForFieldId(18) : [];
-    },
-    alternative(node) {
-      return node ? node.childForFieldId(19) : null;
-    },
-    alternativeList(node) {
-      return node ? node.childrenForFieldId(19) : [];
-    },
-  },
-  SwitchStatement: {
-    typeId: 148,
-    type: "SwitchStatement",
-    is(node) { return node != null && node.typeId === 148; },
-    condition(node) {
-      return node ? node.childForFieldId(17) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(17) : [];
-    },
-    body(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  CaseClause: {
+  FunctionPointerDeclarator: {
     typeId: 149,
-    type: "CaseClause",
+    type: "FunctionPointerDeclarator",
     is(node) { return node != null && node.typeId === 149; },
-    value(node) {
-      return node ? node.childForFieldId(8) : null;
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
     },
-    valueList(node) {
-      return node ? node.childrenForFieldId(8) : [];
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
+    size(node) {
+      return node ? node.childForFieldId(15) : null;
+    },
+    sizeList(node) {
+      return node ? node.childrenForFieldId(15) : [];
+    },
+    parameters(node) {
+      return node ? node.childForFieldId(16) : null;
+    },
+    parametersList(node) {
+      return node ? node.childrenForFieldId(16) : [];
     },
   },
-  DefaultClause: {
+  ParameterList: {
     typeId: 150,
-    type: "DefaultClause",
+    type: "ParameterList",
     is(node) { return node != null && node.typeId === 150; },
   },
-  LabeledStatement: {
+  ParameterDeclaration: {
     typeId: 151,
-    type: "LabeledStatement",
+    type: "ParameterDeclaration",
     is(node) { return node != null && node.typeId === 151; },
-    label(node) {
-      return node ? node.childForFieldId(20) : null;
+    typeField(node) {
+      return node ? node.childForFieldId(1) : null;
     },
-    labelList(node) {
-      return node ? node.childrenForFieldId(20) : [];
+    typeList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declarator(node) {
+      return node ? node.childForFieldId(8) : null;
+    },
+    declaratorList(node) {
+      return node ? node.childrenForFieldId(8) : [];
+    },
+    abstractDeclarator(node) {
+      return node ? node.childForFieldId(17) : null;
+    },
+    abstractDeclaratorList(node) {
+      return node ? node.childrenForFieldId(17) : [];
     },
   },
-  GotoStatement: {
+  FuncReturningFuncPtrDeclarator: {
     typeId: 152,
-    type: "GotoStatement",
+    type: "FuncReturningFuncPtrDeclarator",
     is(node) { return node != null && node.typeId === 152; },
-    label(node) {
+    name(node) {
+      return node ? node.childForFieldId(7) : null;
+    },
+    nameList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
+    parameters(node) {
+      return node ? node.childForFieldId(16) : null;
+    },
+    parametersList(node) {
+      return node ? node.childrenForFieldId(16) : [];
+    },
+    retParams(node) {
+      return node ? node.childForFieldId(18) : null;
+    },
+    retParamsList(node) {
+      return node ? node.childrenForFieldId(18) : [];
+    },
+  },
+  FunctionDefinition: {
+    typeId: 153,
+    type: "FunctionDefinition",
+    is(node) { return node != null && node.typeId === 153; },
+    returnType(node) {
+      return node ? node.childForFieldId(19) : null;
+    },
+    returnTypeList(node) {
+      return node ? node.childrenForFieldId(19) : [];
+    },
+    declarator(node) {
+      return node ? node.childForFieldId(8) : null;
+    },
+    declaratorList(node) {
+      return node ? node.childrenForFieldId(8) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(9) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(9) : [];
+    },
+    storage(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    storageList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  Statement: {
+    typeId: 154,
+    type: "Statement",
+    is(node) { return node != null && node.typeId === 154; },
+  },
+  CompoundStatement: {
+    typeId: 155,
+    type: "CompoundStatement",
+    is(node) { return node != null && node.typeId === 155; },
+  },
+  ExpressionStatement: {
+    typeId: 156,
+    type: "ExpressionStatement",
+    is(node) { return node != null && node.typeId === 156; },
+    expr(node) {
       return node ? node.childForFieldId(20) : null;
     },
-    labelList(node) {
+    exprList(node) {
       return node ? node.childrenForFieldId(20) : [];
     },
   },
-  WhileStatement: {
-    typeId: 153,
-    type: "WhileStatement",
-    is(node) { return node != null && node.typeId === 153; },
+  CommaExpression: {
+    typeId: 157,
+    type: "CommaExpression",
+    is(node) { return node != null && node.typeId === 157; },
+  },
+  IfStatement: {
+    typeId: 158,
+    type: "IfStatement",
+    is(node) { return node != null && node.typeId === 158; },
     condition(node) {
-      return node ? node.childForFieldId(17) : null;
+      return node ? node.childForFieldId(3) : null;
     },
     conditionList(node) {
-      return node ? node.childrenForFieldId(17) : [];
+      return node ? node.childrenForFieldId(3) : [];
     },
-    body(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  DoWhileStatement: {
-    typeId: 154,
-    type: "DoWhileStatement",
-    is(node) { return node != null && node.typeId === 154; },
-    body(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-    condition(node) {
-      return node ? node.childForFieldId(17) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(17) : [];
-    },
-  },
-  ForStatement: {
-    typeId: 155,
-    type: "ForStatement",
-    is(node) { return node != null && node.typeId === 155; },
-    init(node) {
+    consequence(node) {
       return node ? node.childForFieldId(21) : null;
     },
-    initList(node) {
+    consequenceList(node) {
       return node ? node.childrenForFieldId(21) : [];
     },
-    body(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-    condition(node) {
-      return node ? node.childForFieldId(17) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(17) : [];
-    },
-    step(node) {
+    alternative(node) {
       return node ? node.childForFieldId(22) : null;
     },
-    stepList(node) {
+    alternativeList(node) {
       return node ? node.childrenForFieldId(22) : [];
     },
   },
-  ReturnStatement: {
-    typeId: 156,
-    type: "ReturnStatement",
-    is(node) { return node != null && node.typeId === 156; },
+  SwitchStatement: {
+    typeId: 160,
+    type: "SwitchStatement",
+    is(node) { return node != null && node.typeId === 160; },
+    condition(node) {
+      return node ? node.childForFieldId(3) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(3) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(9) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(9) : [];
+    },
+  },
+  CaseClause: {
+    typeId: 161,
+    type: "CaseClause",
+    is(node) { return node != null && node.typeId === 161; },
     value(node) {
-      return node ? node.childForFieldId(8) : null;
+      return node ? node.childForFieldId(11) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(8) : [];
+      return node ? node.childrenForFieldId(11) : [];
+    },
+  },
+  DefaultClause: {
+    typeId: 162,
+    type: "DefaultClause",
+    is(node) { return node != null && node.typeId === 162; },
+  },
+  LabeledStatement: {
+    typeId: 163,
+    type: "LabeledStatement",
+    is(node) { return node != null && node.typeId === 163; },
+    label(node) {
+      return node ? node.childForFieldId(23) : null;
+    },
+    labelList(node) {
+      return node ? node.childrenForFieldId(23) : [];
+    },
+  },
+  GotoStatement: {
+    typeId: 164,
+    type: "GotoStatement",
+    is(node) { return node != null && node.typeId === 164; },
+    label(node) {
+      return node ? node.childForFieldId(23) : null;
+    },
+    labelList(node) {
+      return node ? node.childrenForFieldId(23) : [];
+    },
+  },
+  WhileStatement: {
+    typeId: 165,
+    type: "WhileStatement",
+    is(node) { return node != null && node.typeId === 165; },
+    condition(node) {
+      return node ? node.childForFieldId(3) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(3) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(9) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(9) : [];
+    },
+  },
+  DoWhileStatement: {
+    typeId: 166,
+    type: "DoWhileStatement",
+    is(node) { return node != null && node.typeId === 166; },
+    body(node) {
+      return node ? node.childForFieldId(9) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(9) : [];
+    },
+    condition(node) {
+      return node ? node.childForFieldId(3) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(3) : [];
+    },
+  },
+  ForStatement: {
+    typeId: 167,
+    type: "ForStatement",
+    is(node) { return node != null && node.typeId === 167; },
+    init(node) {
+      return node ? node.childForFieldId(24) : null;
+    },
+    initList(node) {
+      return node ? node.childrenForFieldId(24) : [];
+    },
+    body(node) {
+      return node ? node.childForFieldId(9) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(9) : [];
+    },
+    condition(node) {
+      return node ? node.childForFieldId(3) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(3) : [];
+    },
+    step(node) {
+      return node ? node.childForFieldId(25) : null;
+    },
+    stepList(node) {
+      return node ? node.childrenForFieldId(25) : [];
+    },
+  },
+  ReturnStatement: {
+    typeId: 168,
+    type: "ReturnStatement",
+    is(node) { return node != null && node.typeId === 168; },
+    value(node) {
+      return node ? node.childForFieldId(11) : null;
+    },
+    valueList(node) {
+      return node ? node.childrenForFieldId(11) : [];
     },
   },
   BreakStatement: {
-    typeId: 157,
+    typeId: 169,
     type: "BreakStatement",
-    is(node) { return node != null && node.typeId === 157; },
+    is(node) { return node != null && node.typeId === 169; },
   },
   ContinueStatement: {
-    typeId: 158,
+    typeId: 170,
     type: "ContinueStatement",
-    is(node) { return node != null && node.typeId === 158; },
+    is(node) { return node != null && node.typeId === 170; },
   },
   Expression: {
-    typeId: 159,
+    typeId: 171,
     type: "Expression",
-    is(node) { return node != null && node.typeId === 159; },
+    is(node) { return node != null && node.typeId === 171; },
   },
   AssignmentExpression: {
-    typeId: 160,
+    typeId: 172,
     type: "AssignmentExpression",
-    is(node) { return node != null && node.typeId === 160; },
+    is(node) { return node != null && node.typeId === 172; },
     left(node) {
-      return node ? node.childForFieldId(23) : null;
+      return node ? node.childForFieldId(26) : null;
     },
     leftList(node) {
-      return node ? node.childrenForFieldId(23) : [];
+      return node ? node.childrenForFieldId(26) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(24) : null;
+      return node ? node.childForFieldId(27) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(24) : [];
+      return node ? node.childrenForFieldId(27) : [];
     },
     right(node) {
-      return node ? node.childForFieldId(25) : null;
+      return node ? node.childForFieldId(28) : null;
     },
     rightList(node) {
-      return node ? node.childrenForFieldId(25) : [];
+      return node ? node.childrenForFieldId(28) : [];
     },
   },
   ConditionalExpression: {
-    typeId: 161,
+    typeId: 173,
     type: "ConditionalExpression",
-    is(node) { return node != null && node.typeId === 161; },
+    is(node) { return node != null && node.typeId === 173; },
     condition(node) {
-      return node ? node.childForFieldId(17) : null;
+      return node ? node.childForFieldId(3) : null;
     },
     conditionList(node) {
-      return node ? node.childrenForFieldId(17) : [];
+      return node ? node.childrenForFieldId(3) : [];
     },
     consequence(node) {
-      return node ? node.childForFieldId(18) : null;
+      return node ? node.childForFieldId(21) : null;
     },
     consequenceList(node) {
-      return node ? node.childrenForFieldId(18) : [];
+      return node ? node.childrenForFieldId(21) : [];
     },
     alternative(node) {
-      return node ? node.childForFieldId(19) : null;
+      return node ? node.childForFieldId(22) : null;
     },
     alternativeList(node) {
-      return node ? node.childrenForFieldId(19) : [];
+      return node ? node.childrenForFieldId(22) : [];
     },
   },
   BinaryExpression: {
-    typeId: 162,
+    typeId: 174,
     type: "BinaryExpression",
-    is(node) { return node != null && node.typeId === 162; },
+    is(node) { return node != null && node.typeId === 174; },
     left(node) {
-      return node ? node.childForFieldId(23) : null;
+      return node ? node.childForFieldId(26) : null;
     },
     leftList(node) {
-      return node ? node.childrenForFieldId(23) : [];
+      return node ? node.childrenForFieldId(26) : [];
     },
     right(node) {
-      return node ? node.childForFieldId(25) : null;
+      return node ? node.childForFieldId(28) : null;
     },
     rightList(node) {
-      return node ? node.childrenForFieldId(25) : [];
+      return node ? node.childrenForFieldId(28) : [];
     },
   },
   CastExpression: {
-    typeId: 163,
+    typeId: 175,
     type: "CastExpression",
-    is(node) { return node != null && node.typeId === 163; },
+    is(node) { return node != null && node.typeId === 175; },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -8221,21 +8336,21 @@ export const Cst = {
       return node ? node.childrenForFieldId(1) : [];
     },
     value(node) {
-      return node ? node.childForFieldId(8) : null;
+      return node ? node.childForFieldId(11) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(8) : [];
+      return node ? node.childrenForFieldId(11) : [];
     },
   },
   UnaryExpression: {
-    typeId: 164,
+    typeId: 176,
     type: "UnaryExpression",
-    is(node) { return node != null && node.typeId === 164; },
+    is(node) { return node != null && node.typeId === 176; },
     operand(node) {
-      return node ? node.childForFieldId(26) : null;
+      return node ? node.childForFieldId(29) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(26) : [];
+      return node ? node.childrenForFieldId(29) : [];
     },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
@@ -8245,14 +8360,14 @@ export const Cst = {
     },
   },
   PostfixExpression: {
-    typeId: 165,
+    typeId: 177,
     type: "PostfixExpression",
-    is(node) { return node != null && node.typeId === 165; },
+    is(node) { return node != null && node.typeId === 177; },
   },
   CompoundLiteral: {
-    typeId: 166,
+    typeId: 178,
     type: "CompoundLiteral",
-    is(node) { return node != null && node.typeId === 166; },
+    is(node) { return node != null && node.typeId === 178; },
     typeField(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -8260,149 +8375,177 @@ export const Cst = {
       return node ? node.childrenForFieldId(1) : [];
     },
     initializer(node) {
-      return node ? node.childForFieldId(9) : null;
+      return node ? node.childForFieldId(12) : null;
     },
     initializerList(node) {
-      return node ? node.childrenForFieldId(9) : [];
+      return node ? node.childrenForFieldId(12) : [];
     },
   },
   CallExpression: {
-    typeId: 167,
+    typeId: 179,
     type: "CallExpression",
-    is(node) { return node != null && node.typeId === 167; },
+    is(node) { return node != null && node.typeId === 179; },
     callee(node) {
-      return node ? node.childForFieldId(27) : null;
+      return node ? node.childForFieldId(30) : null;
     },
     calleeList(node) {
-      return node ? node.childrenForFieldId(27) : [];
+      return node ? node.childrenForFieldId(30) : [];
     },
     arguments(node) {
-      return node ? node.childForFieldId(28) : null;
+      return node ? node.childForFieldId(31) : null;
     },
     argumentsList(node) {
-      return node ? node.childrenForFieldId(28) : [];
+      return node ? node.childrenForFieldId(31) : [];
     },
   },
   ArgumentList: {
-    typeId: 168,
+    typeId: 180,
     type: "ArgumentList",
-    is(node) { return node != null && node.typeId === 168; },
+    is(node) { return node != null && node.typeId === 180; },
   },
   SubscriptExpression: {
-    typeId: 169,
+    typeId: 181,
     type: "SubscriptExpression",
-    is(node) { return node != null && node.typeId === 169; },
+    is(node) { return node != null && node.typeId === 181; },
     array(node) {
-      return node ? node.childForFieldId(29) : null;
+      return node ? node.childForFieldId(32) : null;
     },
     arrayList(node) {
-      return node ? node.childrenForFieldId(29) : [];
+      return node ? node.childrenForFieldId(32) : [];
     },
     index(node) {
-      return node ? node.childForFieldId(11) : null;
+      return node ? node.childForFieldId(14) : null;
     },
     indexList(node) {
-      return node ? node.childrenForFieldId(11) : [];
+      return node ? node.childrenForFieldId(14) : [];
     },
   },
   MemberExpression: {
-    typeId: 170,
+    typeId: 182,
     type: "MemberExpression",
-    is(node) { return node != null && node.typeId === 170; },
+    is(node) { return node != null && node.typeId === 182; },
     target(node) {
-      return node ? node.childForFieldId(30) : null;
+      return node ? node.childForFieldId(33) : null;
     },
     targetList(node) {
-      return node ? node.childrenForFieldId(30) : [];
+      return node ? node.childrenForFieldId(33) : [];
     },
     field(node) {
-      return node ? node.childForFieldId(10) : null;
+      return node ? node.childForFieldId(13) : null;
     },
     fieldList(node) {
-      return node ? node.childrenForFieldId(10) : [];
+      return node ? node.childrenForFieldId(13) : [];
     },
   },
   PointerMemberExpression: {
-    typeId: 171,
+    typeId: 183,
     type: "PointerMemberExpression",
-    is(node) { return node != null && node.typeId === 171; },
+    is(node) { return node != null && node.typeId === 183; },
     target(node) {
-      return node ? node.childForFieldId(30) : null;
+      return node ? node.childForFieldId(33) : null;
     },
     targetList(node) {
-      return node ? node.childrenForFieldId(30) : [];
+      return node ? node.childrenForFieldId(33) : [];
     },
     field(node) {
-      return node ? node.childForFieldId(10) : null;
+      return node ? node.childForFieldId(13) : null;
     },
     fieldList(node) {
-      return node ? node.childrenForFieldId(10) : [];
+      return node ? node.childrenForFieldId(13) : [];
     },
   },
   PostfixIncrement: {
-    typeId: 172,
+    typeId: 184,
     type: "PostfixIncrement",
-    is(node) { return node != null && node.typeId === 172; },
+    is(node) { return node != null && node.typeId === 184; },
     operand(node) {
-      return node ? node.childForFieldId(26) : null;
+      return node ? node.childForFieldId(29) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(26) : [];
+      return node ? node.childrenForFieldId(29) : [];
     },
   },
   PrimaryExpression: {
-    typeId: 173,
+    typeId: 185,
     type: "PrimaryExpression",
-    is(node) { return node != null && node.typeId === 173; },
+    is(node) { return node != null && node.typeId === 185; },
     name(node) {
-      return node ? node.childForFieldId(4) : null;
+      return node ? node.childForFieldId(7) : null;
     },
     nameList(node) {
-      return node ? node.childrenForFieldId(4) : [];
+      return node ? node.childrenForFieldId(7) : [];
     },
     number(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    numberList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    string(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    stringList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    char(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    charList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    expression(node) {
       return node ? node.childForFieldId(34) : null;
     },
-    expressionList(node) {
+    numberList(node) {
       return node ? node.childrenForFieldId(34) : [];
+    },
+    string(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    stringList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    char(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    charList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    expression(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    expressionList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  GenericSelection: {
+    typeId: 186,
+    type: "GenericSelection",
+    is(node) { return node != null && node.typeId === 186; },
+    controlling(node) {
+      return node ? node.childForFieldId(38) : null;
+    },
+    controllingList(node) {
+      return node ? node.childrenForFieldId(38) : [];
+    },
+  },
+  GenericAssociation: {
+    typeId: 187,
+    type: "GenericAssociation",
+    is(node) { return node != null && node.typeId === 187; },
+    value(node) {
+      return node ? node.childForFieldId(11) : null;
+    },
+    valueList(node) {
+      return node ? node.childrenForFieldId(11) : [];
+    },
+    typeField(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    typeList(node) {
+      return node ? node.childrenForFieldId(1) : [];
     },
   },
   IDENTIFIER: {
-    typeId: 257,
+    typeId: 289,
     type: "IDENTIFIER",
-    is(node) { return node != null && node.typeId === 257; },
+    is(node) { return node != null && node.typeId === 289; },
   },
   NUMBER: {
-    typeId: 258,
+    typeId: 290,
     type: "NUMBER",
-    is(node) { return node != null && node.typeId === 258; },
+    is(node) { return node != null && node.typeId === 290; },
   },
   STRINGLITERAL: {
-    typeId: 259,
+    typeId: 291,
     type: "STRING_LITERAL",
-    is(node) { return node != null && node.typeId === 259; },
+    is(node) { return node != null && node.typeId === 291; },
   },
   CHARLITERAL: {
-    typeId: 260,
+    typeId: 292,
     type: "CHAR_LITERAL",
-    is(node) { return node != null && node.typeId === 260; },
+    is(node) { return node != null && node.typeId === 292; },
   },
 };

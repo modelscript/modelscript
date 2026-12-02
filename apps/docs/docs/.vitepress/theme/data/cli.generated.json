@@ -1119,14 +1119,15 @@
         "name": "action",
         "aliases": [],
         "type": "string",
-        "description": "Action to perform (inspect, summary, lint, to-modelica, to-dae, step)",
+        "description": "Action to perform (inspect, summary, lint, to-modelica, to-dae, step, simulate)",
         "choices": [
           "inspect",
           "summary",
           "lint",
           "to-modelica",
           "to-dae",
-          "step"
+          "step",
+          "simulate"
         ]
       },
       {
@@ -1145,13 +1146,45 @@
           "output"
         ],
         "type": "string",
-        "description": "Output file path (e.g. for Modelica export)"
+        "description": "Output file path (e.g. for Modelica export or simulation JSON)"
       },
       {
         "name": "include",
         "aliases": [],
         "type": "string",
         "description": "Header include directive name for Modelica external annotation"
+      },
+      {
+        "name": "start",
+        "aliases": [],
+        "type": "number",
+        "description": "Simulation start time (s)",
+        "default": 0
+      },
+      {
+        "name": "stop",
+        "aliases": [],
+        "type": "number",
+        "description": "Simulation stop time (s)",
+        "default": 1
+      },
+      {
+        "name": "dt",
+        "aliases": [],
+        "type": "number",
+        "description": "Simulation time step (s)",
+        "default": 0.01
+      },
+      {
+        "name": "backend",
+        "aliases": [],
+        "description": "Simulation execution backend (auto, wasm, ts)",
+        "choices": [
+          "auto",
+          "wasm",
+          "ts"
+        ],
+        "default": "auto"
       }
     ],
     "subcommands": []
@@ -5576,6 +5609,41 @@
     "subcommands": []
   },
   {
+    "name": "info",
+    "specs": [
+      "info <package>"
+    ],
+    "aliases": [
+      "view",
+      "show"
+    ],
+    "describe": "Show package metadata and available versions from the ModelScript Package Registry",
+    "positionals": [
+      {
+        "name": "package",
+        "aliases": [],
+        "type": "string",
+        "description": "Package name or specifier (e.g. '@acme/thermallib' or 'Modelica@4.1.0')"
+      }
+    ],
+    "options": [
+      {
+        "name": "json",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Output raw JSON metadata",
+        "default": false
+      },
+      {
+        "name": "registry",
+        "aliases": [],
+        "type": "string",
+        "description": "Override registry base URL"
+      }
+    ],
+    "subcommands": []
+  },
+  {
     "name": "init",
     "specs": [
       "init [path]"
@@ -5591,6 +5659,12 @@
       }
     ],
     "options": [
+      {
+        "name": "scope",
+        "aliases": [],
+        "type": "string",
+        "description": "Package scope/namespace without or with leading '@' (e.g. '@acme')"
+      },
       {
         "name": "yes",
         "aliases": [
@@ -5730,7 +5804,7 @@
           "s"
         ],
         "type": "boolean",
-        "description": "Save installed package to package.json dependencies",
+        "description": "Save installed package to modelscript.yaml dependencies",
         "default": true
       },
       {
@@ -11285,7 +11359,7 @@
   {
     "name": "publish",
     "specs": [
-      "publish <path>"
+      "publish [path]"
     ],
     "aliases": [],
     "describe": "Publish a library directory or single Modelica file to the ModelScript Package Registry",
@@ -11294,7 +11368,8 @@
         "name": "path",
         "aliases": [],
         "type": "string",
-        "description": "Path to the unzipped library directory (containing package.mo) or a single .mo file"
+        "description": "Path to the unzipped library directory (containing package.mo) or a single .mo file (defaults to cwd)",
+        "default": "."
       }
     ],
     "options": [
@@ -11917,6 +11992,46 @@
         "subcommands": []
       }
     ]
+  },
+  {
+    "name": "remove",
+    "specs": [
+      "remove <package>"
+    ],
+    "aliases": [
+      "uninstall",
+      "rm"
+    ],
+    "describe": "Remove an installed package from .modelscript/packages/, modelscript.yaml, and modelscript.lock",
+    "positionals": [
+      {
+        "name": "package",
+        "aliases": [],
+        "type": "string",
+        "description": "Package name to remove (e.g. '@acme/thermallib' or 'Modelica')"
+      }
+    ],
+    "options": [
+      {
+        "name": "save",
+        "aliases": [
+          "s"
+        ],
+        "type": "boolean",
+        "description": "Also remove the package from modelscript.yaml and modelscript.lock",
+        "default": true
+      },
+      {
+        "name": "dry-run",
+        "aliases": [
+          "d"
+        ],
+        "type": "boolean",
+        "description": "Show what would be removed without modifying the filesystem",
+        "default": false
+      }
+    ],
+    "subcommands": []
   },
   {
     "name": "render",
@@ -16231,6 +16346,53 @@
         ],
         "type": "string",
         "description": "Library version (used with --name instead of a path)"
+      }
+    ],
+    "subcommands": []
+  },
+  {
+    "name": "update",
+    "specs": [
+      "update [package]"
+    ],
+    "aliases": [
+      "upgrade",
+      "up"
+    ],
+    "describe": "Update one or all workspace dependencies in modelscript.yaml to their latest registry versions",
+    "positionals": [
+      {
+        "name": "package",
+        "aliases": [],
+        "type": "string",
+        "description": "Optional package name to update (updates all dependencies if omitted)"
+      }
+    ],
+    "options": [
+      {
+        "name": "save",
+        "aliases": [
+          "s"
+        ],
+        "type": "boolean",
+        "description": "Update version constraints in modelscript.yaml and modelscript.lock",
+        "default": true
+      },
+      {
+        "name": "dry-run",
+        "aliases": [
+          "d"
+        ],
+        "type": "boolean",
+        "description": "Simulate dependency updates without writing packages or lockfile to disk",
+        "default": false
+      },
+      {
+        "name": "allow-yanked",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Allow updating to yanked package releases",
+        "default": false
       }
     ],
     "subcommands": []

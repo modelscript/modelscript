@@ -50,6 +50,21 @@ export const modelicaSyntaxLints: Record<string, CompilerLint> = {
     severity: "error",
     code: 1003,
     message: () => `Parse error: Empty array constructors are not valid in Modelica.`,
+    fixes: [
+      {
+        title: "Replace empty array constructor with 'fill(0.0, 0)'",
+        kind: "quickfix",
+        isPreferred: true,
+        generateEdit: (_db, _node, _$, ctx) => {
+          if (!ctx) return null;
+          return {
+            startOffset: ctx.startOffset,
+            endOffset: ctx.endOffset,
+            newText: "fill(0.0, 0)",
+          };
+        },
+      },
+    ],
     query: (db: CodeGraph, node: u32) => {
       // Flag literal `[]` or `{}` primary expressions
       if (db.ast.textEquals(node, "[]") || db.ast.textEquals(node, "{}")) {

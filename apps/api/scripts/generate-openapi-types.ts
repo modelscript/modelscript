@@ -256,7 +256,6 @@ function generateApiTypesSource(spec: OpenApiDocument): string {
   const parts: string[] = [];
 
   parts.push("// SPDX-License-Identifier: AGPL-3.0-or-later");
-  parts.push("/* eslint-disable */");
   parts.push("// AUTO-GENERATED FILE — DO NOT EDIT MANUALLY.");
   parts.push("// Regenerate via: pnpm run generate:api-types");
   parts.push("");

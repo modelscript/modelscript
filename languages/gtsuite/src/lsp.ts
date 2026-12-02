@@ -58,12 +58,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -157,6 +173,17 @@ function buildGtsuiteCstIndex(content: string): GtsuiteCstIndex {
 }
 
 function findIdentifierRange(cstIndex: GtsuiteCstIndex, id: string): LspRange | undefined {
+  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wordRe = new RegExp(`(?<![A-Za-z0-9_])${escaped}(?![A-Za-z0-9_])`);
+  for (const entry of cstIndex.entries) {
+    const match = wordRe.exec(entry.text);
+    if (match) {
+      return {
+        start: { line: entry.row, character: entry.startCol + match.index },
+        end: { line: entry.row, character: entry.startCol + match.index + id.length },
+      };
+    }
+  }
   for (const entry of cstIndex.entries) {
     const idx = entry.text.indexOf(id);
     if (idx >= 0) {
@@ -167,6 +194,45 @@ function findIdentifierRange(cstIndex: GtsuiteCstIndex, id: string): LspRange | 
     }
   }
   return undefined;
+}
+
+function resolveLineTokenRange(content: string): LspRange {
+  const rawLines = content.split(/\r?\n/);
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i] ?? "";
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const startCol = Math.max(0, raw.search(/\S/));
+    const endCol = startCol + trimmed.length;
+    return {
+      start: { line: i, character: startCol },
+      end: { line: i, character: endCol },
+    };
+  }
+  return DEFAULT_RANGE;
+}
+
+function resolveDiagnosticRange(d: GtDiagnostic, cstIndex: GtsuiteCstIndex, fallbackRange: LspRange): LspRange {
+  if (d.line !== undefined) {
+    const startLine = Math.max(0, d.line - 1);
+    const entry = cstIndex.byRow.get(startLine);
+    const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
+    const endLine = d.endLine !== undefined ? Math.max(startLine, d.endLine - 1) : startLine;
+    const endEntry = cstIndex.byRow.get(endLine);
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLine === startLine ? startChar + 1 : 0, d.endColumn - 1)
+        : (endEntry?.endCol ?? Math.max(startChar + 1, entry?.firstTokEnd ?? startChar + 1));
+    return {
+      start: { line: startLine, character: startChar },
+      end: { line: endLine, character: endChar },
+    };
+  }
+  if (d.componentId) {
+    const matched = findIdentifierRange(cstIndex, d.componentId);
+    if (matched) return matched;
+  }
+  return fallbackRange;
 }
 
 /**
@@ -185,22 +251,23 @@ export function validateGtsuite(content: string, uri: string = "model.gtm"): Lsp
         }
       : DEFAULT_RANGE;
 
-    return diags.map((d) => {
-      const matched = d.componentId ? findIdentifierRange(cstIndex, d.componentId) : undefined;
-      return {
-        range: matched ?? fallbackRange,
-        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-        code: `M${d.code}`,
-        source: "modelscript-gtsuite",
-        message: d.message,
-      };
-    });
+    return diags.map((d) => ({
+      range: resolveDiagnosticRange(d, cstIndex, fallbackRange),
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: `M${d.code}`,
+      ...(d.rule ? { rule: d.rule } : {}),
+      source: "modelscript-gtsuite",
+      message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
+    }));
   } catch (err: unknown) {
     return [
       {
-        range: DEFAULT_RANGE,
+        range: resolveLineTokenRange(content),
         severity: 1,
         code: "M9000",
+        rule: "parse-error",
         source: "modelscript-gtsuite",
         message: `Failed to parse GT-SUITE model: ${err instanceof Error ? err.message : String(err)}`,
       },

@@ -19,6 +19,8 @@ export const csmpLanguage = language({
   },
   errorCodes: CsmpErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) =>
       repeat(

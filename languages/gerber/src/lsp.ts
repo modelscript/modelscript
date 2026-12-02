@@ -9,6 +9,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { unitToMm } from "./cad/geometry.js";
+import type { GerberDiagnosticTag, GerberRelatedLocation } from "./errors.js";
 import { lintGerber, type GerberLintOptions } from "./lints/index.js";
 import { parseGerber } from "./parser/gerber-parser.js";
 
@@ -53,8 +54,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: GerberDiagnosticTag[] | undefined;
+  relatedInformation?: GerberRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -157,6 +161,26 @@ function buildGerberCstIndex(content: string): GerberCstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
+function buildLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToPos(lineStarts: number[], offset: number): LspPosition {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, offset - lineStarts[line]!) };
+}
+
 /**
  * Validates a Gerber RS-274-D / RS-274X file and returns LSP diagnostics.
  */
@@ -169,21 +193,34 @@ export function validateGerber(
     const doc = parseGerber(content, uri);
     const diags = lintGerber(doc, options);
     const cstIndex = buildGerberCstIndex(content);
+    const lineStarts = buildLineStarts(content);
 
     return diags.map((d) => {
-      const lineIdx = d.line ? Math.max(0, d.line - 1) : 0;
-      const entry = cstIndex.byRow.get(lineIdx);
-      const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-      const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
-      return {
-        range: {
+      let range: LspRange;
+      if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+        range = {
+          start: offsetToPos(lineStarts, d.startOffset),
+          end: offsetToPos(lineStarts, d.endOffset),
+        };
+      } else {
+        const lineIdx = d.line ? Math.max(0, d.line - 1) : 0;
+        const entry = cstIndex.byRow.get(lineIdx);
+        const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
+        const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+        range = {
           start: { line: lineIdx, character: startChar },
           end: { line: lineIdx, character: endChar },
-        },
+        };
+      }
+      return {
+        range,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-gerber",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
@@ -192,6 +229,7 @@ export function validateGerber(
         range: DEFAULT_RANGE,
         severity: 1,
         code: "GRB1001",
+        rule: "syntax-error",
         source: "modelscript-gerber",
         message: `Failed to parse Gerber file: ${err instanceof Error ? err.message : String(err)}`,
       },

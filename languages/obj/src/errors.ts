@@ -21,6 +21,10 @@ export interface ObjDiagnostic {
   line: number;
   /** Optional 1-based column number. */
   column?: number | undefined;
+  /** Optional 1-based end line number. */
+  endLine?: number | undefined;
+  /** Optional 1-based exclusive end column number. */
+  endColumn?: number | undefined;
 }
 
 export const ObjErrorCode = {

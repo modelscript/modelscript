@@ -317,6 +317,8 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textPrimary = isDark ? "#e6edf3" : "#1f2328";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
 
   const { species, reactions, stoichMatrix, conservedMoieties, smilesFormula } = useMemo(
     () => analyzeBiochemStoichiometry(code, lines),
@@ -330,10 +332,10 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
         value={subView}
         onChange={(id) => setSubView(id as typeof subView)}
         tabs={[
-          ...(isSmiles || smilesFormula ? [{ id: "table", label: "📊 Compound Table" }] : []),
-          { id: "stoich", label: `🧬 Stoichiometric Matrix S (${species.length}×${reactions.length})` },
-          { id: "pathway", label: `🕸️ Reaction Flux Graph (${reactions.length})` },
-          { id: "moieties", label: `⚖️ Conserved Moieties (${conservedMoieties.length})` },
+          ...(isSmiles || smilesFormula ? [{ id: "table", label: "Compound Table" }] : []),
+          { id: "stoich", label: `Stoichiometric Matrix S (${species.length}×${reactions.length})` },
+          { id: "pathway", label: `Reaction Flux Graph (${reactions.length})` },
+          { id: "moieties", label: `Conserved Moieties (${conservedMoieties.length})` },
         ]}
       />
 
@@ -379,7 +381,15 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
                     {reactions.map((rxn) => (
                       <th
                         key={rxn.id}
+                        role="button"
+                        tabIndex={0}
                         onClick={() => onRevealLine?.(rxn.line, rxn.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRevealLine?.(rxn.line, rxn.id);
+                          }
+                        }}
                         style={{
                           padding: "6px 8px",
                           cursor: "pointer",
@@ -403,7 +413,7 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
                             style={{
                               padding: "6px 8px",
                               fontWeight: coeff !== 0 ? 700 : 400,
-                              color: coeff > 0 ? "#3fb950" : coeff < 0 ? "#f85149" : textMuted,
+                              color: coeff > 0 ? statusPassFg : coeff < 0 ? statusFailFg : textMuted,
                             }}
                           >
                             {coeff > 0 ? `+${coeff}` : coeff === 0 ? "0" : String(coeff)}
@@ -431,7 +441,15 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
               {reactions.map((rxn) => (
                 <div
                   key={rxn.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(rxn.line, rxn.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(rxn.line, rxn.id);
+                    }
+                  }}
                   style={{
                     padding: "8px 12px",
                     borderRadius: 6,
@@ -446,14 +464,14 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
                   }}
                 >
                   <div>
-                    <span style={{ color: "#f85149" }}>
+                    <span style={{ color: statusFailFg }}>
                       {rxn.reactants.map((r) => (r.coeff !== 1 ? `${r.coeff} ${r.species}` : r.species)).join(" + ") ||
                         "∅"}
                     </span>
                     <span style={{ color: "var(--fgColor-accent, var(--ms-brand))", fontWeight: 700, margin: "0 8px" }}>
                       {rxn.reversible ? `⇄ [${rxn.id}] ⇄` : `──[${rxn.id}]──▶`}
                     </span>
-                    <span style={{ color: "#3fb950" }}>
+                    <span style={{ color: statusPassFg }}>
                       {rxn.products.map((p) => (p.coeff !== 1 ? `${p.coeff} ${p.species}` : p.species)).join(" + ") ||
                         "∅"}
                     </span>
@@ -488,7 +506,7 @@ export const BiochemInspector: React.FC<BiochemInspectorProps> = ({
                     border: `1px solid ${borderCol}`,
                     fontFamily: "monospace",
                     fontSize: 12,
-                    color: "#3fb950",
+                    color: statusPassFg,
                     fontWeight: 600,
                   }}
                 >

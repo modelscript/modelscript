@@ -63,6 +63,20 @@ export interface LspDiagnostic {
   code?: string | number | undefined;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -83,23 +97,32 @@ const DEFAULT_RANGE: LspRange = {
  */
 export function validateAutosar(
   content: string,
-  _uri: string = "model.arxml",
+  uri: string = "model.arxml",
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
   try {
     const model = parseArxml(content, { cstTree });
     const rawDiags = lintAutosarModel(model);
 
-    return rawDiags.map((d) => ({
-      range: {
-        start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startColumn - 1) },
-        end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endColumn) },
-      },
-      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-      code: d.code,
-      source: "modelscript-autosar",
-      message: d.message,
-    }));
+    return rawDiags.map((d) => {
+      const relatedInformation = d.relatedInformation?.map((rel) => ({
+        ...rel,
+        uri: rel.uri ?? uri,
+      }));
+      return {
+        range: {
+          start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startColumn - 1) },
+          end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endColumn) },
+        },
+        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+        code: d.code,
+        source: "modelscript-autosar",
+        message: d.message,
+        ...(d.rule ? { rule: d.rule } : {}),
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(relatedInformation ? { relatedInformation } : {}),
+      };
+    });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     let range = DEFAULT_RANGE;
@@ -121,6 +144,7 @@ export function validateAutosar(
         range,
         severity: 1,
         code: "M7400",
+        rule: "parse-error",
         source: "modelscript-autosar",
         message: `ARXML parsing error: ${msg}`,
       },

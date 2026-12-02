@@ -109,4 +109,17 @@ export interface BufrDiagnostic {
   column: number;
   endLine?: number;
   endColumn?: number;
+  startOffset?: number;
+  endOffset?: number;
+  tags?: ("unnecessary" | "deprecated")[];
+  relatedInformation?: Array<{
+    message: string;
+    uri?: string;
+    startOffset?: number;
+    endOffset?: number;
+    line?: number;
+    col?: number;
+    endLine?: number;
+    endCol?: number;
+  }>;
 }

@@ -176,10 +176,11 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
   }
 
   // Check duplicate labels and validate each network node
-  const seenLabels = new Set<string>();
+  const seenLabels = new Map<string, (typeof model.nodes)[number]>();
   for (const node of model.nodes) {
     if (node.label) {
-      if (seenLabels.has(node.label)) {
+      const prevNode = seenLabels.get(node.label);
+      if (prevNode) {
         diagnostics.push({
           code: SlamErrorCode.DUPLICATE_NODE_LABEL.code,
           id: SlamErrorCode.DUPLICATE_NODE_LABEL.id,
@@ -188,10 +189,26 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.DUPLICATE_NODE_LABEL.message(node.label),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
+          relatedInformation: [
+            {
+              message: `Previous node with label '${node.label}'.`,
+              ...(prevNode.span.endOffset > prevNode.span.startOffset
+                ? { startOffset: prevNode.span.startOffset, endOffset: prevNode.span.endOffset }
+                : {}),
+              line: prevNode.span.line,
+              col: prevNode.span.column,
+              endLine: prevNode.span.endLine,
+              endCol: prevNode.span.endColumn,
+            },
+          ],
         });
       } else {
-        seenLabels.add(node.label);
+        seenLabels.set(node.label, node);
       }
     }
 
@@ -207,6 +224,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.UNDEFINED_RESOURCE.message(refName, node.type),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }
@@ -224,6 +245,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.UNDEFINED_GATE.message(gName, node.type),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }
@@ -239,6 +264,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
         message: SlamErrorCode.UNDEFINED_NODE_LABEL.message(node.targetLabel),
         line: node.span.line,
         column: node.span.column,
+        endLine: node.span.endLine,
+        endColumn: node.span.endColumn,
+        startOffset: node.span.startOffset,
+        endOffset: node.span.endOffset,
         nodeId: node.id,
       });
     }
@@ -255,6 +284,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.INVALID_DETECT_DIRECTION.message(dir),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }
@@ -271,6 +304,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.INVALID_CREATE_PARAM.message(`MC (${node.maxCreations}) must be positive`),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }
@@ -288,6 +325,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.INVALID_RESOURCE_CAPACITY.message(node.resourceName ?? node.id, cap),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }
@@ -304,6 +345,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           message: SlamErrorCode.INVALID_QUEUE_PARAM.message(`queue capacity (${node.capacity}) cannot be negative`),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }
@@ -322,6 +367,10 @@ export function lintSlam(model: SlamModel): SlamDiagnostic[] {
           ),
           line: node.span.line,
           column: node.span.column,
+          endLine: node.span.endLine,
+          endColumn: node.span.endColumn,
+          startOffset: node.span.startOffset,
+          endOffset: node.span.endOffset,
           nodeId: node.id,
         });
       }

@@ -2,8 +2,9 @@
 
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
-import { compileCStep } from "../src/codegen/step-compiler.js";
+import { compileCStep, simulateCRoutine } from "../src/codegen/step-compiler.js";
 import { verifyCRoutine } from "../src/formal/verifier.js";
+import { cActionHandlers } from "../src/lsp-actions.js";
 
 describe("@modelscript/c Simulation Step Compiler Suite", () => {
   test("compiles and steps direct algebraic calculations", () => {
@@ -298,5 +299,262 @@ for (int i = 0; i < 4; i++) {
       true,
       `Expected guarded routine to verify cleanly, got: ${JSON.stringify(safeRes.diagnostics)}`,
     );
+  });
+
+  test("simulateCRoutine: simulates $Port + #pragma state low-pass filter segment", async () => {
+    const src = `
+#pragma state real:1 int:0
+double tau = 0.01;
+double u = $In;
+if (FIRST_STEP) {
+  statesReal[0] = 0.0;
+}
+double y = statesReal[0] + DT * (u - statesReal[0]) / tau;
+statesReal[0] = y;
+$Out = y;
+`;
+    const res = await simulateCRoutine(src, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.001,
+      inputs: { In: 10.0 },
+    });
+
+    assert.equal(res.routineName, "c_routine");
+    assert.equal(res.t.length, 51);
+    assert.ok(res.states.includes("Out"));
+    const outIdx = res.states.indexOf("Out");
+    const firstOut = res.y[0]![outIdx]!;
+    const lastOut = res.y[res.y.length - 1]![outIdx]!;
+    assert.ok(Math.abs(firstOut - 1.0) < 1e-4, `Expected firstOut ~1.0, got ${firstOut}`);
+    assert.ok(lastOut > 9.9 && lastOut < 10.0, `Expected lastOut ~9.94, got ${lastOut}`);
+  });
+
+  test("simulateCRoutine: executes standalone C function with pointer output and static state", async () => {
+    const src = `
+void step(double u, double *y) {
+  static double acc = 0.0;
+  acc = acc + u * DT;
+  *y = acc;
+}
+`;
+    const res = await simulateCRoutine(src, {
+      startTime: 0,
+      stopTime: 0.1,
+      dt: 0.01,
+      inputs: { u: (t) => (t >= 0 ? 2.0 : 0.0) },
+    });
+
+    assert.equal(res.routineName, "step");
+    assert.equal(res.t.length, 11);
+    assert.ok(res.states.includes("y"));
+    const yIdx = res.states.indexOf("y");
+    const finalY = res.y[res.y.length - 1]![yIdx]!;
+    // 11 steps * 2.0 * 0.01 = 0.22
+    assert.ok(Math.abs(finalY - 0.22) < 1e-6, `Expected finalY = 0.22, got ${finalY}`);
+    assert.ok(Math.abs((res.finalLocals["acc"] ?? 0) - 0.22) < 1e-6);
+  });
+
+  test("simulateCRoutine: executes value-returning C function and onStatement hook", async () => {
+    const src = `
+double gain(double u) {
+  double scaled = u * 3.0;
+  return scaled;
+}
+`;
+    const visitedLines: number[] = [];
+    const res = await simulateCRoutine(src, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.01,
+      inputs: { u: 4.0 },
+      onStatement: (line) => {
+        visitedLines.push(line);
+      },
+    });
+
+    assert.equal(res.routineName, "gain");
+    assert.ok(res.states.includes("gain"));
+    const gainIdx = res.states.indexOf("gain");
+    assert.equal(res.y[res.y.length - 1]![gainIdx], 12.0);
+    assert.ok(visitedLines.length >= 3, `Expected statement hooks to fire, got ${visitedLines.length}`);
+  });
+
+  test("cActionHandlers: supports simulate_c and lower_c_to_dae", async () => {
+    const simRes = (await cActionHandlers["simulate_c"]!(
+      {
+        documentText: `
+double step(double u) {
+  return u + 1.0;
+}
+`,
+      },
+      { startTime: 0, stopTime: 0.05, dt: 0.01 },
+    )) as { routineName: string; t: number[]; states: string[]; y: number[][] };
+
+    assert.equal(simRes.routineName, "step");
+    assert.equal(simRes.t.length, 6);
+    assert.ok(simRes.states.includes("step"));
+
+    const daeRes = (await cActionHandlers["lower_c_to_dae"]!({
+      documentText: `
+dx[0] = -2.0 * x[0] + u;
+y = 3.0 * x[0];
+`,
+    })) as { equationCount: number; stateCount: number };
+
+    assert.equal(daeRes.equationCount, 2);
+    assert.equal(daeRes.stateCount, 1);
+  });
+
+  test("simulateCRoutine WASM vs TS parity across filters, static/pointer state, and control-flow helpers", async () => {
+    const filterSrc = `
+#pragma state real:1 int:0
+double tau = 0.01;
+double u = $In;
+if (FIRST_STEP) {
+  statesReal[0] = 0.0;
+}
+double y = statesReal[0] + DT * (u - statesReal[0]) / tau;
+statesReal[0] = y;
+$Out = y;
+`;
+    const filterWasm = await simulateCRoutine(filterSrc, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.001,
+      inputs: { In: 10.0 },
+      backend: "wasm",
+    });
+    const filterTs = await simulateCRoutine(filterSrc, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.001,
+      inputs: { In: 10.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(filterWasm.states, filterTs.states);
+    for (let i = 0; i < filterTs.t.length; i++) {
+      for (let k = 0; k < filterTs.states.length; k++) {
+        assert.ok(Math.abs(filterWasm.y[i]![k]! - filterTs.y[i]![k]!) < 1e-10);
+      }
+    }
+
+    const staticPtrSrc = `
+void step(double u, double *y) {
+  static double acc = 0.0;
+  acc = acc + u * DT;
+  *y = acc;
+}
+`;
+    const spWasm = await simulateCRoutine(staticPtrSrc, {
+      startTime: 0,
+      stopTime: 0.1,
+      dt: 0.01,
+      inputs: { u: (t) => 2.0 + Math.sin(t * 10.0) },
+      backend: "wasm",
+    });
+    const spTs = await simulateCRoutine(staticPtrSrc, {
+      startTime: 0,
+      stopTime: 0.1,
+      dt: 0.01,
+      inputs: { u: (t) => 2.0 + Math.sin(t * 10.0) },
+      backend: "ts",
+    });
+    assert.deepEqual(spWasm.states, spTs.states);
+    for (let i = 0; i < spTs.t.length; i++) {
+      for (let k = 0; k < spTs.states.length; k++) {
+        assert.ok(Math.abs(spWasm.y[i]![k]! - spTs.y[i]![k]!) < 1e-10);
+      }
+    }
+
+    const helperSrc = `
+double clamp(double val, double lo, double hi) {
+  if (val < lo) return lo;
+  if (val > hi) return hi;
+  return val;
+}
+
+int mode = (int)$Mode;
+double u = $Input;
+double gain = 1.0;
+switch (mode) {
+  case 0:
+    gain = 0.5;
+    break;
+  case 1:
+  case 2:
+    gain = 2.0;
+    break;
+  default:
+    gain = 4.0;
+    break;
+}
+double sum = 0.0;
+for (int i = 0; i < 6; i++) {
+  if (i == 2) continue;
+  if (i == 5) break;
+  sum += clamp(i * u * gain, -20.0, 20.0);
+}
+$OutSum = (sum > 0.0) ? sum : -sum;
+`;
+    const hWasm = await simulateCRoutine(helperSrc, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.01,
+      inputs: { Mode: (t) => (t < 0.025 ? 2 : 9), Input: (t) => 1.5 + t * 10.0 },
+      backend: "wasm",
+    });
+    const hTs = await simulateCRoutine(helperSrc, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.01,
+      inputs: { Mode: (t) => (t < 0.025 ? 2 : 9), Input: (t) => 1.5 + t * 10.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(hWasm.states, hTs.states);
+    for (let i = 0; i < hTs.t.length; i++) {
+      for (let k = 0; k < hTs.states.length; k++) {
+        assert.ok(Math.abs(hWasm.y[i]![k]! - hTs.y[i]![k]!) < 1e-10);
+      }
+    }
+
+    const doWhileSrc = `
+double step(double u) {
+  int i = 0;
+  double acc = 0.0;
+  do {
+    i = i + 1;
+    if (i == 2) continue;
+    acc += u * i;
+    if (i == 4) break;
+  } while (i < 10);
+  return acc;
+}
+`;
+    const dwWasm = await simulateCRoutine(doWhileSrc, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.01,
+      inputs: { u: 2.0 },
+      backend: "wasm",
+    });
+    const dwTs = await simulateCRoutine(doWhileSrc, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.01,
+      inputs: { u: 2.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(dwWasm.states, dwTs.states);
+    const stepIdxW = dwWasm.states.indexOf("step");
+    const stepIdxT = dwTs.states.indexOf("step");
+    const uIdxW = dwWasm.states.indexOf("u");
+    const uIdxT = dwTs.states.indexOf("u");
+    for (let i = 0; i < dwTs.t.length; i++) {
+      assert.ok(Math.abs(dwWasm.y[i]![stepIdxW]! - dwTs.y[i]![stepIdxT]!) < 1e-10);
+      assert.ok(Math.abs(dwWasm.y[i]![stepIdxW]! - 16.0) < 1e-10);
+      assert.ok(Math.abs(dwWasm.y[i]![uIdxW]! - dwTs.y[i]![uIdxT]!) < 1e-10);
+    }
   });
 });

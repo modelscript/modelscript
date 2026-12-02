@@ -55,6 +55,20 @@ export interface LspDiagnostic {
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -117,33 +131,113 @@ function buildCplexLpCstLineMap(content: string, cstTree?: { rootNode?: unknown 
   return byRow;
 }
 
+function offsetToPosition(content: string, offset: number): LspPosition {
+  const clamped = Math.max(0, Math.min(offset, content.length));
+  let line = 0;
+  let lineStart = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (content.charCodeAt(i) === 10) {
+      line++;
+      lineStart = i + 1;
+    }
+  }
+  return { line, character: clamped - lineStart };
+}
+
+function trimmedLineRange(content: string, preferredLine?: number): LspRange {
+  const lines = content.split(/\r?\n/);
+  if (preferredLine !== undefined && preferredLine >= 0 && preferredLine < lines.length) {
+    const raw = lines[preferredLine] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: preferredLine, character: lead },
+        end: { line: preferredLine, character: raw.trimEnd().length },
+      };
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 /**
  * Validates a CPLEX LP / LINDO document and returns LSP diagnostics.
  */
 export function validateCplexLp(
   content: string,
-  _uri = "model.lp",
+  uri = "model.lp",
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
   const model = parseCplexLp(content);
   const diags = lintCplexLp(model);
   const lineMap = buildCplexLpCstLineMap(content, cstTree);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
     const lineIdx = d.location ? Math.max(0, d.location.line - 1) : 0;
+    const rawLine = rawLines[lineIdx] ?? "";
     const lineEntry = lineMap.get(lineIdx);
-    const startChar = d.location ? Math.max(0, d.location.column - 1) : (lineEntry?.startCol ?? 0);
-    const endChar = Math.max(startChar + 1, lineEntry?.endCol ?? startChar + 1);
+    let range: LspRange;
 
-    return {
-      range: {
+    if (d.location && d.symbol) {
+      const symIdx = rawLine.indexOf(d.symbol);
+      if (symIdx >= 0) {
+        range = {
+          start: { line: lineIdx, character: symIdx },
+          end: { line: lineIdx, character: symIdx + d.symbol.length },
+        };
+      } else if (d.location.endOffset > d.location.startOffset) {
+        range = {
+          start: offsetToPosition(content, d.location.startOffset),
+          end: offsetToPosition(content, d.location.endOffset),
+        };
+      } else {
+        range = trimmedLineRange(content, lineIdx);
+      }
+    } else if (d.location && d.location.endOffset > d.location.startOffset) {
+      range = {
+        start: offsetToPosition(content, d.location.startOffset),
+        end: offsetToPosition(content, d.location.endOffset),
+      };
+    } else if (d.location) {
+      const startChar = Math.max(0, d.location.column - 1);
+      const endChar = Math.max(startChar, lineEntry?.endCol ?? rawLine.trimEnd().length);
+      range = {
         start: { line: lineIdx, character: startChar },
         end: { line: lineIdx, character: endChar },
-      },
+      };
+    } else {
+      range = trimmedLineRange(content);
+    }
+
+    const relatedInformation = d.relatedInformation?.map((rel) => {
+      const rEnd = rel.endOffset !== undefined ? offsetToPosition(content, rel.endOffset) : undefined;
+      return {
+        ...rel,
+        uri: rel.uri ?? uri,
+        ...(rel.endLine === undefined && rEnd ? { endLine: rEnd.line + 1 } : {}),
+        ...(rel.endCol === undefined && rEnd ? { endCol: rEnd.character + 1 } : {}),
+      };
+    });
+
+    return {
+      range,
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
       source: "modelscript-cplex-lp",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
     };
   });
 }

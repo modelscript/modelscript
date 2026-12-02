@@ -10,12 +10,46 @@
  */
 
 import { SindaErrorCode, type SindaDiagnostic } from "../errors.js";
-import type { SindaModel } from "../types.js";
+import type { SindaModel, SindaSourceSpan } from "../types.js";
 
 export { SindaErrorCode, type SindaDiagnostic };
 
+function spanFields(
+  loc:
+    | {
+        line?: number | undefined;
+        column?: number | undefined;
+        endLine?: number | undefined;
+        endColumn?: number | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+      }
+    | undefined,
+  fallback?: SindaSourceSpan | undefined,
+): Partial<SindaDiagnostic> {
+  const line = loc?.line ?? fallback?.line ?? 1;
+  const column = loc?.column ?? fallback?.column ?? 1;
+  const sOff = loc?.startOffset ?? fallback?.startOffset;
+  const eOff = loc?.endOffset ?? fallback?.endOffset;
+  const endLine = loc?.endLine ?? fallback?.endLine ?? line;
+  const endColumn =
+    loc?.endColumn ??
+    (sOff !== undefined && eOff !== undefined && eOff > sOff
+      ? column + (eOff - sOff)
+      : (fallback?.endColumn ?? column + 1));
+  return {
+    line,
+    column,
+    endLine,
+    endColumn,
+    ...(sOff !== undefined ? { startOffset: sOff } : {}),
+    ...(eOff !== undefined ? { endOffset: eOff } : {}),
+  };
+}
+
 export function lintSinda(model: SindaModel): SindaDiagnostic[] {
   const diagnostics: SindaDiagnostic[] = [];
+  const firstSpan = model.firstLineSpan;
 
   // SIN1001: Syntax errors
   for (const err of model.parseErrors) {
@@ -25,8 +59,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.SYNTAX_ERROR.rule,
       severity: SindaErrorCode.SYNTAX_ERROR.severity,
       message: SindaErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...spanFields(err, firstSpan),
     });
   }
 
@@ -38,6 +71,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.MISSING_END_OF_DATA.rule,
       severity: SindaErrorCode.MISSING_END_OF_DATA.severity,
       message: SindaErrorCode.MISSING_END_OF_DATA.message(),
+      ...spanFields(firstSpan),
     });
   }
 
@@ -49,6 +83,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.EMPTY_THERMAL_NETWORK.rule,
       severity: SindaErrorCode.EMPTY_THERMAL_NETWORK.severity,
       message: SindaErrorCode.EMPTY_THERMAL_NETWORK.message(),
+      ...spanFields(firstSpan),
     });
   }
 
@@ -60,7 +95,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.DUPLICATE_NODE_ID.rule,
       severity: SindaErrorCode.DUPLICATE_NODE_ID.severity,
       message: SindaErrorCode.DUPLICATE_NODE_ID.message(dup.id),
-      line: dup.line,
+      ...spanFields(dup, firstSpan),
       nodeId: dup.id,
     });
   }
@@ -73,7 +108,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.DUPLICATE_CONDUCTOR_ID.rule,
       severity: SindaErrorCode.DUPLICATE_CONDUCTOR_ID.severity,
       message: SindaErrorCode.DUPLICATE_CONDUCTOR_ID.message(dup.id),
-      line: dup.line,
+      ...spanFields(dup, firstSpan),
       conductorId: dup.id,
     });
   }
@@ -86,6 +121,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
 
   // Conductor checks: SIN2003, SIN3001, SIN3003
   for (const cond of model.conductors.values()) {
+    const condSpan = spanFields(cond, firstSpan);
     if (cond.kind === "radiation") {
       hasRadiation = true;
     }
@@ -97,8 +133,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.SELF_LOOP_CONDUCTOR.rule,
         severity: SindaErrorCode.SELF_LOOP_CONDUCTOR.severity,
         message: SindaErrorCode.SELF_LOOP_CONDUCTOR.message(cond.id, cond.nodeI),
-        line: cond.line,
-        column: cond.column,
+        ...condSpan,
         conductorId: cond.id,
       });
     }
@@ -113,8 +148,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.UNDEFINED_CONDUCTOR_NODE.rule,
         severity: SindaErrorCode.UNDEFINED_CONDUCTOR_NODE.severity,
         message: SindaErrorCode.UNDEFINED_CONDUCTOR_NODE.message(cond.id, cond.nodeI),
-        line: cond.line,
-        column: cond.column,
+        ...condSpan,
         conductorId: cond.id,
         nodeId: cond.nodeI,
       });
@@ -127,8 +161,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.UNDEFINED_CONDUCTOR_NODE.rule,
         severity: SindaErrorCode.UNDEFINED_CONDUCTOR_NODE.severity,
         message: SindaErrorCode.UNDEFINED_CONDUCTOR_NODE.message(cond.id, cond.nodeJ),
-        line: cond.line,
-        column: cond.column,
+        ...condSpan,
         conductorId: cond.id,
         nodeId: cond.nodeJ,
       });
@@ -141,8 +174,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.NEGATIVE_CONDUCTANCE.rule,
         severity: SindaErrorCode.NEGATIVE_CONDUCTANCE.severity,
         message: SindaErrorCode.NEGATIVE_CONDUCTANCE.message(cond.id, cond.conductance),
-        line: cond.line,
-        column: cond.column,
+        ...condSpan,
         conductorId: cond.id,
       });
     }
@@ -155,6 +187,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
 
   // Node checks: SIN3002, SIN5001
   for (const node of model.nodes.values()) {
+    const nodeSpan = spanFields(node, firstSpan);
     if (node.capacitance < 0) {
       diagnostics.push({
         code: SindaErrorCode.NEGATIVE_CAPACITANCE.code,
@@ -162,8 +195,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.NEGATIVE_CAPACITANCE.rule,
         severity: SindaErrorCode.NEGATIVE_CAPACITANCE.severity,
         message: SindaErrorCode.NEGATIVE_CAPACITANCE.message(node.id, node.capacitance),
-        line: node.line,
-        column: node.column,
+        ...nodeSpan,
         nodeId: node.id,
       });
     }
@@ -177,8 +209,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
           rule: SindaErrorCode.INVALID_RADIATION_TEMPERATURE.rule,
           severity: SindaErrorCode.INVALID_RADIATION_TEMPERATURE.severity,
           message: SindaErrorCode.INVALID_RADIATION_TEMPERATURE.message(node.id, absTempK),
-          line: node.line,
-          column: node.column,
+          ...nodeSpan,
           nodeId: node.id,
         });
       }
@@ -194,7 +225,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.UNDEFINED_SOURCE_NODE.rule,
         severity: SindaErrorCode.UNDEFINED_SOURCE_NODE.severity,
         message: SindaErrorCode.UNDEFINED_SOURCE_NODE.message(src.nodeId),
-        line: src.line,
+        ...spanFields(src, firstSpan),
         nodeId: src.nodeId,
       });
     }
@@ -236,7 +267,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
         rule: SindaErrorCode.FLOATING_SUBNETWORK.rule,
         severity: SindaErrorCode.FLOATING_SUBNETWORK.severity,
         message: SindaErrorCode.FLOATING_SUBNETWORK.message(component.join(", ")),
-        line: firstNode?.line,
+        ...spanFields(firstNode, firstSpan),
         nodeId: component[0],
       });
     }
@@ -253,6 +284,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.INVALID_TIME_CONTROL.rule,
       severity: SindaErrorCode.INVALID_TIME_CONTROL.severity,
       message: SindaErrorCode.INVALID_TIME_CONTROL.message(`TIMEND (${timend}) must be greater than TIMEO (${timeo})`),
+      ...spanFields(model.constantSpans?.["TIMEND"] ?? model.constantSpans?.["TIMEO"], firstSpan),
     });
   }
   if (dtimei !== undefined && dtimei <= 0) {
@@ -262,6 +294,7 @@ export function lintSinda(model: SindaModel): SindaDiagnostic[] {
       rule: SindaErrorCode.INVALID_TIME_CONTROL.rule,
       severity: SindaErrorCode.INVALID_TIME_CONTROL.severity,
       message: SindaErrorCode.INVALID_TIME_CONTROL.message(`DTIMEI (${dtimei}) must be positive`),
+      ...spanFields(model.constantSpans?.["DTIMEI"], firstSpan),
     });
   }
 

@@ -22,7 +22,7 @@ import {
   solveTransformChainAndPivot,
 } from "../kinematics/index.js";
 import { IDENTITY_4X4 } from "../parser/index.js";
-import type { IgtlDiagnostic, IgtlDocument, Matrix4x4 } from "../types.js";
+import type { IgtlDiagnostic, IgtlDocument, IgtlSourceRange, Matrix4x4 } from "../types.js";
 
 export const MAX_CLINICAL_REGISTRATION_ERROR_MM = 2.0;
 
@@ -107,23 +107,36 @@ export function lintIgtlDocument(doc: IgtlDocument): IgtlDiagnostic[] {
   const diagnostics: IgtlDiagnostic[] = [];
 
   // 1. Transform checks: M9801, M9802, M9805, M9808, M9810
-  const seenEdges = new Set<string>();
+  const seenEdges = new Map<string, IgtlSourceRange>();
   const directedAdj = new Map<string, string[]>();
   const undirectedAdj = new Map<string, Set<string>>();
   const allFrames = new Set<string>();
 
   for (const tf of doc.transforms) {
     const edgeKey = `${tf.from}->${tf.to}`;
-    if (seenEdges.has(edgeKey)) {
+    const prevRange = seenEdges.get(edgeKey);
+    if (prevRange) {
       diagnostics.push({
         code: IgtlErrorCode.DUPLICATE_TRANSFORM_EDGE.code,
         rule: IgtlErrorCode.DUPLICATE_TRANSFORM_EDGE.rule,
         severity: IgtlErrorCode.DUPLICATE_TRANSFORM_EDGE.severity,
         message: IgtlErrorCode.DUPLICATE_TRANSFORM_EDGE.message(tf.from, tf.to),
         range: tf.range,
+        relatedInformation: [
+          {
+            message: `Previous '<Transform>' for '(${tf.from}, ${tf.to})'.`,
+            ...(prevRange.endOffset > prevRange.startOffset
+              ? { startOffset: prevRange.startOffset, endOffset: prevRange.endOffset }
+              : {}),
+            line: prevRange.startLine,
+            col: prevRange.startColumn,
+            endLine: prevRange.endLine,
+            endCol: prevRange.endColumn,
+          },
+        ],
       });
     } else {
-      seenEdges.add(edgeKey);
+      seenEdges.set(edgeKey, tf.range);
     }
 
     // M9808: Self-transform identity check

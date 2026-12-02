@@ -63,8 +63,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1: Error, 2: Warning, 3: Info, 4: Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -83,6 +97,35 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function findNeedleSpan(lines: string[], needle: string): LspRange {
+  const foundLine = lines.findIndex((l) => l.includes(needle));
+  if (foundLine >= 0) {
+    const lt = lines[foundLine]!;
+    const idx = lt.indexOf(needle);
+    if (idx >= 0) {
+      return {
+        start: { line: foundLine, character: idx },
+        end: { line: foundLine, character: idx + Math.max(1, needle.length) },
+      };
+    }
+    return trimmedLineRange(lines, foundLine);
+  }
+  const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+  return trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
+}
+
 /**
  * Validates a PowerFactory model document and produces LSP diagnostics.
  */
@@ -94,14 +137,13 @@ export function validatePowerFactory(source: string): LspDiagnostic[] {
   try {
     model = parsePowerFactoryText(source);
   } catch (err: unknown) {
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "PF1000",
+        rule: "parse-error",
         source: "powerfactory-parser",
         message: `Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -110,24 +152,24 @@ export function validatePowerFactory(source: string): LspDiagnostic[] {
 
   const rawDiags: PowerFactoryDiagnostic[] = lintPowerFactoryModel(model);
   for (const diag of rawDiags) {
-    let lineIdx = 0;
     const match = diag.element.split("/")[1] ?? diag.element;
-    const foundLine = lines.findIndex((l) => l.includes(match));
-    if (foundLine >= 0) lineIdx = foundLine;
+    const range = findNeedleSpan(lines, match);
 
     let sev: 1 | 2 | 3 | 4 = 1;
     if (diag.severity === "warning") sev = 2;
     else if (diag.severity === "info") sev = 3;
 
     diags.push({
-      range: {
-        start: { line: lineIdx, character: 0 },
-        end: { line: lineIdx, character: 30 },
-      },
+      range,
       severity: sev,
       code: diag.code,
+      ...(diag.rule ? { rule: diag.rule } : {}),
       source: "powerfactory-linter",
       message: diag.message,
+      ...(diag.tags && diag.tags.length > 0 ? { tags: diag.tags } : {}),
+      ...(diag.relatedInformation && diag.relatedInformation.length > 0
+        ? { relatedInformation: diag.relatedInformation }
+        : {}),
     });
   }
 
@@ -148,22 +190,20 @@ export function getPowerFactoryDocumentSymbols(source: string): LspDocumentSymbo
     return symbols;
   }
 
-  const findLine = (needle: string): number => {
-    const idx = lines.findIndex((l) => l.includes(needle));
-    return idx >= 0 ? idx : 0;
-  };
+  const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+  const headerRange = trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
 
   // 1. Busbars & Terminals
   if (model.terminals.size > 0) {
     const termSymbols: LspDocumentSymbol[] = [];
     for (const [, term] of model.terminals) {
-      const lineIdx = findLine(term.loc_name);
+      const r = findNeedleSpan(lines, term.loc_name);
       termSymbols.push({
         name: `Terminal: ${term.loc_name}`,
         detail: `${term.uknom} kV, ${term.fnom} Hz`,
         kind: LspSymbolKind.Field,
-        range: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 20 } },
-        selectionRange: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 20 } },
+        range: trimmedLineRange(lines, r.start.line),
+        selectionRange: r,
       });
     }
 
@@ -171,8 +211,8 @@ export function getPowerFactoryDocumentSymbols(source: string): LspDocumentSymbo
       name: "Terminals & Busbars",
       detail: `${model.terminals.size} buses`,
       kind: LspSymbolKind.Package,
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 20 } },
-      selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 20 } },
+      range: headerRange,
+      selectionRange: headerRange,
       children: termSymbols,
     });
   }
@@ -181,13 +221,13 @@ export function getPowerFactoryDocumentSymbols(source: string): LspDocumentSymbo
   if (model.lines.size > 0) {
     const lineSymbols: LspDocumentSymbol[] = [];
     for (const [, line] of model.lines) {
-      const lineIdx = findLine(line.loc_name);
+      const r = findNeedleSpan(lines, line.loc_name);
       lineSymbols.push({
         name: `Line: ${line.loc_name}`,
         detail: `${line.bus1Id} -> ${line.bus2Id} (${line.dline} km)`,
         kind: LspSymbolKind.Class,
-        range: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 20 } },
-        selectionRange: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 20 } },
+        range: trimmedLineRange(lines, r.start.line),
+        selectionRange: r,
       });
     }
 
@@ -195,8 +235,8 @@ export function getPowerFactoryDocumentSymbols(source: string): LspDocumentSymbo
       name: "Transmission Lines",
       detail: `${model.lines.size} lines`,
       kind: LspSymbolKind.Module,
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 20 } },
-      selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 20 } },
+      range: headerRange,
+      selectionRange: headerRange,
       children: lineSymbols,
     });
   }
@@ -205,13 +245,13 @@ export function getPowerFactoryDocumentSymbols(source: string): LspDocumentSymbo
   if (model.generators.size > 0) {
     const genSymbols: LspDocumentSymbol[] = [];
     for (const [, gen] of model.generators) {
-      const lineIdx = findLine(gen.loc_name);
+      const r = findNeedleSpan(lines, gen.loc_name);
       genSymbols.push({
         name: `Generator: ${gen.loc_name}`,
         detail: `P=${gen.pgini} MW, V=${gen.usetp} pu`,
         kind: LspSymbolKind.Method,
-        range: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 20 } },
-        selectionRange: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 20 } },
+        range: trimmedLineRange(lines, r.start.line),
+        selectionRange: r,
       });
     }
 
@@ -219,8 +259,8 @@ export function getPowerFactoryDocumentSymbols(source: string): LspDocumentSymbo
       name: "Generators",
       detail: `${model.generators.size} machines`,
       kind: LspSymbolKind.Module,
-      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 20 } },
-      selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 20 } },
+      range: headerRange,
+      selectionRange: headerRange,
       children: genSymbols,
     });
   }

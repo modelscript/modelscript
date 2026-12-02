@@ -72,11 +72,13 @@ export function getOcct(serverDistBase: string | null = null): Promise<OcctInsta
         const mod = (await import("occt-import-js")) as { default?: OcctInitializer } & OcctInitializer;
         const init: OcctInitializer = mod.default || mod;
         const req = await getNodeRequire();
+        const rawBase = serverDistBase || (globalThis as { serverDistBase?: string | undefined }).serverDistBase || "";
+        const effectiveBase = rawBase.replace(/\/+$/, "");
         return await init({
           locateFile: (path: string) => {
             if (path.endsWith(".wasm")) {
-              if (serverDistBase) {
-                return `${serverDistBase}/${path}`;
+              if (effectiveBase) {
+                return `${effectiveBase}/${path}`;
               }
               if (
                 typeof self !== "undefined" &&

@@ -48,6 +48,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -149,19 +151,26 @@ export function validateCea(content: string, _uri: string = "problem.cea"): LspD
   const deck = parseCeaDeck(content);
   const diags = lintCeaDeck(deck);
   const cstIndex = buildCeaCstLineIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
-    const lineLen = cstIndex.byRow.get(lineIdx)?.endCol ?? 0;
-    const startChar = Math.max(0, Math.min(lineLen, d.column - 1));
-    const endChar = Math.max(startChar + 1, lineLen);
+    const startLineIdx = Math.max(0, d.line - 1);
+    const endLineIdx = Math.max(startLineIdx, (d.endLine ?? d.line) - 1);
+    const lineLen = cstIndex.byRow.get(endLineIdx)?.endCol ?? (rawLines[endLineIdx] ?? "").trimEnd().length;
+    const startChar = Math.max(0, d.column - 1);
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === startLineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, lineLen);
     return {
       range: {
-        start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        start: { line: startLineIdx, character: startChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "modelscript-cea",
       message: d.message,
     };

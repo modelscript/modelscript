@@ -816,6 +816,10 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textPrimary = isDark ? "#e6edf3" : "#1f2328";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
+  const brandFg = isDark ? "var(--ms-brand, #22d3ee)" : "var(--ms-brand, #0891b2)";
 
   const summary = useMemo(() => analyzeDaePhysics(code, sourceCode), [code, sourceCode]);
   const { pantelides, kirchhoffNodes, unitChecks, initialBalance } = summary;
@@ -829,15 +833,15 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
         value={subView}
         onChange={(id) => setSubView(id as typeof subView)}
         tabs={[
-          { id: "pantelides", label: `🔬 Pantelides Index (${pantelides.estimatedIndex})` },
-          { id: "kirchhoff", label: `🔌 Kirchhoff & Stream Nodes (${kirchhoffNodes.length})` },
+          { id: "pantelides", label: `Pantelides Index (${pantelides.estimatedIndex})` },
+          { id: "kirchhoff", label: `Kirchhoff & Stream Nodes (${kirchhoffNodes.length})` },
           {
             id: "units",
-            label: `📏 Dimensional SI Units (${unitMismatchCount > 0 ? `${unitMismatchCount} mismatch` : `${unitChecks.length} checked`})`,
+            label: `Dimensional SI Units (${unitMismatchCount > 0 ? `${unitMismatchCount} mismatch` : `${unitChecks.length} checked`})`,
           },
           {
             id: "initial",
-            label: `⏱️ Initial System (t₀: ${initialBalance.totalSpecified}/${initialBalance.diffOrder})`,
+            label: `Initial System (t₀: ${initialBalance.totalSpecified}/${initialBalance.diffOrder})`,
           },
         ]}
       />
@@ -851,7 +855,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                 style={{
                   fontSize: 20,
                   fontWeight: 800,
-                  color: pantelides.estimatedIndex > 1 ? "#f0883e" : "#3fb950",
+                  color: pantelides.estimatedIndex > 1 ? statusWarnFg : statusPassFg,
                   fontFamily: "monospace",
                 }}
               >
@@ -893,7 +897,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
             </div>
             <div style={{ padding: 14, borderRadius: 8, border: `1px solid ${borderCol}`, backgroundColor: cardBg }}>
               <div style={{ fontSize: 12, color: textMuted, fontWeight: 600 }}>ALGEBRAIC UNKNOWNS</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: "#a371f7", fontFamily: "monospace" }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: brandFg, fontFamily: "monospace" }}>
                 {pantelides.algebraicVars.length}
               </div>
               <div style={{ fontSize: 12, color: textMuted, marginTop: 2 }}>Zero-derivative continuous variables</div>
@@ -913,7 +917,15 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                 {pantelides.constraintEqs.map((c, idx) => (
                   <div
                     key={idx}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onRevealLine?.(c.line)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onRevealLine?.(c.line);
+                      }
+                    }}
                     style={{
                       padding: "8px 12px",
                       borderRadius: 6,
@@ -928,7 +940,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                     }}
                   >
                     <span style={{ color: textPrimary, overflow: "hidden", textOverflow: "ellipsis" }}>{c.expr}</span>
-                    <span style={{ color: c.needsDiff ? "#f0883e" : "#3fb950", fontWeight: 600, flexShrink: 0 }}>
+                    <span style={{ color: c.needsDiff ? statusWarnFg : statusPassFg, fontWeight: 600, flexShrink: 0 }}>
                       {c.needsDiff ? `Differentiate d/dt (L${c.line})` : `Index-1 Algebraic (L${c.line})`}
                     </span>
                   </div>
@@ -953,7 +965,15 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
               {kirchhoffNodes.map((n, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(n.line)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(n.line);
+                    }
+                  }}
                   style={{
                     padding: "10px 14px",
                     borderRadius: 6,
@@ -982,8 +1002,8 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                             fontSize: 12,
                             padding: "2px 8px",
                             borderRadius: 99,
-                            backgroundColor: "rgba(63,185,80,0.16)",
-                            color: "#3fb950",
+                            backgroundColor: "var(--ms-status-pass-bg, rgba(5,150,105,0.12))",
+                            color: statusPassFg,
                             fontWeight: 700,
                           }}
                         >
@@ -995,8 +1015,10 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                           fontSize: 12,
                           padding: "2px 8px",
                           borderRadius: 99,
-                          backgroundColor: n.isStream ? "rgba(163,113,247,0.18)" : "rgba(88,166,255,0.15)",
-                          color: n.isStream ? "#a371f7" : "var(--fgColor-accent, var(--ms-brand))",
+                          backgroundColor: n.isStream
+                            ? "var(--ms-brand-soft, rgba(8,145,178,0.14))"
+                            : "var(--ms-status-info-bg, rgba(8,145,178,0.12))",
+                          color: n.isStream ? brandFg : "var(--fgColor-accent, var(--ms-brand))",
                           fontWeight: 700,
                         }}
                       >
@@ -1030,12 +1052,20 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
               {unitChecks.map((u, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(u.line)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(u.line);
+                    }
+                  }}
                   style={{
                     padding: "8px 12px",
                     borderRadius: 6,
-                    border: `1px solid ${u.isHomogeneous ? borderCol : "rgba(248,81,73,0.45)"}`,
-                    backgroundColor: u.isHomogeneous ? "transparent" : "rgba(248,81,73,0.06)",
+                    border: `1px solid ${u.isHomogeneous ? borderCol : "var(--ms-status-fail-border, rgba(225,29,72,0.35))"}`,
+                    backgroundColor: u.isHomogeneous ? "transparent" : "var(--ms-status-fail-bg, rgba(225,29,72,0.08))",
                     display: "flex",
                     justifyContent: "space-between",
                     alignItems: "center",
@@ -1046,7 +1076,9 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                   }}
                 >
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", color: textPrimary }}>{u.expr}</span>
-                  <span style={{ color: u.isHomogeneous ? "#3fb950" : "#f85149", fontWeight: 600, flexShrink: 0 }}>
+                  <span
+                    style={{ color: u.isHomogeneous ? statusPassFg : statusFailFg, fontWeight: 600, flexShrink: 0 }}
+                  >
                     [{u.lhsUnit}] {u.isHomogeneous ? "≡" : "≠"} [{u.rhsUnit}] {u.isHomogeneous ? "✓" : "⚠"}
                   </span>
                 </div>
@@ -1082,7 +1114,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
               </div>
               <div>
                 <div style={{ fontSize: 12, color: textMuted }}>Fixed Start Attributes</div>
-                <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace", color: "#a371f7" }}>
+                <div style={{ fontSize: 18, fontWeight: 800, fontFamily: "monospace", color: brandFg }}>
                   {initialBalance.fixedStartCount}
                 </div>
               </div>
@@ -1092,16 +1124,16 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                   borderRadius: 6,
                   backgroundColor:
                     initialBalance.status === "balanced"
-                      ? "rgba(63,185,80,0.14)"
+                      ? "var(--ms-status-pass-bg, rgba(5,150,105,0.12))"
                       : initialBalance.status === "over-specified"
-                        ? "rgba(248,81,73,0.14)"
-                        : "rgba(210,153,34,0.14)",
+                        ? "var(--ms-status-fail-bg, rgba(225,29,72,0.12))"
+                        : "var(--ms-status-warn-bg, rgba(217,119,6,0.12))",
                   color:
                     initialBalance.status === "balanced"
-                      ? "#3fb950"
+                      ? statusPassFg
                       : initialBalance.status === "over-specified"
-                        ? "#f85149"
-                        : "#d29922",
+                        ? statusFailFg
+                        : statusWarnFg,
                   fontSize: 12,
                   fontWeight: 700,
                 }}
@@ -1129,7 +1161,15 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                 {initialBalance.initialItems.map((item, idx) => (
                   <div
                     key={idx}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onRevealLine?.(item.line)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onRevealLine?.(item.line);
+                      }
+                    }}
                     style={{
                       padding: "8px 12px",
                       borderRadius: 6,
@@ -1150,7 +1190,7 @@ export const DaeAdvancedInspector: React.FC<DaeAdvancedInspectorProps> = ({
                           item.kind === "initial equation"
                             ? "var(--fgColor-accent, var(--ms-brand))"
                             : item.kind === "fixed start"
-                              ? "#3fb950"
+                              ? statusPassFg
                               : textMuted,
                         fontWeight: 600,
                         flexShrink: 0,

@@ -18,6 +18,8 @@ export const esterelLanguage = language({
   },
   errorCodes: EsterelErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) => repeat(choice($["ModuleDecl"]!, $["Comment"]!)),
 

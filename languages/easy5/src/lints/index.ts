@@ -13,6 +13,19 @@ import { computeEigenvalues } from "../linear/frequency-response.js";
 import { validateUserFortranCode } from "../script/user-code.js";
 import type { Easy5Component, Easy5Model } from "../types.js";
 
+export type Easy5DiagnosticTag = "unnecessary" | "deprecated";
+
+export interface Easy5RelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface Easy5Diagnostic {
   code: number;
   id: string;
@@ -26,6 +39,8 @@ export interface Easy5Diagnostic {
   endLine?: number | undefined;
   endColumn?: number | undefined;
   componentId?: string | undefined;
+  tags?: Easy5DiagnosticTag[] | undefined;
+  relatedInformation?: Easy5RelatedLocation[] | undefined;
 }
 
 export const Easy5ErrorCode = {
@@ -141,6 +156,21 @@ export function lintEasy5(model: Easy5Model): Easy5Diagnostic[] {
   // M7003: Duplicate Component IDs recorded during parsing
   if (model.duplicateComponents) {
     for (const dup of model.duplicateComponents) {
+      const orig = model.components.get(dup.id);
+      const relatedInformation: Easy5RelatedLocation[] | undefined =
+        orig &&
+        (orig.line !== undefined ||
+          (orig.startOffset !== undefined && orig.endOffset !== undefined && orig.endOffset > orig.startOffset))
+          ? [
+              {
+                message: `Previous declaration of component '${dup.id}'.`,
+                ...(orig.startOffset !== undefined && orig.endOffset !== undefined && orig.endOffset > orig.startOffset
+                  ? { startOffset: orig.startOffset, endOffset: orig.endOffset }
+                  : {}),
+                ...(orig.line !== undefined ? { line: orig.line, col: orig.column ?? 1 } : {}),
+              },
+            ]
+          : undefined;
       diagnostics.push({
         code: Easy5ErrorCode.DUPLICATE_COMPONENT_ID.code,
         id: Easy5ErrorCode.DUPLICATE_COMPONENT_ID.id,
@@ -152,6 +182,7 @@ export function lintEasy5(model: Easy5Model): Easy5Diagnostic[] {
         startOffset: dup.startOffset,
         endOffset: dup.endOffset,
         componentId: dup.id,
+        ...(relatedInformation ? { relatedInformation } : {}),
       });
     }
   }
@@ -513,6 +544,23 @@ function detectAlgebraicLoops(model: Easy5Model, diagnostics: Easy5Diagnostic[])
       if (scc.length > 1 || (adj.get(v) ?? []).includes(v)) {
         scc.reverse();
         const firstComp = model.components.get(scc[0]!);
+        const cycleRelated: Easy5RelatedLocation[] = [];
+        for (const memberId of scc.slice(1)) {
+          const mc = model.components.get(memberId);
+          if (
+            mc &&
+            (mc.line !== undefined ||
+              (mc.startOffset !== undefined && mc.endOffset !== undefined && mc.endOffset > mc.startOffset))
+          ) {
+            cycleRelated.push({
+              message: `Component '${memberId}' participates in algebraic loop.`,
+              ...(mc.startOffset !== undefined && mc.endOffset !== undefined && mc.endOffset > mc.startOffset
+                ? { startOffset: mc.startOffset, endOffset: mc.endOffset }
+                : {}),
+              ...(mc.line !== undefined ? { line: mc.line, col: mc.column ?? 1 } : {}),
+            });
+          }
+        }
         diagnostics.push({
           code: Easy5ErrorCode.CSMF_ALGEBRAIC_LOOP.code,
           id: Easy5ErrorCode.CSMF_ALGEBRAIC_LOOP.id,
@@ -524,6 +572,7 @@ function detectAlgebraicLoops(model: Easy5Model, diagnostics: Easy5Diagnostic[])
           startOffset: firstComp?.startOffset,
           endOffset: firstComp?.endOffset,
           componentId: scc[0],
+          ...(cycleRelated.length > 0 ? { relatedInformation: cycleRelated } : {}),
         });
       }
     }

@@ -63,8 +63,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -75,6 +89,21 @@ export interface LspHover {
   range?: LspRange | undefined;
 }
 
+function firstNonEmptyLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  const lineIdx = Math.max(
+    0,
+    lines.findIndex((l) => l.trim().length > 0),
+  );
+  const lt = lines[lineIdx] ?? "";
+  const startChar = Math.max(0, lt.search(/\S/));
+  const endChar = Math.max(startChar + 1, lt.trimEnd().length);
+  return {
+    start: { line: lineIdx, character: startChar },
+    end: { line: lineIdx, character: endChar },
+  };
+}
+
 export function validateOpenDrive(content: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
   let doc: OpenDriveDocument;
   try {
@@ -82,12 +111,10 @@ export function validateOpenDrive(content: string, cstTree?: { rootNode?: unknow
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptyLineRange(content),
         severity: 1,
         code: "M7800",
+        rule: "parse-error",
         source: "opendrive-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -100,21 +127,24 @@ export function validateOpenDrive(content: string, cstTree?: { rootNode?: unknow
     if (d.severity === "warning") sev = 2;
     else if (d.severity === "info") sev = 3;
 
+    const startLine = Math.max(0, d.range.startLine - 1);
+    const startCol = Math.max(0, d.range.startColumn - 1);
+    const endLine = Math.max(startLine, d.range.endLine - 1);
+    const rawEndCol = Math.max(0, d.range.endColumn - 1);
+    const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : rawEndCol;
+
     return {
       range: {
-        start: {
-          line: Math.max(0, d.range.startLine - 1),
-          character: Math.max(0, d.range.startColumn - 1),
-        },
-        end: {
-          line: Math.max(0, d.range.endLine - 1),
-          character: Math.max(0, d.range.endColumn - 1),
-        },
+        start: { line: startLine, character: startCol },
+        end: { line: endLine, character: endCol },
       },
       severity: sev,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "opendrive-linter",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

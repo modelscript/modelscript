@@ -27,6 +27,7 @@ import {
   hasNodePrefixKeyword,
   isIdentCharCode,
   isIdentStartCode,
+  makeRelatedLocation,
   validateEnumeration,
 } from "./cst-helpers.js";
 import { checkModifierNotFound, parseModArgsFromCst } from "./modifications.js";
@@ -74,11 +75,19 @@ export const classLintQueries: ModelicaQueryHooks = {
     const cst = db.cstNode(self.id) as SyntaxNode | null;
     const res = validateEnumeration(cst, self);
     if (!res) return null;
+    const rule =
+      res.code === ModelicaErrorCode.ENUM_DUPLICATE_LITERAL.code
+        ? ModelicaErrorCode.ENUM_DUPLICATE_LITERAL.rule
+        : res.code === ModelicaErrorCode.ENUM_RESERVED_ATTRIBUTE_LITERAL.code
+          ? ModelicaErrorCode.ENUM_RESERVED_ATTRIBUTE_LITERAL.rule
+          : ModelicaErrorCode.DUPLICATE_ELEMENT.rule;
     return [
       error(res.message, {
         startOffset: res.startOffset,
         endOffset: res.endOffset,
         code: res.code,
+        rule,
+        ...(res.relatedInformation ? { relatedInformation: res.relatedInformation } : {}),
       }),
     ];
   },
@@ -365,7 +374,7 @@ export const classLintQueries: ModelicaQueryHooks = {
     const meta = getSymbolMeta(self);
     if (meta?.["isPredefined"]) return null;
 
-    const seenShortToTarget = new Map<string, string>();
+    const seenShortToTarget = new Map<string, { target: string; startOffset: number; endOffset: number }>();
     const diags: ReturnType<typeof warning>[] = [];
 
     for (const child of db.childrenOf(self.id)) {
@@ -375,16 +384,28 @@ export const classLintQueries: ModelicaQueryHooks = {
 
       for (const [shortName, target] of parsed.pairs) {
         const existing = seenShortToTarget.get(shortName);
-        if (existing !== undefined && existing !== target) {
+        if (existing !== undefined && existing.target !== target) {
           diags.push(
             warning(ModelicaErrorCode.IMPORT_CONFLICT.message(shortName, self.name), {
               startOffset: parsed.startOffset,
               endOffset: parsed.endOffset,
               code: ModelicaErrorCode.IMPORT_CONFLICT.code,
+              rule: ModelicaErrorCode.IMPORT_CONFLICT.rule,
+              relatedInformation: [
+                {
+                  message: `Previous import of '${shortName}' (${existing.target}) in '${self.name}'.`,
+                  startOffset: existing.startOffset,
+                  endOffset: existing.endOffset,
+                },
+              ],
             }),
           );
         } else if (existing === undefined) {
-          seenShortToTarget.set(shortName, target);
+          seenShortToTarget.set(shortName, {
+            target,
+            startOffset: parsed.startOffset,
+            endOffset: parsed.endOffset,
+          });
         }
       }
     }
@@ -443,6 +464,8 @@ export const classLintQueries: ModelicaQueryHooks = {
               startOffset: parsed.startOffset,
               endOffset: parsed.endOffset,
               code: ModelicaErrorCode.UNUSED_IMPORT.code,
+              rule: ModelicaErrorCode.UNUSED_IMPORT.rule,
+              tags: ["unnecessary"],
             }),
           );
         }
@@ -1620,11 +1643,19 @@ export const classLintQueries: ModelicaQueryHooks = {
                         code: ModelicaErrorCode.NOTIFICATION_FROM_HERE.code,
                       }),
                     );
+                    const relLoc = makeRelatedLocation(
+                      `Constant '${pName}.${cName}' declared here without binding value.`,
+                      clauseNode,
+                      cSym,
+                      self,
+                    );
                     diags.push(
                       error(`Constant ${pName}.${cName} is used without having been given a value.`, {
                         startOffset: errNode?.startIndex ?? errNode?.startOffset ?? n.startIndex ?? self.startOffset,
                         endOffset: errNode?.endIndex ?? errNode?.endOffset ?? n.endIndex ?? self.endOffset,
                         code: ModelicaErrorCode.CONSTANT_HAS_NO_VALUE.code,
+                        rule: ModelicaErrorCode.CONSTANT_HAS_NO_VALUE.rule,
+                        ...(relLoc ? { relatedInformation: [relLoc] } : {}),
                       }),
                     );
                   }
@@ -2361,11 +2392,21 @@ export const classLintQueries: ModelicaQueryHooks = {
               );
             }
             const errNode = icCst ?? icElem;
+            const relLoc = subClause
+              ? makeRelatedLocation(
+                  `Matching 'outer' component '${subName}' declared here.`,
+                  subClause,
+                  resolvedT,
+                  self,
+                )
+              : null;
             diags.push(
               error(ModelicaErrorCode.INNER_CLASS_EXPECTED_COMPONENT.message(subName), {
                 startOffset: errNode.startIndex ?? errNode.startOffset ?? self.startOffset,
                 endOffset: errNode.endIndex ?? errNode.endOffset ?? self.endOffset,
                 code: ModelicaErrorCode.INNER_CLASS_EXPECTED_COMPONENT.code,
+                rule: ModelicaErrorCode.INNER_CLASS_EXPECTED_COMPONENT.rule,
+                ...(relLoc ? { relatedInformation: [relLoc] } : {}),
               }),
             );
           }
@@ -2394,11 +2435,19 @@ export const classLintQueries: ModelicaQueryHooks = {
               }),
             );
             const errNode = icClause ?? icElem;
+            const relLoc = makeRelatedLocation(
+              `Matching 'outer' class '${subCls.name}' declared here.`,
+              notifNode,
+              subCls,
+              self,
+            );
             diags.push(
               error(ModelicaErrorCode.INNER_COMPONENT_EXPECTED_CLASS.message(subCls.name), {
                 startOffset: errNode.startIndex ?? errNode.startOffset ?? self.startOffset,
                 endOffset: errNode.endIndex ?? errNode.endOffset ?? self.endOffset,
                 code: ModelicaErrorCode.INNER_COMPONENT_EXPECTED_CLASS.code,
+                rule: ModelicaErrorCode.INNER_COMPONENT_EXPECTED_CLASS.rule,
+                ...(relLoc ? { relatedInformation: [relLoc] } : {}),
               }),
             );
           }

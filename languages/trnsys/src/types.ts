@@ -4,10 +4,23 @@
  * Core data structures for TRNSYS (.dck) Transient System Simulation decks.
  */
 
+export interface TrnsysSourceSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset: number;
+  endOffset: number;
+}
+
 export interface TrnsysParseError {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface TrnsysSimulationCard {
@@ -49,9 +62,16 @@ export type TrnsysValue =
   { kind: "number"; value: number; raw: string } | { kind: "variable"; name: string; raw: string };
 
 export type TrnsysInputConnection =
-  | { kind: "connection"; unitNumber: number; outputIndex: number; raw: string; line: number }
-  | { kind: "constant"; value: number; raw: string; line: number }
-  | { kind: "variable"; name: string; raw: string; line: number };
+  | {
+      kind: "connection";
+      unitNumber: number;
+      outputIndex: number;
+      raw: string;
+      line: number;
+      span?: TrnsysSourceSpan | undefined;
+    }
+  | { kind: "constant"; value: number; raw: string; line: number; span?: TrnsysSourceSpan | undefined }
+  | { kind: "variable"; name: string; raw: string; line: number; span?: TrnsysSourceSpan | undefined };
 
 export interface TrnsysUnit {
   unitNumber: number;
@@ -68,6 +88,9 @@ export interface TrnsysUnit {
   line: number;
   startOffset: number;
   endOffset: number;
+  headerSpan?: TrnsysSourceSpan | undefined;
+  paramsSpan?: TrnsysSourceSpan | undefined;
+  inputsSpan?: TrnsysSourceSpan | undefined;
 }
 
 export interface TrnsysAssignCard {
@@ -92,6 +115,8 @@ export interface TrnsysDeck {
   assigns: TrnsysAssignCard[];
   hasEnd: boolean;
   parseErrors: TrnsysParseError[];
+  firstLineSpan?: TrnsysSourceSpan | undefined;
+  simulationSpan?: TrnsysSourceSpan | undefined;
 }
 
 export type TrnsysDiagnosticSeverity = "error" | "warning" | "info";
@@ -103,5 +128,9 @@ export interface TrnsysDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
   unitNumber?: number | undefined;
 }

@@ -16,6 +16,7 @@ import {
   signPasswordResetToken,
   verifyPasswordResetToken,
 } from "../../util/password-reset.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { isScopedApiToken, setSessionCookie } from "./auth-helpers.js";
@@ -94,6 +95,10 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
       },
     },
     async ({ req, res, body, send }): Promise<void> => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
+        return;
+      }
       const { email } = body || {};
       if (!email || typeof email !== "string") {
         res.status(400).json({ error: "Email address is required" });
@@ -177,6 +182,10 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
       },
     },
     async ({ req, res, body, send }): Promise<void> => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
+        return;
+      }
       const { token, newPassword } = body || {};
 
       if (!token || typeof token !== "string") {
@@ -287,6 +296,10 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
       },
     },
     async ({ req, res, body, send }): Promise<void> => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
+        return;
+      }
       if (isScopedApiToken(req)) {
         res.status(403).json({ error: "Personal access tokens cannot change account passwords" });
         return;

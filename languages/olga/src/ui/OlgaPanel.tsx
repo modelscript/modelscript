@@ -132,6 +132,16 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
     }
   }, [code, documentUri, viewConfig]);
 
+  const codeLines = useMemo(() => code.split(/\r?\n/), [code]);
+  const resolveDiagLine = (diag: OlgaComputedState["lints"][number]): number | undefined => {
+    if (diag.line !== undefined) return diag.line;
+    if (diag.relatedInformation?.[0]?.line !== undefined) return diag.relatedInformation[0].line;
+    const hint = diag.target ?? diag.message.match(/'([^']+)'/)?.[1];
+    if (!hint) return undefined;
+    const idx = codeLines.findIndex((l) => l.includes(hint));
+    return idx >= 0 ? idx + 1 : undefined;
+  };
+
   const title = computed.model.title || "OLGA Multiphase Flow";
   const modelLike = computed.model as unknown as OlgaModelLike;
 
@@ -149,9 +159,15 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
         case "schematic":
           return renderOlgaSchematicSvg({ ...modelLike, title });
         case "elevation":
-          return renderOlgaElevationProfileSvg({ ...modelLike, title }, computed.simResult ?? undefined);
+          return renderOlgaElevationProfileSvg(
+            { ...modelLike, title },
+            computed.simResult ?? undefined,
+            effectiveSnapIdx,
+          );
         case "bathymetry3d":
-          return renderOlgaBathymetry3dSvg({ ...modelLike, title });
+          return renderOlgaBathymetry3dSvg({ ...modelLike, title }, undefined, {
+            showSlugPackets: effectiveSnapIdx >= 0,
+          });
         case "pvt":
           return renderOlgaPvtEnvelopeSvg(undefined, computed.simResult ?? undefined, title);
         case "ipr": {
@@ -167,7 +183,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
     } catch {
       return "";
     }
-  }, [activeTab, modelLike, title, computed.simResult, computed.model.flowpaths]);
+  }, [activeTab, modelLike, title, computed.simResult, computed.model.flowpaths, effectiveSnapIdx]);
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const fpCount = computed.model.flowpaths?.length ?? 0;
@@ -295,7 +311,15 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
 
       {activeTab === "compliance" ? (
         <div
-          style={{ flex: 1, overflow: "auto", padding: "12px", display: "flex", flexDirection: "column", gap: "10px" }}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            padding: "12px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
         >
           {computed.parseError && (
             <div
@@ -314,30 +338,39 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No OLGA lint issues detected.</div>
           ) : (
-            computed.lints.map((diag, idx) => (
-              <div
-                key={`${diag.code}-${idx}`}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "8px",
-                }}
-              >
-                <div>
-                  <span style={{ fontWeight: 600, marginRight: "6px", fontFamily: "var(--ms-font-mono)" }}>
-                    [{diag.code}]
+            computed.lints.map((diag, idx) => {
+              const diagLine = resolveDiagLine(diag);
+              return (
+                <div
+                  key={`${diag.code}-${idx}`}
+                  onClick={
+                    diagLine && host.onRevealLine
+                      ? () => host.onRevealLine?.(diagLine, diag.target ?? diag.code)
+                      : undefined
+                  }
+                  style={{
+                    padding: "8px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    gap: "8px",
+                    cursor: diagLine && host.onRevealLine ? "pointer" : "default",
+                  }}
+                >
+                  <div>
+                    <span style={{ fontWeight: 600, marginRight: "6px", fontFamily: "var(--ms-font-mono)" }}>
+                      [{diag.code}]
+                    </span>
+                    <span>{diag.message}</span>
+                  </div>
+                  <span style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ms-text-2)" }}>
+                    {diag.severity}
                   </span>
-                  <span>{diag.message}</span>
                 </div>
-                <span style={{ fontSize: "10px", textTransform: "uppercase", color: "var(--ms-text-2)" }}>
-                  {diag.severity}
-                </span>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       ) : (

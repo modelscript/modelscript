@@ -188,12 +188,18 @@ export interface RinexParseIssue {
   message: string;
 }
 
+export interface RinexLineSpan {
+  col: number;
+  endCol: number;
+}
+
 export interface RinexDocument {
   fileType: RinexFileType;
   header: RinexHeader;
   epochs: RinexObsEpoch[];
   ephemerides: RinexNavEphemeris[];
   parseIssues: RinexParseIssue[];
+  lineSpans?: Record<number, RinexLineSpan> | undefined;
 }
 
 export interface SatelliteEcefState {

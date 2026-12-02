@@ -36,6 +36,15 @@ export interface TrasysOpticalProp {
   specularity?: number | undefined;
 }
 
+export interface TrasysSourceSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset: number;
+  endOffset: number;
+}
+
 export interface TrasysSurface {
   id: string;
   name?: string | undefined;
@@ -59,6 +68,8 @@ export interface TrasysSurface {
   startOffset?: number | undefined;
   endOffset?: number | undefined;
   line?: number | undefined;
+  span?: TrasysSourceSpan | undefined;
+  fieldSpans?: Record<string, TrasysSourceSpan> | undefined;
 }
 
 export interface TrasysOrbit {
@@ -76,6 +87,8 @@ export interface TrasysOrbit {
   /** Planet mean radius (km), inferred from planet name if omitted. */
   planetRadiusKm?: number | undefined;
   line?: number | undefined;
+  span?: TrasysSourceSpan | undefined;
+  fieldSpans?: Record<string, TrasysSourceSpan> | undefined;
 }
 
 export type TrasysOperationKind = "FFCAL" | "RKCAL" | "QCAL";
@@ -99,6 +112,10 @@ export interface TrasysParseError {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface TrasysDeck {
@@ -109,6 +126,7 @@ export interface TrasysDeck {
   operations: TrasysOperation[];
   hasEndOfData: boolean;
   parseErrors: TrasysParseError[];
+  firstLineSpan?: TrasysSourceSpan | undefined;
 }
 
 export interface TrasysDiagnostic {
@@ -119,5 +137,9 @@ export interface TrasysDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
   surfaceId?: string | undefined;
 }

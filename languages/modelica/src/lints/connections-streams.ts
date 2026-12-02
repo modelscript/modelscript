@@ -433,6 +433,7 @@ export const modelicaConnectionLints: Record<string, CompilerLint> = {
     nodes: ["function_call", "primary"],
     severity: "warning",
     code: 5046,
+    tags: ["deprecated"],
     message: () => `Operator 'cardinality()' is deprecated in Modelica 3.x; use conditional components instead.`,
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       if (db.ast.getType(node) == $.primary) {

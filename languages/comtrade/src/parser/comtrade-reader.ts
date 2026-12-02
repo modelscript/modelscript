@@ -45,7 +45,10 @@ function parseComtradeTimestamp(line?: string): Date {
 export function parseComtradeConfig(cfgContent: string): ComtradeConfig {
   const cstTree = getComtradeWasmParser().parse(cfgContent);
   const cstLines = groupAllCstTokensByLine(cstTree?.rootNode);
-  const cfgLines = cstLines.map(({ tokens }) => cstLineText(cfgContent, tokens).trim()).filter((l) => l.length > 0);
+  const nonEmptyRows = cstLines
+    .map(({ row, tokens }) => ({ row, text: cstLineText(cfgContent, tokens).trim() }))
+    .filter((entry) => entry.text.length > 0);
+  const cfgLines = nonEmptyRows.map((entry) => entry.text);
 
   if (cfgLines.length < 5) {
     throw new Error("Invalid COMTRADE .cfg file: insufficient lines.");
@@ -68,6 +71,7 @@ export function parseComtradeConfig(cfgContent: string): ComtradeConfig {
   // Parse Analog Channels
   const analogChannels: ComtradeAnalogChannel[] = [];
   for (let i = 0; i < nAnalog; i++) {
+    const chLine1Based = (nonEmptyRows[lineIdx]?.row ?? lineIdx) + 1;
     const parts = cfgLines[lineIdx++]!.split(",").map((s) => s.trim());
     const chName = parts[1] || `A_${i + 1}`;
     const unit = parts[4] || "V";
@@ -103,6 +107,7 @@ export function parseComtradeConfig(cfgContent: string): ComtradeConfig {
       secondary,
       scalingIdentifier: scaling,
       scaling,
+      line: chLine1Based,
     });
   }
 
@@ -192,6 +197,7 @@ export function parseComtradeConfig(cfgContent: string): ComtradeConfig {
     localCode,
     timeQualityIndicatorCode,
     leapSecIndicator,
+    rawText: cfgContent,
   };
 
   return config;

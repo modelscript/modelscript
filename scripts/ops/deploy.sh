@@ -50,6 +50,11 @@ if [ -z "${DEPLOY_PROFILE_SET}" ]; then
   else
     DEPLOY_PROFILE="flagship"
   fi
+  HPC_BACKEND_VAL="$(read_env_var "HPC_BACKEND" "${TARGET_DIR}/.env.production" || true)"
+  SIM_SIDECAR_TOKEN_VAL="$(read_env_var "SIM_SIDECAR_TOKEN" "${TARGET_DIR}/.env.production" || true)"
+  if [ "${HPC_BACKEND_VAL}" = "sidecar" ] || [ -n "${SIM_SIDECAR_TOKEN_VAL}" ] || docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '(^|[-_])sim-runner([-_][0-9]+)?$'; then
+    DEPLOY_PROFILE="${DEPLOY_PROFILE},sim-sandbox"
+  fi
 else
   DEPLOY_PROFILE="${DEPLOY_PROFILE_SET}"
 fi
@@ -67,7 +72,7 @@ done
 DOCS_DOMAIN="${DOCS_DOMAIN:-$(read_env_var "DOCS_DOMAIN" "${TARGET_DIR}/.env.production" || true)}"
 DOCS_DOMAIN="${DOCS_DOMAIN:-modelscript.org}"
 PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-$(read_env_var "PUBLIC_DOMAIN" "${TARGET_DIR}/.env.production" || true)}"
-PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-ansatz.social}"
+PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-modelscript.net}"
 
 echo "================================================================================"
 echo " ModelScript Production Deployment Sentinel"
@@ -91,13 +96,18 @@ fi
 # Step 1: Detect and record currently running immutable image IDs for automated rollback
 PREV_API_CID="$(${COMPOSE_CMD} ps -q api 2>/dev/null | head -n1 || true)"
 PREV_WEB_CID="$(${COMPOSE_CMD} ps -q web 2>/dev/null | head -n1 || true)"
+PREV_SIM_CID="$(${COMPOSE_CMD} ps -q sim-runner 2>/dev/null | head -n1 || true)"
 PREV_API_IMAGE_ID=""
 PREV_WEB_IMAGE_ID=""
+PREV_SIM_IMAGE_ID=""
 if [ -n "${PREV_API_CID}" ]; then
   PREV_API_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_API_CID}" 2>/dev/null || true)"
 fi
 if [ -n "${PREV_WEB_CID}" ]; then
   PREV_WEB_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_WEB_CID}" 2>/dev/null || true)"
+fi
+if [ -n "${PREV_SIM_CID}" ]; then
+  PREV_SIM_IMAGE_ID="$(docker inspect --format '{{.Image}}' "${PREV_SIM_CID}" 2>/dev/null || true)"
 fi
 
 if [ -n "${PREV_API_IMAGE_ID}" ]; then
@@ -267,6 +277,9 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
 
   ROLLBACK_TAG="rollback-$(date -u +%Y%m%d%H%M%S)"
   ROLLED_BACK_IMAGES=false
+  if [ -n "${PREV_SIM_IMAGE_ID}" ]; then
+    docker tag "${PREV_SIM_IMAGE_ID}" "ghcr.io/modelscript/sim-runner:${ROLLBACK_TAG}" 2>/dev/null || true
+  fi
   if [ -n "${PREV_API_IMAGE_ID}" ] && [ -n "${PREV_WEB_IMAGE_ID}" ]; then
     echo "==> Rolling back containers to previous immutable image IDs (${PREV_API_IMAGE_ID}, ${PREV_WEB_IMAGE_ID})..."
     if docker tag "${PREV_API_IMAGE_ID}" "ghcr.io/modelscript/api-ee:${ROLLBACK_TAG}" 2>/dev/null \

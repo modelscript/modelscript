@@ -475,3 +475,234 @@ export function renderReqIfDiagramSvg(
   parts.push(`</svg>`);
   return parts.join("\n");
 }
+
+/**
+ * Builds an AntV X6 `DiagramData`-compatible graph model from a ReqIF XML document
+ * for the interactive LSP Diagram canvas. Handles malformed/in-progress XML gracefully.
+ */
+export function buildReqIfDiagramData(xmlContent: string): {
+  title: string;
+  nodes: Array<Record<string, unknown>>;
+  edges: Array<Record<string, unknown>>;
+  cells: Array<Record<string, unknown>>;
+  coordinateSystem: null;
+  diagramBackground: null;
+  metadata: Record<string, unknown>;
+} {
+  let model: ReqIfDiagramModel;
+  try {
+    model = buildReqIfDiagram(xmlContent);
+  } catch {
+    return {
+      title: "ReqIF Requirements Architecture",
+      nodes: [],
+      edges: [],
+      cells: [],
+      coordinateSystem: null,
+      diagramBackground: null,
+      metadata: { domain: "reqif", title: "ReqIF Requirements Architecture" },
+    };
+  }
+
+  const nodes: Array<Record<string, unknown>> = model.nodes.map((node) => {
+    const borderStroke =
+      node.entailmentStatus === "Gap"
+        ? "#ef4444"
+        : node.entailmentStatus === "Certified"
+          ? "#10b981"
+          : node.contract
+            ? "#0284c7"
+            : "#475569";
+
+    const headerFill = "#f1f5f9";
+    const bodyFill = "#ffffff";
+    const w = node.width;
+    const h = node.height;
+    const HEADER_H = 44;
+    const headerPath = `M 0 8 A 8 8 0 0 1 8 0 L ${w - 8} 0 A 8 8 0 0 1 ${w} 8 L ${w} ${HEADER_H} L 0 ${HEADER_H} Z`;
+
+    const truncTitle = node.title.length > 34 ? `${node.title.slice(0, 32)}…` : node.title;
+    const truncText = node.text.length > 42 ? `${node.text.slice(0, 40)}…` : node.text;
+    const bottomText = node.contract ? `⊨ ${node.contract} (${node.entailmentStatus})` : `Status: ${node.status}`;
+
+    const markup: Array<{ tagName: string; selector: string }> = [
+      { tagName: "rect", selector: "body" },
+      { tagName: "path", selector: "headerBody" },
+      { tagName: "line", selector: "headerSep" },
+      { tagName: "text", selector: "stereotype" },
+      { tagName: "text", selector: "label" },
+      { tagName: "text", selector: "subtitle" },
+      { tagName: "text", selector: "entry_0" },
+    ];
+
+    const attrs: Record<string, Record<string, unknown>> = {
+      body: {
+        fill: bodyFill,
+        stroke: borderStroke,
+        strokeWidth: 1.5,
+        rx: 8,
+        ry: 8,
+        refWidth: "100%",
+        refHeight: "100%",
+      },
+      headerBody: {
+        d: headerPath,
+        fill: headerFill,
+        stroke: "none",
+      },
+      headerSep: {
+        x1: 0,
+        y1: HEADER_H,
+        x2: w,
+        y2: HEADER_H,
+        stroke: borderStroke,
+        strokeWidth: 1,
+      },
+      stereotype: {
+        text: `${node.stereotype} · ${node.id}${node.asilLevel ? ` [${node.asilLevel}]` : ""}`,
+        fill: "#0284c7",
+        fontSize: 10,
+        fontWeight: 600,
+        textAnchor: "middle",
+        textVerticalAnchor: "top",
+        refX: 0.5,
+        refY: 7,
+      },
+      label: {
+        text: truncTitle,
+        fill: "#0f172a",
+        fontSize: 12,
+        fontWeight: "bold",
+        textAnchor: "middle",
+        textVerticalAnchor: "top",
+        refX: 0.5,
+        refY: 23,
+      },
+      subtitle: {
+        text: truncText,
+        fill: "#475569",
+        fontSize: 10.5,
+        textAnchor: "start",
+        textVerticalAnchor: "top",
+        refX: 14,
+        refY: HEADER_H + 10,
+      },
+      entry_0: {
+        text: bottomText,
+        fill: node.entailmentStatus === "Gap" ? "#dc2626" : node.contract ? "#0891b2" : "#64748b",
+        fontSize: 10.5,
+        fontFamily: "monospace",
+        fontWeight: 600,
+        textAnchor: "start",
+        textVerticalAnchor: "top",
+        refX: 14,
+        refY: HEADER_H + 34,
+      },
+    };
+
+    return {
+      id: node.id,
+      name: node.title,
+      label: node.title,
+      kind: "SPEC-OBJECT",
+      x: node.x,
+      y: node.y,
+      width: w,
+      height: h,
+      rotation: 0,
+      autoLayout: false,
+      shape: "rect",
+      markup,
+      attrs,
+      ports: {
+        groups: {
+          in: {
+            position: "top",
+            attrs: {
+              circle: { r: 4, magnet: true, stroke: borderStroke, fill: "#ffffff", strokeWidth: 1.5 },
+            },
+          },
+          out: {
+            position: "bottom",
+            attrs: {
+              circle: { r: 4, magnet: true, stroke: borderStroke, fill: "#ffffff", strokeWidth: 1.5 },
+            },
+          },
+        },
+        items: [
+          { id: "in", group: "in" },
+          { id: "out", group: "out" },
+        ],
+      },
+      properties: {
+        className: "SPEC-OBJECT",
+        name: node.title,
+        description: node.text,
+        identifier: node.id,
+        asilLevel: node.asilLevel,
+        contract: node.contract,
+        entailmentStatus: node.entailmentStatus,
+      },
+    };
+  });
+
+  const edges: Array<Record<string, unknown>> = model.edges.map((edge) => {
+    const strokeColor =
+      edge.kind === "satisfies"
+        ? "#10b981"
+        : edge.kind === "verifies"
+          ? "#3b82f6"
+          : edge.kind === "refines"
+            ? "#8b5cf6"
+            : edge.kind === "conflicts"
+              ? "#ef4444"
+              : "#0284c7";
+    return {
+      id: edge.id,
+      shape: "edge",
+      source: { cell: edge.sourceId, port: "out" },
+      target: { cell: edge.targetId, port: "in" },
+      sourcePort: "out",
+      targetPort: "in",
+      router: { name: "manhattan" },
+      attrs: {
+        line: {
+          stroke: strokeColor,
+          strokeWidth: 1.5,
+          strokeDasharray: "5 3",
+          targetMarker: {
+            name: "block",
+            width: 8,
+            height: 6,
+          },
+        },
+      },
+      labels: [
+        {
+          attrs: {
+            label: {
+              text: edge.label,
+              fill: strokeColor,
+              fontSize: 10,
+              fontWeight: 600,
+            },
+          },
+        },
+      ],
+    };
+  });
+
+  return {
+    title: model.title,
+    nodes,
+    edges,
+    cells: [...nodes, ...edges],
+    coordinateSystem: null,
+    diagramBackground: null,
+    metadata: {
+      domain: "reqif",
+      title: model.title,
+      specificationId: model.specificationId,
+    },
+  };
+}

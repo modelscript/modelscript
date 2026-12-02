@@ -3,6 +3,19 @@
 import { StepErrorCode } from "../errors.js";
 import { parseStepReferences, scanStepEd3Sections, scanStepEntities } from "../schema.js";
 
+export type StepDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface StepRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface StepDiagnostic {
   code: string; // e.g. "T1001", "T1005"
   numericCode: number;
@@ -11,8 +24,10 @@ export interface StepDiagnostic {
   message: string;
   line: number;
   column: number;
-  endLine?: number;
-  endColumn?: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: StepDiagnosticTag[] | undefined;
+  relatedInformation?: StepRelatedLocation[] | undefined;
 }
 
 const SUPPORTED_STEP_SCHEMA_RE =
@@ -190,11 +205,14 @@ export function lintStepContent(content: string): StepDiagnostic[] {
   }
 
   const definedEntities = new Set<string>();
+  const definedEntityLocs = new Map<string, { startOffset: number; endOffset: number; line: number; column: number }>();
   for (const extRef of ed3Sections.references) {
     if (!extRef.id.startsWith("#")) continue;
     const eid = extRef.id.slice(1);
-    if (definedEntities.has(extRef.id)) {
+    const prevLoc = definedEntityLocs.get(extRef.id);
+    if (prevLoc) {
       const pos = offsetToLineCol(extRef.startOffset, lineStarts);
+      const endPos = offsetToLineCol(extRef.startOffset + extRef.id.length, lineStarts);
       diagnostics.push({
         code: `T${StepErrorCode.DUPLICATE_ENTITY_ID.code}`,
         numericCode: StepErrorCode.DUPLICATE_ENTITY_ID.code,
@@ -203,9 +221,29 @@ export function lintStepContent(content: string): StepDiagnostic[] {
         message: StepErrorCode.DUPLICATE_ENTITY_ID.message(eid),
         line: pos.line,
         column: pos.column,
+        endLine: endPos.line,
+        endColumn: endPos.column,
+        relatedInformation: [
+          {
+            message: `Previous declaration of entity '${extRef.id}'.`,
+            startOffset: prevLoc.startOffset,
+            endOffset: prevLoc.endOffset,
+            line: prevLoc.line,
+            col: prevLoc.column,
+            endLine: prevLoc.line,
+            endCol: prevLoc.column + extRef.id.length,
+          },
+        ],
       });
     } else {
       definedEntities.add(extRef.id);
+      const pos = offsetToLineCol(extRef.startOffset, lineStarts);
+      definedEntityLocs.set(extRef.id, {
+        startOffset: extRef.startOffset,
+        endOffset: extRef.startOffset + extRef.id.length,
+        line: pos.line,
+        column: pos.column,
+      });
     }
   }
 
@@ -237,8 +275,11 @@ export function lintStepContent(content: string): StepDiagnostic[] {
 
   for (const ent of entities) {
     const eid = ent.id.startsWith("#") ? ent.id.slice(1) : ent.id;
-    if (definedEntities.has(ent.id)) {
-      const pos = offsetToLineCol(dataBaseOffset + ent.startOffset, lineStarts);
+    const prevLoc = definedEntityLocs.get(ent.id);
+    if (prevLoc) {
+      const startOff = dataBaseOffset + ent.startOffset;
+      const pos = offsetToLineCol(startOff, lineStarts);
+      const endPos = offsetToLineCol(startOff + ent.id.length, lineStarts);
       diagnostics.push({
         code: `T${StepErrorCode.DUPLICATE_ENTITY_ID.code}`,
         numericCode: StepErrorCode.DUPLICATE_ENTITY_ID.code,
@@ -247,9 +288,30 @@ export function lintStepContent(content: string): StepDiagnostic[] {
         message: StepErrorCode.DUPLICATE_ENTITY_ID.message(eid),
         line: pos.line,
         column: pos.column,
+        endLine: endPos.line,
+        endColumn: endPos.column,
+        relatedInformation: [
+          {
+            message: `Previous declaration of entity '${ent.id}'.`,
+            startOffset: prevLoc.startOffset,
+            endOffset: prevLoc.endOffset,
+            line: prevLoc.line,
+            col: prevLoc.column,
+            endLine: prevLoc.line,
+            endCol: prevLoc.column + ent.id.length,
+          },
+        ],
       });
     } else {
       definedEntities.add(ent.id);
+      const startOff = dataBaseOffset + ent.startOffset;
+      const pos = offsetToLineCol(startOff, lineStarts);
+      definedEntityLocs.set(ent.id, {
+        startOffset: startOff,
+        endOffset: startOff + ent.id.length,
+        line: pos.line,
+        column: pos.column,
+      });
     }
   }
 
@@ -697,17 +759,45 @@ export function lintStepContent(content: string): StepDiagnostic[] {
   }
   const vertexEntries = [...vertexPoints.entries()];
   const maxMicroGap = uncertaintyTol !== undefined ? Math.min(0.05, Math.max(0.02, tol * 2)) : 0.05;
+  const cellSize = maxMicroGap > 0 ? maxMicroGap : 0.05;
+  const spatialGrid = new Map<string, number[]>();
+  for (let i = 0; i < vertexEntries.length; i++) {
+    const [, p] = vertexEntries[i]!;
+    const cx = Math.floor(p[0] / cellSize);
+    const cy = Math.floor(p[1] / cellSize);
+    const cz = Math.floor(p[2] / cellSize);
+    const cellKey = `${cx},${cy},${cz}`;
+    let bucket = spatialGrid.get(cellKey);
+    if (!bucket) {
+      bucket = [];
+      spatialGrid.set(cellKey, bucket);
+    }
+    bucket.push(i);
+  }
   for (let i = 0; i < vertexEntries.length; i++) {
     const [v1Id, p1] = vertexEntries[i]!;
     const deg1 = vertexEdgeDegree.get(v1Id) ?? 0;
-    for (let j = i + 1; j < vertexEntries.length; j++) {
-      const [v2Id, p2] = vertexEntries[j]!;
-      if (connectedVertexPairs.has(`${v1Id}:${v2Id}`)) continue;
-      if (deg1 >= 3 && (vertexEdgeDegree.get(v2Id) ?? 0) >= 3) continue;
-      const gap = Math.hypot(p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]);
-      if (gap > tol && gap <= maxMicroGap) {
-        const v2Info = entityMap.get(v2Id);
-        emitVertexGap(v1Id, v2Id, gap, v2Info?.startOffset ?? 0);
+    const cx = Math.floor(p1[0] / cellSize);
+    const cy = Math.floor(p1[1] / cellSize);
+    const cz = Math.floor(p1[2] / cellSize);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const bucket = spatialGrid.get(`${cx + dx},${cy + dy},${cz + dz}`);
+          if (!bucket) continue;
+          for (let b = 0; b < bucket.length; b++) {
+            const j = bucket[b]!;
+            if (j <= i) continue;
+            const [v2Id, p2] = vertexEntries[j]!;
+            if (deg1 >= 3 && (vertexEdgeDegree.get(v2Id) ?? 0) >= 3) continue;
+            if (connectedVertexPairs.has(`${v1Id}:${v2Id}`)) continue;
+            const gap = Math.hypot(p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]);
+            if (gap > tol && gap <= maxMicroGap) {
+              const v2Info = entityMap.get(v2Id);
+              emitVertexGap(v1Id, v2Id, gap, v2Info?.startOffset ?? 0);
+            }
+          }
+        }
       }
     }
   }
@@ -887,7 +977,9 @@ export function lintStepContent(content: string): StepDiagnostic[] {
       }
 
       if (isUnlinked) {
-        const pos = offsetToLineCol(dataBaseOffset + info.startOffset, lineStarts);
+        const startOff = dataBaseOffset + info.startOffset;
+        const pos = offsetToLineCol(startOff, lineStarts);
+        const endPos = offsetToLineCol(startOff + info.id.length, lineStarts);
         diagnostics.push({
           code: `T${StepErrorCode.UNREFERENCED_PRESENTATION_ITEM.code}`,
           numericCode: StepErrorCode.UNREFERENCED_PRESENTATION_ITEM.code,
@@ -896,6 +988,9 @@ export function lintStepContent(content: string): StepDiagnostic[] {
           message: StepErrorCode.UNREFERENCED_PRESENTATION_ITEM.message(info.eid),
           line: pos.line,
           column: pos.column,
+          endLine: endPos.line,
+          endColumn: endPos.column,
+          tags: ["unnecessary"],
         });
       }
     }

@@ -46,12 +46,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -138,6 +154,15 @@ function buildNetcdfCstIndex(content: string): NetcdfCstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
+function getTrimmedLineBounds(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
 /**
  * Validates a NetCDF CDL document and returns LSP diagnostics.
  */
@@ -145,25 +170,36 @@ export function validateNetcdf(content: string, _uri = "dataset.cdl"): LspDiagno
   const dataset = parseCdl(content);
   const lints = lintNetcdf(dataset);
   const cstIndex = buildNetcdfCstIndex(content);
+  const lines = content.split(/\r?\n/);
 
   return lints.map((d) => {
     const lineIdx = Math.max(0, (d.line ?? 1) - 1);
+    const endLineIdx = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
     const entry = cstIndex.byRow.get(lineIdx);
-    const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-    const tokLen = d.symbolName ? d.symbolName.length : Math.max(1, (entry?.text ?? "").length);
-    const maxEnd = Math.max(startChar + 1, entry?.endCol ?? startChar + tokLen);
+    const lineBounds = getTrimmedLineBounds(lines, lineIdx);
+    const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : (entry?.startCol ?? lineBounds.start);
+    const tokLen = d.symbolName
+      ? d.symbolName.length
+      : Math.max(1, (entry?.text ?? "").length || lineBounds.end - startChar);
+    const maxEnd = Math.max(startChar + 1, entry?.endCol ?? lineBounds.end);
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : endLineIdx === lineIdx
+          ? Math.min(Math.max(startChar + 1, startChar + tokLen), maxEnd)
+          : getTrimmedLineBounds(lines, endLineIdx).end;
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: {
-          line: lineIdx,
-          character: Math.min(Math.max(startChar + 1, startChar + tokLen), maxEnd),
-        },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "modelscript-netcdf",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

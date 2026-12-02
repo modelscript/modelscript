@@ -11,7 +11,13 @@ import { APPROVED_BIOCOMPATIBLE_MATERIALS, lintThreeMfDocument } from "./lints/r
 import { parseThreeMf } from "./parser/index.js";
 import { threeMfToScad, threeMfToStep } from "./projections/index.js";
 import { lowerThreeMfToDae, type ThreeMfTopologySummary, verifyMeshTopology } from "./topology/index.js";
-import type { ThreeMfDiagnostic, ThreeMfDocument, ThreeMfSourceRange } from "./types.js";
+import type {
+  ThreeMfDiagnostic,
+  ThreeMfDiagnosticTag,
+  ThreeMfDocument,
+  ThreeMfRelatedLocation,
+  ThreeMfSourceRange,
+} from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -70,8 +76,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ThreeMfDiagnosticTag[] | undefined;
+  relatedInformation?: ThreeMfRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -90,16 +99,34 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
-function toLspRange(r: ThreeMfSourceRange): LspRange {
+function firstNonEmptyThreeMfRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
+function toLspRange(r: ThreeMfSourceRange, lines?: string[]): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const startChar = Math.max(0, r.startColumn - 1);
+  const endLine = Math.max(startLine, r.endLine - 1);
+  let endChar = Math.max(0, r.endColumn - 1);
+  if (endLine === startLine && endChar <= startChar) {
+    const lineLen = lines ? (lines[startLine] ?? "").trimEnd().length : startChar + 1;
+    endChar = Math.max(startChar + 1, lineLen);
+  }
   return {
-    start: {
-      line: Math.max(0, r.startLine - 1),
-      character: Math.max(0, r.startColumn - 1),
-    },
-    end: {
-      line: Math.max(0, r.endLine - 1),
-      character: Math.max(0, r.endColumn - 1),
-    },
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
   };
 }
 
@@ -108,18 +135,17 @@ export function validateThreeMf(
   sourceUri?: string,
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   let doc: ThreeMfDocument;
   try {
     doc = parseThreeMf(content, sourceUri, cstTree);
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptyThreeMfRange(content),
         severity: 1,
         code: "M9700",
+        rule: "parse-error",
         source: "three-mf-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -133,11 +159,14 @@ export function validateThreeMf(
     else if (d.severity === "info") sev = 3;
 
     return {
-      range: toLspRange(d.range),
+      range: toLspRange(d.range, lines),
       severity: sev,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "three-mf-linter",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

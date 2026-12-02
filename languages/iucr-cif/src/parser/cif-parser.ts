@@ -497,7 +497,7 @@ export function parseIucrCif(source: string): CifDocument {
     i++;
   }
 
-  return { blocks, errors, comments };
+  return { blocks, errors, comments, rawText: source };
 }
 
 /**

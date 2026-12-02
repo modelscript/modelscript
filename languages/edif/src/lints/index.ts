@@ -8,11 +8,28 @@ import { EdifErrorCode, type EdifDiagnostic } from "../errors.js";
 import { parseEdif } from "../parser/edif-parser.js";
 import type { EdifCell, EdifDocument, EdifLibrary, EdifSpan, EdifView } from "../types.js";
 
+function spanToRelated(message: string, span?: EdifSpan) {
+  if (!span) return undefined;
+  return {
+    message,
+    startOffset: span.startOffset,
+    endOffset: span.endOffset,
+    line: span.line,
+    col: span.column,
+    ...(span.endLine !== undefined ? { endLine: span.endLine } : {}),
+    ...(span.endColumn !== undefined ? { endCol: span.endColumn } : {}),
+  };
+}
+
 function makeDiag(
   entry: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
   message: string,
   span?: EdifSpan,
   symbolName?: string,
+  extra?: {
+    tags?: EdifDiagnostic["tags"];
+    relatedInformation?: EdifDiagnostic["relatedInformation"];
+  },
 ): EdifDiagnostic {
   return {
     code: entry.code,
@@ -27,6 +44,8 @@ function makeDiag(
     endLine: span?.endLine,
     endColumn: span?.endColumn,
     symbolName,
+    ...(extra?.tags !== undefined ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation !== undefined ? { relatedInformation: extra.relatedInformation } : {}),
   };
 }
 
@@ -78,13 +97,16 @@ export function lintEdif(docOrSource: EdifDocument | string): EdifDiagnostic[] {
   const allLibs = [...doc.externals, ...doc.libraries];
   for (const lib of allLibs) {
     const key = lib.name.toLowerCase();
-    if (libMap.has(key)) {
+    const priorLib = libMap.get(key);
+    if (priorLib) {
+      const rel = spanToRelated(`Previous library declaration '${priorLib.name}' defined here.`, priorLib.span);
       diags.push(
         makeDiag(
           EdifErrorCode.DUPLICATE_LIBRARY,
           EdifErrorCode.DUPLICATE_LIBRARY.message(lib.name),
           lib.span,
           lib.name,
+          rel ? { relatedInformation: [rel] } : undefined,
         ),
       );
     } else {
@@ -99,13 +121,19 @@ export function lintEdif(docOrSource: EdifDocument | string): EdifDiagnostic[] {
     const cellMap = new Map<string, EdifCell>();
     for (const cell of lib.cells) {
       const cellKey = cell.name.toLowerCase();
-      if (cellMap.has(cellKey)) {
+      const priorCell = cellMap.get(cellKey);
+      if (priorCell) {
+        const rel = spanToRelated(
+          `Previous cell declaration '${priorCell.name}' in library '${lib.name}' defined here.`,
+          priorCell.span,
+        );
         diags.push(
           makeDiag(
             EdifErrorCode.DUPLICATE_CELL,
             EdifErrorCode.DUPLICATE_CELL.message(cell.name, lib.name),
             cell.span,
             cell.name,
+            rel ? { relatedInformation: [rel] } : undefined,
           ),
         );
       } else {
@@ -135,13 +163,19 @@ export function lintEdif(docOrSource: EdifDocument | string): EdifDiagnostic[] {
         const portMap = new Map<string, (typeof view.ports)[number]>();
         for (const port of view.ports) {
           const pKey = port.name.toLowerCase();
-          if (portMap.has(pKey)) {
+          const priorPort = portMap.get(pKey);
+          if (priorPort) {
+            const rel = spanToRelated(
+              `Previous port declaration '${priorPort.name}' in cell '${cell.name}' defined here.`,
+              priorPort.span,
+            );
             diags.push(
               makeDiag(
                 EdifErrorCode.DUPLICATE_PORT,
                 EdifErrorCode.DUPLICATE_PORT.message(port.name, cell.name),
                 port.span,
                 port.name,
+                rel ? { relatedInformation: [rel] } : undefined,
               ),
             );
           } else {
@@ -163,13 +197,19 @@ export function lintEdif(docOrSource: EdifDocument | string): EdifDiagnostic[] {
         const instMap = new Map<string, { inst: (typeof view.instances)[number]; targetView?: EdifView | undefined }>();
         for (const inst of view.instances) {
           const iKey = inst.name.toLowerCase();
-          if (instMap.has(iKey)) {
+          const priorInst = instMap.get(iKey);
+          if (priorInst) {
+            const rel = spanToRelated(
+              `Previous instance declaration '${priorInst.inst.name}' in cell '${cell.name}' defined here.`,
+              priorInst.inst.span,
+            );
             diags.push(
               makeDiag(
                 EdifErrorCode.DUPLICATE_INSTANCE,
                 EdifErrorCode.DUPLICATE_INSTANCE.message(inst.name, cell.name),
                 inst.span,
                 inst.name,
+                rel ? { relatedInformation: [rel] } : undefined,
               ),
             );
           }
@@ -222,20 +262,26 @@ export function lintEdif(docOrSource: EdifDocument | string): EdifDiagnostic[] {
         }
 
         // Nets: check EDIF2004, EDIF3004, EDIF3005, EDIF4001, EDIF4002
-        const netNames = new Set<string>();
+        const netMap = new Map<string, (typeof view.nets)[number]>();
         for (const net of view.nets) {
           const nKey = net.name.toLowerCase();
-          if (netNames.has(nKey)) {
+          const priorNet = netMap.get(nKey);
+          if (priorNet) {
+            const rel = spanToRelated(
+              `Previous net declaration '${priorNet.name}' in cell '${cell.name}' defined here.`,
+              priorNet.span,
+            );
             diags.push(
               makeDiag(
                 EdifErrorCode.DUPLICATE_NET,
                 EdifErrorCode.DUPLICATE_NET.message(net.name, cell.name),
                 net.span,
                 net.name,
+                rel ? { relatedInformation: [rel] } : undefined,
               ),
             );
           } else {
-            netNames.add(nKey);
+            netMap.set(nKey, net);
           }
 
           // EDIF4001: Floating net (< 2 pins)

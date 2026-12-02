@@ -14,7 +14,14 @@ import {
   getAmplRenameEdits,
   validateAmpl,
 } from "@modelscript/ampl";
-import { cActionHandlers, cLanguage, getCCompletions, getCDocumentSymbols, getCHover } from "@modelscript/c";
+import {
+  cActionHandlers,
+  cLanguage,
+  getCCompletions,
+  getCDefinition,
+  getCDocumentSymbols,
+  getCHover,
+} from "@modelscript/c";
 import {
   fortranActionHandlers,
   fortranLanguage,
@@ -31,6 +38,7 @@ import {
 } from "@modelscript/magicdraw";
 import { getOscalDocumentSymbols, getOscalHover, oscalLanguage, validateOscal } from "@modelscript/oscal";
 import {
+  buildReqIfDiagramData,
   getReqifDefinition,
   getReqifDocumentSymbols,
   getReqifHover,
@@ -123,6 +131,7 @@ export function registerSystemsScientificPlugins(workspaceManager: WorkspaceMana
         getReqifDefinition(text, offset, uri ?? "file:///requirements.reqif", workspaceManager.unifiedWorkspace),
       references: (offset: number, text: string, uri?: string) =>
         getReqifReferences(text, offset, uri ?? "file:///requirements.reqif", workspaceManager.unifiedWorkspace),
+      buildDiagram: (text: string) => buildReqIfDiagramData(text),
     },
     actionHandlers: reqifActionHandlers,
   });
@@ -177,6 +186,7 @@ export function registerSystemsScientificPlugins(workspaceManager: WorkspaceMana
       symbols: (treeWrapper: TreeWrapperInput) => getCDocumentSymbols(treeText(treeWrapper)),
       hover: (offset: number, text: string) => toHover(getCHover(text, offsetToPos(text, offset))),
       complete: (offset: number, text: string) => toCompletionItems(getCCompletions(text, offsetToPos(text, offset))),
+      definition: (offset: number, text: string, uri?: string) => getCDefinition(text, offsetToPos(text, offset), uri),
     },
     actionHandlers: cActionHandlers,
     disposables: [],

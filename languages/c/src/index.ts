@@ -20,10 +20,17 @@ import {
 import {
   buildCStepFunction,
   compileCStep,
+  compileCWorkspace,
+  simulateCRoutine,
+  simulateCWorkspace,
   type CExecutionContext,
   type CompiledCComponent,
+  type CSimulationOptions,
+  type CSimulationResult,
   type CStepFunction,
+  type CWorkspaceFile,
 } from "./codegen/step-compiler.js";
+import { compileCProgramToWasmBytecode, type CompiledWasmCProgram } from "./codegen/wasm-c-compiler.js";
 import { lowerCToDae, type CDaeLoweringResult } from "./dae/lowering.js";
 import { CErrorCode, type CErrorCodeKey } from "./errors.js";
 import {
@@ -50,8 +57,16 @@ import {
 } from "./formal/verifier.js";
 import { getCLanguageConfiguration, getCMonarchDefinition, getCTextMateGrammar } from "./ide/index.js";
 import { cLanguage } from "./language.js";
-import { lintC, lintCSource, type CDiagnostic, type CLintOptions } from "./lints/index.js";
-import { evaluateCondition, preprocessCSegment, type PreprocessedC } from "./preprocessor.js";
+import {
+  lintC,
+  lintCSource,
+  type CDiagnostic,
+  type CDiagnosticRelatedInformation,
+  type CDiagnosticTag,
+  type CEmitOptions,
+  type CLintOptions,
+} from "./lints/index.js";
+import { evaluateCondition, preprocessCSegment, type CPreprocessOptions, type PreprocessedC } from "./preprocessor.js";
 
 export {
   analyzeCOwnershipAndBorrows,
@@ -60,7 +75,9 @@ export {
   CAstParser,
   CErrorCode,
   cLanguage,
+  compileCProgramToWasmBytecode,
   compileCStep,
+  compileCWorkspace,
   createCCfgTransferFunctions,
   CtoCFGLowerer,
   evaluateCondition,
@@ -78,6 +95,8 @@ export {
   parseCScript,
   preprocessCSegment,
   scrapeCHeader,
+  simulateCRoutine,
+  simulateCWorkspace,
   tokenizeC,
   verifyCRoutine,
   verifyCRoutineCFG,
@@ -91,6 +110,9 @@ export type {
   CCfgTransferOptions,
   CDaeLoweringResult,
   CDiagnostic,
+  CDiagnosticRelatedInformation,
+  CDiagnosticTag,
+  CEmitOptions,
   CErrorCodeKey,
   CExecutionContext,
   CExpr,
@@ -98,7 +120,11 @@ export type {
   CFunctionPrototype,
   CLintOptions,
   CompiledCComponent,
+  CompiledWasmCProgram,
   COwnershipAnalysisResult,
+  CPreprocessOptions,
+  CSimulationOptions,
+  CSimulationResult,
   CStepFunction,
   CStmt,
   CStructDefinition,
@@ -109,6 +135,7 @@ export type {
   CVerificationDiagnosticCode,
   CVerificationOptions,
   CVerificationResult,
+  CWorkspaceFile,
   NumericInterval,
   PointerAbstractState,
   PointerStatus,
@@ -152,6 +179,8 @@ export * from "./formal/embedded-concurrency-verifier.js";
 export * from "./formal/misra-compliance.js";
 export * from "./formal/misra-essential-types.js";
 export * from "./formal/misra-semantic-checks.js";
+export * from "./formal/summary-exporter.js";
 export * from "./formal/workspace-verifier.js";
 export * from "./lints/workspace.js";
 export * from "./lsp-actions.js";
+export * from "./stdlib/index.js";

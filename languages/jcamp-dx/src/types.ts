@@ -122,6 +122,19 @@ export interface SpectralPeak {
   assignment?: string;
 }
 
+export type JcampDxDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface JcampDxDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface JcampDxDiagnostic {
   code: string;
   rule: string;
@@ -129,5 +142,9 @@ export interface JcampDxDiagnostic {
   message: string;
   line: number;
   column?: number;
+  endLine?: number;
+  endColumn?: number;
   label?: string;
+  tags?: JcampDxDiagnosticTag[] | undefined;
+  relatedInformation?: JcampDxDiagnosticRelatedInformation[] | undefined;
 }

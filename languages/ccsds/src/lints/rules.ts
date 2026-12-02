@@ -15,6 +15,19 @@ export interface CcsdsDiagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   range: CcsdsRange;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export const CcsdsErrorCode = {
@@ -84,12 +97,24 @@ export function lintCcsds(doc: CcsdsDocument): CcsdsDiagnostic[] {
     for (const p of doc.parameters) {
       const lower = p.name.toLowerCase();
       if (seenParams.has(lower)) {
+        const prevRange = seenParams.get(lower)!;
         diags.push({
           code: "M8207",
           rule: "duplicate-parameter-name",
           severity: "error",
           message: `Duplicate telemetry parameter declaration for '${p.name}'.`,
           range: p.range,
+          relatedInformation: [
+            {
+              message: `Previous parameter '${p.name}' declared here.`,
+              startOffset: prevRange.startOffset,
+              endOffset: prevRange.endOffset,
+              line: prevRange.startLine,
+              col: prevRange.startColumn,
+              endLine: prevRange.endLine,
+              endCol: prevRange.endColumn,
+            },
+          ],
         });
       } else {
         seenParams.set(lower, p.range);
@@ -195,6 +220,17 @@ export function lintCcsds(doc: CcsdsDocument): CcsdsDiagnostic[] {
             severity: "error",
             message: `Ephemeris timestamp '${pt.epoch}' is not strictly greater than previous timestamp '${prev.epoch}'.`,
             range: pt.range,
+            relatedInformation: [
+              {
+                message: `Previous ephemeris point '${prev.epoch}' here.`,
+                startOffset: prev.range.startOffset,
+                endOffset: prev.range.endOffset,
+                line: prev.range.startLine,
+                col: prev.range.startColumn,
+                endLine: prev.range.endLine,
+                endCol: prev.range.endColumn,
+              },
+            ],
           });
         }
       }

@@ -71,12 +71,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -181,12 +195,23 @@ export function validateGdsii(content: string, options?: GdsiiLintOptions): LspD
   const library = parseGdsiiAscii(content);
   const diags = lintGdsii(library, options);
   const cstIndex = buildGdsiiCstIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
-    const lineIdx = d.line ? Math.max(0, d.line - 1) : 0;
+    const lineIdx = d.line ? Math.max(0, Math.min(Math.max(0, rawLines.length - 1), d.line - 1)) : 0;
     const entry = cstIndex.byRow.get(lineIdx);
-    const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-    const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+    const rawLine = rawLines[lineIdx] ?? "";
+    const firstNonWs = rawLine.search(/\S/);
+    const trimmedEnd = rawLine.trimEnd().length;
+    const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? (firstNonWs >= 0 ? firstNonWs : 0));
+    const offsetSpanEnd =
+      d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset
+        ? startChar + (d.endOffset - d.startOffset)
+        : trimmedEnd;
+    const endChar = Math.max(
+      startChar + 1,
+      entry?.endCol ?? (trimmedEnd > startChar ? Math.min(trimmedEnd, offsetSpanEnd) : offsetSpanEnd),
+    );
     const severity: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
 
     return {
@@ -198,6 +223,11 @@ export function validateGdsii(content: string, options?: GdsiiLintOptions): LspD
       code: d.id,
       source: "gdsii",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

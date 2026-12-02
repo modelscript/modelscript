@@ -776,7 +776,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                   padding: "5px 10px",
                   borderRadius: 6,
                   border: `1px solid ${borderCol}`,
-                  backgroundColor: "var(--color-bg-primary)",
+                  backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                   color: textPrimary,
                   fontSize: 12,
                   minWidth: 190,
@@ -1310,7 +1310,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                           borderRadius: 4,
                           fontSize: 12,
                           fontWeight: 700,
-                          backgroundColor: "var(--color-bg-primary)",
+                          backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                           border: `1px solid ${borderCol}`,
                           fontFamily: "monospace",
                         }}
@@ -1378,7 +1378,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                           style={{
                             padding: "6px 10px",
                             borderRadius: 6,
-                            backgroundColor: "var(--color-bg-primary)",
+                            backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                             border: `1px solid ${borderCol}`,
                             marginBottom: 4,
                             fontFamily: "monospace",
@@ -1412,7 +1412,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                             style={{
                               padding: "3px 8px",
                               borderRadius: 4,
-                              backgroundColor: "var(--color-bg-primary)",
+                              backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                               border: `1px solid ${borderCol}`,
                               fontSize: 12,
                               fontFamily: "monospace",
@@ -1498,7 +1498,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
               style={{
                 padding: 24,
                 borderRadius: 6,
-                backgroundColor: "var(--color-bg-primary)",
+                backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                 border: `1px solid ${borderCol}`,
                 textAlign: "center",
                 color: textMuted,
@@ -1513,7 +1513,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
               style={{
                 padding: 16,
                 borderRadius: 6,
-                backgroundColor: "var(--color-bg-primary)",
+                backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                 border: `1px solid ${borderCol}`,
                 overflowX: "auto",
                 display: "flex",
@@ -1562,8 +1562,37 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                               borderRadius: 4,
                               fontSize: 12,
                               fontWeight: 700,
-                              backgroundColor: b.isLoop ? "#d29922" : b.blockType === "ode" ? "#bc8cff" : "#3fb950",
-                              color: "#ffffff",
+                              backgroundColor: b.isLoop
+                                ? isDark
+                                  ? "rgba(210, 153, 34, 0.22)"
+                                  : "#9a6700"
+                                : b.blockType === "ode"
+                                  ? isDark
+                                    ? "rgba(188, 140, 255, 0.22)"
+                                    : "#6e40c9"
+                                  : isDark
+                                    ? "rgba(63, 185, 80, 0.22)"
+                                    : "#1a7f37",
+                              border: `1px solid ${
+                                b.isLoop
+                                  ? isDark
+                                    ? "rgba(210, 153, 34, 0.5)"
+                                    : "#9a6700"
+                                  : b.blockType === "ode"
+                                    ? isDark
+                                      ? "rgba(188, 140, 255, 0.5)"
+                                      : "#6e40c9"
+                                    : isDark
+                                      ? "rgba(63, 185, 80, 0.5)"
+                                      : "#1a7f37"
+                              }`,
+                              color: isDark
+                                ? b.isLoop
+                                  ? "#f0c674"
+                                  : b.blockType === "ode"
+                                    ? "#d2a8ff"
+                                    : "#7ee787"
+                                : "#ffffff",
                               fontFamily: "monospace",
                               minWidth: 74,
                               textAlign: "center",
@@ -1692,7 +1721,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                               style={{
                                 borderBottom: `1px solid ${borderCol}`,
                                 cursor: "pointer",
-                                backgroundColor: "var(--color-bg-primary)",
+                                backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                               }}
                             >
                               <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>
@@ -1784,7 +1813,7 @@ export const BltVisualizer: React.FC<BltVisualizerProps> = ({
                               style={{
                                 borderBottom: `1px solid ${borderCol}`,
                                 cursor: "pointer",
-                                backgroundColor: "var(--color-bg-primary)",
+                                backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                               }}
                             >
                               <td style={{ padding: "7px 12px", fontFamily: "monospace", color: textMuted }}>

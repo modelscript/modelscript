@@ -1793,6 +1793,9 @@ export const Gdt3dOverlay: React.FC<{
 }> = ({ payload, lift = 1.15, dark = true, onSelectCallout }) => {
   const bg = dark ? "rgba(11, 16, 27, 0.92)" : "rgba(255, 255, 255, 0.94)";
   const fg = dark ? "#f8fafc" : "#0f172a";
+  const anchorRadius = Math.max(0.045, lift * 0.03);
+  const dashSize = Math.max(0.08, lift * 0.06);
+  const gapSize = Math.max(0.05, lift * 0.04);
 
   return (
     <group>
@@ -1801,10 +1804,17 @@ export const Gdt3dOverlay: React.FC<{
         return (
           <group key={`datum-${d.label}-${d.sourceRef ?? d.name}`}>
             <mesh position={d.anchor}>
-              <sphereGeometry args={[0.045, 12, 12]} />
+              <sphereGeometry args={[anchorRadius, 12, 12]} />
               <meshBasicMaterial color="#38bdf8" />
             </mesh>
-            <Line points={[d.anchor, end]} color="#38bdf8" lineWidth={1.25} dashed dashSize={0.08} gapSize={0.05} />
+            <Line
+              points={[d.anchor, end]}
+              color="#38bdf8"
+              lineWidth={1.25}
+              dashed
+              dashSize={dashSize}
+              gapSize={gapSize}
+            />
             <Html position={end} center style={{ pointerEvents: "none" }}>
               <div
                 style={{
@@ -1840,10 +1850,10 @@ export const Gdt3dOverlay: React.FC<{
         return (
           <group key={c.id}>
             <mesh position={c.anchor}>
-              <sphereGeometry args={[0.045, 12, 12]} />
+              <sphereGeometry args={[anchorRadius, 12, 12]} />
               <meshBasicMaterial color={color} />
             </mesh>
-            <Line points={[c.anchor, end]} color={color} lineWidth={1.3} dashed dashSize={0.08} gapSize={0.05} />
+            <Line points={[c.anchor, end]} color={color} lineWidth={1.3} dashed dashSize={dashSize} gapSize={gapSize} />
             <Html position={end} center>
               <button
                 type="button"
@@ -1903,6 +1913,18 @@ export const Gdt3dOverlay: React.FC<{
                     {formatMaterialModifierGlyph(d.modifier)}
                   </span>
                 ))}
+                {c.measured !== undefined && (
+                  <span
+                    style={{
+                      padding: "2px 6px",
+                      borderLeft: `1px solid ${color}`,
+                      fontWeight: 700,
+                      color,
+                    }}
+                  >
+                    {c.measured.toFixed(3)} {c.status === "FAIL" ? "✗" : "✓"}
+                  </span>
+                )}
               </button>
             </Html>
           </group>

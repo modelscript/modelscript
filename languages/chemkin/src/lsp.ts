@@ -66,6 +66,20 @@ export interface LspDiagnostic {
   code: number | string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -83,11 +97,26 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+function trimmedLineRange(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 function toLspRange(range?: { startLine: number; startColumn: number; endLine: number; endColumn: number }): LspRange {
   if (!range) {
     return {
       start: { line: 0, character: 0 },
-      end: { line: 0, character: 1 },
+      end: { line: 0, character: 0 },
     };
   }
   return {
@@ -124,6 +153,7 @@ export function validateChemkin(text: string): LspDiagnostic[] {
         },
         severity: 1,
         code: ChemkinErrorCode.SYNTAX_ERROR.code,
+        rule: ChemkinErrorCode.SYNTAX_ERROR.rule,
         source: "chemkin-parser",
         message: err.message,
       });
@@ -139,11 +169,14 @@ export function validateChemkin(text: string): LspDiagnostic[] {
     if (d.severity === "warning") sev = 2;
     if (d.severity === "info") sev = 3;
     results.push({
-      range: toLspRange(d.range),
+      range: d.range ? toLspRange(d.range) : trimmedLineRange(text),
       severity: sev,
       code: d.code,
       source: "chemkin-linter",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     });
   }
 

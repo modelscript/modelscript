@@ -207,5 +207,6 @@ export function parseGtfs(content: string): GtfsFeed {
     trips,
     stopTimes,
     vehicle,
+    rawText: content,
   };
 }

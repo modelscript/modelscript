@@ -13,24 +13,46 @@ import { lintSpiceCircuit } from "./lints/rules.js";
 import { parseSpice } from "./parser/spice-parser.js";
 import { spiceToModelica } from "./projections/modelica.js";
 import { synchronizeModelicaToSpice } from "./tgg/index.js";
-import type { SpiceCircuit } from "./types.js";
+import type { SpiceCircuit, SpiceDiagnosticTag, SpiceRelatedLocation } from "./types.js";
 
 import {
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
   LspSymbolKind,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: SpiceDiagnosticTag[] | undefined;
+  relatedInformation?: SpiceRelatedLocation[] | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+
+function firstNonEmptySpiceRange(lines: string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
 
 /**
  * Validates a SPICE document and returns LSP diagnostics.
  */
 export function validateSpice(content: string): LspDiagnostic[] {
   const diagnostics: LspDiagnostic[] = [];
+  const rawLines = content.split(/\r?\n/);
   let circuit: SpiceCircuit;
 
   try {
@@ -42,34 +64,45 @@ export function validateSpice(content: string): LspDiagnostic[] {
     circuit = parseSpice(content);
   } catch (err: unknown) {
     diagnostics.push({
-      range: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 1 },
-      },
+      range: firstNonEmptySpiceRange(rawLines),
       severity: 1,
       code: "M7100",
+      rule: "parse-error",
       source: "spice-parser",
       message: `Fatal SPICE parse error: ${err instanceof Error ? err.message : String(err)}`,
     });
     return diagnostics;
   }
 
+  const fallbackRange = firstNonEmptySpiceRange(rawLines);
   const spiceDiags = lintSpiceCircuit(circuit);
   for (const d of spiceDiags) {
-    const startLine = Math.max(0, (d.span?.startLine ?? 1) - 1);
-    const endLine = Math.max(0, (d.span?.endLine ?? 1) - 1);
-    const startCol = Math.max(0, (d.span?.startCol ?? 1) - 1);
-    const endCol = Math.max(startCol, (d.span?.endCol ?? 10) - 1);
-
-    diagnostics.push({
-      range: {
+    let range: LspRange;
+    if (d.span) {
+      const startLine = Math.max(0, d.span.startLine - 1);
+      const endLine = Math.max(startLine, d.span.endLine - 1);
+      const startCol = Math.max(0, d.span.startCol - 1);
+      let endCol = Math.max(0, d.span.endCol - 1);
+      if (endLine === startLine && endCol <= startCol) {
+        endCol = Math.max(startCol + 1, (rawLines[startLine] ?? "").trimEnd().length);
+      }
+      range = {
         start: { line: startLine, character: startCol },
         end: { line: endLine, character: endCol },
-      },
+      };
+    } else {
+      range = fallbackRange;
+    }
+
+    diagnostics.push({
+      range,
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: `M${d.code}`,
+      rule: d.rule,
       source: "modelscript-spice",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       data: d.quickFix,
     });
   }
@@ -105,7 +138,7 @@ export function getSpiceDocumentSymbols(content: string): LspDocumentSymbol[] {
     const eLine = Math.max(sLine, (sub.span?.endLine ?? 1) - 1);
     const range: LspRange = {
       start: { line: sLine, character: 0 },
-      end: { line: eLine, character: sub.span?.endCol ?? 20 },
+      end: { line: eLine, character: sub.span?.endCol ?? (rawLines[eLine] ?? "").trimEnd().length },
     };
 
     const subChildren: LspDocumentSymbol[] = [];
@@ -117,7 +150,7 @@ export function getSpiceDocumentSymbols(content: string): LspDocumentSymbol[] {
         kind: LspSymbolKind.Variable,
         range: {
           start: { line: cLine, character: 0 },
-          end: { line: cLine, character: comp.rawLine?.length ?? 20 },
+          end: { line: cLine, character: comp.rawLine?.length ?? (rawLines[cLine] ?? "").trimEnd().length },
         },
         selectionRange: {
           start: { line: cLine, character: 0 },
@@ -141,7 +174,7 @@ export function getSpiceDocumentSymbols(content: string): LspDocumentSymbol[] {
     const sLine = Math.max(0, (model.span?.startLine ?? 1) - 1);
     const range: LspRange = {
       start: { line: sLine, character: 0 },
-      end: { line: sLine, character: model.span?.endCol ?? 30 },
+      end: { line: sLine, character: model.span?.endCol ?? (rawLines[sLine] ?? "").trimEnd().length },
     };
     children.push({
       name: `.MODEL ${model.name}`,
@@ -157,7 +190,7 @@ export function getSpiceDocumentSymbols(content: string): LspDocumentSymbol[] {
     const sLine = Math.max(0, (comp.span?.startLine ?? 1) - 1);
     const range: LspRange = {
       start: { line: sLine, character: 0 },
-      end: { line: sLine, character: comp.rawLine?.length ?? 30 },
+      end: { line: sLine, character: comp.rawLine?.length ?? (rawLines[sLine] ?? "").trimEnd().length },
     };
     children.push({
       name: comp.name,

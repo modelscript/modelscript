@@ -47,12 +47,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -123,14 +137,25 @@ function buildEndf6CstLineIndex(content: string): Endf6CstLineIndex {
   return { byRow, lastRow: Math.max(0, rawLines.length - 1) };
 }
 
-function lineRange(cstIndex: Endf6CstLineIndex, lineOneBased: number, endLineOneBased?: number): LspRange {
+function lineRange(
+  cstIndex: Endf6CstLineIndex,
+  lineOneBased: number,
+  endLineOneBased?: number,
+  rawLines?: string[],
+): LspRange {
   const startLn = Math.max(0, Math.min(cstIndex.lastRow, lineOneBased - 1));
   const endLn =
     endLineOneBased !== undefined ? Math.max(startLn, Math.min(cstIndex.lastRow, endLineOneBased - 1)) : startLn;
-  const endCol = cstIndex.byRow.get(endLn)?.endCol ?? 1;
+  const startEntry = cstIndex.byRow.get(startLn);
+  const endEntry = cstIndex.byRow.get(endLn);
+  const rawStart = rawLines?.[startLn] ?? "";
+  const firstNonWs = rawStart.search(/\S/);
+  const startChar = startEntry?.startCol ?? (firstNonWs >= 0 ? firstNonWs : 0);
+  const rawEndTrimmed = (rawLines?.[endLn] ?? "").trimEnd().length;
+  const endCol = endEntry?.endCol ?? (rawEndTrimmed > 0 ? rawEndTrimmed : Math.max(startChar + 1, 1));
   return {
-    start: { line: startLn, character: 0 },
-    end: { line: endLn, character: Math.max(1, endCol) },
+    start: { line: startLn, character: startChar },
+    end: { line: endLn, character: endLn === startLn ? Math.max(startChar + 1, endCol) : Math.max(1, endCol) },
   };
 }
 
@@ -138,24 +163,38 @@ function lineRange(cstIndex: Endf6CstLineIndex, lineOneBased: number, endLineOne
  * Validates an ENDF-6 tape and returns LSP diagnostics (`ENDF1001`–`ENDF5006`).
  */
 export function validateEndf6(content: string, _uri: string = "tape.endf"): LspDiagnostic[] {
+  const rawLines = content.split(/\r?\n/);
   try {
     const tape = parseEndf6Tape(content);
     const diags = lintEndf6Tape(tape);
     const cstIndex = buildEndf6CstLineIndex(content);
 
     return diags.map((d) => ({
-      range: lineRange(cstIndex, d.line),
+      range: lineRange(cstIndex, d.line, undefined, rawLines),
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
       source: "modelscript-endf6",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     }));
   } catch (err: unknown) {
+    const firstLine = rawLines[0] ?? "";
+    const firstNonWs = firstLine.search(/\S/);
+    const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+    const trimmedEnd = firstLine.trimEnd().length;
     return [
       {
-        range: DEFAULT_RANGE,
+        range:
+          trimmedEnd > startChar
+            ? { start: { line: 0, character: startChar }, end: { line: 0, character: trimmedEnd } }
+            : DEFAULT_RANGE,
         severity: 1,
         code: "ENDF1001",
+        rule: "card-format-error",
         source: "modelscript-endf6",
         message: err instanceof Error ? err.message : String(err),
       },

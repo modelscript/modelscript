@@ -47,6 +47,7 @@ export function lintNmea0183(docOrSource: Nmea0183Document | string): Nmea0183Di
 
   let prevUtcSec: number | undefined;
   let prevUtcLine: number | undefined;
+  let prevUtcEndCol: number | undefined;
 
   for (const s of doc.sentences) {
     const lineLen = s.raw.length;
@@ -229,11 +230,25 @@ export function lintNmea0183(docOrSource: Nmea0183Document | string): Nmea0183Di
             endColumn: lineLen + 1,
             sentenceIndex: s.index,
             address: s.address,
+            ...(prevUtcLine !== undefined
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Previous UTC epoch (${prevUtcSec.toFixed(1)}s) at line ${prevUtcLine}.`,
+                      line: prevUtcLine,
+                      col: 1,
+                      endLine: prevUtcLine,
+                      endCol: prevUtcEndCol ?? 2,
+                    },
+                  ],
+                }
+              : {}),
           });
         }
       }
       prevUtcSec = p.utcSeconds;
       prevUtcLine = s.line;
+      prevUtcEndCol = lineLen + 1;
     }
 
     // 11. NMEA5005: Satellite azimuth/elevation bounds in GSV

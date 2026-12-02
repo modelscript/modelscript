@@ -6,6 +6,9 @@ const STDLIB_ALIAS_MAP: Record<string, { name: string; version: string }> = {
   sysml: { name: "SysML", version: "2026.3.0" },
   sysml2: { name: "SysML", version: "2026.3.0" },
   kerml: { name: "SysML", version: "2026.3.0" },
+  c: { name: "libc", version: "11.0.0" },
+  libc: { name: "libc", version: "11.0.0" },
+  c11: { name: "libc", version: "11.0.0" },
 };
 
 /**

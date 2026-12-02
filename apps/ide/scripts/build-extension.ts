@@ -16,6 +16,7 @@ function getFlag(name: string): string | undefined {
 const targetFlag = getFlag("target") as ExtensionOptions["platformTarget"] | undefined;
 const outDirFlag = getFlag("outdir");
 const nativeAddonFlag = getFlag("native-addon");
+const versionFlag = getFlag("version")?.trim() || undefined;
 const bundleAllAssets = argv.includes("--bundle-all");
 
 const outDir = outDirFlag
@@ -30,6 +31,7 @@ console.log(
 await buildIdeExtension(outDir, {
   platformTarget: targetFlag ?? "web",
   nativeAddonPath: nativeAddonFlag ? path.resolve(process.cwd(), nativeAddonFlag) : undefined,
+  ...(versionFlag ? { version: versionFlag } : {}),
   bundleAllAssets,
 });
 console.log("IDE extension built successfully!");

@@ -57,6 +57,20 @@ export interface LspDiagnostic {
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -229,31 +243,69 @@ function buildAptCstLineIndex(content: string): AptCstLineIndex {
   return { byRow, lastRow, lastCol: (rawLines[lastRow] ?? "").length };
 }
 
+function offsetToPosition(content: string, offset: number): LspPosition {
+  const clamped = Math.max(0, Math.min(offset, content.length));
+  let line = 0;
+  let lineStart = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (content.charCodeAt(i) === 10) {
+      line++;
+      lineStart = i + 1;
+    }
+  }
+  return { line, character: clamped - lineStart };
+}
+
 /**
  * Validates an APT part program and returns LSP diagnostics.
  */
-export function validateApt(content: string, _uri = "part.apt"): LspDiagnostic[] {
+export function validateApt(content: string, uri = "part.apt"): LspDiagnostic[] {
   const diags = lintApt(content);
   const cstIndex = buildAptCstLineIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
-    const lineLen = cstIndex.byRow.get(lineIdx)?.endCol ?? 0;
-    const startChar = Math.max(0, d.column - 1);
-    const spanLen =
-      d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset
-        ? d.endOffset - d.startOffset
-        : Math.max(1, lineLen - startChar);
-    const endChar = Math.max(startChar + 1, Math.min(lineLen || startChar + 1, startChar + spanLen));
+    const rawLine = rawLines[lineIdx] ?? "";
+    const entry = cstIndex.byRow.get(lineIdx);
+    const lineEnd = entry?.endCol ?? rawLine.trimEnd().length;
+    let startPos: LspPosition = {
+      line: lineIdx,
+      character: Math.max(0, d.column - 1),
+    };
+    let endPos: LspPosition = {
+      line: d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx,
+      character: d.endColumn !== undefined ? Math.max(0, d.endColumn - 1) : Math.max(startPos.character, lineEnd),
+    };
+
+    if (d.symbol) {
+      const symIdx = rawLine.toUpperCase().indexOf(d.symbol.toUpperCase());
+      if (symIdx >= 0) {
+        startPos = { line: lineIdx, character: symIdx };
+        endPos = { line: lineIdx, character: symIdx + d.symbol.length };
+      }
+    } else if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+      startPos = offsetToPosition(content, d.startOffset);
+      endPos = offsetToPosition(content, d.endOffset);
+    }
+
+    const relatedInformation = d.relatedInformation?.map((rel) => ({
+      ...rel,
+      uri: rel.uri ?? uri,
+    }));
+
     return {
       range: {
-        start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        start: startPos,
+        end: endPos,
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
       source: "modelscript-apt",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
     };
   });
 }

@@ -570,5 +570,6 @@ export function parseHec1Deck(source: string, options?: ParseHec1Options): Hec1D
     hasEndCard,
     unitSystem,
     parseErrors,
+    rawText: source,
   };
 }

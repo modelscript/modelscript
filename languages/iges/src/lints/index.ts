@@ -8,6 +8,19 @@ import { IgesErrorCode } from "../errors.js";
 import { parseIges } from "../parser/iges-parser.js";
 import type { IgesDocument, IgesEntity } from "../types.js";
 
+export type IgesDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface IgesDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface IgesDiagnostic {
   id: string;
   code: number;
@@ -16,7 +29,11 @@ export interface IgesDiagnostic {
   message: string;
   line: number;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   deNumber?: number | undefined;
+  tags?: IgesDiagnosticTag[] | undefined;
+  relatedInformation?: IgesDiagnosticRelatedInformation[] | undefined;
 }
 
 const EPS = 1e-12;
@@ -460,6 +477,15 @@ export function lintIges(input: IgesDocument | string): IgesDiagnostic[] {
         message: IgesErrorCode.DE_ENTITY_TYPE_MISMATCH.message(deNum, de.entityType, de.entityTypeLine2),
         line: de.endLine,
         deNumber: deNum,
+        relatedInformation: [
+          {
+            message: `Directory Entry 'D${deNum}' first line declared entity type '${de.entityType}'.`,
+            line: de.startLine,
+            col: 1,
+            endLine: de.startLine,
+            endCol: 9,
+          },
+        ],
       });
     }
 
@@ -483,6 +509,15 @@ export function lintIges(input: IgesDocument | string): IgesDiagnostic[] {
         message: IgesErrorCode.DE_ENTITY_TYPE_MISMATCH.message(deNum, de.entityType, prec.entityType),
         line: prec.startLine,
         deNumber: deNum,
+        relatedInformation: [
+          {
+            message: `Directory Entry 'D${deNum}' declared entity type '${de.entityType}'.`,
+            line: de.startLine,
+            col: 1,
+            endLine: de.startLine,
+            endCol: 9,
+          },
+        ],
       });
     }
   }

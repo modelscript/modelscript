@@ -38,11 +38,11 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
   onRevealLine,
 }) => {
   const isDark = colorMode === "dark";
-  const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
-  const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
-  const inputBg = isDark ? "#121214" : "#ffffff";
-  const textPrimary = isDark ? "#e6edf3" : "#1f2328";
-  const textMuted = isDark ? "#8b949e" : "#59636e";
+  const borderCol = `var(--ms-border, ${isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"})`;
+  const cardBg = `var(--ms-bg-elv, ${isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)"})`;
+  const inputBg = `var(--ms-bg, ${isDark ? "#121214" : "#ffffff"})`;
+  const textPrimary = `var(--ms-text-1, ${isDark ? "#e6edf3" : "#1f2328"})`;
+  const textMuted = `var(--ms-text-2, ${isDark ? "#8b949e" : "#59636e"})`;
 
   const [activeTab, setActiveTab] = useState<SpreadsheetTab>("buses");
   const [search, setSearch] = useState("");
@@ -216,9 +216,9 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
     fontSize: 11,
     fontWeight: active ? 700 : 500,
     borderRadius: 4,
-    border: `1px solid ${active ? "#58a6ff" : borderCol}`,
-    backgroundColor: active ? "rgba(88, 166, 255, 0.14)" : cardBg,
-    color: active ? "#58a6ff" : textPrimary,
+    border: `1px solid ${active ? "var(--ms-brand, #58a6ff)" : borderCol}`,
+    backgroundColor: active ? "var(--ms-brand-soft, rgba(88, 166, 255, 0.14))" : cardBg,
+    color: active ? "var(--ms-brand, #58a6ff)" : textPrimary,
     cursor: "pointer",
   });
 
@@ -412,7 +412,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
             Paste TSV/CSV
           </button>
         )}
-        {statusMsg && <span style={{ color: "#3fb950" }}>{statusMsg}</span>}
+        {statusMsg && <span style={{ color: "var(--ms-status-pass-fg, #3fb950)" }}>{statusMsg}</span>}
         <div style={{ marginLeft: "auto", display: "inline-flex", alignItems: "center", gap: 6, color: textMuted }}>
           <span>
             {currentTotal === 0 ? "0" : `${startIdx + 1}–${Math.min(endIdx, currentTotal)}`} of {currentTotal}
@@ -606,7 +606,7 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                     <td style={{ padding: "4px 6px" }}>
                       <button
                         type="button"
-                        style={{ ...tabBtnStyle(false), color: "#f85149" }}
+                        style={{ ...tabBtnStyle(false), color: "var(--ms-status-fail-fg, #f85149)" }}
                         onClick={() =>
                           commitRaw((d) => {
                             d.buses.delete(b.i);
@@ -1172,7 +1172,8 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                         borderRadius: 4,
                         border: `1px solid ${borderCol}`,
                         backgroundColor: inputBg,
-                        color: sw.status === 1 ? "#3fb950" : "#f85149",
+                        color:
+                          sw.status === 1 ? "var(--ms-status-pass-fg, #3fb950)" : "var(--ms-status-fail-fg, #f85149)",
                         fontFamily: "monospace",
                         cursor: onCodeChange ? "pointer" : "default",
                       }}

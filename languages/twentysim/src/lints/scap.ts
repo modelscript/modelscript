@@ -22,6 +22,8 @@ export interface ScapConflict {
   bondId: string;
   detail: string;
   line?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface ScapDerivativeWarning {
@@ -29,6 +31,8 @@ export interface ScapDerivativeWarning {
   kind: "C" | "I";
   bondId: string;
   line?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface ScapResult {
@@ -105,6 +109,8 @@ export function runScap(container: TwentySimSubmodel): ScapResult {
         bondId: bond.conn.id,
         detail: `conflicting causal stroke assignment on bond '${bond.conn.fromSubmodel} => ${bond.conn.toSubmodel}'`,
         line: bond.conn.line,
+        startOffset: bond.conn.startOffset,
+        endOffset: bond.conn.endOffset,
       });
       return false;
     }
@@ -134,11 +140,14 @@ export function runScap(container: TwentySimSubmodel): ScapResult {
             const extra = effortInBonds[1]!.bond;
             if (bondCausality.get(extra.conn.id) !== "conflict") {
               bondCausality.set(extra.conn.id, "conflict");
+              const anchor = sub.line !== undefined ? sub : extra.conn;
               conflicts.push({
                 node: sub.name,
                 bondId: extra.conn.id,
                 detail: `0-junction '${sub.name}' has multiple effort-imposing bonds`,
-                line: sub.line ?? extra.conn.line,
+                line: anchor.line,
+                startOffset: anchor.startOffset,
+                endOffset: anchor.endOffset,
               });
             }
           } else if (effortInBonds.length === 1 && unassigned.length > 0) {
@@ -162,11 +171,14 @@ export function runScap(container: TwentySimSubmodel): ScapResult {
             const extra = flowInBonds[1]!.bond;
             if (bondCausality.get(extra.conn.id) !== "conflict") {
               bondCausality.set(extra.conn.id, "conflict");
+              const anchor = sub.line !== undefined ? sub : extra.conn;
               conflicts.push({
                 node: sub.name,
                 bondId: extra.conn.id,
                 detail: `1-junction '${sub.name}' has multiple flow-imposing bonds`,
-                line: sub.line ?? extra.conn.line,
+                line: anchor.line,
+                startOffset: anchor.startOffset,
+                endOffset: anchor.endOffset,
               });
             }
           } else if (flowInBonds.length === 1 && unassigned.length > 0) {
@@ -231,11 +243,14 @@ export function runScap(container: TwentySimSubmodel): ScapResult {
         assign(bond, preferred, sub.name);
         propagate();
       } else if (current !== "conflict" && current !== preferred) {
+        const anchor = sub.line !== undefined ? sub : bond.conn;
         derivativeCausality.push({
           element: sub.name,
           kind: sub.elementKind,
           bondId: bond.conn.id,
-          line: sub.line ?? bond.conn.line,
+          line: anchor.line,
+          startOffset: anchor.startOffset,
+          endOffset: anchor.endOffset,
         });
       }
     }

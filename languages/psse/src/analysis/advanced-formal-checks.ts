@@ -39,6 +39,43 @@ import type { NercComplianceAuditReport } from "../compliance/nerc-auditor.js";
 import { PsseErrorCode } from "../errors.js";
 import type { PowerFlowSolution } from "../solver/ac-powerflow.js";
 import type { PsseCase, PsseDiagnostic, SourceSpan } from "../types.js";
+import {
+  pruneContingenciesCertified,
+  type CertifiedContingencyPrunerOptions,
+  type CertifiedContingencyPrunerResult,
+} from "./certified-contingency-pruner.js";
+import {
+  certifyMultibusPowerFlowSolvability,
+  type MultibusSolvabilityOptions,
+  type MultibusSolvabilityResult,
+} from "./network-solvability-certifier.js";
+import {
+  exportPssePlantReachabilityEnvelope,
+  verifyRelayCoordinationIc3Stl,
+  verifyTransientCctSosBarrier,
+  type RelayCoordinationIc3StlResult,
+  type RelayCoordinationOptions,
+  type TransientCctBarrierOptions,
+  type TransientCctBarrierResult,
+} from "./transient-cct-barrier.js";
+
+export {
+  certifyMultibusPowerFlowSolvability,
+  exportPssePlantReachabilityEnvelope,
+  pruneContingenciesCertified,
+  verifyRelayCoordinationIc3Stl,
+  verifyTransientCctSosBarrier,
+};
+export type {
+  CertifiedContingencyPrunerOptions,
+  CertifiedContingencyPrunerResult,
+  MultibusSolvabilityOptions,
+  MultibusSolvabilityResult,
+  RelayCoordinationIc3StlResult,
+  RelayCoordinationOptions,
+  TransientCctBarrierOptions,
+  TransientCctBarrierResult,
+};
 
 const DEFAULT_PSSE_SPAN: SourceSpan = { startOffset: 0, endOffset: 1, line: 1, column: 1 };
 
@@ -577,6 +614,15 @@ export function verifyPssePolyglotDrift(
   );
 }
 
+export interface PsseFormalManifestCertificates {
+  psseCase?: PsseCase | undefined;
+  solvability?: MultibusSolvabilityResult | undefined;
+  contingencies?: CertifiedContingencyPrunerResult | undefined;
+  cctBarrier?: TransientCctBarrierResult | undefined;
+  relayCoordination?: RelayCoordinationIc3StlResult | undefined;
+  plantEnvelope?: import("@modelscript/runtime").PlantReachabilityEnvelope | undefined;
+}
+
 /**
  * Generates a tamper-evident proof-carrying compliance manifest combining `PowerGridTheoryOracle`
  * verification results and `ProofManifestGenerator` for NERC compliance audits.
@@ -587,6 +633,7 @@ export function generatePsseProofManifest(
   nercReport?: NercComplianceAuditReport,
   gitCommitSha = "HEAD",
   boundRequirements?: readonly import("@modelscript/runtime").BoundRequirement[],
+  formalCertificates?: PsseFormalManifestCertificates,
 ): DigitalThreadProofManifest {
   const oracle = new PowerGridTheoryOracle();
 
@@ -647,6 +694,83 @@ export function generatePsseProofManifest(
         identifier: `req::${caseTitle}::${req.name}`,
         sha256: ProofManifestGenerator.hashContent(JSON.stringify(req)),
         verificationStatus: pfStatus,
+        rigor: "rigorous",
+      });
+    }
+  }
+
+  if (formalCertificates) {
+    const fc = formalCertificates;
+    const solv = fc.solvability ?? (fc.psseCase ? certifyMultibusPowerFlowSolvability(fc.psseCase) : undefined);
+    const cont = fc.contingencies ?? (fc.psseCase ? pruneContingenciesCertified(fc.psseCase) : undefined);
+    const cct = fc.cctBarrier ?? (fc.psseCase ? verifyTransientCctSosBarrier(fc.psseCase) : undefined);
+    const rel = fc.relayCoordination ?? (fc.psseCase ? verifyRelayCoordinationIc3Stl(fc.psseCase) : undefined);
+    const env =
+      fc.plantEnvelope ??
+      (fc.psseCase
+        ? exportPssePlantReachabilityEnvelope(fc.psseCase, {
+            systemName: caseTitle,
+            solvability: solv,
+            cctBarrier: cct,
+            relayCoordination: rel,
+          })
+        : undefined);
+
+    if (solv) {
+      items.push({
+        domain: "formal_proof",
+        identifier: `psse::${caseTitle}::multibus_solvability_p8020`,
+        sha256: ProofManifestGenerator.hashContent(
+          JSON.stringify({ status: solv.status, ratio: solv.krawczykContractionRatio, busCount: solv.busCount }),
+        ),
+        verificationStatus: solv.certifiedSolvable ? "CERTIFIED_SAFE" : "FALSIFIED",
+        rigor: solv.rigor,
+      });
+    }
+    if (cont) {
+      items.push({
+        domain: "formal_proof",
+        identifier: `psse::${caseTitle}::certified_contingencies_p8021`,
+        sha256: ProofManifestGenerator.hashContent(
+          JSON.stringify({
+            total: cont.totalContingencies,
+            pruned: cont.prunedSafeCount,
+            violating: cont.violatingCount,
+            uncertain: cont.uncertainCount,
+          }),
+        ),
+        verificationStatus: cont.violatingCount === 0 ? "CERTIFIED_SAFE" : "FALSIFIED",
+        rigor: "rigorous",
+      });
+    }
+    if (cct) {
+      items.push({
+        domain: "formal_proof",
+        identifier: `psse::${caseTitle}::transient_cct_sos_p8022`,
+        sha256: ProofManifestGenerator.hashContent(
+          JSON.stringify({ safe: cct.safe, minCctSec: cct.minCctLowerBoundSec, daeVarCount: cct.daeVarCount }),
+        ),
+        verificationStatus: cct.safe ? "CERTIFIED_SAFE" : "FALSIFIED",
+        rigor: cct.rigor,
+      });
+    }
+    if (rel) {
+      items.push({
+        domain: "formal_proof",
+        identifier: `psse::${caseTitle}::relay_selectivity_p8023`,
+        sha256: ProofManifestGenerator.hashContent(
+          JSON.stringify({ safe: rel.safe, checkedRelays: rel.checkedRelays, minRho: rel.minStlRobustness }),
+        ),
+        verificationStatus: rel.safe ? "CERTIFIED_SAFE" : "FALSIFIED",
+        rigor: rel.rigor,
+      });
+    }
+    if (env) {
+      items.push({
+        domain: "formal_proof",
+        identifier: `psse::${caseTitle}::plant_reachability_envelope`,
+        sha256: env.proofDigest ?? ProofManifestGenerator.hashContent(JSON.stringify(env)),
+        verificationStatus: env.isCertifiedSafe ? "CERTIFIED_SAFE" : "FALSIFIED",
         rigor: "rigorous",
       });
     }

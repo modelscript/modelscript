@@ -61,6 +61,7 @@ import { packagesRouter } from "./routes/packages.js";
 import { physicsRouter } from "./routes/physics.js";
 import { provisioningRouter } from "./routes/provisioning.js";
 import { pscadRouter } from "./routes/pscad.js";
+import { publicDbRouter } from "./routes/public-db.js";
 import { publishRouter } from "./routes/publish.js";
 import { pushRouter } from "./routes/push.js";
 import { rdfRouter } from "./routes/rdf.js";
@@ -102,6 +103,7 @@ import { SysML2OmgService } from "./services/sysml2-omg-service.js";
 import { LibraryStorage } from "./storage.js";
 import { SANCTIONED_COUNTRIES, SANCTIONED_REGIONS } from "./util/compliance.js";
 import { PeriodicWorker } from "./util/periodic-worker.js";
+import { auditPublicDbClean, isPublicDbModeEnabled, resolvePublicDbIntervalHours } from "./util/public-db-mode.js";
 import { seedInitialAdmin } from "./util/seed-admin.js";
 import { seedPrepackagedLibraries } from "./util/seed-examples.js";
 import { seedMlArenaDemoData } from "./util/seed-ml-arena.js";
@@ -195,6 +197,22 @@ function resolveRequestId(rawHeader: string | string[] | undefined): string {
     }
   }
   return crypto.randomUUID();
+}
+
+function isMetricsClientAllowed(rawIp: string): boolean {
+  const normalized = rawIp.startsWith("::ffff:") ? rawIp.slice(7) : rawIp;
+  if (normalized === "127.0.0.1" || normalized === "::1") {
+    return true;
+  }
+  if (normalized.startsWith("10.") || normalized.startsWith("192.168.")) {
+    return true;
+  }
+  const m172 = /^172\.(\d{1,3})\./.exec(normalized);
+  if (m172) {
+    const secondOctet = Number(m172[1]);
+    return secondOctet >= 16 && secondOctet <= 31;
+  }
+  return false;
 }
 
 /**
@@ -319,6 +337,25 @@ export function createApp(options?: AppOptions): express.Express {
   const activePreset = resolveTierPreset(
     process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
   );
+
+  if (isPublicDbModeEnabled()) {
+    const publicDbReport = auditPublicDbClean(database.db);
+    if (!publicDbReport.ok) {
+      console.error(
+        `[PublicDbMode] Boot schema/data audit failed with ${publicDbReport.violations.length} violation(s):`,
+      );
+      for (const violation of publicDbReport.violations) {
+        console.error(`[PublicDbMode]   - ${violation.reason}`);
+      }
+      if (process.env["MSX_PUBLIC_DB_STRICT"] === "true" || process.env["NODE_ENV"] === "production") {
+        throw new Error(
+          `Refusing to boot with MSX_PUBLIC_DB_MODE=true due to ${publicDbReport.violations.length} privacy/secret violation(s).`,
+        );
+      }
+    } else {
+      console.log("[PublicDbMode] Boot schema/data audit passed (0 violations).");
+    }
+  }
   const isFlagship = activePreset?.id === "flagship";
   const isProductionPreset =
     activePreset?.id === "flagship" || activePreset?.id === "federated" || activePreset?.id === "enterprise";
@@ -563,6 +600,29 @@ export function createApp(options?: AppOptions): express.Express {
     });
     autoBackupWorker.start();
     periodicWorkers.push(autoBackupWorker);
+
+    if (isPublicDbModeEnabled()) {
+      const publicDbSnapshotWorker = new PeriodicWorker({
+        name: "PublicDbSnapshotWorker",
+        intervalMs: 60 * 60 * 1000,
+        shouldSkip: () => !database.isOpen(),
+        runImmediately: process.env["MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT"] === "true",
+        task: () => {
+          const intervalHours = resolvePublicDbIntervalHours();
+          const snapshots = database.listPublicDbSnapshots();
+          const latestAt = snapshots[0]?.createdAt ? new Date(snapshots[0].createdAt).getTime() : 0;
+          const elapsedHours = (Date.now() - latestAt) / (1000 * 60 * 60);
+          if (!latestAt || elapsedHours >= intervalHours) {
+            const snapshot = database.createPublicDbSnapshot("daily");
+            console.log(
+              `[PublicDbSnapshotWorker] Published verified public snapshot '${snapshot.fileName}' (${snapshot.sizeBytes} bytes, sha256=${snapshot.sha256.slice(0, 12)}...).`,
+            );
+          }
+        },
+      });
+      publicDbSnapshotWorker.start();
+      periodicWorkers.push(publicDbSnapshotWorker);
+    }
 
     app.locals["periodicWorkers"] = periodicWorkers;
 
@@ -1017,6 +1077,9 @@ export function createApp(options?: AppOptions): express.Express {
   // Universal oEmbed provider route (/api/v1/oembed) & standalone intranet SDK bundle (/static/embed.js)
   app.use("/api/v1", oembedRouter(database));
 
+  // Public-Database Mode verified daily SQLite snapshot downloads (/api/v1/public-db/*)
+  app.use("/api/v1/public-db", publicDbRouter(database));
+
   // Dynamic OpenGraph image preview generation (/api/v1/og/post/:id, /api/v1/og/package/:name, /api/v1/og/class/:name/:version/:className)
   app.use("/api/v1/og", ogRouter(database));
 
@@ -1230,6 +1293,72 @@ export function createApp(options?: AppOptions): express.Express {
         timestamp: new Date().toISOString(),
       });
     }
+  });
+
+  // Prometheus scrape endpoint (/metrics)
+  app.get("/metrics", (req, res) => {
+    const metricsToken = (process.env["METRICS_TOKEN"] || "").trim();
+    if (metricsToken.length > 0) {
+      const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+      const provided = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+      const expectedBuf = Buffer.from(metricsToken, "utf8");
+      const providedBuf = Buffer.from(provided, "utf8");
+      if (providedBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+        res.status(401).json({ error: "Unauthorized" });
+        return;
+      }
+    } else {
+      const clientIp = req.ip || req.socket?.remoteAddress || "";
+      if (!isMetricsClientAllowed(clientIp)) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+    }
+
+    const mem = process.memoryUsage();
+    let dbUp = 0;
+    try {
+      if (database.isOpen()) {
+        const probeRow = database.db.prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
+        dbUp = probeRow?.ok === 1 ? 1 : 0;
+      }
+    } catch {
+      dbUp = 0;
+    }
+
+    const lines = [
+      "# HELP modelscript_http_requests_total Total number of HTTP requests handled.",
+      "# TYPE modelscript_http_requests_total counter",
+      `modelscript_http_requests_total ${httpMetrics.totalRequests}`,
+      "# HELP modelscript_http_errors_4xx_total Total number of HTTP 4xx responses.",
+      "# TYPE modelscript_http_errors_4xx_total counter",
+      `modelscript_http_errors_4xx_total ${httpMetrics.clientErrors4xx}`,
+      "# HELP modelscript_http_errors_5xx_total Total number of HTTP 5xx responses.",
+      "# TYPE modelscript_http_errors_5xx_total counter",
+      `modelscript_http_errors_5xx_total ${httpMetrics.serverErrors5xx}`,
+      "# HELP modelscript_http_request_duration_ms_sum Cumulative HTTP request duration in milliseconds.",
+      "# TYPE modelscript_http_request_duration_ms_sum counter",
+      `modelscript_http_request_duration_ms_sum ${httpMetrics.durationMsSum}`,
+      "# HELP modelscript_http_request_duration_ms_count Total count of timed HTTP requests.",
+      "# TYPE modelscript_http_request_duration_ms_count counter",
+      `modelscript_http_request_duration_ms_count ${httpMetrics.durationMsCount}`,
+      "# HELP modelscript_process_uptime_seconds Process uptime in seconds.",
+      "# TYPE modelscript_process_uptime_seconds gauge",
+      `modelscript_process_uptime_seconds ${process.uptime()}`,
+      "# HELP modelscript_process_resident_memory_bytes Resident set size in bytes.",
+      "# TYPE modelscript_process_resident_memory_bytes gauge",
+      `modelscript_process_resident_memory_bytes ${mem.rss}`,
+      "# HELP modelscript_process_heap_used_bytes V8 heap used in bytes.",
+      "# TYPE modelscript_process_heap_used_bytes gauge",
+      `modelscript_process_heap_used_bytes ${mem.heapUsed}`,
+      "# HELP modelscript_database_up Whether the SQLite library database is open and responsive (1 = up, 0 = down).",
+      "# TYPE modelscript_database_up gauge",
+      `modelscript_database_up ${dbUp}`,
+      "",
+    ];
+
+    res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+    res.status(200).send(lines.join("\n"));
   });
 
   // ── npm-compatible registry (mounted at /api/v1/npm and root fallback) ──

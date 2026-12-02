@@ -59,12 +59,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -110,17 +124,48 @@ function spanToRange(span: { line: number; column: number; endLine: number; endC
   };
 }
 
+function resolveEslFallbackEndChar(
+  lines: string[],
+  startLine: number,
+  startChar: number,
+  startOffset?: number,
+  endOffset?: number,
+  symbolName?: string,
+): number {
+  const lineText = lines[startLine] ?? "";
+  const trimmedEnd = lineText.trimEnd().length;
+  if (symbolName) {
+    const idx = lineText.indexOf(symbolName, startChar);
+    if (idx >= 0) return idx + symbolName.length;
+  }
+  if (startOffset !== undefined && endOffset !== undefined && endOffset > startOffset) {
+    return Math.min(Math.max(startChar + 1, trimmedEnd), startChar + (endOffset - startOffset));
+  }
+  const rest = lineText.slice(startChar);
+  const tokMatch = /^[A-Za-z0-9_]+/.exec(rest);
+  if (tokMatch) return startChar + tokMatch[0].length;
+  return trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, lineText.length);
+}
+
 /**
  * Validates an ESL document and returns LSP diagnostics.
  */
 export function validateEsl(content: string, _uri = "model.esl"): LspDiagnostic[] {
   const program = parseEsl(content);
   const diags = lintEsl(program);
+  const lines = content.split(/\r?\n/);
   return diags.map((d) => {
     const startLine = Math.max(0, (d.line ?? 1) - 1);
-    const startChar = Math.max(0, (d.column ?? 1) - 1);
+    const rawLine = lines[startLine] ?? "";
+    const firstNonWs = rawLine.search(/\S/);
+    const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : firstNonWs >= 0 ? firstNonWs : 0;
     const endLine = Math.max(startLine, (d.endLine ?? d.line ?? 1) - 1);
-    const endChar = Math.max(startChar + 1, (d.endColumn ?? (d.column ?? 1) + 1) - 1);
+    const endChar =
+      d.endColumn !== undefined
+        ? endLine === startLine
+          ? Math.max(startChar + 1, d.endColumn - 1)
+          : Math.max(0, d.endColumn - 1)
+        : resolveEslFallbackEndChar(lines, startLine, startChar, d.startOffset, d.endOffset, d.symbolName);
     return {
       range: {
         start: { line: startLine, character: startChar },
@@ -130,6 +175,11 @@ export function validateEsl(content: string, _uri = "model.esl"): LspDiagnostic[
       code: d.id,
       source: "modelscript-esl",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

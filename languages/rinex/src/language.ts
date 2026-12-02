@@ -51,6 +51,8 @@ export const rinexLanguage = language({
     ],
   ],
 
+  extras: () => [/\s+/],
+
   rules: {
     RinexFile: ($) => seq(field("header", $["HeaderSection"]!), field("body", $["BodySection"]!)),
 

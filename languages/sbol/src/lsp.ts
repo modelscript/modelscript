@@ -59,8 +59,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -78,42 +92,71 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function sbolSpanToLspRange(
+  range: { startLine: number; startColumn: number; endLine: number; endColumn: number } | undefined,
+  lines: string[],
+  fallbackLine = 0,
+): LspRange {
+  if (!range) {
+    return trimmedLineRange(lines, fallbackLine);
+  }
+  const startLine = Math.max(0, range.startLine - 1);
+  const startCol = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(startLine, range.endLine - 1);
+  const endLineLen = (lines[endLine] ?? "").trimEnd().length;
+  const rawEndCol = range.endColumn > 1 ? range.endColumn - 1 : endLineLen;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validateSbol(text: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const doc = parseSbol(text, undefined, cstTree);
     const diags = lintSbol(doc);
 
     return diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: sbolSpanToLspRange(d.range, lines),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "sbol-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "M9500",
+        rule: "parse-error",
         source: "sbol-parser",
         message: `SBOL parse error: ${errMsg}`,
       },
@@ -123,29 +166,22 @@ export function validateSbol(text: string, cstTree?: { rootNode?: unknown } | nu
 
 export function getSbolDocumentSymbols(text: string): LspDocumentSymbol[] {
   const doc = parseSbol(text);
+  const lines = text.split(/\r?\n/);
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
   };
 
   const children: LspDocumentSymbol[] = [];
 
   for (const comp of doc.components) {
-    const startLine = comp.range ? Math.max(0, comp.range.startLine - 1) : 0;
-    const endLine = comp.range ? Math.max(0, comp.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = sbolSpanToLspRange(comp.range, lines);
 
     const compChildren: LspDocumentSymbol[] = [];
     for (const sub of comp.subComponents) {
-      const subStart = sub.range ? Math.max(0, sub.range.startLine - 1) : startLine;
-      const subEnd = sub.range ? Math.max(0, sub.range.endLine - 1) : subStart;
-      const subR: LspRange = {
-        start: { line: subStart, character: 0 },
-        end: { line: subEnd, character: 40 },
-      };
+      const subR = sbolSpanToLspRange(sub.range, lines, r.start.line);
       compChildren.push({
         name: sub.displayId,
         detail: `SubComponent -> ${sub.instanceOf}`,
@@ -156,12 +192,7 @@ export function getSbolDocumentSymbols(text: string): LspDocumentSymbol[] {
     }
 
     for (const feat of comp.features) {
-      const fStart = feat.range ? Math.max(0, feat.range.startLine - 1) : startLine;
-      const fEnd = feat.range ? Math.max(0, feat.range.endLine - 1) : fStart;
-      const fR: LspRange = {
-        start: { line: fStart, character: 0 },
-        end: { line: fEnd, character: 40 },
-      };
+      const fR = sbolSpanToLspRange(feat.range, lines, r.start.line);
       compChildren.push({
         name: feat.displayId,
         detail: `Feature (${feat.roles.join(", ")})`,
@@ -182,12 +213,7 @@ export function getSbolDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const seq of doc.sequences) {
-    const startLine = seq.range ? Math.max(0, seq.range.startLine - 1) : 0;
-    const endLine = seq.range ? Math.max(0, seq.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = sbolSpanToLspRange(seq.range, lines);
     children.push({
       name: seq.displayId,
       detail: `Sequence (${seq.elements.length} bp, ${seq.encoding ?? "IUPAC_DNA"})`,
@@ -198,12 +224,7 @@ export function getSbolDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const inter of doc.interactions) {
-    const startLine = inter.range ? Math.max(0, inter.range.startLine - 1) : 0;
-    const endLine = inter.range ? Math.max(0, inter.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = sbolSpanToLspRange(inter.range, lines);
     const parts = inter.participants.map((p) => p.participant).join(" -> ");
     children.push({
       name: inter.displayId,

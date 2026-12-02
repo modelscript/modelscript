@@ -48,12 +48,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -106,41 +120,67 @@ const KEYWORD_DOCS: Record<string, string> = {
   END: "**END**: Mandatory terminator card of every FITS HDU header.",
 };
 
+function trimmedLineSpan(lines: string[], lineIdx: number): { line: number; startChar: number; endChar: number } {
+  const safeLine = Math.max(0, Math.min(Math.max(0, lines.length - 1), lineIdx));
+  const raw = lines[safeLine] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, raw.length);
+  return { line: safeLine, startChar, endChar };
+}
+
 /**
  * Validates textual FITS header content and returns LSP diagnostics.
  */
 export function validateFits(content: string, uri?: string): LspDiagnostic[] {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
   let doc: FitsDocument;
   try {
     doc = parseFitsHeaderText(content, uri);
   } catch (err: unknown) {
+    const firstSpan = trimmedLineSpan(lines, 0);
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: {
+          start: { line: firstSpan.line, character: firstSpan.startChar },
+          end: { line: firstSpan.line, character: firstSpan.endChar },
+        },
         severity: 1,
         code: "FITS1001",
+        rule: "syntax-error",
         source: "fits-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
     ];
   }
 
-  return lintFitsDocument(doc).map((d) => ({
-    range: {
-      start: {
-        line: Math.max(0, d.range.startLine - 1),
-        character: Math.max(0, d.range.startColumn - 1),
+  return lintFitsDocument(doc).map((d) => {
+    const startLine = Math.max(0, d.range.startLine - 1);
+    const startChar = Math.max(0, d.range.startColumn - 1);
+    const endLine = Math.max(startLine, d.range.endLine - 1);
+    const endLineTrimmed = (lines[endLine] ?? "").trimEnd().length;
+    const rawEndChar = Math.max(0, d.range.endColumn - 1);
+    const clampedEndChar =
+      endLine === startLine
+        ? Math.max(startChar + 1, endLineTrimmed > startChar ? Math.min(rawEndChar, endLineTrimmed) : rawEndChar)
+        : Math.min(rawEndChar, Math.max(1, endLineTrimmed));
+    return {
+      range: {
+        start: { line: startLine, character: startChar },
+        end: { line: endLine, character: clampedEndChar },
       },
-      end: {
-        line: Math.max(0, d.range.endLine - 1),
-        character: Math.max(0, d.range.endColumn - 1),
-      },
-    },
-    severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-    code: d.code,
-    source: "fits-linter",
-    message: d.message,
-  }));
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.code,
+      source: "fits-linter",
+      message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
+    };
+  });
 }
 
 /**
@@ -148,12 +188,17 @@ export function validateFits(content: string, uri?: string): LspDiagnostic[] {
  */
 export function getFitsDocumentSymbols(content: string, uri?: string): LspDocumentSymbol[] {
   const doc = parseFitsHeaderText(content, uri);
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
   return doc.hdus.map((hdu) => {
-    const firstLine = Math.max(0, (hdu.header.cards[0]?.line ?? 1) - 1);
-    const lastLine = Math.max(firstLine, (hdu.header.cards[hdu.header.cards.length - 1]?.line ?? 1) - 1);
+    const firstCard = hdu.header.cards[0];
+    const lastCard = hdu.header.cards[hdu.header.cards.length - 1];
+    const firstLine = Math.max(0, (firstCard?.line ?? 1) - 1);
+    const lastLine = Math.max(firstLine, (lastCard?.line ?? 1) - 1);
+    const lastLineEnd = Math.max(1, (lines[lastLine] ?? lastCard?.raw ?? "").trimEnd().length);
+    const firstKeywordLen = Math.max(1, firstCard?.keyword.length ?? (lines[firstLine] ?? "").trimEnd().length);
     const hduRange: LspRange = {
       start: { line: firstLine, character: 0 },
-      end: { line: lastLine, character: 80 },
+      end: { line: lastLine, character: lastLineEnd },
     };
 
     const children: LspDocumentSymbol[] = hdu.header.cards
@@ -162,7 +207,7 @@ export function getFitsDocumentSymbols(content: string, uri?: string): LspDocume
         const line0 = Math.max(0, card.line - 1);
         const cardRange: LspRange = {
           start: { line: line0, character: 0 },
-          end: { line: line0, character: Math.max(1, card.raw.length) },
+          end: { line: line0, character: Math.max(1, card.raw.trimEnd().length) },
         };
         return {
           name: card.keyword,
@@ -178,7 +223,7 @@ export function getFitsDocumentSymbols(content: string, uri?: string): LspDocume
           range: cardRange,
           selectionRange: {
             start: { line: line0, character: 0 },
-            end: { line: line0, character: Math.min(8, card.keyword.length) },
+            end: { line: line0, character: Math.max(1, card.keyword.length) },
           },
         };
       });
@@ -190,7 +235,7 @@ export function getFitsDocumentSymbols(content: string, uri?: string): LspDocume
       range: hduRange,
       selectionRange: {
         start: { line: firstLine, character: 0 },
-        end: { line: firstLine, character: 8 },
+        end: { line: firstLine, character: firstKeywordLen },
       },
       children,
     };

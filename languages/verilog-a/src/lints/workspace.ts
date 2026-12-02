@@ -65,12 +65,19 @@ export function lintVerilogAWorkspace(workspace: WorkspaceDocumentInput, rootUri
         if (!resolved) {
           const base = targetRaw.split("/").pop()?.toLowerCase() ?? "";
           if (!BUILTIN_VAMS_HEADERS.has(base)) {
+            const rawLine = rawLines[row] ?? "";
+            const trimmedStart = Math.max(0, rawLine.search(/\S/));
+            const trimmedEnd = rawLine.trimEnd().length;
             diagnostics.push({
               uri,
               code: "VA3001",
               rule: "unresolved-veriloga-include",
               severity: "error",
               message: `Verilog-A \`include target '${targetRaw}' was not found in the workspace.`,
+              line: row + 1,
+              column: trimmedStart + 1,
+              endLine: row + 1,
+              endColumn: Math.max(trimmedStart + 2, trimmedEnd + 1),
             });
           }
         } else {
@@ -103,6 +110,10 @@ export function lintVerilogAWorkspace(workspace: WorkspaceDocumentInput, rootUri
       rule: d.rule ?? "veriloga-lint",
       severity: d.severity,
       message: d.message,
+      line: d.range.startLine,
+      column: d.range.startColumn,
+      endLine: d.range.endLine,
+      endColumn: d.range.endColumn,
     });
   }
 

@@ -8,18 +8,37 @@
  * `STORAGE` capacities, operand bounds, `TRANSFER` targets, and simulation termination.
  */
 
-import { GpssErrorCode, type GpssDiagnostic } from "../errors.js";
+import { GpssErrorCode, type GpssDiagnostic, type GpssDiagnosticTag, type GpssRelatedLocation } from "../errors.js";
 import { parseGpss } from "../parser/gpss-parser.js";
 import { GPSS_BLOCK_OPCODES, GPSS_CONTROL_OPCODES, type GpssModel, type GpssStatement } from "../types.js";
 
 export { GpssErrorCode, type GpssDiagnostic };
 
+function stmtToRelated(
+  stmt: Pick<GpssStatement, "line" | "column" | "startOffset" | "endOffset">,
+  message: string,
+): GpssRelatedLocation {
+  return {
+    message,
+    ...(stmt.endOffset > stmt.startOffset ? { startOffset: stmt.startOffset, endOffset: stmt.endOffset } : {}),
+    line: stmt.line,
+    col: stmt.column,
+  };
+}
+
 function pushDiag(
   out: GpssDiagnostic[],
-  spec: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
+  spec: {
+    code: number;
+    id: string;
+    rule: string;
+    severity: "error" | "warning" | "info";
+    tags?: readonly GpssDiagnosticTag[] | undefined;
+  },
   message: string,
   stmt?: Pick<GpssStatement, "line" | "column" | "startOffset" | "endOffset">,
   entityName?: string,
+  relatedInformation?: GpssRelatedLocation[] | undefined,
 ): void {
   out.push({
     code: spec.code,
@@ -32,6 +51,8 @@ function pushDiag(
     startOffset: stmt?.startOffset,
     endOffset: stmt?.endOffset,
     entityName,
+    ...(spec.tags && spec.tags.length > 0 ? { tags: [...spec.tags] } : {}),
+    ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
   });
 }
 
@@ -65,13 +86,15 @@ export function lintGpss(model: GpssModel): GpssDiagnostic[] {
     }
 
     if (stmt.label && GPSS_BLOCK_OPCODES.has(stmt.opcode)) {
-      if (seenLabels.has(stmt.label)) {
+      const prevLabeled = seenLabels.get(stmt.label);
+      if (prevLabeled) {
         pushDiag(
           diagnostics,
           GpssErrorCode.DUPLICATE_LABEL,
           GpssErrorCode.DUPLICATE_LABEL.message(stmt.label),
           stmt,
           stmt.label,
+          [stmtToRelated(prevLabeled, `Previous declaration of label '${stmt.label}'.`)],
         );
       } else {
         seenLabels.set(stmt.label, stmt);
@@ -111,6 +134,7 @@ export function lintGpss(model: GpssModel): GpssDiagnostic[] {
           GpssErrorCode.UNREACHABLE_BLOCK.message(stmt.opcode, stmt.line),
           stmt,
           stmt.opcode,
+          [stmtToRelated(prev, `Preceding '${prev.opcode}' block terminates sequential flow.`)],
         );
       }
     }

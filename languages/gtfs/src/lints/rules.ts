@@ -10,11 +10,53 @@ export interface GtfsDiagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   line: number;
+  column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+}
+
+interface GtfsSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findGtfsSpan(lines: string[] | null, line1Based: number, ...tokens: string[]): GtfsSpan {
+  const safeLine = Math.max(1, line1Based);
+  if (!lines || safeLine > lines.length) {
+    const tok = tokens.find((t) => t.length > 0);
+    return {
+      line: safeLine,
+      column: 1,
+      endLine: safeLine,
+      endColumn: tok ? 1 + tok.length : 2,
+    };
+  }
+  const raw = lines[safeLine - 1] ?? "";
+  for (const tok of tokens) {
+    if (!tok) continue;
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`(?<!\\S)${escaped}(?!\\S)|${escaped}`).exec(raw);
+    if (m && m.index !== undefined && m[0].length > 0) {
+      const col = m.index + 1;
+      return { line: safeLine, column: col, endLine: safeLine, endColumn: col + m[0].length };
+    }
+  }
+  const trimmed = raw.trim();
+  const lead = raw.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    const col = lead + 1;
+    return { line: safeLine, column: col, endLine: safeLine, endColumn: col + trimmed.length };
+  }
+  return { line: safeLine, column: 1, endLine: safeLine, endColumn: Math.max(2, raw.trimEnd().length + 1) };
 }
 
 export function lintGtfs(feed: GtfsFeed): GtfsDiagnostic[] {
   const diags: GtfsDiagnostic[] = [];
   const { stops, routes, trips, stopTimes } = feed;
+  const lines = feed.rawText !== undefined ? feed.rawText.split(/\r?\n/) : null;
 
   const stopSet = new Set(stops.map((s) => s.stop_id));
   const routeSet = new Set(routes.map((r) => r.route_id));
@@ -27,7 +69,7 @@ export function lintGtfs(feed: GtfsFeed): GtfsDiagnostic[] {
         rule: GtfsErrorCode.ROUTE_NOT_FOUND.rule,
         severity: GtfsErrorCode.ROUTE_NOT_FOUND.severity,
         message: GtfsErrorCode.ROUTE_NOT_FOUND.message(t.route_id, t.trip_id),
-        line: t.line ?? 1,
+        ...findGtfsSpan(lines, t.line ?? 1, t.route_id),
       });
     }
   }
@@ -41,7 +83,7 @@ export function lintGtfs(feed: GtfsFeed): GtfsDiagnostic[] {
         rule: GtfsErrorCode.STOP_NOT_FOUND.rule,
         severity: GtfsErrorCode.STOP_NOT_FOUND.severity,
         message: GtfsErrorCode.STOP_NOT_FOUND.message(st.stop_id, st.trip_id),
-        line: st.line ?? 1,
+        ...findGtfsSpan(lines, st.line ?? 1, st.stop_id),
       });
     }
 
@@ -64,22 +106,31 @@ export function lintGtfs(feed: GtfsFeed): GtfsDiagnostic[] {
           rule: GtfsErrorCode.TIME_REVERSAL.rule,
           severity: GtfsErrorCode.TIME_REVERSAL.severity,
           message: GtfsErrorCode.TIME_REVERSAL.message(tripId, st2.stop_sequence),
-          line: st2.line ?? 1,
+          ...findGtfsSpan(lines, st2.line ?? 1, st2.arrival_time),
         });
       }
     }
   }
 
   // 4. Kinematic & battery depletion checks via traction solver
+  const tripLineMap = new Map<string, number>();
+  for (const t of trips) {
+    if (t.line !== undefined && !tripLineMap.has(t.trip_id)) tripLineMap.set(t.trip_id, t.line);
+  }
+  for (const st of stopTimes) {
+    if (st.line !== undefined && !tripLineMap.has(st.trip_id)) tripLineMap.set(st.trip_id, st.line);
+  }
+
   const profiles = solveTractionProfiles(feed);
   for (const p of profiles) {
+    const tripLine = tripLineMap.get(p.tripId) ?? 1;
     if (p.peakSpeedKmh > 120.0) {
       diags.push({
         code: GtfsErrorCode.EXCESSIVE_TRANSIT_SPEED.code,
         rule: GtfsErrorCode.EXCESSIVE_TRANSIT_SPEED.rule,
         severity: GtfsErrorCode.EXCESSIVE_TRANSIT_SPEED.severity,
         message: GtfsErrorCode.EXCESSIVE_TRANSIT_SPEED.message(p.tripId, p.peakSpeedKmh),
-        line: 1,
+        ...findGtfsSpan(lines, tripLine, p.tripId),
       });
     }
 
@@ -89,7 +140,7 @@ export function lintGtfs(feed: GtfsFeed): GtfsDiagnostic[] {
         rule: GtfsErrorCode.BATTERY_DEPLETION.rule,
         severity: GtfsErrorCode.BATTERY_DEPLETION.severity,
         message: GtfsErrorCode.BATTERY_DEPLETION.message(p.tripId, p.finalSoc),
-        line: 1,
+        ...findGtfsSpan(lines, tripLine, p.tripId),
       });
     }
   }

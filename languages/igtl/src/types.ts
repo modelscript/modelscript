@@ -15,6 +15,18 @@ export interface IgtlSourceRange {
 }
 
 export type IgtlDiagnosticSeverity = "error" | "warning" | "info";
+export type IgtlDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface IgtlRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface IgtlDiagnostic {
   code: string;
@@ -22,6 +34,8 @@ export interface IgtlDiagnostic {
   severity: IgtlDiagnosticSeverity;
   message: string;
   range: IgtlSourceRange;
+  tags?: IgtlDiagnosticTag[] | undefined;
+  relatedInformation?: IgtlRelatedLocation[] | undefined;
 }
 
 /**

@@ -5,12 +5,75 @@ import type { IeeeCdfNetwork } from "../types.js";
 
 export { IeeeCdfErrorCode, type IeeeCdfDiagnostic, type IeeeCdfErrorCodeKey } from "../errors.js";
 
+interface IeeeCdfSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findIeeeCdfSpan(
+  lines: string[] | null,
+  targetLine?: number,
+  preferredCol?: number,
+  token?: string,
+): IeeeCdfSpan {
+  const safeLine = Math.max(1, targetLine ?? 1);
+  if (!lines || lines.length === 0) {
+    const startCol = Math.max(1, preferredCol ?? 1);
+    return {
+      line: safeLine,
+      column: startCol,
+      endLine: safeLine,
+      endColumn: startCol + Math.max(1, token?.length ?? 1),
+    };
+  }
+
+  const lineIdx = Math.min(safeLine - 1, lines.length - 1);
+  const rawLine = lines[lineIdx] ?? "";
+  const trimmedEnd = rawLine.trimEnd();
+
+  if (token) {
+    const idx = rawLine.indexOf(token);
+    if (idx >= 0) {
+      return {
+        line: lineIdx + 1,
+        column: idx + 1,
+        endLine: lineIdx + 1,
+        endColumn: idx + token.length + 1,
+      };
+    }
+  }
+
+  if (trimmedEnd.length === 0) {
+    const startCol = Math.max(1, preferredCol ?? 1);
+    return { line: lineIdx + 1, column: startCol, endLine: lineIdx + 1, endColumn: startCol + 1 };
+  }
+
+  const firstNonWs = trimmedEnd.search(/\S/);
+  const startCol =
+    preferredCol !== undefined && preferredCol >= 1 && preferredCol <= trimmedEnd.length
+      ? preferredCol
+      : firstNonWs >= 0
+        ? firstNonWs + 1
+        : 1;
+  return {
+    line: lineIdx + 1,
+    column: startCol,
+    endLine: lineIdx + 1,
+    endColumn: Math.max(startCol + 1, trimmedEnd.length + 1),
+  };
+}
+
 /**
  * Runs all structural, topological, and electrical lint checks (`CDF1001`–`CDF5006`)
  * on a parsed IEEE CDF or BPA IPF network.
  */
 export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
   const diags: IeeeCdfDiagnostic[] = [];
+  const rawLines = network.rawText ? network.rawText.split(/\r?\n/) : null;
+  const spanFor = (line?: number, preferredCol?: number, token?: string): IeeeCdfSpan =>
+    findIeeeCdfSpan(rawLines, line, preferredCol, token);
 
   // CDF1001: Parser syntax issues
   for (const issue of network.parseIssues) {
@@ -19,8 +82,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
       rule: IeeeCdfErrorCode.SYNTAX_ERROR.rule,
       severity: IeeeCdfErrorCode.SYNTAX_ERROR.severity,
       message: IeeeCdfErrorCode.SYNTAX_ERROR.message(issue.message),
-      line: issue.line,
-      column: issue.column,
+      ...spanFor(issue.line, issue.column),
     });
   }
 
@@ -31,7 +93,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
       rule: IeeeCdfErrorCode.MISSING_TITLE_OR_MVA_BASE.rule,
       severity: IeeeCdfErrorCode.MISSING_TITLE_OR_MVA_BASE.severity,
       message: IeeeCdfErrorCode.MISSING_TITLE_OR_MVA_BASE.message(),
-      line: network.title.line || 1,
+      ...spanFor(network.title.line || 1),
     });
   }
   if (!(network.title.mvaBase > 0)) {
@@ -40,18 +102,19 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
       rule: IeeeCdfErrorCode.ZERO_MVA_BASE.rule,
       severity: IeeeCdfErrorCode.ZERO_MVA_BASE.severity,
       message: IeeeCdfErrorCode.ZERO_MVA_BASE.message(network.title.mvaBase),
-      line: network.title.line || 1,
+      ...spanFor(network.title.line || 1),
     });
   }
 
   // CDF1003: Missing END OF DATA in IEEE CDF format
   if (network.format === "ieee-cdf" && !network.hasEndOfData) {
+    const eodLine = rawLines ? rawLines.length : Math.max(1, network.buses.length + network.branches.length + 1);
     diags.push({
       code: IeeeCdfErrorCode.MISSING_END_OF_DATA.code,
       rule: IeeeCdfErrorCode.MISSING_END_OF_DATA.rule,
       severity: IeeeCdfErrorCode.MISSING_END_OF_DATA.severity,
       message: IeeeCdfErrorCode.MISSING_END_OF_DATA.message(),
-      line: Math.max(1, network.buses.length + network.branches.length + 1),
+      ...spanFor(eodLine),
     });
   }
 
@@ -66,7 +129,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.DUPLICATE_BUS_NUMBER.rule,
         severity: IeeeCdfErrorCode.DUPLICATE_BUS_NUMBER.severity,
         message: IeeeCdfErrorCode.DUPLICATE_BUS_NUMBER.message(bus.busNumber),
-        line: bus.line,
+        ...spanFor(bus.line),
         busNumber: bus.busNumber,
       });
     } else {
@@ -85,7 +148,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.VOLTAGE_OUT_OF_BOUNDS.rule,
         severity: IeeeCdfErrorCode.VOLTAGE_OUT_OF_BOUNDS.severity,
         message: IeeeCdfErrorCode.VOLTAGE_OUT_OF_BOUNDS.message(bus.busNumber, vm),
-        line: bus.line,
+        ...spanFor(bus.line),
         busNumber: bus.busNumber,
       });
     }
@@ -97,7 +160,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.PV_QLIM_INVERTED.rule,
         severity: IeeeCdfErrorCode.PV_QLIM_INVERTED.severity,
         message: IeeeCdfErrorCode.PV_QLIM_INVERTED.message(bus.busNumber, bus.minMvarOrVolt, bus.maxMvarOrVolt),
-        line: bus.line,
+        ...spanFor(bus.line),
         busNumber: bus.busNumber,
       });
     }
@@ -111,7 +174,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.MISSING_SLACK_BUS.rule,
         severity: IeeeCdfErrorCode.MISSING_SLACK_BUS.severity,
         message: IeeeCdfErrorCode.MISSING_SLACK_BUS.message(),
-        line: network.buses[0]?.line ?? 1,
+        ...spanFor(network.buses[0]?.line ?? 1),
       });
     } else if (slackBuses.length > 1) {
       diags.push({
@@ -119,7 +182,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.MULTIPLE_SLACK_BUSES.rule,
         severity: IeeeCdfErrorCode.MULTIPLE_SLACK_BUSES.severity,
         message: IeeeCdfErrorCode.MULTIPLE_SLACK_BUSES.message(slackBuses.length),
-        line: busMap.get(slackBuses[1]!)?.line ?? 1,
+        ...spanFor(busMap.get(slackBuses[1]!)?.line ?? 1),
         busNumber: slackBuses[1],
       });
     }
@@ -142,7 +205,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.UNDEFINED_BRANCH_BUS.rule,
         severity: IeeeCdfErrorCode.UNDEFINED_BRANCH_BUS.severity,
         message: IeeeCdfErrorCode.UNDEFINED_BRANCH_BUS.message("from", br.fromBus, br.toBus),
-        line: br.line,
+        ...spanFor(br.line),
         busNumber: br.fromBus,
       });
     }
@@ -152,7 +215,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.UNDEFINED_BRANCH_BUS.rule,
         severity: IeeeCdfErrorCode.UNDEFINED_BRANCH_BUS.severity,
         message: IeeeCdfErrorCode.UNDEFINED_BRANCH_BUS.message("to", br.toBus, br.fromBus),
-        line: br.line,
+        ...spanFor(br.line),
         busNumber: br.toBus,
       });
     }
@@ -164,7 +227,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.SELF_LOOP_BRANCH.rule,
         severity: IeeeCdfErrorCode.SELF_LOOP_BRANCH.severity,
         message: IeeeCdfErrorCode.SELF_LOOP_BRANCH.message(br.fromBus, br.circuit),
-        line: br.line,
+        ...spanFor(br.line),
         busNumber: br.fromBus,
       });
     }
@@ -176,7 +239,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.ZERO_IMPEDANCE_BRANCH.rule,
         severity: IeeeCdfErrorCode.ZERO_IMPEDANCE_BRANCH.severity,
         message: IeeeCdfErrorCode.ZERO_IMPEDANCE_BRANCH.message(br.fromBus, br.toBus, br.circuit),
-        line: br.line,
+        ...spanFor(br.line),
         busNumber: br.fromBus,
       });
     }
@@ -188,7 +251,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.NEGATIVE_BRANCH_RESISTANCE.rule,
         severity: IeeeCdfErrorCode.NEGATIVE_BRANCH_RESISTANCE.severity,
         message: IeeeCdfErrorCode.NEGATIVE_BRANCH_RESISTANCE.message(br.fromBus, br.toBus, br.r),
-        line: br.line,
+        ...spanFor(br.line),
         busNumber: br.fromBus,
       });
     }
@@ -200,7 +263,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
         rule: IeeeCdfErrorCode.INVALID_TAP_RATIO.rule,
         severity: IeeeCdfErrorCode.INVALID_TAP_RATIO.severity,
         message: IeeeCdfErrorCode.INVALID_TAP_RATIO.message(br.fromBus, br.toBus, br.tapRatio),
-        line: br.line,
+        ...spanFor(br.line),
         busNumber: br.fromBus,
       });
     }
@@ -234,7 +297,7 @@ export function lintIeeeCdf(network: IeeeCdfNetwork): IeeeCdfDiagnostic[] {
           rule: IeeeCdfErrorCode.DISCONNECTED_ISLAND_BUS.rule,
           severity: IeeeCdfErrorCode.DISCONNECTED_ISLAND_BUS.severity,
           message: IeeeCdfErrorCode.DISCONNECTED_ISLAND_BUS.message(busNum, bus.name),
-          line: bus.line,
+          ...spanFor(bus.line),
           busNumber: busNum,
         });
       }

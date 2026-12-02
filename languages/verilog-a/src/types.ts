@@ -156,12 +156,27 @@ export interface VerilogAModule {
   sourceRange: SourceRange;
 }
 
+export type VerilogADiagnosticTag = "unnecessary" | "deprecated";
+
+export interface VerilogARelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface VerilogADiagnostic {
   code: string;
   rule: string;
   severity: "error" | "warning" | "info";
   message: string;
   range: SourceRange;
+  tags?: VerilogADiagnosticTag[] | undefined;
+  relatedInformation?: VerilogARelatedLocation[] | undefined;
   quickFix?:
     | {
         title: string;

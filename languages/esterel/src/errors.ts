@@ -93,6 +93,7 @@ export const EsterelErrorCode = {
     code: "EST5001",
     rule: "unreachable-statement",
     severity: "warning" as const,
+    tags: ["unnecessary"] as ("unnecessary" | "deprecated")[],
     message: (afterKind: string) => `Unreachable statement following '${afterKind}'.`,
   },
   EMIT_INPUT_SIGNAL: {
@@ -113,6 +114,7 @@ export const EsterelErrorCode = {
     code: "EST5004",
     rule: "empty-module-body",
     severity: "warning" as const,
+    tags: ["unnecessary"] as ("unnecessary" | "deprecated")[],
     message: (moduleName: string) => `Module '${moduleName}' has an empty reactive body.`,
   },
   DUPLICATE_HANDLER: {

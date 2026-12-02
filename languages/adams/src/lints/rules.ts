@@ -7,6 +7,7 @@
  * models matching OpenModelica and industrial MBD solver diagnostic conventions.
  */
 
+import { AdamsErrorCode } from "../errors.js";
 import type { AdamsDataset, AdamsDiagnostic, AdamsMobilityResult, SourceRange } from "../types.js";
 
 const DEFAULT_RANGE: SourceRange = {
@@ -92,6 +93,7 @@ function checkGroundPart(dataset: AdamsDataset, diagnostics: AdamsDiagnostic[]):
     const firstPart = Array.from(dataset.parts.values())[0];
     diagnostics.push({
       code: "M7309",
+      rule: AdamsErrorCode.MISSING_GROUND_PART.rule,
       severity: "error",
       message: "Dataset does not define a ground reference body ('PART/... GROUND').",
       range: firstPart?.range ?? DEFAULT_RANGE,
@@ -112,6 +114,7 @@ function checkDanglingReferences(dataset: AdamsDataset, diagnostics: AdamsDiagno
     if (part.cmMarkerId !== undefined && !dataset.markers.has(part.cmMarkerId)) {
       diagnostics.push({
         code: "M7303",
+        rule: AdamsErrorCode.DANGLING_MARKER_REFERENCE.rule,
         severity: "error",
         message: `Part '${part.id}' references non-existent CM marker '${part.cmMarkerId}'.`,
         range: part.range ?? DEFAULT_RANGE,
@@ -124,6 +127,7 @@ function checkDanglingReferences(dataset: AdamsDataset, diagnostics: AdamsDiagno
     if (!dataset.parts.has(marker.partId)) {
       diagnostics.push({
         code: "M7303",
+        rule: AdamsErrorCode.DANGLING_MARKER_REFERENCE.rule,
         severity: "error",
         message: `Marker '${marker.id}' references non-existent part '${marker.partId}'.`,
         range: marker.range ?? DEFAULT_RANGE,
@@ -136,6 +140,7 @@ function checkDanglingReferences(dataset: AdamsDataset, diagnostics: AdamsDiagno
     if (!dataset.markers.has(joint.iMarkerId)) {
       diagnostics.push({
         code: "M7303",
+        rule: AdamsErrorCode.DANGLING_MARKER_REFERENCE.rule,
         severity: "error",
         message: `Joint '${joint.id}' references non-existent marker '${joint.iMarkerId}'.`,
         range: joint.range ?? DEFAULT_RANGE,
@@ -144,6 +149,7 @@ function checkDanglingReferences(dataset: AdamsDataset, diagnostics: AdamsDiagno
     if (!dataset.markers.has(joint.jMarkerId)) {
       diagnostics.push({
         code: "M7303",
+        rule: AdamsErrorCode.DANGLING_MARKER_REFERENCE.rule,
         severity: "error",
         message: `Joint '${joint.id}' references non-existent marker '${joint.jMarkerId}'.`,
         range: joint.range ?? DEFAULT_RANGE,
@@ -156,6 +162,7 @@ function checkDanglingReferences(dataset: AdamsDataset, diagnostics: AdamsDiagno
     if (!dataset.markers.has(force.iMarkerId)) {
       diagnostics.push({
         code: "M7303",
+        rule: AdamsErrorCode.DANGLING_MARKER_REFERENCE.rule,
         severity: "error",
         message: `Force element '${force.id}' references non-existent marker '${force.iMarkerId}'.`,
         range: force.range ?? DEFAULT_RANGE,
@@ -164,6 +171,7 @@ function checkDanglingReferences(dataset: AdamsDataset, diagnostics: AdamsDiagno
     if (!dataset.markers.has(force.jMarkerId)) {
       diagnostics.push({
         code: "M7303",
+        rule: AdamsErrorCode.DANGLING_MARKER_REFERENCE.rule,
         severity: "error",
         message: `Force element '${force.id}' references non-existent marker '${force.jMarkerId}'.`,
         range: force.range ?? DEFAULT_RANGE,
@@ -180,6 +188,7 @@ function checkInertiaTensors(dataset: AdamsDataset, diagnostics: AdamsDiagnostic
     if (ixx <= 0 || iyy <= 0 || izz <= 0) {
       diagnostics.push({
         code: "M7304",
+        rule: AdamsErrorCode.NON_PHYSICAL_INERTIA_TENSOR.rule,
         severity: "error",
         message: `Non-positive principal inertia for part '${part.id}' (Ixx=${ixx}, Iyy=${iyy}, Izz=${izz}).`,
         range: part.range ?? DEFAULT_RANGE,
@@ -193,6 +202,7 @@ function checkInertiaTensors(dataset: AdamsDataset, diagnostics: AdamsDiagnostic
     if (ixx + iyy + eps < izz || iyy + izz + eps < ixx || izz + ixx + eps < iyy) {
       diagnostics.push({
         code: "M7304",
+        rule: AdamsErrorCode.NON_PHYSICAL_INERTIA_TENSOR.rule,
         severity: "error",
         message: `Inertia tensor for part '${part.id}' violates physical rigid body triangle inequalities (Ixx=${ixx}, Iyy=${iyy}, Izz=${izz}).`,
         range: part.range ?? DEFAULT_RANGE,
@@ -207,6 +217,7 @@ function checkMasslessParts(dataset: AdamsDataset, diagnostics: AdamsDiagnostic[
     if (part.mass <= 0) {
       diagnostics.push({
         code: "M7305",
+        rule: AdamsErrorCode.MASSLESS_PART_FLOATING.rule,
         severity: "error",
         message: `Moving part '${part.id}' has zero or negative mass (${part.mass} kg) and is not kinematically grounded.`,
         range: part.range ?? DEFAULT_RANGE,
@@ -222,6 +233,7 @@ function checkMobility(dataset: AdamsDataset, diagnostics: AdamsDiagnostic[]): v
     const firstPart = Array.from(dataset.parts.values())[0];
     diagnostics.push({
       code: "M7301",
+      rule: AdamsErrorCode.OVERCONSTRAINED_MOBILITY.rule,
       severity: "warning",
       message: `Overconstrained mechanism: Grübler-Kutzbach mobility M = ${mobility.calculatedMobility} < 0 (moving bodies: ${mobility.numBodies}, constraints: ${mobility.totalConstraintEquations}).`,
       range: firstJoint?.range ?? firstPart?.range ?? DEFAULT_RANGE,
@@ -243,6 +255,7 @@ function checkGimbalLock(dataset: AdamsDataset, diagnostics: AdamsDiagnostic[]):
     if (isNear90 || isNear180 || hasCollinearZRotations) {
       diagnostics.push({
         code: "M7302",
+        rule: AdamsErrorCode.GIMBAL_LOCK_ORIENTATION.rule,
         severity: "warning",
         message: `Euler orientation of marker '${marker.id}' is near singularity (theta/pitch angle: ${pitchDeg.toFixed(2)} deg).`,
         range: marker.range ?? DEFAULT_RANGE,
@@ -265,11 +278,36 @@ function checkCoincidentMarkers(dataset: AdamsDataset, diagnostics: AdamsDiagnos
 
       // Warning if distance exceeds 0.05 meters for concentric joints
       if (dist > 0.05) {
+        const related: NonNullable<AdamsDiagnostic["relatedInformation"]> = [];
+        if (mA.range) {
+          related.push({
+            message: `Marker '${mA.id}' (I) defined here.`,
+            startOffset: mA.range.startOffset,
+            endOffset: mA.range.endOffset,
+            line: mA.range.startLine,
+            col: mA.range.startColumn,
+            endLine: mA.range.endLine,
+            endCol: mA.range.endColumn,
+          });
+        }
+        if (mB.range) {
+          related.push({
+            message: `Marker '${mB.id}' (J) defined here.`,
+            startOffset: mB.range.startOffset,
+            endOffset: mB.range.endOffset,
+            line: mB.range.startLine,
+            col: mB.range.startColumn,
+            endLine: mB.range.endLine,
+            endCol: mB.range.endColumn,
+          });
+        }
         diagnostics.push({
           code: "M7307",
+          rule: AdamsErrorCode.COINCIDENT_JOINT_MARKERS.rule,
           severity: "warning",
           message: `Joint '${joint.id}' connects non-coincident markers '${joint.iMarkerId}' and '${joint.jMarkerId}' (distance: ${dist.toFixed(4)} m).`,
           range: joint.range ?? DEFAULT_RANGE,
+          ...(related.length > 0 ? { relatedInformation: related } : {}),
         });
       }
     }
@@ -281,6 +319,7 @@ function checkSpringDamping(dataset: AdamsDataset, diagnostics: AdamsDiagnostic[
     if (force.stiffness !== undefined && force.stiffness < 0) {
       diagnostics.push({
         code: "M7308",
+        rule: AdamsErrorCode.NEGATIVE_SPRING_DAMPING.rule,
         severity: "error",
         message: `Force element '${force.id}' has negative stiffness parameter (K=${force.stiffness}).`,
         range: force.range ?? DEFAULT_RANGE,
@@ -289,6 +328,7 @@ function checkSpringDamping(dataset: AdamsDataset, diagnostics: AdamsDiagnostic[
     if (force.damping !== undefined && force.damping < 0) {
       diagnostics.push({
         code: "M7308",
+        rule: AdamsErrorCode.NEGATIVE_SPRING_DAMPING.rule,
         severity: "error",
         message: `Force element '${force.id}' has negative damping parameter (C=${force.damping}).`,
         range: force.range ?? DEFAULT_RANGE,
@@ -319,6 +359,7 @@ function checkDisconnectedParts(dataset: AdamsDataset, diagnostics: AdamsDiagnos
     if (!connectedParts.has(part.id)) {
       diagnostics.push({
         code: "M7310",
+        rule: AdamsErrorCode.UNCONSTRAINED_PART.rule,
         severity: "warning",
         message: `Moving part '${part.id}' is disconnected and has no kinematic joints or force elements attached.`,
         range: part.range ?? DEFAULT_RANGE,

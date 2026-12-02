@@ -72,6 +72,7 @@ export interface CifDocument {
   blocks: CifDataBlock[];
   errors: CifParseError[];
   comments: string[];
+  rawText?: string | undefined;
 }
 
 export interface UnitCellParams {

@@ -59,8 +59,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -70,42 +84,71 @@ export interface LspHover {
   };
 }
 
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function sbmlSpanToLspRange(
+  range: { startLine: number; startColumn: number; endLine: number; endColumn: number } | undefined,
+  lines: string[],
+): LspRange {
+  if (!range) {
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+    return trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
+  }
+  const startLine = Math.max(0, range.startLine - 1);
+  const startCol = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(startLine, range.endLine - 1);
+  const endLineLen = (lines[endLine] ?? "").trimEnd().length;
+  const rawEndCol = range.endColumn > 1 ? range.endColumn - 1 : endLineLen;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validateSbml(text: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const doc = parseSbml(text, undefined, { cstTree });
     const diags = lintSbml(doc);
 
     return diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: sbmlSpanToLspRange(d.range, lines),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "sbml-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "M8800",
+        rule: "parse-error",
         source: "sbml-parser",
         message: `SBML parse error: ${errMsg}`,
       },
@@ -116,23 +159,21 @@ export function validateSbml(text: string, cstTree?: { rootNode?: unknown } | nu
 export function getSbmlDocumentSymbols(text: string): LspDocumentSymbol[] {
   const doc = parseSbml(text);
   const model = doc.model;
+  const lines = text.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
   };
 
   const children: LspDocumentSymbol[] = [];
 
   // Species
   for (const s of model.species.values()) {
-    const startLine = s.range ? Math.max(0, s.range.startLine - 1) : 0;
-    const endLine = s.range ? Math.max(0, s.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = sbmlSpanToLspRange(s.range, lines);
     const conc = s.initialConcentration ?? s.initialAmount ?? 0;
     children.push({
       name: s.id,
@@ -145,12 +186,7 @@ export function getSbmlDocumentSymbols(text: string): LspDocumentSymbol[] {
 
   // Reactions
   for (const rxn of model.reactions.values()) {
-    const startLine = rxn.range ? Math.max(0, rxn.range.startLine - 1) : 0;
-    const endLine = rxn.range ? Math.max(0, rxn.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = sbmlSpanToLspRange(rxn.range, lines);
     const reactStr = rxn.reactants.map((ref) => ref.species).join(" + ");
     const prodStr = rxn.products.map((ref) => ref.species).join(" + ");
     const arrow = rxn.reversible ? "<->" : "->";

@@ -129,12 +129,26 @@ export function lintAmpl(model: AmplModel, data?: AmplData | undefined): Diagnos
     // Check bounds conflict: lb > ub
     if (decl.lowerBound?.kind === "number" && decl.upperBound?.kind === "number") {
       if (decl.lowerBound.value > decl.upperBound.value) {
+        const lbRange = decl.lowerBound.range;
         diagnostics.push({
           code: AmplErrorCode.BOUNDS_CONFLICT.code,
           rule: AmplErrorCode.BOUNDS_CONFLICT.rule,
           severity: AmplErrorCode.BOUNDS_CONFLICT.severity,
           message: AmplErrorCode.BOUNDS_CONFLICT.message(name, decl.lowerBound.value, decl.upperBound.value),
-          range: decl.upperBound.range ?? decl.lowerBound.range ?? decl.range,
+          range: decl.upperBound.range ?? lbRange ?? decl.range,
+          ...(lbRange
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Lower bound (${decl.lowerBound.value}) specified here.`,
+                    line: lbRange.start.line,
+                    col: lbRange.start.column,
+                    endLine: lbRange.end.line,
+                    endCol: lbRange.end.column,
+                  },
+                ],
+              }
+            : {}),
         });
       }
     }

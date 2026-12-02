@@ -2,7 +2,7 @@
 
 import { LsDynaErrorCode } from "../errors.js";
 import { computeCflAnalysis } from "../solver/explicit-solver.js";
-import type { LsDynaDeck } from "../types.js";
+import type { LsDynaDeck, LsDynaSourceLoc } from "../types.js";
 
 export interface LsDynaDiagnostic {
   id: string;
@@ -12,6 +12,46 @@ export interface LsDynaDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
+function spanFields(
+  loc:
+    | {
+        line?: number | undefined;
+        column?: number | undefined;
+        endLine?: number | undefined;
+        endColumn?: number | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+      }
+    | undefined,
+  fallbackSpan?: LsDynaSourceLoc | undefined,
+  fallbackWidth = 1,
+): {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+} {
+  const src = loc?.line !== undefined ? loc : fallbackSpan;
+  const line = src?.line ?? 1;
+  const column = src?.column ?? 1;
+  const endLine = src?.endLine ?? line;
+  const endColumn = src?.endColumn ?? column + Math.max(1, fallbackWidth);
+  return {
+    line,
+    column,
+    endLine,
+    endColumn,
+    ...(src?.startOffset !== undefined ? { startOffset: src.startOffset } : {}),
+    ...(src?.endOffset !== undefined ? { endOffset: src.endOffset } : {}),
+  };
 }
 
 /**
@@ -20,6 +60,7 @@ export interface LsDynaDiagnostic {
  */
 export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
   const diags: LsDynaDiagnostic[] = [];
+  const firstSpan = deck.firstLineSpan ?? { line: 1, column: 1, endLine: 1, endColumn: 2 };
 
   // 1. Parse / syntax errors (LSD1001)
   for (const err of deck.parseErrors) {
@@ -29,8 +70,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.SYNTAX_ERROR.rule,
       severity: LsDynaErrorCode.SYNTAX_ERROR.severity,
       message: LsDynaErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...spanFields(err, firstSpan),
     });
   }
 
@@ -42,8 +82,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.MISSING_KEYWORD_HEADER.rule,
       severity: LsDynaErrorCode.MISSING_KEYWORD_HEADER.severity,
       message: LsDynaErrorCode.MISSING_KEYWORD_HEADER.message(),
-      line: 1,
-      column: 1,
+      ...spanFields(firstSpan),
     });
   }
   if (!deck.hasEndCard) {
@@ -53,13 +92,13 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.MISSING_END_CARD.rule,
       severity: LsDynaErrorCode.MISSING_END_CARD.severity,
       message: LsDynaErrorCode.MISSING_END_CARD.message(),
-      line: 1,
-      column: 1,
+      ...spanFields(firstSpan),
     });
   }
 
   // 3. Duplicate IDs (LSD2001–LSD2005)
   for (const dup of deck.duplicates) {
+    const sp = spanFields(dup, firstSpan);
     if (dup.kind === "node") {
       diags.push({
         id: LsDynaErrorCode.DUPLICATE_NODE_ID.stdCode,
@@ -67,8 +106,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.DUPLICATE_NODE_ID.rule,
         severity: LsDynaErrorCode.DUPLICATE_NODE_ID.severity,
         message: LsDynaErrorCode.DUPLICATE_NODE_ID.message(dup.id),
-        line: dup.line,
-        column: 1,
+        ...sp,
       });
     } else if (dup.kind === "element") {
       diags.push({
@@ -77,8 +115,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.DUPLICATE_ELEMENT_ID.rule,
         severity: LsDynaErrorCode.DUPLICATE_ELEMENT_ID.severity,
         message: LsDynaErrorCode.DUPLICATE_ELEMENT_ID.message(dup.id),
-        line: dup.line,
-        column: 1,
+        ...sp,
       });
     } else if (dup.kind === "part") {
       diags.push({
@@ -87,8 +124,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.DUPLICATE_PART_ID.rule,
         severity: LsDynaErrorCode.DUPLICATE_PART_ID.severity,
         message: LsDynaErrorCode.DUPLICATE_PART_ID.message(dup.id),
-        line: dup.line,
-        column: 1,
+        ...sp,
       });
     } else if (dup.kind === "material") {
       diags.push({
@@ -97,8 +133,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.DUPLICATE_MATERIAL_ID.rule,
         severity: LsDynaErrorCode.DUPLICATE_MATERIAL_ID.severity,
         message: LsDynaErrorCode.DUPLICATE_MATERIAL_ID.message(dup.id),
-        line: dup.line,
-        column: 1,
+        ...sp,
       });
     } else if (dup.kind === "section") {
       diags.push({
@@ -107,8 +142,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.DUPLICATE_SECTION_ID.rule,
         severity: LsDynaErrorCode.DUPLICATE_SECTION_ID.severity,
         message: LsDynaErrorCode.DUPLICATE_SECTION_ID.message(dup.id),
-        line: dup.line,
-        column: 1,
+        ...sp,
       });
     }
   }
@@ -121,14 +155,13 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.EMPTY_MESH.rule,
       severity: LsDynaErrorCode.EMPTY_MESH.severity,
       message: LsDynaErrorCode.EMPTY_MESH.message(),
-      line: 1,
-      column: 1,
+      ...spanFields(firstSpan),
     });
   }
 
   // 5. Referential integrity: elements -> nodes & parts (LSD3001, LSD3002)
   for (const el of deck.elements.values()) {
-    const line = el.loc?.line ?? 1;
+    const sp = spanFields(el.loc, firstSpan);
     if (!deck.parts.has(el.pid)) {
       diags.push({
         id: LsDynaErrorCode.UNDEFINED_ELEMENT_PART.stdCode,
@@ -136,8 +169,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_ELEMENT_PART.rule,
         severity: LsDynaErrorCode.UNDEFINED_ELEMENT_PART.severity,
         message: LsDynaErrorCode.UNDEFINED_ELEMENT_PART.message(el.eid, el.pid),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     for (const nid of el.nodes) {
@@ -148,8 +180,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
           rule: LsDynaErrorCode.UNDEFINED_ELEMENT_NODE.rule,
           severity: LsDynaErrorCode.UNDEFINED_ELEMENT_NODE.severity,
           message: LsDynaErrorCode.UNDEFINED_ELEMENT_NODE.message(el.eid, nid),
-          line,
-          column: 1,
+          ...sp,
         });
       }
     }
@@ -157,7 +188,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
 
   // 6. Referential integrity: parts -> sections & materials (LSD3003, LSD3004)
   for (const part of deck.parts.values()) {
-    const line = part.loc?.line ?? 1;
+    const sp = spanFields(part.loc, firstSpan);
     if (!deck.sections.has(part.secid)) {
       diags.push({
         id: LsDynaErrorCode.UNDEFINED_PART_SECTION.stdCode,
@@ -165,8 +196,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_PART_SECTION.rule,
         severity: LsDynaErrorCode.UNDEFINED_PART_SECTION.severity,
         message: LsDynaErrorCode.UNDEFINED_PART_SECTION.message(part.pid, part.secid),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     if (!deck.materials.has(part.mid)) {
@@ -176,15 +206,14 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_PART_MATERIAL.rule,
         severity: LsDynaErrorCode.UNDEFINED_PART_MATERIAL.severity,
         message: LsDynaErrorCode.UNDEFINED_PART_MATERIAL.message(part.pid, part.mid),
-        line,
-        column: 1,
+        ...sp,
       });
     }
   }
 
   // 7. Boundary / load target references (LSD3005)
   for (const spc of deck.boundaries) {
-    const line = spc.loc?.line ?? 1;
+    const sp = spanFields(spc.loc, firstSpan);
     if (spc.targetType === "NODE" && !deck.nodes.has(spc.targetId)) {
       diags.push({
         id: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.stdCode,
@@ -192,8 +221,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.rule,
         severity: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.severity,
         message: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.message("*BOUNDARY_SPC_NODE", "node", spc.targetId),
-        line,
-        column: 1,
+        ...sp,
       });
     } else if (spc.targetType === "SET" && !deck.nodeSets.has(spc.targetId)) {
       diags.push({
@@ -202,13 +230,12 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.rule,
         severity: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.severity,
         message: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.message("*BOUNDARY_SPC_SET", "node set", spc.targetId),
-        line,
-        column: 1,
+        ...sp,
       });
     }
   }
   for (const load of deck.loads) {
-    const line = load.loc?.line ?? 1;
+    const sp = spanFields(load.loc, firstSpan);
     if (!deck.nodes.has(load.nid)) {
       diags.push({
         id: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.stdCode,
@@ -216,8 +243,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.rule,
         severity: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.severity,
         message: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.message("*LOAD_NODE_POINT", "node", load.nid),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     if (load.lcid > 0 && !deck.curves.has(load.lcid)) {
@@ -227,15 +253,14 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.rule,
         severity: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.severity,
         message: LsDynaErrorCode.UNDEFINED_BC_OR_LOAD_TARGET.message("*LOAD_NODE_POINT", "curve", load.lcid),
-        line,
-        column: 1,
+        ...sp,
       });
     }
   }
 
   // 8. Material physical bounds (LSD4001–LSD4003, LSD5006)
   for (const mat of deck.materials.values()) {
-    const line = mat.loc?.line ?? 1;
+    const sp = spanFields(mat.loc, firstSpan);
     if (!(mat.e > 0)) {
       diags.push({
         id: LsDynaErrorCode.NON_POSITIVE_YOUNGS_MODULUS.stdCode,
@@ -243,8 +268,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.NON_POSITIVE_YOUNGS_MODULUS.rule,
         severity: LsDynaErrorCode.NON_POSITIVE_YOUNGS_MODULUS.severity,
         message: LsDynaErrorCode.NON_POSITIVE_YOUNGS_MODULUS.message(mat.mid, mat.e),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     if (!(mat.ro > 0)) {
@@ -254,8 +278,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.NON_POSITIVE_DENSITY.rule,
         severity: LsDynaErrorCode.NON_POSITIVE_DENSITY.severity,
         message: LsDynaErrorCode.NON_POSITIVE_DENSITY.message(mat.mid, mat.ro),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     if (!(mat.pr > -1.0 && mat.pr < 0.5)) {
@@ -265,8 +288,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.INVALID_POISSON_RATIO.rule,
         severity: LsDynaErrorCode.INVALID_POISSON_RATIO.severity,
         message: LsDynaErrorCode.INVALID_POISSON_RATIO.message(mat.mid, mat.pr),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     if (mat.type === "MAT_PLASTIC_KINEMATIC" || mat.type === "MAT_PIECEWISE_LINEAR_PLASTICITY") {
@@ -280,8 +302,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
             mat.mid,
             `negative yield stress '${mat.sigy}'`,
           ),
-          line,
-          column: 1,
+          ...sp,
         });
       }
       if (mat.etan !== undefined && mat.e > 0 && mat.etan > mat.e) {
@@ -294,8 +315,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
             mat.mid,
             `tangent modulus '${mat.etan}' exceeds Young's modulus '${mat.e}'`,
           ),
-          line,
-          column: 1,
+          ...sp,
         });
       }
     }
@@ -303,7 +323,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
 
   // 9. Section geometry checks (LSD4004)
   for (const sec of deck.sections.values()) {
-    const line = sec.loc?.line ?? 1;
+    const sp = spanFields(sec.loc, firstSpan);
     if (sec.kind === "SHELL" && sec.thickness !== undefined && sec.thickness <= 0) {
       diags.push({
         id: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.stdCode,
@@ -311,8 +331,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.rule,
         severity: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.severity,
         message: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.message(sec.secid, "thickness", sec.thickness),
-        line,
-        column: 1,
+        ...sp,
       });
     }
     if (sec.kind === "BEAM" && sec.area !== undefined && sec.area <= 0) {
@@ -322,8 +341,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         rule: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.rule,
         severity: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.severity,
         message: LsDynaErrorCode.NON_POSITIVE_SECTION_GEOMETRY.message(sec.secid, "area", sec.area),
-        line,
-        column: 1,
+        ...sp,
       });
     }
   }
@@ -336,8 +354,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.MISSING_CONTROL_TERMINATION.rule,
       severity: LsDynaErrorCode.MISSING_CONTROL_TERMINATION.severity,
       message: LsDynaErrorCode.MISSING_CONTROL_TERMINATION.message(),
-      line: 1,
-      column: 1,
+      ...spanFields(firstSpan),
     });
   } else if (deck.controlTermination.endtim <= 0) {
     diags.push({
@@ -346,8 +363,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.NON_POSITIVE_TERMINATION_TIME.rule,
       severity: LsDynaErrorCode.NON_POSITIVE_TERMINATION_TIME.severity,
       message: LsDynaErrorCode.NON_POSITIVE_TERMINATION_TIME.message(deck.controlTermination.endtim),
-      line: deck.controlTermination.loc?.line ?? 1,
-      column: 1,
+      ...spanFields(deck.controlTermination.loc, firstSpan),
     });
   }
 
@@ -366,8 +382,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
       rule: LsDynaErrorCode.UNCONSTRAINED_RIGID_BODY.rule,
       severity: LsDynaErrorCode.UNCONSTRAINED_RIGID_BODY.severity,
       message: LsDynaErrorCode.UNCONSTRAINED_RIGID_BODY.message(),
-      line: 1,
-      column: 1,
+      ...spanFields(firstSpan),
     });
   }
 
@@ -375,6 +390,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
   if (deck.elements.size > 0 && deck.nodes.size > 0) {
     const cfl = computeCflAnalysis(deck);
     const ts = deck.controlTimestep;
+    const tsSpan = spanFields(ts?.loc, firstSpan);
     if (ts && ts.tssfac > 1.0) {
       diags.push({
         id: LsDynaErrorCode.CFL_TIMESTEP_WARNING.stdCode,
@@ -384,8 +400,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         message: LsDynaErrorCode.CFL_TIMESTEP_WARNING.message(
           `timestep scale factor tssfac='${ts.tssfac}' exceeds 1.0 (conditionally unstable explicit integration)`,
         ),
-        line: ts.loc?.line ?? 1,
-        column: 1,
+        ...tsSpan,
       });
     }
     if (ts && ts.dtinit > 0 && cfl.minDtCritical > 0 && ts.dtinit > cfl.minDtCritical) {
@@ -397,8 +412,7 @@ export function lintLsDynaDeck(deck: LsDynaDeck): LsDynaDiagnostic[] {
         message: LsDynaErrorCode.CFL_TIMESTEP_WARNING.message(
           `initial timestep dtinit='${ts.dtinit.toExponential(3)}' exceeds CFL limit dt_cr='${cfl.minDtCritical.toExponential(3)}' (element '${cfl.controllingElementId}')`,
         ),
-        line: ts.loc?.line ?? 1,
-        column: 1,
+        ...tsSpan,
       });
     }
   }

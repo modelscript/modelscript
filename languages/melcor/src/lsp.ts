@@ -13,17 +13,36 @@ import {
   groupAllCstTokensByLine,
   LspSymbolKind,
   type CstNodeLike,
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 import { lookupMelcorModelSchema } from "./catalog/library-package-adapter.js";
 import { lintMelcor } from "./lints/index.js";
 import { getMelcorWasmParser, parseMelcor } from "./parser/melcor-parser.js";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
 
 export interface MelcorCompletionItem {
   label: string;
@@ -108,36 +127,85 @@ const KEYWORD_DOCS: Record<string, { detail: string; doc: string }> = {
   END: { detail: "Block / deck terminator", doc: "Terminates the MELCOR input deck." },
 };
 
+function getTrimmedLineSpan(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
+function getFirstNonEmptyLineRange(lines: readonly string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (raw.trim().length > 0) {
+      const span = getTrimmedLineSpan(lines, i);
+      return {
+        start: { line: i, character: span.start },
+        end: { line: i, character: span.end },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
 export function validateMelcor(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getMelcorWasmParser().parse(text);
-    const syntaxDiags: LspDiagnostic[] = collectWasmSyntaxErrors(cstTree?.rootNode).map((err) => ({
-      range: {
-        start: { line: Math.max(0, err.startLine - 1), character: Math.max(0, err.startColumn - 1) },
-        end: { line: Math.max(0, err.endLine - 1), character: Math.max(0, err.endColumn - 1) },
-      },
-      severity: 1,
-      code: "MEL1001",
-      source: "melcor-parser",
-      message: err.message,
-    }));
+    const syntaxDiags: LspDiagnostic[] = collectWasmSyntaxErrors(cstTree?.rootNode).map((err) => {
+      const startLine = Math.max(0, err.startLine - 1);
+      const endLine = Math.max(startLine, err.endLine - 1);
+      const startChar = Math.max(0, err.startColumn - 1);
+      const lineSpan = getTrimmedLineSpan(lines, endLine);
+      const rawEnd = Math.max(0, err.endColumn - 1);
+      const endChar =
+        endLine === startLine ? Math.max(startChar + 1, Math.min(rawEnd || lineSpan.end, lineSpan.end)) : rawEnd;
+      return {
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        severity: 1,
+        code: "MEL1001",
+        rule: "syntax-error",
+        source: "melcor-parser",
+        message: err.message,
+      };
+    });
 
     const deck = parseMelcor(text);
     const semanticDiags: LspDiagnostic[] = lintMelcor(deck).map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-      const sev: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
-      return {
-        range: {
+      let range: LspRange;
+      if (d.range) {
+        const line = Math.max(0, d.range.startLine - 1);
+        const endLine = Math.max(line, d.range.endLine - 1);
+        const col = Math.max(0, d.range.startColumn - 1);
+        const endSpan = getTrimmedLineSpan(lines, endLine);
+        const endCol =
+          d.range.endColumn > 1 || endLine > line
+            ? Math.max(endLine === line ? col + 1 : 0, d.range.endColumn - 1)
+            : Math.max(col + 1, endSpan.end);
+        range = {
           start: { line, character: col },
           end: { line: endLine, character: endCol },
-        },
+        };
+      } else {
+        range = getFirstNonEmptyLineRange(lines);
+      }
+      const sev: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+      return {
+        range,
         severity: sev,
         code: d.code,
+        ...(d.rule ? { rule: d.rule } : {}),
         source: "melcor-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
@@ -146,9 +214,10 @@ export function validateMelcor(text: string): LspDiagnostic[] {
     const msg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: getFirstNonEmptyLineRange(lines),
         severity: 1,
         code: "MEL1001",
+        rule: "parse-error",
         source: "melcor-parser",
         message: `MELCOR parse error: ${msg}`,
       },

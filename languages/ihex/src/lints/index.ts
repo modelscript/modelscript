@@ -51,9 +51,11 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
   }
 
   let firstEofLine: number | undefined;
+  let firstEofEndCol = 12;
   let seenSegMode = false;
   let seenLinMode = false;
   let dataRecordCount = 0;
+  const recordByLine = new Map(model.records.map((r) => [r.lineNumber, r] as const));
 
   for (const rec of model.records) {
     const lineStr = String(rec.lineNumber);
@@ -149,6 +151,13 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
 
     // IHEX4002 / IHEX4003: Records after EOF & duplicate EOF
     if (firstEofLine !== undefined) {
+      const eofRef = {
+        message: `First End-Of-File (0x01) record appeared at line ${firstEofLine}.`,
+        line: firstEofLine,
+        col: 1,
+        endLine: firstEofLine,
+        endCol: firstEofEndCol,
+      };
       if (rec.recordType === IhexRecordType.Eof) {
         diags.push({
           code: IhexErrorCode.DUPLICATE_EOF_RECORD.code,
@@ -158,6 +167,8 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
           line: rec.lineNumber,
           column: 1,
           endColumn: rec.raw.length + 1,
+          tags: ["unnecessary"],
+          relatedInformation: [eofRef],
         });
       } else {
         diags.push({
@@ -168,10 +179,13 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
           line: rec.lineNumber,
           column: 1,
           endColumn: rec.raw.length + 1,
+          tags: ["unnecessary"],
+          relatedInformation: [eofRef],
         });
       }
     } else if (rec.recordType === IhexRecordType.Eof) {
       firstEofLine = rec.lineNumber;
+      firstEofEndCol = Math.max(2, rec.raw.length + 1);
     }
 
     // IHEX5005: Mixed I16HEX and I32HEX addressing modes
@@ -212,28 +226,29 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
 
   // IHEX4001: Missing EOF record
   if (!model.hasEof && model.records.length > 0) {
-    const lastLine = model.records[model.records.length - 1]!.lineNumber;
+    const lastRec = model.records[model.records.length - 1]!;
     diags.push({
       code: IhexErrorCode.MISSING_EOF_RECORD.code,
       rule: IhexErrorCode.MISSING_EOF_RECORD.rule,
       severity: IhexErrorCode.MISSING_EOF_RECORD.severity,
       message: IhexErrorCode.MISSING_EOF_RECORD.message(),
-      line: lastLine,
+      line: lastRec.lineNumber,
       column: 1,
-      endColumn: 12,
+      endColumn: Math.max(2, lastRec.raw.length + 1),
     });
   }
 
   // IHEX5003: Empty image (no data records)
   if (dataRecordCount === 0 && model.records.length > 0) {
+    const firstRec = model.records[0]!;
     diags.push({
       code: IhexErrorCode.EMPTY_IMAGE.code,
       rule: IhexErrorCode.EMPTY_IMAGE.rule,
       severity: IhexErrorCode.EMPTY_IMAGE.severity,
       message: IhexErrorCode.EMPTY_IMAGE.message(),
-      line: 1,
+      line: firstRec.lineNumber,
       column: 1,
-      endColumn: 12,
+      endColumn: Math.max(2, firstRec.raw.length + 1),
     });
   }
 
@@ -242,6 +257,8 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
 
   // IHEX5001: Overlapping addresses
   for (const ov of memMap.overlaps) {
+    const firstRec = recordByLine.get(ov.firstLine);
+    const secondRec = recordByLine.get(ov.secondLine);
     diags.push({
       code: IhexErrorCode.OVERLAPPING_ADDRESS.code,
       rule: IhexErrorCode.OVERLAPPING_ADDRESS.rule,
@@ -253,7 +270,16 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
       ),
       line: ov.secondLine,
       column: 1,
-      endColumn: 12,
+      endColumn: Math.max(2, (secondRec?.raw.length ?? 11) + 1),
+      relatedInformation: [
+        {
+          message: `Address 0x${hexDword(ov.address)} was previously written at line ${ov.firstLine}.`,
+          line: ov.firstLine,
+          col: 1,
+          endLine: ov.firstLine,
+          endCol: Math.max(2, (firstRec?.raw.length ?? 11) + 1),
+        },
+      ],
     });
   }
 
@@ -263,6 +289,8 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
     const curr = memMap.segments[i]!;
     const gap = curr.startAddress - prev.endAddress;
     if (gap > gapThreshold) {
+      const currRec = recordByLine.get(curr.startLine);
+      const prevRec = recordByLine.get(prev.endLine);
       diags.push({
         code: IhexErrorCode.LARGE_UNINITIALIZED_GAP.code,
         rule: IhexErrorCode.LARGE_UNINITIALIZED_GAP.rule,
@@ -274,7 +302,16 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
         ),
         line: curr.startLine,
         column: 1,
-        endColumn: 12,
+        endColumn: Math.max(2, (currRec?.raw.length ?? 11) + 1),
+        relatedInformation: [
+          {
+            message: `Previous segment ends at 0x${hexDword(prev.endAddress)} on line ${prev.endLine}.`,
+            line: prev.endLine,
+            col: 1,
+            endLine: prev.endLine,
+            endCol: Math.max(2, (prevRec?.raw.length ?? 11) + 1),
+          },
+        ],
       });
     }
   }
@@ -291,19 +328,18 @@ export function lintIhex(model: IhexModel, options: IhexLintOptions = {}): IhexL
     if (entryAddr !== undefined) {
       const inside = memMap.segments.some((s) => entryAddr >= s.startAddress && entryAddr < s.endAddress);
       if (!inside) {
+        const entryRec = model.records.find(
+          (r) =>
+            r.recordType === IhexRecordType.StartLinearAddress || r.recordType === IhexRecordType.StartSegmentAddress,
+        );
         diags.push({
           code: IhexErrorCode.UNALIGNED_ENTRY_POINT.code,
           rule: IhexErrorCode.UNALIGNED_ENTRY_POINT.rule,
           severity: IhexErrorCode.UNALIGNED_ENTRY_POINT.severity,
           message: IhexErrorCode.UNALIGNED_ENTRY_POINT.message(hexDword(entryAddr)),
-          line:
-            model.records.find(
-              (r) =>
-                r.recordType === IhexRecordType.StartLinearAddress ||
-                r.recordType === IhexRecordType.StartSegmentAddress,
-            )?.lineNumber ?? 1,
+          line: entryRec?.lineNumber ?? 1,
           column: 1,
-          endColumn: 12,
+          endColumn: Math.max(2, (entryRec?.raw.length ?? 11) + 1),
         });
       }
     }

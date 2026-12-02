@@ -3,7 +3,15 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { parseXmlSync, type XmlElement } from "@modelscript/dsl/xml";
 import { createWasmParserSync, type SyntaxNode } from "@modelscript/openadr/wasm-parser";
-import type { OadrEvent, OadrEventStatus, OadrInterval, OadrProgram, OadrSignalType, OpenAdrDeck } from "../types.js";
+import type {
+  OadrEvent,
+  OadrEventStatus,
+  OadrInterval,
+  OadrProgram,
+  OadrSignalType,
+  OpenAdrDeck,
+  SourceSpan,
+} from "../types.js";
 
 function getOadrWasmParser(): ReturnType<typeof createWasmParserSync>["parser"] {
   return getOrLoadLanguageWasmParser("openadr", import.meta.url, createWasmParserSync);
@@ -93,6 +101,24 @@ function offsetToLine(lineStarts: number[], offset: number): number {
   return hi + 1;
 }
 
+function offsetsToSpan(lineStarts: number[], start: number, end: number): SourceSpan {
+  const sLine = offsetToLine(lineStarts, start);
+  const sCol = start - (lineStarts[sLine - 1] ?? 0) + 1;
+  const clampedEnd = Math.max(start + 1, end);
+  const eLine = offsetToLine(lineStarts, clampedEnd);
+  const eCol = clampedEnd - (lineStarts[eLine - 1] ?? 0) + 1;
+  return { line: sLine, col: sCol, endLine: eLine, endCol: eCol };
+}
+
+function syntaxNodeSpan(node: SyntaxNode): SourceSpan {
+  return {
+    line: node.startPosition.row + 1,
+    col: node.startPosition.column + 1,
+    endLine: node.endPosition.row + 1,
+    endCol: Math.max(node.startPosition.column + 2, node.endPosition.column + 1),
+  };
+}
+
 function findDescendants(root: XmlElement, targetLocalLower: string, out: XmlElement[] = []): XmlElement[] {
   for (const child of root.children) {
     if (localName(child.name).toLowerCase() === targetLocalLower) {
@@ -164,11 +190,20 @@ function parseXmlOpenAdr(xmlStr: string): OpenAdrDeck {
       const payloadRaw = payloadEl ? Number.parseFloat(getElementText(payloadEl)) : Number.NaN;
       const payload = Number.isFinite(payloadRaw) ? payloadRaw : 100.0;
 
+      const fieldSpans: Record<string, SourceSpan> = {};
+      if (outerDurEl) {
+        fieldSpans["duration"] = offsetsToSpan(lineStarts, outerDurEl.start, outerDurEl.end);
+      }
+      if (payloadEl) {
+        fieldSpans["payload"] = offsetsToSpan(lineStarts, payloadEl.start, payloadEl.end);
+      }
       intervals.push({
         start: dateTimeEl ? getElementText(dateTimeEl) : new Date().toISOString(),
         durationSeconds: durSec,
         payload,
         line: offsetToLine(lineStarts, itEl.start),
+        span: offsetsToSpan(lineStarts, itEl.start, itEl.end),
+        fieldSpans,
       });
     }
 
@@ -184,6 +219,7 @@ function parseXmlOpenAdr(xmlStr: string): OpenAdrDeck {
       targetVenId: venText || undefined,
       intervals,
       line: offsetToLine(lineStarts, evtEl.start),
+      span: offsetsToSpan(lineStarts, idEl?.start ?? evtEl.start, idEl?.end ?? evtEl.end),
     });
   }
 
@@ -201,18 +237,30 @@ function unquote(raw: string): string {
 function applyProperty(
   key: string,
   val: string,
+  propSpan: SourceSpan,
   currentProgram: OadrProgram | null,
   currentEvent: OadrEvent | null,
   currentInterval: OadrInterval | null,
 ): void {
   if (currentInterval) {
+    if (!currentInterval.fieldSpans) currentInterval.fieldSpans = {};
     if (key === "start") currentInterval.start = val;
-    else if (key === "durationSeconds" || key === "duration") currentInterval.durationSeconds = Number.parseFloat(val);
-    else if (key === "payload" || key === "signalPayload") currentInterval.payload = Number.parseFloat(val);
+    else if (key === "durationSeconds" || key === "duration") {
+      currentInterval.durationSeconds = Number.parseFloat(val);
+      currentInterval.fieldSpans["duration"] = propSpan;
+    } else if (key === "payload" || key === "signalPayload") {
+      currentInterval.payload = Number.parseFloat(val);
+      currentInterval.fieldSpans["payload"] = propSpan;
+    }
   } else if (currentEvent) {
-    if (key === "status") currentEvent.status = val as OadrEventStatus;
-    else if (key === "signalType") currentEvent.signalType = val as OadrSignalType;
-    else if (key === "targetVenId") currentEvent.targetVenId = val;
+    if (!currentEvent.fieldSpans) currentEvent.fieldSpans = {};
+    if (key === "status") {
+      currentEvent.status = val as OadrEventStatus;
+      currentEvent.fieldSpans["status"] = propSpan;
+    } else if (key === "signalType") {
+      currentEvent.signalType = val as OadrSignalType;
+      currentEvent.fieldSpans["signalType"] = propSpan;
+    } else if (key === "targetVenId") currentEvent.targetVenId = val;
     else if (key === "programId") currentEvent.programId = val;
   } else if (currentProgram) {
     if (key === "programId" || key === "id") currentProgram.id = val;
@@ -236,6 +284,7 @@ function walkDeclarativeNode(
       name: progName,
       events: [],
       line: node.startPosition.row + 1,
+      span: syntaxNodeSpan(nameNode ?? node),
     };
     programs.push(prog);
     for (const child of node.children) {
@@ -253,6 +302,8 @@ function walkDeclarativeNode(
       signalType: "setpoint",
       intervals: [],
       line: node.startPosition.row + 1,
+      span: syntaxNodeSpan(nameNode ?? node),
+      fieldSpans: {},
     };
     if (currentProgram) {
       currentProgram.events.push(evt);
@@ -271,6 +322,13 @@ function walkDeclarativeNode(
       durationSeconds: 3600,
       payload: 100.0,
       line: node.startPosition.row + 1,
+      span: {
+        line: node.startPosition.row + 1,
+        col: node.startPosition.column + 1,
+        endLine: node.startPosition.row + 1,
+        endCol: node.startPosition.column + "interval".length + 1,
+      },
+      fieldSpans: {},
     };
     currentEvent.intervals.push(interval);
     for (const child of node.children) {
@@ -283,7 +341,20 @@ function walkDeclarativeNode(
     const keyNode = node.childForFieldName("key");
     const valNode = node.childForFieldName("value");
     if (keyNode && valNode) {
-      applyProperty(keyNode.text.trim(), unquote(valNode.text), currentProgram, currentEvent, currentInterval);
+      const propSpan: SourceSpan = {
+        line: keyNode.startPosition.row + 1,
+        col: keyNode.startPosition.column + 1,
+        endLine: valNode.endPosition.row + 1,
+        endCol: valNode.endPosition.column + 1,
+      };
+      applyProperty(
+        keyNode.text.trim(),
+        unquote(valNode.text),
+        propSpan,
+        currentProgram,
+        currentEvent,
+        currentInterval,
+      );
     }
     return;
   }

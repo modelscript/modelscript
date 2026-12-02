@@ -2,12 +2,12 @@
 
 import * as vscode from "vscode";
 
-const REMOTE_LSP_CDN_BASE = "https://modelscript.org/lsp/server/dist";
+const REMOTE_LSP_CDN_BASE = "https://modelscript.net/lsp/server/dist";
 
 function isAirgappedMode(): boolean {
   try {
     const cfg = vscode.workspace.getConfiguration("modelscript");
-    return Boolean(cfg.get<boolean>("security.airgapped"));
+    return Boolean(cfg.get<boolean>("network.airgapped") || cfg.get<boolean>("security.airgapped"));
   } catch {
     return false;
   }
@@ -32,7 +32,7 @@ async function verifyWasmSha256(bytes: Uint8Array, expectedHex: string): Promise
 
 /**
  * Loads a `.wasm` asset from `extensionUri/server/dist/<filename>`, falling back to
- * Cloudflare-cached `https://modelscript.org/lsp/server/dist/<filename>` in slim VSIX builds
+ * Cloudflare-cached `https://modelscript.net/lsp/server/dist/<filename>` in slim VSIX builds
  * with a 15s timeout, `\0asm` magic check, and mandatory SHA-256 verification against `asset-hashes.json`.
  */
 export async function readExtensionWasmOrCdn(
@@ -101,8 +101,8 @@ export async function readExtensionWasmOrCdn(
   }
 
   const cdnUrls = [
-    `https://modelscript.org/lsp/v${version}/server/dist/${filename}`,
     `${REMOTE_LSP_CDN_BASE}/${filename}`,
+    `https://modelscript.net/lsp/v${version}/server/dist/${filename}`,
   ];
   for (const cdnUrl of cdnUrls) {
     const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;

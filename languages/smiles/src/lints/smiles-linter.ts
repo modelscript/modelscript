@@ -106,7 +106,7 @@ function lintSingleMolecule(mol: MolecularGraph, diagnostics: DiagnosticItem[]):
     adjBonds.set(atom.index, []);
   }
 
-  const seenBondPairs = new Set<string>();
+  const seenBondPairs = new Map<string, MoleculeBond>();
   for (const bond of mol.bonds) {
     // M9307: Self-loop bond
     if (bond.source === bond.target) {
@@ -125,16 +125,34 @@ function lintSingleMolecule(mol: MolecularGraph, diagnostics: DiagnosticItem[]):
     const pairKey = `${atomA}:${atomB}`;
 
     // M9308: Duplicate atom bond
-    if (seenBondPairs.has(pairKey)) {
+    const prevBond = seenBondPairs.get(pairKey);
+    if (prevBond) {
+      const prevRange = prevBond.range ?? mol.range;
       diagnostics.push({
         code: SmilesErrorCode.DUPLICATE_ATOM_BOND.code,
         rule: SmilesErrorCode.DUPLICATE_ATOM_BOND.rule,
         severity: SmilesErrorCode.DUPLICATE_ATOM_BOND.severity,
         message: SmilesErrorCode.DUPLICATE_ATOM_BOND.message(atomA, atomB, molName),
         range: bond.range ?? mol.range,
+        ...(prevRange
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous bond between atoms (${atomA}, ${atomB}) in '${molName}'.`,
+                  ...(prevRange.endOffset > prevRange.startOffset
+                    ? { startOffset: prevRange.startOffset, endOffset: prevRange.endOffset }
+                    : {}),
+                  line: prevRange.startLine,
+                  col: prevRange.startColumn,
+                  endLine: prevRange.endLine,
+                  endCol: prevRange.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     } else {
-      seenBondPairs.add(pairKey);
+      seenBondPairs.set(pairKey, bond);
     }
 
     adjBonds.get(bond.source)?.push(bond);

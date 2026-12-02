@@ -56,8 +56,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -164,19 +166,31 @@ export function validateRinex(content: string, _uri: string = "station.obs"): Ls
   const doc = parseRinex(content);
   const diags = lintRinex(doc);
   const cstIndex = buildRinexCstIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
+    const lineIdx = Math.max(0, Math.min(rawLines.length - 1, d.line - 1));
+    const endLineIdx = Math.max(lineIdx, Math.min(rawLines.length - 1, d.endLine - 1));
     const entry = cstIndex.byRow.get(lineIdx);
-    const startCol = Math.max(0, d.column - 1);
-    const endCol = Math.max(startCol + 1, entry?.endCol ?? startCol + 1);
+    const rawLine = rawLines[lineIdx] ?? "";
+    const rawFirstNonWs = Math.max(0, rawLine.search(/\S/));
+    const rawTrimmedEnd = Math.max(rawFirstNonWs + 1, rawLine.trimEnd().length);
+    const startCol =
+      d.column > 1 ? Math.max(0, Math.min(d.column - 1, rawLine.length)) : (entry?.startCol ?? rawFirstNonWs);
+    const endCol =
+      endLineIdx === lineIdx
+        ? d.endColumn > d.column
+          ? Math.min(Math.max(startCol + 1, d.endColumn - 1), Math.max(startCol + 1, rawTrimmedEnd))
+          : Math.max(startCol + 1, entry?.endCol ?? rawTrimmedEnd)
+        : Math.max(0, d.endColumn - 1);
     return {
       range: {
         start: { line: lineIdx, character: startCol },
-        end: { line: lineIdx, character: endCol },
+        end: { line: endLineIdx, character: endCol },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
       source: "modelscript-rinex",
       message: d.message,
     };

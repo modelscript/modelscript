@@ -9,6 +9,18 @@
 import type { OpenScenarioRange } from "./types.js";
 
 export type DiagnosticSeverity = "error" | "warning" | "info";
+export type OpenScenarioDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface OpenScenarioRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface DiagnosticItem {
   code: number;
@@ -16,6 +28,8 @@ export interface DiagnosticItem {
   severity: DiagnosticSeverity;
   message: string;
   range?: OpenScenarioRange | undefined;
+  tags?: OpenScenarioDiagnosticTag[] | undefined;
+  relatedInformation?: OpenScenarioRelatedLocation[] | undefined;
 }
 
 export const OpenScenarioErrorCode = {
@@ -105,7 +119,6 @@ export const OpenScenarioErrorCode = {
     code: 8513,
     rule: "conflicting-longitudinal-actions",
     severity: "error" as DiagnosticSeverity,
-    message: (actor: string) =>
-      `Actor '${actor}' is targeted by concurrent conflicting speed and distance actions.`,
+    message: (actor: string) => `Actor '${actor}' is targeted by concurrent conflicting speed and distance actions.`,
   },
 } as const;

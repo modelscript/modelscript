@@ -13,7 +13,7 @@ import { lintSimulinkModel } from "./lints/index.js";
 import { parseSimulink } from "./parser/index.js";
 import { simulinkToModelica } from "./projections/index.js";
 import { synchronizeModelicaToSimulink } from "./tgg/index.js";
-import type { SimulinkBlock, SimulinkSystem } from "./types.js";
+import type { SimulinkBlock, SimulinkDiagnosticTag, SimulinkRelatedLocation, SimulinkSystem } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -67,8 +67,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1=Error, 2=Warning, 3=Info, 4=Hint
   code?: string | number | undefined;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SimulinkDiagnosticTag[] | undefined;
+  relatedInformation?: SimulinkRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -81,8 +84,42 @@ export interface LspHover {
 
 const DEFAULT_RANGE: LspRange = {
   start: { line: 0, character: 0 },
-  end: { line: 0, character: 0 },
+  end: { line: 0, character: 1 },
 };
+
+const SIMULINK_CODE_RULES: Record<string, string> = {
+  M7201: "unconnected-input-port",
+  M7202: "direct-feedthrough-algebraic-loop",
+  M7203: "unresolved-subsystem-link",
+  M7204: "port-index-out-of-bounds",
+  M7205: "multirate-sample-time-conflict",
+  M7206: "non-numeric-parameter",
+  M7207: "invalid-bus-selector",
+  M7208: "duplicate-block-name",
+  M7209: "divide-by-zero-risk",
+  M7210: "missing-integrator-initial-condition",
+  SIMULINK_ALGEBRAIC_LOOP: "simulink-algebraic-loop",
+  SIMULINK_DIV_BY_ZERO: "simulink-div-by-zero",
+  SIMULINK_SATURATION_INVALID: "simulink-saturation-invalid",
+  SIMULINK_DIM_MISMATCH: "simulink-dim-mismatch",
+};
+
+function firstNonEmptySimulinkRange(content: string | Buffer | Uint8Array): LspRange {
+  if (typeof content !== "string") return DEFAULT_RANGE;
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return DEFAULT_RANGE;
+}
 
 /**
  * Validates a Simulink document and produces LSP diagnostics.
@@ -92,20 +129,35 @@ export function validateSimulink(
   uri: string = "model.mdl",
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
+  const lines = typeof content === "string" ? content.split(/\r?\n/) : null;
   try {
     const model = parseSimulink(content, uri, cstTree);
     const rawDiags = lintSimulinkModel(model);
 
-    const lspDiags: LspDiagnostic[] = rawDiags.map((d) => ({
-      range: {
-        start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startColumn - 1) },
-        end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endColumn) },
-      },
-      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-      code: d.code,
-      source: "modelscript-simulink",
-      message: d.message,
-    }));
+    const lspDiags: LspDiagnostic[] = rawDiags.map((d) => {
+      const startLine = Math.max(0, d.range.startLine - 1);
+      const startChar = Math.max(0, d.range.startColumn - 1);
+      const endLine = Math.max(startLine, d.range.endLine - 1);
+      let endChar = Math.max(0, d.range.endColumn);
+      if (endLine === startLine && endChar <= startChar) {
+        const lineLen = lines ? (lines[startLine] ?? "").trimEnd().length : 0;
+        endChar = Math.max(startChar + 1, lineLen);
+      }
+      const rule = d.rule ?? SIMULINK_CODE_RULES[d.code];
+      return {
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+        code: d.code,
+        ...(rule ? { rule } : {}),
+        source: "modelscript-simulink",
+        message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
+      };
+    });
 
     if (typeof content === "string") {
       try {
@@ -114,7 +166,12 @@ export function validateSimulink(
           const startLine = Math.max(0, fd.line - 1);
           const startChar = Math.max(0, (fd.column ?? 1) - 1);
           const endLine = Math.max(startLine, (fd.endLine ?? fd.line) - 1);
-          const endChar = Math.max(startLine === endLine ? startChar + 1 : 0, fd.endColumn ?? startChar + 1);
+          const lineLen = lines ? (lines[endLine] ?? "").trimEnd().length : startChar + 1;
+          const endChar =
+            fd.endColumn !== undefined
+              ? Math.max(startLine === endLine ? startChar + 1 : 0, fd.endColumn)
+              : Math.max(startChar + 1, lineLen);
+          const rule = SIMULINK_CODE_RULES[fd.code] ?? fd.code.toLowerCase().replace(/_/g, "-");
           lspDiags.push({
             range: {
               start: { line: startLine, character: startChar },
@@ -122,6 +179,7 @@ export function validateSimulink(
             },
             severity: fd.severity === "error" ? 1 : 2,
             code: fd.code,
+            rule,
             source: "modelscript-simulink",
             message: fd.message,
           });
@@ -134,7 +192,7 @@ export function validateSimulink(
     return lspDiags;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    let range = DEFAULT_RANGE;
+    let range = firstNonEmptySimulinkRange(content);
     if (typeof content === "string") {
       let rootNode: unknown = cstTree?.rootNode ?? null;
       if (!rootNode) {
@@ -165,6 +223,7 @@ export function validateSimulink(
         range,
         severity: 1,
         code: "M7200",
+        rule: "parse-error",
         source: "modelscript-simulink",
         message: `Simulink syntax / container error: ${msg}`,
       },
@@ -181,12 +240,25 @@ export function getSimulinkDocumentSymbols(
 ): LspDocumentSymbol[] {
   try {
     const model = parseSimulink(content, uri);
+    const children: LspDocumentSymbol[] = extractSystemSymbols(model.rootSystem);
+    let endLine = 0;
+    let endChar = 0;
+    if (typeof content === "string") {
+      const lines = content.split(/\r?\n/);
+      endLine = Math.max(0, lines.length - 1);
+      endChar = (lines[endLine] ?? "").trimEnd().length;
+    } else {
+      for (const sym of children) {
+        if (sym.range.end.line > endLine) {
+          endLine = sym.range.end.line;
+          endChar = sym.range.end.character;
+        }
+      }
+    }
     const rootRange: LspRange = {
       start: { line: 0, character: 0 },
-      end: { line: 1000, character: 0 },
+      end: { line: endLine, character: endChar },
     };
-
-    const children: LspDocumentSymbol[] = extractSystemSymbols(model.rootSystem);
 
     return [
       {

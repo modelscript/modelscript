@@ -169,74 +169,209 @@ function renderSysmlOverviewSvg(
 </svg>`;
 }
 
+function maskSysmlComments(code: string): string {
+  const out: string[] = [];
+  let i = 0;
+  const n = code.length;
+  while (i < n) {
+    const ch = code[i]!;
+    const next = i + 1 < n ? code[i + 1]! : "";
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      out.push(ch);
+      i++;
+      while (i < n) {
+        const c = code[i]!;
+        out.push(c);
+        i++;
+        if (c === "\\" && i < n) {
+          out.push(code[i]!);
+          i++;
+        } else if (c === quote) {
+          break;
+        }
+      }
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      out.push(" ", " ");
+      i += 2;
+      while (i < n && code[i] !== "\n") {
+        out.push(code[i] === "\r" ? "\r" : " ");
+        i++;
+      }
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      out.push(" ", " ");
+      i += 2;
+      while (i < n) {
+        if (code[i] === "*" && i + 1 < n && code[i + 1] === "/") {
+          out.push(" ", " ");
+          i += 2;
+          break;
+        }
+        out.push(code[i] === "\n" ? "\n" : code[i] === "\r" ? "\r" : " ");
+        i++;
+      }
+      continue;
+    }
+    out.push(ch);
+    i++;
+  }
+  return out.join("");
+}
+
+function computeLineStarts(code: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] === "\n") starts.push(i + 1);
+  }
+  return starts;
+}
+
+function lineNumberAt(lineStarts: number[], offset: number): number {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= offset) {
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return Math.max(1, hi + 1);
+}
+
+function extractRequirementDoc(rawCode: string, maskedCode: string, searchFrom: number): string {
+  let i = searchFrom;
+  while (i < maskedCode.length) {
+    const ch = maskedCode[i]!;
+    if (ch === ";") return "";
+    if (ch === "{") {
+      let depth = 1;
+      let j = i + 1;
+      while (j < maskedCode.length && depth > 0) {
+        if (maskedCode[j] === "{") depth++;
+        else if (maskedCode[j] === "}") depth--;
+        j++;
+      }
+      const blockSlice = rawCode.slice(i, j);
+      const docMatch = /\bdoc\s*\/\*([\s\S]*?)\*\//.exec(blockSlice);
+      if (docMatch) {
+        return docMatch[1]!.replace(/\s+/g, " ").trim();
+      }
+      const strDocMatch = /\bdoc\s+"([^"]*)"/.exec(blockSlice);
+      return strDocMatch ? strDocMatch[1]!.trim() : "";
+    }
+    i++;
+  }
+  return "";
+}
+
+function addTraceLink(map: Map<string, string[]>, reqKey: string, target: string): void {
+  const existing = map.get(reqKey) ?? [];
+  if (!existing.includes(target)) existing.push(target);
+  map.set(reqKey, existing);
+}
+
+function resolveTraceTargets(map: Map<string, string[]>, req: SysmlRequirementRow): string[] {
+  const results = new Set<string>();
+  for (const key of [req.name, req.id]) {
+    for (const val of map.get(key) ?? []) results.add(val);
+  }
+  for (const [k, vals] of map.entries()) {
+    const suffix = k.split(/[.:]+/).pop();
+    if (suffix && (suffix === req.name || suffix === req.id)) {
+      for (const val of vals) results.add(val);
+    }
+  }
+  return Array.from(results);
+}
+
 function scanSysml2(code: string) {
-  const lines = code.split(/\r?\n/);
+  const masked = maskSysmlComments(code);
+  const lineStarts = computeLineStarts(masked);
   const requirements: SysmlRequirementRow[] = [];
   const elements: SysmlElementRow[] = [];
   const satisfyMap = new Map<string, string[]>();
   const verifyMap = new Map<string, string[]>();
 
-  for (let i = 0; i < lines.length; i++) {
-    const lineNum = i + 1;
-    const raw = lines[i]!;
-    const trimmed = raw.trim();
-    if (!trimmed || trimmed.startsWith("//")) continue;
+  let depth = 0;
+  let pendingScope: { name: string; kind: string } | null = null;
+  const scopeStack: Array<{ name: string; kind: string; depth: number }> = [];
 
-    const reqMatch = /\brequirement\s+(?:def\s+)?(?:<'([^']+)'>\s*)?([A-Za-z_]\w*)/.exec(trimmed);
-    if (reqMatch) {
-      let doc = "";
-      for (let j = i + 1; j < Math.min(i + 6, lines.length); j++) {
-        const docMatch = /doc\s*\/\*([\s\S]*?)\*\//.exec(lines[j]!);
-        if (docMatch) {
-          doc = docMatch[1]!.trim();
-          break;
-        }
-        if (lines[j]!.includes("}")) break;
+  const tokenRe =
+    /(\{)|(\})|(;)|\bsatisfy\s+(?:requirement\s+)?([A-Za-z_][\w.:]*)(?:\s+by\s+([A-Za-z_][\w.:]*))?|\bverify\s+(?:requirement\s+)?([A-Za-z_][\w.:]*)(?:\s+by\s+([A-Za-z_][\w.:]*))?|\brequirement\s+(?:def\s+)?(?:<'([^']+)'>\s*)?([A-Za-z_]\w*)|\b(package|part\s+def|part|port\s+def|port|action\s+def|action|state\s+def|state|attribute|constraint\s+def|verification\s+def|verification)\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z_][\w.:]*))?/g;
+
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(masked)) !== null) {
+    if (m[1]) {
+      depth++;
+      if (pendingScope) {
+        scopeStack.push({ name: pendingScope.name, kind: pendingScope.kind, depth });
+        pendingScope = null;
       }
+      continue;
+    }
+    if (m[2]) {
+      depth = Math.max(0, depth - 1);
+      while (scopeStack.length > 0 && scopeStack[scopeStack.length - 1]!.depth > depth) {
+        scopeStack.pop();
+      }
+      pendingScope = null;
+      continue;
+    }
+    if (m[3]) {
+      pendingScope = null;
+      continue;
+    }
+    if (m[4]) {
+      const reqRef = m[4];
+      const enclosing = [...scopeStack].reverse().find((s) => s.kind !== "package");
+      const target = m[5] ?? enclosing?.name;
+      if (target) addTraceLink(satisfyMap, reqRef, target);
+      pendingScope = null;
+      continue;
+    }
+    if (m[6]) {
+      const reqRef = m[6];
+      const enclosing = [...scopeStack].reverse().find((s) => s.kind !== "package");
+      const target = m[7] ?? enclosing?.name;
+      if (target) addTraceLink(verifyMap, reqRef, target);
+      pendingScope = null;
+      continue;
+    }
+    if (m[9]) {
+      const lineNum = lineNumberAt(lineStarts, m.index);
+      const reqId = m[8] ?? m[9];
+      const reqName = m[9];
+      const doc = extractRequirementDoc(code, masked, tokenRe.lastIndex);
       requirements.push({
-        id: reqMatch[1] ?? reqMatch[2]!,
-        name: reqMatch[2]!,
+        id: reqId,
+        name: reqName,
         doc,
         satisfiedBy: [],
         verifiedBy: [],
         line: lineNum,
       });
+      pendingScope = { name: reqName, kind: "requirement" };
       continue;
     }
-
-    const satMatch = /\bsatisfy\s+(?:requirement\s+)?([A-Za-z_][\w.:]*)\s+by\s+([A-Za-z_][\w.:]*)/.exec(trimmed);
-    if (satMatch) {
-      const arr = satisfyMap.get(satMatch[1]!) ?? [];
-      arr.push(satMatch[2]!);
-      satisfyMap.set(satMatch[1]!, arr);
-      continue;
-    }
-
-    const verMatch = /\bverify\s+(?:requirement\s+)?([A-Za-z_][\w.:]*)\s+by\s+([A-Za-z_][\w.:]*)/.exec(trimmed);
-    if (verMatch) {
-      const arr = verifyMap.get(verMatch[1]!) ?? [];
-      arr.push(verMatch[2]!);
-      verifyMap.set(verMatch[1]!, arr);
-      continue;
-    }
-
-    const elMatch =
-      /\b(package|part\s+def|part|port\s+def|port|action\s+def|action|state\s+def|state|attribute|constraint\s+def|verification\s+def)\s+([A-Za-z_]\w*)(?:\s*:\s*([A-Za-z_][\w.:]*))?/.exec(
-        trimmed,
-      );
-    if (elMatch) {
-      elements.push({
-        kind: elMatch[1]!.replace(/\s+/g, " "),
-        name: elMatch[2]!,
-        type: elMatch[3],
-        line: lineNum,
-      });
+    if (m[10] && m[11]) {
+      const kind = m[10].replace(/\s+/g, " ");
+      const name = m[11];
+      const type = m[12];
+      const lineNum = lineNumberAt(lineStarts, m.index);
+      elements.push({ kind, name, type, line: lineNum });
+      pendingScope = { name, kind };
     }
   }
 
   for (const r of requirements) {
-    r.satisfiedBy = satisfyMap.get(r.name) ?? satisfyMap.get(r.id) ?? [];
-    r.verifiedBy = verifyMap.get(r.name) ?? verifyMap.get(r.id) ?? [];
+    r.satisfiedBy = resolveTraceTargets(satisfyMap, r);
+    r.verifiedBy = resolveTraceTargets(verifyMap, r);
   }
 
   return { requirements, elements };
@@ -259,6 +394,12 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
 
   const title =
     (typeof viewConfig?.["title"] === "string" && viewConfig["title"]) || "SysML v2 Requirements & Elements";
+
+  const nonPackageCount = useMemo(
+    () => scanned.elements.filter((e) => e.kind !== "package").length,
+    [scanned.elements],
+  );
+  const isGraphTruncated = scanned.requirements.length > 24 || nonPackageCount > 24;
 
   const diagramSvg = useMemo(
     () => renderSysmlOverviewSvg(scanned.requirements, scanned.elements, canvasTheme),
@@ -398,15 +539,34 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
       />
 
       {activeTab === "diagram" && (
-        <PanelSvgStage
-          svg={diagramSvg}
-          canvasTheme={canvasTheme}
-          onToggleCanvasTheme={() =>
-            setCanvasThemeOverride((prev) => ((prev ?? colorMode) === "dark" ? "light" : "dark"))
-          }
-          onRevealLine={host.onRevealLine}
-          emptyMessage="Add SysML v2 requirements, parts, or actions to visualize the Architecture & Traceability Graph."
-        />
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {isGraphTruncated && (
+            <div
+              role="status"
+              style={{
+                padding: "5px 12px",
+                fontSize: "11px",
+                color: "var(--ms-text-2)",
+                background: "var(--ms-status-info-bg, rgba(6,182,212,0.08))",
+                borderBottom: "1px solid var(--ms-border)",
+                flexShrink: 0,
+              }}
+            >
+              Showing first {Math.min(24, scanned.requirements.length)} of {scanned.requirements.length} requirements
+              and {Math.min(24, nonPackageCount)} of {nonPackageCount} model elements in the Architecture Graph. Use the
+              Requirements Matrix or Element Table tabs to inspect all items.
+            </div>
+          )}
+          <PanelSvgStage
+            svg={diagramSvg}
+            canvasTheme={canvasTheme}
+            onToggleCanvasTheme={() =>
+              setCanvasThemeOverride((prev) => ((prev ?? colorMode) === "dark" ? "light" : "dark"))
+            }
+            onRevealLine={host.onRevealLine}
+            emptyMessage="Add SysML v2 requirements, parts, or actions to visualize the Architecture & Traceability Graph."
+          />
+        </div>
       )}
 
       {activeTab === "requirements" && (
@@ -442,37 +602,55 @@ export const SysmlPanel: React.FC<LanguagePanelProps> = ({
             gap: "6px",
           }}
         >
-          {scanned.requirements.map((r) => {
-            const covered = r.satisfiedBy.length > 0 && r.verifiedBy.length > 0;
-            return (
-              <div
-                key={`tr-${r.id}-${r.line}`}
-                onClick={() => host.onRevealLine?.(r.line, r.name)}
-                style={{
-                  padding: "8px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: `1px solid ${covered ? "var(--ms-status-pass-border)" : "var(--ms-border)"}`,
-                  cursor: host.onRevealLine ? "pointer" : "default",
-                  display: "flex",
-                  justifyContent: "space-between",
-                }}
-              >
-                <div>
-                  <strong>{r.id}</strong> — {r.name}
-                </div>
-                <span
+          {scanned.requirements.length === 0 ? (
+            <div
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--ms-text-2)",
+                fontSize: "12px",
+                padding: "24px",
+                textAlign: "center",
+              }}
+            >
+              No SysML v2 requirements declared in this model. Add requirement definitions and satisfy/verify links to
+              track traceability coverage.
+            </div>
+          ) : (
+            scanned.requirements.map((r) => {
+              const covered = r.satisfiedBy.length > 0 && r.verifiedBy.length > 0;
+              return (
+                <div
+                  key={`tr-${r.id}-${r.line}`}
+                  onClick={() => host.onRevealLine?.(r.line, r.name)}
                   style={{
-                    fontSize: "10px",
-                    fontWeight: 600,
-                    color: covered ? "var(--ms-success)" : "var(--ms-warning)",
+                    padding: "8px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: `1px solid ${covered ? "var(--ms-status-pass-border)" : "var(--ms-border)"}`,
+                    cursor: host.onRevealLine ? "pointer" : "default",
+                    display: "flex",
+                    justifyContent: "space-between",
                   }}
                 >
-                  {covered ? "COVERED" : "GAP"}
-                </span>
-              </div>
-            );
-          })}
+                  <div>
+                    <strong>{r.id}</strong> — {r.name}
+                  </div>
+                  <span
+                    style={{
+                      fontSize: "10px",
+                      fontWeight: 600,
+                      color: covered ? "var(--ms-success)" : "var(--ms-warning)",
+                    }}
+                  >
+                    {covered ? "COVERED" : "GAP"}
+                  </span>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
     </PanelShell>

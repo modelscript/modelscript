@@ -102,7 +102,19 @@ export async function initBltWasm(urlOverride?: string | URL): Promise<void> {
     };
     module = await globalThis.WebAssembly.compile((await fs.readFile(url)) as BufferSource);
   } else {
-    module = await globalThis.WebAssembly.compileStreaming(globalThis.fetch(url));
+    const resp = await globalThis.fetch(url);
+    if (!resp.ok) {
+      throw new Error(`[WASM:blt] Failed to fetch ${String(url)} (${resp.status} ${resp.statusText})`);
+    }
+    if (typeof globalThis.WebAssembly.compileStreaming === "function") {
+      try {
+        module = await globalThis.WebAssembly.compileStreaming(resp.clone());
+      } catch {
+        module = await globalThis.WebAssembly.compile(await resp.arrayBuffer());
+      }
+    } else {
+      module = await globalThis.WebAssembly.compile(await resp.arrayBuffer());
+    }
   }
 
   const instance = await globalThis.WebAssembly.instantiate(module, {
@@ -115,9 +127,7 @@ export async function initBltWasm(urlOverride?: string | URL): Promise<void> {
     },
   });
   const exports = instance.exports as Record<string, unknown>;
-  if (!urlOverride) {
-    setCachedWasmExports(instance.exports);
-  }
+  setCachedWasmExports(instance.exports);
   alloc = exports["alloc"] as (size: number) => number;
   free = exports["free"] as (ptr: number) => void;
   computeBlt = exports["computeBlt"] as typeof computeBlt;

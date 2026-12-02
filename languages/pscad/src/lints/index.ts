@@ -761,20 +761,40 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
 
   const allModules = [project.rootModule, ...Array.from(project.subModules?.values() ?? [])];
 
-  const busLocationMap = new Map<
-    string,
-    { line?: number | undefined; column?: number | undefined; endColumn?: number | undefined }
-  >();
-  const cmpLocationMap = new Map<
-    string,
-    { line?: number | undefined; column?: number | undefined; endColumn?: number | undefined }
-  >();
+  type PscadLocationEntry = {
+    line?: number | undefined;
+    column?: number | undefined;
+    endColumn?: number | undefined;
+    sourceRange?: { startOffset: number; endOffset: number } | undefined;
+  };
+  const busLocationMap = new Map<string, PscadLocationEntry>();
+  const cmpLocationMap = new Map<string, PscadLocationEntry>();
+  const wireLocationMap = new Map<string, PscadLocationEntry>();
+  const defLocationMap = new Map<string, PscadLocationEntry>();
   for (const mod of allModules) {
     for (const b of mod.buses) {
-      busLocationMap.set(b.id, { line: b.line, column: b.column, endColumn: b.endColumn });
+      busLocationMap.set(b.id, { line: b.line, column: b.column, endColumn: b.endColumn, sourceRange: b.sourceRange });
     }
     for (const c of mod.components) {
-      cmpLocationMap.set(c.id, { line: c.line, column: c.column, endColumn: c.endColumn });
+      cmpLocationMap.set(c.id, { line: c.line, column: c.column, endColumn: c.endColumn, sourceRange: c.sourceRange });
+    }
+    for (const w of mod.wires) {
+      wireLocationMap.set(w.id, { line: w.line, sourceRange: w.sourceRange });
+    }
+  }
+  if (project.definitions) {
+    for (const [defName, def] of project.definitions) {
+      const seg = def.scriptSegments ? Array.from(def.scriptSegments.values())[0] : undefined;
+      if (seg?.startLine !== undefined) {
+        const firstLine = (seg.content ?? "").split(/\r?\n/)[0] ?? "";
+        const lead = firstLine.length - firstLine.trimStart().length;
+        const trimmed = firstLine.trimEnd().length;
+        defLocationMap.set(defName, {
+          line: seg.startLine,
+          column: lead + 1,
+          endColumn: Math.max(lead + 2, trimmed + 1),
+        });
+      }
     }
   }
 
@@ -1881,40 +1901,69 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         if (lowerKey === "c") {
           if (!seg.content || !seg.content.trim()) continue;
           const { sanitizedC, nonReentrant, cDtLit } = getCachedCFastSegmentAnalysis(seg.content);
+          const segLines = seg.content.split(/\r?\n/);
           const baseLine = seg.startLine ?? 1;
+          const resolveCLineCols = (relIdx: number, colHint?: number) => {
+            const txt = segLines[Math.max(0, Math.min(segLines.length - 1, relIdx))] ?? "";
+            const lead = txt.length - txt.trimStart().length;
+            const col = colHint ?? lead + 1;
+            const endCol = Math.max(col + 1, txt.trimEnd().length + 1);
+            return { col, endCol };
+          };
           if (tier !== "fast") {
             const cDiags = lintCSource(sanitizedC);
             for (const cd of cDiags) {
               if (cd.severity !== "error" && cd.severity !== "warning") continue;
+              const relLine = Math.max(0, (cd.line ?? 1) - 1);
+              const diagLine = baseLine + relLine;
+              const { col, endCol } = resolveCLineCols(relLine, cd.col);
               diagnostics.push({
                 code: PscadErrorCode.C_UDM_HAZARD.code,
                 rule: PscadErrorCode.C_UDM_HAZARD.rule,
                 severity: cd.severity,
                 message: PscadErrorCode.C_UDM_HAZARD.message(defName, seg.name, cd.message),
-                line: baseLine + Math.max(0, (cd.line ?? 1) - 1),
-                column: cd.col ?? 1,
+                componentId: defName,
+                line: diagLine,
+                column: col,
+                endLine: diagLine,
+                endColumn: endCol,
               });
             }
           }
           if (nonReentrant) {
             const instCount = countDefInstances(defName);
             if (instCount >= 2) {
+              const { col, endCol } = resolveCLineCols(0);
               diagnostics.push({
                 code: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.code,
                 rule: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.rule,
                 severity: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.severity,
                 message: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.message(defName, instCount),
+                componentId: defName,
                 line: baseLine,
+                column: col,
+                endLine: baseLine,
+                endColumn: endCol,
               });
             }
           }
           if (cDtLit) {
+            const dtRel = Math.max(
+              0,
+              segLines.findIndex((l) => l.includes(cDtLit)),
+            );
+            const { col, endCol } = resolveCLineCols(dtRel);
+            const dtLine = baseLine + dtRel;
             diagnostics.push({
               code: PscadErrorCode.UDM_HARDCODED_TIMESTEP.code,
               rule: PscadErrorCode.UDM_HARDCODED_TIMESTEP.rule,
               severity: PscadErrorCode.UDM_HARDCODED_TIMESTEP.severity,
               message: PscadErrorCode.UDM_HARDCODED_TIMESTEP.message(defName, seg.name, cDtLit),
-              line: baseLine,
+              componentId: defName,
+              line: dtLine,
+              column: col,
+              endLine: dtLine,
+              endColumn: endCol,
             });
           }
           continue;
@@ -1922,19 +1971,32 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         if (lowerKey !== "fortran" && lowerKey !== "dsdyn" && lowerKey !== "dsout") continue;
         if (!seg.content || !seg.content.trim()) continue;
         const { wrapped, wrapperShift, adv, fDtLit, storageSafety } = getCachedFortranFastSegmentAnalysis(seg.content);
+        const segLines = seg.content.split(/\r?\n/);
         const baseLine = seg.startLine ?? 1;
+        const resolveFLineCols = (relIdx: number, colHint?: number) => {
+          const txt = segLines[Math.max(0, Math.min(segLines.length - 1, relIdx))] ?? "";
+          const lead = txt.length - txt.trimStart().length;
+          const col = colHint ?? lead + 1;
+          const endCol = Math.max(col + 1, txt.trimEnd().length + 1);
+          return { col, endCol };
+        };
         if (tier !== "fast") {
           const fDiags = lintFortranSource(wrapped);
           for (const fd of fDiags) {
             if (HIGH_SIGNAL_FORTRAN_CODES.has(fd.code)) {
               const relLine = Math.max(0, (fd.line ?? 1) - 1 - wrapperShift);
+              const diagLine = baseLine + relLine;
+              const { col, endCol } = resolveFLineCols(relLine, fd.column);
               diagnostics.push({
                 code: PscadErrorCode.FORTRAN_UDM_HAZARD.code,
                 rule: PscadErrorCode.FORTRAN_UDM_HAZARD.rule,
                 severity: PscadErrorCode.FORTRAN_UDM_HAZARD.severity,
                 message: PscadErrorCode.FORTRAN_UDM_HAZARD.message(defName, seg.name, fd.message),
-                line: baseLine + relLine,
-                column: fd.column,
+                componentId: defName,
+                line: diagLine,
+                column: col,
+                endLine: diagLine,
+                endColumn: endCol,
               });
             }
           }
@@ -1943,27 +2005,48 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
         else if (lowerKey === "dsout") dsoutAdv = adv;
 
         if (fDtLit) {
+          const dtRel = Math.max(
+            0,
+            segLines.findIndex((l) => l.includes(fDtLit)),
+          );
+          const { col, endCol } = resolveFLineCols(dtRel);
+          const dtLine = baseLine + dtRel;
           diagnostics.push({
             code: PscadErrorCode.UDM_HARDCODED_TIMESTEP.code,
             rule: PscadErrorCode.UDM_HARDCODED_TIMESTEP.rule,
             severity: PscadErrorCode.UDM_HARDCODED_TIMESTEP.severity,
             message: PscadErrorCode.UDM_HARDCODED_TIMESTEP.message(defName, seg.name, fDtLit),
-            line: baseLine,
+            componentId: defName,
+            line: dtLine,
+            column: col,
+            endLine: dtLine,
+            endColumn: endCol,
           });
         }
         if (storageSafety.hasNonReentrantState) {
           const instCount = countDefInstances(defName);
           if (instCount >= 2) {
+            const { col, endCol } = resolveFLineCols(0);
             diagnostics.push({
               code: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.code,
               rule: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.rule,
               severity: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.severity,
               message: PscadErrorCode.FORTRAN_COMMON_NON_REENTRANT.message(defName, instCount),
+              componentId: defName,
               line: baseLine,
+              column: col,
+              endLine: baseLine,
+              endColumn: endCol,
             });
           }
         }
         if (storageSafety.readsStorBeforeWrite) {
+          const storRel = Math.max(
+            0,
+            segLines.findIndex((l) => l.includes(storageSafety.readsStorBeforeWrite!)),
+          );
+          const { col, endCol } = resolveFLineCols(storRel);
+          const storLine = baseLine + storRel;
           diagnostics.push({
             code: PscadErrorCode.FORTRAN_UNINITIALIZED_STOR.code,
             rule: PscadErrorCode.FORTRAN_UNINITIALIZED_STOR.rule,
@@ -1973,7 +2056,11 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
               seg.name,
               storageSafety.readsStorBeforeWrite,
             ),
-            line: baseLine,
+            componentId: defName,
+            line: storLine,
+            column: col,
+            endLine: storLine,
+            endColumn: endCol,
           });
         }
       }
@@ -1987,6 +2074,7 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
             "Dsout",
             `NSTORF advance in Dsdyn (+${dsdynAdv.nstorf}) mismatches Dsout (+${dsoutAdv.nstorf})`,
           ),
+          componentId: defName,
         });
       }
     }
@@ -2356,6 +2444,9 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
           componentId: b.componentId ?? b.id,
           line: loc?.line,
           column: loc?.column,
+          endLine: loc?.line,
+          endColumn: loc?.endColumn,
+          tags: ["unnecessary"],
           rigor: "float-sound",
         });
       }
@@ -3030,16 +3121,40 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
     }
   }
 
-  // Backfill exact source line/column spans for any diagnostic (e.g. M6046-M6049, M6068, M6080-M6082)
-  // that emitted a componentId/busId without explicit span coordinates.
+  // Backfill exact source line/column/end spans and source offsets for every diagnostic
+  // (e.g. M6022-M6091, M6046-M6049, M6068, M6080-M6082).
   for (const d of diagnostics) {
-    if (d.line === undefined) {
-      const loc =
-        (d.componentId ? cmpLocationMap.get(d.componentId) : undefined) ??
-        (d.busId ? busLocationMap.get(d.busId) : undefined);
-      if (loc) {
-        d.line = loc.line;
-        d.column = loc.column;
+    const loc =
+      (d.componentId ? cmpLocationMap.get(d.componentId) : undefined) ??
+      (d.busId ? busLocationMap.get(d.busId) : undefined) ??
+      (d.componentId ? wireLocationMap.get(d.componentId) : undefined) ??
+      (d.componentId ? defLocationMap.get(d.componentId) : undefined);
+
+    if (d.line === undefined && loc?.line !== undefined) {
+      d.line = loc.line;
+      if (loc.column !== undefined) d.column = d.column ?? loc.column;
+      d.endLine = d.endLine ?? loc.line;
+      if (loc.endColumn !== undefined) d.endColumn = d.endColumn ?? loc.endColumn;
+    }
+
+    if (d.startOffset === undefined && loc?.sourceRange && (d.line === undefined || d.line === loc.line)) {
+      d.startOffset = loc.sourceRange.startOffset;
+      d.endOffset = loc.sourceRange.endOffset;
+    }
+
+    if (d.line !== undefined) {
+      if (d.endLine === undefined) {
+        d.endLine = d.line;
+      }
+      const resolvedCol = d.column ?? (loc && loc.line === d.line && loc.column !== undefined ? loc.column : 1);
+      d.column = resolvedCol;
+      if (d.endColumn === undefined) {
+        if (loc && loc.line === d.line && loc.endColumn !== undefined) {
+          d.endColumn = Math.max(resolvedCol + 1, loc.endColumn);
+        } else {
+          const tokLen = d.componentId?.length ?? d.busId?.length ?? 1;
+          d.endColumn = resolvedCol + Math.max(1, tokLen);
+        }
       }
     }
   }

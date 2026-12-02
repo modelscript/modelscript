@@ -17,7 +17,7 @@ import {
 import { lintIgtlDocument } from "./lints/rules.js";
 import { parseIgtl } from "./parser/index.js";
 import { igtlToModelica, igtlToUrdf } from "./projections/index.js";
-import type { IgtlDiagnostic, IgtlDocument, IgtlSourceRange } from "./types.js";
+import type { IgtlDiagnostic, IgtlDiagnosticTag, IgtlDocument, IgtlRelatedLocation, IgtlSourceRange } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -76,8 +76,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: IgtlDiagnosticTag[] | undefined;
+  relatedInformation?: IgtlRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -126,6 +129,7 @@ export function validateIgtl(
         },
         severity: 1,
         code: "M9800",
+        rule: "parse-error",
         source: "igtl-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -142,8 +146,11 @@ export function validateIgtl(
       range: toLspRange(d.range),
       severity: sev,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "igtl-linter",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

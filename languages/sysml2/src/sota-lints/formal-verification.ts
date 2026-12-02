@@ -59,6 +59,7 @@ import {
   hasHeaderKeyword,
   isSysmlLanguageSymbol,
   isTruthyMeta,
+  makeSysmlRelatedLocation,
   narrowDiagnosticRange,
   parseExplicitMultiplicity,
   resolveSpecializationTarget,
@@ -1632,13 +1633,13 @@ export function checkStructuralBalanceAndRollup(db: QueryDB, self: SymbolEntry):
   // 2. S6032: FLOW_NETWORK_DRIVER_CONFLICT
   const flows = children.filter((c) => c.ruleName === "FlowUsage" || c.ruleName === "SuccessionFlowUsage");
   if (flows.length >= 2) {
-    const driversByTarget = new Map<string, { sources: Set<string>; lastFlow: SymbolEntry }>();
+    const driversByTarget = new Map<string, { sources: Set<string>; firstFlow: SymbolEntry; lastFlow: SymbolEntry }>();
     for (const fl of flows) {
       const ep = extractFlowEndpointsFast(db, fl);
       if (!ep || !ep.source || !ep.target) continue;
       let rec = driversByTarget.get(ep.target);
       if (!rec) {
-        rec = { sources: new Set<string>(), lastFlow: fl };
+        rec = { sources: new Set<string>(), firstFlow: fl, lastFlow: fl };
         driversByTarget.set(ep.target, rec);
       }
       rec.sources.add(ep.source);
@@ -1655,8 +1656,24 @@ export function checkStructuralBalanceAndRollup(db: QueryDB, self: SymbolEntry):
       const driversList = Array.from(rec.sources)
         .map((s) => `'${s}'`)
         .join(", ");
+      const firstRel =
+        rec.firstFlow.id !== rec.lastFlow.id
+          ? makeSysmlRelatedLocation(
+              db,
+              `Conflicting driver flow to '${targetPath}' declared here.`,
+              rec.firstFlow,
+              self,
+            )
+          : null;
       diagnostics.push(
-        emitDiag(db, self, SysML2ErrorCode.FLOW_NETWORK_DRIVER_CONFLICT, [targetPath, driversList], rec.lastFlow),
+        emitDiag(
+          db,
+          self,
+          SysML2ErrorCode.FLOW_NETWORK_DRIVER_CONFLICT,
+          [targetPath, driversList],
+          rec.lastFlow,
+          firstRel ? { relatedInformation: [firstRel] } : undefined,
+        ),
       );
     }
   }

@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -81,6 +83,100 @@ export const Endf6Panel: React.FC<LanguagePanelProps> = ({
     return count;
   }, [computed.tape]);
 
+  const sectionRows = useMemo(
+    () =>
+      [...(computed.tape?.materials.values() ?? [])].flatMap((mat) =>
+        [...mat.crossSections.values()].map((xs) => {
+          const desc = ENDF6_MT_DESCRIPTORS.get(xs.mt);
+          return {
+            mat: mat.mat,
+            nuclide: mat.name,
+            mf: 3,
+            mt: xs.mt,
+            reaction: desc?.name ?? `MT=${xs.mt}`,
+            points: xs.tab1.np,
+            line: xs.line,
+          };
+        }),
+      ),
+    [computed.tape],
+  );
+  type SectionRow = (typeof sectionRows)[number];
+
+  const sectionColumns = useMemo<PanelDataGridColumn<SectionRow>[]>(
+    () => [
+      { key: "mat", label: "MAT", mono: true, sortValue: (r) => r.mat, render: (r) => r.mat },
+      { key: "nuclide", label: "Nuclide", sortValue: (r) => r.nuclide, render: (r) => r.nuclide },
+      { key: "mf", label: "MF", mono: true, align: "right", sortValue: (r) => r.mf, render: (r) => r.mf },
+      { key: "mt", label: "MT", mono: true, align: "right", sortValue: (r) => r.mt, render: (r) => r.mt },
+      { key: "reaction", label: "Reaction", sortValue: (r) => r.reaction, render: (r) => r.reaction },
+      {
+        key: "points",
+        label: "Points",
+        mono: true,
+        align: "right",
+        sortValue: (r) => r.points,
+        render: (r) => r.points,
+      },
+    ],
+    [],
+  );
+
+  const multigroupRows = multigroup?.groups ?? [];
+  type MultigroupRow = (typeof multigroupRows)[number];
+
+  const multigroupColumns = useMemo<PanelDataGridColumn<MultigroupRow>[]>(
+    () => [
+      {
+        key: "group",
+        label: "Group",
+        mono: true,
+        sortValue: (g) => g.group,
+        render: (g) => `G${g.group}`,
+      },
+      {
+        key: "energy",
+        label: "Energy Range (eV)",
+        mono: true,
+        sortValue: (g) => g.eLow,
+        render: (g) => `${g.eLow.toExponential(2)} – ${g.eHigh.toExponential(2)}`,
+      },
+      {
+        key: "sigmaTotal",
+        label: "σ_total (b)",
+        mono: true,
+        align: "right",
+        sortValue: (g) => g.sigmaTotal,
+        render: (g) => g.sigmaTotal.toFixed(4),
+      },
+      {
+        key: "sigmaElastic",
+        label: "σ_elastic (b)",
+        mono: true,
+        align: "right",
+        sortValue: (g) => g.sigmaElastic,
+        render: (g) => g.sigmaElastic.toFixed(4),
+      },
+      {
+        key: "sigmaFission",
+        label: "σ_fission (b)",
+        mono: true,
+        align: "right",
+        sortValue: (g) => g.sigmaFission,
+        render: (g) => g.sigmaFission.toFixed(4),
+      },
+      {
+        key: "sigmaCapture",
+        label: "σ_capture (b)",
+        mono: true,
+        align: "right",
+        sortValue: (g) => g.sigmaCapture,
+        render: (g) => g.sigmaCapture.toFixed(4),
+      },
+    ],
+    [],
+  );
+
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const matCount = computed.tape?.materials.size ?? 0;
     const diagCount = computed.lints.length;
@@ -148,97 +244,64 @@ export const Endf6Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "sections" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>MAT</th>
-                <th style={{ padding: "5px 6px" }}>Nuclide</th>
-                <th style={{ padding: "5px 6px" }}>MF</th>
-                <th style={{ padding: "5px 6px" }}>MT</th>
-                <th style={{ padding: "5px 6px" }}>Reaction</th>
-                <th style={{ padding: "5px 6px" }}>Points</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...(computed.tape?.materials.values() ?? [])].flatMap((mat) =>
-                [...mat.crossSections.values()].map((xs) => {
-                  const desc = ENDF6_MT_DESCRIPTORS.get(xs.mt);
-                  return (
-                    <tr
-                      key={`${mat.mat}-${xs.mt}`}
-                      onClick={() => host.onRevealLine?.(xs.line)}
-                      style={{ cursor: "pointer", borderBottom: "1px solid var(--ms-border-subtle)" }}
-                    >
-                      <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{mat.mat}</td>
-                      <td style={{ padding: "5px 6px" }}>{mat.name}</td>
-                      <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>3</td>
-                      <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{xs.mt}</td>
-                      <td style={{ padding: "5px 6px" }}>{desc?.name ?? `MT=${xs.mt}`}</td>
-                      <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{xs.tab1.np}</td>
-                    </tr>
-                  );
-                }),
-              )}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={sectionRows}
+          columns={sectionColumns}
+          rowKey={(r) => `${r.mat}-${r.mt}`}
+          onRowClick={host.onRevealLine ? (r) => r.line && host.onRevealLine?.(r.line) : undefined}
+          searchPlaceholder="Filter MF/MT sections by MAT, nuclide, or reaction…"
+          emptyMessage="No ENDF-6 MF=3 cross-section tables parsed."
+        />
       )}
 
       {activeTab === "multigroup" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Group</th>
-                <th style={{ padding: "5px 6px" }}>Energy Range (eV)</th>
-                <th style={{ padding: "5px 6px" }}>σ_total (b)</th>
-                <th style={{ padding: "5px 6px" }}>σ_elastic (b)</th>
-                <th style={{ padding: "5px 6px" }}>σ_fission (b)</th>
-                <th style={{ padding: "5px 6px" }}>σ_capture (b)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(multigroup?.groups ?? []).map((g) => (
-                <tr key={g.group} style={{ borderBottom: "1px solid var(--ms-border-subtle)" }}>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>G{g.group}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>
-                    {g.eLow.toExponential(2)} – {g.eHigh.toExponential(2)}
-                  </td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{g.sigmaTotal.toFixed(4)}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{g.sigmaElastic.toFixed(4)}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{g.sigmaFission.toFixed(4)}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{g.sigmaCapture.toFixed(4)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={multigroupRows}
+          columns={multigroupColumns}
+          rowKey={(g) => `G${g.group}`}
+          searchPlaceholder="Filter multigroup bins…"
+          emptyMessage="No multigroup collapse data available."
+        />
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)", fontSize: "12px" }}>No ENDF-6 validation diagnostics.</div>
           ) : (
             <ul
               style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "6px" }}
             >
-              {computed.lints.map((d, idx) => (
-                <li
-                  key={`${d.id}-${d.line}-${idx}`}
-                  onClick={() => host.onRevealLine?.(d.line)}
-                  style={{
-                    cursor: "pointer",
-                    padding: "6px 8px",
-                    borderRadius: "4px",
-                    border: "1px solid var(--ms-border)",
-                    fontSize: "11px",
-                  }}
-                >
-                  <strong>[{d.id}]</strong> Line {d.line}: {d.message}
-                </li>
-              ))}
+              {computed.lints.map((d, idx) => {
+                const clickable = Boolean(d.line && host.onRevealLine);
+                return (
+                  <li
+                    key={`${d.id}-${d.line}-${idx}`}
+                    role={clickable ? "button" : undefined}
+                    tabIndex={clickable ? 0 : undefined}
+                    onClick={clickable ? () => host.onRevealLine?.(d.line) : undefined}
+                    onKeyDown={
+                      clickable
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              host.onRevealLine?.(d.line);
+                            }
+                          }
+                        : undefined
+                    }
+                    style={{
+                      cursor: clickable ? "pointer" : "default",
+                      padding: "6px 8px",
+                      borderRadius: "4px",
+                      border: "1px solid var(--ms-border)",
+                      fontSize: "11px",
+                    }}
+                  >
+                    <strong>[{d.id}]</strong> Line {d.line}: {d.message}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

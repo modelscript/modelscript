@@ -58,8 +58,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }
 
 interface HecRasCstLineSpan {
@@ -201,19 +203,26 @@ export function getDiagnostics(text: string, cstTree?: { rootNode?: unknown } | 
   const rawDiags = lintHecRas(geometry, flow);
   return rawDiags.map((d) => {
     const l = Math.min(Math.max(0, d.line - 1), maxRow);
+    const endLine = d.endLine !== undefined ? Math.min(Math.max(l, d.endLine - 1), maxRow) : l;
     const span = spans.get(l);
-    const sChar = span?.startChar ?? 0;
-    const eChar = span?.firstTokenEnd ?? Math.max(1, sChar + 1);
+    const sChar = d.column !== undefined ? Math.max(0, d.column - 1) : (span?.startChar ?? 0);
+    const fallbackEnd = span?.endChar ?? Math.max(1, sChar + 1);
+    const eChar =
+      d.endColumn !== undefined
+        ? Math.max(endLine === l ? sChar + 1 : 0, d.endColumn - 1)
+        : Math.max(sChar + 1, fallbackEnd);
     const sev = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
     return {
       range: {
         start: { line: l, character: sChar },
-        end: { line: l, character: eChar },
+        end: { line: endLine, character: eChar },
       },
       severity: sev,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "hec-ras",
       message: `[M${d.code}] ${d.message}`,
+      ...(d.tags ? { tags: d.tags } : {}),
     };
   });
 }

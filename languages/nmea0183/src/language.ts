@@ -34,6 +34,8 @@ export const nmea0183Language = language({
 
   errorCodes: Nmea0183ErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Stream: ($) => repeat(choice($["Sentence"]!, $["Comment"]!)),
 

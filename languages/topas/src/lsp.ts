@@ -13,7 +13,13 @@ import { BUILTIN_GEANT4_NIST_MATERIALS, lintTopasDocument } from "./lints/rules.
 import { parseTopas } from "./parser/index.js";
 import { type BraggPeakResult, computeBraggPeakDepthDose, lowerTopasToDae } from "./physics/index.js";
 import { topasToModelica, topasToScad } from "./projections/index.js";
-import type { TopasDiagnostic, TopasDocument, TopasSourceRange } from "./types.js";
+import type {
+  TopasDiagnostic,
+  TopasDiagnosticTag,
+  TopasDocument,
+  TopasRelatedLocation,
+  TopasSourceRange,
+} from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -72,8 +78,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: TopasDiagnosticTag[] | undefined;
+  relatedInformation?: TopasRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -92,20 +101,39 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
-function toLspRange(r: TopasSourceRange): LspRange {
+function firstNonEmptyTopasRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
+function toLspRange(r: TopasSourceRange, lines?: string[]): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const startChar = Math.max(0, r.startColumn - 1);
+  const endLine = Math.max(startLine, r.endLine - 1);
+  let endChar = Math.max(0, r.endColumn - 1);
+  if (endLine === startLine && endChar <= startChar) {
+    const lineLen = lines ? (lines[startLine] ?? "").trimEnd().length : startChar + 1;
+    endChar = Math.max(startChar + 1, lineLen);
+  }
   return {
-    start: {
-      line: Math.max(0, r.startLine - 1),
-      character: Math.max(0, r.startColumn - 1),
-    },
-    end: {
-      line: Math.max(0, r.endLine - 1),
-      character: Math.max(0, r.endColumn - 1),
-    },
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
   };
 }
 
 export function validateTopas(content: string, sourceUri?: string): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   let doc: TopasDocument;
   try {
     try {
@@ -117,12 +145,10 @@ export function validateTopas(content: string, sourceUri?: string): LspDiagnosti
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptyTopasRange(content),
         severity: 1,
         code: "M9600",
+        rule: "parse-error",
         source: "topas-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -136,11 +162,14 @@ export function validateTopas(content: string, sourceUri?: string): LspDiagnosti
     else if (d.severity === "info") sev = 3;
 
     return {
-      range: toLspRange(d.range),
+      range: toLspRange(d.range, lines),
       severity: sev,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "topas-linter",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createWasmParser } from "../src-gen/bindings.js";
+import { ScadEvaluator } from "../src/evaluator.js";
 import { lintScadCst } from "../src/linter.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -165,5 +166,35 @@ sphere(r = -2, $fa = -5);
     assert.strictEqual(k1013.standardCode, "K1013");
     assert.ok(k1013.message.includes("sphere"));
   });
-});
 
+  it("supports multi-variable for loops and list comprehensions in parser, linter, and evaluator", () => {
+    const src = `
+$fn = 12;
+module rounded_box(sx, sy, sz, r) {
+  hx = max(0.5, sx / 2 - r);
+  hy = max(0.5, sy / 2 - r);
+  hz = max(0.5, sz / 2 - r);
+  hull() {
+    for (x = [-hx, hx], y = [-hy, hy], z = [-hz, hz]) {
+      translate([x, y, z]) sphere(r = r);
+    }
+  }
+}
+pts = [for (i = [0, 1], j = [0, 1]) i + j];
+rounded_box(20, 16, 10, 2);
+`;
+    const tree = parser.parse(src);
+    const hasErr =
+      typeof tree.rootNode.hasError === "function" ? tree.rootNode.hasError() : Boolean(tree.rootNode.hasError);
+    assert.strictEqual(hasErr, false, "Expected zero syntax errors on multi-variable for loop");
+
+    const diags = lintScadCst(tree.rootNode, src);
+    assert.deepStrictEqual(diags, [], "Expected zero lint diagnostics on multi-variable for loop");
+
+    const evaluator = new ScadEvaluator();
+    const parts = evaluator.evaluateParts(tree.rootNode);
+    assert.strictEqual(parts.length, 1, "Expected evaluated solid from rounded_box");
+    const pts = evaluator.getVariables()["pts"] as number[];
+    assert.deepStrictEqual(pts, [0, 1, 1, 2], "Expected Cartesian product list comprehension");
+  });
+});

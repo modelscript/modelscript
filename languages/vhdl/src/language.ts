@@ -47,6 +47,8 @@ export const vhdlLanguage = language({
 
   conflicts: ($) => [[$["_UnarySign"]!, $["Identifier"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     DesignFile: ($) =>
       repeat(

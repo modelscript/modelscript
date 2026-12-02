@@ -60,12 +60,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1=Error, 2=Warning, 3=Info, 4=Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -89,10 +105,15 @@ export interface LspCompletionItem {
  */
 export function validateNmea0183(content: string, _uri: string = "telemetry.nmea"): LspDiagnostic[] {
   const diags = lintNmea0183(content);
+  const lines = content.split(/\r?\n/);
+
   return diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
+    const rawLine = lines[lineIdx] ?? "";
+    const trimmedEnd = rawLine.trimEnd().length;
     const startChar = Math.max(0, d.column - 1);
-    const endChar = Math.max(startChar + 1, (d.endColumn ?? d.column + 1) - 1);
+    const endChar =
+      d.endColumn !== undefined ? Math.max(startChar + 1, d.endColumn - 1) : Math.max(startChar + 1, trimmedEnd);
     return {
       range: {
         start: { line: lineIdx, character: startChar },
@@ -100,8 +121,11 @@ export function validateNmea0183(content: string, _uri: string = "telemetry.nmea
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "nmea0183",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

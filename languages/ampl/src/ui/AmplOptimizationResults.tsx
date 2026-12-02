@@ -415,9 +415,9 @@ export const AmplOptimizationResults: React.FC<AmplOptimizationResultsProps> = (
               style={{
                 padding: "5px 12px",
                 borderRadius: 6,
-                border: `1px solid ${active ? "#0d9488" : borderCol}`,
-                backgroundColor: active ? "rgba(13, 148, 136, 0.16)" : cardBg,
-                color: active ? "#2dd4bf" : textPrimary,
+                border: `1px solid ${active ? "var(--ms-brand, #0891b2)" : borderCol}`,
+                backgroundColor: active ? "var(--ms-brand-soft, rgba(8, 145, 178, 0.14))" : cardBg,
+                color: active ? "var(--ms-brand, #0891b2)" : textPrimary,
                 fontSize: 12,
                 fontWeight: active ? 700 : 500,
                 cursor: "pointer",

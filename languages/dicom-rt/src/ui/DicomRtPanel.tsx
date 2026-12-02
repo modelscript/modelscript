@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import {
@@ -55,6 +57,29 @@ export const DicomRtPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc, activeTab]);
+
+  const structures = computed.doc?.structures ?? [];
+  type StructureRow = (typeof structures)[number];
+
+  const structureColumns = useMemo<PanelDataGridColumn<StructureRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "ROI Name",
+        mono: true,
+        sortValue: (s) => s.name,
+        render: (s) => <strong>{s.name}</strong>,
+      },
+      {
+        key: "interpretedType",
+        label: "Type",
+        mono: true,
+        sortValue: (s) => s.interpretedType ?? "",
+        render: (s) => <span style={{ color: "var(--ms-text-2)" }}>{s.interpretedType ?? "—"}</span>,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
@@ -115,27 +140,16 @@ export const DicomRtPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "structures" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>ROI Name</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.structures ?? []).map((s, idx) => (
-                <tr
-                  key={`${s.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{s.name}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{s.interpretedType ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={structures}
+          columns={structureColumns}
+          rowKey={(s, idx) => `${s.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine ? (s) => s.range?.startLine && host.onRevealLine?.(s.range.startLine, s.name) : undefined
+          }
+          searchPlaceholder="Filter ROI structures by name or type…"
+          emptyMessage="No DICOM-RT ROI structures parsed."
+        />
       )}
     </PanelShell>
   );

@@ -60,12 +60,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -75,7 +89,18 @@ export interface LspHover {
   };
 }
 
+function trimmedLineSpan(lines: string[], lineIdx: number): { line: number; startChar: number; endChar: number } {
+  const safeLine = Math.max(0, Math.min(Math.max(0, lines.length - 1), lineIdx));
+  const raw = lines[safeLine] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, raw.length);
+  return { line: safeLine, startChar, endChar };
+}
+
 export function validateEclipse(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     try {
       getOrLoadLanguageWasmParser("eclipse", import.meta.url, createWasmParserSync).parse(text);
@@ -87,9 +112,12 @@ export function validateEclipse(text: string): LspDiagnostic[] {
 
     return diags.map((d) => {
       const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
+      const lineSpan = trimmedLineSpan(lines, line);
+      const col = d.range ? Math.max(0, d.range.startColumn - 1) : lineSpan.startChar;
+      const endLine = d.range ? Math.max(line, d.range.endLine - 1) : lineSpan.line;
+      const endLineSpan = trimmedLineSpan(lines, endLine);
+      const rawEndCol = d.range ? Math.max(0, d.range.endColumn - 1) : endLineSpan.endChar;
+      const endCol = endLine === line ? Math.max(col + 1, rawEndCol) : rawEndCol;
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
@@ -104,18 +132,25 @@ export function validateEclipse(text: string): LspDiagnostic[] {
         code: `M${d.code}`,
         source: "eclipse-linter",
         message: d.message,
+        ...(d.rule !== undefined ? { rule: d.rule } : {}),
+        ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
+    const firstSpan = trimmedLineSpan(lines, 0);
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: firstSpan.line, character: firstSpan.startChar },
+          end: { line: firstSpan.line, character: firstSpan.endChar },
         },
         severity: 1,
         code: "M8700",
+        rule: "syntax-error",
         source: "eclipse-parser",
         message: `ECLIPSE parse error: ${message}`,
       },

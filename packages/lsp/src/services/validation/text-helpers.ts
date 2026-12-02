@@ -11,14 +11,30 @@ export interface WasmLintDiagnostic {
   code?: string | number;
   lintName?: string;
   severity?: number;
+  rule?: string;
+  tags?: Array<number | string>;
 }
 
 export interface EngineLintDiagnosticLike {
   startOffset: number;
   endOffset: number;
-  severity: "error" | "warning" | "info" | string;
+  severity: "error" | "warning" | "info" | "hint" | string;
   code?: string | number | undefined;
   lintName?: string | undefined;
+  rule?: string | undefined;
+  tags?: Array<"unnecessary" | "deprecated" | number | string> | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
   message: string;
 }
 

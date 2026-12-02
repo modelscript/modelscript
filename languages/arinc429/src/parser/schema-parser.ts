@@ -277,5 +277,6 @@ export function parseArinc429(source: string): Arinc429Document {
     labels,
     frames,
     parseErrors,
+    rawText: source,
   };
 }

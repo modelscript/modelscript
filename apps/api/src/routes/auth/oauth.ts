@@ -8,6 +8,7 @@ import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, isAccountBlocked, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { isPublicDbModeEnabled, makePublicPlaceholderEmail } from "../../util/public-db-mode.js";
 import { evaluateRegistrationPolicy } from "../../util/registration-policy.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
@@ -336,6 +337,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       remoteDomain,
     } = exchangeResult.profile;
 
+    const publicDbMode = isPublicDbModeEnabled();
+    const effectiveEmail = publicDbMode ? makePublicPlaceholderEmail(provider, providerUserId) : email;
+    const effectiveAccessToken = publicDbMode ? undefined : accessToken;
+    const effectiveRefreshToken = publicDbMode ? undefined : refreshToken;
+    const effectiveExpiresAt = publicDbMode ? undefined : expiresAt;
+
     try {
       if (stateData?.action === "link" && stateData.userId) {
         // Handle Account Linking
@@ -352,9 +359,18 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
 
         const existingLink = database.getOAuthAccountByUserId(userId, provider);
         if (existingLink) {
-          database.updateOAuthTokens(userId, provider, accessToken, refreshToken, expiresAt);
+          if (!publicDbMode) {
+            database.updateOAuthTokens(userId, provider, accessToken, refreshToken, expiresAt);
+          }
         } else {
-          database.linkOAuthAccount(userId, provider, providerUserId, accessToken, refreshToken, expiresAt);
+          database.linkOAuthAccount(
+            userId,
+            provider,
+            providerUserId,
+            effectiveAccessToken,
+            effectiveRefreshToken,
+            effectiveExpiresAt,
+          );
         }
 
         res.redirect(`${frontendUrl}/settings?success=Linked${provider}`);
@@ -372,27 +388,35 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           res.status(403).json({ error: `Account is ${user.status}. Please contact support.` });
           return;
         }
-        database.updateOAuthTokens(userId, provider, accessToken, refreshToken, expiresAt);
+        if (!publicDbMode) {
+          database.updateOAuthTokens(userId, provider, accessToken, refreshToken, expiresAt);
+        }
       } else {
         // Pre-Account Takeover Defense:
         // Do not auto-link unauthenticated logins to existing accounts by remote actorUrl or email.
         // If an account already exists with that email or actorUrl, require logging in with existing credentials first.
         const existingByActor = provider === "fediverse" && actorUrl ? database.getUserByActorUrl(actorUrl) : undefined;
-        const existing = existingByActor || database.getUserByEmail(email);
+        const existing = existingByActor || database.getUserByEmail(effectiveEmail);
         if (existing) {
           if (isAccountBlocked(existing.status)) {
             res.status(403).json({ error: `Account is ${existing.status}. Please contact support.` });
             return;
           }
           if (existing.password_hash) {
-            res.redirect(`${frontendUrl}/login?error=AccountExistsWithPassword&email=${encodeURIComponent(email)}`);
+            res.redirect(
+              `${frontendUrl}/login?error=AccountExistsWithPassword&email=${encodeURIComponent(effectiveEmail)}`,
+            );
             return;
           }
-          res.redirect(`${frontendUrl}/login?error=AccountAlreadyExists&email=${encodeURIComponent(email)}`);
+          res.redirect(`${frontendUrl}/login?error=AccountAlreadyExists&email=${encodeURIComponent(effectiveEmail)}`);
           return;
         } else {
           const inviteParam = typeof req.query["invite"] === "string" ? req.query["invite"].trim() : undefined;
-          const policy = evaluateRegistrationPolicy(database, { email, inviteCode: inviteParam, provider });
+          const policy = evaluateRegistrationPolicy(database, {
+            email: effectiveEmail,
+            inviteCode: inviteParam,
+            provider,
+          });
           if (!policy.allowed) {
             const errCode = policy.errorCode || "RegistrationRestricted";
             res.redirect(
@@ -411,7 +435,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
               finalUsername = `${username}_${crypto.randomInt(1000, 10000)}`;
             }
           }
-          user = database.registerFederatedUser(finalUsername, email, provider, providerUserId, {
+          user = database.registerFederatedUser(finalUsername, effectiveEmail, provider, providerUserId, {
             accountType: provider === "fediverse" ? "community_federated" : "user",
             displayName: remoteDisplayName || username,
             avatarUrl: remoteAvatar || undefined,
@@ -419,7 +443,9 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
             remoteDomain: remoteDomain || undefined,
             actorUrl: actorUrl || undefined,
           });
-          database.updateOAuthTokens(user.id, provider, accessToken, refreshToken, expiresAt);
+          if (!publicDbMode) {
+            database.updateOAuthTokens(user.id, provider, accessToken, refreshToken, expiresAt);
+          }
         }
       }
 
@@ -440,7 +466,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           {
             id: fullUser.id,
             username: fullUser.username,
-            email: fullUser.email,
+            email: publicDbMode ? effectiveEmail : fullUser.email,
             scope: "2fa_challenge",
             purpose: "2fa_challenge",
             tokenVersion: ("token_version" in fullUser ? fullUser.token_version : undefined) ?? 1,
@@ -459,7 +485,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         {
           id: fullUser.id,
           username: fullUser.username,
-          email: fullUser.email,
+          email: publicDbMode ? effectiveEmail : fullUser.email,
           tokenVersion: ("token_version" in fullUser ? fullUser.token_version : undefined) ?? 1,
         },
         JWT_SECRET,
@@ -470,14 +496,16 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
 
       setSessionCookie(res, token);
 
-      database.logAudit({
-        actorId: fullUser.id,
-        action: "auth_login_success",
-        resourceType: "auth",
-        resourceId: String(fullUser.id),
-        ipAddress: getClientIp(req),
-        details: { method: "oauth", provider },
-      });
+      if (!publicDbMode) {
+        database.logAudit({
+          actorId: fullUser.id,
+          action: "auth_login_success",
+          resourceType: "auth",
+          resourceId: String(fullUser.id),
+          ipAddress: getClientIp(req),
+          details: { method: "oauth", provider },
+        });
+      }
 
       const exchangeCode = issueOAuthExchangeCode({ token });
       // Redirect back to the frontend SPA with a short-lived one-time code

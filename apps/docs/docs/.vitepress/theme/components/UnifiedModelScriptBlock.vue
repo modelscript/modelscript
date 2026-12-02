@@ -17,7 +17,7 @@ const props = withDefaults(
     description?: string;
     badge?: string;
     height?: string;
-    initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm";
+    initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm" | "preview";
     slmDatasetsUrl?: string;
     slmWasmUrl?: string;
     highlightedLines?: string[];

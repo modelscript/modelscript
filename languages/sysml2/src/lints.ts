@@ -269,12 +269,27 @@ export const definitionLints = {
       const prev = seen.get(child.name);
       if (prev) {
         const dupRange = child.fieldRanges?.["declaredName"] ?? child.fieldRanges?.["name"];
+        const prevRange = prev.fieldRanges?.["declaredName"] ?? prev.fieldRanges?.["name"];
+        const prevStart = prevRange?.startOffset ?? prev.startOffset;
+        const prevEnd = prevRange?.endOffset ?? prev.endOffset;
         return warning(SysML2ErrorCode.DUPLICATE_MEMBER.message(child.name, self.name), {
           code: SysML2ErrorCode.DUPLICATE_MEMBER.code,
+          rule: SysML2ErrorCode.DUPLICATE_MEMBER.rule,
           field: "declaredName",
           ...(dupRange
             ? { startOffset: dupRange.startOffset, endOffset: dupRange.endOffset }
             : { startOffset: child.startOffset, endOffset: child.endOffset }),
+          ...(prevEnd > prevStart
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous declaration of '${prev.name}' in '${self.name}'.`,
+                    startOffset: prevStart,
+                    endOffset: prevEnd,
+                  },
+                ],
+              }
+            : {}),
         });
       }
       seen.set(child.name, child);
@@ -1279,17 +1294,23 @@ export const actionCommonLints = {
     const res = checkActivitySoundnessForSymbol(db, self);
     if (res.diagnostics.length > 0) {
       const results = res.diagnostics.map((d) => {
-        const code =
-          d.rule === "unreachable-action"
-            ? SysML2ErrorCode.ACTIVITY_CFA_UNREACHABLE.code
-            : d.rule === "use-before-def" || d.rule === "definite-output-assignment"
-              ? SysML2ErrorCode.DEFINITE_ASSIGNMENT_VIOLATION.code
-              : SysML2ErrorCode.ACTIVITY_SOUNDNESS_VIOLATION.code;
+        const isUnreachable = d.rule === "unreachable-action";
+        const errDef = isUnreachable
+          ? SysML2ErrorCode.ACTIVITY_CFA_UNREACHABLE
+          : d.rule === "use-before-def" || d.rule === "definite-output-assignment"
+            ? SysML2ErrorCode.DEFINITE_ASSIGNMENT_VIOLATION
+            : SysML2ErrorCode.ACTIVITY_SOUNDNESS_VIOLATION;
         const emitFn = d.severity === "warning" ? warning : error;
+        const tags = d.tags ?? (isUnreachable ? ["unnecessary" as const] : undefined);
         return emitFn(d.message, {
-          code,
+          code: errDef.code,
+          rule: errDef.rule,
           startOffset: d.startOffset ?? self.startOffset,
           endOffset: d.endOffset ?? self.endOffset,
+          ...(tags && tags.length > 0 ? { tags } : {}),
+          ...(d.relatedInformation && d.relatedInformation.length > 0
+            ? { relatedInformation: d.relatedInformation }
+            : {}),
         });
       });
       return results.length === 1 ? results[0]! : results;
@@ -1332,9 +1353,14 @@ export const actionCommonLints = {
         const emitFn = myErr.severity === "warning" ? warning : error;
         return emitFn(myErr.message, {
           code: SysML2ErrorCode.INTERPROCEDURAL_CONTRACT_VIOLATION.code,
+          rule: SysML2ErrorCode.INTERPROCEDURAL_CONTRACT_VIOLATION.rule,
           ...(myErr.startOffset !== undefined && myErr.endOffset !== undefined
             ? { startOffset: myErr.startOffset, endOffset: myErr.endOffset }
             : { field: "declaredName" }),
+          ...(myErr.tags && myErr.tags.length > 0 ? { tags: myErr.tags } : {}),
+          ...(myErr.relatedInformation && myErr.relatedInformation.length > 0
+            ? { relatedInformation: myErr.relatedInformation }
+            : {}),
         });
       }
     }
@@ -1435,6 +1461,7 @@ export const actionCommonLints = {
         results.push(
           error(SysML2ErrorCode.DECISION_TABLE_NONDETERMINISTIC.message(decideName, pairStr), {
             code: SysML2ErrorCode.DECISION_TABLE_NONDETERMINISTIC.code,
+            rule: SysML2ErrorCode.DECISION_TABLE_NONDETERMINISTIC.rule,
             ...rangeOpt,
           }),
         );
@@ -1443,6 +1470,8 @@ export const actionCommonLints = {
         results.push(
           warning(SysML2ErrorCode.DECISION_TABLE_DEAD_BRANCH.message(decideName, dtRes.deadBranches.join(", ")), {
             code: SysML2ErrorCode.DECISION_TABLE_DEAD_BRANCH.code,
+            rule: SysML2ErrorCode.DECISION_TABLE_DEAD_BRANCH.rule,
+            tags: ["unnecessary"],
             ...rangeOpt,
           }),
         );
@@ -1456,6 +1485,7 @@ export const actionCommonLints = {
             ),
             {
               code: SysML2ErrorCode.DECISION_TABLE_NON_EXHAUSTIVE.code,
+              rule: SysML2ErrorCode.DECISION_TABLE_NON_EXHAUSTIVE.rule,
               ...rangeOpt,
             },
           ),
@@ -1503,13 +1533,15 @@ export const actionUsageLints = {
 export const requirementStructuralLints = {
   requirementWithoutConstraint: (db: QueryDB, self: SymbolEntry) => {
     if (metaStr(self, "isAbstract") === "true") return null;
-    const assumes = db
-      .childrenOf(self.id)
-      .filter((c) => c.ruleName === "RequirementConstraintUsage" && metaStr(c, "constraintKind") === "assume");
-    const requires = db
-      .childrenOf(self.id)
-      .filter((c) => c.ruleName === "RequirementConstraintUsage" && metaStr(c, "constraintKind") === "require");
-    if (assumes.length === 0 && requires.length === 0 && self.name) {
+    const children = db.childrenOf(self.id);
+    const hasConstraintChild = children.some(
+      (c) =>
+        c.ruleName === "RequirementConstraintUsage" ||
+        c.ruleName === "RequirementConstraintMember" ||
+        (c.ruleName === "ConstraintUsage" &&
+          (metaStr(c, "constraintKind") === "assume" || metaStr(c, "constraintKind") === "require")),
+    );
+    if (!hasConstraintChild && self.name) {
       return info(`Requirement '${self.name}' has no assume or require constraints`, {
         code: SysML2ErrorCode.REQUIREMENT_WITHOUT_CONSTRAINT.code,
         field: "declaredName",
@@ -1607,8 +1639,7 @@ export const packageTraceabilityLints = {
   },
   ontologicalInconsistency: (db: QueryDB, self: SymbolEntry) => {
     let consistency:
-      | { isConsistent: boolean; minimalConflictCore?: readonly { type?: string | undefined }[] | undefined }
-      | undefined;
+      { isConsistent: boolean; minimalConflictCore?: readonly { type?: string | undefined }[] | undefined } | undefined;
     try {
       consistency = db.query("ontologyConsistency", self.id);
     } catch {
@@ -1700,9 +1731,29 @@ export const enumValueLints = {
       .filter((c) => c.ruleName === "EnumeratedValue" && c.name === self.name);
     if (siblings.length > 1 && siblings[0]?.id !== self.id) {
       const parentSym = db.symbol(self.parentId);
+      const firstSym = siblings[0]!;
+      const firstRange = firstSym.fieldRanges?.["declaredName"] ?? firstSym.fieldRanges?.["name"];
+      const firstStart = firstRange?.startOffset ?? firstSym.startOffset;
+      const firstEnd = firstRange?.endOffset ?? firstSym.endOffset;
+      const selfRange = self.fieldRanges?.["declaredName"] ?? self.fieldRanges?.["name"];
       return warning(SysML2ErrorCode.DUPLICATE_MEMBER.message(self.name, parentSym?.name || "enum"), {
         code: SysML2ErrorCode.DUPLICATE_MEMBER.code,
+        rule: SysML2ErrorCode.DUPLICATE_MEMBER.rule,
         field: "declaredName",
+        ...(selfRange
+          ? { startOffset: selfRange.startOffset, endOffset: selfRange.endOffset }
+          : { startOffset: self.startOffset, endOffset: self.endOffset }),
+        ...(firstEnd > firstStart
+          ? {
+              relatedInformation: [
+                {
+                  message: `First declaration of enumeration literal '${firstSym.name}'.`,
+                  startOffset: firstStart,
+                  endOffset: firstEnd,
+                },
+              ],
+            }
+          : {}),
       });
     }
     return null;
@@ -2136,12 +2187,13 @@ export const transitionUsageLints = {
         self.name && self.name !== "<anonymous>" && self.name !== "TransitionUsage" ? self.name : "transition";
       const cst = db.cstNode(self.id) as CSTNode | null;
       const guardNode = cst?.childForFieldName?.("guard") as
-        | (CSTNode & { startIndex?: number; endIndex?: number; startOffset?: number; endOffset?: number })
-        | undefined;
+        (CSTNode & { startIndex?: number; endIndex?: number; startOffset?: number; endOffset?: number }) | undefined;
       const gStart = guardNode?.startIndex ?? guardNode?.startOffset;
       const gEnd = guardNode?.endIndex ?? guardNode?.endOffset;
       return warning(SysML2ErrorCode.DEAD_STATE_TRANSITION.message(transName), {
         code: SysML2ErrorCode.DEAD_STATE_TRANSITION.code,
+        rule: SysML2ErrorCode.DEAD_STATE_TRANSITION.rule,
+        tags: ["unnecessary"],
         ...(typeof gStart === "number" && typeof gEnd === "number" && gEnd > gStart
           ? { startOffset: gStart, endOffset: gEnd }
           : self.fieldRanges?.["declaredName"]
@@ -2168,11 +2220,28 @@ export const transitionUsageLints = {
     if (!reachable.has(myComp.source)) {
       const transName =
         self.name && self.name !== "<anonymous>" && self.name !== "TransitionUsage" ? self.name : "transition";
+      const srcSym = stateSiblings.find((s) => s.name === myComp.source);
+      const srcRange = srcSym?.fieldRanges?.["declaredName"] ?? srcSym?.fieldRanges?.["name"];
+      const srcStart = srcRange?.startOffset ?? srcSym?.startOffset;
+      const srcEnd = srcRange?.endOffset ?? srcSym?.endOffset;
       return warning(SysML2ErrorCode.STATE_TRANSITION_UNREACHABLE.message(transName, myComp.source), {
         code: SysML2ErrorCode.STATE_TRANSITION_UNREACHABLE.code,
+        rule: SysML2ErrorCode.STATE_TRANSITION_UNREACHABLE.rule,
+        tags: ["unnecessary"],
         ...(self.fieldRanges?.["declaredName"]
           ? { field: "declaredName" }
           : { startOffset: self.startOffset, endOffset: self.endOffset }),
+        ...(srcSym && typeof srcStart === "number" && typeof srcEnd === "number" && srcEnd > srcStart
+          ? {
+              relatedInformation: [
+                {
+                  message: `Source state '${myComp.source}' is unreachable from the initial state.`,
+                  startOffset: srcStart,
+                  endOffset: srcEnd,
+                },
+              ],
+            }
+          : {}),
       });
     }
     return null;

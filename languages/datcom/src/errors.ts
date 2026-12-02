@@ -14,6 +14,9 @@ export interface DatcomDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   group?: string | undefined;
 }
 

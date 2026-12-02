@@ -19,6 +19,8 @@ export const segyLanguage = language({
   },
   errorCodes: SegyErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     TextualHeader: ($) => repeat($["Card"]!),
 

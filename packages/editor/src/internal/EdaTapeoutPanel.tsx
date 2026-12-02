@@ -289,14 +289,27 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
   }, [verilogSource, dialect, unsafeStateInput]);
 
   const isDark = colorMode === "dark";
-  const cardBg = isDark ? "#0f172a" : "#f8fafc";
-  const borderCol = isDark ? "#334155" : "#cbd5e1";
+  const cardBg = isDark ? "var(--ms-bg-alt, #0f172a)" : "var(--ms-bg-alt, #f8fafc)";
+  const borderCol = isDark ? "var(--ms-border, #334155)" : "var(--ms-border, #cbd5e1)";
+  const controlBg = isDark ? "var(--ms-bg, #161b22)" : "var(--ms-bg, #ffffff)";
+  const failFg = isDark ? "var(--ms-status-fail-fg, #f87171)" : "var(--ms-status-fail-fg, #be123c)";
+  const warnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #b45309)";
+  const passFg = isDark ? "var(--ms-status-pass-fg, #4ade80)" : "var(--ms-status-pass-fg, #15803d)";
+
+  const controlStyle: React.CSSProperties = {
+    padding: "4px 8px",
+    borderRadius: 6,
+    border: `1px solid ${borderCol}`,
+    background: controlBg,
+    color: "var(--ms-text-1, inherit)",
+    fontSize: 12,
+  };
 
   const tabButtonStyle = (tab: StudioTab): React.CSSProperties => ({
     padding: "5px 10px",
     borderRadius: 6,
-    border: `1px solid ${activeTab === tab ? "#38bdf8" : borderCol}`,
-    background: activeTab === tab ? "rgba(56,189,248,0.18)" : "transparent",
+    border: `1px solid ${activeTab === tab ? "var(--ms-brand, #0891b2)" : borderCol}`,
+    background: activeTab === tab ? "var(--ms-brand-soft, rgba(8,145,178,0.14))" : "transparent",
     color: "inherit",
     fontWeight: activeTab === tab ? 600 : 400,
     cursor: "pointer",
@@ -304,7 +317,22 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
   });
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 12, fontSize: 12 }}>
+    <div
+      style={{
+        flex: 1,
+        minHeight: 0,
+        width: "100%",
+        height: "100%",
+        overflowY: "auto",
+        boxSizing: "border-box",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        padding: 12,
+        fontSize: 12,
+        color: "var(--ms-text-1, inherit)",
+      }}
+    >
       <div
         style={{
           display: "flex",
@@ -335,13 +363,31 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
       </div>
 
       {error && (
-        <div style={{ padding: 10, borderRadius: 6, background: "rgba(239,68,68,0.16)", color: "#fca5a5" }}>
+        <div
+          role="alert"
+          style={{
+            padding: 10,
+            borderRadius: 6,
+            background: "var(--ms-status-fail-bg, rgba(239,68,68,0.12))",
+            border: "1px solid var(--ms-status-fail-border, rgba(239,68,68,0.35))",
+            color: failFg,
+          }}
+        >
           Tapeout error: {error}
         </div>
       )}
 
       {activeNotice && (
-        <div style={{ padding: 8, borderRadius: 6, background: "rgba(245,158,11,0.15)", color: "#fcd34d" }}>
+        <div
+          role="status"
+          style={{
+            padding: 8,
+            borderRadius: 6,
+            background: "var(--ms-status-warn-bg, rgba(245,158,11,0.12))",
+            border: "1px solid var(--ms-status-warn-border, rgba(245,158,11,0.35))",
+            color: warnFg,
+          }}
+        >
           {activeNotice}
         </div>
       )}
@@ -375,7 +421,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                     if (nextTrk.corners[0]) setSelectedCornerId(nextTrk.corners[0].id);
                   }
                 }}
-                style={{ padding: "3px 6px", borderRadius: 4 }}
+                style={controlStyle}
               >
                 {Object.values(BUILTIN_PDK_MANIFESTS).map((m) => (
                   <option key={m.id} value={m.id}>
@@ -391,7 +437,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                   setSelectedTrackId(e.target.value);
                   if (nextTrk?.corners[0]) setSelectedCornerId(nextTrk.corners[0].id);
                 }}
-                style={{ padding: "3px 6px", borderRadius: 4 }}
+                style={controlStyle}
               >
                 {activeManifest.tracks.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -403,7 +449,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 aria-label="PVT Corner"
                 value={activeCorner.id}
                 onChange={(e) => setSelectedCornerId(e.target.value)}
-                style={{ padding: "3px 6px", borderRadius: 4 }}
+                style={controlStyle}
               >
                 {activeTrack.corners.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -460,7 +506,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                     setMspdkNotice(undefined);
                     setLocalMspdk(null);
                   }}
-                  style={{ padding: "3px 7px", borderRadius: 4, cursor: "pointer" }}
+                  style={{ ...controlStyle, cursor: "pointer" }}
                 >
                   Clear Local PDK
                 </button>
@@ -474,12 +520,8 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                     onChange={(e) => setCustomMirrorUrl(e.target.value)}
                     placeholder="Optional mirror URL (S3 / GitHub)"
                     style={{
+                      ...controlStyle,
                       width: 190,
-                      padding: "3px 6px",
-                      borderRadius: 4,
-                      border: `1px solid ${borderCol}`,
-                      background: "transparent",
-                      color: "inherit",
                       fontFamily: "monospace",
                       fontSize: 11,
                     }}
@@ -502,7 +544,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                         .then(() => pdkClient.pinTrackOffline(activeTrack.id, activeCorner.id))
                         .catch(() => {});
                     }}
-                    style={{ padding: "3px 7px", borderRadius: 4, cursor: "pointer" }}
+                    style={{ ...controlStyle, cursor: "pointer" }}
                   >
                     Pin Offline
                   </button>
@@ -515,7 +557,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                         setRebuildNonce((n) => n + 1);
                       });
                     }}
-                    style={{ padding: "3px 7px", borderRadius: 4, cursor: "pointer" }}
+                    style={{ ...controlStyle, cursor: "pointer" }}
                   >
                     Clear Cache
                   </button>
@@ -544,9 +586,10 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 />
               </label>
               <select
+                aria-label="Die Visual Style"
                 value={dieStyle}
                 onChange={(e) => setDieStyle(e.target.value as GdsiiDieStyle)}
-                style={{ padding: "3px 6px", borderRadius: 4 }}
+                style={controlStyle}
               >
                 <option value="optical-microscope">Optical Microscope</option>
                 <option value="vintage-nmos">Vintage 1975 NMOS</option>
@@ -555,22 +598,24 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 <option value="sem">SEM Topographic</option>
               </select>
               <select
+                aria-label="Technology Metal Stack Profile"
                 value={techProfile}
                 onChange={(e) => {
                   const next = e.target.value as "modern" | "classic" | "vintage-nmos";
                   setTechProfile(next);
                   if (next === "vintage-nmos") setDieStyle("vintage-nmos");
                 }}
-                style={{ padding: "3px 6px", borderRadius: 4 }}
+                style={controlStyle}
               >
                 <option value="modern">Tech: Modern (M1–M4)</option>
                 <option value="classic">Tech: Classic (Low M4)</option>
                 <option value="vintage-nmos">Tech: Vintage 1975 NMOS</option>
               </select>
               <select
+                aria-label="Standard Cell Placer Mode"
                 value={placerMode}
                 onChange={(e) => setPlacerMode(e.target.value as "auto" | "force" | "electrostatic")}
-                style={{ padding: "3px 6px", borderRadius: 4 }}
+                style={controlStyle}
               >
                 <option value="auto">Placer: Auto (&gt;200 ePlace)</option>
                 <option value="force">Placer: Force-Directed</option>
@@ -583,11 +628,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                   setRebuildNonce((n) => n + 1);
                 }}
                 style={{
-                  padding: "3px 8px",
-                  borderRadius: 4,
-                  border: `1px solid ${borderCol}`,
-                  background: "transparent",
-                  color: "inherit",
+                  ...controlStyle,
                   cursor: "pointer",
                 }}
                 title="Bypass incremental Salsa cache and run a full cold RTL-to-GDSII rebuild"
@@ -626,7 +667,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => emitDownload(`${tapeout.moduleName}.gds`, tapeout.gdsBytes)}
-                  style={{ padding: "4px 8px", borderRadius: 4, cursor: "pointer" }}
+                  style={{ ...controlStyle, cursor: "pointer" }}
                 >
                   Export .gds
                 </button>
@@ -635,7 +676,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                   onClick={() =>
                     emitDownload(`${tapeout.moduleName}.def`, exportDef(tapeout.placement, tapeout.routing))
                   }
-                  style={{ padding: "4px 8px", borderRadius: 4, cursor: "pointer" }}
+                  style={{ ...controlStyle, cursor: "pointer" }}
                 >
                   Export .def
                 </button>
@@ -644,7 +685,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                   onClick={() =>
                     emitDownload(`${tapeout.moduleName}.spef`, exportSpef(tapeout.routing, tapeout.placement))
                   }
-                  style={{ padding: "4px 8px", borderRadius: 4, cursor: "pointer" }}
+                  style={{ ...controlStyle, cursor: "pointer" }}
                 >
                   Export .spef
                 </button>
@@ -694,13 +735,13 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
               </div>
               <div style={{ padding: 8, borderRadius: 6, background: cardBg, border: `1px solid ${borderCol}` }}>
                 <div style={{ opacity: 0.7 }}>SAT LEC</div>
-                <strong style={{ color: tapeout.lec?.equivalent ? "#4ade80" : "#f87171" }}>
+                <strong style={{ color: tapeout.lec?.equivalent ? passFg : failFg }}>
                   {tapeout.lec?.equivalent ? "EQUIVALENT" : "FAILED"}
                 </strong>
               </div>
               <div style={{ padding: 8, borderRadius: 6, background: cardBg, border: `1px solid ${borderCol}` }}>
                 <div style={{ opacity: 0.7 }}>Affine WNS / Fmax</div>
-                <strong style={{ color: sta.wnsNs >= 0 ? "#4ade80" : "#f87171" }}>
+                <strong style={{ color: sta.wnsNs >= 0 ? passFg : failFg }}>
                   {sta.wnsNs.toFixed(3)} ns ({sta.maxFreqMHz.toFixed(0)} MHz)
                 </strong>
               </div>
@@ -836,7 +877,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                   setUploadedWaveform(null);
                   setUploadedFileName(null);
                 }}
-                style={{ padding: "4px 8px", borderRadius: 4, cursor: "pointer" }}
+                style={{ ...controlStyle, cursor: "pointer" }}
               >
                 Reset ({uploadedFileName ?? "VCD"})
               </button>
@@ -844,7 +885,16 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
           </div>
 
           {stlError && (
-            <div style={{ padding: 6, borderRadius: 4, background: "rgba(239,68,68,0.16)", color: "#fca5a5" }}>
+            <div
+              role="alert"
+              style={{
+                padding: 6,
+                borderRadius: 4,
+                background: "var(--ms-status-fail-bg, rgba(239,68,68,0.12))",
+                border: "1px solid var(--ms-status-fail-border, rgba(239,68,68,0.35))",
+                color: failFg,
+              }}
+            >
               STL parse error: {stlError}
             </div>
           )}
@@ -943,8 +993,10 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                       padding: "2px 8px",
                       borderRadius: 4,
                       fontFamily: "monospace",
-                      background: proof.isProvenInvariant ? "rgba(34,197,94,0.18)" : "rgba(239,68,68,0.18)",
-                      color: proof.isProvenInvariant ? "#4ade80" : "#f87171",
+                      background: proof.isProvenInvariant
+                        ? "var(--ms-status-pass-bg, rgba(34,197,94,0.14))"
+                        : "var(--ms-status-fail-bg, rgba(239,68,68,0.14))",
+                      color: proof.isProvenInvariant ? passFg : failFg,
                     }}
                   >
                     {proof.isProvenInvariant ? "IC3 SAFE INVARIANT" : "COUNTEREXAMPLE REACHABLE"}
@@ -952,7 +1004,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 </div>
                 <div style={{ opacity: 0.85 }}>{proof.summary}</div>
                 {proof.counterexampleStates && proof.counterexampleStates.length > 0 && (
-                  <div style={{ fontFamily: "monospace", fontSize: 11, color: "#fca5a5" }}>
+                  <div style={{ fontFamily: "monospace", fontSize: 11, color: failFg }}>
                     Witness Path: {proof.counterexampleStates.join(" -> ")}
                   </div>
                 )}

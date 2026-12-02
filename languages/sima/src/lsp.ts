@@ -4,7 +4,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { lowerSimaToDae } from "./dae/sima-to-dae.js";
-import { lintSimaProject } from "./lints/index.js";
+import { lintSimaProject, type SimaDiagnosticTag, type SimaRelatedLocation } from "./lints/index.js";
 import { parseSimaFile } from "./parser/index.js";
 import { simaToModelica, simaToSsp, simaToSysml2 } from "./projections/index.js";
 import { simulateCumminsDynamics } from "./solver/index.js";
@@ -60,10 +60,13 @@ export interface LspDocumentSymbol {
 
 export interface LspDiagnostic {
   range: LspRange;
-  severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
+  severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SimaDiagnosticTag[] | undefined;
+  relatedInformation?: SimaRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -164,6 +167,43 @@ function findSimaNeedleRange(cstIndex: SimaCstIndex, needle: string): LspRange {
   };
 }
 
+function findSimaOccurrences(cstIndex: SimaCstIndex, needle: string): LspRange[] {
+  if (!needle) return [];
+  const matches: LspRange[] = [];
+  for (const e of cstIndex.entries) {
+    if (!e.text.includes(needle)) continue;
+    const idx = e.colLine.indexOf(needle);
+    if (idx >= 0) {
+      matches.push({
+        start: { line: e.row, character: idx },
+        end: { line: e.row, character: idx + needle.length },
+      });
+    } else {
+      matches.push({
+        start: { line: e.row, character: e.startCol },
+        end: { line: e.row, character: Math.max(e.startCol + 1, e.endCol) },
+      });
+    }
+  }
+  return matches;
+}
+
+function firstNonEmptySimaRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return DEFAULT_RANGE;
+}
+
 /**
  * Validates a SIMO/RIFLEX or SIMA XML marine file and returns diagnostics.
  */
@@ -172,56 +212,59 @@ export function validateSima(content: string, uri: string = "model.inp"): LspDia
     const model = parseSimaFile(content, uri);
     const diags = lintSimaProject(model);
     const cstIndex = buildSimaCstIndex(content);
+    const firstEntry = cstIndex.entries[0];
+    const fallbackRange: LspRange = firstEntry
+      ? {
+          start: { line: firstEntry.row, character: firstEntry.startCol },
+          end: { line: firstEntry.row, character: Math.max(firstEntry.startCol + 1, firstEntry.endCol) },
+        }
+      : DEFAULT_RANGE;
 
     return diags.map((d) => {
       let range: LspRange;
+      let relatedInformation = d.relatedInformation;
       if (d.target) {
-        const found = cstIndex.entries.find((e) => e.text.includes(d.target!));
-        if (found) {
-          const idx = found.colLine.indexOf(d.target);
-          range =
-            idx >= 0
-              ? {
-                  start: { line: found.row, character: idx },
-                  end: { line: found.row, character: idx + d.target.length },
-                }
-              : {
-                  start: { line: found.row, character: found.startCol },
-                  end: { line: found.row, character: Math.max(found.startCol + 1, found.endCol) },
-                };
+        const occurrences = findSimaOccurrences(cstIndex, d.target);
+        if (d.rule === "duplicate-line-identifier" && occurrences.length >= 2) {
+          const prev = occurrences[0]!;
+          const dup = occurrences[1]!;
+          range = dup;
+          if (!relatedInformation || relatedInformation.length === 0) {
+            relatedInformation = [
+              {
+                message: `Previous declaration of line '${d.target}'.`,
+                line: prev.start.line + 1,
+                col: prev.start.character + 1,
+                endLine: prev.end.line + 1,
+                endCol: prev.end.character + 1,
+              },
+            ];
+          }
         } else {
-          const first = cstIndex.entries[0];
-          range = first
-            ? {
-                start: { line: first.row, character: first.startCol },
-                end: { line: first.row, character: Math.max(first.startCol + 1, first.endCol) },
-              }
-            : DEFAULT_RANGE;
+          range = occurrences[0] ?? fallbackRange;
         }
       } else {
-        const first = cstIndex.entries[0];
-        range = first
-          ? {
-              start: { line: first.row, character: first.startCol },
-              end: { line: first.row, character: Math.max(first.startCol + 1, first.endCol) },
-            }
-          : DEFAULT_RANGE;
+        range = fallbackRange;
       }
 
       return {
         range,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: String(d.code),
+        rule: d.rule,
         source: "modelscript-sima",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(relatedInformation ? { relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
     return [
       {
-        range: DEFAULT_RANGE,
+        range: firstNonEmptySimaRange(content),
         severity: 1,
         code: "M7000",
+        rule: "parse-error",
         source: "modelscript-sima",
         message: `Failed to parse SIMA model: ${err instanceof Error ? err.message : String(err)}`,
       },

@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import {
@@ -55,6 +57,16 @@ export const OpenSimPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc, activeTab]);
+
+  const bodies = computed.doc?.bodies ?? [];
+  type BodyRow = (typeof bodies)[number];
+  const bodyColumns = useMemo<PanelDataGridColumn<BodyRow>[]>(
+    () => [
+      { key: "name", label: "Body", mono: true, sortValue: (b) => b.name, render: (b) => <strong>{b.name}</strong> },
+      { key: "mass", label: "Mass (kg)", align: "right", mono: true, sortValue: (b) => b.mass, render: (b) => b.mass },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
@@ -115,27 +127,20 @@ export const OpenSimPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "bodies" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Body</th>
-                <th style={{ padding: "5px 6px" }}>Mass (kg)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.bodies ?? []).map((b, idx) => (
-                <tr
-                  key={`${b.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{b.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{b.mass}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={bodies}
+          columns={bodyColumns}
+          rowKey={(b, idx) => `${b.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine && bodies.some((b) => b.range?.startLine)
+              ? (b) => {
+                  if (b.range?.startLine) host.onRevealLine?.(b.range.startLine, b.name);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter OpenSim bodies by name…"
+          emptyMessage={computed.error ?? "No OpenSim bodies parsed."}
+        />
       )}
     </PanelShell>
   );

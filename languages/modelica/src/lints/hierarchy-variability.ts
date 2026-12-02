@@ -1999,6 +1999,7 @@ export const modelicaHierarchyLints: Record<string, CompilerLint> = {
     nodes: ["component_clause"],
     severity: "warning",
     code: 4123,
+    tags: ["unnecessary"],
     message: (target) => `Protected parameter '${target.text}' is declared but never referenced.`,
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       const paramId = getUnusedProtectedParameterNode(db, node, $);
@@ -2037,6 +2038,21 @@ export const modelicaHierarchyLints: Record<string, CompilerLint> = {
     code: 4146,
     message: (target) =>
       `Parameter '${target.text}' has no value and relies on default start value during initialization.`,
+    fixes: [
+      {
+        title: (target) => `Initialize parameter '${target.text}' with '= 0.0'`,
+        kind: "quickfix",
+        isPreferred: true,
+        generateEdit: (_db, _node, _$, ctx) => {
+          if (!ctx || !ctx.text || ctx.text.includes("=")) return null;
+          return {
+            startOffset: ctx.endOffset,
+            endOffset: ctx.endOffset,
+            newText: " = 0.0",
+          };
+        },
+      },
+    ],
     query: (db: CodeGraph, node: u32, $: ModelicaGrammarSymbols) => {
       let compClause: u32 = 0;
       let enclosingEl: u32 = 0;

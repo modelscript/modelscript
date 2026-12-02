@@ -8,11 +8,13 @@
 
 import type { DomainLintDiagnostic } from "@modelscript/runtime";
 import { Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
+import { mapDiagnosticTags, normalizeRelatedInformation } from "./validation/diagnostic-enrichment.js";
 import { findFirstNonWsIndex, findNextWordMatchIndex, splitLinesPreserve } from "./validation/text-helpers.js";
 
 function mapSeverity(sev: DomainLintDiagnostic["severity"]): DiagnosticSeverity {
   if (sev === "error") return DiagnosticSeverity.Error;
   if (sev === "warning") return DiagnosticSeverity.Warning;
+  if (sev === "hint") return DiagnosticSeverity.Hint;
   return DiagnosticSeverity.Information;
 }
 
@@ -79,6 +81,7 @@ export function toLspDomainDiagnostics(
   diags: readonly DomainLintDiagnostic[],
   resolveRange?: (entity?: string) => Range,
   sourceText?: string,
+  defaultUri = "",
 ): Diagnostic[] {
   const lines = sourceText !== undefined ? splitLinesPreserve(sourceText) : null;
   const lineStarts = sourceText !== undefined ? buildLineStarts(sourceText) : null;
@@ -107,12 +110,19 @@ export function toLspDomainDiagnostics(
       range = defaultRange;
     }
 
+    const tags = mapDiagnosticTags(d.tags, d.rule, d.message);
+    const relatedInformation =
+      d.relatedInformation && defaultUri ? normalizeRelatedInformation(d.relatedInformation, defaultUri) : undefined;
+
     return {
       range,
       severity: mapSeverity(d.severity),
       code: d.code,
       source: `modelscript/${d.rule}`,
       message: `[${d.code}] ${d.message}`,
+      ...(tags ? { tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
+      data: { rule: d.rule },
     };
   });
 }

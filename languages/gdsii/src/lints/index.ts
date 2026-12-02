@@ -91,10 +91,12 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
 
   // Build structure index and check GDS5006 duplicate structure names
   const structNames = new Set<string>();
+  const structByName = new Map<string, (typeof library.structures)[number]>();
   const refGraph = new Map<string, Set<string>>();
 
   for (const struct of library.structures) {
-    if (structNames.has(struct.name)) {
+    const priorStruct = structByName.get(struct.name);
+    if (priorStruct) {
       diagnostics.push({
         code: GdsiiErrorCode.DUPLICATE_STRUCTURE_NAME.code,
         id: GdsiiErrorCode.DUPLICATE_STRUCTURE_NAME.id,
@@ -105,7 +107,24 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
         line: struct.line,
         startOffset: struct.startOffset,
         endOffset: struct.endOffset,
+        ...(priorStruct.line !== undefined ||
+        (priorStruct.startOffset !== undefined && priorStruct.endOffset !== undefined)
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous structure '${priorStruct.name}' defined here.`,
+                  ...(priorStruct.startOffset !== undefined ? { startOffset: priorStruct.startOffset } : {}),
+                  ...(priorStruct.endOffset !== undefined ? { endOffset: priorStruct.endOffset } : {}),
+                  ...(priorStruct.line !== undefined
+                    ? { line: priorStruct.line, col: 1, endLine: priorStruct.line }
+                    : {}),
+                },
+              ],
+            }
+          : {}),
       });
+    } else {
+      structByName.set(struct.name, struct);
     }
     structNames.add(struct.name);
     if (!refGraph.has(struct.name)) {
@@ -362,6 +381,18 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
           structureName: struct.name,
           layer,
           line: si.line ?? sj.line,
+          ...(sj.line !== undefined && sj.line !== (si.line ?? sj.line)
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Adjacent layer ${layer} shape participating in spacing violation.`,
+                    line: sj.line,
+                    col: 1,
+                    endLine: sj.line,
+                  },
+                ],
+              }
+            : {}),
         });
       };
 

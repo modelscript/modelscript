@@ -19,6 +19,14 @@ import {
 import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
+import {
+  applyInlineSuppressions,
+  applySeverityProfile,
+  enrichDiagnosticMetadata,
+  filterCascadingSyntaxSubtreeDiagnostics,
+  mapDiagnosticTags,
+  normalizeRelatedInformation,
+} from "./diagnostic-enrichment.js";
 import { type PolyglotTreeLike, splitLinesPreserve } from "./text-helpers.js";
 
 export type StoredDocumentTree = NonNullable<ReturnType<DocumentManager["documentTrees"]["get"]>>["tree"];
@@ -32,6 +40,8 @@ export interface DiagnosticsFilterConfig {
   formalVerificationOnSave?: boolean | undefined;
   daeSingularityCheck?: boolean | undefined;
   showInformationalBadges?: boolean | undefined;
+  lintProfile?: "default" | "relaxed" | "strict" | "misra" | undefined;
+  unnecessaryAsHint?: boolean | undefined;
 }
 
 export interface ValidationEngineOps {
@@ -72,6 +82,23 @@ export interface RawPluginDiagnosticLike {
   severity?: number | string;
   code?: string | number;
   id?: string | number;
+  rule?: string;
+  tags?: Array<number | string>;
+  relatedInformation?: Array<{
+    message: string;
+    uri?: string;
+    range?: Range;
+    startOffset?: number;
+    endOffset?: number;
+    line?: number;
+    col?: number;
+    column?: number;
+    endLine?: number;
+    endCol?: number;
+    endColumn?: number;
+  }>;
+  data?: Record<string, unknown>;
+  codeDescription?: { href: string };
   message?: string;
   source?: string;
 }
@@ -133,6 +160,11 @@ export interface PolyglotValidatorContext {
   withWasmParserLock<T>(fn: () => T): Promise<T>;
   computeTokenEndCharacter(text: string, lineZero: number, colZero: number): number;
   parseIncrementalWasmTree(uri: string, langId: string, text: string, plugin?: LanguagePlugin): unknown | null;
+  collectSyntaxErrors?(
+    rootNode: unknown,
+    textDocument: TextDocument,
+    plugin?: LanguagePlugin,
+  ): { syntaxDiags: Diagnostic[]; wasmLintDiags: unknown[] };
   indexNativeDslDocument(uri: string, text: string, langId: string, languageDef?: unknown): boolean;
   createDefaultQueryEngine(langId: string, unifiedIndex: SymbolIndex, cstTreeWrapper: unknown): QueryEngine;
   syncWorkspaceStateAfterIndex(
@@ -163,12 +195,19 @@ export interface PolyglotValidatorContext {
 }
 
 /**
- * Applies user diagnostic configuration (`disabledRules`, `crossDomainDrift`, and `maxProblems` / `maxNumberOfProblems`).
+ * Applies user diagnostic configuration (`disabledRules`, `crossDomainDrift`, and `maxProblems` / `maxNumberOfProblems`),
+ * inline suppression directives (`modelscript-disable-next-line` / `modelscript-disable-line`), and metadata enrichment.
  */
 export function applyDiagnosticFiltersImpl(
   diagnosticsConfig: DiagnosticsFilterConfig,
   diagnostics: Diagnostic[],
+  context?: { text?: string | undefined; langId?: string | undefined; uri?: string | undefined },
 ): Diagnostic[] {
+  const afterSuppressions =
+    context?.text !== undefined
+      ? applyInlineSuppressions(diagnostics, context.text, context.langId ?? "general", context.uri)
+      : diagnostics;
+
   const disabledRaw = diagnosticsConfig.disabledRules;
   const disabledSet =
     Array.isArray(disabledRaw) && disabledRaw.length > 0
@@ -190,10 +229,10 @@ export function applyDiagnosticFiltersImpl(
     );
   };
 
-  let filtered = diagnostics;
+  let filtered = afterSuppressions;
   if (disabledSet || driftMode) {
     filtered = [];
-    for (const d of diagnostics) {
+    for (const d of afterSuppressions) {
       if (disabledSet) {
         const codeStr = d.code !== undefined ? String(d.code).toLowerCase() : "";
         const mCodeStr = typeof d.code === "number" ? `m${d.code}` : "";
@@ -227,21 +266,7 @@ export function applyDiagnosticFiltersImpl(
   const rawMax = diagnosticsConfig.maxProblems ?? diagnosticsConfig.maxNumberOfProblems;
   const limit = typeof rawMax === "number" && rawMax > 0 ? Math.floor(rawMax) : 1000;
   const capped = filtered.length > limit ? filtered.slice(0, limit) : filtered;
-  return capped.map((d) => {
-    if (d.codeDescription || d.code === undefined || d.code === null || d.code === "") return d;
-    const codeStr = typeof d.code === "number" ? `M${d.code}` : String(d.code);
-    if (
-      /^(M\d{4}|S\d{4}|X\d{4}|THREAD_[A-Z_]+|POLYGLOT_TWIN_DRIFT|division_by_zero|div_by_zero|math_domain|array_out_of_bounds)$/i.test(
-        codeStr,
-      )
-    ) {
-      return {
-        ...d,
-        codeDescription: { href: `https://modelscript.org/docs/diagnostics#${encodeURIComponent(codeStr)}` },
-      };
-    }
-    return d;
-  });
+  return capped.map((d) => applySeverityProfile(enrichDiagnosticMetadata(d, context?.langId), diagnosticsConfig));
 }
 
 /**
@@ -328,11 +353,29 @@ export function normalizePluginDiagnostics(
       severity = DiagnosticSeverity.Hint;
     }
     const diagCode = d.code ?? d.id;
+    const ruleSlug =
+      d.rule ??
+      (typeof d.data?.["rule"] === "string" ? d.data["rule"] : undefined) ??
+      (typeof diagCode === "string" && !/^\d+$/.test(diagCode) ? diagCode : undefined);
+    const message = d.message ?? "Diagnostic warning";
+    const tags = mapDiagnosticTags(d.tags, ruleSlug, message);
+    const relatedInformation = normalizeRelatedInformation(d.relatedInformation, textDocument.uri, (off) =>
+      textDocument.positionAt(off),
+    );
+    const mergedData: Record<string, unknown> = {
+      ...(d.data ?? {}),
+      ...(ruleSlug ? { rule: ruleSlug } : {}),
+      langId: sourceId,
+    };
     return {
       severity,
       range,
       ...(diagCode !== undefined ? { code: diagCode } : {}),
-      message: d.message ?? "Diagnostic warning",
+      ...(d.codeDescription ? { codeDescription: d.codeDescription } : {}),
+      ...(tags ? { tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
+      data: mergedData,
+      message,
       source: d.source ?? sourceId,
     };
   });
@@ -359,25 +402,53 @@ export async function validateCustomPluginDocumentImpl(
     if (isStale()) return true;
     const existingCached = ctx.documentManager.documentTrees.get(uri);
     const wasmTree = ctx.parseIncrementalWasmTree(uri, plugin.id, text, plugin);
+    const head = text
+      .slice(0, 512)
+      .replace(/^\uFEFF/, "")
+      .trimStart();
+    const isXmlDoc =
+      head.startsWith("<?xml") ||
+      /^<!DOCTYPE\b/i.test(head) ||
+      (head.startsWith("<") &&
+        (/\.(xml|reqif|reqifz|mdzip|mdxml|xmi|urdf|sdf|xacro|sbml|cellml|sedml|arxml|osim|aml|plcopen|xodr|xosc|qif|sbol|3mf|feb|scl|scd|icd|cid|pscx|owx|rdf)$/i.test(
+          uri,
+        ) ||
+          Boolean((plugin.languageDef as { grammar?: { xmlRules?: unknown } } | undefined)?.grammar?.xmlRules)));
+    const usesNativeXmlWasm = NATIVE_XML_WASM_LANGS.has(plugin.id) && text.length <= 2 * 1024 * 1024;
+    let wasmSyntaxDiags: Diagnostic[] = [];
+    const wasmRoot = (wasmTree as { rootNode?: unknown } | null | undefined)?.rootNode;
+    if (
+      wasmRoot &&
+      !(wasmTree as { __isXmlCstFallback?: boolean })?.__isXmlCstFallback &&
+      (!isXmlDoc || usesNativeXmlWasm) &&
+      typeof ctx.collectSyntaxErrors === "function"
+    ) {
+      try {
+        wasmSyntaxDiags = ctx.collectSyntaxErrors(wasmRoot, textDocument, plugin).syntaxDiags;
+      } catch {
+        // Best-effort syntax extraction from WASM CST
+      }
+    }
     const res = await (validateFn as (d: TextDocument, t?: unknown) => unknown)(textDocument, wasmTree ?? undefined);
     if (isStale()) return true;
     if (Array.isArray(res)) {
-      const diags = normalizePluginDiagnostics(res, plugin.id, text, textDocument, (t, l, c) =>
+      const rawCustomDiags = normalizePluginDiagnostics(res, plugin.id, text, textDocument, (t, l, c) =>
         ctx.computeTokenEndCharacter(t, l, c),
       );
-      const head = text
-        .slice(0, 512)
-        .replace(/^\uFEFF/, "")
-        .trimStart();
-      const isXmlDoc =
-        head.startsWith("<?xml") ||
-        /^<!DOCTYPE\b/i.test(head) ||
-        (head.startsWith("<") &&
-          (/\.(xml|reqif|reqifz|mdzip|mdxml|xmi|urdf|sdf|xacro|sbml|cellml|sedml|arxml|osim|aml|plcopen|xodr|xosc|qif|sbol|3mf|feb|scl|scd|icd|cid|pscx|owx|rdf)$/i.test(
-            uri,
-          ) ||
-            Boolean((plugin.languageDef as { grammar?: { xmlRules?: unknown } } | undefined)?.grammar?.xmlRules)));
-      const usesNativeXmlWasm = NATIVE_XML_WASM_LANGS.has(plugin.id) && text.length <= 2 * 1024 * 1024;
+      const customDiags =
+        wasmSyntaxDiags.length > 0
+          ? filterCascadingSyntaxSubtreeDiagnostics(rawCustomDiags, wasmSyntaxDiags)
+          : rawCustomDiags;
+      const diags: Diagnostic[] = [...wasmSyntaxDiags];
+      const seenSyntaxKeys = new Set(
+        wasmSyntaxDiags.map((d) => `${d.range.start.line}:${d.range.start.character}:${d.message}`),
+      );
+      for (const cd of customDiags) {
+        const key = `${cd.range.start.line}:${cd.range.start.character}:${cd.message}`;
+        if (!seenSyntaxKeys.has(key)) {
+          diags.push(cd);
+        }
+      }
       if (isXmlDoc && !usesNativeXmlWasm) {
         const xmlDoc = parseXmlSync(text);
         if (xmlDoc.errors.length > 0) {

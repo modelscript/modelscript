@@ -47,8 +47,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -88,16 +90,28 @@ const KEYWORD_DOCS: Record<string, string> = {
 export function validateUsgsDem(text: string): LspDiagnostic[] {
   const model = parseUsgsDem(text);
   const lints = lintUsgsDem(model);
+  const rawLines = text.split(/\r?\n/);
   return lints.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
-    const colIdx = Math.max(0, d.column - 1);
+    const lineIdx = Math.max(0, Math.min(rawLines.length - 1, d.line - 1));
+    const endLineIdx = Math.max(lineIdx, Math.min(rawLines.length - 1, d.endLine - 1));
+    const startLineText = rawLines[lineIdx] ?? "";
+    const endLineText = rawLines[endLineIdx] ?? "";
+    const firstNonWs = Math.max(0, startLineText.search(/\S/));
+    const colIdx = d.column > 1 ? Math.max(0, Math.min(d.column - 1, startLineText.length)) : firstNonWs;
+    const endColIdx =
+      endLineIdx === lineIdx
+        ? d.endColumn > d.column
+          ? Math.min(Math.max(colIdx + 1, d.endColumn - 1), Math.max(colIdx + 1, startLineText.trimEnd().length))
+          : Math.max(colIdx + 1, startLineText.trimEnd().length)
+        : Math.max(0, Math.min(d.endColumn - 1, endLineText.length));
     return {
       range: {
         start: { line: lineIdx, character: colIdx },
-        end: { line: Math.max(lineIdx, (d.endLine ?? d.line) - 1), character: colIdx + 20 },
+        end: { line: endLineIdx, character: endColIdx },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
       source: "usgs-dem",
       message: d.message,
     };

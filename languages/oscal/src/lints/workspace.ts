@@ -76,6 +76,18 @@ export function lintOscalWorkspace(workspace: WorkspaceDocumentInput, rootUri?: 
         rule: d.rule ?? "oscal-lint",
         severity: d.severity,
         message: d.message,
+        line: d.range.startLine,
+        column: d.range.startColumn,
+        endLine: d.range.endLine,
+        endColumn: d.range.endColumn,
+        range: {
+          startLine: d.range.startLine,
+          startColumn: d.range.startColumn,
+          endLine: d.range.endLine,
+          endColumn: d.range.endColumn,
+          startOffset: d.range.startOffset,
+          endOffset: d.range.endOffset,
+        },
       });
     }
 

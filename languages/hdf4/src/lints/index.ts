@@ -4,22 +4,70 @@ import { Hdf4ErrorCode, type Hdf4Diagnostic } from "../errors.js";
 import { decodeHdf4Binary } from "../parser/binary-codec.js";
 import { VALID_HDF4_DATA_TYPE_CODES, type Hdf4Document } from "../types.js";
 
+interface Hdf4Span {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findHdf4Span(
+  lines: string[] | null,
+  line1Based: number | undefined,
+  col1Based?: number,
+  ...tokens: string[]
+): Hdf4Span {
+  const safeLine = Math.max(1, line1Based ?? 1);
+  if (!lines || safeLine > lines.length) {
+    const firstTok = tokens.find((t) => t.length > 0);
+    const col = Math.max(1, col1Based ?? 1);
+    return {
+      line: safeLine,
+      column: col,
+      endLine: safeLine,
+      endColumn: firstTok ? col + firstTok.length : col + 1,
+    };
+  }
+  const raw = lines[safeLine - 1] ?? "";
+  const hashIdx = raw.indexOf("#");
+  const codePart = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+  for (const tok of tokens) {
+    if (!tok) continue;
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`(?<!\\S)${escaped}(?!\\S)|${escaped}`, "i").exec(codePart);
+    if (m && m.index !== undefined && m[0].length > 0) {
+      const col = m.index + 1;
+      return { line: safeLine, column: col, endLine: safeLine, endColumn: col + m[0].length };
+    }
+  }
+  const trimmed = codePart.trim();
+  const lead = codePart.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    const col = col1Based && col1Based > 1 ? col1Based : lead + 1;
+    const endCol = Math.max(col + 1, lead + 1 + trimmed.length);
+    return { line: safeLine, column: col, endLine: safeLine, endColumn: endCol };
+  }
+  const col = Math.max(1, col1Based ?? 1);
+  return { line: safeLine, column: col, endLine: safeLine, endColumn: Math.max(col + 1, raw.trimEnd().length + 1) };
+}
+
 /**
  * Validates a parsed `Hdf4Document` against NCSA HDF4 semantic & structural rules (`HDF1001`–`HDF5006`).
  */
 export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
   const diags: Hdf4Diagnostic[] = [];
+  const lines = doc.rawText !== undefined ? doc.rawText.split(/\r?\n/) : null;
 
   // 1. Propagate syntax / binary parse errors (HDF1001, HDF1002, HDF1003)
   for (const err of doc.parseErrors) {
+    const span = findHdf4Span(lines, err.line, err.column);
     if (err.code === Hdf4ErrorCode.INVALID_MAGIC.code) {
       diags.push({
         code: Hdf4ErrorCode.INVALID_MAGIC.code,
         rule: Hdf4ErrorCode.INVALID_MAGIC.rule,
         severity: Hdf4ErrorCode.INVALID_MAGIC.severity,
         message: err.message,
-        line: err.line,
-        column: err.column,
+        ...span,
       });
     } else if (err.code === Hdf4ErrorCode.TRUNCATED_DDH.code) {
       diags.push({
@@ -27,8 +75,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         rule: Hdf4ErrorCode.TRUNCATED_DDH.rule,
         severity: Hdf4ErrorCode.TRUNCATED_DDH.severity,
         message: err.message,
-        line: err.line,
-        column: err.column,
+        ...span,
       });
     } else {
       diags.push({
@@ -36,8 +83,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         rule: Hdf4ErrorCode.SYNTAX_ERROR.rule,
         severity: Hdf4ErrorCode.SYNTAX_ERROR.severity,
         message: Hdf4ErrorCode.SYNTAX_ERROR.message(err.message),
-        line: err.line,
-        column: err.column,
+        ...span,
       });
     }
   }
@@ -52,6 +98,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         rule: Hdf4ErrorCode.DUPLICATE_TAG_REF.rule,
         severity: Hdf4ErrorCode.DUPLICATE_TAG_REF.severity,
         message: Hdf4ErrorCode.DUPLICATE_TAG_REF.message(String(dd.tag), String(dd.ref)),
+        ...findHdf4Span(lines, 1, 1, `REF=${dd.ref}`, String(dd.ref)),
       });
     } else {
       seenTagRef.add(key);
@@ -68,8 +115,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.DUPLICATE_SDS_NAME.severity,
         message: Hdf4ErrorCode.DUPLICATE_SDS_NAME.message(sds.name),
         objectName: sds.name,
-        line: sds.location?.line,
-        column: sds.location?.column,
+        ...findHdf4Span(lines, sds.location?.line, sds.location?.column, sds.name),
       });
     } else {
       sdsNames.add(sds.name);
@@ -82,8 +128,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.INVALID_DATA_TYPE.severity,
         message: Hdf4ErrorCode.INVALID_DATA_TYPE.message(sds.name, String(sds.dataType)),
         objectName: sds.name,
-        line: sds.location?.line,
-        column: sds.location?.column,
+        ...findHdf4Span(lines, sds.location?.line, sds.location?.column, String(sds.dataType), sds.name),
       });
     }
 
@@ -98,8 +143,13 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
           severity: Hdf4ErrorCode.NON_POSITIVE_DIM.severity,
           message: Hdf4ErrorCode.NON_POSITIVE_DIM.message(sds.name, dim.name, String(dim.size)),
           objectName: sds.name,
-          line: dim.location?.line ?? sds.location?.line,
-          column: dim.location?.column ?? sds.location?.column,
+          ...findHdf4Span(
+            lines,
+            dim.location?.line ?? sds.location?.line,
+            dim.location?.column ?? sds.location?.column,
+            String(dim.size),
+            dim.name,
+          ),
         });
       } else {
         expectedCount *= dim.size;
@@ -117,8 +167,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
           String(expectedCount),
         ),
         objectName: sds.name,
-        line: sds.location?.line,
-        column: sds.location?.column,
+        ...findHdf4Span(lines, sds.location?.line, sds.location?.column, sds.name),
       });
     }
 
@@ -133,8 +182,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.NON_FINITE_DATA.severity,
         message: Hdf4ErrorCode.NON_FINITE_DATA.message(sds.name, String(nonFiniteCount)),
         objectName: sds.name,
-        line: sds.location?.line,
-        column: sds.location?.column,
+        ...findHdf4Span(lines, sds.location?.line, sds.location?.column, sds.name),
       });
     }
 
@@ -146,8 +194,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.MISSING_UNITS_ATTR.severity,
         message: Hdf4ErrorCode.MISSING_UNITS_ATTR.message(sds.name),
         objectName: sds.name,
-        line: sds.location?.line,
-        column: sds.location?.column,
+        ...findHdf4Span(lines, sds.location?.line, sds.location?.column, sds.name),
       });
     }
   }
@@ -166,8 +213,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.DUPLICATE_VGROUP_NAME.severity,
         message: Hdf4ErrorCode.DUPLICATE_VGROUP_NAME.message(vg.name),
         objectName: vg.name,
-        line: vg.location?.line,
-        column: vg.location?.column,
+        ...findHdf4Span(lines, vg.location?.line, vg.location?.column, vg.name),
       });
     } else {
       vgNames.add(vg.name);
@@ -182,8 +228,8 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.EMPTY_VGROUP.severity,
         message: Hdf4ErrorCode.EMPTY_VGROUP.message(vg.name),
         objectName: vg.name,
-        line: vg.location?.line,
-        column: vg.location?.column,
+        tags: ["unnecessary"],
+        ...findHdf4Span(lines, vg.location?.line, vg.location?.column, vg.name),
       });
     }
 
@@ -203,8 +249,12 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
           severity: Hdf4ErrorCode.UNDEFINED_VGROUP_MEMBER.severity,
           message: Hdf4ErrorCode.UNDEFINED_VGROUP_MEMBER.message(vg.name, m.name),
           objectName: vg.name,
-          line: m.location?.line ?? vg.location?.line,
-          column: m.location?.column ?? vg.location?.column,
+          ...findHdf4Span(
+            lines,
+            m.location?.line ?? vg.location?.line,
+            m.location?.column ?? vg.location?.column,
+            m.name,
+          ),
         });
       }
     }
@@ -235,8 +285,13 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
               severity: Hdf4ErrorCode.CYCLIC_VGROUP.severity,
               message: Hdf4ErrorCode.CYCLIC_VGROUP.message(cycle),
               objectName: vg.name,
-              line: vg.location?.line,
-              column: vg.location?.column,
+              ...findHdf4Span(
+                lines,
+                m.location?.line ?? vg.location?.line,
+                m.location?.column ?? vg.location?.column,
+                m.name,
+                vg.name,
+              ),
             });
           }
         } else if (c === 0) {
@@ -265,8 +320,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
           severity: Hdf4ErrorCode.INVALID_DATA_TYPE.severity,
           message: Hdf4ErrorCode.INVALID_DATA_TYPE.message(`${vd.name}.${f.name}`, String(f.dataType)),
           objectName: vd.name,
-          line: vd.location?.line,
-          column: vd.location?.column,
+          ...findHdf4Span(lines, vd.location?.line, vd.location?.column, f.name, vd.name),
         });
       }
       expectedWidth += Math.max(1, f.order);
@@ -286,8 +340,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
               String(expectedWidth),
             ),
             objectName: vd.name,
-            line: vd.location?.line,
-            column: vd.location?.column,
+            ...findHdf4Span(lines, vd.location?.line, vd.location?.column, vd.name),
           });
         }
       }
@@ -303,8 +356,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.NON_POSITIVE_DIM.severity,
         message: Hdf4ErrorCode.NON_POSITIVE_DIM.message(r.name, "width", String(r.width)),
         objectName: r.name,
-        line: r.location?.line,
-        column: r.location?.column,
+        ...findHdf4Span(lines, r.location?.line, r.location?.column, `WIDTH=${r.width}`, r.name),
       });
     }
     if (r.height <= 0) {
@@ -314,8 +366,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.NON_POSITIVE_DIM.severity,
         message: Hdf4ErrorCode.NON_POSITIVE_DIM.message(r.name, "height", String(r.height)),
         objectName: r.name,
-        line: r.location?.line,
-        column: r.location?.column,
+        ...findHdf4Span(lines, r.location?.line, r.location?.column, `HEIGHT=${r.height}`, r.name),
       });
     }
     if (r.width > 0 && r.height > 0 && r.pixels.length > 0 && r.pixels.length !== r.width * r.height) {
@@ -329,8 +380,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
           String(r.width * r.height),
         ),
         objectName: r.name,
-        line: r.location?.line,
-        column: r.location?.column,
+        ...findHdf4Span(lines, r.location?.line, r.location?.column, r.name),
       });
     }
   }
@@ -344,8 +394,7 @@ export function lintHdf4(doc: Hdf4Document): Hdf4Diagnostic[] {
         severity: Hdf4ErrorCode.PALETTE_SIZE_MISMATCH.severity,
         message: Hdf4ErrorCode.PALETTE_SIZE_MISMATCH.message(p.name, String(p.entries.length)),
         objectName: p.name,
-        line: p.location?.line,
-        column: p.location?.column,
+        ...findHdf4Span(lines, p.location?.line, p.location?.column, p.name),
       });
     }
   }

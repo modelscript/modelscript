@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type ChargingProfilePurposeType =
-  | "ChargePointMaxProfile"
-  | "TxDefaultProfile"
-  | "TxProfile";
+export interface SourceSpan {
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+}
+
+export type ChargingProfilePurposeType = "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
 
 export type ChargingRateUnitType = "W" | "kW" | "A";
 
@@ -35,6 +39,7 @@ export interface ChargingSession {
   targetSoC: number; // 0.0 to 1.0
   departureMinutes: number;
   allocatedPowerKW?: number | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export type ConnectorStatus =
@@ -55,12 +60,14 @@ export interface Connector {
   status: ConnectorStatus;
   currentSession?: ChargingSession | undefined;
   line: number;
+  span?: SourceSpan | undefined;
 }
 
 export interface Evse {
   id: number;
   connectors: Connector[];
   line: number;
+  span?: SourceSpan | undefined;
 }
 
 export interface ChargingStation {
@@ -71,6 +78,8 @@ export interface ChargingStation {
   evses: Evse[];
   chargingProfiles?: ChargingProfile[] | undefined;
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface OcppNetwork {

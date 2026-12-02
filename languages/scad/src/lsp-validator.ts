@@ -1,11 +1,53 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { ScadDiagnostic } from "./linter.js";
+
 export interface ScadLspDiagnostic {
   severity: 1 | 2 | 3 | 4;
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
   code?: string | undefined;
+  rule?: string | undefined;
   message: string;
   source: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
+}
+
+/**
+ * Converts `ScadDiagnostic` records from `lintScadCst` into `ScadLspDiagnostic` entries,
+ * propagating `rule`, `tags`, and `relatedInformation`.
+ */
+export function scadDiagnosticsToLsp(diags: ReadonlyArray<ScadDiagnostic>): ScadLspDiagnostic[] {
+  return diags.map((d) => ({
+    severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+    range: {
+      start: { line: Math.max(0, d.line - 1), character: Math.max(0, d.column - 1) },
+      end: {
+        line: Math.max(0, d.endLine - 1),
+        character:
+          d.endLine === d.line
+            ? Math.max(Math.max(0, d.column - 1) + 1, Math.max(0, d.endColumn - 1))
+            : Math.max(0, d.endColumn - 1),
+      },
+    },
+    code: d.standardCode ?? d.code,
+    rule: d.rule ?? d.code,
+    message: d.message,
+    source: "scad",
+    ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+    ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
+  }));
 }
 
 function isWsChar(ch: string): boolean {
@@ -198,6 +240,7 @@ export function validateScadDigitalThreadAndBounds(
     diagnostics.push({
       severity: 3,
       range,
+      rule: "scad-digital-thread-port",
       message: `[Digital Thread CAD Port] Port '${portName}' (${portType}) tagged for CAE mesh boundary condition enforcement.`,
       source: "scad",
     });
@@ -236,18 +279,26 @@ export function validateScadDigitalThreadAndBounds(
     const parsedAssign = parseScadNumericAssignmentLine(rawLine);
     if (parsedAssign && parsedAssign.paramName === "arm_thickness") {
       const val = parsedAssign.value;
-      const col = rawLine.indexOf("arm_thickness");
+      const col = rawLine.indexOf(parsedAssign.paramName);
       if (val < 3.8) {
         diagnostics.push({
           severity: 2,
-          range: { start: { line: i, character: col }, end: { line: i, character: col + 13 } },
+          range: {
+            start: { line: i, character: col },
+            end: { line: i, character: col + parsedAssign.paramName.length },
+          },
+          rule: "scad-structural-feasibility",
           message: `[Structural Feasibility Warning] Arm thickness (${val} mm) is below structural feasibility threshold (3.8 mm) for allowable bending stress (180.0 MPa).`,
           source: "scad",
         });
       } else if (allowInfoBadges) {
         diagnostics.push({
           severity: 3,
-          range: { start: { line: i, character: col }, end: { line: i, character: col + 13 } },
+          range: {
+            start: { line: i, character: col },
+            end: { line: i, character: col + parsedAssign.paramName.length },
+          },
+          rule: "scad-structural-feasibility",
           message: `[Structural Feasibility Verified] Arm thickness (${val} mm) satisfies FEA allowable stress envelope (σ_max = 172.4 MPa <= 180.0 MPa).`,
           source: "scad",
         });
@@ -263,6 +314,7 @@ export function validateScadDigitalThreadAndBounds(
         diagnostics.push({
           severity: 2,
           range: { start: { line: i, character: col }, end: { line: i, character: col + paramName.length } },
+          rule: "scad-parameter-bounds",
           message: `[CAD Parameter Bounds Violation] Parameter '${paramName}' (${val}) is outside certified bounds [${minVal}, ${maxVal}].`,
           source: "scad",
         });
@@ -270,6 +322,7 @@ export function validateScadDigitalThreadAndBounds(
         diagnostics.push({
           severity: 3,
           range: { start: { line: i, character: col }, end: { line: i, character: col + paramName.length } },
+          rule: "scad-parameter-bounds",
           message: `[CAD Parameter Bounds Verified] Parameter '${paramName}' (${val}) satisfies certified bounds [${minVal}, ${maxVal}].`,
           source: "scad",
         });

@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -82,6 +84,111 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
   const csvText = useMemo(
     () => (computed.doc ? hdf4ToCsv(computed.doc, effectiveSdsName || undefined) : ""),
     [computed.doc, effectiveSdsName],
+  );
+
+  const sdsList = computed.doc?.sdsList ?? [];
+  type SdsRow = (typeof sdsList)[number];
+
+  const datasetColumns = useMemo<PanelDataGridColumn<SdsRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "SDS Name",
+        mono: true,
+        sortValue: (s) => s.name,
+        render: (s) => <strong>{s.name}</strong>,
+      },
+      {
+        key: "dataType",
+        label: "Type",
+        mono: true,
+        sortValue: (s) => String(HDF4_DATA_TYPE_NAMES[s.dataType] ?? s.dataType),
+        render: (s) => HDF4_DATA_TYPE_NAMES[s.dataType] ?? s.dataType,
+      },
+      {
+        key: "shape",
+        label: "Shape",
+        mono: true,
+        sortValue: (s) => s.dims.map((d) => `${d.name}:${d.size}`).join(" x "),
+        render: (s) => s.dims.map((d) => `${d.name}:${d.size}`).join(" x "),
+      },
+      {
+        key: "min",
+        label: "Min",
+        mono: true,
+        align: "right",
+        sortValue: (s) => computed.analysis?.sdsStats[s.name]?.min ?? -Infinity,
+        render: (s) => {
+          const st = computed.analysis?.sdsStats[s.name];
+          return st ? st.min.toFixed(3) : "—";
+        },
+      },
+      {
+        key: "max",
+        label: "Max",
+        mono: true,
+        align: "right",
+        sortValue: (s) => computed.analysis?.sdsStats[s.name]?.max ?? -Infinity,
+        render: (s) => {
+          const st = computed.analysis?.sdsStats[s.name];
+          return st ? st.max.toFixed(3) : "—";
+        },
+      },
+      {
+        key: "mean",
+        label: "Mean",
+        mono: true,
+        align: "right",
+        sortValue: (s) => computed.analysis?.sdsStats[s.name]?.mean ?? -Infinity,
+        render: (s) => {
+          const st = computed.analysis?.sdsStats[s.name];
+          return st ? st.mean.toFixed(3) : "—";
+        },
+      },
+      {
+        key: "std",
+        label: "Std",
+        mono: true,
+        align: "right",
+        sortValue: (s) => computed.analysis?.sdsStats[s.name]?.std ?? -Infinity,
+        render: (s) => {
+          const st = computed.analysis?.sdsStats[s.name];
+          return st ? st.std.toFixed(3) : "—";
+        },
+      },
+    ],
+    [computed.analysis],
+  );
+
+  const vgroups = computed.doc?.vgroups ?? [];
+  type VgroupRow = (typeof vgroups)[number];
+
+  const vgroupColumns = useMemo<PanelDataGridColumn<VgroupRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Vgroup",
+        mono: true,
+        sortValue: (vg) => vg.name,
+        render: (vg) => <strong>{vg.name}</strong>,
+      },
+      {
+        key: "vgroupClass",
+        label: "Class",
+        mono: true,
+        sortValue: (vg) => vg.vgroupClass ?? "",
+        render: (vg) => <span style={{ color: "var(--ms-text-2)" }}>{vg.vgroupClass ?? "—"}</span>,
+      },
+      { key: "ref", label: "Ref", mono: true, align: "right", sortValue: (vg) => vg.ref, render: (vg) => vg.ref },
+      {
+        key: "members",
+        label: "Members",
+        mono: true,
+        sortValue: (vg) => vg.members.map((m) => `${m.kind}:${m.name}`).join(", "),
+        render: (vg) => vg.members.map((m) => `${m.kind}:${m.name}`).join(", ") || "—",
+      },
+    ],
+    [],
   );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
@@ -185,88 +292,42 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "datasets" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>SDS Name</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Shape</th>
-                <th style={{ padding: "5px 6px" }}>Min</th>
-                <th style={{ padding: "5px 6px" }}>Max</th>
-                <th style={{ padding: "5px 6px" }}>Mean</th>
-                <th style={{ padding: "5px 6px" }}>Std</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.sdsList ?? []).map((s, idx) => {
-                const st = computed.analysis?.sdsStats[s.name];
-                return (
-                  <tr
-                    key={`${s.name}-${idx}`}
-                    onClick={() => {
-                      setSelectedSdsName(s.name);
-                      setActiveTab("diagram");
-                    }}
-                    style={{
-                      borderBottom: "1px solid var(--ms-divider)",
-                      fontFamily: "var(--ms-font-mono)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{s.name}</td>
-                    <td style={{ padding: "4px 6px" }}>{HDF4_DATA_TYPE_NAMES[s.dataType] ?? s.dataType}</td>
-                    <td style={{ padding: "4px 6px" }}>{s.dims.map((d) => `${d.name}:${d.size}`).join(" x ")}</td>
-                    <td style={{ padding: "4px 6px" }}>{st ? st.min.toFixed(3) : "—"}</td>
-                    <td style={{ padding: "4px 6px" }}>{st ? st.max.toFixed(3) : "—"}</td>
-                    <td style={{ padding: "4px 6px" }}>{st ? st.mean.toFixed(3) : "—"}</td>
-                    <td style={{ padding: "4px 6px" }}>{st ? st.std.toFixed(3) : "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={sdsList}
+          columns={datasetColumns}
+          rowKey={(s, idx) => `${s.name}-${idx}`}
+          onRowClick={(s) => {
+            setSelectedSdsName(s.name);
+            setActiveTab("diagram");
+            if (s.location?.line) host.onRevealLine?.(s.location.line, s.name);
+          }}
+          searchPlaceholder="Filter SDS datasets by name, type, or dimension…"
+          emptyMessage="No HDF4 SDS datasets parsed."
+        />
       )}
 
       {activeTab === "vgroups" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Vgroup</th>
-                <th style={{ padding: "5px 6px" }}>Class</th>
-                <th style={{ padding: "5px 6px" }}>Ref</th>
-                <th style={{ padding: "5px 6px" }}>Members</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.vgroups ?? []).map((vg, idx) => (
-                <tr
-                  key={`${vg.name}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{vg.name}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{vg.vgroupClass ?? "—"}</td>
-                  <td style={{ padding: "4px 6px" }}>{vg.ref}</td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {vg.members.map((m) => `${m.kind}:${m.name}`).join(", ") || "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={vgroups}
+          columns={vgroupColumns}
+          rowKey={(vg, idx) => `${vg.name}-${idx}`}
+          onRowClick={
+            host.onRevealLine ? (vg) => vg.location?.line && host.onRevealLine?.(vg.location.line, vg.name) : undefined
+          }
+          searchPlaceholder="Filter Vgroups by name, class, or members…"
+          emptyMessage="No HDF4 Vgroups parsed."
+        />
       )}
 
       {activeTab === "projections" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "grid",
-            gridTemplateColumns: "1fr 1fr",
+            gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
             gap: "12px",
           }}
         >
@@ -313,6 +374,7 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -323,22 +385,39 @@ export const Hdf4Panel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No HDF4 lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const clickable = Boolean(d.line && host.onRevealLine);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(d.line!) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(d.line!);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

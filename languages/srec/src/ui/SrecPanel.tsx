@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -121,6 +123,64 @@ export const SrecPanel: React.FC<LanguagePanelProps> = ({
     return rows;
   }, [activeRegion]);
 
+  const records = computed.file?.records ?? [];
+  type SrecRecordRow = (typeof records)[number];
+  const recordColumns = useMemo<PanelDataGridColumn<SrecRecordRow>[]>(
+    () => [
+      {
+        key: "line",
+        label: "Line",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.line,
+        render: (r) => <span style={{ color: "var(--ms-text-2)" }}>{r.line}</span>,
+      },
+      { key: "type", label: "Type", mono: true, sortValue: (r) => r.type, render: (r) => <strong>{r.type}</strong> },
+      {
+        key: "address",
+        label: "Address",
+        mono: true,
+        sortValue: (r) => r.address,
+        render: (r) => `0x${hex(r.address, r.addressBytes * 2)}`,
+      },
+      {
+        key: "len",
+        label: "Len",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.data.length,
+        render: (r) => `${r.data.length} B`,
+      },
+      {
+        key: "checksum",
+        label: "Checksum",
+        mono: true,
+        sortValue: (r) => (r.checksumValid ? `0x${hex(r.checksum, 2)} OK` : `0x${hex(r.checksum, 2)} FAIL`),
+        render: (r) => (
+          <span
+            style={{
+              color: r.checksumValid ? "var(--ms-status-pass-fg, #059669)" : "var(--ms-status-fail-fg, #e11d48)",
+            }}
+          >
+            0x{hex(r.checksum, 2)} {r.checksumValid ? "OK" : `(exp 0x${hex(r.computedChecksum, 2)})`}
+          </span>
+        ),
+      },
+      {
+        key: "detail",
+        label: "Detail",
+        mono: true,
+        sortValue: (r) => (r.type === "S0" ? decodeHeaderAscii(r.data) : `${r.addressBytes * 8}-bit`),
+        render: (r) => (
+          <span style={{ color: "var(--ms-text-2)" }}>
+            {r.type === "S0" ? decodeHeaderAscii(r.data) : `${r.addressBytes * 8}-bit`}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
+
   return (
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
       <PanelToolbar
@@ -178,7 +238,7 @@ export const SrecPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "hexDump" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {(computed.solved?.regions.length ?? 0) > 1 && (
             <div style={{ display: "flex", gap: "6px", marginBottom: "8px", flexWrap: "wrap" }}>
               {computed.solved!.regions.map((r) => (
@@ -222,48 +282,21 @@ export const SrecPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "records" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table
-            style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px", fontFamily: "var(--ms-font-mono)" }}
-          >
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Line</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Address</th>
-                <th style={{ padding: "5px 6px" }}>Len</th>
-                <th style={{ padding: "5px 6px" }}>Checksum</th>
-                <th style={{ padding: "5px 6px" }}>Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.file?.records ?? []).map((r) => (
-                <tr
-                  key={`${r.line}-${r.type}`}
-                  onClick={() => host.onRevealLine?.(r.line)}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", cursor: "pointer" }}
-                >
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{r.line}</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{r.type}</td>
-                  <td style={{ padding: "4px 6px" }}>0x{hex(r.address, r.addressBytes * 2)}</td>
-                  <td style={{ padding: "4px 6px" }}>{r.data.length} B</td>
-                  <td style={{ padding: "4px 6px", color: r.checksumValid ? "#22c55e" : "#ef4444" }}>
-                    0x{hex(r.checksum, 2)} {r.checksumValid ? "OK" : `(exp 0x${hex(r.computedChecksum, 2)})`}
-                  </td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                    {r.type === "S0" ? decodeHeaderAscii(r.data) : `${r.addressBytes * 8}-bit`}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={records}
+          columns={recordColumns}
+          rowKey={(r, idx) => `${r.line}-${r.type}-${idx}`}
+          onRowClick={host.onRevealLine ? (r) => host.onRevealLine?.(r.line, r.type) : undefined}
+          searchPlaceholder="Filter S-Record lines by type, address, or detail…"
+          emptyMessage={computed.error ?? "No Motorola S-Record lines parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",

@@ -1172,13 +1172,19 @@ export const EditorRtmContractsPanel: React.FC<EditorRtmContractsPanelProps> = (
           flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+        <div
+          role="tablist"
+          aria-label="RTM and contracts views"
+          style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+        >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 type="button"
+                role="tab"
+                aria-selected={active}
                 onClick={() => setActiveTab(tab.id)}
                 style={{
                   display: "inline-flex",

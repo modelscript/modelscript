@@ -39,6 +39,7 @@ export const defaultApiLimiter = rateLimit({
     (process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true") ||
     req.path === "/health" ||
     req.path === "/health/ready" ||
+    req.path === "/metrics" ||
     req.path.startsWith("/thumbnails") ||
     req.path.startsWith("/api/thumbnails") ||
     req.path.startsWith("/uploads") ||
@@ -122,4 +123,17 @@ export const billingRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: () => process.env["NODE_ENV"] === "test",
   message: { error: "Too many billing requests. Please try again later." },
+});
+
+/**
+ * Public waitlist and inquiry rate limiter backed by the shared Redis-capable rate-limit store.
+ */
+export const waitlistRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: Number(process.env["WAITLIST_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 10),
+  store: trackRateLimitStore("rl:waitlist:"),
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
+  message: { error: "Too many requests. Please try again in a few minutes." },
 });

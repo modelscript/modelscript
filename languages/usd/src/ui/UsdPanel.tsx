@@ -22,6 +22,7 @@ interface FlatPrimRow {
   typeName: string;
   depth: number;
   hasPhysics: boolean;
+  line?: number | undefined;
 }
 
 export const UsdPanel: React.FC<LanguagePanelProps> = ({
@@ -58,12 +59,13 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
           typeName?: string;
           apiSchemas?: string[];
           children?: Map<string, unknown> | unknown[];
+          range?: { startLine?: number | undefined } | undefined;
         };
         const name = p.name ?? "Prim";
         const path = `${parentPath}/${name}`;
         const schemas = p.apiSchemas ?? [];
         const hasPhysics = (p.typeName ?? "").includes("Physics") || schemas.some((s) => s.includes("Physics"));
-        out.push({ path, name, typeName: p.typeName ?? "Xform", depth, hasPhysics });
+        out.push({ path, name, typeName: p.typeName ?? "Xform", depth, hasPhysics, line: p.range?.startLine });
         if (p.children instanceof Map) {
           walk(p.children.values(), path, depth + 1);
         } else if (Array.isArray(p.children)) {
@@ -144,6 +146,13 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
           rows={primRows}
           columns={primColumns}
           rowKey={(p, idx) => `${p.path}-${idx}`}
+          onRowClick={
+            host.onRevealLine && primRows.some((p) => p.line)
+              ? (p) => {
+                  if (p.line) host.onRevealLine?.(p.line, p.name);
+                }
+              : undefined
+          }
           searchPlaceholder="Filter USD prims by path or type…"
           emptyMessage={computed.error ?? "No USD prims parsed."}
         />
@@ -153,6 +162,7 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -166,12 +176,14 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
             physicsPrims.map((p, idx) => (
               <div
                 key={`${p.path}-${idx}`}
+                onClick={p.line && host.onRevealLine ? () => host.onRevealLine?.(p.line!, p.name) : undefined}
                 style={{
                   padding: "7px 10px",
                   borderRadius: "6px",
                   background: "var(--ms-bg-alt)",
                   border: "1px solid var(--ms-border)",
                   fontFamily: "var(--ms-font-mono)",
+                  cursor: p.line && host.onRevealLine ? "pointer" : "default",
                 }}
               >
                 <strong>{p.path}</strong> — {p.typeName}
@@ -183,7 +195,14 @@ export const UsdPanel: React.FC<LanguagePanelProps> = ({
 
       {activeTab === "metadata" && (
         <div
-          style={{ flex: 1, overflow: "auto", padding: "12px", fontFamily: "var(--ms-font-mono)", fontSize: "11px" }}
+          style={{
+            flex: 1,
+            minHeight: 0,
+            overflow: "auto",
+            padding: "12px",
+            fontFamily: "var(--ms-font-mono)",
+            fontSize: "11px",
+          }}
         >
           <div>defaultPrim: {computed.stage?.metadata?.defaultPrim ?? "—"}</div>
           <div>upAxis: {computed.stage?.metadata?.upAxis ?? "—"}</div>

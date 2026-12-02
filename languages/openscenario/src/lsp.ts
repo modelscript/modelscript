@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { lowerOpenScenarioToDae } from "./dae/openscenario-to-dae.js";
+import type { OpenScenarioDiagnosticTag, OpenScenarioRelatedLocation } from "./errors.js";
 import { lintOpenScenario } from "./lints/index.js";
 import { parseOpenScenario } from "./parser/openscenario-parser.js";
 import { openScenarioToModelica } from "./projections/openscenario-to-modelica.js";
@@ -62,8 +63,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: OpenScenarioDiagnosticTag[] | undefined;
+  relatedInformation?: OpenScenarioRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -77,12 +81,21 @@ export function validateOpenScenario(text: string, cstTree?: { rootNode?: unknow
   try {
     const doc = parseOpenScenario(text, undefined, { cstTree });
     const diags = lintOpenScenario(doc);
+    const lines = text.split(/\r?\n/);
+    const firstNonEmptyIdx = Math.max(
+      0,
+      lines.findIndex((l) => l.trim().length > 0),
+    );
+    const firstNonEmptyText = lines[firstNonEmptyIdx] ?? "";
+    const firstStartCol = Math.max(0, firstNonEmptyText.search(/\S/));
+    const firstEndCol = Math.max(firstStartCol + 1, firstNonEmptyText.trimEnd().length);
 
     return diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
+      const line = d.range ? Math.max(0, d.range.startLine - 1) : firstNonEmptyIdx;
+      const col = d.range ? Math.max(0, d.range.startColumn - 1) : firstStartCol;
+      const endLine = d.range ? Math.max(line, d.range.endLine - 1) : line;
+      const rawEndCol = d.range ? Math.max(0, d.range.endColumn - 1) : firstEndCol;
+      const endCol = endLine === line ? Math.max(col + 1, rawEndCol) : rawEndCol;
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
@@ -95,8 +108,11 @@ export function validateOpenScenario(text: string, cstTree?: { rootNode?: unknow
         },
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "openscenario-linter",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
@@ -109,6 +125,7 @@ export function validateOpenScenario(text: string, cstTree?: { rootNode?: unknow
         },
         severity: 1,
         code: "M8500",
+        rule: "parse-error",
         source: "openscenario-parser",
         message: `OpenSCENARIO parse error: ${message}`,
       },

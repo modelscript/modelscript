@@ -135,6 +135,18 @@ function lintBlock(block: JcampBlock, out: JcampDxDiagnostic[]): void {
   }
 
   const allPoints = block.points.length > 0 ? block.points : block.peakTable;
+  const dataLdr = block.ldrs.find((l) => l.label === "XYDATA" || l.label === "PEAK TABLE" || l.label === "XYPOINTS");
+  const dataLdrRef = dataLdr
+    ? [
+        {
+          message: `Spectral data block '##${dataLdr.label}=' decoded ${allPoints.length} point(s) starting at line ${dataLdr.line}.`,
+          line: dataLdr.line,
+          col: 1,
+          startOffset: dataLdr.startOffset,
+          endOffset: dataLdr.endOffset,
+        },
+      ]
+    : undefined;
 
   // JDX5005: Empty spectrum data (skip for LINK wrapper blocks)
   if (block.dataType !== "LINK" && allPoints.length === 0) {
@@ -156,6 +168,7 @@ function lintBlock(block: JcampBlock, out: JcampDxDiagnostic[]): void {
       message: JcampDxErrorCode.NPOINTS_MISMATCH.message(String(block.nPoints), String(allPoints.length)),
       line: findLdrLine(block, "NPOINTS"),
       label: "NPOINTS",
+      ...(dataLdrRef ? { relatedInformation: dataLdrRef } : {}),
     });
   }
 
@@ -174,6 +187,7 @@ function lintBlock(block: JcampBlock, out: JcampDxDiagnostic[]): void {
         message: JcampDxErrorCode.FIRSTX_MISMATCH.message(String(block.firstX), String(actualFirstX)),
         line: findLdrLine(block, "FIRSTX"),
         label: "FIRSTX",
+        ...(dataLdrRef ? { relatedInformation: dataLdrRef } : {}),
       });
     }
     if (block.lastX !== undefined && Math.abs(block.lastX - actualLastX) > xTol) {
@@ -184,6 +198,7 @@ function lintBlock(block: JcampBlock, out: JcampDxDiagnostic[]): void {
         message: JcampDxErrorCode.LASTX_MISMATCH.message(String(block.lastX), String(actualLastX)),
         line: findLdrLine(block, "LASTX"),
         label: "LASTX",
+        ...(dataLdrRef ? { relatedInformation: dataLdrRef } : {}),
       });
     }
   }

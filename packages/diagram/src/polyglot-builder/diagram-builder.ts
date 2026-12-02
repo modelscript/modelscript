@@ -175,7 +175,7 @@ export function buildPolyglotDiagram(
 
   // Second pass: create edges
   buildConfiguredEdges(allSymbols, index, symbolIdToNodeId, actualNodeIds, gfxConfig, edges, resolver);
-  buildCompositionAndAssociationEdges(allSymbols, index, symbolIdToNodeId, STRUCTURAL_KINDS, edges);
+  buildCompositionAndAssociationEdges(allSymbols, index, symbolIdToNodeId, STRUCTURAL_KINDS, edges, nodes);
   buildTypingAndSpecializationEdges(
     allSymbols,
     nodes,

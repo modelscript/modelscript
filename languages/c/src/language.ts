@@ -60,6 +60,37 @@ export const cLanguage = language({
     VariableDeclarator: { name: "name", kind: "Variable", scope: false, icon: "symbol-variable" },
   },
 
+  actions: [
+    {
+      id: "simulate_c",
+      title: "Simulate C Routine",
+      description: "Executes the C routine or time-stepping kernel in-browser and plots output trajectories.",
+      category: "simulate",
+      output: { type: "timeseries" },
+    },
+    {
+      id: "verify_c",
+      title: "Verify Formal Safety (CFG & Bounds)",
+      description: "Runs static abstract interpretation and pointer/bounds verification on the C routine.",
+      category: "verify",
+      output: { type: "json" },
+    },
+    {
+      id: "lint_c_file",
+      title: "Lint C File",
+      description: "Runs C static analysis rules (MISRA, types, unused symbols, syntax, and flow checks).",
+      category: "verify",
+      output: { type: "json" },
+    },
+    {
+      id: "lower_c_to_dae",
+      title: "Lower C to DAE Arena",
+      description: "Lowers C procedural equations and state derivatives directly into the WebAssembly DAE arena.",
+      category: "transform",
+      output: { type: "json" },
+    },
+  ],
+
   primitives: {
     lineComment: "//",
     nestedComment: { open: "/*", close: "*/" },
@@ -93,9 +124,16 @@ export const cLanguage = language({
         "union",
         "volatile",
         "while",
+        "_Alignas",
+        "_Alignof",
         "_Atomic",
+        "_Generic",
         "_Noreturn",
+        "_Static_assert",
+        "alignas",
+        "alignof",
         "FIRST_STEP",
+        "static_assert",
         "DT",
         "TIME",
       ].map((k) => token(k)),
@@ -214,12 +252,31 @@ export const cLanguage = language({
         ";",
       ),
 
+    StaticAssertDeclaration: ($) =>
+      seq(
+        semanticToken("keyword", choice("_Static_assert", "static_assert")),
+        "(",
+        field("condition", $["Expression"]!),
+        optional(seq(",", field("message", $["STRING_LITERAL"]!))),
+        ")",
+        ";",
+      ),
+
+    AlignasSpecifier: ($) =>
+      seq(
+        semanticToken("keyword", choice("_Alignas", "alignas")),
+        "(",
+        field("alignment", choice($["TypeName"]!, $["Expression"]!)),
+        ")",
+      ),
+
     _DeclSpecifiers: ($) =>
       repeat(
         choice(
           field("storage", $["StorageClassSpecifier"]!),
           $["TypeQualifier"]!,
           $["FunctionSpecifier"]!,
+          $["AlignasSpecifier"]!,
           $["AttributeSpecifier"]!,
         ),
       ),
@@ -297,6 +354,9 @@ export const cLanguage = language({
           seq("long", "long"),
           seq("unsigned", "long", "long"),
           seq("long", "double"),
+          seq(choice("float", "double"), "_Complex"),
+          seq("_Complex", choice("float", "double")),
+          seq("long", "double", "_Complex"),
         ),
       ),
 
@@ -352,14 +412,15 @@ export const cLanguage = language({
         ),
       ),
 
-    StructDeclarationList: ($) => seq("{", repeat($["StructFieldDeclaration"]!), "}"),
+    StructDeclarationList: ($) =>
+      seq("{", repeat(choice($["StructFieldDeclaration"]!, $["StaticAssertDeclaration"]!)), "}"),
 
     StructFieldDeclaration: ($) =>
       seq(
-        repeat($["TypeQualifier"]!),
+        repeat(choice($["TypeQualifier"]!, $["AlignasSpecifier"]!)),
         field("type", $["TypeSpecifier"]!),
         repeat($["TypeQualifier"]!),
-        field("declarators", $["StructDeclaratorList"]!),
+        optional(field("declarators", $["StructDeclaratorList"]!)),
         ";",
       ),
 
@@ -433,10 +494,20 @@ export const cLanguage = language({
         $["_PointerPrefix"]!,
         choice(
           $["FunctionPointerDeclarator"]!,
+          $["ArrayPointerDeclarator"]!,
           $["FunctionDeclarator"]!,
           $["ArrayDeclarator"]!,
           $["VariableDeclarator"]!,
         ),
+      ),
+
+    ArrayPointerDeclarator: ($) =>
+      seq(
+        "(",
+        repeat1(seq("*", repeat($["TypeQualifier"]!))),
+        field("name", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+        ")",
+        repeat1(seq("[", optional(field("size", $["Expression"]!)), "]")),
       ),
 
     _PointerPrefix: ($) => repeat(seq("*", repeat($["TypeQualifier"]!))),
@@ -462,6 +533,7 @@ export const cLanguage = language({
         "(",
         repeat1(seq("*", repeat($["TypeQualifier"]!))),
         optional(field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"]))),
+        repeat(seq("[", optional(field("size", $["Expression"]!)), "]")),
         ")",
         "(",
         optional(field("parameters", $["ParameterList"]!)),
@@ -484,6 +556,20 @@ export const cLanguage = language({
 
     // ── Functions ────────────────────────────────────────────────────────────
 
+    FuncReturningFuncPtrDeclarator: ($) =>
+      seq(
+        "(",
+        "*",
+        field("name", semanticToken("function", $["IDENTIFIER"]!, ["declaration"])),
+        "(",
+        optional(field("parameters", $["ParameterList"]!)),
+        ")",
+        ")",
+        "(",
+        optional(field("retParams", $["ParameterList"]!)),
+        ")",
+      ),
+
     FunctionDefinition: ($) =>
       def({
         syntax: seq(
@@ -491,7 +577,7 @@ export const cLanguage = language({
           field("returnType", $["TypeSpecifier"]!),
           repeat(choice($["TypeQualifier"]!, $["AttributeSpecifier"]!)),
           $["_PointerPrefix"]!,
-          field("declarator", $["FunctionDeclarator"]!),
+          field("declarator", choice($["FunctionDeclarator"]!, $["FuncReturningFuncPtrDeclarator"]!)),
           field("body", $["CompoundStatement"]!),
         ),
         symbol: (self: Record<string, string>) => ({
@@ -518,11 +604,14 @@ export const cLanguage = language({
         $["ReturnStatement"]!,
         $["BreakStatement"]!,
         $["ContinueStatement"]!,
+        $["StaticAssertDeclaration"]!,
       ),
 
     CompoundStatement: ($) => seq("{", repeat(choice($["Declaration"]!, $["Statement"]!)), "}"),
 
-    ExpressionStatement: ($) => seq(optional(field("expr", $["Expression"]!)), ";"),
+    ExpressionStatement: ($) => seq(optional(field("expr", choice($["CommaExpression"]!, $["Expression"]!))), ";"),
+
+    CommaExpression: ($) => seq($["Expression"]!, ",", $["Expression"]!, repeat(seq(",", $["Expression"]!))),
 
     IfStatement: ($) =>
       prec.right(
@@ -583,7 +672,7 @@ export const cLanguage = language({
         field("init", choice($["Declaration"]!, $["ExpressionStatement"]!)),
         optional(field("condition", $["Expression"]!)),
         ";",
-        optional(field("step", $["Expression"]!)),
+        optional(field("step", choice($["CommaExpression"]!, $["Expression"]!))),
         ")",
         field("body", $["Statement"]!),
       ),
@@ -728,7 +817,7 @@ export const cLanguage = language({
               semanticToken("operator", "*"),
               semanticToken("operator", "&"),
             ),
-            field("operand", $["Expression"]!),
+            field("operand", $["UnaryExpression"]!),
           ),
         ),
         prec.right(
@@ -743,6 +832,15 @@ export const cLanguage = language({
           seq(semanticToken("keyword", "sizeof"), "(", field("type", choice($["TypeName"]!, $["Expression"]!)), ")"),
         ),
         prec.right(C_PREC.UNARY, seq(semanticToken("keyword", "sizeof"), field("operand", $["IDENTIFIER"]!))),
+        prec.right(
+          C_PREC.UNARY,
+          seq(
+            choice(semanticToken("keyword", "_Alignof"), semanticToken("keyword", "alignof")),
+            "(",
+            field("type", choice($["TypeName"]!, $["Expression"]!)),
+            ")",
+          ),
+        ),
         $["CastExpression"]!,
         $["PostfixExpression"]!,
       ),
@@ -803,7 +901,25 @@ export const cLanguage = language({
         field("number", $["NUMBER"]!),
         field("string", $["STRING_LITERAL"]!),
         field("char", $["CHAR_LITERAL"]!),
-        seq("(", field("expression", $["Expression"]!), ")"),
+        $["GenericSelection"]!,
+        seq("(", field("expression", choice($["CommaExpression"]!, $["Expression"]!)), ")"),
+      ),
+
+    GenericSelection: ($) =>
+      seq(
+        semanticToken("keyword", "_Generic"),
+        "(",
+        field("controlling", $["Expression"]!),
+        ",",
+        $["GenericAssociation"]!,
+        repeat(seq(",", $["GenericAssociation"]!)),
+        ")",
+      ),
+
+    GenericAssociation: ($) =>
+      choice(
+        seq(semanticToken("keyword", "default"), ":", field("value", $["Expression"]!)),
+        seq(field("type", $["TypeName"]!), ":", field("value", $["Expression"]!)),
       ),
 
     // ── Lexical Terminals ────────────────────────────────────────────────────
@@ -834,6 +950,58 @@ export const cLanguage = language({
         order: 10,
         command: "editor:autoLayout",
       },
+      {
+        id: "simulateC",
+        label: "Simulate C Routine",
+        shortLabel: "Simulate C",
+        tooltip: "Simulate C Routine",
+        icon: "play",
+        views: ["diagram", "simulation", "code"],
+        targets: ["editor"],
+        placement: "primary",
+        order: 20,
+        actionId: "simulate_c",
+      },
+      {
+        id: "verifyC",
+        label: "Verify Formal Safety (CFG & Bounds)",
+        shortLabel: "Verify Formal",
+        tooltip: "Verify Formal Safety (CFG & Bounds)",
+        icon: "shield-check",
+        views: ["diagram", "inspector", "code"],
+        targets: ["editor"],
+        placement: "overflow",
+        order: 30,
+        actionId: "verify_c",
+      },
+      {
+        id: "lowerCToDae",
+        label: "Lower C to DAE Arena",
+        shortLabel: "Lower C",
+        tooltip: "Lower C to DAE Arena",
+        icon: "stack",
+        views: ["code", "diagram"],
+        targets: ["editor"],
+        placement: "overflow",
+        order: 40,
+        actionId: "lower_c_to_dae",
+      },
+      {
+        id: "lintCFile",
+        label: "Lint C File",
+        shortLabel: "Lint C",
+        tooltip: "Lint C File",
+        icon: "shield-check",
+        views: ["*"],
+        targets: ["editor"],
+        placement: "overflow",
+        order: 50,
+        actionId: "lint_c_file",
+      },
     ],
   },
 });
+
+// Auto-register cleanroom C11 + POSIX standard library (`libc`) in globalLibraryRegistry (zero-I/O).
+import { registerBuiltInCLibrarySync } from "./stdlib/registry.js";
+registerBuiltInCLibrarySync();

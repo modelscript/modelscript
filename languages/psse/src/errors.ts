@@ -606,6 +606,34 @@ export const PsseErrorCode = {
     message: (passed: number, total: number, digest: string) =>
       `Formal verification proof manifest generated (${passed}/${total} obligations certified, digest=${digest.slice(0, 12)}).`,
   },
+  MULTIBUS_SOLVABILITY_UNCERTAIN: {
+    code: "P8020",
+    rule: "multibus-ac-solvability-certified",
+    severity: "error" as const,
+    message: (busCount: number, busId: number, detail: string) =>
+      `Multi-bus AC power-flow solvability certification failed across ${busCount}-bus network at bus ${busId}: ${detail}.`,
+  },
+  CONTINGENCY_VIOLATION_CERTIFIED: {
+    code: "P8021",
+    rule: "certified-contingency-pruning-violation",
+    severity: "warning" as const,
+    message: (contingencyId: string, detail: string) =>
+      `Certified contingency pruner flagged '${contingencyId}': ${detail}.`,
+  },
+  TRANSIENT_CCT_SOS_BARRIER_VIOLATION: {
+    code: "P8022",
+    rule: "transient-dae-sos-cct-barrier",
+    severity: "warning" as const,
+    message: (genKey: string, cctLowerMs: number, clearingMs: number) =>
+      `Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound ${cctLowerMs.toFixed(1)} ms < clearing time ${clearingMs.toFixed(1)} ms for '${genKey}'.`,
+  },
+  RELAY_COORDINATION_SELECTIVITY_VIOLATION: {
+    code: "P8023",
+    rule: "relay-coordination-ic3-stl-selectivity",
+    severity: "error" as const,
+    message: (relayDesc: string, detail: string) =>
+      `Relay coordination IC3/STL selectivity proof failed for ${relayDesc}: ${detail}.`,
+  },
 } as const;
 
 export type PsseErrorCodeKey = keyof typeof PsseErrorCode;

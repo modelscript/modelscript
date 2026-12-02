@@ -1043,6 +1043,10 @@ jobs:
       DOCS_DOMAIN: ${{ vars.DOCS_DOMAIN }}
       PUBLIC_URL: ${{ vars.PUBLIC_URL }}
       DEPLOYMENT_PRESET: ${{ vars.DEPLOYMENT_PRESET }}
+      DEPLOY_PROFILE: ${{ vars.DEPLOY_PROFILE }}
+      HPC_BACKEND: ${{ vars.HPC_BACKEND }}
+      SIM_SIDECAR_URL: ${{ vars.SIM_SIDECAR_URL }}
+      SIM_SIDECAR_TOKEN: ${{ secrets.SIM_SIDECAR_TOKEN }}
       JWT_SECRET: ${{ secrets.JWT_SECRET }}
       TOTP_ENCRYPTION_KEY: ${{ secrets.TOTP_ENCRYPTION_KEY }}
       BOT_SECRET_ENCRYPTION_KEY: ${{ secrets.BOT_SECRET_ENCRYPTION_KEY }}

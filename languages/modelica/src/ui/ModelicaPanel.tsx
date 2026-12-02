@@ -480,7 +480,9 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
             </>
           ) : (
             <div style={{ fontSize: 13, color: "var(--ms-text-muted, #94a3b8)" }}>
-              Declare a component or insert one from the Library tab to edit its properties.
+              {showEmbeddedDiagram
+                ? "Declare a component or insert one from the Library tab to edit its properties."
+                : "Declare a component in the Modelica source to inspect and edit its properties."}
             </div>
           )}
         </div>

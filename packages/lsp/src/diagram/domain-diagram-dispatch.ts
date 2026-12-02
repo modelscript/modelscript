@@ -109,9 +109,9 @@ const DOMAIN_BUILDERS: Record<string, (text: string, params: DiagramGetDataParam
     return buildLpsDiagram(parseLps(text) as Parameters<typeof buildLpsDiagram>[0]);
   },
   olga: async (text) => {
-    const { parseOpi } = await import("@modelscript/olga");
+    const { parseOlga } = await import("@modelscript/olga");
     const { buildOlgaDiagram } = await import("@modelscript/diagram/olga-diagram-builder");
-    return buildOlgaDiagram(parseOpi(text) as Parameters<typeof buildOlgaDiagram>[0]);
+    return buildOlgaDiagram(parseOlga(text) as Parameters<typeof buildOlgaDiagram>[0]);
   },
   opendss: async (text) => {
     const { parseOpenDss } = await import("@modelscript/opendss");

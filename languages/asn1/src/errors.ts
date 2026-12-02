@@ -5,6 +5,18 @@
  */
 
 export type Asn1Severity = "error" | "warning" | "info";
+export type Asn1DiagnosticTag = "unnecessary" | "deprecated";
+
+export interface Asn1RelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface Asn1ErrorDefinition<TArgs extends unknown[] = string[]> {
   readonly code: string;

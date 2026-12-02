@@ -699,6 +699,9 @@ export interface PscadDiagnostic {
   column?: number | undefined;
   endLine?: number | undefined;
   endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
   /** Verification rigor level when produced by a formal or abstract-interpretation check. */
   rigor?: "rigorous" | "float-sound" | "heuristic" | undefined;
 }

@@ -4,9 +4,18 @@ import Database from "better-sqlite3";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import { allMigrations } from "../../migrations/index.js";
 import { S3StorageDriver } from "../../storage/s3-driver.js";
+import { assertPublicDbClean, resolvePublicDbRetentionCount } from "../../util/public-db-mode.js";
 import { BaseRepository } from "./base.js";
+
+export interface PublicDbSnapshotEntry {
+  fileName: string;
+  sizeBytes: number;
+  createdAt: string;
+  sha256: string;
+}
 
 function computeFileSha256Sync(filePath: string): string {
   const hash = crypto.createHash("sha256");
@@ -511,5 +520,185 @@ export class BackupRepository extends BaseRepository {
       backup,
       restoreResult,
     };
+  }
+
+  // ── Public-Database Verified Snapshots ─────────────────────────
+
+  async #replicatePublicSnapshotToS3(gzPath: string, shaPath: string, entry: PublicDbSnapshotEntry): Promise<void> {
+    const bucket = process.env["S3_BUCKET"]?.trim();
+    if (!bucket) return;
+    try {
+      const driver = new S3StorageDriver({
+        bucket,
+        region: process.env["S3_REGION"] || process.env["AWS_REGION"] || "us-east-1",
+        endpoint: process.env["S3_ENDPOINT"] || undefined,
+        accessKeyId: process.env["S3_ACCESS_KEY_ID"] || process.env["AWS_ACCESS_KEY_ID"] || undefined,
+        secretAccessKey: process.env["S3_SECRET_ACCESS_KEY"] || process.env["AWS_SECRET_ACCESS_KEY"] || undefined,
+        forcePathStyle: process.env["S3_FORCE_PATH_STYLE"] !== "false",
+      });
+      const prefix = (process.env["MSX_PUBLIC_DB_S3_PREFIX"]?.trim() || "public-snapshots").replace(/^\/+|\/+$/g, "");
+      const gzBuffer = await readFileFromStream(gzPath);
+      await driver.write(`${prefix}/${entry.fileName}`, gzBuffer, { contentType: "application/gzip" });
+      if (fs.existsSync(shaPath)) {
+        const shaBuffer = await readFileFromStream(shaPath);
+        await driver.write(`${prefix}/${entry.fileName}.sha256`, shaBuffer, { contentType: "text/plain" });
+      }
+      const latestMeta = Buffer.from(JSON.stringify({ ...entry, latestFileName: entry.fileName }, null, 2), "utf8");
+      await driver.write(`${prefix}/latest.json`, latestMeta, { contentType: "application/json" });
+    } catch (err) {
+      console.warn(
+        "[PublicDbSnapshot] S3 replication failed for %s:",
+        entry.fileName,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+
+  createPublicDbSnapshot(customLabel?: string): PublicDbSnapshotEntry {
+    const snapshotDir = path.resolve(this.facade.dbDir, "public-snapshots");
+    if (!fs.existsSync(snapshotDir)) {
+      fs.mkdirSync(snapshotDir, { recursive: true });
+    }
+
+    const safeLabel = customLabel ? `-${customLabel.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}` : "";
+    const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const baseName = `modelscript-public-${timestamp}${safeLabel}`;
+    const fileName = `${baseName}.db.gz`;
+    const tempDbPath = path.resolve(snapshotDir, `.tmp-${baseName}-${crypto.randomBytes(4).toString("hex")}.db`);
+    const gzPath = path.resolve(snapshotDir, fileName);
+
+    for (const candidate of [tempDbPath, gzPath]) {
+      const rel = path.relative(snapshotDir, candidate);
+      if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+        throw new Error("Invalid public snapshot path");
+      }
+    }
+
+    const hadTempViews = this.facade.isMultiDb;
+    if (hadTempViews) {
+      this.facade.dropMultiDbAttachedViews();
+    }
+    try {
+      this.db.prepare("VACUUM INTO ?").run(tempDbPath);
+    } finally {
+      if (hadTempViews) {
+        try {
+          this.facade.setupMultiDbAttached();
+        } catch {
+          // Best-effort reattach after snapshot
+        }
+      }
+    }
+
+    let gzBuffer: Buffer;
+    try {
+      const snapDb = new Database(tempDbPath, { readonly: true });
+      try {
+        assertPublicDbClean(snapDb);
+      } finally {
+        snapDb.close();
+      }
+      const rawBytes = fs.readFileSync(tempDbPath);
+      gzBuffer = zlib.gzipSync(rawBytes, { level: 6 });
+    } finally {
+      try {
+        if (fs.existsSync(tempDbPath)) {
+          fs.unlinkSync(tempDbPath);
+        }
+      } catch {
+        // Ignore temp file cleanup errors
+      }
+    }
+
+    fs.writeFileSync(gzPath, gzBuffer);
+    const sha256 = crypto.createHash("sha256").update(gzBuffer).digest("hex");
+    const shaPath = `${gzPath}.sha256`;
+    try {
+      fs.writeFileSync(shaPath, `${sha256}  ${fileName}\n`, "utf8");
+    } catch {
+      // Ignore sidecar write error
+    }
+
+    const stats = fs.statSync(gzPath);
+    const entry: PublicDbSnapshotEntry = {
+      fileName,
+      sizeBytes: stats.size,
+      createdAt: stats.mtime.toISOString(),
+      sha256,
+    };
+
+    if (process.env["S3_BUCKET"]?.trim()) {
+      const p = this.#replicatePublicSnapshotToS3(gzPath, shaPath, entry).finally(() => {
+        this.#pendingBackupReplications.delete(p);
+      });
+      this.#pendingBackupReplications.add(p);
+    }
+
+    this.prunePublicDbSnapshots(resolvePublicDbRetentionCount());
+    return entry;
+  }
+
+  listPublicDbSnapshots(): PublicDbSnapshotEntry[] {
+    const snapshotDir = path.resolve(this.facade.dbDir, "public-snapshots");
+    if (!fs.existsSync(snapshotDir)) {
+      return [];
+    }
+    return fs
+      .readdirSync(snapshotDir)
+      .filter((name) => /^modelscript-public-[a-zA-Z0-9_-]+\.db\.gz$/.test(name))
+      .map((fileName) => {
+        const gzPath = path.join(snapshotDir, fileName);
+        const stats = fs.statSync(gzPath);
+        const sha256 = this.#readOrComputeBackupSha256(gzPath);
+        return {
+          fileName,
+          sizeBytes: stats.size,
+          createdAt: stats.mtime.toISOString(),
+          sha256,
+        };
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.fileName.localeCompare(a.fileName));
+  }
+
+  resolvePublicDbSnapshotPath(fileName: string): string | null {
+    const trimmed = fileName.trim();
+    if (!/^modelscript-public-[a-zA-Z0-9_-]+\.db\.gz(\.sha256)?$/.test(trimmed)) {
+      return null;
+    }
+    const snapshotDir = path.resolve(this.facade.dbDir, "public-snapshots");
+    const targetPath = path.resolve(snapshotDir, trimmed);
+    const rel = path.relative(snapshotDir, targetPath);
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !fs.existsSync(targetPath)) {
+      return null;
+    }
+    return targetPath;
+  }
+
+  prunePublicDbSnapshots(keepCount: number = 7): { deletedCount: number; deletedFiles: string[] } {
+    const safeKeep = Math.max(1, Math.min(100, Math.floor(keepCount)));
+    const all = this.listPublicDbSnapshots();
+    if (all.length <= safeKeep) {
+      return { deletedCount: 0, deletedFiles: [] };
+    }
+    const deletedFiles: string[] = [];
+    for (const item of all.slice(safeKeep)) {
+      const gzPath = this.resolvePublicDbSnapshotPath(item.fileName);
+      if (!gzPath) continue;
+      try {
+        fs.unlinkSync(gzPath);
+        const shaPath = `${gzPath}.sha256`;
+        if (fs.existsSync(shaPath)) {
+          try {
+            fs.unlinkSync(shaPath);
+          } catch {
+            // Ignore sidecar unlink error
+          }
+        }
+        deletedFiles.push(item.fileName);
+      } catch {
+        // Ignore unlink errors during pruning
+      }
+    }
+    return { deletedCount: deletedFiles.length, deletedFiles };
   }
 }

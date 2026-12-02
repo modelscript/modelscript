@@ -2499,11 +2499,11 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             isFloatingLayout
               ? isFloatingEmbed
                 ? nestedModels.length > 1
-                  ? 96
-                  : 64
+                  ? 88
+                  : 56
                 : nestedModels.length > 1
-                  ? 156
-                  : 120
+                  ? 104
+                  : 68
               : undefined
           }
           hideCenterFloatingToolbar={hideCenterFloatingToolbar}

@@ -62,6 +62,20 @@ export interface LspDiagnostic {
   code: number | string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -78,7 +92,33 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+function trimmedLineRange(text: string, preferredLine?: number): LspRange {
+  const lines = text.split(/\r?\n/);
+  if (preferredLine !== undefined && preferredLine >= 0 && preferredLine < lines.length) {
+    const raw = lines[preferredLine] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: preferredLine, character: lead },
+        end: { line: preferredLine, character: raw.trimEnd().length },
+      };
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 export function validateAntimony(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     try {
       getOrLoadLanguageWasmParser("antimony", import.meta.url, createWasmParserSync).parse(text);
@@ -90,9 +130,12 @@ export function validateAntimony(text: string): LspDiagnostic[] {
 
     return diags.map((d) => {
       const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
+      const rawLine = lines[line] ?? "";
+      const lead = rawLine.search(/\S/);
+      const col = d.range ? Math.max(0, d.range.startColumn - 1) : lead >= 0 ? lead : 0;
       const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
+      const endRawLine = lines[endLine] ?? "";
+      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : Math.max(col, endRawLine.trimEnd().length);
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
@@ -107,18 +150,19 @@ export function validateAntimony(text: string): LspDiagnostic[] {
         code: `M${d.code}`,
         source: "antimony-linter",
         message: d.message,
+        ...(d.rule ? { rule: d.rule } : {}),
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 10 },
-        },
+        range: trimmedLineRange(text),
         severity: 1,
         code: "M9000",
+        rule: "parse-error",
         source: "antimony-parser",
         message: `Antimony parse error: ${errMsg}`,
       },

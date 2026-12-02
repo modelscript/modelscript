@@ -228,6 +228,8 @@ export interface Hec1Deck {
   unitSystem: Hec1UnitSystem;
   /** Syntax errors detected during card parsing. */
   parseErrors: Hec1ParseError[];
+  /** Original source text (when parsed from text). */
+  rawText?: string | undefined;
 }
 
 export interface Hec1HydrographPoint {

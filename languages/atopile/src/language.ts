@@ -17,6 +17,8 @@ export const atopileLanguage = language({
     folding: ["BlockDef"],
     outline: ["BlockDef", "ImportStmt", "InstanceStmt"],
   },
+  word: atopileGrammar.word,
+  extras: atopileGrammar.extras,
   conflicts: atopileGrammar.conflicts,
   rules: atopileGrammar.rules,
   ui: {

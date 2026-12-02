@@ -243,6 +243,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
         const next = cps[i + 1]!;
         if (next.cumulativeMetersetWeight < curr.cumulativeMetersetWeight - 1e-9) {
           monotonicViolated = true;
+          const prevRange = resolveRange(curr.range, beamRange);
           diagnostics.push({
             code: DicomRtErrorCode.NON_MONOTONIC_CUM_METERSET.code,
             rule: DicomRtErrorCode.NON_MONOTONIC_CUM_METERSET.rule,
@@ -252,6 +253,17 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
               `control point '${next.index}' weight '${next.cumulativeMetersetWeight}' decreases from '${curr.cumulativeMetersetWeight}'`,
             ),
             range: resolveRange(next.range, beamRange),
+            relatedInformation: [
+              {
+                message: `Previous control point '${curr.index}' (weight ${curr.cumulativeMetersetWeight}) here.`,
+                startOffset: prevRange.startOffset,
+                endOffset: prevRange.endOffset,
+                line: prevRange.startLine,
+                col: prevRange.startColumn,
+                endLine: prevRange.endLine,
+                endCol: prevRange.endColumn,
+              },
+            ],
           });
         }
       }
@@ -339,6 +351,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
             const speedB = Math.abs(nextLeaf.bankB_mm - prevLeaf.bankB_mm) / dtSec;
             const maxSpeed = Math.max(speedA, speedB);
             if (maxSpeed > MAX_MLC_LEAF_SPEED_MM_PER_SEC + 1e-9) {
+              const prevLeafRange = resolveRange(prevLeaf.range, cpRange);
               diagnostics.push({
                 code: DicomRtErrorCode.MLC_SPEED_EXCEEDED.code,
                 rule: DicomRtErrorCode.MLC_SPEED_EXCEEDED.rule,
@@ -351,6 +364,17 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
                   maxSpeed,
                 ),
                 range: resolveRange(nextLeaf.range, nextCpRange),
+                relatedInformation: [
+                  {
+                    message: `Previous leaf position at control point '${cp.index}' here.`,
+                    startOffset: prevLeafRange.startOffset,
+                    endOffset: prevLeafRange.endOffset,
+                    line: prevLeafRange.startLine,
+                    col: prevLeafRange.startColumn,
+                    endLine: prevLeafRange.endLine,
+                    endCol: prevLeafRange.endColumn,
+                  },
+                ],
               });
             }
           }
@@ -375,6 +399,20 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
 
     // M9205: OAR maxDoseLimitGy / meanDoseLimitGy violated
     if (struct && struct.interpretedType === "ORGAN") {
+      const structRange = resolveRange(struct.range, docRange);
+      const constraintRel = isNonEmptyRange(dvh.range)
+        ? [
+            {
+              message: `OAR '${struct.name}' dose constraint defined here.`,
+              startOffset: structRange.startOffset,
+              endOffset: structRange.endOffset,
+              line: structRange.startLine,
+              col: structRange.startColumn,
+              endLine: structRange.endLine,
+              endCol: structRange.endColumn,
+            },
+          ]
+        : undefined;
       if (struct.maxDoseLimitGy !== undefined && dvh.maxDoseGy > struct.maxDoseLimitGy + 1e-6) {
         diagnostics.push({
           code: DicomRtErrorCode.OAR_DOSE_CONSTRAINT_VIOLATED.code,
@@ -387,6 +425,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
             struct.maxDoseLimitGy,
           ),
           range: diagRange,
+          ...(constraintRel ? { relatedInformation: constraintRel } : {}),
         });
       }
       if (struct.meanDoseLimitGy !== undefined && dvh.meanDoseGy > struct.meanDoseLimitGy + 1e-6) {
@@ -401,6 +440,7 @@ export function lintDicomRtDocument(doc: DicomRtDocument): DicomRtDiagnostic[] {
             struct.meanDoseLimitGy,
           ),
           range: diagRange,
+          ...(constraintRel ? { relatedInformation: constraintRel } : {}),
         });
       }
     }

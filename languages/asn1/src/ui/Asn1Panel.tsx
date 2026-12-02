@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -16,7 +18,7 @@ import { lintAsn1 } from "../lints/index.js";
 import { parseAsn1 } from "../parser/asn1-parser.js";
 import { bytesToHex, decodeBer, encodeDer, formatBerTagName, hexToBytes } from "../parser/ber-der.js";
 import { computeWireSizeBounds } from "../solver/wire-analyzer.js";
-import type { BerTlvNode } from "../types.js";
+import type { Asn1TypeAssignment, BerTlvNode } from "../types.js";
 
 type Asn1TabId = "graph" | "tlv" | "types" | "lints";
 
@@ -157,6 +159,56 @@ export const Asn1Panel: React.FC<LanguagePanelProps> = ({
 
   const activeSvg = activeTab === "tlv" ? tlvDecoded.svg : graphSvg;
 
+  const typeColumns = useMemo<PanelDataGridColumn<Asn1TypeAssignment>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Type",
+        mono: true,
+        sortValue: (t) => t.name,
+        render: (t) => <strong>{t.name}</strong>,
+      },
+      {
+        key: "kind",
+        label: "Kind",
+        mono: true,
+        sortValue: (t) => t.type.kind.toUpperCase(),
+        render: (t) => t.type.kind.toUpperCase(),
+      },
+      {
+        key: "size",
+        label: "BER/DER Size",
+        mono: true,
+        sortValue: (t) => computed.bounds.get(t.name)?.minBytes ?? -1,
+        render: (t) => {
+          const b = computed.bounds.get(t.name);
+          return b ? `${b.minBytes}..${b.maxBytes}${b.isUnbounded ? "+" : ""} B` : "—";
+        },
+      },
+      {
+        key: "overhead",
+        label: "TLV Overhead",
+        mono: true,
+        sortValue: (t) => computed.bounds.get(t.name)?.minTlvOverhead ?? -1,
+        render: (t) => {
+          const b = computed.bounds.get(t.name);
+          return (
+            <span style={{ color: "var(--ms-text-2)" }}>{b ? `${b.minTlvOverhead}..${b.maxTlvOverhead} B` : "—"}</span>
+          );
+        },
+      },
+      {
+        key: "line",
+        label: "Line",
+        align: "right",
+        mono: true,
+        sortValue: (t) => t.span?.startLine ?? 0,
+        render: (t) => <span style={{ color: "var(--ms-text-3)" }}>L{t.span?.startLine ?? "—"}</span>,
+      },
+    ],
+    [computed.bounds],
+  );
+
   return (
     <PanelShell mode={mode} colorMode={colorMode} isFullScreen={isFullScreen}>
       <PanelToolbar
@@ -263,9 +315,18 @@ export const Asn1Panel: React.FC<LanguagePanelProps> = ({
           )}
           {tlvDecoded.svg && (
             <div
-              style={{ border: "1px solid var(--ms-border)", borderRadius: "6px", overflow: "auto" }}
-              dangerouslySetInnerHTML={{ __html: tlvDecoded.svg }}
-            />
+              style={{
+                minHeight: 220,
+                height: 240,
+                display: "flex",
+                flexShrink: 0,
+                border: "1px solid var(--ms-border)",
+                borderRadius: "6px",
+                overflow: "hidden",
+              }}
+            >
+              <PanelSvgStage svg={tlvDecoded.svg} onRevealLine={host.onRevealLine} />
+            </div>
           )}
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
             <thead>
@@ -306,38 +367,16 @@ export const Asn1Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "types" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Kind</th>
-                <th style={{ padding: "5px 6px" }}>BER/DER Size</th>
-                <th style={{ padding: "5px 6px" }}>TLV Overhead</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.model?.types ?? []).map((t, idx) => {
-                const b = computed.bounds.get(t.name);
-                return (
-                  <tr
-                    key={`${t.name}-${idx}`}
-                    style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{t.name}</td>
-                    <td style={{ padding: "4px 6px" }}>{t.type.kind.toUpperCase()}</td>
-                    <td style={{ padding: "4px 6px" }}>
-                      {b ? `${b.minBytes}..${b.maxBytes}${b.isUnbounded ? "+" : ""} B` : "—"}
-                    </td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                      {b ? `${b.minTlvOverhead}..${b.maxTlvOverhead} B` : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={computed.model?.types ?? []}
+          columns={typeColumns}
+          rowKey={(t, idx) => `${t.name}-${idx}`}
+          searchPlaceholder="Filter ASN.1 types by name or kind…"
+          onRowClick={(t) => {
+            if (t.span?.startLine) host.onRevealLine?.(t.span.startLine, t.name);
+          }}
+          emptyMessage={computed.error ?? "No ASN.1 type assignments declared in this module."}
+        />
       )}
 
       {activeTab === "lints" && (
@@ -357,17 +396,39 @@ export const Asn1Panel: React.FC<LanguagePanelProps> = ({
             computed.lints.map((d, idx) => (
               <div
                 key={`${d.code}-${idx}`}
+                onClick={() => {
+                  if (d.line > 0) host.onRevealLine?.(d.line);
+                }}
                 style={{
                   padding: "7px 10px",
                   borderRadius: "6px",
                   background: "var(--ms-bg-alt)",
                   border: "1px solid var(--ms-border)",
+                  cursor: host.onRevealLine && d.line > 0 ? "pointer" : "default",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
                 }}
               >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
+                <div>
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+                {d.line > 0 && (
+                  <span
+                    style={{
+                      fontSize: "11px",
+                      fontFamily: "var(--ms-font-mono)",
+                      color: "var(--ms-text-3)",
+                      flexShrink: 0,
+                    }}
+                  >
+                    L{d.line}
+                  </span>
+                )}
               </div>
             ))
           )}

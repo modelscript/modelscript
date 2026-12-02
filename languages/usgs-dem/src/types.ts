@@ -117,6 +117,11 @@ export interface UsgsDemGrid {
   z: Float64Array;
 }
 
+export interface UsgsDemLineSpan {
+  col: number;
+  endCol: number;
+}
+
 export interface UsgsDemModel {
   header: UsgsDemHeader;
   profiles: UsgsDemProfile[];
@@ -124,6 +129,7 @@ export interface UsgsDemModel {
   format: DemFormatKind;
   grid: UsgsDemGrid;
   syntaxErrors: UsgsDemSyntaxError[];
+  lineSpans?: Record<number, UsgsDemLineSpan> | undefined;
 }
 
 export interface UsgsDemDiagnostic {
@@ -133,6 +139,6 @@ export interface UsgsDemDiagnostic {
   message: string;
   line: number;
   column: number;
-  endLine?: number | undefined;
-  endColumn?: number | undefined;
+  endLine: number;
+  endColumn: number;
 }

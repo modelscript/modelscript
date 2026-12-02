@@ -151,6 +151,19 @@ export interface EsterelProgram {
   source: string;
 }
 
+export type EsterelDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface EsterelRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface EsterelDiagnostic {
   id: string;
   rule: string;
@@ -162,4 +175,6 @@ export interface EsterelDiagnostic {
   endColumn?: number | undefined;
   moduleName?: string | undefined;
   symbol?: string | undefined;
+  tags?: EsterelDiagnosticTag[] | undefined;
+  relatedInformation?: EsterelRelatedLocation[] | undefined;
 }

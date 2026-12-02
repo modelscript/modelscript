@@ -29,7 +29,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 330
+    "ruleCount": 334
   },
   {
     "slug": "ampl",
@@ -72,7 +72,7 @@
       "inspector": true,
       "defaultView": "simulation"
     },
-    "ruleCount": 12
+    "ruleCount": 19
   },
   {
     "slug": "sysml2",
@@ -105,7 +105,7 @@
     "workbenchViews": {
       "diagram": true,
       "simulation": true,
-      "threeD": true,
+      "threeD": false,
       "inspector": true,
       "defaultView": "diagram"
     },
@@ -577,25 +577,26 @@
       "lint",
       "to-modelica",
       "to-dae",
-      "step"
+      "step",
+      "simulate"
     ],
     "capabilities": {
       "parse": true,
       "lint": true,
       "dae": true,
-      "simulate": false,
+      "simulate": true,
       "projections": [
         "Modelica"
       ]
     },
     "workbenchViews": {
-      "diagram": true,
+      "diagram": false,
       "simulation": false,
       "threeD": false,
       "inspector": false,
-      "defaultView": "diagram"
+      "defaultView": "code"
     },
-    "ruleCount": 33
+    "ruleCount": 34
   },
   {
     "slug": "fortran",
@@ -617,11 +618,11 @@
       "projections": []
     },
     "workbenchViews": {
-      "diagram": true,
+      "diagram": false,
       "simulation": true,
       "threeD": false,
       "inspector": false,
-      "defaultView": "diagram"
+      "defaultView": "code"
     },
     "ruleCount": 34
   },
@@ -1377,7 +1378,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 86
+    "ruleCount": 90
   },
   {
     "slug": "powerfactory",

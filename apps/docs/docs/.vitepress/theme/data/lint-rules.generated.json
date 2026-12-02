@@ -1707,6 +1707,18 @@
         "message": "Tearing iteration variable '<varName>' has no explicit start attribute and defaults to 0.0."
       },
       {
+        "code": "M7113",
+        "rule": "formal-initialization-conflict",
+        "severity": "error",
+        "message": "Initialization system of '<modelName>' has an inconsistent constraint core: '<coreDesc>'."
+      },
+      {
+        "code": "M7114",
+        "rule": "formal-initialization-consistent",
+        "severity": "info",
+        "message": "Initialization system of '<modelName>' is certified consistent: '<detail>'."
+      },
+      {
         "code": "M7201",
         "rule": "formal-possible-division-by-zero",
         "severity": "error",
@@ -1885,6 +1897,18 @@
         "rule": "formal-function-nondeterministic",
         "severity": "error",
         "message": "Function '<fnName>' violates relational property '<propertyName>': <detail>."
+      },
+      {
+        "code": "M7506",
+        "rule": "formal-clock-domain-crossing-unsafe",
+        "severity": "error",
+        "message": "Unsafe synchronous clock-domain crossing or sample/hold freshness violation in '<modelName>': '<detail>'."
+      },
+      {
+        "code": "M7507",
+        "rule": "formal-state-machine-livelock",
+        "severity": "warning",
+        "message": "State machine livelock or non-progressing cycle detected in '<modelName>': '<detail>'."
       },
       {
         "code": "M7601",
@@ -2070,6 +2094,48 @@
         "rule": "subset-relation-violation",
         "severity": "error",
         "message": "Set '<setName>' member '<member>' is not in parent set '<parentSet>' required by 'within' clause."
+      },
+      {
+        "code": "M9520",
+        "rule": "early-infeasibility",
+        "severity": "error",
+        "message": "Model is provably infeasible prior to solver invocation: <detail>."
+      },
+      {
+        "code": "M9521",
+        "rule": "unbounded-model",
+        "severity": "error",
+        "message": "Model appears unbounded (<direction>) along '<target>'."
+      },
+      {
+        "code": "M9522",
+        "rule": "weak-big-m",
+        "severity": "warning",
+        "message": "Big-M constant (<currentM>) in '<conName>' is overly weak; synthesized tight sound Big-M bound is <tightM>."
+      },
+      {
+        "code": "M9523",
+        "rule": "nonconvex-objective-or-constraint",
+        "severity": "warning",
+        "message": "Nonconvex expression in '<target>': <reason>. Global optimality cannot be certified without global branch-and-bound."
+      },
+      {
+        "code": "M9524",
+        "rule": "kkt-certificate-failed",
+        "severity": "error",
+        "message": "Outward-rounded KKT/duality certificate failed: <reason>."
+      },
+      {
+        "code": "M9525",
+        "rule": "robust-infeasibility",
+        "severity": "error",
+        "message": "Constraint '<conName>' fails robust feasibility under parameter uncertainty: <reason>."
+      },
+      {
+        "code": "M9526",
+        "rule": "dimensional-mismatch",
+        "severity": "error",
+        "message": "Dimensional mismatch in '<context>': <detail>."
       }
     ]
   },
@@ -4107,6 +4173,12 @@
         "rule": "unused-static-function",
         "severity": "warning",
         "message": "'<fnName>' defined but not used."
+      },
+      {
+        "code": "M8433",
+        "rule": "hosted-header-in-freestanding",
+        "severity": "error",
+        "message": "Hosted or POSIX standard header '<<headerName>>' is not available in freestanding mode."
       }
     ]
   },
@@ -6475,6 +6547,30 @@
         "rule": "formal-proof-manifest-summary",
         "severity": "info",
         "message": "Formal verification proof manifest generated (<passed>/<total> obligations certified, digest=<digest>)."
+      },
+      {
+        "code": "P8020",
+        "rule": "multibus-ac-solvability-certified",
+        "severity": "error",
+        "message": "Multi-bus AC power-flow solvability certification failed across <busCount>-bus network at bus <busId>: <detail>."
+      },
+      {
+        "code": "P8021",
+        "rule": "certified-contingency-pruning-violation",
+        "severity": "warning",
+        "message": "Certified contingency pruner flagged '<contingencyId>': <detail>."
+      },
+      {
+        "code": "P8022",
+        "rule": "transient-dae-sos-cct-barrier",
+        "severity": "warning",
+        "message": "Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound <value> ms < clearing time <value> ms for '<genKey>'."
+      },
+      {
+        "code": "P8023",
+        "rule": "relay-coordination-ic3-stl-selectivity",
+        "severity": "error",
+        "message": "Relay coordination IC3/STL selectivity proof failed for <relayDesc>: <detail>."
       }
     ]
   },

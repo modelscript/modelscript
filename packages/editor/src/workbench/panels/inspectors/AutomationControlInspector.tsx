@@ -181,6 +181,9 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textPrimary = isDark ? "#e6edf3" : "#1f2328";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
 
   const { steps, transitions, tasks, interlocks } = useMemo(() => analyzeAutomationSfc(code, lines), [code, lines]);
 
@@ -191,9 +194,9 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
         value={subView}
         onChange={(id) => setSubView(id as typeof subView)}
         tabs={[
-          { id: "sfc", label: `⚙️ SFC State Graph (${steps.length} steps)` },
-          { id: "schedule", label: `⏱️ Scan Cycle & WCET (${tasks.length} tasks)` },
-          { id: "safety", label: `🛡️ Safety Interlocks (${interlocks.length})` },
+          { id: "sfc", label: `SFC State Graph (${steps.length} steps)` },
+          { id: "schedule", label: `Scan Cycle & WCET (${tasks.length} tasks)` },
+          { id: "safety", label: `Safety Interlocks (${interlocks.length})` },
         ]}
       />
 
@@ -213,11 +216,19 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
               {steps.map((s) => (
                 <div
                   key={s.name}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(s.line, s.name)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(s.line, s.name);
+                    }
+                  }}
                   style={{
                     padding: "8px 12px",
                     borderRadius: 6,
-                    border: `1px solid ${s.isInitial ? "#3fb950" : borderCol}`,
+                    border: `1px solid ${s.isInitial ? statusPassFg : borderCol}`,
                     cursor: "pointer",
                     display: "flex",
                     justifyContent: "space-between",
@@ -229,7 +240,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                     <span
                       style={{
                         fontWeight: 700,
-                        color: s.isInitial ? "#3fb950" : "var(--fgColor-accent, var(--ms-brand))",
+                        color: s.isInitial ? statusPassFg : "var(--fgColor-accent, var(--ms-brand))",
                       }}
                     >
                       {s.isInitial ? `[INITIAL] ${s.name}` : s.name}
@@ -242,7 +253,15 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
               {transitions.map((tr, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(tr.line, tr.from)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(tr.line, tr.from);
+                    }
+                  }}
                   style={{
                     padding: "6px 12px",
                     borderRadius: 6,
@@ -253,7 +272,8 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                     color: textMuted,
                   }}
                 >
-                  {tr.from} ──[ <strong style={{ color: "#d29922" }}>{tr.condition}</strong> ]──▶ {tr.to} (L{tr.line})
+                  {tr.from} ──[ <strong style={{ color: statusWarnFg }}>{tr.condition}</strong> ]──▶ {tr.to} (L{tr.line}
+                  )
                 </div>
               ))}
             </div>
@@ -276,7 +296,15 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                 return (
                   <div
                     key={idx}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onRevealLine?.(task.line, task.name)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onRevealLine?.(task.line, task.name);
+                      }
+                    }}
                     style={{
                       padding: "8px 12px",
                       borderRadius: 6,
@@ -294,7 +322,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                     <span>
                       WCET ≈ {task.wcetMs} ms / Period {task.intervalMs} ms
                     </span>
-                    <span style={{ color: ok ? "#3fb950" : "#f85149", fontWeight: 700 }}>
+                    <span style={{ color: ok ? statusPassFg : statusFailFg, fontWeight: 700 }}>
                       {utilPct}% {ok ? "✓ Schedulable" : "⚠ Overrun Risk"}
                     </span>
                   </div>
@@ -319,7 +347,15 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
               {interlocks.map((il, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(il.line, il.symbol)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(il.line, il.symbol);
+                    }
+                  }}
                   style={{
                     padding: "7px 10px",
                     borderRadius: 6,
@@ -332,7 +368,7 @@ export const AutomationControlInspector: React.FC<AutomationControlInspectorProp
                   }}
                 >
                   <span style={{ color: textPrimary }}>{il.expression}</span>
-                  <span style={{ color: "#3fb950", fontWeight: 600 }}>L{il.line}</span>
+                  <span style={{ color: statusPassFg, fontWeight: 600 }}>L{il.line}</span>
                 </div>
               ))}
             </div>

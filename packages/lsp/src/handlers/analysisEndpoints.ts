@@ -657,7 +657,9 @@ export function registerAnalysisEndpoints(context: LspContext) {
         ).toLowerCase();
 
         if (sourceText && langId && context.parserService && typeof context.parserService.getParser === "function") {
-          await context.parserService.ensureLanguageParserLoaded?.(langId)?.catch?.(() => {});
+          if (!context.parserService.getParser(langId)) {
+            await context.parserService.ensureLanguageParserLoaded?.(langId)?.catch?.(() => {});
+          }
 
           const parser = context.parserService.getParser(langId) as
             | {
@@ -691,7 +693,17 @@ export function registerAnalysisEndpoints(context: LspContext) {
 
           if (parser && typeof parser.parse === "function") {
             evaluatedSyntaxOrLints = true;
-            const parsedTree = parser.parse(sourceText);
+            const cachedEntry = context.documentManager?.documentTrees?.get?.(params.uri);
+            const cachedTree =
+              cachedEntry?.text === sourceText && cachedEntry.tree?.rootNode
+                ? (cachedEntry.tree as {
+                    rootPtr?: number;
+                    rootNode?: { id?: number; ptr?: number; hasError?: boolean | (() => boolean) };
+                    delete?: () => void;
+                  })
+                : null;
+            const ownsParsedTree = !cachedTree;
+            const parsedTree = cachedTree ?? parser.parse(sourceText);
             try {
               const textDoc = TextDocument.create(params.uri, langId, 1, sourceText);
               const rootNode = parsedTree?.rootNode;
@@ -788,7 +800,9 @@ export function registerAnalysisEndpoints(context: LspContext) {
                 });
               }
             } finally {
-              parsedTree?.delete?.();
+              if (ownsParsedTree) {
+                parsedTree?.delete?.();
+              }
             }
           }
         }
@@ -845,9 +859,11 @@ export function registerAnalysisEndpoints(context: LspContext) {
         }
         const syntaxCheckDurationMs = Date.now() - syntaxCheckStart;
 
-        // 1. Resolve queryDB from workspace manager (Modelica or SysML v2)
+        // 1. Resolve queryDB from workspace manager (active language first, then fallback)
         const qe =
-          context.workspaceManager.getQueryEngine("modelica") || context.workspaceManager.getQueryEngine("sysml2");
+          (langId ? context.workspaceManager.getQueryEngine(langId) : null) ||
+          context.workspaceManager.getQueryEngine("modelica") ||
+          context.workspaceManager.getQueryEngine("sysml2");
         let queryDB: unknown = undefined;
         if (qe && typeof qe.toQueryDB === "function") {
           try {
@@ -864,10 +880,38 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
         }
 
-        // 2. Resolve DAE arena if target is specified or available (skip when syntax errors exist)
+        const options: UnifiedVerificationOptions & {
+          digitalThread?: boolean;
+          polyglotThread?: boolean;
+          tradeStudy?: boolean;
+          pareto?: boolean;
+        } = params.options || { all: true };
+        if (!options.cancellationToken && token) {
+          options.cancellationToken = token;
+        }
+        const isFastSyntaxOnly = Boolean(
+          options.all === false &&
+          !options.flowpipes &&
+          !options.decisions &&
+          !options.barriers &&
+          !options.trajectories &&
+          !options.mcdc &&
+          !options.regionDecomposition &&
+          !options.b2b &&
+          !options.contracts &&
+          !options.stateMachines &&
+          !options.clearance &&
+          !options.algorithms &&
+          !options.digitalThread &&
+          !options.polyglotThread &&
+          !options.tradeStudy &&
+          !options.pareto,
+        );
+
+        // 2. Resolve DAE arena if target is specified or available (skip when syntax errors exist or fast-mode non-Modelica)
         let arena: DAEBuilder | null = null;
         let resolvedModelName = params.target || extractModelNameFromUri(params.uri);
-        if (!hasSyntaxError) {
+        if (!hasSyntaxError && !(isFastSyntaxOnly && langId !== "modelica" && langId !== "modelscript")) {
           try {
             const flattenRes = await flattenTargetClassOrPolyglot(context, params.uri, params.target);
             if (flattenRes && "arena" in flattenRes && flattenRes.arena) {
@@ -958,16 +1002,48 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
         }
 
-        // 3. Perform simulation if needed for trajectory verification or B2B
-        const options: UnifiedVerificationOptions & {
-          digitalThread?: boolean;
-          polyglotThread?: boolean;
-          tradeStudy?: boolean;
-          pareto?: boolean;
-        } = params.options || { all: true };
-        if (!options.cancellationToken && token) {
-          options.cancellationToken = token;
+        if (isFastSyntaxOnly) {
+          (arena as { free?: () => void } | null)?.free?.();
+          if (!hasStaleDocument() && verifierLspDiags.length > 0) {
+            if (typeof context.validationService?.mergeVerifierDiagnostics === "function") {
+              context.validationService.mergeVerifierDiagnostics(params.uri, sourceText, verifierLspDiags);
+            } else if (typeof context.connection?.sendDiagnostics === "function") {
+              context.connection.sendDiagnostics({ uri: params.uri, diagnostics: verifierLspDiags });
+            }
+          }
+          const fastDurationMs = Date.now() - syntaxCheckStart;
+          const syntaxPassed = compilerViolations.length === 0;
+          const fastReport: UnifiedVerificationReport = {
+            timestamp: new Date().toISOString(),
+            target: params.target || resolvedModelName,
+            summary: {
+              totalStages: 1,
+              passedStages: syntaxPassed ? 1 : 0,
+              failedStages: syntaxPassed ? 0 : 1,
+              certifiedStages: syntaxPassed ? 1 : 0,
+              skippedStages: 0,
+              totalViolations: compilerViolations.length,
+              durationMs: fastDurationMs,
+              overallPassed: syntaxPassed,
+            },
+            stages: {
+              syntax_and_lints: {
+                stage: "syntax_and_lints",
+                name: "Compiler Syntax & Semantic Lints",
+                passed: syntaxPassed,
+                certified: syntaxPassed,
+                durationMs: fastDurationMs,
+                summary: syntaxPassed
+                  ? "0 syntax or compiler lint errors detected."
+                  : `${compilerViolations.length} syntax or compiler error${compilerViolations.length === 1 ? "" : "s"} detected.`,
+                violations: compilerViolations,
+              },
+            },
+          };
+          return fastReport;
         }
+
+        // 3. Perform simulation if needed for trajectory verification or B2B
         const isTargetedSingleStage = Boolean(
           !options.all &&
           !options.digitalThread &&
@@ -1076,7 +1152,8 @@ export function registerAnalysisEndpoints(context: LspContext) {
           const discoveredVirtualNames = new Set<string>();
           const normalizeDiscoveryKey = (uri: string) =>
             uri.replace(/^([a-z0-9+-]+):\/(?!\/)/i, "$1:///").toLowerCase();
-          const isVirtualStdlibUri = (uri: string) => /^(builtin|modelica|msl|sysml2):/i.test(uri);
+          const isVirtualStdlibUri = (uri: string) =>
+            /^(builtin|modelica|msl|sysml2):/i.test(uri) || /^file:\/\/\/(?:packages|stdlib)\//i.test(uri);
           const isEphemeralVirtualUri = (uri: string) => /^file:\/\/\/(?:sandbox|embed_\d+)\//i.test(uri);
           const addDiscoveredFile = (uri: string, content: string) => {
             const normKey = normalizeDiscoveryKey(uri);
@@ -1099,7 +1176,9 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
 
           for (const d of openDocs) {
-            addDiscoveredFile(d.uri, d.getText());
+            if (!isVirtualStdlibUri(d.uri)) {
+              addDiscoveredFile(d.uri, d.getText());
+            }
           }
 
           const unifiedWs:
@@ -1205,8 +1284,10 @@ export function registerAnalysisEndpoints(context: LspContext) {
           }
 
           const workspaceFiles = Array.from(discoveredMap.values());
-          const uniqueExts = new Set(
+          const uniqueLangs = new Set(
             workspaceFiles.map((d) => {
+              const pluginId = globalLanguageRegistry.getPluginForUri(d.uri)?.id?.toLowerCase();
+              if (pluginId) return pluginId;
               const name = d.fileName;
               const dot = name.lastIndexOf(".");
               return dot >= 0 ? name.slice(dot).toLowerCase() : "";
@@ -1221,15 +1302,16 @@ export function registerAnalysisEndpoints(context: LspContext) {
               txt.includes("annotation(twin")
             );
           });
+          const isFastMode = options.all === false && !options.polyglotThread && !options.digitalThread;
           const hasPolyglotWorkspace =
-            (workspaceFiles.length >= 2 && uniqueExts.size >= 2) ||
+            (workspaceFiles.length >= 2 && uniqueLangs.size >= 2) ||
             hasCrossLanguageDirective ||
-            workspaceFiles.some((d) => /\.(scad|inp|cfd|urdf|step|stp)$/i.test(d.uri));
+            (!isFastMode && workspaceFiles.some((d) => /\.(scad|inp|cfd|urdf|step|stp)$/i.test(d.uri)));
           if (hasPolyglotWorkspace) {
             try {
               const [{ createPolyglotCoordinator }, providers] = await Promise.all([
                 import("@modelscript/runtime"),
-                loadPolyglotCoordinatorProviders(),
+                loadPolyglotCoordinatorProviders(workspaceFiles),
               ]);
               const { evaluatePolyglotDigitalThreadFromFiles } = createPolyglotCoordinator(
                 providers as unknown as Parameters<typeof createPolyglotCoordinator>[0],

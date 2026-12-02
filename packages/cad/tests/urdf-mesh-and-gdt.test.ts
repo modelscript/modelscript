@@ -2,7 +2,13 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { extractStepGdtOverlay, parseColladaMesh, parseObjMesh } from "../src/index.js";
+import {
+  extractQifGdtOverlay,
+  extractStepGdtOverlay,
+  formatFeatureControlFrameText,
+  parseColladaMesh,
+  parseObjMesh,
+} from "../src/index.js";
 
 describe("CAD URDF Mesh Loaders (OBJ / COLLADA) & STEP AP242 B-Rep GD&T Anchors", () => {
   it("parseObjMesh resolves negative relative OBJ indices and computes true per-triangle cross-product normals when vn is absent", () => {
@@ -179,5 +185,137 @@ END-ISO-10303-21;`;
     assert.strictEqual(overlay.callouts.length, 2);
     assert.deepStrictEqual(overlay.callouts[0]!.anchor, [20, 30, 12]);
     assert.deepStrictEqual(overlay.callouts[1]!.anchor, [20, 30, 12]);
+  });
+
+  it("extractQifGdtOverlay extracts QIF 3.0 XML datums, DRFs, Feature Control Frames, and CMM actuals", () => {
+    const qifXml = `<?xml version="1.0" encoding="UTF-8"?>
+<QIFDocument xmlns="http://qifstandards.org/xsd/qif3" versionQIF="3.0.0" idMax="90">
+  <DatumDefinitions n="2">
+    <DatumDefinition id="10"><DatumLabel>A</DatumLabel><FeatureNominalId>30</FeatureNominalId></DatumDefinition>
+    <DatumDefinition id="11"><DatumLabel>B</DatumLabel><FeatureNominalId>31</FeatureNominalId></DatumDefinition>
+  </DatumDefinitions>
+  <DatumReferenceFrames n="1">
+    <DatumReferenceFrame id="12">
+      <Datums n="2">
+        <Datum><SimpleDatum id="10"/><MaterialModifier>NONE</MaterialModifier></Datum>
+        <Datum><SimpleDatum id="11"/><MaterialModifier>MAXIMUM</MaterialModifier></Datum>
+      </Datums>
+    </DatumReferenceFrame>
+  </DatumReferenceFrames>
+  <Features>
+    <FeatureNominals n="3">
+      <PlaneFeatureNominal id="30">
+        <Name>Datum_A_MountingFace</Name>
+        <Location>0.0 0.0 18.0</Location>
+        <Normal>0.0 0.0 1.0</Normal>
+      </PlaneFeatureNominal>
+      <CylinderFeatureNominal id="31">
+        <Name>Datum_B_PilotBore</Name>
+        <Location>0.0 0.0 9.0</Location>
+        <Axis>0.0 0.0 1.0</Axis>
+      </CylinderFeatureNominal>
+      <CylinderFeatureNominal id="32">
+        <Name>BoltHole_01_M8</Name>
+        <Location>34.0 0.0 9.0</Location>
+        <Axis>0.0 0.0 1.0</Axis>
+      </CylinderFeatureNominal>
+    </FeatureNominals>
+  </Features>
+  <Characteristics>
+    <CharacteristicDefinitions n="3">
+      <FlatnessCharacteristicDefinition id="20">
+        <Name>Flatness_DatumA</Name>
+        <FeatureNominalId>30</FeatureNominalId>
+        <ToleranceValue>0.015</ToleranceValue>
+      </FlatnessCharacteristicDefinition>
+      <CylindricityCharacteristicDefinition id="21">
+        <Name>Cylindricity_PilotBore</Name>
+        <FeatureNominalId>31</FeatureNominalId>
+        <ToleranceValue>0.020</ToleranceValue>
+      </CylindricityCharacteristicDefinition>
+      <PositionCharacteristicDefinition id="22">
+        <Name>TruePosition_BoltCircle</Name>
+        <FeatureNominalId>32</FeatureNominalId>
+        <ToleranceValue>0.040</ToleranceValue>
+        <DatumReferenceFrameId>12</DatumReferenceFrameId>
+        <MaterialCondition>MAXIMUM</MaterialCondition>
+        <ZoneShape><DiametricalZone/></ZoneShape>
+      </PositionCharacteristicDefinition>
+    </CharacteristicDefinitions>
+  </Characteristics>
+  <Results>
+    <MeasuredCharacteristics n="6">
+      <GeometricCharacteristicActual id="60">
+        <CharacteristicNominalId>20</CharacteristicNominalId>
+        <PartSerialNumber>SN-001</PartSerialNumber>
+        <Value>0.006</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="61">
+        <CharacteristicNominalId>20</CharacteristicNominalId>
+        <PartSerialNumber>SN-002</PartSerialNumber>
+        <Value>0.008</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="62">
+        <CharacteristicNominalId>21</CharacteristicNominalId>
+        <PartSerialNumber>SN-001</PartSerialNumber>
+        <Value>0.009</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="63">
+        <CharacteristicNominalId>21</CharacteristicNominalId>
+        <PartSerialNumber>SN-002</PartSerialNumber>
+        <Value>0.011</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="64">
+        <CharacteristicNominalId>22</CharacteristicNominalId>
+        <PartSerialNumber>SN-001</PartSerialNumber>
+        <Value>0.018</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+      <GeometricCharacteristicActual id="65">
+        <CharacteristicNominalId>22</CharacteristicNominalId>
+        <PartSerialNumber>SN-002</PartSerialNumber>
+        <Value>0.022</Value>
+        <Status>PASS</Status>
+      </GeometricCharacteristicActual>
+    </MeasuredCharacteristics>
+  </Results>
+</QIFDocument>`;
+
+    const overlay = extractQifGdtOverlay(qifXml);
+    assert.strictEqual(overlay.datums.length, 2);
+    assert.strictEqual(overlay.datums[0]!.label, "A");
+    assert.deepStrictEqual(overlay.datums[0]!.anchor, [0, 0, 18]);
+    assert.strictEqual(overlay.datums[1]!.label, "B");
+    assert.deepStrictEqual(overlay.datums[1]!.anchor, [0, 0, 9]);
+
+    assert.strictEqual(overlay.callouts.length, 3);
+    const flatness = overlay.callouts[0]!;
+    assert.strictEqual(flatness.label, "Flatness_DatumA");
+    assert.strictEqual(flatness.characteristic, "flatness");
+    assert.strictEqual(flatness.measured, 0.008);
+    assert.strictEqual(flatness.status, "PASS");
+    assert.deepStrictEqual(flatness.anchor, [0, 0, 18]);
+
+    const cyl = overlay.callouts[1]!;
+    assert.strictEqual(cyl.label, "Cylindricity_PilotBore");
+    assert.strictEqual(cyl.characteristic, "cylindricity");
+    assert.strictEqual(cyl.measured, 0.011);
+    assert.strictEqual(cyl.status, "PASS");
+    assert.deepStrictEqual(cyl.anchor, [0, 0, 9]);
+
+    const pos = overlay.callouts[2]!;
+    assert.strictEqual(pos.label, "TruePosition_BoltCircle");
+    assert.strictEqual(pos.characteristic, "position");
+    assert.strictEqual(pos.diametrical, true);
+    assert.strictEqual(pos.materialCondition, "MMC");
+    assert.strictEqual(pos.measured, 0.022);
+    assert.strictEqual(pos.status, "PASS");
+    assert.deepStrictEqual(pos.anchor, [34, 0, 9]);
+    assert.deepStrictEqual(pos.datums, [{ label: "A" }, { label: "B", modifier: "MMC" }]);
+    assert.strictEqual(formatFeatureControlFrameText(pos), "[⌖ | ⌀0.04 Ⓜ | A | BⓂ]");
   });
 });

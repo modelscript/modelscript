@@ -15,6 +15,19 @@ export interface CfdDiagnostic {
   column: number;
   endLine?: number;
   endColumn?: number;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
   quickFix?: {
     title: string;
     action: string;

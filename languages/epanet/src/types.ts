@@ -21,9 +21,23 @@ export type EpanetDiagnosticSeverity = "error" | "warning" | "info";
 
 export interface EpanetDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: EpanetDiagnosticSeverity;
   message: string;
   range: EpanetRange;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

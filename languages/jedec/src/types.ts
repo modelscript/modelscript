@@ -99,6 +99,19 @@ export interface JedecDocument {
   sourceText: string;
 }
 
+export type JedecDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface JedecDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface JedecDiagnostic {
   code: string;
   numericCode: number;
@@ -109,6 +122,8 @@ export interface JedecDiagnostic {
   column: number;
   startOffset: number;
   endOffset: number;
+  tags?: JedecDiagnosticTag[] | undefined;
+  relatedInformation?: JedecDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface JedecProductLiteral {

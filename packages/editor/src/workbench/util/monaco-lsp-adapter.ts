@@ -514,7 +514,7 @@ export function setupMonacoLspAdapter(
   // ── Completion ──
   disposables.push(
     monaco.languages.registerCompletionItemProvider(languageSelector, {
-      triggerCharacters: [".", ":", "$", "@"],
+      triggerCharacters: [".", ":", "$", "@", "<", "/", " "],
       provideCompletionItems: async (model, position, context) => {
         try {
           const result = await connection.sendRequest<LspCompletionItem[] | LspCompletionResult | null>(
@@ -543,7 +543,7 @@ export function setupMonacoLspAdapter(
               kind: lspCompletionKindToMonaco(monaco, item.kind),
               detail: item.detail,
               documentation: item.documentation,
-              insertText: item.insertText ?? item.label,
+              insertText: item.textEdit?.newText ?? item.insertText ?? item.label,
               range: item.textEdit?.range ? lspRangeToMonaco(item.textEdit.range) : defaultRange,
               sortText: item.sortText,
               filterText: item.filterText,

@@ -10,7 +10,13 @@
  * typed attribute values, and hierarchical specification structures with ZERO regex.
  */
 
-import { getXmlAttrValueSpan, getXmlTextContentSpan, type XmlAttribute, type XmlElement } from "@modelscript/dsl/xml";
+import {
+  getXmlAttrValueSpan,
+  getXmlTextContentSpan,
+  type XmlAttribute,
+  type XmlDocument,
+  type XmlElement,
+} from "@modelscript/dsl/xml";
 import { defaultContainerToolkit } from "@modelscript/runtime";
 import type {
   AsilLevel,
@@ -572,13 +578,14 @@ export function extractAsilLevel(text: string): AsilLevel | undefined {
 export interface ParseReqIfOptions {
   contractPolicy?: ContractPolicy | undefined;
   cstTree?: { rootNode?: unknown } | null | undefined;
+  xmlDoc?: XmlDocument | undefined;
 }
 
 /**
  * Parses a ReqIF XML document into a strongly-typed ReqIfDocument.
  */
 export function parseReqIf(xmlContent: string, options?: ParseReqIfOptions): ReqIfDocument {
-  const doc = parseReqIfXmlDocument(xmlContent, options?.cstTree);
+  const doc = options?.xmlDoc ?? parseReqIfXmlDocument(xmlContent, options?.cstTree);
   if (!doc.root) {
     throw new Error("ReqIF XML document has no root element");
   }

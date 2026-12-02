@@ -365,6 +365,7 @@ export function lintGtModel(model: GtModel): GtDiagnostic[] {
           severity: GtSuiteErrorCode.ISOLATED_SHAFT_INERTIA.severity,
           message: GtSuiteErrorCode.ISOLATED_SHAFT_INERTIA.message(shaft.id),
           componentId: shaft.id,
+          tags: ["unnecessary"],
         });
       }
     }

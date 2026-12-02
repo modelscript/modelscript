@@ -74,6 +74,20 @@ export interface LspDiagnostic {
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -114,6 +128,21 @@ function toLspRange(r: DicomRtSourceRange): LspRange {
   };
 }
 
+function trimmedLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 export function validateDicomRt(content: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
   let doc: DicomRtDocument;
   try {
@@ -121,12 +150,10 @@ export function validateDicomRt(content: string, cstTree?: { rootNode?: unknown 
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(content),
         severity: 1,
         code: "M9200",
+        rule: "parse-error",
         source: "dicom-rt-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -139,12 +166,20 @@ export function validateDicomRt(content: string, cstTree?: { rootNode?: unknown 
     if (d.severity === "warning") sev = 2;
     else if (d.severity === "info") sev = 3;
 
+    const relatedInformation = d.relatedInformation?.map((rel) => ({
+      ...rel,
+      ...((rel.uri ?? doc.uri) ? { uri: rel.uri ?? doc.uri } : {}),
+    }));
+
     return {
       range: toLspRange(d.range),
       severity: sev,
       code: d.code,
       source: "dicom-rt-linter",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
     };
   });
 }

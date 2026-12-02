@@ -35,7 +35,7 @@ runs:
           echo "::error::PROD_DEPLOY_TOKEN must be set when PROD_DEPLOY_WEBHOOK_URL is configured."
           exit 1
         fi
-        PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-ansatz.social}"
+        PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-modelscript.net}"
         DOCS_DOMAIN="${DOCS_DOMAIN:-modelscript.org}"
         PAYLOAD="$(jq -n \
           --arg sha "${GITHUB_SHA}" \
@@ -104,12 +104,12 @@ runs:
         ssh "$SSH_TARGET" "chmod +x '${TARGET_DIR}'/scripts/ops/*.sh"
 
         # 4. Write .env.production (prefer PROD_ENV_FILE secret if provided, else synthesize from defaults & secrets)
-        PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-ansatz.social}"
+        PUBLIC_DOMAIN="${PUBLIC_DOMAIN:-modelscript.net}"
         DOCS_DOMAIN="${DOCS_DOMAIN:-modelscript.org}"
         PUBLIC_URL="${PUBLIC_URL:-https://${PUBLIC_DOMAIN}}"
-        DEPLOYMENT_PRESET="${DEPLOYMENT_PRESET:-tier3_flagship}"
+        DEPLOYMENT_PRESET="${DEPLOYMENT_PRESET:-flagship}"
         CORS_ALLOWED_ORIGINS="${CORS_ALLOWED_ORIGINS:-https://${PUBLIC_DOMAIN},https://${DOCS_DOMAIN}}"
-        EMAIL_FROM="${EMAIL_FROM:-Ansatz <noreply@${PUBLIC_DOMAIN}>}"
+        EMAIL_FROM="${EMAIL_FROM:-ModelScript <noreply@${PUBLIC_DOMAIN}>}"
 
         if [ -n "${PROD_ENV_FILE:-}" ]; then
           printf '%s\n' "$PROD_ENV_FILE" | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production.tmp' && chmod 600 '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
@@ -154,6 +154,13 @@ runs:
             [ -n "${VAPID_PRIVATE_KEY:-}" ] && printf 'VAPID_PRIVATE_KEY=%s\n' "$VAPID_PRIVATE_KEY"
             [ -n "${TURNSTILE_SITE_KEY:-}" ] && printf 'TURNSTILE_SITE_KEY=%s\n' "$TURNSTILE_SITE_KEY"
             [ -n "${TURNSTILE_SECRET_KEY:-}" ] && printf 'TURNSTILE_SECRET_KEY=%s\n' "$TURNSTILE_SECRET_KEY"
+            if [ -n "${SIM_SIDECAR_TOKEN:-}" ]; then
+              printf 'HPC_BACKEND=%s\n' "${HPC_BACKEND:-sidecar}"
+              printf 'SIM_SIDECAR_URL=%s\n' "${SIM_SIDECAR_URL:-http://sim-runner:3009}"
+              printf 'SIM_SIDECAR_TOKEN=%s\n' "$SIM_SIDECAR_TOKEN"
+            elif [ -n "${HPC_BACKEND:-}" ]; then
+              printf 'HPC_BACKEND=%s\n' "$HPC_BACKEND"
+            fi
             printf 'LEAD_INQUIRY_EMAIL=%s\n' "${LEAD_INQUIRY_EMAIL:-sales@${DOCS_DOMAIN}}"
           } | ssh "$SSH_TARGET" "cat > '${TARGET_DIR}/.env.production.tmp' && chmod 600 '${TARGET_DIR}/.env.production.tmp' && mv '${TARGET_DIR}/.env.production.tmp' '${TARGET_DIR}/.env.production'"
         fi
@@ -163,6 +170,9 @@ runs:
             DEPLOY_PROFILE="flagship,flagship-tunnel"
           else
             DEPLOY_PROFILE="flagship"
+          fi
+          if [ -n "${SIM_SIDECAR_TOKEN:-}" ] || [ "${HPC_BACKEND:-}" = "sidecar" ] || { [ -n "${PROD_ENV_FILE:-}" ] && printf '%s\n' "$PROD_ENV_FILE" | awk -F= '/^(SIM_SIDECAR_TOKEN|HPC_BACKEND)=/{k=$1; v=substr($0,index($0,"=")+1); gsub(/^[\042\047[:space:]]+|[\042\047[:space:]]+$/, "", v); if ((k=="SIM_SIDECAR_TOKEN" && length(v)>0) || (k=="HPC_BACKEND" && v=="sidecar")) found=1} END{exit !found}'; }; then
+            DEPLOY_PROFILE="${DEPLOY_PROFILE},sim-sandbox"
           fi
         fi
 

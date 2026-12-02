@@ -25,6 +25,7 @@ export interface ApdlDiagnostic {
   column: number;
   endLine?: number | undefined;
   endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }
 
 export type ApdlStatement =

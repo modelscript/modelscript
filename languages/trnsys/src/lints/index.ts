@@ -3,13 +3,52 @@
 import { getTrnsysTypeSpec } from "../catalog/library-package-adapter.js";
 import { TrnsysErrorCode } from "../errors.js";
 import { extractExpressionIdentifiers } from "../parser/deck-parser.js";
-import type { TrnsysDeck, TrnsysDiagnostic, TrnsysUnit } from "../types.js";
+import type { TrnsysDeck, TrnsysDiagnostic, TrnsysSourceSpan, TrnsysUnit } from "../types.js";
+
+function spanFields(
+  loc:
+    | {
+        line?: number | undefined;
+        column?: number | undefined;
+        endLine?: number | undefined;
+        endColumn?: number | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+      }
+    | undefined,
+  fallback?: TrnsysSourceSpan | undefined,
+  fallbackLine?: number,
+): {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+} {
+  const line = loc?.line ?? fallbackLine ?? fallback?.line ?? 1;
+  const column = loc?.column ?? (loc?.line === undefined ? fallback?.column : undefined) ?? 1;
+  const sOff = loc?.startOffset ?? (loc?.line === undefined ? fallback?.startOffset : undefined);
+  const eOff = loc?.endOffset ?? (loc?.line === undefined ? fallback?.endOffset : undefined);
+  const endLine = loc?.endLine ?? line;
+  const endColumn =
+    loc?.endColumn ?? (sOff !== undefined && eOff !== undefined && eOff > sOff ? column + (eOff - sOff) : column + 1);
+  return {
+    line,
+    column,
+    endLine,
+    endColumn,
+    ...(sOff !== undefined ? { startOffset: sOff } : {}),
+    ...(eOff !== undefined ? { endOffset: eOff } : {}),
+  };
+}
 
 /**
  * Validates a parsed TRNSYS `.dck` deck against semantic and structural rules (`TRN1001`–`TRN5006`).
  */
 export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
   const diagnostics: TrnsysDiagnostic[] = [];
+  const firstSpan = deck.firstLineSpan;
 
   // 1. TRN1001: Syntax errors reported during parsing
   for (const err of deck.parseErrors) {
@@ -18,8 +57,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
       rule: TrnsysErrorCode.SYNTAX_ERROR.rule,
       severity: TrnsysErrorCode.SYNTAX_ERROR.severity,
       message: TrnsysErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...spanFields(err, firstSpan),
     });
   }
 
@@ -30,18 +68,17 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
       rule: TrnsysErrorCode.MISSING_SIMULATION_CARD.rule,
       severity: TrnsysErrorCode.MISSING_SIMULATION_CARD.severity,
       message: TrnsysErrorCode.MISSING_SIMULATION_CARD.message(),
-      line: 1,
-      column: 1,
+      ...spanFields(firstSpan),
     });
   } else {
+    const simSpan = spanFields(deck.simulationSpan, firstSpan, deck.simulation.line);
     if (deck.simulation.dt <= 0) {
       diagnostics.push({
         code: TrnsysErrorCode.INVALID_TIMESTEP.code,
         rule: TrnsysErrorCode.INVALID_TIMESTEP.rule,
         severity: TrnsysErrorCode.INVALID_TIMESTEP.severity,
         message: TrnsysErrorCode.INVALID_TIMESTEP.message(deck.simulation.dt),
-        line: deck.simulation.line,
-        column: 1,
+        ...simSpan,
       });
     }
     if (deck.simulation.tStart >= deck.simulation.tStop) {
@@ -50,21 +87,20 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
         rule: TrnsysErrorCode.INVALID_TIME_RANGE.rule,
         severity: TrnsysErrorCode.INVALID_TIME_RANGE.severity,
         message: TrnsysErrorCode.INVALID_TIME_RANGE.message(deck.simulation.tStart, deck.simulation.tStop),
-        line: deck.simulation.line,
-        column: 1,
+        ...simSpan,
       });
     }
   }
 
   // 3. TRN4002: Missing END card
   if (!deck.hasEnd) {
+    const lastUnit = deck.units[deck.units.length - 1];
     diagnostics.push({
       code: TrnsysErrorCode.MISSING_END_CARD.code,
       rule: TrnsysErrorCode.MISSING_END_CARD.rule,
       severity: TrnsysErrorCode.MISSING_END_CARD.severity,
       message: TrnsysErrorCode.MISSING_END_CARD.message(),
-      line: Math.max(1, deck.units[deck.units.length - 1]?.line ?? 1),
-      column: 1,
+      ...spanFields(lastUnit?.headerSpan ?? firstSpan, firstSpan, Math.max(1, lastUnit?.line ?? 1)),
     });
   }
 
@@ -83,8 +119,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
             rule: TrnsysErrorCode.UNDEFINED_EQUATION_VAR.rule,
             severity: TrnsysErrorCode.UNDEFINED_EQUATION_VAR.severity,
             message: TrnsysErrorCode.UNDEFINED_EQUATION_VAR.message(ref, eq.name),
-            line: eq.line,
-            column: 1,
+            ...spanFields(eq, firstSpan, eq.line),
           });
         }
       }
@@ -95,14 +130,14 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
   // 5. TRN2001: Duplicate UNIT numbers & TRN5006: Unknown TYPE numbers
   const unitMap = new Map<number, TrnsysUnit>();
   for (const unit of deck.units) {
+    const uSpan = spanFields(unit.headerSpan, firstSpan, unit.line);
     if (unitMap.has(unit.unitNumber)) {
       diagnostics.push({
         code: TrnsysErrorCode.DUPLICATE_UNIT.code,
         rule: TrnsysErrorCode.DUPLICATE_UNIT.rule,
         severity: TrnsysErrorCode.DUPLICATE_UNIT.severity,
         message: TrnsysErrorCode.DUPLICATE_UNIT.message(unit.unitNumber),
-        line: unit.line,
-        column: 1,
+        ...uSpan,
         unitNumber: unit.unitNumber,
       });
     } else {
@@ -116,8 +151,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
         rule: TrnsysErrorCode.UNKNOWN_TYPE_NUMBER.rule,
         severity: TrnsysErrorCode.UNKNOWN_TYPE_NUMBER.severity,
         message: TrnsysErrorCode.UNKNOWN_TYPE_NUMBER.message(unit.unitNumber, unit.typeNumber),
-        line: unit.line,
-        column: 1,
+        ...uSpan,
         unitNumber: unit.unitNumber,
       });
     }
@@ -136,8 +170,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
           unit.parametersDeclared,
           unit.parameters.length,
         ),
-        line: unit.line,
-        column: 1,
+        ...spanFields(unit.paramsSpan ?? unit.headerSpan, firstSpan, unit.line),
         unitNumber: unit.unitNumber,
       });
     }
@@ -148,8 +181,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
         rule: TrnsysErrorCode.INPUT_COUNT_MISMATCH.rule,
         severity: TrnsysErrorCode.INPUT_COUNT_MISMATCH.severity,
         message: TrnsysErrorCode.INPUT_COUNT_MISMATCH.message(unit.unitNumber, unit.inputsDeclared, unit.inputs.length),
-        line: unit.line,
-        column: 1,
+        ...spanFields(unit.inputsSpan ?? unit.headerSpan, firstSpan, unit.line),
         unitNumber: unit.unitNumber,
       });
     }
@@ -157,14 +189,14 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
     for (const inp of unit.inputs) {
       if (inp.kind !== "connection") continue;
       const target = unitMap.get(inp.unitNumber);
+      const inpSpan = spanFields(inp.span, firstSpan, inp.line);
       if (!target) {
         diagnostics.push({
           code: TrnsysErrorCode.UNDEFINED_UNIT_REF.code,
           rule: TrnsysErrorCode.UNDEFINED_UNIT_REF.rule,
           severity: TrnsysErrorCode.UNDEFINED_UNIT_REF.severity,
           message: TrnsysErrorCode.UNDEFINED_UNIT_REF.message(unit.unitNumber, inp.unitNumber),
-          line: inp.line,
-          column: 1,
+          ...inpSpan,
           unitNumber: unit.unitNumber,
         });
         continue;
@@ -182,8 +214,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
             target.typeNumber,
             targetSpec.numOutputs,
           ),
-          line: inp.line,
-          column: 1,
+          ...inpSpan,
           unitNumber: unit.unitNumber,
         });
       }
@@ -191,7 +222,7 @@ export function lintTrnsysDeck(deck: TrnsysDeck): TrnsysDiagnostic[] {
   }
 
   // 7. TRN5001: Algebraic loop detection among non-state-breaking units
-  detectAlgebraicLoops(deck.units, unitMap, diagnostics);
+  detectAlgebraicLoops(deck.units, unitMap, diagnostics, firstSpan);
 
   return diagnostics;
 }
@@ -200,6 +231,7 @@ function detectAlgebraicLoops(
   units: TrnsysUnit[],
   unitMap: Map<number, TrnsysUnit>,
   diagnostics: TrnsysDiagnostic[],
+  firstSpan?: TrnsysSourceSpan,
 ): void {
   // Build directed dependency graph restricted to algebraic (non-state-breaking) units:
   // edge u -> v means unit u depends instantaneously on unit v.
@@ -246,8 +278,7 @@ function detectAlgebraicLoops(
             rule: TrnsysErrorCode.ALGEBRAIC_LOOP.rule,
             severity: TrnsysErrorCode.ALGEBRAIC_LOOP.severity,
             message: TrnsysErrorCode.ALGEBRAIC_LOOP.message(cycleNodes.map((n) => `UNIT ${n}`).join(" -> ")),
-            line: uObj?.line ?? 1,
-            column: 1,
+            ...spanFields(uObj?.headerSpan, firstSpan, uObj?.line ?? 1),
             unitNumber: next,
           });
         }

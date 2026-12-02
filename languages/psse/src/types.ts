@@ -654,6 +654,7 @@ export interface PsseLintOptions {
 export interface PsseDiagnostic {
   severity: "error" | "warning" | "info";
   code: string;
+  rule?: string | undefined;
   message: string;
   startOffset: number;
   endOffset: number;
@@ -661,4 +662,17 @@ export interface PsseDiagnostic {
   column?: number | undefined;
   /** Verification rigor level when produced by a formal or abstract-interpretation check. */
   rigor?: "rigorous" | "float-sound" | "heuristic" | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }

@@ -23,10 +23,17 @@ END
 describe("@modelscript/melcor — Indexing & LSP Services", () => {
   it("validates MELCOR deck and returns structured LSP diagnostics", () => {
     const diags = validateMelcor(SAMPLE);
-    assert.ok(
-      diags.some((d) => d.code === "MEL3001"),
-      "Should report MEL3001 for undefined CV 999",
+    const mel3001 = diags.find((d) => d.code === "MEL3001");
+    assert.ok(mel3001, "Should report MEL3001 for undefined CV 999");
+    assert.equal(mel3001.rule, "undefined-flow-volume");
+
+    const dupDiags = validateMelcor(
+      "MELGEN_INPUT\nTITLE 'Dup'\nCVH_INPUT\n  CV_ID 'A' 100\n  CV_THR 1e5 300\n  CV_PAS 10\n  CV_ID 'B' 100\n  CV_THR 1e5 300\n  CV_PAS 10\nEND\n",
     );
+    const dupCv = dupDiags.find((d) => d.code === "MEL2001");
+    assert.ok(dupCv);
+    assert.equal(dupCv.rule, "duplicate-cv-id");
+    assert.equal(dupCv.relatedInformation?.[0]?.line, 4);
   });
 
   it("extracts hierarchical document symbols for CVH, FL, and root deck", () => {

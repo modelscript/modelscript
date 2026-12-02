@@ -43,4 +43,54 @@ describe("GDSII @modelscript/dsl Grammar & WASM Parser", () => {
     assert.ok(fs.existsSync(bindingsJs), "src-gen/bindings.js must exist");
     assert.ok(fs.existsSync(bindingsDts), "src-gen/bindings.d.ts must exist");
   });
+
+  it("parses the landing-page GDSII snippet and comments with zero syntax errors", async () => {
+    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const { createWasmParserSync } = await import("../src-gen/bindings.js");
+    const { parser } = createWasmParserSync(wasmPath);
+
+    const landingSnippet = [
+      "HEADER 600",
+      "BGNLIB",
+      "LIBNAME CMOS_STDCELL",
+      "UNITS 1e-3 1e-9",
+      "",
+      "BGNSTR",
+      "STRNAME UNIT_RECT",
+      "  BOUNDARY",
+      "  LAYER 5",
+      "  DATATYPE 0",
+      "  XY 0: 0  500: 0  500: 250  0: 250  0: 0",
+      "  ENDEL",
+      "ENDSTR",
+      "ENDLIB",
+    ].join("\n");
+
+    const tree = parser.parse(landingSnippet);
+    assert.ok(tree, "Expected a syntax tree for the landing-page GDSII snippet");
+    assert.equal(tree.rootNode.hasError, false, "Expected zero syntax errors on landing-page GDSII snippet");
+
+    const commentedSnippet = [
+      "# Leading comment",
+      "HEADER 600",
+      "BGNLIB",
+      "LIBNAME COMMENT_TEST",
+      "UNITS 1e-3 1e-9",
+      "# Mid-library comment",
+      "BGNSTR",
+      "STRNAME CELL",
+      "  # Mid-structure comment",
+      "  BOUNDARY",
+      "  LAYER 1",
+      "  DATATYPE 0",
+      "  XY 0: 0  100: 0  100: 100  0: 100  0: 0",
+      "  ENDEL",
+      "ENDSTR",
+      "ENDLIB",
+    ].join("\n");
+
+    const commentedTree = parser.parse(commentedSnippet);
+    assert.ok(commentedTree, "Expected a syntax tree for GDSII snippet with comments");
+    assert.equal(commentedTree.rootNode.hasError, false, "Expected zero syntax errors on commented GDSII snippet");
+  });
 });

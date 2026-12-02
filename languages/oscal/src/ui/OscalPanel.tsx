@@ -131,6 +131,13 @@ export const OscalPanel: React.FC<LanguagePanelProps> = ({
           rows={controls}
           columns={controlColumns}
           rowKey={(c, idx) => `${c.id}-${idx}`}
+          onRowClick={
+            host.onRevealLine && controls.some((c) => c.range?.startLine)
+              ? (c) => {
+                  if (c.range?.startLine) host.onRevealLine?.(c.range.startLine, c.id);
+                }
+              : undefined
+          }
           searchPlaceholder="Filter OSCAL controls by ID or title…"
           emptyMessage="No OSCAL controls parsed."
         />

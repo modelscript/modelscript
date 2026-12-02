@@ -9,16 +9,32 @@
  * channels/signalroutes.
  */
 
-import { SdlErrorCode, type SdlDiagnostic } from "../errors.js";
+import { SdlErrorCode, type SdlDiagnostic, type SdlDiagnosticTag, type SdlRelatedLocation } from "../errors.js";
 import type { SdlAction, SdlProcessDecl, SdlSpan, SdlSystemModel, SdlTransition } from "../types.js";
 
 export { SdlErrorCode, type SdlDiagnostic };
 
+function spanToRelated(span: SdlSpan, message: string): SdlRelatedLocation {
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.line,
+    col: span.column,
+  };
+}
+
 function makeDiag(
-  entry: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
+  entry: {
+    code: number;
+    id: string;
+    rule: string;
+    severity: "error" | "warning" | "info";
+    tags?: readonly SdlDiagnosticTag[] | undefined;
+  },
   message: string,
   span?: SdlSpan,
   symbolName?: string,
+  relatedInformation?: SdlRelatedLocation[] | undefined,
 ): SdlDiagnostic {
   return {
     code: entry.code,
@@ -31,6 +47,8 @@ function makeDiag(
     line: span?.line,
     column: span?.column,
     symbolName,
+    ...(entry.tags && entry.tags.length > 0 ? { tags: [...entry.tags] } : {}),
+    ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
   };
 }
 
@@ -209,6 +227,7 @@ export function lintSdl(model: SdlSystemModel): SdlDiagnostic[] {
         SdlErrorCode.DUPLICATE_SYSTEM.message(extra.name),
         extra.span,
         extra.name,
+        [spanToRelated(model.span, `Primary SYSTEM '${model.name}' declared here.`)],
       ),
     );
   }
@@ -220,15 +239,18 @@ export function lintSdl(model: SdlSystemModel): SdlDiagnostic[] {
   }
 
   // SDL2002: Duplicate BLOCK
-  const seenBlocks = new Set<string>();
+  const seenBlocks = new Map<string, SdlSpan>();
   for (const block of model.blocks) {
     const key = block.name.toUpperCase();
-    if (seenBlocks.has(key)) {
+    const prevSpan = seenBlocks.get(key);
+    if (prevSpan) {
       diags.push(
-        makeDiag(SdlErrorCode.DUPLICATE_BLOCK, SdlErrorCode.DUPLICATE_BLOCK.message(block.name), block, block.name),
+        makeDiag(SdlErrorCode.DUPLICATE_BLOCK, SdlErrorCode.DUPLICATE_BLOCK.message(block.name), block, block.name, [
+          spanToRelated(prevSpan, `Previous declaration of BLOCK '${block.name}'.`),
+        ]),
       );
     } else {
-      seenBlocks.add(key);
+      seenBlocks.set(key, block);
     }
   }
 
@@ -309,20 +331,22 @@ export function lintSdl(model: SdlSystemModel): SdlDiagnostic[] {
     }
 
     // SDL2003: Duplicate PROCESS
-    const seenProcesses = new Set<string>();
+    const seenProcesses = new Map<string, SdlSpan>();
     for (const proc of block.processes) {
       const pKey = proc.name.toUpperCase();
-      if (seenProcesses.has(pKey)) {
+      const prevSpan = seenProcesses.get(pKey);
+      if (prevSpan) {
         diags.push(
           makeDiag(
             SdlErrorCode.DUPLICATE_PROCESS,
             SdlErrorCode.DUPLICATE_PROCESS.message(proc.name, block.name),
             proc,
             proc.name,
+            [spanToRelated(prevSpan, `Previous declaration of PROCESS '${proc.name}'.`)],
           ),
         );
       } else {
-        seenProcesses.add(pKey);
+        seenProcesses.set(pKey, proc);
       }
     }
 
@@ -406,12 +430,14 @@ export function lintSdl(model: SdlSystemModel): SdlDiagnostic[] {
           if (stName === "*") continue;
           const sKey = stName.toUpperCase();
           if (declaredStates.has(sKey)) {
+            const prevState = stateSpans.get(sKey);
             diags.push(
               makeDiag(
                 SdlErrorCode.DUPLICATE_STATE,
                 SdlErrorCode.DUPLICATE_STATE.message(stName, proc.name),
                 st,
                 stName,
+                prevState ? [spanToRelated(prevState.span, `Previous declaration of STATE '${stName}'.`)] : undefined,
               ),
             );
           } else {

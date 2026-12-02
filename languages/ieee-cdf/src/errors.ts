@@ -114,5 +114,8 @@ export interface IeeeCdfDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   busNumber?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }

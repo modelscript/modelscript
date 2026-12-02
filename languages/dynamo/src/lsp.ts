@@ -62,12 +62,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -164,13 +178,19 @@ export function validateDynamo(content: string, _uri = "model.dyn"): LspDiagnost
   const model = parseDynamo(content);
   const diags = lintDynamo(model);
   const cstIndex = buildDynamoCstLineIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
-    const lineText = cstLineAt(cstIndex, lineIdx);
+    const lineIdx = Math.max(0, Math.min(Math.max(0, rawLines.length - 1), d.line - 1));
+    const rawLine = rawLines[lineIdx] ?? "";
+    const lineText = cstLineAt(cstIndex, lineIdx) || rawLine;
     const entry = cstIndex.byRow.get(lineIdx);
-    let startChar = Math.max(0, d.column - 1);
-    let endChar = entry?.endCol ?? lineText.length;
+    const trimmedRightLen = rawLine.trimEnd().length;
+    const firstNonWs = rawLine.search(/\S/);
+    let startChar = d.column > 1 ? Math.max(0, d.column - 1) : (entry?.startCol ?? (firstNonWs >= 0 ? firstNonWs : 0));
+    let endChar =
+      entry?.endCol ??
+      (trimmedRightLen > startChar ? trimmedRightLen : Math.max(startChar + 1, lineText.trimEnd().length));
 
     if (d.symbol) {
       const symIdx = lineText.toUpperCase().indexOf(d.symbol.toUpperCase());
@@ -178,6 +198,11 @@ export function validateDynamo(content: string, _uri = "model.dyn"): LspDiagnost
         startChar = symIdx;
         endChar = symIdx + d.symbol.length;
       }
+    } else if (d.endOffset > d.startOffset && entry === undefined) {
+      endChar = Math.max(
+        startChar + 1,
+        Math.min(Math.max(startChar + 1, trimmedRightLen), startChar + (d.endOffset - d.startOffset)),
+      );
     }
 
     return {
@@ -189,6 +214,11 @@ export function validateDynamo(content: string, _uri = "model.dyn"): LspDiagnost
       code: d.id,
       source: "modelscript-dynamo",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

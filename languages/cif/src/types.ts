@@ -127,12 +127,20 @@ export interface CifParseError {
 export interface CifDocument {
   symbols: Map<number, CifSymbolDef>;
   symbolOrder: number[];
-  duplicateSymbolIds: Array<{ id: number; line: number; column: number }>;
-  unmatchedDefFinishes: Array<{ line: number; column: number }>;
-  nestedDefStarts: Array<{ id: number; parentId: number; line: number; column: number }>;
+  duplicateSymbolIds: Array<{ id: number; line: number; column: number; startOffset?: number; endOffset?: number }>;
+  unmatchedDefFinishes: Array<{ line: number; column: number; startOffset?: number; endOffset?: number }>;
+  nestedDefStarts: Array<{
+    id: number;
+    parentId: number;
+    line: number;
+    column: number;
+    startOffset?: number;
+    endOffset?: number;
+  }>;
   topLevelCommands: CifCommand[];
   allCommands: CifCommand[];
   hasEndCommand: boolean;
   parseErrors: CifParseError[];
   rawLength: number;
+  rawText?: string | undefined;
 }

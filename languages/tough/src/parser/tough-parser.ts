@@ -3,15 +3,54 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine } from "@modelscript/runtime";
 import { createWasmParserSync } from "@modelscript/tough/wasm-parser";
-import type { ToughConnection, ToughDeck, ToughElement, ToughGenerator, ToughIncon, ToughRock } from "../types.js";
+import type {
+  SourceSpan,
+  ToughConnection,
+  ToughDeck,
+  ToughElement,
+  ToughGenerator,
+  ToughIncon,
+  ToughRock,
+} from "../types.js";
 
 function getToughWasmParser() {
   return getOrLoadLanguageWasmParser("tough", import.meta.url, createWasmParserSync);
 }
 
+function makeLineSpan(rawLines: string[], rowZero: number): SourceSpan {
+  const raw = rawLines[rowZero] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = Math.max(startChar + 1, trimmedEnd);
+  return {
+    line: rowZero + 1,
+    col: startChar + 1,
+    endLine: rowZero + 1,
+    endCol: endChar + 1,
+  };
+}
+
+function findTokenSpan(rawLines: string[], rowZero: number, token: string, fromChar = 0): SourceSpan {
+  const raw = rawLines[rowZero] ?? "";
+  if (token) {
+    const idx = raw.indexOf(token, fromChar);
+    if (idx >= 0) {
+      return {
+        line: rowZero + 1,
+        col: idx + 1,
+        endLine: rowZero + 1,
+        endCol: idx + token.length + 1,
+      };
+    }
+  }
+  return makeLineSpan(rawLines, rowZero);
+}
+
 export function parseTough(text: string): ToughDeck {
   const cstTree = getToughWasmParser().parse(text);
   const cstLines = groupAllCstTokensByLine(cstTree?.rootNode);
+  const rawLines = text.split(/\r?\n/);
   const rocks: ToughRock[] = [];
   const elements: ToughElement[] = [];
   const connections: ToughConnection[] = [];
@@ -65,6 +104,10 @@ export function parseTough(text: string): ToughDeck {
           thermalConductivity: cond,
           specificHeat: cp,
           line: i + 1,
+          span: makeLineSpan(rawLines, i),
+          fieldSpans: {
+            porosity: parts[2] ? findTokenSpan(rawLines, i, parts[2]) : makeLineSpan(rawLines, i),
+          },
         });
       }
       continue;
@@ -108,6 +151,10 @@ export function parseTough(text: string): ToughDeck {
         rockName,
         volume,
         line: i + 1,
+        span: makeLineSpan(rawLines, i),
+        fieldSpans: {
+          rockName: findTokenSpan(rawLines, i, rockName, Math.max(0, name.length)),
+        },
       });
       continue;
     }
@@ -160,6 +207,8 @@ export function parseTough(text: string): ToughDeck {
         angle = parts.length > 5 ? parseFloat(parts[5]!) : 0.0;
       }
 
+      const elem1Span = findTokenSpan(rawLines, i, elem1);
+      const elem2Span = findTokenSpan(rawLines, i, elem2, Math.max(0, elem1Span.endCol - 1));
       connections.push({
         elem1,
         elem2,
@@ -168,6 +217,11 @@ export function parseTough(text: string): ToughDeck {
         area,
         angle,
         line: i + 1,
+        span: makeLineSpan(rawLines, i),
+        fieldSpans: {
+          elem1: elem1Span,
+          elem2: elem2Span,
+        },
       });
       continue;
     }
@@ -221,6 +275,7 @@ export function parseTough(text: string): ToughDeck {
         rate,
         enthalpy,
         line: i + 1,
+        span: makeLineSpan(rawLines, i),
       });
       continue;
     }
@@ -230,6 +285,7 @@ export function parseTough(text: string): ToughDeck {
       let elem = "";
       let p = 1.0e7;
       let t = 200.0;
+      let tempToken = "";
 
       let matchedElem: ToughElement | undefined;
       for (const el of elements) {
@@ -242,18 +298,20 @@ export function parseTough(text: string): ToughDeck {
       if (matchedElem) {
         elem = matchedElem.name;
         const afterElem = rawLine.substring(rawLine.indexOf(matchedElem.name) + matchedElem.name.length);
-        const restNums = afterElem
+        const restParts = afterElem
           .trim()
           .split(/[\s,]+/)
-          .map(Number)
-          .filter((n) => !isNaN(n));
+          .filter(Boolean);
+        const restNums = restParts.map(Number).filter((n) => !isNaN(n));
         p = restNums[0] ?? 1.0e7;
         t = restNums[1] ?? 200.0;
+        tempToken = restParts[1] ?? "";
       } else {
         const parts = trimmed.split(/[\s,]+/).filter(Boolean);
         elem = parts[0]!;
         p = parseFloat(parts[1] || "1.0E+07");
         t = parseFloat(parts[2] || "200.0");
+        tempToken = parts[2] ?? "";
       }
 
       inconds.push({
@@ -261,6 +319,10 @@ export function parseTough(text: string): ToughDeck {
         pressure: p,
         temperature: t,
         line: i + 1,
+        span: makeLineSpan(rawLines, i),
+        fieldSpans: {
+          temperature: tempToken ? findTokenSpan(rawLines, i, tempToken, elem.length) : makeLineSpan(rawLines, i),
+        },
       });
       continue;
     }

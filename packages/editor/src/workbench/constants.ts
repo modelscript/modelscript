@@ -309,10 +309,10 @@ s.t. Resource:
 `,
     supportsDiagram: true,
     supportsSimulation: true,
-    supports3d: true,
+    supports3d: false,
     diagramTypes: [
-      { id: "BDD", label: "BDD" },
       { id: "IBD", label: "IBD" },
+      { id: "BDD", label: "BDD" },
       { id: "StateMachine", label: "State" },
       { id: "Requirement", label: "Requirements" },
       { id: "Activity", label: "Activity" },
@@ -427,9 +427,10 @@ double pi_step(double setpoint, double measurement, double *integral, double dt)
   return kp * error + ki * (*integral);
 }
 `,
-    supportsDiagram: true,
+    supportsDiagram: false,
     supportsSimulation: false,
     supports3d: false,
+    defaultView: "code",
   },
   {
     id: "fortran",
@@ -448,9 +449,10 @@ double pi_step(double setpoint, double measurement, double *integral, double dt)
   end do
 end program harmonic_oscillator
 `,
-    supportsDiagram: true,
+    supportsDiagram: false,
     supportsSimulation: true,
     supports3d: false,
+    defaultView: "code",
   },
   {
     id: "spice",

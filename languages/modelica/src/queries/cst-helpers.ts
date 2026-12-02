@@ -3,6 +3,7 @@
  * Modelica Salsa Query CST, Text, Enumeration, Prefix, and Import Helpers.
  */
 
+import type { LintRelatedLocation } from "@modelscript/dsl";
 import {
   splitQualifiedPath,
   WorkspaceTypeRegistry,
@@ -670,16 +671,66 @@ export function validateEnumeration(
     if (prevCount > 0) {
       const listStr = literals.join(",");
       const range = getLitRange(lit, prevCount);
+      const firstRange = getLitRange(lit, 0);
       return {
         code: ModelicaErrorCode.ENUM_DUPLICATE_LITERAL.code,
         message: ModelicaErrorCode.ENUM_DUPLICATE_LITERAL.message(lit, listStr),
         ...range,
+        ...(firstRange.endOffset > firstRange.startOffset
+          ? {
+              relatedInformation: [
+                {
+                  message: `First declaration of enumeration literal '${lit}'.`,
+                  startOffset: firstRange.startOffset,
+                  endOffset: firstRange.endOffset,
+                },
+              ],
+            }
+          : {}),
       };
     }
     seenCounts.set(lit, prevCount + 1);
   }
 
   return null;
+}
+
+/**
+ * Builds a `LintRelatedLocation` that safely handles both same-file byte offsets and
+ * cross-file 1-indexed line/column spans.
+ */
+export function makeRelatedLocation(
+  message: string,
+  node: SyntaxNode | null | undefined,
+  targetSym: SymbolEntry | null | undefined,
+  self: SymbolEntry,
+): LintRelatedLocation | null {
+  const selfUri = self.resourceId ?? self.documentUri;
+  const targetUri = targetSym?.resourceId ?? targetSym?.documentUri;
+  if (targetUri && selfUri && targetUri !== selfUri) {
+    const sp = node?.startPosition;
+    if (!sp) return null;
+    const ep = node?.endPosition ?? sp;
+    return {
+      message,
+      uri: targetUri,
+      line: sp.row + 1,
+      col: sp.column + 1,
+      endLine: ep.row + 1,
+      endCol: ep.column + 1,
+    };
+  }
+  const startOffset = node?.startIndex ?? node?.startOffset ?? targetSym?.startOffset;
+  const endOffset = node?.endIndex ?? node?.endOffset ?? targetSym?.endOffset;
+  if (typeof startOffset !== "number" || typeof endOffset !== "number" || endOffset <= startOffset) {
+    return null;
+  }
+  return {
+    message,
+    ...(targetUri ? { uri: targetUri } : {}),
+    startOffset,
+    endOffset,
+  };
 }
 
 /**

@@ -61,6 +61,18 @@ export interface StlMeshDocument {
 }
 
 export type StlDiagnosticSeverity = "error" | "warning" | "info";
+export type StlDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface StlRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface StlDiagnostic {
   code: string;
@@ -69,8 +81,12 @@ export interface StlDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   facetIndex?: number | undefined;
   solidName?: string | undefined;
+  tags?: StlDiagnosticTag[] | undefined;
+  relatedInformation?: StlRelatedLocation[] | undefined;
 }
 
 export interface StlBoundingBox {

@@ -15,6 +15,18 @@ export interface TopasSourceRange {
 }
 
 export type TopasDiagnosticSeverity = "error" | "warning" | "info";
+export type TopasDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface TopasRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface TopasDiagnostic {
   code: string;
@@ -22,6 +34,8 @@ export interface TopasDiagnostic {
   severity: TopasDiagnosticSeverity;
   message: string;
   range: TopasSourceRange;
+  tags?: TopasDiagnosticTag[] | undefined;
+  relatedInformation?: TopasRelatedLocation[] | undefined;
 }
 
 export type TopasTypePrefix = "d" | "i" | "b" | "s" | "u" | "dv" | "iv" | "sv" | "uv" | "bv";

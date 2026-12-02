@@ -553,6 +553,7 @@ export class DiagramService {
     diagramType?: string | undefined;
     sidecarContent?: string | undefined;
     documentText?: string | undefined;
+    psseOptions?: import("@modelscript/diagram/protocol").DiagramGetDataParams["psseOptions"];
   }): Promise<DiagramDataLike | null> {
     // Do NOT flush validation here — it blocks the event loop and starves the
     // text editor of diagnostic updates. Instead, build the diagram from the
@@ -661,34 +662,73 @@ export class DiagramService {
       return null;
     }
 
-    // Non-Modelica (SysML2 or generic DSL) — delegate directly to dispatch
+    // Non-Modelica (SysML2 or generic DSL) — cache by content hash + deduplicate in-flight builds
     if (!params.uri.endsWith(".mo")) {
-      if (params.sidecarContent) {
-        try {
-          const sysmlOps = getSysML2DiagramOps(this);
-          const parsed = (
-            sysmlOps.parseLayout ? sysmlOps.parseLayout(params.sidecarContent) : JSON.parse(params.sidecarContent)
-          ) as DiagramLayoutLike | undefined;
-          if (parsed) {
-            this.sysml2Layouts.set(params.uri, parsed);
-            this.owl2Layouts.set(params.uri, parsed);
-          }
-        } catch {
-          // ignore parse errors
+      const effectiveText =
+        params.documentText ??
+        this.documentManager.documents.get(params.uri)?.getText() ??
+        this.validationService?.lastIndexedText?.get(params.uri) ??
+        "";
+      const psseOptsSig = params.psseOptions ? JSON.stringify(params.psseOptions) : "";
+      const cacheKey = `nonmo:${params.uri}|${params.className ?? ""}|${params.diagramType ?? ""}|${psseOptsSig}`;
+      const sidecarSig = params.sidecarContent
+        ? `${params.sidecarContent.length}:${simpleHash(params.sidecarContent)}`
+        : "";
+      const version = `txt:${effectiveText.length}:${simpleHash(effectiveText)}|sc:${sidecarSig}`;
+
+      if (effectiveText) {
+        const cachedNonMo = this.diagramCache.get(cacheKey);
+        if (cachedNonMo && cachedNonMo.version === version) {
+          return cachedNonMo.data;
         }
       }
-      await this.parserService?.ensureLanguageParserLoaded?.(params.uri);
-      if (this.validationService && params.documentText !== undefined) {
-        const lastIndexed = this.validationService.lastIndexedText?.get(params.uri);
-        if (lastIndexed === undefined || params.documentText !== lastIndexed) {
-          if (typeof this.validationService.syncDocumentForDiagram === "function") {
-            await this.validationService.syncDocumentForDiagram(params.uri, params.documentText);
-          } else if (typeof this.validationService.flushValidation === "function") {
-            await this.validationService.flushValidation(params.uri);
+
+      const inflightKey = `${cacheKey}|${version}`;
+      const existingInflight = this.inflightDiagramBuilds.get(inflightKey);
+      if (existingInflight) {
+        return existingInflight;
+      }
+
+      const buildPromise = (async (): Promise<DiagramDataLike | null> => {
+        if (params.sidecarContent) {
+          try {
+            const sysmlOps = getSysML2DiagramOps(this);
+            const parsed = (
+              sysmlOps.parseLayout ? sysmlOps.parseLayout(params.sidecarContent) : JSON.parse(params.sidecarContent)
+            ) as DiagramLayoutLike | undefined;
+            if (parsed) {
+              this.sysml2Layouts.set(params.uri, parsed);
+              this.owl2Layouts.set(params.uri, parsed);
+            }
+          } catch {
+            // ignore parse errors
           }
         }
-      }
-      return (await this.getDiagramDispatch().getData(params)) as DiagramDataLike | null;
+        await this.parserService?.ensureLanguageParserLoaded?.(params.uri);
+        if (this.validationService && params.documentText !== undefined) {
+          const lastIndexed = this.validationService.lastIndexedText?.get(params.uri);
+          if (lastIndexed === undefined || params.documentText !== lastIndexed) {
+            if (typeof this.validationService.syncDocumentForDiagram === "function") {
+              await this.validationService.syncDocumentForDiagram(params.uri, params.documentText);
+            } else if (typeof this.validationService.flushValidation === "function") {
+              await this.validationService.flushValidation(params.uri);
+            }
+          }
+        }
+        const result = (await this.getDiagramDispatch().getData(params)) as DiagramDataLike | null;
+        if (effectiveText && result && !result.isLoading) {
+          this.setDiagramCacheEntry(cacheKey, { version, data: result });
+        }
+        return result;
+      })();
+
+      this.inflightDiagramBuilds.set(inflightKey, buildPromise);
+      void buildPromise.finally(() => {
+        if (this.inflightDiagramBuilds.get(inflightKey) === buildPromise) {
+          this.inflightDiagramBuilds.delete(inflightKey);
+        }
+      });
+      return buildPromise;
     }
 
     // Modelica — check cache first.

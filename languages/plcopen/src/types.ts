@@ -19,9 +19,23 @@ export type PlcDiagnosticSeverity = "error" | "warning" | "info";
 
 export interface PlcDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: PlcDiagnosticSeverity;
   message: string;
   range: PlcRange;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -88,21 +102,7 @@ export interface PlcVariable {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type PlcBinaryOp =
-  | "+"
-  | "-"
-  | "*"
-  | "/"
-  | "MOD"
-  | "**"
-  | "="
-  | "<>"
-  | "<"
-  | "<="
-  | ">"
-  | ">="
-  | "AND"
-  | "OR"
-  | "XOR";
+  "+" | "-" | "*" | "/" | "MOD" | "**" | "=" | "<>" | "<" | "<=" | ">" | ">=" | "AND" | "OR" | "XOR";
 
 export type PlcUnaryOp = "-" | "+" | "NOT";
 
@@ -165,13 +165,7 @@ export interface PlcCallExpr {
 }
 
 export type PlcExpr =
-  | PlcLiteralExpr
-  | PlcIdentifierExpr
-  | PlcBinaryExpr
-  | PlcUnaryExpr
-  | PlcMemberExpr
-  | PlcIndexExpr
-  | PlcCallExpr;
+  PlcLiteralExpr | PlcIdentifierExpr | PlcBinaryExpr | PlcUnaryExpr | PlcMemberExpr | PlcIndexExpr | PlcCallExpr;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Structured Text (ST) Statements

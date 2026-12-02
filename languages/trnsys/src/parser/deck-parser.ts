@@ -7,6 +7,7 @@ import type {
   TrnsysEquationBlock,
   TrnsysInputConnection,
   TrnsysParseError,
+  TrnsysSourceSpan,
   TrnsysUnit,
   TrnsysValue,
 } from "../types.js";
@@ -321,26 +322,31 @@ function parseValueToken(tok: string, env: ReadonlyMap<string, number>): TrnsysV
   return { kind: "variable", name: tok, raw: tok };
 }
 
-function parseInputToken(tok: string, line: number, env: ReadonlyMap<string, number>): TrnsysInputConnection {
+function parseInputToken(
+  tok: string,
+  line: number,
+  env: ReadonlyMap<string, number>,
+  span?: TrnsysSourceSpan,
+): TrnsysInputConnection {
   const connMatch = tok.match(/^(\d+)\s*,\s*(\d+)$/);
   if (connMatch) {
     const unitNum = Number(connMatch[1]!);
     const outIdx = Number(connMatch[2]!);
     if (unitNum === 0 && outIdx === 0) {
-      return { kind: "constant", value: 0, raw: tok, line };
+      return { kind: "constant", value: 0, raw: tok, line, span };
     }
-    return { kind: "connection", unitNumber: unitNum, outputIndex: outIdx, raw: tok, line };
+    return { kind: "connection", unitNumber: unitNum, outputIndex: outIdx, raw: tok, line, span };
   }
   const num = Number(tok.replace(/[dD]/, "e"));
   if (tok.length > 0 && Number.isFinite(num)) {
-    return { kind: "constant", value: num, raw: tok, line };
+    return { kind: "constant", value: num, raw: tok, line, span };
   }
   const upper = tok.toUpperCase();
   const envVal = env.get(upper);
   if (envVal !== undefined) {
-    return { kind: "constant", value: envVal, raw: tok, line };
+    return { kind: "constant", value: envVal, raw: tok, line, span };
   }
-  return { kind: "variable", name: tok, raw: tok, line };
+  return { kind: "variable", name: tok, raw: tok, line, span };
 }
 
 type ActiveSection =
@@ -370,6 +376,7 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
 
   let version: number | undefined;
   let simulation: TrnsysDeck["simulation"];
+  let simulationSpan: TrnsysSourceSpan | undefined;
   let tolerances: TrnsysDeck["tolerances"];
   let limits: TrnsysDeck["limits"];
   let dfq: number | undefined;
@@ -380,6 +387,7 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
 
   let currentUnit: TrnsysUnit | undefined;
   let section: ActiveSection = { kind: "none" };
+  let firstLineSpan: TrnsysSourceSpan | undefined;
   let offset = 0;
 
   for (let i = 0; i < rawLines.length; i++) {
@@ -394,8 +402,23 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
       continue;
     }
 
-    const cleaned = stripInlineComment(rawLine).trim();
+    const noComment = stripInlineComment(rawLine);
+    const cleaned = noComment.trim();
     if (!cleaned) continue;
+
+    const firstNonWs = Math.max(0, noComment.search(/\S/));
+    const trimmedEnd = Math.max(firstNonWs + 1, noComment.trimEnd().length);
+    const lineSpan: TrnsysSourceSpan = {
+      line: lineNum,
+      column: firstNonWs + 1,
+      endLine: lineNum,
+      endColumn: trimmedEnd + 1,
+      startOffset: lineStart + firstNonWs,
+      endOffset: lineStart + trimmedEnd,
+    };
+    if (!firstLineSpan) {
+      firstLineSpan = lineSpan;
+    }
 
     // Check if this line starts a new control card
     if (CONTROL_KEYWORD_RE.test(cleaned)) {
@@ -423,8 +446,7 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
           if (parts.length < 3) {
             parseErrors.push({
               message: `SIMULATION card requires 3 arguments (tStart tStop dt), found ${parts.length}`,
-              line: lineNum,
-              column: 1,
+              ...lineSpan,
             });
             continue;
           }
@@ -434,12 +456,12 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
           if (tStart === undefined || tStop === undefined || dt === undefined) {
             parseErrors.push({
               message: `Invalid numeric argument in SIMULATION card '${rest}'`,
-              line: lineNum,
-              column: 1,
+              ...lineSpan,
             });
             continue;
           }
           simulation = { tStart, tStop, dt, line: lineNum };
+          simulationSpan = lineSpan;
           env.set("START", tStart);
           env.set("STOP", tStop);
           env.set("STEP", dt);
@@ -528,7 +550,7 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
           }
           const m = rest.match(/^(\d+)\s+TYPE\s+(\d+)(?:\s+(.*))?$/i);
           if (!m) {
-            parseErrors.push({ message: `Malformed UNIT header: '${cleaned}'`, line: lineNum, column: 1 });
+            parseErrors.push({ message: `Malformed UNIT header: '${cleaned}'`, ...lineSpan });
             currentUnit = undefined;
             continue;
           }
@@ -545,8 +567,9 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
             derivatives: [],
             labels: [],
             line: lineNum,
-            startOffset: lineStart,
-            endOffset: lineEnd,
+            startOffset: lineSpan.startOffset,
+            endOffset: lineSpan.endOffset,
+            headerSpan: lineSpan,
           };
           units.push(unit);
           currentUnit = unit;
@@ -555,15 +578,16 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
 
         case "PARAMETERS": {
           if (!currentUnit) {
-            parseErrors.push({ message: `PARAMETERS card found outside of a UNIT block`, line: lineNum, column: 1 });
+            parseErrors.push({ message: `PARAMETERS card found outside of a UNIT block`, ...lineSpan });
             continue;
           }
           const n = Number(rest.split(/\s+/)[0]);
           if (!Number.isInteger(n) || n < 0) {
-            parseErrors.push({ message: `Invalid PARAMETERS count '${rest}'`, line: lineNum, column: 1 });
+            parseErrors.push({ message: `Invalid PARAMETERS count '${rest}'`, ...lineSpan });
             continue;
           }
           currentUnit.parametersDeclared = n;
+          currentUnit.paramsSpan = lineSpan;
           currentUnit.endOffset = lineEnd;
           section = { kind: "parameters", unit: currentUnit, expected: n };
           continue;
@@ -571,15 +595,16 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
 
         case "INPUTS": {
           if (!currentUnit) {
-            parseErrors.push({ message: `INPUTS card found outside of a UNIT block`, line: lineNum, column: 1 });
+            parseErrors.push({ message: `INPUTS card found outside of a UNIT block`, ...lineSpan });
             continue;
           }
           const n = Number(rest.split(/\s+/)[0]);
           if (!Number.isInteger(n) || n < 0) {
-            parseErrors.push({ message: `Invalid INPUTS count '${rest}'`, line: lineNum, column: 1 });
+            parseErrors.push({ message: `Invalid INPUTS count '${rest}'`, ...lineSpan });
             continue;
           }
           currentUnit.inputsDeclared = n;
+          currentUnit.inputsSpan = lineSpan;
           currentUnit.endOffset = lineEnd;
           section = { kind: "inputs", unit: currentUnit, expected: n, stage: "connections" };
           continue;
@@ -685,8 +710,8 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
           expression,
           value,
           line: lineNum,
-          startOffset: lineStart,
-          endOffset: lineEnd,
+          startOffset: lineSpan.startOffset,
+          endOffset: lineSpan.endOffset,
         });
         section.remaining--;
         if (section.remaining <= 0) section = { kind: "none" };
@@ -710,7 +735,19 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
         }
         if (section.stage === "connections") {
           for (const tok of toks) {
-            section.unit.inputs.push(parseInputToken(tok, lineNum, env));
+            const tokIdx = noComment.indexOf(tok);
+            const tokSpan: TrnsysSourceSpan =
+              tokIdx >= 0
+                ? {
+                    line: lineNum,
+                    column: tokIdx + 1,
+                    endLine: lineNum,
+                    endColumn: tokIdx + tok.length + 1,
+                    startOffset: lineStart + tokIdx,
+                    endOffset: lineStart + tokIdx + tok.length,
+                  }
+                : lineSpan;
+            section.unit.inputs.push(parseInputToken(tok, lineNum, env, tokSpan));
           }
           if (section.unit.inputs.length >= section.expected) {
             section.stage = "initials";
@@ -745,8 +782,7 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
       case "none": {
         parseErrors.push({
           message: `Unexpected statement outside control card: '${cleaned}'`,
-          line: lineNum,
-          column: 1,
+          ...lineSpan,
         });
         break;
       }
@@ -769,6 +805,8 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
     assigns,
     hasEnd,
     parseErrors,
+    firstLineSpan,
+    simulationSpan,
   };
 }
 

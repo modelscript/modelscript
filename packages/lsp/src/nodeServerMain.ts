@@ -348,7 +348,7 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
       },
       completionProvider: {
         resolveProvider: false,
-        triggerCharacters: [".", ":", "$", "@"],
+        triggerCharacters: [".", ":", "$", "@", "<", "/", " "],
       },
       hoverProvider: true,
       semanticTokensProvider: {

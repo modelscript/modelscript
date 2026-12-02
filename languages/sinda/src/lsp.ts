@@ -51,8 +51,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -190,20 +192,31 @@ export function validateSinda(
   const model = parseSindaDeck(content);
   const diags = lintSinda(model);
   const lineMap = buildSindaCstLineMap(content, cstTree);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
-    const lineNum = d.line ? Math.max(0, d.line - 1) : 0;
+    const lineNum = d.line ? Math.max(0, Math.min(rawLines.length - 1, d.line - 1)) : 0;
+    const endLineNum = d.endLine ? Math.max(lineNum, Math.min(rawLines.length - 1, d.endLine - 1)) : lineNum;
     const lineEntry = lineMap.get(lineNum);
-    const startChar = d.column ? Math.max(0, d.column - 1) : (lineEntry?.startCol ?? 0);
-    const endChar = Math.max(startChar + 1, lineEntry?.endCol ?? startChar + 1);
+    const rawLine = rawLines[lineNum] ?? "";
+    const rawFirstNonWs = Math.max(0, rawLine.search(/\S/));
+    const rawTrimmedEnd = Math.max(rawFirstNonWs + 1, rawLine.trimEnd().length);
+    const startChar = d.column ? Math.max(0, d.column - 1) : (lineEntry?.startCol ?? rawFirstNonWs);
+    const endChar =
+      endLineNum === lineNum
+        ? d.endColumn && d.endColumn > (d.column ?? 1)
+          ? Math.min(Math.max(startChar + 1, d.endColumn - 1), Math.max(startChar + 1, rawTrimmedEnd))
+          : Math.max(startChar + 1, lineEntry?.endCol ?? rawTrimmedEnd)
+        : Math.max(0, (d.endColumn ?? 1) - 1);
 
     return {
       range: {
         start: { line: lineNum, character: startChar },
-        end: { line: lineNum, character: endChar },
+        end: { line: endLineNum, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
       source: "modelscript-sinda",
       message: d.message,
     };

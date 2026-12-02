@@ -7,6 +7,7 @@
 import { language } from "@modelscript/dsl";
 import { kicadGrammar } from "./grammar/kicad-grammar.js";
 import { canIndexKiCadFile, indexKiCadFile } from "./indexing.js";
+import { registerBuiltInKiCadLibrarySync } from "./stdlib/kicad-std-lib.js";
 
 export const kicadLanguage = language({
   name: "kicad",
@@ -16,6 +17,8 @@ export const kicadLanguage = language({
     indexFile: indexKiCadFile,
     canIndex: canIndexKiCadFile,
   },
+  word: kicadGrammar.word,
+  extras: kicadGrammar.extras,
   lsp: {
     fileExtensions: [".kicad_pcb", ".kicad_sch", ".kicad_sym", ".kicad_mod"],
     folding: ["SExpr"],
@@ -63,3 +66,6 @@ export const kicadLanguage = language({
     ],
   },
 });
+
+// Auto-register cleanroom standard library in globalLibraryRegistry (zero-I/O).
+registerBuiltInKiCadLibrarySync();

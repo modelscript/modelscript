@@ -74,6 +74,7 @@ export const VerilogAErrorCode = {
     code: "M7609",
     rule: "floating-internal-node",
     severity: "warning" as const,
+    tags: ["unnecessary"] as ("unnecessary" | "deprecated")[],
     message: (node: string) =>
       `Internal node '${node}' is declared but never referenced in any analog branch equation.`,
   },
@@ -81,6 +82,7 @@ export const VerilogAErrorCode = {
     code: "M7610",
     rule: "unsupported-analog-primitive",
     severity: "warning" as const,
+    tags: ["deprecated"] as ("unnecessary" | "deprecated")[],
     message: (primitive: string) => `Unsupported or deprecated analog primitive '${primitive}'.`,
   },
 };
@@ -90,19 +92,35 @@ export const VerilogAErrorCode = {
  */
 export function lintVerilogA(doc: VerilogADocument): VerilogADiagnostic[] {
   const diagnostics: VerilogADiagnostic[] = [];
-  const seenModules = new Set<string>();
+  const seenModules = new Map<string, VerilogAModule>();
 
   for (const mod of doc.modules) {
-    if (seenModules.has(mod.name)) {
+    const prevMod = seenModules.get(mod.name);
+    if (prevMod) {
       diagnostics.push({
         code: VerilogAErrorCode.DUPLICATE_MODULE_DECLARATION.code,
         rule: VerilogAErrorCode.DUPLICATE_MODULE_DECLARATION.rule,
         severity: VerilogAErrorCode.DUPLICATE_MODULE_DECLARATION.severity,
         message: VerilogAErrorCode.DUPLICATE_MODULE_DECLARATION.message(mod.name),
         range: mod.sourceRange,
+        relatedInformation: [
+          {
+            message: `Previous declaration of module '${mod.name}'.`,
+            ...(prevMod.sourceRange.endOffset > prevMod.sourceRange.startOffset
+              ? {
+                  startOffset: prevMod.sourceRange.startOffset,
+                  endOffset: prevMod.sourceRange.endOffset,
+                }
+              : {}),
+            line: prevMod.sourceRange.startLine,
+            col: prevMod.sourceRange.startColumn,
+            endLine: prevMod.sourceRange.endLine,
+            endCol: prevMod.sourceRange.endColumn,
+          },
+        ],
       });
     } else {
-      seenModules.add(mod.name);
+      seenModules.set(mod.name, mod);
     }
 
     lintModule(mod, diagnostics);
@@ -201,6 +219,7 @@ function lintModule(mod: VerilogAModule, diagnostics: VerilogADiagnostic[]): voi
         code: VerilogAErrorCode.FLOATING_INTERNAL_NODE.code,
         rule: VerilogAErrorCode.FLOATING_INTERNAL_NODE.rule,
         severity: VerilogAErrorCode.FLOATING_INTERNAL_NODE.severity,
+        tags: [...VerilogAErrorCode.FLOATING_INTERNAL_NODE.tags],
         message: VerilogAErrorCode.FLOATING_INTERNAL_NODE.message(inode),
         range: mod.sourceRange,
       });

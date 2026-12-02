@@ -18,6 +18,7 @@ export interface ComtradeAnalogChannel {
   primaryRatio: number;
   secondaryRatio: number;
   scalingIdentifier: "P" | "S"; // Primary or Secondary
+  line?: number | undefined;
 
   // Convenience aliases for IEEE C37.111 short form
   chId?: string | undefined;
@@ -82,6 +83,7 @@ export interface ComtradeConfig {
   digitals: ComtradeDigitalChannel[];
   fileType?: ComtradeDataFormat | string | undefined;
   timeMult?: number | undefined;
+  rawText?: string | undefined;
 }
 
 export interface ComtradeRecord {

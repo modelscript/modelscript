@@ -6,9 +6,11 @@ import { type CadComponent, type CalloutPin3D, type CameraTour } from "@modelscr
 import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { extractCadComponents } from "@modelscript/cad-viewer/parse-cad-annotations";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
+import { extractQifGdtOverlay, extractStepGdtOverlay } from "@modelscript/cad/gdt-overlay";
+import { resolveStepPairingFromFileMap } from "@modelscript/cad/step-provenance";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useEditorModelingPreferences as useModelingPreferences } from "../../host";
+import { getActiveEditorLspHostConfig, useEditorModelingPreferences as useModelingPreferences } from "../../host";
 import { extractParametersFromCode } from "../../internal/modelica-params";
 import { type HistorianSession } from "../CosimPanel";
 import type { EditorView } from "../panels/types";
@@ -369,6 +371,11 @@ export function useEditorEngine({
     setPscadExports(null);
     setSimulationParameters([]);
     setParameterOverrides(new Map());
+    if (animationControllerRef.current) {
+      animationControllerRef.current.stop();
+      animationControllerRef.current = null;
+      setAnimationMode("stopped");
+    }
   }, [dialect, documentUri]);
   const [animationMode, setAnimationMode] = useState<"stopped" | "playing" | "paused" | "live">("stopped");
   const [cosimDataSource, setCosimDataSource] = useState<"local" | "mqtt-live" | "historian-replay">("local");
@@ -565,7 +572,7 @@ export function useEditorEngine({
       setLocalSimulationData(rawRows);
       setSimulationStatus({ status: "completed", error: null });
     },
-    [localSimulationData],
+    [localSimulationData, setAnimationMode],
   );
 
   const {
@@ -599,6 +606,7 @@ export function useEditorEngine({
 
   // ── Fetch CAD annotations or tessellate direct STEP / OpenSCAD 3D geometry ──
   useEffect(() => {
+    if (dialect === "sysml2" || dialect === "sysml") return;
     if (
       !showCadView &&
       dialect !== "step" &&
@@ -606,8 +614,6 @@ export function useEditorEngine({
       dialect !== "qif" &&
       dialect !== "urdf" &&
       dialect !== "usd" &&
-      dialect !== "sysml2" &&
-      dialect !== "sysml" &&
       dialect !== "three-mf" &&
       dialect !== "gdsii"
     )
@@ -917,6 +923,16 @@ export function useEditorEngine({
     }
 
     if (isStepText) {
+      const stepPairing = resolveStepPairingFromFileMap(effectiveFiles, activePath);
+      const pairedQifText = stepPairing?.qifPath ? effectiveFiles[stepPairing.qifPath] : undefined;
+      const stepOverlay = extractStepGdtOverlay(editorValue, pairedQifText);
+      const rawOverlay =
+        stepOverlay.callouts.length > 0 || stepOverlay.datums.length > 0
+          ? stepOverlay
+          : pairedQifText
+            ? extractQifGdtOverlay(pairedQifText)
+            : stepOverlay;
+      setGdtOverlay(rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null);
       setVtkBuffer(null);
       void getStepMeshesInEditor(documentUri, editorValue)
         .then((meshes) => {
@@ -1146,7 +1162,14 @@ export function useEditorEngine({
         cancelled = true;
       };
     } else if (dialect === "psse") {
-      void Promise.all([import("@modelscript/psse"), import("@modelscript/psse/cad")])
+      const hostCfg = getActiveEditorLspHostConfig();
+      const basePath = (hostCfg?.lspBasePath || "/lsp").replace(/\/+$/, "");
+      const wasmUrl = `${basePath}/server/dist/release.wasm`;
+      void Promise.all([
+        import("@modelscript/psse"),
+        import("@modelscript/psse/cad"),
+        import("@modelscript/diagram").then((d) => d.hydrateDiagramWasm(wasmUrl)),
+      ])
         .then(async ([{ ensurePsseWasmParser }, { extractPsse3dScene }]) => {
           await ensurePsseWasmParser();
           if (cancelled) return;
@@ -1215,6 +1238,8 @@ export function useEditorEngine({
               solderMaskColor: pcbSolderMaskColor,
               detailLevel: pcbDetailLevel,
               heatmapEnabled: pcbHeatmapEnabled,
+              includeVrSignoffOverlays: false,
+              sceneOnly: true,
             }),
           )
           .then(({ components: comps, tour, callouts }) => {

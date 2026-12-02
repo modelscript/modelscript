@@ -613,4 +613,326 @@ end module f2003_unified_mod
     assert.equal(f2003Report.isCertifiedSafe, true);
     assert.equal(f2003Report.definiteBugCount, 0);
   });
+
+  test("simulateFortranRoutine WASM vs TS parity for subroutines, DO loops, arrays, STORF, and EMTDC intrinsics", async () => {
+    const f90Src = `subroutine array_loop_kernel(u_in, y_out)
+  implicit none
+  real(8), intent(in) :: u_in
+  real(8), intent(out) :: y_out
+  real(8) :: vec(3), mat(2, 2)
+  integer :: k
+  real(8) :: acc
+
+  acc = 0.0
+  do k = 1, 3
+    vec(k) = u_in * k
+    acc = acc + vec(k)
+  end do
+  mat(1, 2) = acc * 0.5
+  y_out = mat(1, 2)
+end subroutine array_loop_kernel
+`;
+    const f90Wasm = await simulateFortranRoutine(f90Src, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.01,
+      inputs: { u_in: (t) => 1.0 + 2.0 * t },
+      backend: "wasm",
+    });
+    const f90Ts = await simulateFortranRoutine(f90Src, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.01,
+      inputs: { u_in: (t) => 1.0 + 2.0 * t },
+      backend: "ts",
+    });
+    assert.deepEqual(f90Wasm.states, f90Ts.states);
+    for (let i = 0; i < f90Ts.t.length; i++) {
+      for (let k = 0; k < f90Ts.states.length; k++) {
+        assert.ok(Math.abs(f90Wasm.y[i]![k]! - f90Ts.y[i]![k]!) < 1e-10);
+      }
+    }
+    assert.ok(Math.abs((f90Wasm.finalArrays?.["mat"]?.[2] ?? 0) - (f90Ts.finalArrays?.["mat"]?.[2] ?? 0)) < 1e-10);
+
+    const emtSrc = `
+#STORAGE REAL:4 INTEGER:0
+#LOCAL REAL u, y_storf, y_pole, y_lim
+u = $In
+IF (TIME <= 0.0) THEN
+  STORF(0) = 0.0
+ENDIF
+y_storf = STORF(0) + DELT * (u - STORF(0)) / 0.02
+STORF(0) = y_storf
+CALL REALPOLE(1.0, 0.02, u, y_pole)
+CALL LIMITER(y_pole, -5.0, 5.0, y_lim)
+$OutStorf = y_storf
+$OutPole = y_pole
+$OutLim = y_lim
+`;
+    const emtWasm = await simulateFortranRoutine(emtSrc, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.001,
+      inputs: { In: 8.0 },
+      backend: "wasm",
+    });
+    const emtTs = await simulateFortranRoutine(emtSrc, {
+      startTime: 0,
+      stopTime: 0.05,
+      dt: 0.001,
+      inputs: { In: 8.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(emtWasm.states, emtTs.states);
+    for (let i = 0; i < emtTs.t.length; i++) {
+      for (let k = 0; k < emtTs.states.length; k++) {
+        assert.ok(
+          Math.abs(emtWasm.y[i]![k]! - emtTs.y[i]![k]!) < 1e-10,
+          `EMT mismatch at step ${i}, col ${k}: wasm=${emtWasm.y[i]![k]} vs ts=${emtTs.y[i]![k]}`,
+        );
+      }
+    }
+
+    const extraEmtSrc = `
+#STORAGE REAL:8 INTEGER:0
+#LOCAL REAL u, y_del, y_ll, y_dif
+u = $In
+CALL DELAY1(u, y_del)
+CALL LEADLAG(2.0, 0.05, 0.01, u, y_ll)
+CALL DIFF(1.5, 0.02, u, y_dif)
+$OutDel = y_del
+$OutLL = y_ll
+$OutDif = y_dif
+`;
+    const exWasm = await simulateFortranRoutine(extraEmtSrc, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.001,
+      inputs: { In: (t) => 1.0 + Math.sin(t * 50.0) },
+      backend: "wasm",
+    });
+    const exTs = await simulateFortranRoutine(extraEmtSrc, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.001,
+      inputs: { In: (t) => 1.0 + Math.sin(t * 50.0) },
+      backend: "ts",
+    });
+    assert.deepEqual(exWasm.states, exTs.states);
+    for (let i = 0; i < exTs.t.length; i++) {
+      for (let k = 0; k < exTs.states.length; k++) {
+        assert.ok(Math.abs(exWasm.y[i]![k]! - exTs.y[i]![k]!) < 1e-10);
+      }
+    }
+
+    const redSrc = `subroutine array_reductions(u_in, s_out, mx_out, mn_out, sz_out, dp_out)
+  implicit none
+  real(8), intent(in) :: u_in
+  real(8), intent(out) :: s_out, mx_out, mn_out, sz_out, dp_out
+  real(8) :: a(3), b(3)
+  integer :: i
+
+  do i = 1, 3
+    a(i) = u_in * i
+    b(i) = 4.0 - i
+  end do
+  s_out = sum(a)
+  mx_out = maxval(a)
+  mn_out = minval(a)
+  sz_out = size(a)
+  dp_out = dot_product(a, b)
+end subroutine array_reductions
+`;
+    const redWasm = await simulateFortranRoutine(redSrc, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.01,
+      inputs: { u_in: 2.0 },
+      backend: "wasm",
+    });
+    const redTs = await simulateFortranRoutine(redSrc, {
+      startTime: 0,
+      stopTime: 0.02,
+      dt: 0.01,
+      inputs: { u_in: 2.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(redWasm.states, redTs.states);
+    for (let i = 0; i < redTs.t.length; i++) {
+      for (let k = 0; k < redTs.states.length; k++) {
+        assert.ok(Math.abs(redWasm.y[i]![k]! - redTs.y[i]![k]!) < 1e-10);
+      }
+    }
+  });
+
+  test("simulateFortranRoutine WASM vs TS parity for MODULE/inline SUBROUTINE calls with INTENT(IN/OUT/INOUT) copyback", async () => {
+    const modSubSrc = `module sub_parity_mod
+  implicit none
+  real(8), parameter :: mod_bias = 1.5
+contains
+  subroutine compute_pipeline(x_in, acc_inout, y_out)
+    implicit none
+    real(8), intent(in) :: x_in
+    real(8), intent(inout) :: acc_inout
+    real(8), intent(out) :: y_out
+    real(8) :: scaled
+    scaled = 0.0
+    call adjust_and_clamp(x_in, scaled, acc_inout)
+    y_out = scaled + mod_bias
+  end subroutine compute_pipeline
+
+  subroutine adjust_and_clamp(v_in, res_out, state_inout)
+    implicit none
+    real(8), intent(in) :: v_in
+    real(8), intent(out) :: res_out
+    real(8), intent(inout) :: state_inout
+    real(8), parameter :: local_gain = 2.0
+    if (v_in < 0.0) then
+      res_out = 0.0
+      return
+    end if
+    state_inout = state_inout + v_in
+    res_out = v_in * local_gain + state_inout
+  end subroutine adjust_and_clamp
+end module sub_parity_mod
+`;
+    const modWasm = await simulateFortranRoutine(modSubSrc, {
+      startTime: 0,
+      stopTime: 0.04,
+      dt: 0.01,
+      inputs: { x_in: (t) => (t < 0.015 ? -1.0 : 2.0 + t * 10.0), acc_inout: 1.0 },
+      backend: "wasm",
+    });
+    const modTs = await simulateFortranRoutine(modSubSrc, {
+      startTime: 0,
+      stopTime: 0.04,
+      dt: 0.01,
+      inputs: { x_in: (t) => (t < 0.015 ? -1.0 : 2.0 + t * 10.0), acc_inout: 1.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(modWasm.states, modTs.states);
+    for (let i = 0; i < modTs.t.length; i++) {
+      for (let k = 0; k < modTs.states.length; k++) {
+        assert.ok(
+          Math.abs(modWasm.y[i]![k]! - modTs.y[i]![k]!) < 1e-10,
+          `MODULE subroutine mismatch at step ${i}, col ${k}: wasm=${modWasm.y[i]![k]} vs ts=${modTs.y[i]![k]}`,
+        );
+      }
+    }
+
+    const inlineSubSrc = `
+SUBROUTINE SCALE_STEP(VAL, GAIN, RES)
+  IMPLICIT NONE
+  REAL VAL, GAIN, RES
+  IF (VAL < 0.0) THEN
+    RES = 0.0
+    RETURN
+  END IF
+  RES = VAL * GAIN + 1.0
+END SUBROUTINE
+
+REAL u_val, res_val
+u_val = $InVal
+CALL SCALE_STEP(u_val, 3.0, res_val)
+$OutRes = res_val
+`;
+    const inlWasm = await simulateFortranRoutine(inlineSubSrc, {
+      startTime: 0,
+      stopTime: 0.04,
+      dt: 0.01,
+      inputs: { InVal: (t) => (t < 0.015 ? -2.0 : 4.0 * t + 1.0) },
+      backend: "wasm",
+    });
+    const inlTs = await simulateFortranRoutine(inlineSubSrc, {
+      startTime: 0,
+      stopTime: 0.04,
+      dt: 0.01,
+      inputs: { InVal: (t) => (t < 0.015 ? -2.0 : 4.0 * t + 1.0) },
+      backend: "ts",
+    });
+    assert.deepEqual(inlWasm.states, inlTs.states);
+    for (let i = 0; i < inlTs.t.length; i++) {
+      for (let k = 0; k < inlTs.states.length; k++) {
+        assert.ok(
+          Math.abs(inlWasm.y[i]![k]! - inlTs.y[i]![k]!) < 1e-10,
+          `Inline subroutine mismatch at step ${i}, col ${k}: wasm=${inlWasm.y[i]![k]} vs ts=${inlTs.y[i]![k]}`,
+        );
+      }
+    }
+  });
+
+  test("simulateFortranRoutine WASM vs TS parity for whole-array scalar fill, copy, and 2x2 MATMUL", async () => {
+    const arrOpsSrc = `subroutine array_whole_and_matmul(u_in, sum_b, c11, c21, c12, c22)
+  implicit none
+  real(8), intent(in) :: u_in
+  real(8), intent(out) :: sum_b, c11, c21, c12, c22
+  real(8) :: a(4), b(4), m1(2, 2), m2(2, 2), m3(2, 2)
+
+  a = 2.5
+  b = a
+  b(2) = b(2) + u_in
+  sum_b = sum(b)
+
+  m1(1, 1) = 1.0
+  m1(2, 1) = 3.0
+  m1(1, 2) = 2.0
+  m1(2, 2) = 4.0
+
+  m2(1, 1) = u_in
+  m2(2, 1) = 1.0
+  m2(1, 2) = 0.5
+  m2(2, 2) = 2.0
+
+  m3 = matmul(m1, m2)
+  c11 = m3(1, 1)
+  c21 = m3(2, 1)
+  c12 = m3(1, 2)
+  c22 = m3(2, 2)
+end subroutine array_whole_and_matmul
+`;
+    const arrWasm = await simulateFortranRoutine(arrOpsSrc, {
+      startTime: 0,
+      stopTime: 0.03,
+      dt: 0.01,
+      inputs: { u_in: (t) => 1.5 + t * 10.0 },
+      backend: "wasm",
+    });
+    const arrTs = await simulateFortranRoutine(arrOpsSrc, {
+      startTime: 0,
+      stopTime: 0.03,
+      dt: 0.01,
+      inputs: { u_in: (t) => 1.5 + t * 10.0 },
+      backend: "ts",
+    });
+    assert.deepEqual(arrWasm.states, arrTs.states);
+    for (let i = 0; i < arrTs.t.length; i++) {
+      for (let k = 0; k < arrTs.states.length; k++) {
+        assert.ok(
+          Math.abs(arrWasm.y[i]![k]! - arrTs.y[i]![k]!) < 1e-10,
+          `Array op mismatch at step ${i}, col ${k}: wasm=${arrWasm.y[i]![k]} vs ts=${arrTs.y[i]![k]}`,
+        );
+      }
+    }
+    for (const arrName of ["a", "b", "m3"] as const) {
+      const wArr = arrWasm.finalArrays?.[arrName];
+      const tArr = arrTs.finalArrays?.[arrName];
+      assert.ok(wArr && tArr && wArr.length === tArr.length, `Missing final array ${arrName}`);
+      for (let i = 0; i < tArr.length; i++) {
+        assert.ok(
+          Math.abs(wArr[i]! - tArr[i]!) < 1e-10,
+          `Final array ${arrName}[${i}] mismatch: wasm=${wArr[i]} vs ts=${tArr[i]}`,
+        );
+      }
+    }
+    // Check expected values at final step (t = 0.03, u_in = 1.8):
+    // a = [2.5, 2.5, 2.5, 2.5], b = [2.5, 4.3, 2.5, 2.5] => sum_b = 11.8
+    // m1 = [[1, 2], [3, 4]], m2 = [[1.8, 0.5], [1, 2]]
+    // m3(1,1) = 1*1.8 + 2*1 = 3.8, m3(2,1) = 3*1.8 + 4*1 = 9.4
+    // m3(1,2) = 1*0.5 + 2*2 = 4.5, m3(2,2) = 3*0.5 + 4*2 = 9.5
+    assert.ok(Math.abs((arrWasm.finalLocals["sum_b"] ?? 0) - 11.8) < 1e-10);
+    assert.ok(Math.abs((arrWasm.finalLocals["c11"] ?? 0) - 3.8) < 1e-10);
+    assert.ok(Math.abs((arrWasm.finalLocals["c21"] ?? 0) - 9.4) < 1e-10);
+    assert.ok(Math.abs((arrWasm.finalLocals["c12"] ?? 0) - 4.5) < 1e-10);
+    assert.ok(Math.abs((arrWasm.finalLocals["c22"] ?? 0) - 9.5) < 1e-10);
+  });
 });

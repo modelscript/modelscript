@@ -57,6 +57,53 @@ function zipSysmlStdlibToBuffer(stdlibDir: string, version: string): Promise<Buf
   });
 }
 
+function zipCLibcStdlibToBuffer(stdlibDir: string, version: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const zipfile = new yazl.ZipFile();
+    const chunks: Buffer[] = [];
+    zipfile.outputStream.on("data", (chunk: Buffer) => chunks.push(chunk));
+    zipfile.outputStream.on("end", () => resolve(Buffer.concat(chunks)));
+    zipfile.outputStream.on("error", reject);
+
+    const manifest = JSON.stringify(
+      {
+        name: "libc",
+        version,
+        description: "ISO C11/C17 + POSIX.1-2017 Cleanroom Standard Library (libc)",
+        license: "AGPL-3.0-or-later",
+        modelscript: {
+          category: "library",
+          language: "c",
+        },
+      },
+      null,
+      2,
+    );
+    zipfile.addBuffer(Buffer.from(manifest, "utf-8"), "package.json");
+
+    const yamlPath = path.join(stdlibDir, "modelscript.yaml");
+    if (fs.existsSync(yamlPath)) {
+      zipfile.addFile(yamlPath, "modelscript.yaml");
+    }
+
+    const includeDir = path.join(stdlibDir, "include");
+    const walkHeaders = (dir: string, prefix: string) => {
+      if (!fs.existsSync(dir)) return;
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walkHeaders(full, rel);
+        } else if (entry.isFile() && entry.name.endsWith(".h")) {
+          zipfile.addFile(full, `include/${rel}`);
+        }
+      }
+    };
+    walkHeaders(includeDir, "");
+    zipfile.end();
+  });
+}
+
 import { getStdlibsByPack, type StdlibEntry, type StdlibPackId } from "@modelscript/exchange/catalog";
 import { MINLPLIB_CURATED_FILES } from "./minlplib-fallback.js";
 
@@ -405,9 +452,13 @@ export async function seedPrepackagedLibraries(
     let zipBuffer: Buffer | null = null;
 
     const stdlibDir = path.resolve(repoRoot, "languages/sysml2/stdlib");
+    const cStdlibDir = path.resolve(repoRoot, "languages/c/stdlib");
     const existingStorageZip = path.resolve(storage.dataDir, pkg.name, `${pkg.version}.zip`);
     if (pkg.name === "SysML" && fs.existsSync(stdlibDir) && !fs.existsSync(existingStorageZip)) {
       zipBuffer = await zipSysmlStdlibToBuffer(stdlibDir, pkg.version);
+      resolvedZipPath = path.resolve(repoRoot, "scripts", pkg.filename);
+    } else if (pkg.name === "libc" && fs.existsSync(cStdlibDir) && !fs.existsSync(existingStorageZip)) {
+      zipBuffer = await zipCLibcStdlibToBuffer(cStdlibDir, pkg.version);
       resolvedZipPath = path.resolve(repoRoot, "scripts", pkg.filename);
     } else if (pkg.name === "MINLPLib" && !fs.existsSync(existingStorageZip)) {
       for (const cand of candidateZipPaths) {

@@ -276,7 +276,7 @@ COPY packages packages
 COPY languages languages
 COPY ee ee
 COPY apps/api apps/api
-RUN npx nx run-many -t build --projects=@modelscript/ee,@modelscript/api
+RUN npx nx run-many -t build --projects=@modelscript/ee,@modelscript/embed,@modelscript/api
 
 
 FROM deps AS build-api-true

@@ -54,10 +54,7 @@ export interface ReqIfAttributeDefinition {
 }
 
 export type ReqIfSpecTypeKind =
-  | "SPEC-OBJECT-TYPE"
-  | "SPECIFICATION-TYPE"
-  | "SPEC-RELATION-TYPE"
-  | "RELATION-GROUP-TYPE";
+  "SPEC-OBJECT-TYPE" | "SPECIFICATION-TYPE" | "SPEC-RELATION-TYPE" | "RELATION-GROUP-TYPE";
 
 export interface ReqIfSpecType {
   identifier: string;
@@ -162,6 +159,19 @@ export interface ReqIfDiagnostic {
   message: string;
   span?: SourceSpan | undefined;
   quickFix?: ReqIfQuickFix | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface ReqIfEntailmentResult {

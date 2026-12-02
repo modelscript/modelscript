@@ -30,6 +30,8 @@ export const igesLanguage = language({
     [$["_OptParamValue"]!, $["NumberLiteral"]!],
   ],
 
+  extras: () => [/\s+/],
+
   rules: {
     IgesFile: ($) =>
       repeat(

@@ -22,6 +22,10 @@ export interface McnpDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
   entityId?: string | undefined;
 }
 

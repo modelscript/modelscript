@@ -1593,6 +1593,14 @@ export async function getRequirementsInEditor(uri?: string): Promise<EditorRequi
   return Array.isArray(res) ? res : [];
 }
 
+export async function resolveMarkdownVarsInEditor(uri?: string): Promise<Record<string, string>> {
+  const c = await lsp(inferLanguageIdFromUri(uri));
+  const res = await c.sendRequest<{ values?: Record<string, string> } | null>("modelscript/resolveMarkdownVars", {
+    ...(uri !== undefined ? { uri } : {}),
+  });
+  return res?.values && typeof res.values === "object" ? res.values : {};
+}
+
 export async function getRtmMatrixInEditor(params?: Record<string, unknown>): Promise<EditorRtmMatrixResult> {
   const uri = typeof params?.uri === "string" ? params.uri : undefined;
   const c = await lsp(inferLanguageIdFromUri(uri));

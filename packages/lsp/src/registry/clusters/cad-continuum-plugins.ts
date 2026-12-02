@@ -301,7 +301,7 @@ export function registerCadContinuumPlugins(workspaceManager: WorkspaceManager):
       ) =>
         usdLspService.getCodeActions(
           docText(doc),
-          diagnostics as Parameters<typeof usdLspService.getCodeActions>[1],
+          diagnostics as unknown as Parameters<typeof usdLspService.getCodeActions>[1],
           docUri(doc),
         ) as unknown as import("vscode-languageserver").CodeAction[],
     },

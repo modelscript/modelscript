@@ -11,10 +11,7 @@
       "DYNAMIC",
       "END",
       "INITIAL",
-      "INTEG",
-      "INTEGER",
       "INTERVAL",
-      "LOGICAL",
       "MACRO",
       "MAXTERVAL",
       "PROCEDURAL",
@@ -24,7 +21,10 @@
       "TERMINAL",
       "TERMT"
     ],
-    "types": [],
+    "types": [
+      "INTEGER",
+      "LOGICAL"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -85,16 +85,11 @@
   },
   "arinc429": {
     "keywords": [
-      "BCD",
-      "BNR",
       "BUS",
-      "DISCRETE",
       "ENCODING",
       "EQUIPMENT",
       "FRAME",
-      "HIGH",
       "LABEL",
-      "LOW",
       "RANGE",
       "RATE",
       "RESOLUTION",
@@ -139,8 +134,6 @@
       "APPLICATION",
       "AUTOMATIC",
       "BEGIN",
-      "BIT",
-      "BOOLEAN",
       "CHOICE",
       "DEFAULT",
       "DEFINITIONS",
@@ -150,35 +143,38 @@
       "EXPORTS",
       "EXTENSIBILITY",
       "FROM",
-      "GeneralizedTime",
-      "IA5String",
-      "IDENTIFIER",
       "IMPLICIT",
       "IMPLIED",
       "IMPORTS",
-      "INTEGER",
       "MAX",
       "MIN",
+      "OF",
+      "OPTIONAL",
+      "PRIVATE",
+      "SEQUENCE",
+      "SET",
+      "SIZE",
+      "TAGS",
+      "UNIVERSAL"
+    ],
+    "types": [
+      "BIT",
+      "BOOLEAN",
+      "GeneralizedTime",
+      "IA5String",
+      "IDENTIFIER",
+      "INTEGER",
       "NULL",
       "NumericString",
       "OBJECT",
       "OCTET",
-      "OF",
-      "OPTIONAL",
-      "PRIVATE",
       "PrintableString",
       "REAL",
-      "SEQUENCE",
-      "SET",
-      "SIZE",
       "STRING",
-      "TAGS",
-      "UNIVERSAL",
       "UTCTime",
       "UTF8String",
       "VisibleString"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -287,6 +283,8 @@
       "NAME",
       "SECTION",
       "SUBSET",
+      "TABLE_B",
+      "TABLE_D",
       "TRUE",
       "false",
       "true"
@@ -305,9 +303,14 @@
       "DT",
       "FIRST_STEP",
       "TIME",
+      "_Alignas",
+      "_Alignof",
       "_Atomic",
+      "_Generic",
       "_Noreturn",
-      "__attribute__",
+      "_Static_assert",
+      "alignas",
+      "alignof",
       "auto",
       "break",
       "case",
@@ -327,6 +330,7 @@
       "return",
       "sizeof",
       "static",
+      "static_assert",
       "struct",
       "switch",
       "typedef",
@@ -398,7 +402,14 @@
     ]
   },
   "ccsds": {
-    "keywords": [],
+    "keywords": [
+      "COVARIANCE_START",
+      "COVARIANCE_STOP",
+      "DATA_START",
+      "DATA_STOP",
+      "META_START",
+      "META_STOP"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -411,12 +422,10 @@
   "cea": {
     "keywords": [
       "CASE",
-      "DETON",
       "END",
       "EQUILIBRIUM",
       "FROZEN",
       "FUEL",
-      "HP",
       "INSERT",
       "NAME",
       "OMIT",
@@ -428,17 +437,8 @@
       "PROBLEM",
       "REAC",
       "REACTANTS",
-      "ROCKET",
-      "SHOCK",
-      "SP",
-      "SV",
-      "TP",
-      "TV",
-      "UV",
       "calories",
       "case",
-      "det",
-      "deton",
       "end",
       "eq",
       "equilibrium",
@@ -446,44 +446,25 @@
       "frozen",
       "fuel",
       "fz",
-      "hp",
       "iac",
       "insert",
-      "mach",
       "massf",
       "molef",
-      "moles",
       "name",
-      "nfz",
       "omit",
       "only",
       "outp",
       "output",
       "oxid",
-      "phi",
-      "pip",
       "plot",
       "prob",
       "problem",
       "reac",
       "reactants",
-      "rho",
-      "rkt",
-      "rocket",
-      "shock",
       "short",
       "siunits",
-      "sp",
-      "subar",
-      "supar",
-      "sv",
-      "tp",
       "trace",
-      "transport",
-      "tv",
-      "u1",
-      "uv",
-      "wt"
+      "transport"
     ],
     "types": [],
     "lineComments": [
@@ -527,11 +508,7 @@
       "ELEM",
       "ELEMENTS",
       "END",
-      "EVOLTS",
-      "KELVINS",
       "LOW",
-      "MOLECULES",
-      "MOLES",
       "PLOG",
       "REAC",
       "REACTIONS",
@@ -543,7 +520,12 @@
       "THERMO",
       "TROE"
     ],
-    "types": [],
+    "types": [
+      "EVOLTS",
+      "KELVINS",
+      "MOLECULES",
+      "MOLES"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -554,11 +536,19 @@
   },
   "cif": {
     "keywords": [
+      "B",
+      "C",
       "DD",
       "DF",
       "DS",
+      "E",
+      "L",
       "MX",
-      "MY"
+      "MY",
+      "P",
+      "R",
+      "T",
+      "W"
     ],
     "types": [],
     "lineComments": [
@@ -603,26 +593,25 @@
       "ENDMACRO",
       "ENDPRO",
       "ENDPROCEDURE",
-      "FIXED",
       "FUNCTION",
       "INCON",
       "INITIAL",
       "MACRO",
       "METHOD",
-      "NOSORT",
       "PARAM",
       "PARAMETER",
       "PRINT",
       "PROCEDURE",
       "PRTPLT",
       "RESET",
-      "SORT",
       "STOP",
       "TERMINAL",
       "TIMER",
       "TITLE"
     ],
-    "types": [],
+    "types": [
+      "FIXED"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -660,21 +649,21 @@
       "BUILD",
       "CASE",
       "CASEID",
-      "CM",
       "DAMP",
-      "DEG",
       "DERIV",
       "DIM",
-      "FT",
-      "IN",
       "NEXT",
       "PART",
       "PLOT",
-      "RAD",
       "SAVE",
       "TRIM"
     ],
-    "types": [],
+    "types": [
+      "CM",
+      "FT",
+      "IN",
+      "M"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -686,16 +675,31 @@
   "dicom-rt": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "dnp3": {
-    "keywords": [],
+    "keywords": [
+      "ADDRESS",
+      "AI",
+      "AO",
+      "BI",
+      "BO",
+      "CI",
+      "CLASS",
+      "DEADBAND",
+      "MASTER",
+      "MASTER_ADDRESS",
+      "OFFSET",
+      "OUTSTATION",
+      "POINT",
+      "SCALE",
+      "UNIT",
+      "VARIATION"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -780,36 +784,27 @@
   },
   "dxf": {
     "keywords": [
-      "ARC",
       "BLOCK",
-      "BLOCKS",
-      "CIRCLE",
-      "CLASSES",
-      "ELLIPSE",
       "ENDBLK",
       "ENDSEC",
       "ENDTAB",
-      "ENTITIES",
       "EOF",
-      "HEADER",
+      "SECTION",
+      "SEQEND",
+      "TABLE"
+    ],
+    "types": [
+      "ARC",
+      "CIRCLE",
+      "ELLIPSE",
       "INSERT",
-      "LAYER",
       "LINE",
       "LWPOLYLINE",
       "MTEXT",
-      "OBJECTS",
       "POINT",
-      "POLYLINE",
-      "SECTION",
-      "SEQEND",
       "SPLINE",
-      "TABLE",
-      "TABLES",
-      "TEXT",
-      "THUMBNAILIMAGE",
-      "VERTEX"
+      "TEXT"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -820,14 +815,17 @@
   },
   "dynamo": {
     "keywords": [
-      "DT",
-      "LENGTH",
+      "A",
+      "C",
+      "L",
+      "N",
       "PLOT",
-      "PLTPER",
       "PRINT",
-      "PRTPER",
+      "R",
       "RUN",
-      "SPEC"
+      "S",
+      "SPEC",
+      "T"
     ],
     "types": [],
     "lineComments": [
@@ -845,18 +843,16 @@
       "CONNECTIONS",
       "LINEAR",
       "MODEL",
-      "PORTS",
-      "S0",
       "SIMULATION",
       "TITLE",
       "TO",
-      "TYPE",
-      "XP",
+      "TYPE"
+    ],
+    "types": [
       "bidirectional",
       "input",
       "output"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -866,7 +862,42 @@
     ]
   },
   "eclipse": {
-    "keywords": [],
+    "keywords": [
+      "COMPDAT",
+      "DATES",
+      "DIMENS",
+      "DISGAS",
+      "DX",
+      "DY",
+      "DZ",
+      "EDIT",
+      "END",
+      "EQUIL",
+      "FIELD",
+      "GAS",
+      "GRID",
+      "LAB",
+      "METRIC",
+      "OIL",
+      "PERMX",
+      "PERMY",
+      "PERMZ",
+      "PORO",
+      "PROPS",
+      "REGIONS",
+      "RUNSPEC",
+      "SCHEDULE",
+      "SOLUTION",
+      "SUMMARY",
+      "TITLE",
+      "TOPS",
+      "TSTEP",
+      "VAPOIL",
+      "WATER",
+      "WCONINJE",
+      "WCONPROD",
+      "WELSPECS"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -961,8 +992,6 @@
   },
   "esl": {
     "keywords": [
-      "AND",
-      "CONSTANT",
       "DYNAMIC",
       "ELSE",
       "END",
@@ -978,14 +1007,9 @@
       "IN",
       "INITIAL",
       "INOUT",
-      "INTEGER",
-      "LOGICAL",
       "MODEL",
-      "NOT",
-      "OR",
       "OUT",
       "PACKAGE",
-      "REAL",
       "SEGMENT",
       "STEP",
       "STUDY",
@@ -996,7 +1020,12 @@
       "TRUE",
       "WHEN"
     ],
-    "types": [],
+    "types": [
+      "CONSTANT",
+      "INTEGER",
+      "LOGICAL",
+      "REAL"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -1017,6 +1046,7 @@
       "end",
       "every",
       "exit",
+      "halt",
       "handle",
       "immediate",
       "in",
@@ -1025,8 +1055,10 @@
       "loop",
       "module",
       "not",
+      "nothing",
       "or",
       "output",
+      "pause",
       "present",
       "relation",
       "run",
@@ -1059,12 +1091,10 @@
   "febio": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "fiber": {
@@ -1094,7 +1124,9 @@
       "CTYPE",
       "CTYPE1",
       "CTYPE2",
+      "END",
       "EXTEND",
+      "F",
       "GCOUNT",
       "HISTORY",
       "NAXIS",
@@ -1102,6 +1134,7 @@
       "NAXIS2",
       "PCOUNT",
       "SIMPLE",
+      "T",
       "TFIELDS",
       "XTENSION"
     ],
@@ -1358,35 +1391,25 @@
       "Free",
       "INTEGER",
       "Integer",
-      "LP",
       "MAXIMIZING",
       "MINIMIZING",
-      "MINLP",
-      "MIP",
       "MODEL",
       "MODELS",
       "Model",
       "Models",
       "NEGATIVE",
-      "NLP",
       "Negative",
       "PARAMETER",
       "PARAMETERS",
       "POSITIVE",
-      "PROD",
       "Parameter",
       "Parameters",
       "Positive",
-      "QCP",
-      "RMIP",
       "SCALAR",
       "SCALARS",
       "SET",
       "SETS",
-      "SMAX",
-      "SMIN",
       "SOLVE",
-      "SUM",
       "Scalar",
       "Scalars",
       "Set",
@@ -1409,31 +1432,21 @@
       "equations",
       "free",
       "integer",
-      "lp",
       "max",
       "maximizing",
       "min",
       "minimizing",
-      "minlp",
-      "mip",
       "model",
       "models",
       "negative",
-      "nlp",
       "parameter",
       "parameters",
       "positive",
-      "prod",
-      "qcp",
-      "rmip",
       "scalar",
       "scalars",
       "set",
       "sets",
-      "smax",
-      "smin",
       "solve",
-      "sum",
       "table",
       "tables",
       "using",
@@ -1461,9 +1474,7 @@
     ]
   },
   "gcode": {
-    "keywords": [
-      "MOD"
-    ],
+    "keywords": [],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -1559,9 +1570,6 @@
   },
   "gerber": {
     "keywords": [
-      "D01",
-      "D02",
-      "D03",
       "G01",
       "G02",
       "G03",
@@ -1610,22 +1618,14 @@
       "EQU",
       "FUNCTION",
       "GATE",
-      "GE",
       "GENERATE",
-      "LE",
       "LEAVE",
-      "NE",
-      "NU",
       "QUEUE",
       "RELEASE",
       "RESET",
       "RMULT",
-      "SE",
       "SEIZE",
-      "SF",
       "SIMULATE",
-      "SNE",
-      "SNF",
       "SPLIT",
       "START",
       "STORAGE",
@@ -1699,8 +1699,7 @@
       "LAMBDA",
       "MODEL",
       "NAME",
-      "SPEED",
-      "TO"
+      "SPEED"
     ],
     "types": [],
     "lineComments": [
@@ -1723,11 +1722,17 @@
       "PALETTE",
       "RASTER8",
       "SDS",
+      "VDATA",
+      "VGROUP"
+    ],
+    "types": [
+      "PALETTE",
+      "RASTER8",
+      "SDS",
       "TAGREF",
       "VDATA",
       "VGROUP"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -1744,7 +1749,29 @@
     ]
   },
   "hec-ras": {
-    "keywords": [],
+    "keywords": [
+      "Bank",
+      "Boundary",
+      "DESCRIPTION",
+      "Data",
+      "Elevation",
+      "Flow",
+      "Friction",
+      "Geom",
+      "Hydrograph",
+      "Plan",
+      "Program",
+      "Proj",
+      "Reach",
+      "River",
+      "Slope",
+      "Sta",
+      "Station",
+      "Title",
+      "Type",
+      "Units",
+      "Version"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -1778,7 +1805,8 @@
       "UC",
       "UD",
       "US",
-      "ZW"
+      "ZW",
+      "ZZ"
     ],
     "types": [],
     "lineComments": [
@@ -1849,18 +1877,23 @@
   },
   "ieee-cdf": {
     "keywords": [
+      "B",
       "BE",
       "BQ",
       "BRANCH",
       "BS",
       "BUS",
       "DATA",
+      "E",
       "END",
       "FOLLOWS",
       "INTERCHANGE",
+      "L",
       "LINES",
       "LOSS",
       "OF",
+      "R",
+      "T",
       "TIE",
       "ZONES"
     ],
@@ -1874,7 +1907,13 @@
     ]
   },
   "iges": {
-    "keywords": [],
+    "keywords": [
+      "D",
+      "G",
+      "P",
+      "S",
+      "T"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -1887,12 +1926,10 @@
   "igtl": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "ihex": {
@@ -2018,7 +2055,6 @@
     "keywords": [
       "and",
       "assert",
-      "bool",
       "const",
       "current",
       "div",
@@ -2026,7 +2062,6 @@
       "false",
       "function",
       "if",
-      "int",
       "let",
       "merge",
       "mod",
@@ -2034,7 +2069,6 @@
       "not",
       "or",
       "pre",
-      "real",
       "returns",
       "tel",
       "then",
@@ -2044,7 +2078,11 @@
       "when",
       "xor"
     ],
-    "types": [],
+    "types": [
+      "bool",
+      "int",
+      "real"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -2082,51 +2120,39 @@
   },
   "mcnp": {
     "keywords": [
-      "CEL",
-      "CX",
-      "CY",
-      "CZ",
-      "DIR",
-      "ERG",
-      "FILL",
-      "GQ",
       "KCODE",
       "KSRC",
-      "KX",
-      "KY",
-      "KZ",
       "MODE",
       "NPS",
-      "PAR",
       "PHYS",
-      "POS",
-      "PX",
-      "PY",
-      "PZ",
-      "RAD",
-      "RCC",
-      "RPP",
       "SDEF",
-      "SO",
-      "SPH",
-      "SX",
-      "SY",
-      "SZ",
-      "TMP",
-      "TRCL",
-      "VEC",
-      "VOL",
-      "fill",
       "kcode",
       "ksrc",
       "mode",
       "nps",
-      "sdef",
-      "tmp",
-      "trcl",
-      "vol"
+      "sdef"
     ],
-    "types": [],
+    "types": [
+      "CX",
+      "CY",
+      "CZ",
+      "GQ",
+      "KX",
+      "KY",
+      "KZ",
+      "P",
+      "PX",
+      "PY",
+      "PZ",
+      "RCC",
+      "RPP",
+      "S",
+      "SO",
+      "SPH",
+      "SX",
+      "SY",
+      "SZ"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -2246,19 +2272,9 @@
   },
   "mlxtran": {
     "keywords": [
-      "COVARIATE",
-      "FIT",
-      "INDIVIDUAL",
-      "LONGITUDINAL",
-      "POPULATION",
-      "compartment",
       "ddt_",
-      "elimination",
       "input",
-      "iv",
-      "oral",
-      "output",
-      "transfer"
+      "output"
     ],
     "types": [],
     "lineComments": [
@@ -2360,44 +2376,45 @@
   },
   "modelscript": {
     "keywords": [
-      "Array",
-      "Slice",
       "as",
       "asc",
       "ascending",
-      "bool",
       "by",
       "const",
       "desc",
       "descending",
       "else",
-      "f32",
-      "f64",
       "false",
       "for",
       "from",
       "function",
-      "i32",
-      "i64",
       "if",
       "import",
       "in",
       "let",
       "new",
       "order",
-      "ptr",
       "return",
-      "string",
       "struct",
       "true",
-      "u32",
-      "u64",
-      "usize",
-      "void",
       "where",
       "while"
     ],
-    "types": [],
+    "types": [
+      "Array",
+      "Slice",
+      "bool",
+      "f32",
+      "f64",
+      "i32",
+      "i64",
+      "ptr",
+      "string",
+      "u32",
+      "u64",
+      "usize",
+      "void"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -2427,29 +2444,35 @@
   "mps": {
     "keywords": [
       "BOUNDS",
-      "BV",
       "COLUMNS",
-      "FR",
-      "FX",
-      "LI",
-      "LO",
+      "ENDATA",
       "MAX",
       "MAXIMIZE",
-      "MI",
       "MIN",
       "MINIMIZE",
       "NAME",
       "OBJSENSE",
-      "PL",
       "QMATRIX",
       "QUADOBJ",
       "RANGES",
       "RHS",
-      "ROWS",
+      "ROWS"
+    ],
+    "types": [
+      "BV",
+      "E",
+      "FR",
+      "FX",
+      "G",
+      "L",
+      "LI",
+      "LO",
+      "MI",
+      "N",
+      "PL",
       "UI",
       "UP"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -2461,6 +2484,17 @@
   "nasa-cdf": {
     "keywords": [
       "CDF",
+      "CHECKSUM",
+      "COMPRESSION",
+      "DATA",
+      "ENCODING",
+      "FILE",
+      "FORMAT",
+      "MAJORITY",
+      "NAME",
+      "VERSION"
+    ],
+    "types": [
       "CDF_BYTE",
       "CDF_CHAR",
       "CDF_DOUBLE",
@@ -2477,22 +2511,8 @@
       "CDF_UCHAR",
       "CDF_UINT1",
       "CDF_UINT2",
-      "CDF_UINT4",
-      "CHECKSUM",
-      "COLUMN_MAJOR",
-      "COMPRESSION",
-      "DATA",
-      "ENCODING",
-      "FILE",
-      "FORMAT",
-      "MAJORITY",
-      "MULTI",
-      "NAME",
-      "ROW_MAJOR",
-      "SINGLE",
-      "VERSION"
+      "CDF_UINT4"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -2503,6 +2523,7 @@
   },
   "nec2": {
     "keywords": [
+      "EN",
       "EX",
       "FR",
       "GA",
@@ -2536,16 +2557,18 @@
       "Inf",
       "NaN",
       "UNLIMITED",
+      "_",
+      "netcdf"
+    ],
+    "types": [
       "byte",
       "char",
       "double",
       "float",
       "int",
       "long",
-      "netcdf",
       "short"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -2631,7 +2654,6 @@
   "nmtran": {
     "keywords": [
       "BLOCK",
-      "DADT",
       "DIAG",
       "DIAGONAL",
       "ELSE",
@@ -2659,18 +2681,17 @@
   },
   "obj": {
     "keywords": [
-      "Ka",
-      "Kd",
-      "Ke",
-      "Ks",
-      "Ni",
-      "Ns",
-      "Tr",
-      "illum",
+      "f",
+      "g",
+      "l",
       "mtllib",
       "newmtl",
+      "o",
       "off",
+      "p",
+      "s",
       "usemtl",
+      "v",
       "vn",
       "vp",
       "vt"
@@ -2687,22 +2708,20 @@
   "ocpp": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
+    "lineComments": []
   },
   "olga": {
     "keywords": [
+      "END",
+      "ENDCASE",
       "FLOWPATH",
       "Flowpath",
       "NODE",
       "Node",
       "VALVE",
-      "Valve"
+      "Valve",
+      "end",
+      "endcase"
     ],
     "types": [],
     "lineComments": [],
@@ -2750,10 +2769,26 @@
     "keywords": [
       "BusCoords",
       "CalcVoltageBases",
-      "Capacitor",
       "Clear",
       "Compile",
       "Edit",
+      "New",
+      "Redirect",
+      "Set",
+      "Solve",
+      "buscoords",
+      "calcvoltagebases",
+      "clear",
+      "compile",
+      "edit",
+      "new",
+      "redirect",
+      "set",
+      "solve"
+    ],
+    "types": [
+      "Capacitor",
+      "Circuit",
       "EnergyMeter",
       "Fuse",
       "Generator",
@@ -2762,22 +2797,14 @@
       "Load",
       "LoadShape",
       "Monitor",
-      "New",
       "PVSystem",
       "Reactor",
       "Recloser",
-      "Redirect",
       "Relay",
-      "Set",
-      "Solve",
       "Storage",
       "Transformer",
-      "buscoords",
-      "calcvoltagebases",
       "capacitor",
-      "clear",
-      "compile",
-      "edit",
+      "circuit",
       "energymeter",
       "fuse",
       "generator",
@@ -2786,20 +2813,12 @@
       "load",
       "loadshape",
       "monitor",
-      "new",
       "pvsystem",
       "reactor",
       "recloser",
-      "redirect",
       "relay",
-      "set",
-      "solve",
       "storage",
       "transformer"
-    ],
-    "types": [
-      "Circuit",
-      "circuit"
     ],
     "lineComments": [
       "//.*$"
@@ -2828,7 +2847,11 @@
     ]
   },
   "optical": {
-    "keywords": [],
+    "keywords": [
+      "false",
+      "null",
+      "true"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -2841,12 +2864,10 @@
   "oscal": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "owl2": {
@@ -3028,7 +3049,13 @@
     ]
   },
   "plscadd": {
-    "keywords": [],
+    "keywords": [
+      "CONDUCTOR",
+      "LINE",
+      "SPAN",
+      "STRUCTURE",
+      "TERRAIN"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -3039,7 +3066,21 @@
     ]
   },
   "powerfactory": {
-    "keywords": [],
+    "keywords": [
+      "BlkDef",
+      "end",
+      "inc",
+      "input",
+      "internal",
+      "lim",
+      "limits",
+      "model",
+      "output",
+      "parameter",
+      "select",
+      "state",
+      "vardef"
+    ],
     "types": [],
     "lineComments": [
       "!.*$"
@@ -3071,7 +3112,14 @@
     ]
   },
   "pslf": {
-    "keywords": [],
+    "keywords": [
+      "branch",
+      "bus",
+      "case",
+      "gen",
+      "load",
+      "tran"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -3126,10 +3174,12 @@
   "relap5": {
     "keywords": [
       "END",
+      "end"
+    ],
+    "types": [
       "accum",
       "annulus",
       "branch",
-      "end",
       "mtplj",
       "pipe",
       "prizer",
@@ -3144,7 +3194,6 @@
       "tmdv",
       "valve"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -3179,30 +3228,19 @@
   "rocets": {
     "keywords": [
       "BI",
-      "COMBUSTION_GAS",
       "COMPONENTS",
       "CONNECTIONS",
       "ENGINE",
-      "FLUID",
-      "GH2",
-      "GOX",
-      "HELIUM",
       "IN",
-      "LCH4",
-      "LH2",
-      "LOX",
       "MODEL",
       "MODULE",
       "MODULES",
-      "NITROGEN",
       "OUT",
       "PARAMS",
       "PORTS",
-      "RP1",
       "S0",
       "STREAMS",
       "TITLE",
-      "TO",
       "TYPE",
       "XP"
     ],
@@ -3246,38 +3284,15 @@
   },
   "scad": {
     "keywords": [
-      "chamfer",
-      "circle",
-      "color",
-      "cube",
-      "cylinder",
-      "difference",
       "else",
       "false",
-      "fillet",
       "for",
       "function",
-      "hull",
       "if",
-      "intersection",
       "let",
-      "linear_extrude",
-      "minkowski",
-      "mirror",
       "module",
-      "multmatrix",
-      "offset",
-      "polygon",
-      "polyhedron",
-      "rotate",
-      "rotate_extrude",
-      "scale",
-      "sphere",
-      "square",
-      "tag_port",
-      "translate",
       "true",
-      "union"
+      "undef"
     ],
     "types": [],
     "lineComments": [
@@ -3385,12 +3400,9 @@
       "FALSE",
       "FROM",
       "INPUT",
-      "MOD",
       "NEXTSTATE",
       "NODELAY",
-      "NOT",
       "NOW",
-      "OR",
       "OUTPUT",
       "PROCESS",
       "RESET",
@@ -3436,19 +3448,22 @@
       "INTERVAL",
       "LENGTH",
       "LINE",
-      "MS",
-      "MSEC",
       "REV",
       "REVISION",
       "SAMPLE",
-      "SEC",
       "SEG",
       "TEXTUAL",
       "TRACE",
+      "Y"
+    ],
+    "types": [
+      "MS",
+      "MSEC",
+      "S",
+      "SEC",
       "US",
       "USEC"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -3517,41 +3532,31 @@
   },
   "simscript": {
     "keywords": [
+      "A",
       "ACCUMULATE",
       "ACTIVATE",
-      "ALPHA",
       "AN",
       "ARRAY",
       "AS",
       "BELONGS",
       "CREATE",
-      "DAYS",
       "DEFINE",
       "DESTROY",
       "END",
       "ENTITIES",
       "EVENT",
       "EVERY",
-      "FIFO",
       "FILE",
       "FIRST",
       "FROM",
       "HAS",
-      "HOURS",
       "IN",
       "INCLUDE",
-      "INTEGER",
       "LAST",
       "LET",
-      "LIFO",
       "MAIN",
-      "MAX",
-      "MEAN",
-      "MIN",
-      "MINUTES",
       "NOTICES",
       "NOW",
-      "NUMBER",
       "OF",
       "OWNS",
       "PERMANENT",
@@ -3559,33 +3564,42 @@
       "PRIORITY",
       "PROCESS",
       "PROCESSES",
-      "RANKED",
-      "REAL",
       "RELINQUISH",
       "REMOVE",
       "REQUEST",
       "RESOURCES",
+      "RETURN",
       "ROUTINE",
       "SCHEDULE",
-      "SECONDS",
       "SET",
       "SIMULATION",
       "START",
-      "SUM",
+      "STOP",
       "TALLY",
       "TEMPORARY",
-      "TEXT",
       "THE",
       "THIS",
       "TO",
-      "UNITS",
       "VARIABLE",
       "VARIABLES",
       "WAIT",
       "WITH",
       "WORK"
     ],
-    "types": [],
+    "types": [
+      "ALPHA",
+      "DAYS",
+      "FIFO",
+      "HOURS",
+      "INTEGER",
+      "LIFO",
+      "MINUTES",
+      "RANKED",
+      "REAL",
+      "SECONDS",
+      "TEXT",
+      "UNITS"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -3599,10 +3613,12 @@
       "Block",
       "Branch",
       "Line",
+      "Model",
       "System",
       "block",
       "branch",
       "line",
+      "model",
       "system"
     ],
     "types": [],
@@ -3647,13 +3663,11 @@
       "ACT",
       "ACTIVITY",
       "ASSIGN",
-      "ATRIB",
       "AWAIT",
       "CLOSE",
       "COLCT",
       "CONTINUOUS",
       "CREATE",
-      "DD",
       "DETECT",
       "ENDNETWORK",
       "FIN",
@@ -3667,12 +3681,15 @@
       "OPEN",
       "QUEUE",
       "RESOURCE",
-      "SS",
       "TERM",
-      "TERMINATE",
+      "TERMINATE"
+    ],
+    "types": [
+      "ATRIB",
+      "DD",
+      "SS",
       "XX"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -3693,7 +3710,9 @@
     ]
   },
   "sparql": {
-    "keywords": [],
+    "keywords": [
+      "a"
+    ],
     "types": [],
     "lineComments": [
       "//.*$"
@@ -3704,13 +3723,7 @@
     ]
   },
   "spice": {
-    "keywords": [
-      "DEC",
-      "GND",
-      "LIN",
-      "OCT",
-      "gnd"
-    ],
+    "keywords": [],
     "types": [],
     "lineComments": [
       "^\\s*\\*.*$",
@@ -3939,14 +3952,20 @@
   },
   "topas": {
     "keywords": [
+      "includeFile"
+    ],
+    "types": [
+      "b",
       "bv",
+      "d",
       "dv",
-      "includeFile",
+      "i",
       "iv",
+      "s",
       "sv",
+      "u",
       "uv"
     ],
-    "types": [],
     "lineComments": [
       "//.*$"
     ],
@@ -3975,53 +3994,26 @@
   },
   "trasys": {
     "keywords": [
-      "ACTIVE",
-      "ALBEDO",
-      "ALTITUDE",
-      "BETA",
-      "BOTH",
-      "BOTTOM",
       "CALL",
-      "CONE",
-      "CYLINDER",
       "DATA",
-      "DISK",
       "END",
-      "FALSE",
-      "FFCAL",
       "HEADER",
-      "NO",
-      "NODE",
-      "NONE",
       "OF",
-      "OFF",
-      "ON",
       "OPERATIONS",
       "OPTIONS",
       "ORBIT",
-      "PARABOLOID",
-      "PLANET",
-      "PLANETIR",
-      "POLYGON",
-      "PROP",
-      "QCAL",
-      "RECTANGLE",
-      "RKCAL",
-      "ROTX",
-      "ROTY",
-      "ROTZ",
-      "SHADE",
-      "SOLAR",
-      "SPHERE",
-      "SURFACE",
-      "TOP",
-      "TRUE",
-      "TX",
-      "TY",
-      "TZ",
-      "YES"
+      "S",
+      "SURFACE"
     ],
-    "types": [],
+    "types": [
+      "CONE",
+      "CYLINDER",
+      "DISK",
+      "PARABOLOID",
+      "POLYGON",
+      "RECTANGLE",
+      "SPHERE"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -4036,10 +4028,12 @@
       "CONSTANTS",
       "DERIVATIVES",
       "DFQ",
+      "END",
       "EQUATIONS",
       "INPUTS",
       "LIMITS",
       "LIST",
+      "MAP",
       "NOLIST",
       "PARAMETERS",
       "SIMULATION",
@@ -4060,9 +4054,6 @@
   },
   "twentysim": {
     "keywords": [
-      "and",
-      "bond",
-      "boolean",
       "code",
       "connections",
       "constants",
@@ -4072,28 +4063,29 @@
       "global",
       "hidden",
       "if",
-      "in",
       "initialequations",
-      "integer",
       "interesting",
       "interface",
       "model",
-      "not",
-      "or",
-      "out",
       "parameters",
-      "port",
       "ports",
-      "power",
-      "real",
-      "signal",
-      "string",
       "submodel",
       "submodels",
       "then",
       "variables"
     ],
-    "types": [],
+    "types": [
+      "bond",
+      "boolean",
+      "in",
+      "integer",
+      "out",
+      "port",
+      "power",
+      "real",
+      "signal",
+      "string"
+    ],
     "lineComments": [
       "//.*$"
     ],
@@ -4105,12 +4097,10 @@
   "urdf": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "usd": {
@@ -4150,8 +4140,40 @@
     ]
   },
   "verilog-a": {
-    "keywords": [],
-    "types": [],
+    "keywords": [
+      "analog",
+      "begin",
+      "discipline",
+      "domain",
+      "else",
+      "end",
+      "enddiscipline",
+      "endmodule",
+      "endnature",
+      "flow",
+      "from",
+      "if",
+      "inf",
+      "inout",
+      "input",
+      "module",
+      "nature",
+      "output",
+      "parameter",
+      "potential",
+      "while"
+    ],
+    "types": [
+      "electrical",
+      "ground",
+      "integer",
+      "kinematic",
+      "magnetic",
+      "real",
+      "rotational",
+      "string",
+      "thermal"
+    ],
     "lineComments": [
       "//.*$"
     ],

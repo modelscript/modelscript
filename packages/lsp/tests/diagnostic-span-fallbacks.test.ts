@@ -4,13 +4,19 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Diagnostic, Range } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import type { LanguagePlugin } from "../src/registry/LanguageRegistry.js";
 import { resolveSysmlVerificationRange } from "../src/services/validation/modelica-verification.js";
+import {
+  validateCustomPluginDocumentImpl,
+  type PolyglotValidatorContext,
+} from "../src/services/validation/polyglot-validator.js";
 import {
   findRangeForIriImpl,
   postValidatePolyglotDriftImpl,
   routeReasonerDiagnosticsImpl,
   type ReasonerDiagnosticsContext,
 } from "../src/services/validation/reasoner-diagnostics.js";
+import { collectSyntaxErrorsFromRoot } from "../src/services/validation/syntax-and-wasm-diagnostics.js";
 
 function assertNonEmptyRange(range: Range) {
   assert.ok(
@@ -254,5 +260,159 @@ describe("Reasoner diagnostics non-empty range fallbacks", () => {
       end: { line: 1, character: 23 },
     });
     assertNonEmptyRange(relRange);
+  });
+});
+
+describe("Custom validator WASM syntax squiggles", () => {
+  const fortranWithSyntaxErr = [
+    "subroutine thermal_node_step(t_wall)",
+    "  implicit none",
+    "  real(8), intent(inout) :: t_wall",
+    "end subroutine thermal_node_step",
+    "test",
+  ].join("\n");
+  const fortranClean = [
+    "subroutine thermal_node_step(t_wall)",
+    "  implicit none",
+    "  real(8), intent(inout) :: t_wall",
+    "end subroutine thermal_node_step",
+  ].join("\n");
+  const f90Uri = "file:///sandbox/thermal_node_step.f90";
+
+  it("collectSyntaxErrorsFromRoot expands zero-width token ranges and resolves facade via ctx.getFacade", () => {
+    const doc = TextDocument.create(f90Uri, "fortran", 1, fortranWithSyntaxErr);
+    const errOffset = fortranWithSyntaxErr.indexOf("test");
+    const mockFacade = {
+      loadSource: () => {},
+      getDiagnostics: () => [
+        {
+          startOffset: errOffset,
+          endOffset: errOffset,
+          severity: 1,
+          code: "ERROR",
+          message: "Syntax Error: Unexpected 'test'",
+        },
+      ],
+    };
+    const rootNode = {
+      id: 101,
+      hasError: true,
+    };
+    const plugin = {
+      id: "fortran",
+      name: "Fortran",
+      extensions: [".f90"],
+    } as unknown as LanguagePlugin;
+
+    const { syntaxDiags } = collectSyntaxErrorsFromRoot(
+      {
+        defaultModelicaFacade: null,
+        getFacade: (langId) => (langId === "fortran" ? mockFacade : null),
+        console: { error: () => {}, warn: () => {} },
+      },
+      rootNode,
+      doc,
+      plugin,
+    );
+
+    assert.equal(syntaxDiags.length, 1);
+    assert.deepEqual(syntaxDiags[0]!.range, {
+      start: { line: 4, character: 0 },
+      end: { line: 4, character: 4 },
+    });
+    assert.equal(syntaxDiags[0]!.message, "Syntax Error: Unexpected 'test'");
+  });
+
+  it("validateCustomPluginDocumentImpl merges WASM syntax diagnostics when custom validate returns [] and clears when fixed", async () => {
+    const published: Array<{ uri: string; diagnostics: Diagnostic[] }> = [];
+    const lastIndexedText = new Map<string, string>();
+    const documentRevisions = new Map<string, number>([[f90Uri, 1]]);
+    const lastSemanticDiagnostics = new Map<string, Diagnostic[]>();
+
+    const plugin = {
+      id: "fortran",
+      name: "Fortran",
+      extensions: [".f90"],
+      customHandlers: {
+        validate: async () => [],
+      },
+    } as unknown as LanguagePlugin;
+
+    const errOffset = fortranWithSyntaxErr.indexOf("test");
+    const mockFacade = {
+      loadSource: () => {},
+      getDiagnostics: () => [
+        {
+          startOffset: errOffset,
+          endOffset: errOffset,
+          severity: 1,
+          code: "ERROR",
+          message: "Syntax Error: Unexpected 'test'",
+        },
+      ],
+    };
+
+    const ctx = {
+      connection: {
+        console: { error: () => {}, warn: () => {} },
+        sendDiagnostics: (p: { uri: string; diagnostics: Diagnostic[] }) => published.push(p),
+      },
+      documentManager: {
+        documentTrees: new Map(),
+      },
+      workspaceManager: {},
+      parserService: {},
+      lastIndexedText,
+      documentRevisions,
+      documentLSPBridges: new Map(),
+      clearRevalidationTimer: () => {},
+      withWasmParserLock: async <T>(fn: () => T) => fn(),
+      computeTokenEndCharacter: (_t: string, _l: number, c: number) => c + 1,
+      parseIncrementalWasmTree: (_uri: string, _langId: string, text: string) => ({
+        rootNode: {
+          id: text.includes("test") ? 101 : 102,
+          hasError: text.includes("test"),
+          text,
+        },
+      }),
+      collectSyntaxErrors: (rootNode: unknown, doc: TextDocument, p?: LanguagePlugin) =>
+        collectSyntaxErrorsFromRoot(
+          {
+            defaultModelicaFacade: null,
+            getFacade: (langId) =>
+              langId === "fortran" && (rootNode as { hasError?: boolean }).hasError ? mockFacade : null,
+            console: { error: () => {}, warn: () => {} },
+          },
+          rootNode,
+          doc,
+          p,
+        ),
+      indexNativeDslDocument: () => false,
+      createDefaultQueryEngine: () => ({}) as never,
+      syncWorkspaceStateAfterIndex: () => {},
+      populateClassWrappers: () => {},
+      finalizeCrossLanguageValidation: async (params: { uri: string; diagnostics: Diagnostic[] }) => {
+        lastSemanticDiagnostics.set(params.uri, params.diagnostics);
+        published.push({ uri: params.uri, diagnostics: params.diagnostics });
+        return params.diagnostics;
+      },
+    } as unknown as PolyglotValidatorContext;
+
+    const errDoc = TextDocument.create(f90Uri, "fortran", 1, fortranWithSyntaxErr);
+    await validateCustomPluginDocumentImpl(ctx, errDoc, fortranWithSyntaxErr, plugin);
+
+    assert.equal(published.length, 1);
+    assert.equal(published[0]!.diagnostics.length, 1);
+    assert.deepEqual(published[0]!.diagnostics[0]!.range, {
+      start: { line: 4, character: 0 },
+      end: { line: 4, character: 4 },
+    });
+
+    documentRevisions.set(f90Uri, 2);
+    const cleanDoc = TextDocument.create(f90Uri, "fortran", 2, fortranClean);
+    await validateCustomPluginDocumentImpl(ctx, cleanDoc, fortranClean, plugin);
+
+    assert.equal(published.length, 2);
+    assert.equal(published[1]!.diagnostics.length, 0);
   });
 });

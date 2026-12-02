@@ -9,16 +9,71 @@ import { solvePointKinetics, type KineticsSolverOptions } from "./solvers/point-
 
 import {
   LspSymbolKind,
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
 } from "@modelscript/runtime";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export interface LspDiagnostic {
+  range: LspRange;
+  severity: 1 | 2 | 3 | 4;
+  code: number | string;
+  rule?: string | undefined;
+  source: string;
+  message: string;
+  data?: unknown | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function relap5SpanToLspRange(
+  range: { startLine: number; startColumn: number; endLine: number; endColumn: number } | undefined,
+  lines: string[],
+): LspRange {
+  if (!range) {
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+    return trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
+  }
+  const startLine = Math.max(0, range.startLine - 1);
+  const startCol = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(startLine, range.endLine - 1);
+  const endLineLen = (lines[endLine] ?? "").trimEnd().length;
+  const rawEndCol = range.endColumn > 1 ? range.endColumn - 1 : endLineLen;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
 
 export function validateRelap5(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getRelap5WasmParser().parse(text);
     const syntaxDiags: LspDiagnostic[] = collectWasmSyntaxErrors(cstTree?.rootNode).map((err) => ({
@@ -28,18 +83,23 @@ export function validateRelap5(text: string): LspDiagnostic[] {
       },
       severity: 1,
       code: "M8600",
+      rule: "parse-error",
       source: "relap5-parser",
       message: err.message,
     }));
     if (syntaxDiags.length === 0 && cstTree?.rootNode?.hasError) {
       const ep = cstTree.rootNode.endPosition ?? { row: 0, column: 0 };
+      const errLine = Math.max(0, ep.row);
+      const errCol = Math.max(0, ep.column - 1);
+      const errLineLen = (lines[errLine] ?? "").trimEnd().length;
       syntaxDiags.push({
         range: {
-          start: { line: Math.max(0, ep.row), character: Math.max(0, ep.column - 1) },
-          end: { line: Math.max(0, ep.row), character: Math.max(1, ep.column) },
+          start: { line: errLine, character: Math.min(errCol, errLineLen) },
+          end: { line: errLine, character: Math.max(errCol + 1, errLineLen) },
         },
         severity: 1,
         code: "M8600",
+        rule: "parse-error",
         source: "relap5-parser",
         message: "Syntax error: incomplete or invalid RELAP5 card.",
       });
@@ -49,38 +109,34 @@ export function validateRelap5(text: string): LspDiagnostic[] {
     const diags = lintRelap5(deck);
 
     const semanticDiags: LspDiagnostic[] = diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: relap5SpanToLspRange(d.range, lines),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "relap5-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
     return [...syntaxDiags, ...semanticDiags];
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "M8600",
+        rule: "parse-error",
         source: "relap5-parser",
         message: `RELAP5 parse error: ${errMsg}`,
       },
@@ -90,21 +146,19 @@ export function validateRelap5(text: string): LspDiagnostic[] {
 
 export function getRelap5DocumentSymbols(text: string): LspDocumentSymbol[] {
   const deck = parseRelap5(text);
+  const lines = text.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
   };
 
   const volumeSymbols: LspDocumentSymbol[] = [];
   for (const vol of deck.volumes.values()) {
-    const startLine = vol.range ? Math.max(0, vol.range.startLine - 1) : 0;
-    const endLine = vol.range ? Math.max(0, vol.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = relap5SpanToLspRange(vol.range, lines);
     volumeSymbols.push({
       name: vol.name,
       detail: `Volume ${vol.id} (${vol.type}) P=${(vol.initialPressure / 1e6).toFixed(2)}MPa, T=${vol.initialTemperature.toFixed(1)}K`,
@@ -116,12 +170,7 @@ export function getRelap5DocumentSymbols(text: string): LspDocumentSymbol[] {
 
   const junctionSymbols: LspDocumentSymbol[] = [];
   for (const junc of deck.junctions.values()) {
-    const startLine = junc.range ? Math.max(0, junc.range.startLine - 1) : 0;
-    const endLine = junc.range ? Math.max(0, junc.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = relap5SpanToLspRange(junc.range, lines);
     junctionSymbols.push({
       name: `Junc_${junc.id}`,
       detail: `Junction ${junc.id}: ${junc.fromVolume} -> ${junc.toVolume} (A=${junc.area.toFixed(3)}m²)`,
@@ -133,22 +182,24 @@ export function getRelap5DocumentSymbols(text: string): LspDocumentSymbol[] {
 
   const otherChildren: LspDocumentSymbol[] = [];
   if (deck.kinetics) {
+    const kr = relap5SpanToLspRange(deck.kinetics.range, lines);
     otherChildren.push({
       name: "ReactorPointKinetics",
       detail: `Core Power: ${(deck.kinetics.initialPower / 1e6).toFixed(1)} MWth, 6 Delayed Precursor Groups`,
       kind: LspSymbolKind.Module,
-      range: rootRange,
-      selectionRange: rootRange,
+      range: kr,
+      selectionRange: kr,
     });
   }
 
   for (const trip of deck.trips.values()) {
+    const tr = relap5SpanToLspRange(trip.range, lines);
     otherChildren.push({
       name: `Trip_${trip.id}`,
       detail: trip.isLogical ? "Logical Trip" : `Trip on ${trip.variableName} ${trip.operator} ${trip.setpoint}`,
       kind: LspSymbolKind.Event,
-      range: rootRange,
-      selectionRange: rootRange,
+      range: tr,
+      selectionRange: tr,
     });
   }
 

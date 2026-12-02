@@ -10,6 +10,7 @@ import type { FederationWorker } from "../../services/federation-worker.js";
 import { verifyRestPostProof } from "../../services/git-sync/federation-signing.js";
 import { locationService } from "../../services/location.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isCorporateOrAirgapTier } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
@@ -110,6 +111,11 @@ export function createPostsCrudRouter(
         proof: rawProof,
         proof_payload: rawProofPayload,
       } = safeBody;
+
+      if (isPublicDbModeEnabled() && typeof visibility === "string" && visibility !== "public") {
+        res.status(403).json({ error: "Only public posts are allowed in Public-Database Mode." });
+        return;
+      }
 
       const asId = (val: unknown): number | string | undefined =>
         typeof val === "string" || typeof val === "number" ? val : undefined;

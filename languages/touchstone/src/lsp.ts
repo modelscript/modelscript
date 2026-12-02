@@ -2,7 +2,7 @@
 
 import { collectWasmSyntaxErrors } from "@modelscript/dsl";
 import { lowerTouchstoneToDae } from "./dae/touchstone-to-dae.js";
-import { lintTouchstone } from "./lints/index.js";
+import { lintTouchstone, type TouchstoneDiagnosticTag, type TouchstoneRelatedLocation } from "./lints/index.js";
 import { getTouchstoneWasmParser, parseTouchstone } from "./parser/touchstone-parser.js";
 import { touchstoneToModelica } from "./projections/touchstone-to-modelica.js";
 import { computeMaxSingularValue, fitStateSpaceModel, verifyPassivity } from "./solvers/vector-fitting.js";
@@ -59,8 +59,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code?: string | number | undefined;
+  rule?: string | undefined;
   source?: string | undefined;
   message: string;
+  tags?: TouchstoneDiagnosticTag[] | undefined;
+  relatedInformation?: TouchstoneRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -111,34 +114,87 @@ function collectAllWasmErrors(rootNode: unknown) {
   ];
 }
 
+function firstNonEmptyTouchstoneRange(lines: string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
+function trimmedLineRange(lines: string[], line0: number, fallbackCol = 0): LspRange {
+  const raw = lines[line0] ?? "";
+  const trimmedEnd = raw.trimEnd();
+  if (trimmedEnd.trim().length === 0) {
+    return {
+      start: { line: line0, character: fallbackCol },
+      end: { line: line0, character: fallbackCol + 1 },
+    };
+  }
+  const startCol = Math.max(0, raw.search(/\S/));
+  return {
+    start: { line: line0, character: startCol },
+    end: { line: line0, character: Math.max(startCol + 1, trimmedEnd.length) },
+  };
+}
+
 export function validateTouchstone(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getTouchstoneWasmParser().parse(text);
-    const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => ({
-      range: {
-        start: { line: Math.max(0, err.startLine - 1), character: Math.max(0, err.startColumn - 1) },
-        end: { line: Math.max(0, err.endLine - 1), character: Math.max(0, err.endColumn - 1) },
-      },
-      severity: 1,
-      code: "M8300",
-      source: "modelscript-touchstone",
-      message: `[M8300] ${err.message}`,
-    }));
+    const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => {
+      const startLine = Math.max(0, err.startLine - 1);
+      const startChar = Math.max(0, err.startColumn - 1);
+      const endLine = Math.max(startLine, err.endLine - 1);
+      let endChar = Math.max(0, err.endColumn - 1);
+      if (endLine === startLine && endChar <= startChar) {
+        endChar = Math.max(startChar + 1, (lines[startLine] ?? "").trimEnd().length);
+      }
+      return {
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        severity: 1,
+        code: "M8300",
+        rule: "syntax-error",
+        source: "modelscript-touchstone",
+        message: `[M8300] ${err.message}`,
+      };
+    });
 
     const deck = parseTouchstone(text, undefined, cstTree);
     const diags = lintTouchstone(deck);
 
     const lintDiags: LspDiagnostic[] = diags.map((d) => {
       const severity = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+      const startLine = Math.max(0, d.range.startLine - 1);
+      const endLine = Math.max(startLine, d.range.endLine - 1);
+      const rawLine = lines[startLine] ?? "";
+      const trimmedEnd = rawLine.trimEnd();
+      const firstNonWs = trimmedEnd.trim().length > 0 ? Math.max(0, rawLine.search(/\S/)) : 0;
+      const startChar = Math.max(firstNonWs, d.range.startCol - 1);
+      const endLineLen = (lines[endLine] ?? "").trimEnd().length;
+      const endChar = endLine === startLine ? Math.max(startChar + 1, endLineLen) : Math.max(1, endLineLen);
       return {
         range: {
-          start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startCol - 1) },
-          end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endCol - 1) },
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
         },
         severity,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "modelscript-touchstone",
         message: `[M${d.code}] ${d.message}`,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
 
@@ -146,12 +202,10 @@ export function validateTouchstone(text: string): LspDiagnostic[] {
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptyTouchstoneRange(lines),
         severity: 1,
         code: "M8300",
+        rule: "parse-error",
         source: "modelscript-touchstone",
         message: `Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -161,38 +215,34 @@ export function validateTouchstone(text: string): LspDiagnostic[] {
 
 export function getTouchstoneDocumentSymbols(text: string): LspDocumentSymbol[] {
   try {
+    const lines = text.split(/\r?\n/);
     const deck = parseTouchstone(text);
     const symbols: LspDocumentSymbol[] = [];
 
+    const firstRange = firstNonEmptyTouchstoneRange(lines);
+    const lastLine0 = Math.max(0, (deck.points[deck.points.length - 1]?.line ?? lines.length) - 1);
+    const lastLineEnd = (lines[lastLine0] ?? "").trimEnd().length;
     const rootSymbol: LspDocumentSymbol = {
       name: `Touchstone (${deck.numPorts}-Port)`,
       detail: `Type: ${deck.options.parameterType}, Format: ${deck.options.format}, Z0: ${deck.options.referenceResistance}Ω, Points: ${deck.points.length}`,
       kind: LspSymbolKind.Package,
       range: {
         start: { line: 0, character: 0 },
-        end: { line: Math.max(0, (deck.points[deck.points.length - 1]?.line ?? 1) - 1), character: 0 },
+        end: { line: lastLine0, character: lastLineEnd },
       },
-      selectionRange: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 15 },
-      },
+      selectionRange: firstRange,
       children: [],
     };
 
     // Option line
+    const optRange = deck.options.line ? trimmedLineRange(lines, deck.options.line - 1) : firstRange;
     if (deck.options.line) {
       rootSymbol.children!.push({
         name: "OptionLine",
         detail: `# ${deck.options.frequencyUnit} ${deck.options.parameterType} ${deck.options.format} R ${deck.options.referenceResistance}`,
         kind: LspSymbolKind.Interface,
-        range: {
-          start: { line: deck.options.line - 1, character: 0 },
-          end: { line: deck.options.line - 1, character: 40 },
-        },
-        selectionRange: {
-          start: { line: deck.options.line - 1, character: 0 },
-          end: { line: deck.options.line - 1, character: 10 },
-        },
+        range: optRange,
+        selectionRange: optRange,
       });
     }
 
@@ -202,14 +252,8 @@ export function getTouchstoneDocumentSymbols(text: string): LspDocumentSymbol[] 
         name: `Port ${p}`,
         detail: `Impedance: ${deck.options.referenceResistance} Ω`,
         kind: LspSymbolKind.Variable,
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 10 },
-        },
-        selectionRange: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 6 },
-        },
+        range: optRange,
+        selectionRange: optRange,
       });
     }
 
@@ -217,18 +261,17 @@ export function getTouchstoneDocumentSymbols(text: string): LspDocumentSymbol[] 
     if (deck.points.length > 0) {
       const pFirst = deck.points[0]!;
       const pLast = deck.points[deck.points.length - 1]!;
+      const pFirstRange = trimmedLineRange(lines, pFirst.line - 1);
+      const pLastRange = trimmedLineRange(lines, pLast.line - 1);
       rootSymbol.children!.push({
         name: "FrequencySweep",
         detail: `${pFirst.frequency} ${deck.options.frequencyUnit} to ${pLast.frequency} ${deck.options.frequencyUnit} (${deck.points.length} points)`,
         kind: LspSymbolKind.Constant,
         range: {
-          start: { line: pFirst.line - 1, character: 0 },
-          end: { line: pLast.line - 1, character: 40 },
+          start: pFirstRange.start,
+          end: pLastRange.end,
         },
-        selectionRange: {
-          start: { line: pFirst.line - 1, character: 0 },
-          end: { line: pFirst.line - 1, character: 14 },
-        },
+        selectionRange: pFirstRange,
       });
     }
 

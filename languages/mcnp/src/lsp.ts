@@ -54,8 +54,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -136,28 +138,66 @@ function lineRange(cstIndex: McnpCstIndex, lineOneBased: number): LspRange {
   };
 }
 
+function trimmedRawLineRange(rawLines: string[], lineOneBased: number): LspRange {
+  const ln = Math.max(0, Math.min(rawLines.length - 1, lineOneBased - 1));
+  const raw = rawLines[ln] ?? "";
+  const firstNonWs = raw.search(/\S/);
+  const sChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const eChar = Math.max(sChar + 1, raw.trimEnd().length);
+  return {
+    start: { line: ln, character: sChar },
+    end: { line: ln, character: eChar },
+  };
+}
+
 /**
  * Validates an MCNP deck and returns LSP diagnostics.
  */
 export function validateMcnp(content: string, _uri: string = "deck.mcnp"): LspDiagnostic[] {
+  const rawLines = content.split(/\r?\n/);
   try {
     const deck = parseMcnpDeck(content);
     const diags = lintMcnpDeck(deck);
     const cstIndex = buildMcnpCstIndex(content);
 
-    return diags.map((d) => ({
-      range: d.line ? lineRange(cstIndex, d.line) : DEFAULT_RANGE,
-      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-      code: d.id,
-      source: "modelscript-mcnp",
-      message: d.message,
-    }));
+    return diags.map((d) => {
+      let range: LspRange;
+      if (d.line && d.endColumn !== undefined && d.column !== undefined && d.endColumn > d.column) {
+        const startLine = Math.max(0, Math.min(rawLines.length - 1, d.line - 1));
+        const endLine = Math.max(startLine, Math.min(rawLines.length - 1, (d.endLine ?? d.line) - 1));
+        const sText = rawLines[startLine] ?? "";
+        const eText = rawLines[endLine] ?? "";
+        const sChar = Math.max(0, Math.min(d.column - 1, sText.length));
+        const eChar =
+          endLine === startLine
+            ? Math.min(Math.max(sChar + 1, d.endColumn - 1), Math.max(sChar + 1, sText.trimEnd().length))
+            : Math.min(Math.max(0, d.endColumn - 1), eText.length);
+        range = { start: { line: startLine, character: sChar }, end: { line: endLine, character: eChar } };
+      } else if (d.line && cstIndex.byRow.has(Math.max(0, d.line - 1))) {
+        range = lineRange(cstIndex, d.line);
+      } else {
+        range = trimmedRawLineRange(rawLines, d.line ?? 1);
+      }
+      return {
+        range,
+        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+        code: d.id,
+        rule: d.rule,
+        source: "modelscript-mcnp",
+        message: d.message,
+      };
+    });
   } catch (err: unknown) {
+    const firstNonEmpty = Math.max(
+      0,
+      rawLines.findIndex((l) => l.trim().length > 0),
+    );
     return [
       {
-        range: DEFAULT_RANGE,
+        range: trimmedRawLineRange(rawLines, firstNonEmpty + 1),
         severity: 1,
         code: "MCNP1001",
+        rule: "syntax-error",
         source: "modelscript-mcnp",
         message: `Failed to parse MCNP deck: ${err instanceof Error ? err.message : String(err)}`,
       },

@@ -52,7 +52,6 @@ export function MagicDrawPanel({
   onExportModelica,
 }: MagicDrawPanelProps): React.ReactElement {
   const effectiveSource: string | Uint8Array = source ?? code ?? "";
-  const isDark = colorMode === "dark";
 
   const parsed = useMemo<{ doc: MagicDrawDocument | null; error?: string }>(() => {
     const isEmpty =
@@ -84,6 +83,7 @@ export function MagicDrawPanel({
   const [selectedDiagramId, setSelectedDiagramId] = useState<string | undefined>(undefined);
   const [hasExplicitDiagramSelection, setHasExplicitDiagramSelection] = useState(false);
   const [selectedElementId, setSelectedElementId] = useState<string | undefined>(undefined);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const activeDiagramId = useMemo(() => {
     if (!doc) return undefined;
@@ -113,13 +113,13 @@ export function MagicDrawPanel({
     deriveFileName(fileName, documentUri) ||
     "MagicDraw Model";
 
-  const borderColor = isDark ? "#334155" : "#cbd5e1";
-  const mutedText = isDark ? "#94a3b8" : "#64748b";
-  const subtleBg = isDark ? "#1e293b" : "#e2e8f0";
-  const activeBg = isDark ? "#1d4ed8" : "#dbeafe";
-  const rowBorder = isDark ? "#1e293b" : "#f1f5f9";
-  const surfaceBg = isDark ? "#0f172a" : "#ffffff";
-  const primaryText = isDark ? "#f8fafc" : "#0f172a";
+  const borderColor = "var(--ms-border, rgba(148, 163, 184, 0.22))";
+  const mutedText = "var(--ms-text-2, #64748b)";
+  const subtleBg = "var(--ms-bg-soft, rgba(148, 163, 184, 0.14))";
+  const activeBg = "var(--ms-surface-selected, rgba(8, 145, 178, 0.12))";
+  const rowBorder = "var(--ms-divider, rgba(148, 163, 184, 0.12))";
+  const surfaceBg = "var(--ms-bg, transparent)";
+  const primaryText = "var(--ms-text-1, inherit)";
 
   const toolbarActions = (
     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
@@ -137,9 +137,9 @@ export function MagicDrawPanel({
             style={{
               padding: "3px 8px",
               borderRadius: 4,
-              border: `1px solid ${borderColor}`,
-              background: isActive ? (isDark ? "#f8fafc" : "#0f172a") : surfaceBg,
-              color: isActive ? (isDark ? "#0f172a" : "#ffffff") : primaryText,
+              border: `1px solid ${isActive ? "var(--ms-brand, #0e7490)" : borderColor}`,
+              background: isActive ? "var(--ms-brand, #0e7490)" : surfaceBg,
+              color: isActive ? "var(--ms-brand-contrast, #ffffff)" : primaryText,
               cursor: "pointer",
               fontSize: 11,
               fontWeight: 500,
@@ -178,7 +178,7 @@ export function MagicDrawPanel({
       />
 
       {parsed.error ? (
-        <div style={{ padding: 16, color: isDark ? "#fca5a5" : "#b91c1c", fontSize: 13 }}>
+        <div style={{ padding: 16, color: "var(--ms-status-fail-fg, #e11d48)", fontSize: 13 }}>
           Failed to parse MagicDraw model: {parsed.error}
         </div>
       ) : !doc ? (
@@ -188,58 +188,118 @@ export function MagicDrawPanel({
         </div>
       ) : (
         <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
-          <aside
-            style={{
-              width: 240,
-              borderRight: `1px solid ${borderColor}`,
-              overflowY: "auto",
-              padding: 8,
-            }}
-          >
-            <div style={{ fontWeight: 600, marginBottom: 6 }}>Containment Tree</div>
-            {Array.from(doc.classifiers.values()).map((cls) => (
+          {sidebarOpen ? (
+            <aside
+              style={{
+                width: "clamp(160px, 28%, 240px)",
+                flexShrink: 0,
+                borderRight: `1px solid ${borderColor}`,
+                overflowY: "auto",
+                padding: 8,
+              }}
+            >
               <div
-                key={cls.id}
-                onClick={() => {
-                  setSelectedElementId(cls.id);
-                  if (cls.span?.startLine) {
-                    host?.onRevealLine?.(cls.span.startLine, cls.name);
-                  }
-                }}
                 style={{
-                  padding: "4px 6px",
-                  cursor: "pointer",
-                  borderRadius: 4,
-                  background: selectedElementId === cls.id ? subtleBg : "transparent",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  marginBottom: 6,
                 }}
               >
-                <span style={{ color: mutedText, fontSize: 11, marginRight: 4 }}>«{cls.kind}»</span>
-                {cls.name}
+                <span style={{ fontWeight: 600 }}>Containment Tree</span>
+                <button
+                  type="button"
+                  onClick={() => setSidebarOpen(false)}
+                  aria-label="Collapse sidebar"
+                  title="Collapse sidebar"
+                  style={{
+                    border: `1px solid ${borderColor}`,
+                    borderRadius: 4,
+                    background: "transparent",
+                    color: mutedText,
+                    cursor: "pointer",
+                    fontSize: 11,
+                    padding: "1px 6px",
+                    lineHeight: 1.4,
+                  }}
+                >
+                  «
+                </button>
               </div>
-            ))}
-            {doc.diagrams.length > 0 && (
-              <>
-                <div style={{ fontWeight: 600, marginTop: 12, marginBottom: 6 }}>Stored Diagrams</div>
-                {doc.diagrams.map((d) => (
-                  <div
-                    key={d.id}
-                    onClick={() => {
-                      setHasExplicitDiagramSelection(true);
-                      setSelectedDiagramId(d.id);
-                    }}
-                    style={{
-                      padding: "4px 6px",
-                      cursor: "pointer",
-                      borderRadius: 4,
-                      background: activeDiagramId === d.id ? activeBg : "transparent",
-                    }}
-                  >
-                    [{d.kind}] {d.name}
-                  </div>
-                ))}
-              </>
-            )}
-          </aside>
+              {Array.from(doc.classifiers.values()).map((cls) => (
+                <div
+                  key={cls.id}
+                  onClick={() => {
+                    setSelectedElementId(cls.id);
+                    if (cls.span?.startLine) {
+                      host?.onRevealLine?.(cls.span.startLine, cls.name);
+                    }
+                  }}
+                  style={{
+                    padding: "4px 6px",
+                    cursor: "pointer",
+                    borderRadius: 4,
+                    background: selectedElementId === cls.id ? subtleBg : "transparent",
+                  }}
+                >
+                  <span style={{ color: mutedText, fontSize: 11, marginRight: 4 }}>«{cls.kind}»</span>
+                  {cls.name}
+                </div>
+              ))}
+              {doc.diagrams.length > 0 && (
+                <>
+                  <div style={{ fontWeight: 600, marginTop: 12, marginBottom: 6 }}>Stored Diagrams</div>
+                  {doc.diagrams.map((d) => (
+                    <div
+                      key={d.id}
+                      onClick={() => {
+                        setHasExplicitDiagramSelection(true);
+                        setSelectedDiagramId(d.id);
+                      }}
+                      style={{
+                        padding: "4px 6px",
+                        cursor: "pointer",
+                        borderRadius: 4,
+                        background: activeDiagramId === d.id ? activeBg : "transparent",
+                      }}
+                    >
+                      [{d.kind}] {d.name}
+                    </div>
+                  ))}
+                </>
+              )}
+            </aside>
+          ) : (
+            <div
+              style={{
+                borderRight: `1px solid ${borderColor}`,
+                padding: 4,
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "center",
+                flexShrink: 0,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Expand sidebar"
+                title="Expand containment tree sidebar"
+                style={{
+                  border: `1px solid ${borderColor}`,
+                  borderRadius: 4,
+                  background: "transparent",
+                  color: mutedText,
+                  cursor: "pointer",
+                  fontSize: 11,
+                  padding: "2px 6px",
+                }}
+              >
+                »
+              </button>
+            </div>
+          )}
 
           <main
             style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "auto", padding: 12 }}

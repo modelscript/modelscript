@@ -12,6 +12,18 @@
  */
 
 export type VhdlSeverity = "error" | "warning" | "info";
+export type VhdlDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface VhdlRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface VhdlDiagnostic {
   code: number;
@@ -26,6 +38,8 @@ export interface VhdlDiagnostic {
   startOffset?: number | undefined;
   endOffset?: number | undefined;
   entityName?: string | undefined;
+  tags?: VhdlDiagnosticTag[] | undefined;
+  relatedInformation?: VhdlRelatedLocation[] | undefined;
 }
 
 export const VhdlErrorCode = {
@@ -143,6 +157,7 @@ export const VhdlErrorCode = {
     id: "VHDL5005",
     rule: "unused-signal",
     severity: "info" as const,
+    tags: ["unnecessary"] as VhdlDiagnosticTag[],
     message: (signalName: string, archName: string) =>
       `Signal '${signalName}' declared in architecture '${archName}' is never read.`,
   },

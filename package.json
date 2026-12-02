@@ -151,7 +151,7 @@
   "lint-staged": {
     "*.{ts,tsx}": [
       "npx tsx scripts/lint/lint-filenames.ts",
-      "eslint --config eslint.config.ts --no-warn-ignored",
+      "node scripts/lint/eslint-batched.mjs",
       "prettier --write --ignore-unknown"
     ],
     "*.{js,mjs,cjs,json,md,yml,css}": "prettier --write --ignore-unknown"

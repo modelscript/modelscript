@@ -179,4 +179,43 @@ C
     const m179 = ctx.flatten("CacheLib.M179");
     assert.ok(m179, "Model M179 should still flatten cleanly after cache pruning");
   });
+
+  it("auto-discovers and loads unscoped and @scope/<pkg> libraries from .modelscript/packages/", async () => {
+    const projectDir = path.join(testRoot, "ws-project");
+    const subDir = path.join(projectDir, "models");
+    const packagesRoot = path.join(projectDir, ".modelscript", "packages");
+    const unscopedDir = path.join(packagesRoot, "LocalValve");
+    const scopedDir = path.join(packagesRoot, "@acme", "thermal-loop");
+    nodeFs.mkdirSync(subDir, { recursive: true });
+    nodeFs.mkdirSync(unscopedDir, { recursive: true });
+    nodeFs.mkdirSync(scopedDir, { recursive: true });
+
+    nodeFs.writeFileSync(
+      path.join(unscopedDir, "package.mo"),
+      `package LocalValve
+        model GateValve
+          parameter Real kv = 1.5;
+        end GateValve;
+      end LocalValve;`,
+    );
+
+    nodeFs.writeFileSync(
+      path.join(scopedDir, "package.mo"),
+      `package ThermalLoop
+        model Pipe
+          parameter Real k = 0.8;
+        end Pipe;
+      end ThermalLoop;`,
+    );
+
+    const ctx = new Context(fs);
+    ctx.modelicaPath = "";
+    assert.strictEqual(ctx.findInModelicaPath("LocalValve", { workspaceDir: subDir }), unscopedDir);
+    assert.strictEqual(ctx.findInModelicaPath("ThermalLoop", { workspaceDir: subDir }), scopedDir);
+
+    const loaded = await ctx.loadWorkspacePackages({ workspaceDir: subDir });
+    assert.strictEqual(loaded.length, 2);
+    assert.ok(ctx.flatten("LocalValve.GateValve")?.includes("GateValve"));
+    assert.ok(ctx.flatten("ThermalLoop.Pipe")?.includes("Pipe"));
+  });
 });

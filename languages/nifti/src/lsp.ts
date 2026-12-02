@@ -67,12 +67,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -92,31 +108,54 @@ export interface LspCompletionItem {
 }
 
 function toLspRange(r: NiftiSourceRange): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const startChar = Math.max(0, r.startColumn - 1);
+  const endLine = Math.max(startLine, r.endLine - 1);
+  const rawEndChar = Math.max(0, r.endColumn - 1);
+  const endChar = endLine === startLine ? Math.max(startChar + 1, rawEndChar) : rawEndChar;
   return {
-    start: {
-      line: Math.max(0, r.startLine - 1),
-      character: Math.max(0, r.startColumn - 1),
-    },
-    end: {
-      line: Math.max(0, r.endLine - 1),
-      character: Math.max(0, r.endColumn - 1),
-    },
+    start: { line: startLine, character: startChar },
+    end: { line: endLine, character: endChar },
   };
+}
+
+function getFirstNonEmptyLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (raw.trim().length > 0) {
+      const firstNonWs = Math.max(0, raw.search(/\S/));
+      const trimmedEnd = raw.trimEnd().length;
+      return {
+        start: { line: i, character: firstNonWs },
+        end: { line: i, character: Math.max(firstNonWs + 1, trimmedEnd) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
 }
 
 export function validateNifti(content: string): LspDiagnostic[] {
   const isBinary = hasBinaryNiftiMagic(content);
   const wasmSyntaxSpans = !isBinary ? collectWasmSyntaxErrors(getNiftiWasmParser().parse(content)?.rootNode) : [];
-  const syntaxDiags: LspDiagnostic[] = wasmSyntaxSpans.map((sp) => ({
-    range: {
-      start: { line: Math.max(0, sp.startLine - 1), character: Math.max(0, sp.startColumn - 1) },
-      end: { line: Math.max(0, sp.endLine - 1), character: Math.max(0, sp.endColumn - 1) },
-    },
-    severity: 1,
-    code: "M9500",
-    source: "nifti-parser",
-    message: sp.message,
-  }));
+  const syntaxDiags: LspDiagnostic[] = wasmSyntaxSpans.map((sp) => {
+    const startLine = Math.max(0, sp.startLine - 1);
+    const startChar = Math.max(0, sp.startColumn - 1);
+    const endLine = Math.max(startLine, sp.endLine - 1);
+    const rawEndChar = Math.max(0, sp.endColumn - 1);
+    const endChar = endLine === startLine ? Math.max(startChar + 1, rawEndChar) : rawEndChar;
+    return {
+      range: {
+        start: { line: startLine, character: startChar },
+        end: { line: endLine, character: endChar },
+      },
+      severity: 1,
+      code: "M9500",
+      rule: "syntax-error",
+      source: "nifti-parser",
+      message: sp.message,
+    };
+  });
 
   let doc: NiftiDocument;
   try {
@@ -127,12 +166,12 @@ export function validateNifti(content: string): LspDiagnostic[] {
     }
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: isBinary
+          ? { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }
+          : getFirstNonEmptyLineRange(content),
         severity: 1,
         code: "M9500",
+        rule: "parse-error",
         source: "nifti-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -149,8 +188,11 @@ export function validateNifti(content: string): LspDiagnostic[] {
       range: toLspRange(d.range),
       severity: sev,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "nifti-linter",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 

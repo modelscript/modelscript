@@ -19,6 +19,7 @@ import {
   hasHeaderKeyword,
   isSysmlLanguageSymbol,
   isTruthyMeta,
+  makeSysmlRelatedLocation,
   narrowDiagnosticRange,
   parseExplicitMultiplicity,
   resolveSpecializationTarget,
@@ -432,6 +433,12 @@ export function checkInheritedMemberShadowing(db: QueryDB, self: SymbolEntry): L
     }
     const hit = inheritedByName.get(child.name);
     if (hit && !hasExplicitRedefinition(db, child)) {
+      const relLoc = makeSysmlRelatedLocation(
+        db,
+        `Inherited feature '${hit.member.name}' declared in '${hit.baseDef.name || "<superclassifier>"}'.`,
+        hit.member,
+        self,
+      );
       diagnostics.push(
         emitDiag(
           db,
@@ -439,6 +446,7 @@ export function checkInheritedMemberShadowing(db: QueryDB, self: SymbolEntry): L
           SysML2ErrorCode.INHERITED_MEMBER_SHADOWING,
           [child.name, hit.baseDef.name || "<superclassifier>"],
           child,
+          relLoc ? { relatedInformation: [relLoc] } : undefined,
         ),
       );
     }

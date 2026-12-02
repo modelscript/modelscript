@@ -12,8 +12,81 @@ export interface CifDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   symbolId?: number | undefined;
   layer?: string | undefined;
+}
+
+interface CifDiagLoc {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
+function buildLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToLineCol(starts: number[], offset: number): { line: number; column: number } {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if ((starts[mid] ?? 0) <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return { line: lo + 1, column: offset - (starts[lo] ?? 0) + 1 };
+}
+
+function resolveCifLoc(
+  doc: CifDocument,
+  starts: number[] | null,
+  line: number,
+  column: number,
+  startOffset?: number,
+  endOffset?: number,
+): CifDiagLoc {
+  if (typeof startOffset === "number" && typeof endOffset === "number" && endOffset > startOffset) {
+    if (starts) {
+      const s = offsetToLineCol(starts, startOffset);
+      const e = offsetToLineCol(starts, endOffset);
+      return {
+        line: s.line,
+        column: s.column,
+        endLine: e.line,
+        endColumn: e.column,
+        startOffset,
+        endOffset,
+      };
+    }
+    return {
+      line,
+      column,
+      endLine: line,
+      endColumn: column + (endOffset - startOffset),
+      startOffset,
+      endOffset,
+    };
+  }
+  if (doc.rawText !== undefined) {
+    const rawLines = doc.rawText.split(/\r?\n/);
+    const rawLine = rawLines[Math.max(0, line - 1)] ?? "";
+    const trimmedEnd = rawLine.trimEnd().length;
+    const endCol = Math.max(column + 1, trimmedEnd + 1);
+    return { line, column, endLine: line, endColumn: endCol };
+  }
+  return { line, column, endLine: line, endColumn: column + 1 };
 }
 
 export interface CifLintOptions {
@@ -32,6 +105,7 @@ export interface CifLintOptions {
 function checkCommandList(
   commands: CifCommand[],
   doc: CifDocument,
+  starts: number[] | null,
   scaleFactor: number,
   lambdaCifUnits: number,
   checkDrc: boolean,
@@ -41,6 +115,7 @@ function checkCommandList(
   let currentLayer: string | null = null;
 
   for (const cmd of commands) {
+    const cmdLoc = resolveCifLoc(doc, starts, cmd.line, cmd.column, cmd.startOffset, cmd.endOffset);
     if (cmd.kind === "L") {
       currentLayer = cmd.layer;
       continue;
@@ -54,8 +129,7 @@ function checkCommandList(
           rule: CifErrorCode.UNDEFINED_SYMBOL_CALL.rule,
           severity: CifErrorCode.UNDEFINED_SYMBOL_CALL.severity,
           message: CifErrorCode.UNDEFINED_SYMBOL_CALL.message(cmd.symbolId),
-          line: cmd.line,
-          column: cmd.column,
+          ...cmdLoc,
           symbolId: cmd.symbolId,
         });
       }
@@ -67,8 +141,7 @@ function checkCommandList(
             rule: CifErrorCode.ZERO_ROTATION_VECTOR.rule,
             severity: CifErrorCode.ZERO_ROTATION_VECTOR.severity,
             message: CifErrorCode.ZERO_ROTATION_VECTOR.message(`C ${cmd.symbolId} R`),
-            line: cmd.line,
-            column: cmd.column,
+            ...cmdLoc,
             symbolId,
           });
         }
@@ -84,8 +157,7 @@ function checkCommandList(
           rule: CifErrorCode.GEOMETRY_BEFORE_LAYER.rule,
           severity: CifErrorCode.GEOMETRY_BEFORE_LAYER.severity,
           message: CifErrorCode.GEOMETRY_BEFORE_LAYER.message(cmd.kind),
-          line: cmd.line,
-          column: cmd.column,
+          ...cmdLoc,
           symbolId,
         });
       }
@@ -100,8 +172,7 @@ function checkCommandList(
             rule: CifErrorCode.NON_POSITIVE_BOX_DIM.rule,
             severity: CifErrorCode.NON_POSITIVE_BOX_DIM.severity,
             message: CifErrorCode.NON_POSITIVE_BOX_DIM.message(cmd.length, cmd.width),
-            line: cmd.line,
-            column: cmd.column,
+            ...cmdLoc,
             symbolId,
             layer: currentLayer ?? undefined,
           });
@@ -120,8 +191,7 @@ function checkCommandList(
                 required,
                 layerRule.minWidthLambda,
               ),
-              line: cmd.line,
-              column: cmd.column,
+              ...cmdLoc,
               symbolId,
               layer: layerRule.layer,
             });
@@ -134,8 +204,7 @@ function checkCommandList(
             rule: CifErrorCode.ZERO_ROTATION_VECTOR.rule,
             severity: CifErrorCode.ZERO_ROTATION_VECTOR.severity,
             message: CifErrorCode.ZERO_ROTATION_VECTOR.message("B"),
-            line: cmd.line,
-            column: cmd.column,
+            ...cmdLoc,
             symbolId,
             layer: currentLayer ?? undefined,
           });
@@ -148,8 +217,7 @@ function checkCommandList(
             rule: CifErrorCode.NON_POSITIVE_ROUNDFLASH_DIM.rule,
             severity: CifErrorCode.NON_POSITIVE_ROUNDFLASH_DIM.severity,
             message: CifErrorCode.NON_POSITIVE_ROUNDFLASH_DIM.message(cmd.diameter),
-            line: cmd.line,
-            column: cmd.column,
+            ...cmdLoc,
             symbolId,
             layer: currentLayer ?? undefined,
           });
@@ -168,8 +236,7 @@ function checkCommandList(
                 required,
                 layerRule.minWidthLambda,
               ),
-              line: cmd.line,
-              column: cmd.column,
+              ...cmdLoc,
               symbolId,
               layer: layerRule.layer,
             });
@@ -183,8 +250,7 @@ function checkCommandList(
             rule: CifErrorCode.NON_POSITIVE_WIRE_DIM.rule,
             severity: CifErrorCode.NON_POSITIVE_WIRE_DIM.severity,
             message: CifErrorCode.NON_POSITIVE_WIRE_DIM.message(cmd.width, cmd.points.length),
-            line: cmd.line,
-            column: cmd.column,
+            ...cmdLoc,
             symbolId,
             layer: currentLayer ?? undefined,
           });
@@ -203,8 +269,7 @@ function checkCommandList(
                 required,
                 layerRule.minWidthLambda,
               ),
-              line: cmd.line,
-              column: cmd.column,
+              ...cmdLoc,
               symbolId,
               layer: layerRule.layer,
             });
@@ -218,8 +283,7 @@ function checkCommandList(
             rule: CifErrorCode.DEGENERATE_POLYGON.rule,
             severity: CifErrorCode.DEGENERATE_POLYGON.severity,
             message: CifErrorCode.DEGENERATE_POLYGON.message(cmd.points.length),
-            line: cmd.line,
-            column: cmd.column,
+            ...cmdLoc,
             symbolId,
             layer: currentLayer ?? undefined,
           });
@@ -229,7 +293,7 @@ function checkCommandList(
   }
 }
 
-function detectCallCycles(doc: CifDocument, diags: CifDiagnostic[]): void {
+function detectCallCycles(doc: CifDocument, starts: number[] | null, diags: CifDiagnostic[]): void {
   const visited = new Set<number>();
   const inStack = new Set<number>();
   const reportedCycles = new Set<string>();
@@ -254,8 +318,7 @@ function detectCallCycles(doc: CifDocument, diags: CifDiagnostic[]): void {
               rule: CifErrorCode.RECURSIVE_SYMBOL_CYCLE.rule,
               severity: CifErrorCode.RECURSIVE_SYMBOL_CYCLE.severity,
               message: CifErrorCode.RECURSIVE_SYMBOL_CYCLE.message(cycleNodes.map((n) => `DS ${n}`).join(" -> ")),
-              line: cmd.line,
-              column: cmd.column,
+              ...resolveCifLoc(doc, starts, cmd.line, cmd.column, cmd.startOffset, cmd.endOffset),
               symbolId: symId,
             });
           }
@@ -281,6 +344,7 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
   const lambdaCifUnits = options?.lambdaCifUnits ?? 100;
   const checkDrc = options?.checkDrc ?? true;
   const diags: CifDiagnostic[] = [];
+  const starts = doc.rawText !== undefined ? buildLineStarts(doc.rawText) : null;
 
   // 1. Parse / syntax errors (CIF1001)
   for (const err of doc.parseErrors) {
@@ -290,8 +354,7 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
       rule: CifErrorCode.SYNTAX_ERROR.rule,
       severity: CifErrorCode.SYNTAX_ERROR.severity,
       message: CifErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...resolveCifLoc(doc, starts, err.line, err.column, err.startOffset, err.endOffset),
     });
   }
 
@@ -304,8 +367,7 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
       rule: CifErrorCode.MISSING_END_COMMAND.rule,
       severity: CifErrorCode.MISSING_END_COMMAND.severity,
       message: CifErrorCode.MISSING_END_COMMAND.message(),
-      line: lastCmd?.line ?? 1,
-      column: lastCmd?.column ?? 1,
+      ...resolveCifLoc(doc, starts, lastCmd?.line ?? 1, lastCmd?.column ?? 1, lastCmd?.startOffset, lastCmd?.endOffset),
     });
   }
 
@@ -317,8 +379,7 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
       rule: CifErrorCode.UNMATCHED_DF.rule,
       severity: CifErrorCode.UNMATCHED_DF.severity,
       message: CifErrorCode.UNMATCHED_DF.message(),
-      line: df.line,
-      column: df.column,
+      ...resolveCifLoc(doc, starts, df.line, df.column, df.startOffset, df.endOffset),
     });
   }
 
@@ -330,8 +391,7 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
       rule: CifErrorCode.NESTED_DS.rule,
       severity: CifErrorCode.NESTED_DS.severity,
       message: CifErrorCode.NESTED_DS.message(nested.id, nested.parentId),
-      line: nested.line,
-      column: nested.column,
+      ...resolveCifLoc(doc, starts, nested.line, nested.column, nested.startOffset, nested.endOffset),
       symbolId: nested.id,
     });
   }
@@ -344,14 +404,22 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
       rule: CifErrorCode.DUPLICATE_SYMBOL_ID.rule,
       severity: CifErrorCode.DUPLICATE_SYMBOL_ID.severity,
       message: CifErrorCode.DUPLICATE_SYMBOL_ID.message(dup.id),
-      line: dup.line,
-      column: dup.column,
+      ...resolveCifLoc(doc, starts, dup.line, dup.column, dup.startOffset, dup.endOffset),
       symbolId: dup.id,
     });
   }
 
   // 6. Per-symbol checks (unmatched DS, scale factor, body commands)
   for (const sym of doc.symbols.values()) {
+    const dsCmd = doc.allCommands.find((c) => c.kind === "DS" && c.symbolId === sym.id && c.line === sym.startLine);
+    const dsLoc = resolveCifLoc(
+      doc,
+      starts,
+      sym.startLine,
+      dsCmd?.column ?? 1,
+      dsCmd?.startOffset ?? sym.startOffset,
+      dsCmd?.endOffset,
+    );
     if (!sym.closed) {
       diags.push({
         id: CifErrorCode.UNMATCHED_DS.code,
@@ -359,8 +427,7 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
         rule: CifErrorCode.UNMATCHED_DS.rule,
         severity: CifErrorCode.UNMATCHED_DS.severity,
         message: CifErrorCode.UNMATCHED_DS.message(sym.id),
-        line: sym.startLine,
-        column: 1,
+        ...dsLoc,
         symbolId: sym.id,
       });
     }
@@ -371,20 +438,19 @@ export function lintCif(doc: CifDocument, options?: CifLintOptions): CifDiagnost
         rule: CifErrorCode.INVALID_SCALE_FACTOR.rule,
         severity: CifErrorCode.INVALID_SCALE_FACTOR.severity,
         message: CifErrorCode.INVALID_SCALE_FACTOR.message(sym.id, sym.scaleA, sym.scaleB),
-        line: sym.startLine,
-        column: 1,
+        ...dsLoc,
         symbolId: sym.id,
       });
     }
     const scaleFactor = sym.scaleA > 0 && sym.scaleB > 0 ? sym.scaleA / sym.scaleB : 1;
-    checkCommandList(sym.commands, doc, scaleFactor, lambdaCifUnits, checkDrc, diags, sym.id);
+    checkCommandList(sym.commands, doc, starts, scaleFactor, lambdaCifUnits, checkDrc, diags, sym.id);
   }
 
   // 7. Top-level commands
-  checkCommandList(doc.topLevelCommands, doc, 1, lambdaCifUnits, checkDrc, diags);
+  checkCommandList(doc.topLevelCommands, doc, starts, 1, lambdaCifUnits, checkDrc, diags);
 
   // 8. Recursive symbol call cycle detection (CIF3002)
-  detectCallCycles(doc, diags);
+  detectCallCycles(doc, starts, diags);
 
   return diags;
 }

@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -84,6 +86,111 @@ export const BufrPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.message]);
+
+  type DescriptorRow = (typeof computed.expanded)[number];
+  const descriptorColumns = useMemo<PanelDataGridColumn<DescriptorRow>[]>(
+    () => [
+      {
+        key: "code",
+        label: "F-X-Y",
+        mono: true,
+        sortValue: (el) => el.descriptor.code,
+        render: (el) => <strong>{el.descriptor.code}</strong>,
+      },
+      {
+        key: "name",
+        label: "Element Name",
+        sortValue: (el) => el.tableB?.name ?? "Unknown",
+        render: (el) => el.tableB?.name ?? "Unknown",
+      },
+      {
+        key: "unit",
+        label: "Unit",
+        sortValue: (el) => el.tableB?.unit ?? "",
+        render: (el) => <span style={{ color: "var(--ms-text-2)" }}>{el.tableB?.unit ?? "-"}</span>,
+      },
+      {
+        key: "scale",
+        label: "Scale",
+        align: "right",
+        mono: true,
+        sortValue: (el) => el.effectiveScale,
+        render: (el) => el.effectiveScale,
+      },
+      {
+        key: "bits",
+        label: "Bits",
+        align: "right",
+        mono: true,
+        sortValue: (el) => el.effectiveBitWidth,
+        render: (el) => el.effectiveBitWidth,
+      },
+      {
+        key: "sequencePath",
+        label: "Sequence Path",
+        mono: true,
+        sortValue: (el) => el.sequencePath.join(" > "),
+        render: (el) => <span style={{ color: "var(--ms-text-2)" }}>{el.sequencePath.join(" > ") || "-"}</span>,
+      },
+    ],
+    [],
+  );
+
+  const subsetRows = useMemo(
+    () =>
+      (computed.message?.subsets ?? []).flatMap((subset) =>
+        subset.values.map((obs, idx) => ({
+          subsetIndex: subset.index,
+          obsIdx: idx,
+          descriptor: obs.descriptor,
+          name: obs.name,
+          value: obs.value,
+          unit: obs.unit,
+          line: obs.line,
+        })),
+      ),
+    [computed.message],
+  );
+  type SubsetRow = (typeof subsetRows)[number];
+
+  const subsetColumns = useMemo<PanelDataGridColumn<SubsetRow>[]>(
+    () => [
+      {
+        key: "subsetIndex",
+        label: "Subset",
+        mono: true,
+        sortValue: (r) => r.subsetIndex,
+        render: (r) => `#${r.subsetIndex}`,
+      },
+      {
+        key: "descriptor",
+        label: "Descriptor",
+        mono: true,
+        sortValue: (r) => r.descriptor,
+        render: (r) => <strong>{r.descriptor}</strong>,
+      },
+      {
+        key: "name",
+        label: "Name",
+        sortValue: (r) => r.name ?? "",
+        render: (r) => r.name ?? "-",
+      },
+      {
+        key: "value",
+        label: "Value",
+        mono: true,
+        sortValue: (r) => (r.value === null ? "" : typeof r.value === "number" ? r.value : String(r.value)),
+        render: (r) => (r.value === null ? "MISSING" : String(r.value)),
+      },
+      {
+        key: "unit",
+        label: "Unit",
+        sortValue: (r) => r.unit ?? "",
+        render: (r) => <span style={{ color: "var(--ms-text-2)" }}>{r.unit ?? "-"}</span>,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const edition = computed.message?.section0.edition ?? 4;
@@ -167,78 +274,31 @@ export const BufrPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "descriptors" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>F-X-Y</th>
-                <th style={{ padding: "5px 6px" }}>Element Name</th>
-                <th style={{ padding: "5px 6px" }}>Unit</th>
-                <th style={{ padding: "5px 6px" }}>Scale</th>
-                <th style={{ padding: "5px 6px" }}>Bits</th>
-                <th style={{ padding: "5px 6px" }}>Sequence Path</th>
-              </tr>
-            </thead>
-            <tbody>
-              {computed.expanded.map((el, idx) => (
-                <tr key={`${el.descriptor.code}-${idx}`} style={{ borderBottom: "1px solid var(--ms-border)" }}>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{el.descriptor.code}</td>
-                  <td style={{ padding: "5px 6px" }}>{el.tableB?.name ?? "Unknown"}</td>
-                  <td style={{ padding: "5px 6px", color: "var(--ms-text-2)" }}>{el.tableB?.unit ?? "-"}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{el.effectiveScale}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{el.effectiveBitWidth}</td>
-                  <td style={{ padding: "5px 6px", fontFamily: "monospace", color: "var(--ms-text-2)" }}>
-                    {el.sequencePath.join(" > ") || "-"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={computed.expanded}
+          columns={descriptorColumns}
+          rowKey={(el, idx) => `${el.descriptor.code}-${idx}`}
+          onRowClick={
+            host.onRevealLine ? (el) => el.descriptor.line && host.onRevealLine?.(el.descriptor.line) : undefined
+          }
+          searchPlaceholder="Filter descriptors by F-X-Y, element name, or unit…"
+          emptyMessage="No expanded BUFR descriptors."
+        />
       )}
 
       {activeTab === "subsets" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          {(computed.message?.subsets ?? []).map((subset) => (
-            <div key={subset.index} style={{ marginBottom: "14px" }}>
-              <div style={{ fontWeight: 600, fontSize: "12px", marginBottom: "6px" }}>
-                Subset {subset.index} ({subset.values.length} values)
-              </div>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-                <thead>
-                  <tr
-                    style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}
-                  >
-                    <th style={{ padding: "4px 6px" }}>Descriptor</th>
-                    <th style={{ padding: "4px 6px" }}>Name</th>
-                    <th style={{ padding: "4px 6px" }}>Value</th>
-                    <th style={{ padding: "4px 6px" }}>Unit</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {subset.values.map((obs, idx) => (
-                    <tr
-                      key={`${obs.descriptor}-${idx}`}
-                      style={{ borderBottom: "1px solid var(--ms-border)", cursor: obs.line ? "pointer" : "default" }}
-                      onClick={() => obs.line && host.onRevealLine?.(obs.line)}
-                    >
-                      <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>{obs.descriptor}</td>
-                      <td style={{ padding: "4px 6px" }}>{obs.name ?? "-"}</td>
-                      <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>
-                        {obs.value === null ? "MISSING" : String(obs.value)}
-                      </td>
-                      <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{obs.unit ?? "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ))}
-        </div>
+        <PanelDataGrid
+          rows={subsetRows}
+          columns={subsetColumns}
+          rowKey={(r) => `${r.subsetIndex}-${r.descriptor}-${r.obsIdx}`}
+          onRowClick={host.onRevealLine ? (r) => r.line && host.onRevealLine?.(r.line) : undefined}
+          searchPlaceholder="Filter subset observations by descriptor, name, or value…"
+          emptyMessage="No BUFR subset observations decoded."
+        />
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ fontSize: "12px", color: "var(--ms-text-2)" }}>
               No BUFR structural or meteorological QA diagnostics.
@@ -256,18 +316,36 @@ export const BufrPanel: React.FC<LanguagePanelProps> = ({
                 </tr>
               </thead>
               <tbody>
-                {computed.lints.map((d, idx) => (
-                  <tr
-                    key={`${d.code}-${idx}`}
-                    style={{ borderBottom: "1px solid var(--ms-border)", cursor: "pointer" }}
-                    onClick={() => host.onRevealLine?.(d.line)}
-                  >
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{d.code}</td>
-                    <td style={{ padding: "5px 6px" }}>{d.severity}</td>
-                    <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{d.line}</td>
-                    <td style={{ padding: "5px 6px" }}>{d.message}</td>
-                  </tr>
-                ))}
+                {computed.lints.map((d, idx) => {
+                  const clickable = Boolean(d.line && host.onRevealLine);
+                  return (
+                    <tr
+                      key={`${d.code}-${idx}`}
+                      role={clickable ? "button" : undefined}
+                      tabIndex={clickable ? 0 : undefined}
+                      onClick={clickable ? () => host.onRevealLine?.(d.line) : undefined}
+                      onKeyDown={
+                        clickable
+                          ? (e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                host.onRevealLine?.(d.line);
+                              }
+                            }
+                          : undefined
+                      }
+                      style={{
+                        borderBottom: "1px solid var(--ms-border)",
+                        cursor: clickable ? "pointer" : "default",
+                      }}
+                    >
+                      <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{d.code}</td>
+                      <td style={{ padding: "5px 6px" }}>{d.severity}</td>
+                      <td style={{ padding: "5px 6px", fontFamily: "monospace" }}>{d.line}</td>
+                      <td style={{ padding: "5px 6px" }}>{d.message}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}

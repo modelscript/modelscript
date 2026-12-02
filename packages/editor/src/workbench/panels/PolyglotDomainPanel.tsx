@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { useEditorHost } from "../../host";
 import { DslLanguagePanelMount, hasEditorLanguagePanel, triggerBrowserFileDownload } from "../util/LanguagePanelHost";
 import { BltVisualizer } from "./BltVisualizer.js";
+import { InspectorErrorBoundary } from "./InspectorErrorBoundary.js";
 import { analyzeModelBlt, buildBltAnalysisFromLsp } from "./blt-analysis.js";
 import type { BltModelAnalysis } from "./blt-types.js";
 import { InspectorTabs } from "./inspectors/InspectorTabs.js";
@@ -27,6 +28,7 @@ import {
   TransitCockpitInspector,
 } from "./inspectors/index.js";
 const CsvViewer = React.lazy(() => import("../../internal/CsvViewer").then((m) => ({ default: m.CsvViewer })));
+const ModelicaPanel = React.lazy(() => import("@modelscript/modelica/ui").then((m) => ({ default: m.ModelicaPanel })));
 
 export interface PolyglotDocumentSymbol {
   name: string;
@@ -2600,7 +2602,7 @@ export function computeInspectorSubTabs(
   const tabs: Array<{ id: string; label: string }> = [];
 
   if (isAcausalDae && hasBltData) {
-    tabs.push({ id: "blt", label: "⚡ BLT Causal Architecture" });
+    tabs.push({ id: "blt", label: "BLT Causal Architecture" });
   }
 
   if (
@@ -2610,7 +2612,11 @@ export function computeInspectorSubTabs(
       /\bunit\s*=/.test(code) ||
       /\binitial\s+equation\b/.test(code))
   ) {
-    tabs.push({ id: "dae_physics", label: "🔬 Pantelides & Kirchhoff" });
+    tabs.push({ id: "dae_physics", label: "Pantelides & Kirchhoff" });
+  }
+
+  if (isAcausalDae) {
+    tabs.push({ id: "properties", label: "Component Properties" });
   }
 
   if (
@@ -2630,14 +2636,14 @@ export function computeInspectorSubTabs(
     ].includes(d) ||
     (allowContentSniff && (code.includes("BUS DATA") || code.includes("BRANCH DATA")))
   ) {
-    tabs.push({ id: "power_grid", label: "⚡ Power Grid & Y-Bus" });
+    tabs.push({ id: "power_grid", label: "Power Grid & Y-Bus" });
   }
 
   if (
     ["gensys", "simpack", "adams", "urdf", "sima", "jsbsim", "opendrive", "openscenario"].includes(d) ||
     (allowContentSniff && (code.includes("<robot") || code.includes("<joint") || code.includes("PART/")))
   ) {
-    tabs.push({ id: "multibody", label: "🤖 Multibody & Mobility" });
+    tabs.push({ id: "multibody", label: "Multibody & Mobility" });
   }
 
   if (
@@ -2664,7 +2670,7 @@ export function computeInspectorSubTabs(
     ].includes(d) ||
     (allowContentSniff && (code.includes("[PIPES]") || code.includes("HYDRAULIC")))
   ) {
-    tabs.push({ id: "thermo_fluid", label: "🌊 Hydraulics & HGL" });
+    tabs.push({ id: "thermo_fluid", label: "Hydraulics & HGL" });
   }
 
   if (
@@ -2672,45 +2678,45 @@ export function computeInspectorSubTabs(
     (allowContentSniff &&
       (code.trimStart().startsWith("ISO-10303-21;") || code.includes("*ELEMENT") || code.includes("MARKER_")))
   ) {
-    tabs.push({ id: "cae", label: "📐 CAD B-Rep & FEA" });
+    tabs.push({ id: "cae", label: "CAD B-Rep & FEA" });
   }
 
   if (
     ["sysml2", "reqif", "oscal", "owl2"].includes(d) ||
     (allowContentSniff && (code.includes("<REQ-IF") || code.includes("requirement def") || code.includes("owl:")))
   ) {
-    tabs.push({ id: "requirements", label: "🎯 Requirements & DL" });
+    tabs.push({ id: "requirements", label: "Requirements & DL" });
   }
 
   if (
     ["sbml", "cantera", "smiles", "antimony", "bngl"].includes(d) ||
     (allowContentSniff && (code.includes("<sbml") || code.includes("<listOfReactions")))
   ) {
-    tabs.push({ id: "biochem", label: "🧬 Stoichiometry & Pathways" });
+    tabs.push({ id: "biochem", label: "Stoichiometry & Pathways" });
   }
 
   if (
     ["plcopen", "automationml", "aml"].includes(d) ||
     (allowContentSniff && (code.includes("PROGRAM ") || code.includes("INITIAL_STEP")))
   ) {
-    tabs.push({ id: "automation", label: "⚙️ SFC State Machine & WCET" });
+    tabs.push({ id: "automation", label: "SFC State Machine & WCET" });
   }
 
   if (
     ["hec-ras", "hecras", "ras"].includes(d) ||
     (allowContentSniff && (code.includes("Type RM") || code.includes("Node RM") || code.includes("Cross Section")))
   ) {
-    tabs.push({ id: "hec_ras_hydraulics", label: "🏞️ River Basin & WSP" });
+    tabs.push({ id: "hec_ras_hydraulics", label: "River Basin & WSP" });
   }
 
   if (
     d === "gtfs" ||
     (allowContentSniff && (code.includes("stop_times") || code.includes("trip_id") || code.includes("agency_id")))
   ) {
-    tabs.push({ id: "transit_cockpit", label: "🚎 Transit Cockpit & Marey" });
+    tabs.push({ id: "transit_cockpit", label: "Transit Cockpit & Marey" });
   }
 
-  tabs.push({ id: "entities", label: "📋 Declared Entities & Parameters" });
+  tabs.push({ id: "entities", label: "Declared Entities & Parameters" });
   return tabs;
 }
 
@@ -2977,7 +2983,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
   );
 
   const availableSubTabs = useMemo(() => {
-    if (!isVisible) return [{ id: "entities", label: "📋 Declared Entities & Parameters" }];
+    if (!isVisible) return [{ id: "entities", label: "Declared Entities & Parameters" }];
     return computeInspectorSubTabs(d, code, hasBltData);
   }, [d, isVisible, hasBltData, code]);
 
@@ -3118,7 +3124,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
         overflowY: "auto",
         padding: "16px 20px 28px 20px",
         gap: 18,
-        backgroundColor: "var(--color-bg-primary)",
+        backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
         color: textPrimary,
         fontSize: 14,
       }}
@@ -3278,6 +3284,27 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
           colorMode={colorMode}
           onRevealLine={onRevealLine}
         />
+      ) : effectiveSubTab === "properties" ? (
+        <InspectorErrorBoundary panelName="Modelica Component Properties" resetKey={`${d}:${documentUri ?? ""}`}>
+          <div style={{ minHeight: 420, height: "100%", display: "flex", flexDirection: "column" }}>
+            <React.Suspense fallback={null}>
+              <ModelicaPanel
+                code={code}
+                dialect={d}
+                colorMode={colorMode}
+                mode="inspector"
+                documentUri={documentUri}
+                projectFiles={projectFiles}
+                host={{
+                  onCodeChange,
+                  onRevealLine,
+                  onUpdateProjectFile,
+                  exportFile: triggerBrowserFileDownload,
+                }}
+              />
+            </React.Suspense>
+          </div>
+        </InspectorErrorBoundary>
       ) : effectiveSubTab === "power_grid" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {d === "pscad" && (
@@ -3320,7 +3347,13 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
       ) : effectiveSubTab === "hec_ras_hydraulics" ? (
         <OpenChannelHydraulicsInspector code={code} lines={lines} colorMode={colorMode} onRevealLine={onRevealLine} />
       ) : effectiveSubTab === "transit_cockpit" ? (
-        <TransitCockpitInspector code={code} lines={lines} colorMode={colorMode} onRevealLine={onRevealLine} />
+        <TransitCockpitInspector
+          code={code}
+          lines={lines}
+          colorMode={colorMode}
+          projectFiles={projectFiles}
+          onRevealLine={onRevealLine}
+        />
       ) : (
         <>
           {/* KPI Cards */}
@@ -3377,7 +3410,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                       padding: "6px 10px",
                       borderRadius: 6,
                       border: `1px solid ${borderCol}`,
-                      backgroundColor: "var(--color-bg-primary)",
+                      backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                       color: textPrimary,
                       cursor: "pointer",
                       fontSize: 13,
@@ -3488,7 +3521,7 @@ const LegacyPolyglotDomainPanel: React.FC<PolyglotDomainPanelProps> = ({
                             style={{
                               borderBottom: rIdx < filteredRows.length - 1 ? `1px solid ${borderCol}` : "none",
                               cursor: typeof row["line"] === "number" ? "pointer" : "default",
-                              backgroundColor: "var(--color-bg-primary)",
+                              backgroundColor: "var(--ms-bg, var(--color-canvas-default, transparent))",
                             }}
                           >
                             {section.columns.map((col) => {

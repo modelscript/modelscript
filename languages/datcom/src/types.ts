@@ -202,11 +202,13 @@ export interface DatcomCase {
   parseErrors: DatcomParseError[];
   startOffset: number;
   endOffset: number;
+  rawText?: string | undefined;
 }
 
 export interface DatcomDeck {
   cases: DatcomCase[];
   parseErrors: DatcomParseError[];
+  rawText?: string | undefined;
 }
 
 export interface DatcomAeroPoint {

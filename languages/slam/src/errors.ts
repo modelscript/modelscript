@@ -4,6 +4,19 @@
  * Diagnostic error codes for `@modelscript/slam` (SLAM1001–SLAM5006).
  */
 
+export type SlamDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SlamRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SlamDiagnostic {
   code: number;
   id: string;
@@ -17,6 +30,8 @@ export interface SlamDiagnostic {
   startOffset?: number | undefined;
   endOffset?: number | undefined;
   nodeId?: string | undefined;
+  tags?: SlamDiagnosticTag[] | undefined;
+  relatedInformation?: SlamRelatedLocation[] | undefined;
 }
 
 export const SlamErrorCode = {

@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export interface SourceSpan {
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+}
+
 export interface ToughRock {
   name: string;
   density: number; // kg/m^3
@@ -10,6 +17,8 @@ export interface ToughRock {
   thermalConductivity: number; // W/(m*K)
   specificHeat: number; // J/(kg*K)
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface ToughElement {
@@ -17,6 +26,8 @@ export interface ToughElement {
   rockName: string;
   volume: number; // m^3
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface ToughConnection {
@@ -27,6 +38,8 @@ export interface ToughConnection {
   area: number; // interface area m^2
   angle: number; // orientation angle (0 = horizontal)
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface ToughGenerator {
@@ -36,6 +49,7 @@ export interface ToughGenerator {
   rate: number; // kg/s or J/s
   enthalpy: number; // J/kg
   line: number;
+  span?: SourceSpan | undefined;
 }
 
 export interface ToughIncon {
@@ -43,6 +57,8 @@ export interface ToughIncon {
   pressure: number; // Pa
   temperature: number; // deg C
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface ToughDeck {

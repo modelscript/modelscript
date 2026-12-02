@@ -10,7 +10,36 @@ import {
   type WorkspaceDocumentInput,
   type WorkspaceLintDiagnostic,
 } from "@modelscript/runtime";
-import { extractCHeaderSymbols, lintCSource, type CHeaderSymbols } from "./rules.js";
+import { C_STD_LIB_HEADERS } from "../stdlib/c-std-lib-data.js";
+import {
+  extractCHeaderSymbols,
+  getStdCHeaderSymbols,
+  lintCSource,
+  type CDiagnosticRelatedInformation,
+  type CDiagnosticTag,
+  type CHeaderSymbols,
+} from "./rules.js";
+
+export interface CWorkspaceLintDiagnostic extends WorkspaceLintDiagnostic {
+  endCol?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: CDiagnosticTag[] | undefined;
+  relatedInformation?: CDiagnosticRelatedInformation[] | undefined;
+}
+
+const C_STD_URI_PREFIX = "file:///packages/libc/include/";
+
+function resolveWorkspaceAngleInclude(header: string, docs: Map<string, string>): string | undefined {
+  const normalized = header.replace(/^\/+/, "");
+  const suffix = `/${normalized}`;
+  for (const docUri of docs.keys()) {
+    if (docUri === normalized || docUri.endsWith(suffix)) {
+      return docUri;
+    }
+  }
+  return undefined;
+}
 
 function getCWasmParser() {
   return getOrLoadLanguageWasmParser("c", import.meta.url, createWasmParserSync);
@@ -93,9 +122,9 @@ function mergeHeaderSymbols(target: CHeaderSymbols, src: CHeaderSymbols): void {
  * `.h` files with the WASM GLR parser, detecting missing headers or cycles,
  * and running `lintCSource` with imported header symbols.
  */
-export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: string): WorkspaceLintDiagnostic[] {
+export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: string): CWorkspaceLintDiagnostic[] {
   const docs = collectWorkspaceDocuments(workspace);
-  const diagnostics: WorkspaceLintDiagnostic[] = [];
+  const diagnostics: CWorkspaceLintDiagnostic[] = [];
   const entries = Array.from(docs.entries());
   if (entries.length === 0) return diagnostics;
 
@@ -109,27 +138,51 @@ export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: stri
     edges.set(uri, outEdges);
 
     const tree = parser.parse(text);
-    for (const { tokens } of groupCstLeavesByLine(tree?.rootNode)) {
+    for (const { row, tokens } of groupCstLeavesByLine(tree?.rootNode)) {
       if (tokens[0]?.text === "#" && tokens[1]?.text === "include") {
         const rest = tokens
           .slice(2)
           .map((t) => t.text)
           .join("")
           .trim();
-        if (!rest.startsWith('"') || !rest.endsWith('"')) continue;
-        const header = rest.slice(1, -1).trim();
-        if (!header) continue;
-        const resolved = resolveRelativeUri(uri, header, docs);
-        if (!resolved) {
-          diagnostics.push({
-            uri,
-            code: "C3001",
-            rule: "unresolved-c-include",
-            severity: "error",
-            message: `C #include header "${header}" was not found in the workspace.`,
-          });
-        } else {
-          outEdges.push(resolved);
+        if (rest.startsWith('"') && rest.endsWith('"')) {
+          const header = rest.slice(1, -1).trim();
+          if (!header) continue;
+          const resolved = resolveRelativeUri(uri, header, docs);
+          if (!resolved) {
+            const firstTok = tokens[0]!;
+            const lastTok = tokens[tokens.length - 1]!;
+            const startLine = (firstTok.startPosition?.row ?? row) + 1;
+            const startCol = (firstTok.startPosition?.column ?? 0) + 1;
+            const endLine = (lastTok.startPosition?.row ?? row) + 1;
+            const endCol = (lastTok.startPosition?.column ?? 0) + (lastTok.text?.length ?? 1) + 1;
+            diagnostics.push({
+              uri,
+              code: "C3001",
+              rule: "unresolved-c-include",
+              severity: "error",
+              message: `C #include header "${header}" was not found in the workspace.`,
+              line: startLine,
+              column: startCol,
+              endLine,
+              endColumn: endCol,
+              endCol,
+              ...(typeof firstTok.startIndex === "number" ? { startOffset: firstTok.startIndex } : {}),
+              ...(typeof lastTok.endIndex === "number" ? { endOffset: lastTok.endIndex } : {}),
+            });
+          } else {
+            outEdges.push(resolved);
+          }
+        } else if (rest.startsWith("<") && rest.endsWith(">")) {
+          const header = rest.slice(1, -1).trim();
+          if (!header) continue;
+          // Project-local override / -isystem headers take precedence over built-in libc
+          const overrideUri = resolveWorkspaceAngleInclude(header, docs);
+          if (overrideUri) {
+            outEdges.push(overrideUri);
+          } else if (Object.prototype.hasOwnProperty.call(C_STD_LIB_HEADERS, header)) {
+            outEdges.push(`${C_STD_URI_PREFIX}${header}`);
+          }
         }
       }
     }
@@ -152,6 +205,15 @@ export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: stri
   const getHeaderSymbols = (headerUri: string, visiting: Set<string>): CHeaderSymbols => {
     const cached = headerCache.get(headerUri);
     if (cached) return cached;
+    if (headerUri.startsWith(C_STD_URI_PREFIX)) {
+      const stdName = headerUri.slice(C_STD_URI_PREFIX.length);
+      const stdSyms = getStdCHeaderSymbols(stdName);
+      if (stdSyms) {
+        headerCache.set(headerUri, stdSyms);
+        return stdSyms;
+      }
+      return createEmptyHeaderSymbols();
+    }
     if (visiting.has(headerUri)) return createEmptyHeaderSymbols();
 
     visiting.add(headerUri);
@@ -179,10 +241,35 @@ export function lintCWorkspace(workspace: WorkspaceDocumentInput, rootUri?: stri
         uri,
         code: String(d.code),
         rule: d.rule ?? "c-lint",
-        severity: d.severity,
+        severity: d.severity === "hint" ? "info" : d.severity,
         message: d.message,
         ...(d.line !== undefined ? { line: d.line } : {}),
         ...(d.col !== undefined ? { column: d.col } : {}),
+        ...(d.endLine !== undefined ? { endLine: d.endLine } : {}),
+        ...(d.endCol !== undefined ? { endColumn: d.endCol, endCol: d.endCol } : {}),
+        ...(d.startOffset !== undefined ? { startOffset: d.startOffset } : {}),
+        ...(d.endOffset !== undefined ? { endOffset: d.endOffset } : {}),
+        ...(d.line !== undefined && d.col !== undefined && d.endLine !== undefined && d.endCol !== undefined
+          ? {
+              range: {
+                startLine: d.line,
+                startColumn: d.col,
+                endLine: d.endLine,
+                endColumn: d.endCol,
+                ...(d.startOffset !== undefined ? { startOffset: d.startOffset } : {}),
+                ...(d.endOffset !== undefined ? { endOffset: d.endOffset } : {}),
+              },
+            }
+          : {}),
+        ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+          ? {
+              relatedInformation: d.relatedInformation.map((rel) => ({
+                ...rel,
+                uri: rel.uri ?? uri,
+              })),
+            }
+          : {}),
       });
     }
   }

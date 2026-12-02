@@ -1036,18 +1036,6 @@ export async function lowerPolyglotToDae(
       return score(a) - score(b);
     });
 
-  const parsedDocs: unknown[] = [];
-  for (const [, pFn] of parseCandidates.slice(0, 3)) {
-    try {
-      const parsed = pFn(text, uri);
-      if (parsed !== undefined && parsed !== null) {
-        parsedDocs.push(parsed);
-      }
-    } catch {
-      // try next parser
-    }
-  }
-
   const lowerCandidates = fnEntries
     .filter(([n]) => /^lower[A-Z].*ToDae$/.test(n) || /^[a-z][A-Za-z0-9]*ToDae$/.test(n) || n === "toDae")
     .sort(([a], [b]) => {
@@ -1062,6 +1050,7 @@ export async function lowerPolyglotToDae(
       return score(a) - score(b);
     });
 
+  const lowerSlice = lowerCandidates.slice(0, 3);
   const baseName =
     uri
       .split("/")
@@ -1070,24 +1059,46 @@ export async function lowerPolyglotToDae(
     plugin?.name ||
     slug;
 
-  for (const [, lFn] of lowerCandidates.slice(0, 3)) {
-    const argSets: unknown[][] = [[text, uri]];
-    for (const pd of parsedDocs) argSets.push([pd]);
-    for (const args of argSets) {
+  let firstParsed: unknown = undefined;
+  for (const [, pFn] of parseCandidates.slice(0, 3)) {
+    let parsed: unknown = undefined;
+    try {
+      parsed = pFn(text, uri);
+    } catch {
+      continue;
+    }
+    if (parsed === undefined || parsed === null) continue;
+    if (firstParsed === undefined) firstParsed = parsed;
+
+    for (const [, lFn] of lowerSlice) {
       try {
-        const raw = await Promise.resolve(lFn(...args));
+        const raw = await Promise.resolve(lFn(parsed));
         const arena = extractDaeArena(raw);
         if (arena && arena.getVarCount() > 0) {
-          const parsedName =
-            parsedDocs[0] && isRecord(parsedDocs[0]) && typeof parsedDocs[0]["name"] === "string"
-              ? parsedDocs[0]["name"]
-              : undefined;
+          const parsedName = isRecord(parsed) && typeof parsed["name"] === "string" ? parsed["name"] : undefined;
           const modelName = parsedName || baseName;
           return { handled: true, arena, modelName, slug };
         }
       } catch {
-        // try next calling convention
+        // try next lowerer
       }
+    }
+  }
+
+  for (const [, lFn] of lowerSlice) {
+    try {
+      const raw = await Promise.resolve(lFn(text, uri));
+      const arena = extractDaeArena(raw);
+      if (arena && arena.getVarCount() > 0) {
+        const parsedName =
+          firstParsed && isRecord(firstParsed) && typeof firstParsed["name"] === "string"
+            ? firstParsed["name"]
+            : undefined;
+        const modelName = parsedName || baseName;
+        return { handled: true, arena, modelName, slug };
+      }
+    } catch {
+      // try next lowerer
     }
   }
 

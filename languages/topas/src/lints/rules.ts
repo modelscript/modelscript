@@ -16,7 +16,7 @@
  * - M9610 (topas-duplicate-parameter-assignment): Identical parameter path assigned multiple times without 'change' override.
  */
 
-import type { TopasDiagnostic, TopasDocument, TopasGeometryComponent } from "../types.js";
+import type { TopasDiagnostic, TopasDocument, TopasGeometryComponent, TopasSourceRange } from "../types.js";
 
 export const BUILTIN_GEANT4_NIST_MATERIALS = new Set<string>([
   "G4_WATER",
@@ -142,7 +142,7 @@ export function lintTopasDocument(doc: TopasDocument): TopasDiagnostic[] {
   const diagnostics: TopasDiagnostic[] = [];
 
   // 1. Parameter checks: M9601 (type mismatch), M9609 (vector length mismatch), M9610 (duplicate assignment)
-  const seenPaths = new Set<string>();
+  const seenPaths = new Map<string, TopasSourceRange>();
   for (const param of doc.parameters) {
     if (
       param.vectorLengthMismatch &&
@@ -171,7 +171,8 @@ export function lintTopasDocument(doc: TopasDocument): TopasDiagnostic[] {
     }
 
     const normPath = param.fullPath.toLowerCase();
-    if (seenPaths.has(normPath)) {
+    const prevRange = seenPaths.get(normPath);
+    if (prevRange) {
       if (!param.isChangeOverride) {
         diagnostics.push({
           code: TopasErrorCode.DUPLICATE_PARAMETER_ASSIGNMENT.code,
@@ -179,10 +180,22 @@ export function lintTopasDocument(doc: TopasDocument): TopasDiagnostic[] {
           severity: TopasErrorCode.DUPLICATE_PARAMETER_ASSIGNMENT.severity,
           message: TopasErrorCode.DUPLICATE_PARAMETER_ASSIGNMENT.message(param.fullPath),
           range: param.range,
+          relatedInformation: [
+            {
+              message: `Previous assignment to '${param.fullPath}'.`,
+              ...(prevRange.endOffset > prevRange.startOffset
+                ? { startOffset: prevRange.startOffset, endOffset: prevRange.endOffset }
+                : {}),
+              line: prevRange.startLine,
+              col: prevRange.startColumn,
+              endLine: prevRange.endLine,
+              endCol: prevRange.endColumn,
+            },
+          ],
         });
       }
     } else {
-      seenPaths.add(normPath);
+      seenPaths.set(normPath, param.range);
     }
   }
 

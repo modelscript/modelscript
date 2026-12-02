@@ -4,6 +4,19 @@
  * Diagnostic error codes for ITU-T Z.100 SDL-88 (`SDL1001`–`SDL5006`).
  */
 
+export type SdlDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SdlRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SdlDiagnostic {
   code: number;
   id: string;
@@ -15,6 +28,8 @@ export interface SdlDiagnostic {
   line?: number | undefined;
   column?: number | undefined;
   symbolName?: string | undefined;
+  tags?: SdlDiagnosticTag[] | undefined;
+  relatedInformation?: SdlRelatedLocation[] | undefined;
 }
 
 export const SdlErrorCode = {
@@ -82,6 +97,7 @@ export const SdlErrorCode = {
     id: "SDL4001",
     rule: "unreachable-state",
     severity: "warning" as const,
+    tags: ["unnecessary"] as SdlDiagnosticTag[],
     message: (stateName: string, processName: string) =>
       `State '${stateName}' in process '${processName}' is unreachable from START.`,
   },
@@ -128,6 +144,7 @@ export const SdlErrorCode = {
     id: "SDL5005",
     rule: "unconsumed-signal",
     severity: "info" as const,
+    tags: ["unnecessary"] as SdlDiagnosticTag[],
     message: (signalName: string) => `Declared signal '${signalName}' is never consumed by any INPUT transition.`,
   },
   TIMER_NEVER_SET: {

@@ -18,6 +18,7 @@ export interface InstanceCapabilities {
   cosimMqtt: boolean;
   timescaleHistorian: boolean;
   botAccounts: boolean;
+  publicDbMode: boolean;
   [key: string]: boolean;
 }
 
@@ -52,6 +53,7 @@ export const DEFAULT_CAPABILITIES: InstanceCapabilities = {
   cosimMqtt: false,
   timescaleHistorian: false,
   botAccounts: true,
+  publicDbMode: false,
 };
 
 const CapabilitiesContext = createContext<CapabilitiesContextValue>({

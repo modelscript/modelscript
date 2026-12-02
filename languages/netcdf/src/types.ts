@@ -104,6 +104,19 @@ export interface NetcdfDataset {
   parseErrors: NetcdfParseError[];
 }
 
+export type NetcdfDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface NetcdfDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface NetcdfDiagnostic {
   id: string;
   code: string;
@@ -112,5 +125,9 @@ export interface NetcdfDiagnostic {
   message: string;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   symbolName?: string | undefined;
+  tags?: NetcdfDiagnosticTag[] | undefined;
+  relatedInformation?: NetcdfDiagnosticRelatedInformation[] | undefined;
 }

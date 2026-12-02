@@ -96,6 +96,8 @@ export const usdLanguage = language({
     },
   ],
 
+  extras: () => [/\s+/],
+
   rules: {
     Stage: ($) => seq(choice($["Header"]!, ""), repeat(choice($["PrimDef"]!, $["Comment"]!, $["MetadataAssignment"]!))),
 

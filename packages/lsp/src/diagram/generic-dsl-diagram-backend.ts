@@ -19,7 +19,7 @@ import type {
 } from "@modelscript/diagram/protocol";
 import { compileDiagramConfigToPolyglot, CstUnparser, type SyntaxNode } from "@modelscript/dsl";
 import { buildFortranDiagramFromCst, maskFortranFixedCommentsAndPreprocessor } from "@modelscript/fortran";
-import { buildScadDiagramFromCst } from "@modelscript/scad";
+import { buildScadDiagramFromCst, parseScadSource } from "@modelscript/scad";
 import type { TextEdit } from "vscode-languageserver";
 import { resolveGenericComponentDrop } from "../cross-language-drop.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
@@ -90,7 +90,7 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
   }
 
   async getData(params: DiagramGetDataParams): Promise<DiagramData | null> {
-    const docText = this.deps.getDocumentText(params.uri);
+    const docText = params.documentText ?? this.deps.getDocumentText(params.uri);
     const config = this.deps.getDiagramConfig?.(params.uri);
     const symbolIndex = this.deps.getSymbolIndex?.(params.uri);
     const resolver = this.deps.getScopeResolver?.(params.uri);
@@ -366,7 +366,21 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
             );
           }
         } catch {
-          // If SCAD WASM parser cannot be loaded, allow downstream fallbacks if any
+          // If SCAD WASM parser cannot be loaded, fall back to synchronous parser below
+        }
+        if (nodes.length === 0) {
+          try {
+            const fallbackRoot = parseScadSource(docText);
+            buildScadDiagramFromCst(
+              fallbackRoot as unknown as Parameters<typeof buildScadDiagramFromCst>[0],
+              makeStyledNode,
+              makeStyledEdge,
+              nodes as Parameters<typeof buildScadDiagramFromCst>[3],
+              edges as Parameters<typeof buildScadDiagramFromCst>[4],
+            );
+          } catch {
+            // Allow downstream fallbacks if any
+          }
         }
       }
 

@@ -18,6 +18,7 @@ import type {
   CdfFileFormat,
   CdfGlobalAttribute,
   CdfHeader,
+  CdfLineSpan,
   CdfMajority,
   CdfParseIssue,
   CdfRecordValue,
@@ -132,11 +133,18 @@ export function parseCdfSkeleton(source: string, uri?: string): CdfDocument {
   let currentGlobalAttr: CdfGlobalAttribute | null = null;
   let currentVar: CdfVariable | null = null;
   let inZVariables = true;
+  const lineSpans: Record<number, CdfLineSpan> = {};
 
   for (let idx = 0; idx < lines.length; idx++) {
     const lineNum = idx + 1;
-    const cleaned = stripComment(lines[idx]!).trim();
+    const rawLine = lines[idx]!;
+    const withoutComment = stripComment(rawLine);
+    const cleaned = withoutComment.trim();
     if (!cleaned) continue;
+
+    const firstNonWs = Math.max(0, withoutComment.search(/\S/));
+    const trimmedEnd = Math.max(firstNonWs + 1, withoutComment.trimEnd().length);
+    lineSpans[lineNum] = { col: firstNonWs + 1, endCol: trimmedEnd + 1 };
 
     // Section headers
     if (/^#header\b/i.test(cleaned)) {
@@ -404,6 +412,7 @@ export function parseCdfSkeleton(source: string, uri?: string): CdfDocument {
     variableAttributeNames,
     variables,
     parseIssues,
+    lineSpans,
   };
 }
 

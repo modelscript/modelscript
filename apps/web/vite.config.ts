@@ -513,7 +513,17 @@ function unifiedDocsPlugin(): Plugin {
             !norm.includes("/.vitepress/.temp/") &&
             !norm.includes("/.temp/") &&
             !norm.includes("/public/lsp/") &&
-            !norm.includes("/public/assets/docs-editor/")
+            !norm.includes("/public/assets/docs-editor/") &&
+            !norm.includes("/public/og/") &&
+            !norm.includes("/public/blog/og/") &&
+            !norm.includes("/public/data/") &&
+            !norm.includes("/public/assets/slm-datasets/") &&
+            !norm.endsWith("/public/llms.txt") &&
+            !norm.endsWith("/public/llms-full.txt") &&
+            !norm.endsWith("/public/modelscript-reference-manual.pdf") &&
+            !norm.includes("/public/blog/rss.xml") &&
+            !norm.includes("/public/blog/atom.xml") &&
+            !norm.includes("/public/blog/feed.json")
           ) {
             triggerDocsBuild(false);
           }

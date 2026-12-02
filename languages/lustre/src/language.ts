@@ -19,6 +19,8 @@ export const lustreLanguage = language({
   },
   errorCodes: LustreErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) => repeat(choice($["ConstSection"]!, $["TypeSection"]!, $["NodeDecl"]!, $["Comment"]!)),
 

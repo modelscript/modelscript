@@ -1460,17 +1460,17 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  TmatsFile = 17,
-  GeneralAttribute = 18,
-  GroupAttribute = 19,
-  CommentAttribute = 20,
-  SubCode = 21,
-  ValueExpr = 22,
-  START = 23,
-  _START = 23,
-  GroupPrefix = 30,
-  CodeAtom = 31,
-  LineComment = 32,
+  TmatsFile = 18,
+  GeneralAttribute = 19,
+  GroupAttribute = 20,
+  CommentAttribute = 21,
+  SubCode = 22,
+  ValueExpr = 23,
+  START = 24,
+  _START = 24,
+  GroupPrefix = 31,
+  CodeAtom = 32,
+  LineComment = 33,
   EOF = 1023,
 }
 

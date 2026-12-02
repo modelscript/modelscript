@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -93,6 +95,69 @@ export const GribPanel: React.FC<LanguagePanelProps> = ({
     return gribToCsv(computed.doc);
   }, [computed.doc]);
 
+  const messages = computed.doc?.messages ?? [];
+  type MessageRow = (typeof messages)[number];
+
+  const messageColumns = useMemo<PanelDataGridColumn<MessageRow>[]>(
+    () => [
+      { key: "index", label: "#", mono: true, sortValue: (m) => m.index, render: (m) => m.index },
+      {
+        key: "parameter",
+        label: "Parameter",
+        mono: true,
+        sortValue: (m) => {
+          const pMeta = m.pds ? lookupWmoParameterByCode(m.pds.parameterCode) : undefined;
+          return String(m.pds?.parameterName ?? pMeta?.mnemonic ?? m.pds?.parameterCode ?? "");
+        },
+        render: (m) => {
+          const pMeta = m.pds ? lookupWmoParameterByCode(m.pds.parameterCode) : undefined;
+          return <strong>{m.pds?.parameterName ?? pMeta?.mnemonic ?? m.pds?.parameterCode ?? "—"}</strong>;
+        },
+      },
+      {
+        key: "level",
+        label: "Level",
+        mono: true,
+        sortValue: (m) => m.pds?.levelValue ?? -Infinity,
+        render: (m) => {
+          const lMeta = m.pds ? lookupWmoLevelType(m.pds.levelType) : undefined;
+          return m.pds ? `${m.pds.levelValue} ${lMeta?.mnemonic ?? m.pds.levelType}` : "—";
+        },
+      },
+      {
+        key: "grid",
+        label: "Grid",
+        mono: true,
+        sortValue: (m) => (m.gds ? m.gds.ni * m.gds.nj : -Infinity),
+        render: (m) => (m.gds ? `${m.gds.ni}×${m.gds.nj}` : "—"),
+      },
+      {
+        key: "bits",
+        label: "Bits/Val",
+        mono: true,
+        align: "right",
+        sortValue: (m) => m.bds?.bitsPerValue ?? -Infinity,
+        render: (m) => m.bds?.bitsPerValue ?? "—",
+      },
+      {
+        key: "date",
+        label: "Date (UTC)",
+        mono: true,
+        sortValue: (m) =>
+          m.pds
+            ? `${String(m.pds.year).padStart(4, "0")}-${String(m.pds.month).padStart(2, "0")}-${String(m.pds.day).padStart(2, "0")} ${String(m.pds.hour).padStart(2, "0")}:${String(m.pds.minute).padStart(2, "0")}`
+            : "",
+        render: (m) => {
+          const dt = m.pds
+            ? `${String(m.pds.year).padStart(4, "0")}-${String(m.pds.month).padStart(2, "0")}-${String(m.pds.day).padStart(2, "0")} ${String(m.pds.hour).padStart(2, "0")}:${String(m.pds.minute).padStart(2, "0")}`
+            : "—";
+          return <span style={{ color: "var(--ms-text-2)" }}>{dt}</span>;
+        },
+      },
+    ],
+    [],
+  );
+
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const msgCount = computed.doc?.messages.length ?? 0;
     const gridLabel = activeMessage?.gds ? `${activeMessage.gds.ni}×${activeMessage.gds.nj}` : "—";
@@ -177,6 +242,7 @@ export const GribPanel: React.FC<LanguagePanelProps> = ({
             <div
               style={{
                 display: "flex",
+                flexWrap: "wrap",
                 gap: "6px",
                 padding: "6px 12px",
                 borderBottom: "1px solid var(--ms-border)",
@@ -207,60 +273,25 @@ export const GribPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "messages" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>#</th>
-                <th style={{ padding: "5px 6px" }}>Parameter</th>
-                <th style={{ padding: "5px 6px" }}>Level</th>
-                <th style={{ padding: "5px 6px" }}>Grid</th>
-                <th style={{ padding: "5px 6px" }}>Bits/Val</th>
-                <th style={{ padding: "5px 6px" }}>Date (UTC)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.messages ?? []).map((m) => {
-                const pMeta = m.pds ? lookupWmoParameterByCode(m.pds.parameterCode) : undefined;
-                const lMeta = m.pds ? lookupWmoLevelType(m.pds.levelType) : undefined;
-                const dt = m.pds
-                  ? `${String(m.pds.year).padStart(4, "0")}-${String(m.pds.month).padStart(2, "0")}-${String(m.pds.day).padStart(2, "0")} ${String(m.pds.hour).padStart(2, "0")}:${String(m.pds.minute).padStart(2, "0")}`
-                  : "—";
-                return (
-                  <tr
-                    key={m.index}
-                    onClick={() => {
-                      setSelectedMsgIdx(m.index);
-                      setActiveTab("map");
-                    }}
-                    style={{
-                      borderBottom: "1px solid var(--ms-divider)",
-                      fontFamily: "var(--ms-font-mono)",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <td style={{ padding: "4px 6px" }}>{m.index}</td>
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>
-                      {m.pds?.parameterName ?? pMeta?.mnemonic ?? m.pds?.parameterCode ?? "—"}
-                    </td>
-                    <td style={{ padding: "4px 6px" }}>
-                      {m.pds ? `${m.pds.levelValue} ${lMeta?.mnemonic ?? m.pds.levelType}` : "—"}
-                    </td>
-                    <td style={{ padding: "4px 6px" }}>{m.gds ? `${m.gds.ni}×${m.gds.nj}` : "—"}</td>
-                    <td style={{ padding: "4px 6px" }}>{m.bds?.bitsPerValue ?? "—"}</td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{dt}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={messages}
+          columns={messageColumns}
+          rowKey={(m) => `msg-${m.index}`}
+          onRowClick={(m) => {
+            setSelectedMsgIdx(m.index);
+            setActiveTab("map");
+            if (m.span?.startLine) host.onRevealLine?.(m.span.startLine);
+          }}
+          searchPlaceholder="Filter GRIB messages by parameter, level, or date…"
+          emptyMessage="No GRIB Edition 1 messages parsed."
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -271,28 +302,45 @@ export const GribPanel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No GRIB Edition 1 lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const clickable = Boolean(d.line && host.onRevealLine);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(d.line) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(d.line);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}
 
       {activeTab === "export" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           <pre
             style={{
               margin: 0,

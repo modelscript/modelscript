@@ -263,6 +263,13 @@ export function attachChildSymbolPorts(
 
     const parentSym = index.symbols.get(sym.parentId);
     if (!parentSym) continue;
+    // PortDefinition inside a Package/LibraryPackage is a type definition, not a port instance on the package boundary.
+    if (
+      sym.ruleName === "PortDefinition" &&
+      (parentSym.ruleName === "Package" || parentSym.ruleName === "LibraryPackage")
+    ) {
+      continue;
+    }
     const isStructuralParent =
       STRUCTURAL_KINDS.has(parentSym.ruleName) ||
       gfxConfig[parentSym.ruleName]?.role === "node" ||

@@ -14,6 +14,9 @@ import { decompressEmbedPayload } from "@modelscript/embed";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import type { LibraryDatabase } from "../database.js";
 import { JWT_SECRET, optionalAuth, requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
@@ -253,6 +256,9 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       if (theme) params.set("theme", theme);
       if (dialect) params.set("dialect", dialect);
       if (code && !modelscript && !artifactId) params.set("source", code);
+      if (typeof window !== "undefined" && window.location && window.location.origin) {
+        params.set("parentOrigin", window.location.origin);
+      }
       var qs = params.toString();
       return host + "/embed/editor" + (qs ? "?" + qs : "");
     }
@@ -298,7 +304,7 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       this._post({ type: "SET_PARAM", name: name, value: value });
     }
     simulate(options) {
-      this._post(Object.assign({ type: "TRIGGER_SIMULATE" }, options || {}));
+      this._post({ type: "TRIGGER_SIMULATE", options: options || {} });
     }
     setTheme(theme) {
       this._post({ type: "SET_THEME", theme: theme });
@@ -367,6 +373,28 @@ export function oembedRouter(database: LibraryDatabase): Router {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+
+    const apiRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const bundleCandidates = [
+      path.resolve(apiRoot, "../../packages/embed/dist/modelscript-embed.browser.js"),
+      path.resolve(apiRoot, "node_modules/@modelscript/embed/dist/modelscript-embed.browser.js"),
+    ];
+    for (const candidate of bundleCandidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const bundleSource = fs.readFileSync(candidate, "utf8");
+          if (bundleSource) {
+            const originBootstrap = `if(typeof globalThis!=="undefined"){globalThis.__MODELSCRIPT_EMBED_ORIGIN__=${JSON.stringify(origin)};}\n`;
+            res.send(`${originBootstrap}${bundleSource}`);
+            return;
+          }
+        }
+      } catch {
+        // Fall through to next candidate or standalone bundle fallback
+      }
+    }
+
     res.send(renderStandaloneEmbedBundle(origin));
   });
 

@@ -34,6 +34,8 @@ export const asn1Language = language({
 
   errorCodes: Asn1ErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     ModuleDefinition: ($) =>
       seq(

@@ -92,6 +92,8 @@ function parseCellCard(card: LogicalCard, deck: McnpDeck): void {
     deck.parseErrors.push({
       line: card.line,
       column: 1,
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
       message: `Incomplete cell card '${raw}'`,
     });
     return;
@@ -103,6 +105,8 @@ function parseCellCard(card: LogicalCard, deck: McnpDeck): void {
     deck.parseErrors.push({
       line: card.line,
       column: 1,
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
       message: `Invalid cell ID or material number in '${raw}'`,
     });
     return;
@@ -116,6 +120,8 @@ function parseCellCard(card: LogicalCard, deck: McnpDeck): void {
       deck.parseErrors.push({
         line: card.line,
         column: 1,
+        startOffset: card.startOffset,
+        endOffset: card.endOffset,
         message: `Missing numeric density for non-void cell ${id}`,
       });
       return;
@@ -154,6 +160,8 @@ function parseCellCard(card: LogicalCard, deck: McnpDeck): void {
       deck.parseErrors.push({
         line: card.line,
         column: 1,
+        startOffset: card.startOffset,
+        endOffset: card.endOffset,
         message: `Cell ${id} CSG error: ${err instanceof Error ? err.message : String(err)}`,
       });
     }
@@ -161,6 +169,8 @@ function parseCellCard(card: LogicalCard, deck: McnpDeck): void {
     deck.parseErrors.push({
       line: card.line,
       column: 1,
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
       message: `Cell ${id} is missing CSG geometry specification`,
     });
   }
@@ -212,7 +222,13 @@ function parseCellCard(card: LogicalCard, deck: McnpDeck): void {
   }
 
   if (deck.cells.has(id)) {
-    deck.duplicateCellIds.push({ id, line: card.line });
+    deck.duplicateCellIds.push({
+      id,
+      line: card.line,
+      column: 1,
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
+    });
   }
 
   const cell: McnpCellCard = {
@@ -301,7 +317,13 @@ function parseSurfaceCard(card: LogicalCard, deck: McnpDeck): void {
   }
 
   if (deck.surfaces.has(id)) {
-    deck.duplicateSurfaceIds.push({ id, line: card.line });
+    deck.duplicateSurfaceIds.push({
+      id,
+      line: card.line,
+      column: 1,
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
+    });
   }
 
   const surf: McnpSurfaceCard = {
@@ -423,7 +445,13 @@ function parseDataCard(card: LogicalCard, deck: McnpDeck): void {
     }
     const existing = deck.materials.get(matId);
     if (existing && existing.isotopes.length > 0) {
-      deck.duplicateMaterialIds.push({ id: matId, line: card.line });
+      deck.duplicateMaterialIds.push({
+        id: matId,
+        line: card.line,
+        column: 1,
+        startOffset: card.startOffset,
+        endOffset: card.endOffset,
+      });
     }
     deck.materials.set(matId, {
       id: matId,
@@ -460,6 +488,8 @@ function parseDataCard(card: LogicalCard, deck: McnpDeck): void {
       ikz: Math.trunc(nums[2]!),
       kct: Math.trunc(nums[3]!),
       line: card.line,
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
     };
     return;
   }
@@ -552,6 +582,14 @@ function parseDataCard(card: LogicalCard, deck: McnpDeck): void {
     const val = parseNumber(tokens[1] ?? "");
     deck.nps = val;
     deck.npsLine = card.line;
+    deck.npsSpan = {
+      line: card.line,
+      column: 1,
+      endLine: card.line,
+      endColumn: Math.max(2, card.endOffset - card.startOffset + 1),
+      startOffset: card.startOffset,
+      endOffset: card.endOffset,
+    };
     return;
   }
 
@@ -627,6 +665,21 @@ export function parseMcnpDeck(source: string): McnpDeck {
   let startIdx = 0;
   while (startIdx < rawLines.length && rawLines[startIdx]!.trim() === "") {
     startIdx++;
+  }
+
+  if (startIdx < rawLines.length) {
+    const firstRaw = rawLines[startIdx]!;
+    const firstStartOff = lineOffsets[startIdx] ?? 0;
+    const firstNonWs = Math.max(0, firstRaw.search(/\S/));
+    const trimmedEnd = Math.max(firstNonWs + 1, firstRaw.trimEnd().length);
+    deck.firstLineSpan = {
+      line: startIdx + 1,
+      column: firstNonWs + 1,
+      endLine: startIdx + 1,
+      endColumn: trimmedEnd + 1,
+      startOffset: firstStartOff + firstNonWs,
+      endOffset: firstStartOff + trimmedEnd,
+    };
   }
 
   if (startIdx < rawLines.length && !isFullLineComment(rawLines[startIdx]!)) {

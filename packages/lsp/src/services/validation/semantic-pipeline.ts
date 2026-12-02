@@ -17,6 +17,7 @@ import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
 import { hasWorkspaceLinter, runWorkspaceLinterForDocument } from "../workspace-linter-dispatch.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
+import { mapDiagnosticTags, normalizeRelatedInformation } from "./diagnostic-enrichment.js";
 import {
   asValidationEngineOps,
   type DiagnosticsFilterConfig,
@@ -122,7 +123,10 @@ export interface SemanticPipelineContext {
     textDocument?: TextDocument,
     plugin?: LanguagePlugin,
   ): Diagnostic[];
-  applyDiagnosticFilters(diagnostics: Diagnostic[]): Diagnostic[];
+  applyDiagnosticFilters(
+    diagnostics: Diagnostic[],
+    context?: { text?: string | undefined; langId?: string | undefined; uri?: string | undefined },
+  ): Diagnostic[];
   filterPendingStdlibDiagnostics?(diagnostics: Diagnostic[], langId: string, text: string): Diagnostic[];
   sendProjectTreeChanged(uri?: string): void;
   postValidateOwl2(
@@ -324,7 +328,11 @@ export async function finalizeCrossLanguageValidationImpl(
 
   if (isStale?.()) return diagnostics;
 
-  const finalDiags = ctx.applyDiagnosticFilters(deduplicateAllDiagnostics(diagnostics));
+  const finalDiags = ctx.applyDiagnosticFilters(deduplicateAllDiagnostics(diagnostics), {
+    text,
+    langId,
+    uri,
+  });
 
   if (!skipSend) {
     ctx.lastSemanticDiagnostics.set(uri, finalDiags);
@@ -601,15 +609,30 @@ export async function runUnifiedSemanticPipelineImpl(
         const end = posIdx?.charOffsetToPosition?.(endOff) ?? start;
         let severity: DiagnosticSeverity = DiagnosticSeverity.Warning;
         if (d.severity === "error") severity = DiagnosticSeverity.Error;
-        if (d.severity === "info") severity = DiagnosticSeverity.Information;
+        else if (d.severity === "info") severity = DiagnosticSeverity.Information;
+        else if (d.severity === "hint") severity = DiagnosticSeverity.Hint;
 
         const diagCode = d.code ?? d.lintName;
+        const ruleSlug = d.rule ?? d.lintName;
+        const tags = mapDiagnosticTags(d.tags, ruleSlug, d.message);
+        const relatedInformation = normalizeRelatedInformation(
+          d.relatedInformation,
+          uri,
+          posIdx?.charOffsetToPosition ? (off) => posIdx.charOffsetToPosition(off) : undefined,
+        );
         const incomingDiag: Diagnostic = {
           severity,
           range: { start, end },
           message: d.message,
           source: plugin?.name ? plugin.name.toLowerCase() : "modelscript",
           ...(diagCode !== undefined ? { code: diagCode } : {}),
+          ...(tags ? { tags } : {}),
+          ...(relatedInformation ? { relatedInformation } : {}),
+          data: {
+            langId,
+            ...(ruleSlug ? { rule: ruleSlug } : {}),
+            ...(d.lintName ? { lintName: d.lintName } : {}),
+          },
         };
 
         const isDuplicate = tryDeduplicateOrMergeSemanticDiagnostic(
@@ -654,6 +677,7 @@ export async function runUnifiedSemanticPipelineImpl(
       ctx.filterPendingStdlibDiagnostics
         ? ctx.filterPendingStdlibDiagnostics(dedupedEarly, langId, currentText)
         : dedupedEarly,
+      { text: currentText, langId, uri },
     );
     ctx.connection.sendDiagnostics({ uri, diagnostics: earlyDiags });
     ctx.sendProjectTreeChanged(uri);
@@ -776,6 +800,7 @@ export async function runUnifiedSemanticPipelineImpl(
       ctx.filterPendingStdlibDiagnostics
         ? ctx.filterPendingStdlibDiagnostics(dedupedFinal, langId, currentText)
         : dedupedFinal,
+      { text: currentText, langId, uri },
     );
     const unchangedFromEarly =
       diagnostics.length === earlyDiags.length &&
@@ -808,7 +833,11 @@ export async function runUnifiedSemanticPipelineImpl(
     ctx.connection.console.error(`[runUnifiedSemanticPipeline] Error for ${uri}: ${errMsg}\n${errObj?.stack ?? ""}`);
     if (!isStale()) {
       const rawDiagnostics = [...baseDiagnostics, ...newSemanticDiagnostics];
-      const diagnostics = ctx.applyDiagnosticFilters(deduplicateAllDiagnostics(rawDiagnostics));
+      const diagnostics = ctx.applyDiagnosticFilters(deduplicateAllDiagnostics(rawDiagnostics), {
+        text,
+        langId,
+        uri,
+      });
       ctx.connection.sendDiagnostics({ uri, diagnostics });
       ctx.sendProjectTreeChanged(uri);
     }

@@ -43,8 +43,16 @@ describe("@modelscript/jedec — Diagram SVG, Indexing, LSP & UI Panel", () => {
     assert.equal(validDiags.length, 0);
 
     const invalidDiags = validateJedec("QP20*\nF0*\nCFFFF*", "bad.jed");
-    assert.ok(invalidDiags.some((d) => d.code === "JED2001"));
+    const missingQf = invalidDiags.find((d) => d.code === "JED2001");
+    assert.ok(missingQf);
+    assert.equal(missingQf.rule, "missing-fuse-count");
     assert.ok(invalidDiags.some((d) => d.code === "JED3001"));
+
+    const overlapDiags = validateJedec("QP20*\nQF64*\nF0*\nL0000 11111111*\nL0004 00000000*\n", "overlap.jed");
+    const overlapDiag = overlapDiags.find((d) => d.code === "JED4002");
+    assert.ok(overlapDiag);
+    assert.equal(overlapDiag.rule, "overlapping-fuse-write");
+    assert.equal(overlapDiag.relatedInformation?.[0]?.line, 4);
 
     const symbols = getJedecDocumentSymbols(sampleSrc, "sample.jed");
     assert.equal(symbols.length, 1);

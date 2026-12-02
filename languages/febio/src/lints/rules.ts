@@ -168,59 +168,85 @@ export function computeElementSignedVolume(
   return elem.type === "tet4" ? detJ / 6.0 : detJ;
 }
 
+function febioRangeToRelated(
+  message: string,
+  range: {
+    startOffset: number;
+    endOffset: number;
+    startLine: number;
+    startColumn: number;
+    endLine: number;
+    endColumn: number;
+  },
+) {
+  return {
+    message,
+    startOffset: range.startOffset,
+    endOffset: range.endOffset,
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
+
 export function lintFebioDocument(doc: FebioDocument): FebioDiagnostic[] {
   const diagnostics: FebioDiagnostic[] = [];
 
   // ───────────────────────────────────────────────────────────────────────────
   // 1. M9410: Duplicate entity IDs (materials, nodes, elements, nodeSets, surfaces)
   // ───────────────────────────────────────────────────────────────────────────
-  const seenMatIds = new Set<string>();
+  const seenMatById = new Map<string, FebioMaterial>();
   const matById = new Map<string, FebioMaterial>();
   for (const mat of doc.materials) {
-    if (seenMatIds.has(mat.id)) {
+    const priorMat = seenMatById.get(mat.id);
+    if (priorMat) {
       diagnostics.push({
         code: FebioErrorCode.DUPLICATE_ENTITY_ID.code,
         rule: FebioErrorCode.DUPLICATE_ENTITY_ID.rule,
         severity: FebioErrorCode.DUPLICATE_ENTITY_ID.severity,
         message: FebioErrorCode.DUPLICATE_ENTITY_ID.message("material", mat.id),
         range: mat.range,
+        relatedInformation: [febioRangeToRelated(`Previous material '${priorMat.id}' defined here.`, priorMat.range)],
       });
     } else {
-      seenMatIds.add(mat.id);
+      seenMatById.set(mat.id, mat);
     }
     matById.set(mat.id, mat);
     if (mat.name) matById.set(mat.name, mat);
   }
 
-  const seenNodeIds = new Set<string>();
   const nodeById = new Map<string, FebioNode>();
   for (const node of doc.nodes) {
-    if (seenNodeIds.has(node.id)) {
+    const priorNode = nodeById.get(node.id);
+    if (priorNode) {
       diagnostics.push({
         code: FebioErrorCode.DUPLICATE_ENTITY_ID.code,
         rule: FebioErrorCode.DUPLICATE_ENTITY_ID.rule,
         severity: FebioErrorCode.DUPLICATE_ENTITY_ID.severity,
         message: FebioErrorCode.DUPLICATE_ENTITY_ID.message("node", node.id),
         range: node.range,
+        relatedInformation: [febioRangeToRelated(`Previous node '${priorNode.id}' defined here.`, priorNode.range)],
       });
     } else {
-      seenNodeIds.add(node.id);
+      nodeById.set(node.id, node);
     }
-    nodeById.set(node.id, node);
   }
 
-  const seenElemIds = new Set<string>();
+  const seenElemById = new Map<string, FebioElement>();
   for (const elem of doc.elements) {
-    if (seenElemIds.has(elem.id)) {
+    const priorElem = seenElemById.get(elem.id);
+    if (priorElem) {
       diagnostics.push({
         code: FebioErrorCode.DUPLICATE_ENTITY_ID.code,
         rule: FebioErrorCode.DUPLICATE_ENTITY_ID.rule,
         severity: FebioErrorCode.DUPLICATE_ENTITY_ID.severity,
         message: FebioErrorCode.DUPLICATE_ENTITY_ID.message("element", elem.id),
         range: elem.range,
+        relatedInformation: [febioRangeToRelated(`Previous element '${priorElem.id}' defined here.`, priorElem.range)],
       });
     } else {
-      seenElemIds.add(elem.id);
+      seenElemById.set(elem.id, elem);
     }
   }
 

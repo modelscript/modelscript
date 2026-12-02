@@ -21,6 +21,8 @@ export const slamLanguage = language({
 
   conflicts: ($) => [[$["_OptArgValue"]!, $["Identifier"]!, $["StateRef"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     Model: ($) =>
       repeat(

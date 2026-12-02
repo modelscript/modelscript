@@ -11,6 +11,19 @@
  * - `GPSS5xxx` — Simulation Control & Termination
  */
 
+export type GpssDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface GpssRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface GpssDiagnostic {
   code: number;
   id: string;
@@ -22,6 +35,8 @@ export interface GpssDiagnostic {
   startOffset?: number | undefined;
   endOffset?: number | undefined;
   entityName?: string | undefined;
+  tags?: GpssDiagnosticTag[] | undefined;
+  relatedInformation?: GpssRelatedLocation[] | undefined;
 }
 
 export const GpssErrorCode = {
@@ -147,6 +162,7 @@ export const GpssErrorCode = {
     id: "GPSS5006",
     rule: "unreachable-block",
     severity: "warning" as const,
+    tags: ["unnecessary"] as GpssDiagnosticTag[],
     message: (opcode: string, line: number) =>
       `Unreachable '${opcode}' block at line ${line} following unconditional transfer or termination without a label.`,
   },

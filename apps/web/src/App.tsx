@@ -111,6 +111,7 @@ const ModelScriptEditorPage = lazyWithRetry(() => import("./pages/ModelScriptEdi
 const PostActivityPage = lazyWithRetry(() => import("./pages/PostActivityPage"));
 const PostDetailPage = lazyWithRetry(() => import("./pages/PostDetailPage"));
 const ProfilePage = lazyWithRetry(() => import("./pages/ProfilePage"));
+const PublicDatabasePage = lazyWithRetry(() => import("./pages/PublicDatabasePage"));
 const ReferencesPage = lazyWithRetry(() => import("./pages/ReferencesPage"));
 const RenderArtifactPage = lazyWithRetry(() => import("./pages/RenderArtifactPage"));
 const RepositoryListPage = lazyWithRetry(() => import("./pages/RepositoryListPage"));
@@ -675,6 +676,7 @@ function App() {
                         }
                       />
                       <Route path="/explore" element={<ExplorePage />} />
+                      <Route path="/open-data" element={<PublicDatabasePage />} />
                       <Route
                         path="/arena"
                         element={hasMlArena ? <RlhfArenaHubPage /> : <Navigate to="/explore" replace />}

@@ -43,12 +43,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -81,11 +97,15 @@ const RECORD_TYPE_NAMES: Record<number, string> = {
 export function validateIhex(content: string, uri: string = "firmware.hex"): LspDiagnostic[] {
   const model = parseIhex(content, uri);
   const diags = lintIhex(model);
+  const lines = content.split(/\r?\n/);
 
   return diags.map((d) => {
     const line = Math.max(0, d.line - 1);
+    const rawLine = lines[line] ?? "";
+    const trimmedEnd = rawLine.trimEnd().length;
     const startChar = Math.max(0, d.column - 1);
-    const endChar = Math.max(startChar + 1, (d.endColumn ?? d.column + 1) - 1);
+    const endChar =
+      d.endColumn !== undefined ? Math.max(startChar + 1, d.endColumn - 1) : Math.max(startChar + 1, trimmedEnd);
     const severity: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
 
     return {
@@ -95,8 +115,11 @@ export function validateIhex(content: string, uri: string = "firmware.hex"): Lsp
       },
       severity,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "ihex",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

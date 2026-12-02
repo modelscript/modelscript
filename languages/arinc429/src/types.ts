@@ -72,6 +72,7 @@ export interface Arinc429ParseError {
   message: string;
   line: number;
   column: number;
+  endColumn?: number | undefined;
 }
 
 /**
@@ -90,6 +91,8 @@ export interface Arinc429Document {
   frames: Arinc429FrameEntry[];
   /** Parse errors encountered while reading the text. */
   parseErrors: Arinc429ParseError[];
+  /** Original source text (when parsed from text). */
+  rawText?: string | undefined;
 }
 
 /**
@@ -168,6 +171,11 @@ export interface Arinc429Diagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   labelOctal?: string | undefined;
 }
 

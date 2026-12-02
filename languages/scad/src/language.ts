@@ -687,6 +687,14 @@ export const scadLanguage = language({
         field("var", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
         semanticToken("operator", "="),
         field("range", $["Expression"]!),
+        repeat(
+          seq(
+            ",",
+            field("var", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+            semanticToken("operator", "="),
+            field("range", $["Expression"]!),
+          ),
+        ),
         ")",
         field("body", $["Statement"]!),
       ),
@@ -868,6 +876,14 @@ export const scadLanguage = language({
         field("var", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
         semanticToken("operator", "="),
         field("range", $["Expression"]!),
+        repeat(
+          seq(
+            ",",
+            field("var", semanticToken("variable", $["IDENTIFIER"]!, ["declaration"])),
+            semanticToken("operator", "="),
+            field("range", $["Expression"]!),
+          ),
+        ),
         ")",
         optional(seq(semanticToken("keyword", "if"), "(", field("condition", $["Expression"]!), ")")),
         field("body", $["Expression"]!),

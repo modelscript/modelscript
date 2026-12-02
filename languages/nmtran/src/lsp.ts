@@ -56,12 +56,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -79,42 +95,91 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+function getTrimmedLineBounds(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
+function getFirstNonEmptyLineRange(lines: readonly string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (raw.trim().length > 0) {
+      const bounds = getTrimmedLineBounds(lines, i);
+      return {
+        start: { line: i, character: bounds.start },
+        end: { line: i, character: bounds.end },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
 export function validateNmtran(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const doc = parseNmtran(text);
     const syntaxSpans = doc.syntaxErrors ?? collectWasmSyntaxErrors(getNmtranWasmParser().parse(text)?.rootNode);
-    const syntaxDiags: LspDiagnostic[] = syntaxSpans.map((sp) => ({
-      range: {
-        start: { line: Math.max(0, sp.startLine - 1), character: Math.max(0, sp.startColumn - 1) },
-        end: { line: Math.max(0, sp.endLine - 1), character: Math.max(0, sp.endColumn - 1) },
-      },
-      severity: 1,
-      code: "M9400",
-      source: "nmtran-parser",
-      message: sp.message,
-    }));
+    const syntaxDiags: LspDiagnostic[] = syntaxSpans.map((sp) => {
+      const startLine = Math.max(0, sp.startLine - 1);
+      const endLine = Math.max(startLine, sp.endLine - 1);
+      const startChar = Math.max(0, sp.startColumn - 1);
+      const endSpan = getTrimmedLineBounds(lines, endLine);
+      const rawEnd = Math.max(0, sp.endColumn - 1);
+      const endChar =
+        endLine === startLine ? Math.max(startChar + 1, Math.min(rawEnd || endSpan.end, endSpan.end)) : rawEnd;
+      return {
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        severity: 1,
+        code: "M9400",
+        rule: "syntax-error",
+        source: "nmtran-parser",
+        message: sp.message,
+      };
+    });
 
     const diags = lintNmtran(doc);
 
     const semanticDiags: LspDiagnostic[] = diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 12;
+      let range: LspRange;
+      if (d.range) {
+        const line = Math.max(0, d.range.startLine - 1);
+        const endLine = Math.max(line, d.range.endLine - 1);
+        const col = Math.max(0, d.range.startColumn - 1);
+        const endSpan = getTrimmedLineBounds(lines, endLine);
+        const endCol =
+          d.range.endColumn > 1 || endLine > line
+            ? Math.max(endLine === line ? col + 1 : 0, d.range.endColumn - 1)
+            : Math.max(col + 1, endSpan.end);
+        range = {
+          start: { line, character: col },
+          end: { line: endLine, character: endCol },
+        };
+      } else {
+        range = getFirstNonEmptyLineRange(lines);
+      }
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range,
         severity: sev,
         code: `M${d.code}`,
+        ...(d.rule ? { rule: d.rule } : {}),
         source: "nmtran-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
@@ -123,12 +188,10 @@ export function validateNmtran(text: string): LspDiagnostic[] {
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: getFirstNonEmptyLineRange(lines),
         severity: 1,
         code: "M9400",
+        rule: "parse-error",
         source: "nmtran-parser",
         message: `NMTRAN parse error: ${errMsg}`,
       },
@@ -140,21 +203,41 @@ export function getNmtranDocumentSymbols(text: string): LspDocumentSymbol[] {
   const doc = parseNmtran(text);
   const cs = doc.controlStream;
   const symbols: LspDocumentSymbol[] = [];
+  const lines = text.split(/\r?\n/);
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineEnd = (lines[lastLineIdx] ?? "").trimEnd().length;
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: Math.max(0, text.split("\n").length - 1), character: 0 },
+    end: { line: lastLineIdx, character: lastLineEnd },
+  };
+
+  const rangeFromAst = (r?: {
+    startLine: number;
+    startColumn: number;
+    endLine: number;
+    endColumn: number;
+  }): LspRange => {
+    if (!r) return getFirstNonEmptyLineRange(lines);
+    const startLine = Math.max(0, r.startLine - 1);
+    const endLine = Math.max(startLine, r.endLine - 1);
+    const startBounds = getTrimmedLineBounds(lines, startLine);
+    const endBounds = getTrimmedLineBounds(lines, endLine);
+    const startChar = r.startColumn > 1 ? Math.max(0, r.startColumn - 1) : startBounds.start;
+    const endChar =
+      r.endColumn > 1 || endLine > startLine
+        ? Math.max(endLine === startLine ? startChar + 1 : 0, r.endColumn - 1)
+        : endBounds.end;
+    return {
+      start: { line: startLine, character: startChar },
+      end: { line: endLine, character: endChar },
+    };
   };
 
   const children: LspDocumentSymbol[] = [];
 
   for (const c of cs.compartments) {
-    const startLine = c.range ? Math.max(0, c.range.startLine - 1) : 0;
-    const endLine = c.range ? Math.max(0, c.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = rangeFromAst(c.range);
     children.push({
       name: c.name,
       detail: `Compartment ${c.index}${c.defDose ? " (DEFDOSE)" : ""}${c.defObs ? " (DEFOBS)" : ""}`,
@@ -165,12 +248,7 @@ export function getNmtranDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const st of cs.pkStatements) {
-    const startLine = st.range ? Math.max(0, st.range.startLine - 1) : 0;
-    const endLine = st.range ? Math.max(0, st.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = rangeFromAst(st.range);
     children.push({
       name: st.lhs,
       detail: st.rhs,
@@ -181,12 +259,7 @@ export function getNmtranDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const th of cs.thetas) {
-    const startLine = th.range ? Math.max(0, th.range.startLine - 1) : 0;
-    const endLine = th.range ? Math.max(0, th.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = rangeFromAst(th.range);
     children.push({
       name: `THETA(${th.index})`,
       detail: `init=${th.init}${th.name ? ` (${th.name})` : ""}`,
@@ -201,7 +274,7 @@ export function getNmtranDocumentSymbols(text: string): LspDocumentSymbol[] {
     detail: `NMTRAN (${cs.subroutines.advan || "CUSTOM"} / ${cs.subroutines.trans}, ${cs.thetas.length} THETAs)`,
     kind: LspSymbolKind.Package,
     range: rootRange,
-    selectionRange: rootRange,
+    selectionRange: getFirstNonEmptyLineRange(lines),
     children,
   });
 

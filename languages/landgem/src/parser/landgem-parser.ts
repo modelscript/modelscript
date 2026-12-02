@@ -3,10 +3,32 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync } from "@modelscript/landgem/wasm-parser";
 import { cstLineText, groupAllCstTokensByLine } from "@modelscript/runtime";
-import type { DigesterParameters, LandfillSite, LandgemModel, LandgemParameters, WasteCohort } from "../types.js";
+import type {
+  DigesterParameters,
+  LandfillSite,
+  LandgemModel,
+  LandgemParameters,
+  SourceSpan,
+  WasteCohort,
+} from "../types.js";
 
 function getLandgemWasmParser() {
   return getOrLoadLanguageWasmParser("landgem", import.meta.url, createWasmParserSync);
+}
+
+function makeLineSpan(rawLines: string[], rowZero: number): SourceSpan {
+  const raw = rawLines[rowZero] ?? "";
+  const code = raw.replace(/(#|!|\/\/).*$/, "");
+  const trimmedEnd = code.trimEnd().length;
+  const firstNonWs = code.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = Math.max(startChar + 1, trimmedEnd);
+  return {
+    line: rowZero + 1,
+    col: startChar + 1,
+    endLine: rowZero + 1,
+    endCol: endChar + 1,
+  };
 }
 
 /**
@@ -15,6 +37,7 @@ function getLandgemWasmParser() {
 export function parseLandgem(content: string): LandgemModel {
   const cstTree = getLandgemWasmParser().parse(content);
   const cstLines = groupAllCstTokensByLine(cstTree?.rootNode);
+  const rawLines = content.split(/\r?\n/);
 
   const sites: LandfillSite[] = [];
   const digesters: DigesterParameters[] = [];
@@ -30,6 +53,7 @@ export function parseLandgem(content: string): LandgemModel {
 
     const tokens = line.split(/\s+/);
     const key = tokens[0]!.toUpperCase();
+    const span = makeLineSpan(rawLines, i);
 
     if (key === "SITE") {
       inWasteBlock = false;
@@ -48,6 +72,8 @@ export function parseLandgem(content: string): LandgemModel {
         params: defaultParams,
         cohorts: [],
         line: i + 1,
+        span,
+        fieldSpans: {},
       };
       sites.push(currentSite);
       currentDigester = null;
@@ -66,6 +92,8 @@ export function parseLandgem(content: string): LandgemModel {
         feedCodGL: 40.0,
         ph: 7.2,
         line: i + 1,
+        span,
+        fieldSpans: {},
       };
       digesters.push(currentDigester);
       currentSite = null;
@@ -94,6 +122,7 @@ export function parseLandgem(content: string): LandgemModel {
           year: yr,
           massMg: mass,
           line: i + 1,
+          span,
         };
         if (currentSite) {
           currentSite.cohorts.push(cohort);
@@ -107,6 +136,8 @@ export function parseLandgem(content: string): LandgemModel {
               params: { l0: 100.0, k: 0.04, nmocPpmv: 600.0, methaneContentPercent: 50.0 },
               cohorts: [],
               line: 1,
+              span: makeLineSpan(rawLines, 0),
+              fieldSpans: {},
             };
             sites.push(currentSite);
           }
@@ -120,12 +151,16 @@ export function parseLandgem(content: string): LandgemModel {
     if (currentSite) {
       if (key === "OPEN" && tokens[1]) {
         currentSite.openYear = parseInt(tokens[1], 10);
+        if (currentSite.fieldSpans) currentSite.fieldSpans["open"] = span;
       } else if (key === "CLOSE" && tokens[1]) {
         currentSite.closeYear = parseInt(tokens[1], 10);
+        if (currentSite.fieldSpans) currentSite.fieldSpans["close"] = span;
       } else if (key === "L0" && tokens[1]) {
         currentSite.params.l0 = parseFloat(tokens[1]);
+        if (currentSite.fieldSpans) currentSite.fieldSpans["l0"] = span;
       } else if (key === "K" && tokens[1]) {
         currentSite.params.k = parseFloat(tokens[1]);
+        if (currentSite.fieldSpans) currentSite.fieldSpans["k"] = span;
       } else if (key === "NMOC" && tokens[1]) {
         currentSite.params.nmocPpmv = parseFloat(tokens[1]);
       } else if ((key === "METHANE_PERCENT" || key === "METHANE") && tokens[1]) {
@@ -145,6 +180,7 @@ export function parseLandgem(content: string): LandgemModel {
         currentDigester.feedCodGL = parseFloat(tokens[1]);
       } else if (key === "PH" && tokens[1]) {
         currentDigester.ph = parseFloat(tokens[1]);
+        if (currentDigester.fieldSpans) currentDigester.fieldSpans["ph"] = span;
       } else if (key === "REMOVAL_EFFICIENCY" && tokens[1]) {
         currentDigester.codRemovalEfficiency = parseFloat(tokens[1]);
       }

@@ -172,7 +172,10 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
   }
 
   // 2. Duplicate geometry labels (APT2001) + track defined labels in declaration order
-  const definedLabels = new Set<string>();
+  const definedLabels = new Map<
+    string,
+    { line: number; column: number; endLine: number; endColumn: number; startOffset: number; endOffset: number }
+  >();
   const allDefinedLabels = new Set<string>([...program.geometries.keys(), ...program.scalars.keys()]);
   const scalarValues = new Map<string, number>();
 
@@ -208,7 +211,8 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
     }
 
     if (stmt.stmtKind === "geometry") {
-      if (definedLabels.has(stmt.label)) {
+      const prevGeom = definedLabels.get(stmt.label);
+      if (prevGeom) {
         const def = AptErrorCode.DUPLICATE_GEOMETRY_LABEL;
         diags.push({
           code: def.code,
@@ -223,6 +227,17 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
           startOffset: stmt.startOffset,
           endOffset: stmt.endOffset,
           symbol: stmt.label,
+          relatedInformation: [
+            {
+              message: `Previous geometry definition '${stmt.label}' here.`,
+              startOffset: prevGeom.startOffset,
+              endOffset: prevGeom.endOffset,
+              line: prevGeom.line,
+              col: prevGeom.column,
+              endLine: prevGeom.endLine,
+              endCol: prevGeom.endColumn,
+            },
+          ],
         });
       }
 
@@ -249,7 +264,16 @@ export function lintApt(input: AptProgram | string): AptDiagnostic[] {
         }
       }
 
-      definedLabels.add(stmt.label);
+      if (!prevGeom) {
+        definedLabels.set(stmt.label, {
+          line: stmt.line,
+          column: stmt.column,
+          endLine: stmt.endLine,
+          endColumn: stmt.endColumn,
+          startOffset: stmt.startOffset,
+          endOffset: stmt.endOffset,
+        });
+      }
       continue;
     }
 

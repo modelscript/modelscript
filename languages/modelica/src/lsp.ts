@@ -13,7 +13,7 @@
  */
 
 import type { DiagramApplyEditsResult, DiagramData, DiagramEditAction } from "@modelscript/diagram/protocol";
-import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
+import type { LintDiagnostic, QueryDB, SymbolEntry } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -649,22 +649,176 @@ export function analyzeModelicaBlt(code: string) {
   return parseModelicaModelForPanel(code).blt;
 }
 
+export interface LspPosition {
+  line: number;
+  character: number;
+}
+
+export interface LspRange {
+  start: LspPosition;
+  end: LspPosition;
+}
+
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
+export interface LspDiagnostic {
+  range: LspRange;
+  severity: 1 | 2 | 3 | 4;
+  code: number | string;
+  rule?: string | undefined;
+  source: string;
+  message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
+}
+
+function computeModelicaLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function modelicaOffsetToPos(lineStarts: readonly number[], offset: number): LspPosition {
+  const clamped = Math.max(0, offset);
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= clamped) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, clamped - lineStarts[line]!) };
+}
+
+function getModelicaTrimmedLineBounds(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
+export async function validateModelica(code: string, uri = "model.mo"): Promise<LspDiagnostic[]> {
+  const lines = code.split(/\r?\n/);
+  const lineStarts = computeModelicaLineStarts(code);
+  const { allModelicaLints } = await import("./lints/index.js");
+  const { getModelicaErrorCodeDef } = await import("./errors.js");
+
+  try {
+    const needsMsl = /\bModelica\./.test(code);
+    const ctx = await getModelicaContext(needsMsl);
+    ctx.load(code, uri);
+    const lintDiags: LintDiagnostic[] = await ctx.queryEngine.runAllLintsAsync(uri);
+
+    return lintDiags.map((d) => {
+      const start = modelicaOffsetToPos(lineStarts, d.startOffset);
+      const rawEnd = modelicaOffsetToPos(lineStarts, Math.max(d.startOffset + 1, d.endOffset));
+      const end =
+        rawEnd.line === start.line && rawEnd.character <= start.character
+          ? {
+              line: start.line,
+              character: Math.max(start.character + 1, getModelicaTrimmedLineBounds(lines, start.line).end),
+            }
+          : rawEnd;
+      const severity: 1 | 2 | 3 | 4 =
+        d.severity === "error" ? 1 : d.severity === "warning" ? 2 : d.severity === "hint" ? 4 : 3;
+      const matchedLint = d.lintName ? allModelicaLints[d.lintName] : undefined;
+      const matchedErrorDef = d.code !== undefined ? getModelicaErrorCodeDef(d.code) : undefined;
+      const rule = d.rule ?? matchedErrorDef?.rule ?? d.lintName;
+      const tags: LspDiagnosticTag[] | undefined =
+        d.tags && d.tags.length > 0
+          ? d.tags
+          : matchedLint?.tags && matchedLint.tags.length > 0
+            ? matchedLint.tags
+            : undefined;
+      const relatedInformation: LspDiagnosticRelatedInformation[] | undefined =
+        d.relatedInformation && d.relatedInformation.length > 0
+          ? d.relatedInformation.map((rel) => ({
+              message: rel.message,
+              ...(rel.uri !== undefined ? { uri: rel.uri } : {}),
+              ...(rel.startOffset !== undefined ? { startOffset: rel.startOffset } : {}),
+              ...(rel.endOffset !== undefined ? { endOffset: rel.endOffset } : {}),
+            }))
+          : undefined;
+
+      return {
+        range: { start, end },
+        severity,
+        code: d.code !== undefined ? `M${d.code}` : (rule ?? "M0000"),
+        ...(rule ? { rule } : {}),
+        source: "modelscript-modelica",
+        message: d.message,
+        ...(tags && tags.length > 0 ? { tags } : {}),
+        ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
+      };
+    });
+  } catch (err: unknown) {
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+    const lineIdx = firstNonEmpty >= 0 ? firstNonEmpty : 0;
+    const bounds = getModelicaTrimmedLineBounds(lines, lineIdx);
+    return [
+      {
+        range: {
+          start: { line: lineIdx, character: bounds.start },
+          end: { line: lineIdx, character: bounds.end },
+        },
+        severity: 1,
+        code: "M1001",
+        rule: "parse-error",
+        source: "modelscript-modelica",
+        message: `Modelica validation error: ${err instanceof Error ? err.message : String(err)}`,
+      },
+    ];
+  }
+}
+
 export function getModelicaDocumentSymbols(code: string) {
   const parsed = parseModelicaModelForPanel(code);
-  const children = parsed.components.map((c) => ({
-    name: c.name,
-    detail: c.typeName,
-    kind: c.variability === "parameter" || c.variability === "constant" ? 14 : 13,
-    range: {
-      start: { line: Math.max(0, c.startLine - 1), character: 0 },
-      end: { line: Math.max(0, c.endLine - 1), character: 1 },
-    },
-    selectionRange: {
-      start: { line: Math.max(0, c.startLine - 1), character: 0 },
-      end: { line: Math.max(0, c.endLine - 1), character: c.name.length },
-    },
-  }));
+  const lines = code.split(/\r?\n/);
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineEnd = Math.max(1, (lines[lastLineIdx] ?? "").trimEnd().length);
+  const children = parsed.components.map((c) => {
+    const startLine = Math.max(0, c.startLine - 1);
+    const endLine = Math.max(startLine, c.endLine - 1);
+    const startBounds = getModelicaTrimmedLineBounds(lines, startLine);
+    const endBounds = getModelicaTrimmedLineBounds(lines, endLine);
+    const startRaw = lines[startLine] ?? "";
+    const nameCol = startRaw.indexOf(c.name);
+    const selStart = nameCol >= 0 ? nameCol : startBounds.start;
+    const selEnd = nameCol >= 0 ? nameCol + c.name.length : Math.max(selStart + 1, selStart + c.name.length);
+    return {
+      name: c.name,
+      detail: c.typeName,
+      kind: c.variability === "parameter" || c.variability === "constant" ? 14 : 13,
+      range: {
+        start: { line: startLine, character: startBounds.start },
+        end: { line: endLine, character: endBounds.end },
+      },
+      selectionRange: {
+        start: { line: startLine, character: selStart },
+        end: { line: startLine, character: selEnd },
+      },
+    };
+  });
 
+  const firstBounds = getModelicaTrimmedLineBounds(lines, 0);
+  const headerRaw = lines[0] ?? "";
+  const headerNameIdx = parsed.className ? headerRaw.indexOf(parsed.className) : -1;
   return [
     {
       name: parsed.className,
@@ -672,11 +826,14 @@ export function getModelicaDocumentSymbols(code: string) {
       kind: 5,
       range: {
         start: { line: 0, character: 0 },
-        end: { line: Math.max(0, code.split(/\r?\n/).length - 1), character: 1 },
+        end: { line: lastLineIdx, character: lastLineEnd },
       },
       selectionRange: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: parsed.className.length },
+        start: { line: 0, character: headerNameIdx >= 0 ? headerNameIdx : firstBounds.start },
+        end: {
+          line: 0,
+          character: headerNameIdx >= 0 ? headerNameIdx + parsed.className.length : firstBounds.end,
+        },
       },
       children,
     },

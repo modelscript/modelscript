@@ -821,7 +821,7 @@ function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId
   });
 
   monaco.languages.registerCompletionItemProvider(langId, {
-    triggerCharacters: [".", ":", "$", "@"],
+    triggerCharacters: [".", ":", "$", "@", "<", "/", " "],
     async provideCompletionItems(model, position) {
       try {
         const res = await getCompletionDocsLsp(model.uri.toString(), position.lineNumber - 1, position.column - 1);
@@ -836,21 +836,49 @@ function ensureLanguageRegistered(monaco: typeof import("monaco-editor"), langId
           word.endColumn,
         );
 
-        const suggestions: import("monaco-editor").languages.CompletionItem[] = rawItems.slice(0, 80).map((it) => ({
-          label: String(it.label ?? ""),
-          kind: typeof it.kind === "number" ? it.kind : monaco.languages.CompletionItemKind.Text,
-          detail: it.detail ? String(it.detail) : undefined,
-          documentation:
-            typeof it.documentation === "string"
-              ? it.documentation
-              : it.documentation?.value
-                ? String(it.documentation.value)
+        const suggestions: import("monaco-editor").languages.CompletionItem[] = rawItems.slice(0, 80).map((it) => {
+          const itemAny = it as {
+            label?: string;
+            kind?: number;
+            detail?: string;
+            documentation?: string | { value?: string };
+            insertText?: string;
+            insertTextFormat?: number;
+            sortText?: string;
+            filterText?: string;
+            textEdit?: {
+              range?: { start: { line: number; character: number }; end: { line: number; character: number } };
+              newText?: string;
+            };
+          };
+          const editRange = itemAny.textEdit?.range
+            ? new monaco.Range(
+                itemAny.textEdit.range.start.line + 1,
+                itemAny.textEdit.range.start.character + 1,
+                itemAny.textEdit.range.end.line + 1,
+                itemAny.textEdit.range.end.character + 1,
+              )
+            : defaultRange;
+          return {
+            label: String(itemAny.label ?? ""),
+            kind: typeof itemAny.kind === "number" ? itemAny.kind : monaco.languages.CompletionItemKind.Text,
+            detail: itemAny.detail ? String(itemAny.detail) : undefined,
+            documentation:
+              typeof itemAny.documentation === "string"
+                ? itemAny.documentation
+                : itemAny.documentation?.value
+                  ? String(itemAny.documentation.value)
+                  : undefined,
+            insertText: String(itemAny.textEdit?.newText ?? itemAny.insertText ?? itemAny.label ?? ""),
+            insertTextRules:
+              itemAny.insertTextFormat === 2
+                ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet
                 : undefined,
-          insertText: String(it.insertText ?? it.label ?? ""),
-          insertTextRules:
-            it.insertTextFormat === 2 ? monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet : undefined,
-          range: defaultRange,
-        }));
+            sortText: itemAny.sortText,
+            filterText: itemAny.filterText,
+            range: editRange,
+          };
+        });
         return { suggestions };
       } catch {
         return { suggestions: [] };

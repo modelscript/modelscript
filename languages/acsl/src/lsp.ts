@@ -69,6 +69,20 @@ export interface LspDiagnostic {
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -176,45 +190,91 @@ function cstLineAt(index: AcslCstLineIndex, row: number): string {
   return entry ? " ".repeat(entry.startCol) + entry.text : "";
 }
 
+function offsetToPosition(content: string, offset: number): LspPosition {
+  const clamped = Math.max(0, Math.min(offset, content.length));
+  let line = 0;
+  let lineStart = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (content.charCodeAt(i) === 10) {
+      line++;
+      lineStart = i + 1;
+    }
+  }
+  return { line, character: clamped - lineStart };
+}
+
 function lineRange(lineNum: number, index: AcslCstLineIndex): LspRange {
   const zeroLine = Math.max(0, lineNum - 1);
   const entry = index.byRow.get(zeroLine);
+  const startChar = entry?.startCol ?? 0;
+  const endChar = entry ? entry.endCol : startChar;
   return {
-    start: { line: zeroLine, character: entry?.startCol ?? 0 },
-    end: { line: zeroLine, character: Math.max((entry?.startCol ?? 0) + 1, entry?.endCol ?? 1) },
+    start: { line: zeroLine, character: startChar },
+    end: { line: zeroLine, character: endChar },
   };
 }
 
 /**
  * Validates an ACSL document and returns LSP diagnostics.
  */
-export function validateAcsl(content: string, _uri: string = "model.csl"): LspDiagnostic[] {
+export function validateAcsl(content: string, uri: string = "model.csl"): LspDiagnostic[] {
   const program = parseAcsl(content);
   const diags = lintAcsl(program);
   const cstIndex = buildAcslCstLineIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   return diags.map((d) => {
     const lineIdx = d.line ? Math.max(0, d.line - 1) : 0;
-    const lineText = cstLineAt(cstIndex, lineIdx);
+    const rawLine = rawLines[lineIdx] ?? "";
+    const lineText = cstLineAt(cstIndex, lineIdx) || rawLine;
     const entry = cstIndex.byRow.get(lineIdx);
-    let startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-    let endChar = entry?.endCol ?? lineText.length;
+    const trimmedStart = Math.max(0, rawLine.search(/\S/));
+    const trimmedEnd = rawLine.trimEnd().length;
+    let startPos: LspPosition = {
+      line: lineIdx,
+      character: d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? trimmedStart),
+    };
+    let endPos: LspPosition = {
+      line: lineIdx,
+      character: entry?.endCol ?? Math.max(startPos.character, trimmedEnd),
+    };
+
     if (d.symbol) {
       const idx = lineText.toUpperCase().indexOf(d.symbol.toUpperCase());
       if (idx >= 0) {
-        startChar = idx;
-        endChar = idx + d.symbol.length;
+        startPos = { line: lineIdx, character: idx };
+        endPos = { line: lineIdx, character: idx + d.symbol.length };
       }
+    } else if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+      startPos = offsetToPosition(content, d.startOffset);
+      endPos = offsetToPosition(content, d.endOffset);
     }
+
+    const relatedInformation = d.relatedInformation?.map((rel) => {
+      const rStart = rel.startOffset !== undefined ? offsetToPosition(content, rel.startOffset) : undefined;
+      const rEnd = rel.endOffset !== undefined ? offsetToPosition(content, rel.endOffset) : undefined;
+      return {
+        ...rel,
+        uri: rel.uri ?? uri,
+        ...(rel.line === undefined && rStart ? { line: rStart.line + 1 } : {}),
+        ...(rel.col === undefined && rStart ? { col: rStart.character + 1 } : {}),
+        ...(rel.endLine === undefined && rEnd ? { endLine: rEnd.line + 1 } : {}),
+        ...(rel.endCol === undefined && rEnd ? { endCol: rEnd.character + 1 } : {}),
+      };
+    });
+
     return {
       range: {
-        start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: Math.max(startChar + 1, endChar) },
+        start: startPos,
+        end: endPos,
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
       source: "modelscript-acsl",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
     };
   });
 }

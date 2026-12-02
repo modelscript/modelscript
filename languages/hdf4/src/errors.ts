@@ -133,4 +133,7 @@ export interface Hdf4Diagnostic {
   objectName?: string | undefined;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }

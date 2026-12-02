@@ -1,0 +1,60 @@
+name: libc
+version: "11.0.0"
+language: c
+category: library
+license: AGPL-3.0-or-later
+description: "ISO C11/C17 + POSIX.1-2017 Cleanroom Standard Library (libc)"
+includeDir: include
+profiles:
+  freestanding:
+    - stddef.h
+    - stdint.h
+    - stdbool.h
+    - limits.h
+    - float.h
+    - stdarg.h
+    - stdalign.h
+    - stdnoreturn.h
+    - iso646.h
+  hosted:
+    - stdio.h
+    - stdlib.h
+    - string.h
+    - math.h
+    - ctype.h
+    - errno.h
+    - time.h
+    - assert.h
+    - inttypes.h
+    - signal.h
+    - stdatomic.h
+    - complex.h
+    - fenv.h
+    - tgmath.h
+    - setjmp.h
+    - locale.h
+    - wchar.h
+    - wctype.h
+    - uchar.h
+    - threads.h
+  posix:
+    - sys/types.h
+    - sys/time.h
+    - sys/stat.h
+    - sys/mman.h
+    - sys/ioctl.h
+    - sys/select.h
+    - sys/wait.h
+    - sys/socket.h
+    - netinet/in.h
+    - arpa/inet.h
+    - unistd.h
+    - fcntl.h
+    - pthread.h
+    - strings.h
+    - poll.h
+    - semaphore.h
+    - dirent.h
+    - termios.h
+    - getopt.h
+    - regex.h

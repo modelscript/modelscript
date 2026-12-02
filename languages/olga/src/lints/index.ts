@@ -24,12 +24,33 @@ import { evaluateAsphalteneRisk } from "../solver/asphaltene.js";
 import { evaluateSourCorrosionIntegrity } from "../solver/sour-corrosion.js";
 import type { OlgaModel } from "../types.js";
 
+export type OlgaDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface OlgaRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface OlgaDiagnostic {
   code: string;
   rule: string;
   severity: "error" | "warning" | "info";
   message: string;
   target?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  column?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+  tags?: OlgaDiagnosticTag[] | undefined;
+  relatedInformation?: OlgaRelatedLocation[] | undefined;
 }
 
 export function lintOlgaModel(

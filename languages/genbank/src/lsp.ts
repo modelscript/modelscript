@@ -56,12 +56,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number | string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -79,7 +93,18 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
+function trimmedLineSpan(lines: string[], lineIdx: number): { line: number; startChar: number; endChar: number } {
+  const safeLine = Math.max(0, Math.min(Math.max(0, lines.length - 1), lineIdx));
+  const raw = lines[safeLine] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, raw.length);
+  return { line: safeLine, startChar, endChar };
+}
+
 export function validateGenbank(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getGenbankWasmParser().parse(text);
     const syntaxDiags: LspDiagnostic[] = collectWasmSyntaxErrors(cstTree?.rootNode).map((err) => ({
@@ -89,18 +114,22 @@ export function validateGenbank(text: string): LspDiagnostic[] {
       },
       severity: 1,
       code: "M9350",
+      rule: "syntax-error",
       source: "genbank-parser",
       message: err.message,
     }));
     if (syntaxDiags.length === 0 && cstTree?.rootNode?.hasError) {
       const ep = cstTree.rootNode.endPosition ?? { row: 0, column: 0 };
+      const errSpan = trimmedLineSpan(lines, ep.row);
+      const endChar = Math.max(errSpan.startChar + 1, Math.min(errSpan.endChar, ep.column));
       syntaxDiags.push({
         range: {
-          start: { line: Math.max(0, ep.row), character: Math.max(0, ep.column - 1) },
-          end: { line: Math.max(0, ep.row), character: Math.max(1, ep.column) },
+          start: { line: errSpan.line, character: errSpan.startChar },
+          end: { line: errSpan.line, character: endChar },
         },
         severity: 1,
         code: "M9350",
+        rule: "syntax-error",
         source: "genbank-parser",
         message: "Syntax error: incomplete or unclosed GenBank/FASTA record.",
       });
@@ -111,9 +140,12 @@ export function validateGenbank(text: string): LspDiagnostic[] {
 
     const semanticDiags: LspDiagnostic[] = diags.map((d) => {
       const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 12;
+      const lineSpan = trimmedLineSpan(lines, line);
+      const col = d.range ? Math.max(0, d.range.startColumn - 1) : lineSpan.startChar;
+      const endLine = d.range ? Math.max(line, d.range.endLine - 1) : lineSpan.line;
+      const endLineSpan = trimmedLineSpan(lines, endLine);
+      const rawEndCol = d.range ? Math.max(0, d.range.endColumn - 1) : endLineSpan.endChar;
+      const endCol = endLine === line ? Math.max(col + 1, rawEndCol) : rawEndCol;
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
@@ -128,20 +160,27 @@ export function validateGenbank(text: string): LspDiagnostic[] {
         code: `M${d.code}`,
         source: "genbank-linter",
         message: d.message,
+        ...(d.rule !== undefined ? { rule: d.rule } : {}),
+        ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
     return [...syntaxDiags, ...semanticDiags];
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstSpan = trimmedLineSpan(lines, 0);
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: firstSpan.line, character: firstSpan.startChar },
+          end: { line: firstSpan.line, character: firstSpan.endChar },
         },
         severity: 1,
         code: "M9350",
+        rule: "syntax-error",
         source: "genbank-parser",
         message: `GenBank/FASTA parse error: ${errMsg}`,
       },

@@ -4,6 +4,19 @@
  * Diagnostic error codes for `@modelscript/csmp` (CSMP1001–CSMP5006).
  */
 
+export type CsmpDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface CsmpRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export const CsmpErrorCode = {
   SYNTAX_ERROR: {
     code: 1001,
@@ -104,6 +117,7 @@ export const CsmpErrorCode = {
     id: "CSMP5005",
     rule: "unused-parameter",
     severity: "info" as const,
+    tags: ["unnecessary"] as CsmpDiagnosticTag[],
     message: (name: string) => `Declared parameter or constant '${name}' is never referenced.`,
   },
   UNKNOWN_FUNCTION: {

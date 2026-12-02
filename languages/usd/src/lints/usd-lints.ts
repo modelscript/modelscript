@@ -4,6 +4,7 @@
  * @modelscript/usd — OpenUSD & UsdPhysics Semantic Linter.
  */
 
+import { UsdErrorCode } from "../errors.js";
 import type { SourceRange, UsdDiagnostic, UsdStage } from "../types.js";
 
 const DEFAULT_RANGE: SourceRange = { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 };
@@ -15,9 +16,10 @@ export function lintUsdStage(stage: UsdStage): UsdDiagnostic[] {
   if (stage.metadata.upAxis && stage.metadata.upAxis !== "Y" && stage.metadata.upAxis !== "Z") {
     const firstPrim = stage.prims.values().next().value;
     diagnostics.push({
-      code: "USD1003",
-      severity: "error",
-      message: `Invalid stage upAxis '${stage.metadata.upAxis}'. OpenUSD requires 'Y' or 'Z'.`,
+      code: UsdErrorCode.INVALID_UP_AXIS.code,
+      rule: UsdErrorCode.INVALID_UP_AXIS.rule,
+      severity: UsdErrorCode.INVALID_UP_AXIS.severity,
+      message: UsdErrorCode.INVALID_UP_AXIS.message(stage.metadata.upAxis),
       range: firstPrim?.range ?? DEFAULT_RANGE,
     });
   }
@@ -28,9 +30,10 @@ export function lintUsdStage(stage: UsdStage): UsdDiagnostic[] {
     const massAttr = prim.attributes.get("physics:mass");
     if (massAttr && typeof massAttr.value === "number" && massAttr.value <= 0) {
       diagnostics.push({
-        code: "USD1004",
-        severity: "error",
-        message: `Physics mass for '${prim.name}' must be strictly positive (found: ${massAttr.value}).`,
+        code: UsdErrorCode.NON_POSITIVE_MASS.code,
+        rule: UsdErrorCode.NON_POSITIVE_MASS.rule,
+        severity: UsdErrorCode.NON_POSITIVE_MASS.severity,
+        message: UsdErrorCode.NON_POSITIVE_MASS.message(prim.name, massAttr.value),
         range: massAttr.range ?? prim.range ?? DEFAULT_RANGE,
       });
     }
@@ -41,9 +44,10 @@ export function lintUsdStage(stage: UsdStage): UsdDiagnostic[] {
       for (const val of inertiaAttr.value) {
         if (typeof val === "number" && val < 0) {
           diagnostics.push({
-            code: "USD1005",
-            severity: "error",
-            message: `Diagonal inertia components for '${prim.name}' must be non-negative (found: ${val}).`,
+            code: UsdErrorCode.NEGATIVE_INERTIA.code,
+            rule: UsdErrorCode.NEGATIVE_INERTIA.rule,
+            severity: UsdErrorCode.NEGATIVE_INERTIA.severity,
+            message: UsdErrorCode.NEGATIVE_INERTIA.message(prim.name, val),
             range: inertiaAttr.range ?? prim.range ?? DEFAULT_RANGE,
           });
           break;
@@ -57,9 +61,10 @@ export function lintUsdStage(stage: UsdStage): UsdDiagnostic[] {
         if (target && target.startsWith("/")) {
           if (!stage.prims.has(target)) {
             diagnostics.push({
-              code: "USD1002",
-              severity: "error",
-              message: `Relationship '${rel.name}' on '${prim.name}' targets non-existent prim '<${target}>'.`,
+              code: UsdErrorCode.DANGLING_RELATIONSHIP_TARGET.code,
+              rule: UsdErrorCode.DANGLING_RELATIONSHIP_TARGET.rule,
+              severity: UsdErrorCode.DANGLING_RELATIONSHIP_TARGET.severity,
+              message: UsdErrorCode.DANGLING_RELATIONSHIP_TARGET.message(rel.name, prim.name, target),
               range: rel.range ?? prim.range ?? DEFAULT_RANGE,
             });
           }
@@ -80,9 +85,10 @@ export function lintUsdStage(stage: UsdStage): UsdDiagnostic[] {
         lowerAttr.value > upperAttr.value
       ) {
         diagnostics.push({
-          code: "USD1006",
-          severity: "error",
-          message: `Inverted joint limits on '${prim.name}': lowerLimit (${lowerAttr.value}) > upperLimit (${upperAttr.value}).`,
+          code: UsdErrorCode.INVERTED_JOINT_LIMITS.code,
+          rule: UsdErrorCode.INVERTED_JOINT_LIMITS.rule,
+          severity: UsdErrorCode.INVERTED_JOINT_LIMITS.severity,
+          message: UsdErrorCode.INVERTED_JOINT_LIMITS.message(prim.name, lowerAttr.value, upperAttr.value),
           range: lowerAttr.range ?? prim.range ?? DEFAULT_RANGE,
         });
       }
@@ -92,9 +98,10 @@ export function lintUsdStage(stage: UsdStage): UsdDiagnostic[] {
         const ax = axisAttr.value.replace(/['"]/g, "");
         if (ax !== "X" && ax !== "Y" && ax !== "Z") {
           diagnostics.push({
-            code: "USD1007",
-            severity: "error",
-            message: `Invalid joint axis '${ax}' on '${prim.name}'. Must be 'X', 'Y', or 'Z'.`,
+            code: UsdErrorCode.INVALID_JOINT_AXIS.code,
+            rule: UsdErrorCode.INVALID_JOINT_AXIS.rule,
+            severity: UsdErrorCode.INVALID_JOINT_AXIS.severity,
+            message: UsdErrorCode.INVALID_JOINT_AXIS.message(ax, prim.name),
             range: axisAttr.range ?? prim.range ?? DEFAULT_RANGE,
           });
         }

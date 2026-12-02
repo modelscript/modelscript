@@ -84,16 +84,16 @@ export const ModelScriptRlvrSandboxPanel: React.FC<ModelScriptRlvrSandboxPanelPr
   onRevealLine,
 }) => {
   const isDark = colorMode === "dark";
-  const bg = isDark ? "#0d1117" : "#ffffff";
-  const bgSubtle = isDark ? "#161b22" : "#f6f8fa";
-  const bgInset = isDark ? "#0b0f14" : "#f0f3f6";
-  const border = isDark ? "#30363d" : "#d0d7de";
-  const fg = isDark ? "#e6edf3" : "#1f2328";
-  const fgMuted = isDark ? "#8b949e" : "#656d76";
-  const accent = isDark ? "#58a6ff" : "#0969da";
-  const green = isDark ? "#3fb950" : "#1a7f37";
-  const red = isDark ? "#f85149" : "#cf222e";
-  const amber = isDark ? "#d29922" : "#9a6700";
+  const bg = isDark ? "var(--ms-bg, #0d1117)" : "var(--ms-bg, #ffffff)";
+  const bgSubtle = isDark ? "var(--ms-bg-alt, #161b22)" : "var(--ms-bg-alt, #f6f8fa)";
+  const bgInset = isDark ? "var(--ms-bg-soft, #0b0f14)" : "var(--ms-bg-soft, #f0f3f6)";
+  const border = isDark ? "var(--ms-border, #30363d)" : "var(--ms-border, #d0d7de)";
+  const fg = isDark ? "var(--ms-text-1, #e6edf3)" : "var(--ms-text-1, #1f2328)";
+  const fgMuted = isDark ? "var(--ms-text-2, #8b949e)" : "var(--ms-text-2, #656d76)";
+  const accent = isDark ? "var(--ms-brand, #58a6ff)" : "var(--ms-brand, #0969da)";
+  const green = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const red = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const amber = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
 
   const [isRunning, setIsRunning] = useState(false);
   const [lspDiagnostics, setLspDiagnostics] = useState<RlvrDiagnosticItem[]>([]);
@@ -640,7 +640,7 @@ export const ModelScriptRlvrSandboxPanel: React.FC<ModelScriptRlvrSandboxPanelPr
       <div
         style={{
           display: "grid",
-          gridTemplateColumns: "minmax(280px, 1.15fr) minmax(260px, 1fr)",
+          gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))",
           gap: 12,
           alignItems: "start",
         }}
@@ -694,7 +694,15 @@ export const ModelScriptRlvrSandboxPanel: React.FC<ModelScriptRlvrSandboxPanelPr
                 return (
                   <div
                     key={chk.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => setSelectedCheckId(chk.id)}
+                    onKeyDown={(e) => {
+                      if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                        e.preventDefault();
+                        setSelectedCheckId(chk.id);
+                      }
+                    }}
                     style={{
                       background: bgInset,
                       border: `1px solid ${selected ? accent : border}`,

@@ -7,7 +7,13 @@ import { lpsToModelica } from "./projections/lps-to-modelica.js";
 import { lpsToSysml2 } from "./projections/lps-to-sysml2.js";
 import { SteadyNetworkSolver } from "./solver/steady/steady-network-solver.js";
 import { GasEulerDaeSolver } from "./solver/transient/gas-euler-dae.js";
-import type { LpsDiagnostic as LpsDomainDiagnostic, LpsModel, LpsSteadyResult } from "./types.js";
+import type {
+  LpsDiagnosticTag,
+  LpsDiagnostic as LpsDomainDiagnostic,
+  LpsModel,
+  LpsRelatedLocation,
+  LpsSteadyResult,
+} from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -61,8 +67,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LpsDiagnosticTag[] | undefined;
+  relatedInformation?: LpsRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -92,11 +101,15 @@ export function validateLps(
     const lines = content.split(/\r?\n/);
 
     return issues.map((issue) => {
-      let targetLine = 0;
+      let targetLine = -1;
       const targetStr = issue.target;
       if (targetStr) {
         const found = lines.findIndex((l) => l.includes(targetStr));
         if (found >= 0) targetLine = found;
+      }
+      if (targetLine < 0) {
+        const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+        targetLine = firstNonEmpty >= 0 ? firstNonEmpty : 0;
       }
       const lt = lines[targetLine] ?? "";
       let startChar = 0;
@@ -121,8 +134,11 @@ export function validateLps(
         },
         severity: issue.severity === "error" ? 1 : issue.severity === "warning" ? 2 : 3,
         code: issue.code,
+        rule: issue.rule,
         source: "modelscript-lps",
         message: issue.message,
+        ...(issue.tags ? { tags: issue.tags } : {}),
+        ...(issue.relatedInformation ? { relatedInformation: issue.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
@@ -131,6 +147,7 @@ export function validateLps(
         range: DEFAULT_RANGE,
         severity: 1,
         code: "M8000",
+        rule: "parse-error",
         source: "modelscript-lps",
         message: `Failed to parse PipelineStudio network: ${err instanceof Error ? err.message : String(err)}`,
       },

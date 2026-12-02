@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export interface SourceSpan {
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+}
+
 export type OadrEventStatus = "near" | "active" | "completed" | "cancelled";
 
 export type OadrSignalType = "level" | "price" | "setpoint" | "delta" | "multiplier";
@@ -9,6 +16,8 @@ export interface OadrInterval {
   durationSeconds: number;
   payload: number;
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface OadrEvent {
@@ -19,6 +28,8 @@ export interface OadrEvent {
   targetVenId?: string | undefined;
   intervals: OadrInterval[];
   line: number;
+  span?: SourceSpan | undefined;
+  fieldSpans?: Record<string, SourceSpan> | undefined;
 }
 
 export interface OadrProgram {
@@ -26,6 +37,7 @@ export interface OadrProgram {
   name?: string | undefined;
   events: OadrEvent[];
   line: number;
+  span?: SourceSpan | undefined;
 }
 
 export interface OpenAdrDeck {

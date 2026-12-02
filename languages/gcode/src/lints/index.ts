@@ -11,6 +11,7 @@ import type {
   DistanceMode,
   GCodeBlock,
   GCodeProgram,
+  GCodeWord,
   MotionMode,
   PlaneMode,
   SpindleState,
@@ -27,6 +28,19 @@ export interface GCodeDiagnostic {
   column: number;
   startOffset: number;
   endOffset: number;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 /**
@@ -118,24 +132,39 @@ function checkBlockList(
     if (block.blockDelete || block.isTapeMarker) continue;
 
     // 1. Check duplicate non-G/M words in the same block (GC5006)
-    const seenLetters = new Map<string, number>();
+    const seenLetters = new Map<string, { first: GCodeWord; count: number }>();
     for (const w of block.words) {
       if (w.letter === "G" || w.letter === "M") continue;
-      const count = (seenLetters.get(w.letter) ?? 0) + 1;
-      seenLetters.set(w.letter, count);
-      if (count === 2) {
-        const def = GCodeErrorCode.DUPLICATE_WORD_IN_BLOCK;
-        diags.push({
-          code: def.code,
-          id: def.id,
-          rule: def.rule,
-          severity: def.severity,
-          message: def.message(w.letter),
-          line: w.line,
-          column: w.column,
-          startOffset: w.startOffset,
-          endOffset: w.endOffset,
-        });
+      const prev = seenLetters.get(w.letter);
+      if (!prev) {
+        seenLetters.set(w.letter, { first: w, count: 1 });
+      } else {
+        prev.count += 1;
+        if (prev.count === 2) {
+          const def = GCodeErrorCode.DUPLICATE_WORD_IN_BLOCK;
+          diags.push({
+            code: def.code,
+            id: def.id,
+            rule: def.rule,
+            severity: def.severity,
+            message: def.message(w.letter),
+            line: w.line,
+            column: w.column,
+            startOffset: w.startOffset,
+            endOffset: w.endOffset,
+            relatedInformation: [
+              {
+                message: `Earlier '${prev.first.letter}' address word in this block defined here.`,
+                startOffset: prev.first.startOffset,
+                endOffset: prev.first.endOffset,
+                line: prev.first.line,
+                col: prev.first.column,
+                endLine: prev.first.line,
+                endCol: prev.first.column + Math.max(1, prev.first.endOffset - prev.first.startOffset),
+              },
+            ],
+          });
+        }
       }
     }
 

@@ -52,6 +52,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -264,16 +266,23 @@ export function validateApdl(content: string): LspDiagnostic[] {
   const cstLines = buildApdlCstLineMap(content);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
-    const colIdx = Math.max(0, d.column - 1);
-    const lineLen = cstLines.get(lineIdx)?.endCol ?? 1;
+    const startLineIdx = Math.max(0, d.line - 1);
+    const startChar = Math.max(0, d.column - 1);
+    const endLineIdx = Math.max(startLineIdx, (d.endLine ?? d.line) - 1);
+    const lineLen = cstLines.get(endLineIdx)?.endCol ?? 1;
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === startLineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, lineLen);
     return {
       range: {
-        start: { line: lineIdx, character: colIdx },
-        end: { line: lineIdx, character: Math.max(colIdx + 1, lineLen) },
+        start: { line: startLineIdx, character: startChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "modelscript-apdl",
       message: d.message,
     };

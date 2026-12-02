@@ -153,7 +153,8 @@ function parseQifActualsSummary(qifText: string): Array<{
 
   // 2. QIF 3.0 XML format (<QIFDocument>...)
   if (trimmed.startsWith("<")) {
-    const itemRe = /<([A-Za-z0-9_:]*Characteristic(?:Item|Nominal))\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
+    const itemRe =
+      /<([A-Za-z0-9_:]*Characteristic(?:Item|Nominal|Definition))\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
     let im: RegExpExecArray | null;
     while ((im = itemRe.exec(trimmed)) !== null) {
       const id = im[2]!;
@@ -175,6 +176,7 @@ function parseQifActualsSummary(qifText: string): Array<{
       const body = am[3] ?? "";
       const refM =
         /characteristicNominalId="([^"]+)"/i.exec(attrs) ??
+        /<CharacteristicNominalId[^>]*>([^<]+)<\/CharacteristicNominalId>/i.exec(body) ??
         /<CharacteristicItemId[^>]*>([^<]+)<\/CharacteristicItemId>/i.exec(body);
       const valM = /<(?:MeasuredValue|Value)[^>]*>([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)<\/(?:MeasuredValue|Value)>/i.exec(
         body,
@@ -671,6 +673,456 @@ export function extractStepGdtOverlay(stepText: string, qifText?: string): GdtOv
       measured,
       status,
       sourceRef: matchedQif ? matchedQif.id : ent.id,
+    });
+  }
+
+  return { datums, callouts };
+}
+
+function parseQifVec3(raw: string | undefined): [number, number, number] | undefined {
+  if (!raw) return undefined;
+  const parts = raw
+    .trim()
+    .split(/[\s,]+/)
+    .map((s) => Number(s));
+  if (parts.length < 3 || parts.slice(0, 3).some((n) => !Number.isFinite(n))) {
+    return undefined;
+  }
+  return [parts[0]!, parts[1]!, parts[2]!];
+}
+
+function mapQifModifier(raw: string | undefined): GdtMaterialModifier | undefined {
+  if (!raw) return undefined;
+  const upper = raw.trim().toUpperCase();
+  if (upper === "MAXIMUM" || upper === "MMC") return "MMC";
+  if (upper === "LEAST" || upper === "LMC") return "LMC";
+  if (upper === "REGARDLESS" || upper === "RFS") return "RFS";
+  return undefined;
+}
+
+function mapQifCharacteristicType(rawTagOrType: string): GdtCharacteristicType | null {
+  const upper = rawTagOrType.replace(/^.*:/, "").toUpperCase();
+  if (upper.includes("POSITION")) return "position";
+  if (upper.includes("SURFACE") && upper.includes("PROFILE")) return "profile_surface";
+  if (upper.includes("LINE") && upper.includes("PROFILE")) return "profile_line";
+  if (upper.includes("PROFILE")) return "profile_surface";
+  if (upper.includes("TOTAL") && upper.includes("RUNOUT")) return "total_runout";
+  if (upper.includes("RUNOUT")) return "circular_runout";
+  if (upper.includes("CONCENTRIC") || upper.includes("COAXIAL")) return "concentricity";
+  if (upper.includes("PERPENDICULAR")) return "perpendicularity";
+  if (upper.includes("PARALLEL")) return "parallelism";
+  if (upper.includes("FLATNESS")) return "flatness";
+  if (upper.includes("CYLINDRIC") || upper.includes("DIAMETER") || upper.includes("CIRCULAR")) return "cylindricity";
+  if (upper.includes("STRAIGHT")) return "straightness";
+  return null;
+}
+
+function parseQifDrfBlock(
+  body: string,
+  datumById: ReadonlyMap<string, { id: string; label: string; featureId?: string }>,
+): GdtDatumRef[] {
+  const refs: GdtDatumRef[] = [];
+  const datumRe = /<(?:[A-Za-z0-9_:]*)(Datum|DatumReference)\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+  let dm: RegExpExecArray | null;
+  while ((dm = datumRe.exec(body)) !== null) {
+    const dBody = dm[3] ?? "";
+    const simpleM = /<SimpleDatum\b[^>]*\bid="([^"]+)"/i.exec(dBody);
+    const defIdM = /<DatumDefinitionId[^>]*>([^<]+)<\/DatumDefinitionId>/i.exec(dBody);
+    const lblM = /<DatumLabel[^>]*>([^<]+)<\/DatumLabel>/i.exec(dBody);
+    const modM = /<(?:MaterialModifier|MaterialCondition)[^>]*>([^<]+)<\/(?:MaterialModifier|MaterialCondition)>/i.exec(
+      dBody,
+    );
+    const refId = simpleM?.[1]?.trim() ?? defIdM?.[1]?.trim();
+    const label = (refId ? datumById.get(refId)?.label : undefined) ?? lblM?.[1]?.trim() ?? refId;
+    if (!label) continue;
+    const mod = mapQifModifier(modM?.[1]);
+    refs.push(mod && mod !== "RFS" ? { label, modifier: mod } : { label });
+  }
+  return refs;
+}
+
+function resolveQifStatus(
+  measured: number | undefined,
+  tolerance: number,
+  explicitStatus?: "PASS" | "MARGINAL" | "FAIL",
+): "PASS" | "MARGINAL" | "FAIL" {
+  if (explicitStatus) return explicitStatus;
+  if (measured === undefined) return "PASS";
+  if (measured > tolerance) return "FAIL";
+  if (measured >= tolerance * 0.75) return "MARGINAL";
+  return "PASS";
+}
+
+/**
+ * Extracts ASME Y14.5 datum features and GD&T Feature Control Frames directly from QIF 3.0 XML,
+ * lightweight QIF DSL, or QIF JSON documents so QIF 3D views render datums, callouts, and CMM actuals
+ * even when paired STEP geometry carries no embedded AP242 PMI entities.
+ */
+export function extractQifGdtOverlay(qifText: string, options?: { scale?: number }): GdtOverlayPayload {
+  const scale = options?.scale ?? 1;
+  const trimmed = qifText.trim();
+  if (!trimmed) return { datums: [], callouts: [] };
+
+  const datums: GdtDatumFeature3D[] = [];
+  const callouts: GdtCallout3D[] = [];
+
+  const scaleVec = (v: [number, number, number]): [number, number, number] => [
+    v[0] * scale,
+    v[1] * scale,
+    v[2] * scale,
+  ];
+
+  // 1. QIF 3.0 XML format (<QIFDocument>...)
+  if (trimmed.startsWith("<")) {
+    const featuresById = new Map<
+      string,
+      { id: string; name: string; location?: [number, number, number]; normal?: [number, number, number] }
+    >();
+    const featRe = /<([A-Za-z0-9_:]*FeatureNominal)\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
+    let fm: RegExpExecArray | null;
+    while ((fm = featRe.exec(trimmed)) !== null) {
+      const id = fm[2]!;
+      const body = fm[3] ?? "";
+      const nameM = /<Name>([^<]+)<\/Name>/i.exec(body);
+      const locM = /<Location[^>]*>([^<]+)<\/Location>/i.exec(body);
+      const normM = /<(?:Normal|Axis|AxisVector)[^>]*>([^<]+)<\/(?:Normal|Axis|AxisVector)>/i.exec(body);
+      const location = parseQifVec3(locM?.[1]);
+      const normal = parseQifVec3(normM?.[1]);
+      featuresById.set(id, {
+        id,
+        name: nameM?.[1]?.trim() || id,
+        ...(location ? { location } : {}),
+        ...(normal ? { normal } : {}),
+      });
+    }
+
+    const datumById = new Map<string, { id: string; label: string; featureId?: string }>();
+    const datumRe = /<([A-Za-z0-9_:]*DatumDefinition)\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
+    let dm: RegExpExecArray | null;
+    while ((dm = datumRe.exec(trimmed)) !== null) {
+      const id = dm[2]!;
+      const body = dm[3] ?? "";
+      const lblM = /<DatumLabel[^>]*>([^<]+)<\/DatumLabel>/i.exec(body);
+      const featIdM =
+        /<FeatureNominalId[^>]*>([^<]+)<\/FeatureNominalId>/i.exec(body) ??
+        /<FeatureNominalIds[^>]*>[\s\S]*?<Id[^>]*>([^<]+)<\/Id>/i.exec(body);
+      const label = lblM?.[1]?.trim() || id;
+      const featureId = featIdM?.[1]?.trim();
+      datumById.set(id, { id, label, ...(featureId ? { featureId } : {}) });
+    }
+
+    const drfById = new Map<string, GdtDatumRef[]>();
+    const drfRe = /<([A-Za-z0-9_:]*DatumReferenceFrame)\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
+    let rm: RegExpExecArray | null;
+    while ((rm = drfRe.exec(trimmed)) !== null) {
+      const id = rm[2]!;
+      const refs = parseQifDrfBlock(rm[3] ?? "", datumById);
+      if (refs.length > 0) drfById.set(id, refs);
+    }
+
+    const actualByCharId = new Map<string, { value?: number; status?: "PASS" | "MARGINAL" | "FAIL" }>();
+    const actRe = /<([A-Za-z0-9_:]*Characteristic(?:Measurement|Actual))\b([^>]*)>([\s\S]*?)<\/\1>/gi;
+    let am: RegExpExecArray | null;
+    while ((am = actRe.exec(trimmed)) !== null) {
+      const attrs = am[2] ?? "";
+      const body = am[3] ?? "";
+      const refM =
+        /characteristicNominalId="([^"]+)"/i.exec(attrs) ??
+        /<CharacteristicNominalId[^>]*>([^<]+)<\/CharacteristicNominalId>/i.exec(body) ??
+        /<CharacteristicItemId[^>]*>([^<]+)<\/CharacteristicItemId>/i.exec(body);
+      const cid = refM?.[1]?.trim();
+      if (!cid) continue;
+      const valM = /<(?:MeasuredValue|Value)[^>]*>([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)<\/(?:MeasuredValue|Value)>/i.exec(
+        body,
+      );
+      const stM =
+        /<Status[^>]*>\s*(PASS|FAIL|MARGINAL)\s*<\/Status>/i.exec(body) ??
+        /<Status[^>]*>[\s\S]*?<(PASS|FAIL|MARGINAL)[^>]*\/?>/i.exec(body) ??
+        /<CharacteristicStatusEnum>([^<]+)<\/CharacteristicStatusEnum>/i.exec(body);
+      const prev = actualByCharId.get(cid) ?? {};
+      if (valM?.[1]) prev.value = parseFloat(valM[1]);
+      if (stM?.[1] && /^(PASS|MARGINAL|FAIL)$/i.test(stM[1].trim())) {
+        prev.status = stM[1].trim().toUpperCase() as "PASS" | "MARGINAL" | "FAIL";
+      }
+      actualByCharId.set(cid, prev);
+    }
+
+    let datumIdx = 0;
+    for (const d of datumById.values()) {
+      const feat = d.featureId ? featuresById.get(d.featureId) : undefined;
+      const anchor = feat?.location ? scaleVec(feat.location) : scaleVec([datumIdx * 20, 0, 0]);
+      datumIdx++;
+      datums.push({
+        label: d.label,
+        name: feat?.name ?? `Datum_${d.label}`,
+        anchor,
+        ...(feat?.normal ? { normal: feat.normal } : {}),
+        sourceRef: d.id,
+      });
+    }
+
+    const charRe =
+      /<([A-Za-z0-9_:]*Characteristic(?:Definition|Nominal|Item))\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/\1>/gi;
+    let cm: RegExpExecArray | null;
+    let charIdx = 0;
+    while ((cm = charRe.exec(trimmed)) !== null) {
+      const tagName = cm[1]!;
+      const id = cm[2]!;
+      const body = cm[3] ?? "";
+      const characteristic = mapQifCharacteristicType(tagName);
+      if (!characteristic) continue;
+
+      const nameM = /<Name>([^<]+)<\/Name>/i.exec(body);
+      const tolM = /<Tolerance(?:Value|Zone)[^>]*>([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)<\/Tolerance(?:Value|Zone)>/i.exec(
+        body,
+      );
+      const featIdM =
+        /<FeatureNominalId[^>]*>([^<]+)<\/FeatureNominalId>/i.exec(body) ??
+        /<FeatureNominalIds[^>]*>[\s\S]*?<Id[^>]*>([^<]+)<\/Id>/i.exec(body);
+      const drfIdM = /<DatumReferenceFrameId[^>]*>([^<]+)<\/DatumReferenceFrameId>/i.exec(body);
+      const inlineDrfM = /<DatumReferenceFrame\b[^>]*>([\s\S]*?)<\/DatumReferenceFrame>/i.exec(body);
+      const matM = /<Material(?:Condition|Modifier)[^>]*>([^<]+)<\/Material(?:Condition|Modifier)>/i.exec(body);
+
+      const tolerance = tolM?.[1] ? parseFloat(tolM[1]) : 0.05;
+      const materialCondition = mapQifModifier(matM?.[1]);
+      const diametrical =
+        /<DiametricalZone\b/i.test(body) ||
+        characteristic === "position" ||
+        characteristic === "concentricity" ||
+        tagName.toUpperCase().includes("DIAMETER");
+      const drfRefs = drfIdM?.[1]
+        ? (drfById.get(drfIdM[1].trim()) ?? [])
+        : inlineDrfM?.[1]
+          ? parseQifDrfBlock(inlineDrfM[1], datumById)
+          : [];
+      const feat = featIdM?.[1] ? featuresById.get(featIdM[1].trim()) : undefined;
+      const anchor = feat?.location ? scaleVec(feat.location) : scaleVec([(charIdx - 1) * 20, 15, 0]);
+      charIdx++;
+
+      const actual = actualByCharId.get(id);
+      const label = nameM?.[1]?.trim() || id;
+      callouts.push({
+        id,
+        label,
+        characteristic,
+        symbol: GDT_CHAR_SYMBOLS[characteristic],
+        diametrical,
+        tolerance,
+        unit: "mm",
+        ...(materialCondition && materialCondition !== "RFS" ? { materialCondition } : {}),
+        datums: drfRefs,
+        anchor,
+        ...(actual?.value !== undefined ? { measured: actual.value } : {}),
+        status: resolveQifStatus(actual?.value, tolerance, actual?.status),
+        sourceRef: id,
+        note: feat ? `${label} (${feat.name})` : label,
+      });
+    }
+
+    return { datums, callouts };
+  }
+
+  // 2. JSON QIF format
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        features?: Array<{ id?: string; name?: string; location?: number[]; normal?: number[] }>;
+        datums?: Array<{ id?: string; label?: string; featureId?: string }>;
+        characteristics?: Array<{
+          id?: string;
+          name?: string;
+          title?: string;
+          gdtType?: string;
+          type?: string;
+          featureId?: string;
+          toleranceZone?: number;
+          zone?: number;
+          tolerance?: number;
+          materialCondition?: string;
+          datums?: Array<string | { label: string; modifier?: string }>;
+          diametrical?: boolean;
+        }>;
+        actuals?: Array<{ characteristicId?: string; characteristic?: string; value?: number; status?: string }>;
+      };
+      const featById = new Map<string, { name: string; location?: [number, number, number] }>();
+      for (const f of parsed.features ?? []) {
+        if (!f?.id) continue;
+        const loc =
+          Array.isArray(f.location) && f.location.length >= 3
+            ? ([Number(f.location[0]), Number(f.location[1]), Number(f.location[2])] as [number, number, number])
+            : undefined;
+        featById.set(f.id, { name: f.name ?? f.id, ...(loc ? { location: loc } : {}) });
+      }
+      let dIdx = 0;
+      for (const d of parsed.datums ?? []) {
+        const label = d?.label ?? d?.id;
+        if (!label) continue;
+        const feat = d.featureId ? featById.get(d.featureId) : undefined;
+        datums.push({
+          label,
+          name: feat?.name ?? `Datum_${label}`,
+          anchor: feat?.location ? scaleVec(feat.location) : scaleVec([dIdx * 20, 0, 0]),
+          ...(d.id ? { sourceRef: d.id } : {}),
+        });
+        dIdx++;
+      }
+      const actMap = new Map<string, { value?: number; status?: "PASS" | "MARGINAL" | "FAIL" }>();
+      for (const a of parsed.actuals ?? []) {
+        const cid = a?.characteristicId ?? a?.characteristic;
+        if (!cid) continue;
+        const status =
+          a.status && /^(PASS|MARGINAL|FAIL)$/i.test(a.status)
+            ? (a.status.toUpperCase() as "PASS" | "MARGINAL" | "FAIL")
+            : undefined;
+        actMap.set(cid, {
+          ...(typeof a.value === "number" ? { value: a.value } : {}),
+          ...(status ? { status } : {}),
+        });
+      }
+      let cIdx = 0;
+      for (const c of parsed.characteristics ?? []) {
+        if (!c?.id) continue;
+        const characteristic =
+          mapQifCharacteristicType(c.gdtType ?? c.type ?? c.name ?? "profile_surface") ?? "profile_surface";
+        const tol = c.toleranceZone ?? c.zone ?? c.tolerance ?? 0.05;
+        const feat = c.featureId ? featById.get(c.featureId) : undefined;
+        const act = actMap.get(c.id);
+        const mod = mapQifModifier(c.materialCondition);
+        const dRefs: GdtDatumRef[] = (c.datums ?? []).map((dr) =>
+          typeof dr === "string"
+            ? { label: dr }
+            : { label: dr.label, ...(mapQifModifier(dr.modifier) ? { modifier: mapQifModifier(dr.modifier) } : {}) },
+        );
+        callouts.push({
+          id: c.id,
+          label: c.name ?? c.title ?? c.id,
+          characteristic,
+          symbol: GDT_CHAR_SYMBOLS[characteristic],
+          diametrical: c.diametrical ?? (characteristic === "position" || characteristic === "concentricity"),
+          tolerance: tol,
+          unit: "mm",
+          ...(mod && mod !== "RFS" ? { materialCondition: mod } : {}),
+          datums: dRefs,
+          anchor: feat?.location ? scaleVec(feat.location) : scaleVec([(cIdx - 1) * 20, 15, 0]),
+          ...(act?.value !== undefined ? { measured: act.value } : {}),
+          status: resolveQifStatus(act?.value, tol, act?.status),
+          sourceRef: c.id,
+        });
+        cIdx++;
+      }
+      return { datums, callouts };
+    } catch {
+      return { datums: [], callouts: [] };
+    }
+  }
+
+  // 3. Lightweight QIF DSL format (FEATURE / DATUM / CHARACTERISTIC / ACTUAL)
+  const dslFeatures = new Map<string, { name: string; location?: [number, number, number] }>();
+  const dslDrfs = new Map<string, GdtDatumRef[]>();
+  const dslActuals = new Map<string, { value?: number; status?: "PASS" | "MARGINAL" | "FAIL" }>();
+  const dslChars: Array<{
+    id: string;
+    typeStr: string;
+    title: string;
+    featureId?: string;
+    drfId?: string;
+    zone: number;
+    mod?: GdtMaterialModifier;
+    datums?: GdtDatumRef[];
+  }> = [];
+
+  for (const rawLine of qifText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("//") || line.startsWith("#")) continue;
+    if (line.startsWith("FEATURE ")) {
+      const m = /^FEATURE\s+(\S+)\s+\S+\s+"([^"]*)"/.exec(line);
+      if (m) {
+        const locM = /\blocation=\[\s*([^\]]+)\]/.exec(line);
+        const loc = parseQifVec3(locM?.[1]);
+        dslFeatures.set(m[1]!, { name: m[2]!, ...(loc ? { location: loc } : {}) });
+      }
+    } else if (line.startsWith("DATUM ")) {
+      const m = /^DATUM\s+(\S+)\s+label=(\S+)/.exec(line);
+      if (m) {
+        const featM = /\bfeature=(\S+)/.exec(line);
+        const feat = featM?.[1] ? dslFeatures.get(featM[1]) : undefined;
+        datums.push({
+          label: m[2]!,
+          name: feat?.name ?? `Datum_${m[2]!}`,
+          anchor: feat?.location ? scaleVec(feat.location) : scaleVec([datums.length * 20, 0, 0]),
+          sourceRef: m[1]!,
+        });
+      }
+    } else if (line.startsWith("DRF ")) {
+      const m = /^DRF\s+(\S+)/.exec(line);
+      const datM = /\bdatums=\[\s*([^\]]+)\]/.exec(line);
+      if (m && datM?.[1]) {
+        const refs = datM[1]
+          .split(/[\s,|]+/)
+          .filter(Boolean)
+          .map((tok): GdtDatumRef => {
+            const mmc = /\((MMC|LMC|M|L)\)/i.exec(tok);
+            const label = tok.replace(/\(.*\)$/, "");
+            const mod = mmc?.[1]?.toUpperCase().startsWith("M")
+              ? "MMC"
+              : mmc?.[1]?.toUpperCase().startsWith("L")
+                ? "LMC"
+                : undefined;
+            return mod ? { label, modifier: mod } : { label };
+          });
+        dslDrfs.set(m[1]!, refs);
+      }
+    } else if (line.startsWith("CHARACTERISTIC ")) {
+      const m = /^CHARACTERISTIC\s+(\S+)\s+(\S+)\s+"([^"]*)"/.exec(line);
+      if (m) {
+        const zm = /\bzone=([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)/.exec(line);
+        const fm = /\bfeature=(\S+)/.exec(line);
+        const dm = /\bdrf=(\S+)/.exec(line);
+        const mm = /\bmodifier=(\S+)/.exec(line);
+        const mod = mapQifModifier(mm?.[1]);
+        dslChars.push({
+          id: m[1]!,
+          typeStr: m[2]!,
+          title: m[3]!,
+          ...(fm?.[1] ? { featureId: fm[1] } : {}),
+          ...(dm?.[1] ? { drfId: dm[1] } : {}),
+          zone: zm?.[1] ? parseFloat(zm[1]) : 0.05,
+          ...(mod ? { mod } : {}),
+        });
+      }
+    } else if (line.startsWith("ACTUAL ")) {
+      const charM = /\bcharacteristic=(\S+)/.exec(line);
+      const valM = /\bvalue=([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)/.exec(line);
+      const stM = /\bstatus=(PASS|MARGINAL|FAIL)/i.exec(line);
+      if (charM?.[1]) {
+        dslActuals.set(charM[1], {
+          ...(valM?.[1] ? { value: parseFloat(valM[1]) } : {}),
+          ...(stM?.[1] ? { status: stM[1].toUpperCase() as "PASS" | "MARGINAL" | "FAIL" } : {}),
+        });
+      }
+    }
+  }
+
+  for (let i = 0; i < dslChars.length; i++) {
+    const c = dslChars[i]!;
+    const characteristic = mapQifCharacteristicType(c.typeStr) ?? "profile_surface";
+    const feat = c.featureId ? dslFeatures.get(c.featureId) : undefined;
+    const act = dslActuals.get(c.id);
+    const dRefs = c.drfId ? (dslDrfs.get(c.drfId) ?? []) : [];
+    callouts.push({
+      id: c.id,
+      label: c.title || c.id,
+      characteristic,
+      symbol: GDT_CHAR_SYMBOLS[characteristic],
+      diametrical: characteristic === "position" || characteristic === "concentricity",
+      tolerance: c.zone,
+      unit: "mm",
+      ...(c.mod && c.mod !== "RFS" ? { materialCondition: c.mod } : {}),
+      datums: dRefs,
+      anchor: feat?.location ? scaleVec(feat.location) : scaleVec([(i - 1) * 20, 15, 0]),
+      ...(act?.value !== undefined ? { measured: act.value } : {}),
+      status: resolveQifStatus(act?.value, c.zone, act?.status),
+      sourceRef: c.id,
     });
   }
 

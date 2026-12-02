@@ -94,6 +94,7 @@ const hasSimulatedCurrentModel = ref(false);
 
 const editorMounted = ref(false);
 const verifying = ref(false);
+const showProgressBar = ref(false);
 const diagnostics = ref<SharedLspDiagnostic[]>([]);
 const diagnosticsOpen = ref(false);
 const workerError = ref<string | null>(null);
@@ -114,6 +115,7 @@ const totalIssueCount = computed(() => diagnostics.value.length);
 let faultMutationSeq = 0;
 let verifyReqSeq = 0;
 let autoVerifyTimer: ReturnType<typeof setTimeout> | null = null;
+let progressBarTimer: ReturnType<typeof setTimeout> | null = null;
 let stopSharedDiagnostics: (() => void) | null = null;
 let previousIssueCount = 0;
 
@@ -242,11 +244,11 @@ function scheduleAutoVerify(delayMs = 300): void {
   if (autoVerifyTimer) clearTimeout(autoVerifyTimer);
   autoVerifyTimer = setTimeout(() => {
     autoVerifyTimer = null;
-    void runVerifyAll();
+    void runVerifyAll("auto");
   }, delayMs);
 }
 
-async function runVerifyAll(): Promise<void> {
+async function runVerifyAll(source: "auto" | "manual" = "manual"): Promise<void> {
   if (!inBrowser) return;
   if (autoVerifyTimer) {
     clearTimeout(autoVerifyTimer);
@@ -254,6 +256,21 @@ async function runVerifyAll(): Promise<void> {
   }
   const reqSeq = ++verifyReqSeq;
   verifying.value = true;
+  if (progressBarTimer) {
+    clearTimeout(progressBarTimer);
+    progressBarTimer = null;
+  }
+  if (source === "manual") {
+    showProgressBar.value = true;
+  } else {
+    showProgressBar.value = false;
+    progressBarTimer = setTimeout(() => {
+      progressBarTimer = null;
+      if (verifying.value && reqSeq === verifyReqSeq) {
+        showProgressBar.value = true;
+      }
+    }, 350);
+  }
   workerError.value = null;
   try {
     await attachSharedDiagnostics();
@@ -276,6 +293,11 @@ async function runVerifyAll(): Promise<void> {
     }
   } finally {
     if (reqSeq === verifyReqSeq) {
+      if (progressBarTimer) {
+        clearTimeout(progressBarTimer);
+        progressBarTimer = null;
+      }
+      showProgressBar.value = false;
       verifying.value = false;
     }
   }
@@ -616,9 +638,9 @@ onBeforeUnmount(() => {
 
         <div
           class="dwb-progress"
-          :class="{ 'is-active': verifying }"
+          :class="{ 'is-active': showProgressBar }"
           role="progressbar"
-          :aria-hidden="!verifying"
+          :aria-hidden="!showProgressBar"
         >
           <div class="dwb-progress-bar" />
         </div>

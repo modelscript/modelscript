@@ -167,6 +167,17 @@ export interface ModelicaLspDiagnostic {
   message: string;
   source: string;
   code: string;
+  tags?: Array<number | "unnecessary" | "deprecated">;
+  relatedInformation?: Array<{
+    message: string;
+    uri?: string;
+    startOffset?: number;
+    endOffset?: number;
+    line?: number;
+    col?: number;
+    endLine?: number;
+    endCol?: number;
+  }>;
   data?: Record<string, unknown>;
 }
 
@@ -979,8 +990,38 @@ export async function validateModelicaDaeReachability(
         }
         const issueKind: string = issue.kind;
         const isUnreachable =
-          issueKind === "unreachable_mode" || issueKind === "dead_branch" || issueKind === "unreachable_branch";
+          issueKind === "unreachable_mode" ||
+          issueKind === "dead_branch" ||
+          issueKind === "unreachable_branch" ||
+          issueKind === "dead_code" ||
+          issueKind === "redundant_equation" ||
+          issueKind === "tautology" ||
+          issueKind === "unused_variable";
         const isStructuralCode = issueKind === "M7101" || issueKind === "M7102";
+        let relatedInformation: ModelicaLspDiagnostic["relatedInformation"];
+        if (issue.varName && issue.eqText && classCst && findCstNodesByType) {
+          const cleanVar = unwrapDerName(issue.varName);
+          const targetName = cleanVar.includes(".") ? cleanVar.split(".")[0]! : cleanVar;
+          for (const cd of findCstNodesByType(classCst, "component_declaration")) {
+            const idNode = findCstNodesByType(cd, "identifier")[0];
+            if (
+              idNode?.text === targetName &&
+              idNode.startIndex !== undefined &&
+              idNode.endIndex !== undefined &&
+              idNode.startIndex !== issueOffset
+            ) {
+              relatedInformation = [
+                {
+                  message: `Variable '${targetName}' declared here.`,
+                  uri: effectiveUri,
+                  startOffset: idNode.startIndex,
+                  endOffset: idNode.endIndex,
+                },
+              ];
+              break;
+            }
+          }
+        }
         diagnostics.push({
           severity: definite ? SEVERITY_ERROR : SEVERITY_WARNING,
           range: { start: positionAt(issueOffset), end: positionAt(issueOffset + issueLength) },
@@ -990,6 +1031,7 @@ export async function validateModelicaDaeReachability(
           source: "modelscript-dae-verifier",
           code: issue.kind,
           ...(isUnreachable ? { tags: [1] } : {}),
+          ...(relatedInformation ? { relatedInformation } : {}),
           data: {
             kind: issue.kind,
             severity: issue.severity,

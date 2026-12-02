@@ -18,7 +18,7 @@ const VALID_DEM_LEVELS = new Set([1, 2, 3]);
  * Run all USGS DEM validation rules on a parsed `UsgsDemModel`.
  */
 export function lintUsgsDem(model: UsgsDemModel): UsgsDemDiagnostic[] {
-  const diags: UsgsDemDiagnostic[] = [];
+  const diags: Array<Omit<UsgsDemDiagnostic, "endLine" | "endColumn"> & { endLine?: number; endColumn?: number }> = [];
   const h = model.header;
 
   // DEM1001 — Syntax errors recorded during parsing
@@ -216,5 +216,17 @@ export function lintUsgsDem(model: UsgsDemModel): UsgsDemDiagnostic[] {
     }
   }
 
-  return diags;
+  return diags.map((d) => {
+    const sp = model.lineSpans?.[d.line];
+    const column = d.column > 1 ? d.column : (sp?.col ?? d.column);
+    const endLine = d.endLine ?? d.line;
+    const endColumn =
+      d.endColumn !== undefined ? Math.max(column + 1, d.endColumn) : Math.max(column + 1, sp?.endCol ?? column + 1);
+    return {
+      ...d,
+      column,
+      endLine,
+      endColumn,
+    };
+  });
 }

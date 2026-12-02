@@ -4,11 +4,44 @@ import { Hec2ErrorCode } from "../errors.js";
 import { parseHec2Deck } from "../parser/hec2-parser.js";
 import type { Hec2Deck, Hec2Diagnostic } from "../types.js";
 
+interface Hec2Span {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findHec2Span(lines: string[] | null, line1Based: number, ...tokens: string[]): Hec2Span {
+  const safeLine = Math.max(1, line1Based);
+  if (!lines || safeLine > lines.length) {
+    const tok = tokens.find((t) => t.length > 0);
+    return { line: safeLine, column: 1, endLine: safeLine, endColumn: tok ? 1 + tok.length : 2 };
+  }
+  const raw = lines[safeLine - 1] ?? "";
+  for (const tok of tokens) {
+    if (!tok) continue;
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`(?<!\\S)${escaped}(?!\\S)|${escaped}`, "i").exec(raw);
+    if (m && m.index !== undefined && m[0].length > 0) {
+      const col = m.index + 1;
+      return { line: safeLine, column: col, endLine: safeLine, endColumn: col + m[0].length };
+    }
+  }
+  const trimmed = raw.trim();
+  const lead = raw.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    const col = lead + 1;
+    return { line: safeLine, column: col, endLine: safeLine, endColumn: col + trimmed.length };
+  }
+  return { line: safeLine, column: 1, endLine: safeLine, endColumn: Math.max(2, raw.trimEnd().length + 1) };
+}
+
 /**
  * Runs all semantic and structural HEC-2 lints (`HEC21001`–`HEC25006`) on a parsed `Hec2Deck`.
  */
 export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
   const diags: Hec2Diagnostic[] = [];
+  const lines = deck.rawText !== undefined ? deck.rawText.split(/\r?\n/) : null;
 
   // HEC21001: Syntax / parse errors
   for (const err of deck.parseErrors) {
@@ -18,7 +51,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
       rule: Hec2ErrorCode.SYNTAX_ERROR.rule,
       severity: Hec2ErrorCode.SYNTAX_ERROR.severity,
       message: Hec2ErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
+      ...findHec2Span(lines, err.line),
     });
   }
 
@@ -30,7 +63,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
       rule: Hec2ErrorCode.MISSING_JOB_CARD.rule,
       severity: Hec2ErrorCode.MISSING_JOB_CARD.severity,
       message: Hec2ErrorCode.MISSING_JOB_CARD.message(),
-      line: 1,
+      ...findHec2Span(lines, 1),
     });
   }
 
@@ -43,7 +76,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
       rule: Hec2ErrorCode.MISSING_END_CARD.rule,
       severity: Hec2ErrorCode.MISSING_END_CARD.severity,
       message: Hec2ErrorCode.MISSING_END_CARD.message(),
-      line: lastLine,
+      ...findHec2Span(lines, lastLine),
     });
   }
 
@@ -62,7 +95,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.NON_POSITIVE_MANNING.rule,
           severity: Hec2ErrorCode.NON_POSITIVE_MANNING.severity,
           message: Hec2ErrorCode.NON_POSITIVE_MANNING.message("NC", field, val),
-          line: nc.line,
+          ...findHec2Span(lines, nc.line, String(val)),
         });
       } else if (val < 0.008 || val > 0.25) {
         diags.push({
@@ -71,7 +104,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.MANNING_OUT_OF_BOUNDS.rule,
           severity: Hec2ErrorCode.MANNING_OUT_OF_BOUNDS.severity,
           message: Hec2ErrorCode.MANNING_OUT_OF_BOUNDS.message("NC", field, val),
-          line: nc.line,
+          ...findHec2Span(lines, nc.line, String(val)),
         });
       }
     }
@@ -88,7 +121,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.NON_POSITIVE_MANNING.rule,
           severity: Hec2ErrorCode.NON_POSITIVE_MANNING.severity,
           message: Hec2ErrorCode.NON_POSITIVE_MANNING.message("NH", `N(${idx + 1})`, pair.n),
-          line: nh.line,
+          ...findHec2Span(lines, nh.line, String(pair.n)),
         });
       } else if (pair.n < 0.008 || pair.n > 0.25) {
         diags.push({
@@ -97,7 +130,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.MANNING_OUT_OF_BOUNDS.rule,
           severity: Hec2ErrorCode.MANNING_OUT_OF_BOUNDS.severity,
           message: Hec2ErrorCode.MANNING_OUT_OF_BOUNDS.message("NH", `N(${idx + 1})`, pair.n),
-          line: nh.line,
+          ...findHec2Span(lines, nh.line, String(pair.n)),
         });
       }
     }
@@ -111,7 +144,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
       rule: Hec2ErrorCode.NON_POSITIVE_DISCHARGE.rule,
       severity: Hec2ErrorCode.NON_POSITIVE_DISCHARGE.severity,
       message: Hec2ErrorCode.NON_POSITIVE_DISCHARGE.message("J1", deck.jobCard.q),
-      line: deck.jobCard.line,
+      ...findHec2Span(lines, deck.jobCard.line, String(deck.jobCard.q)),
     });
   }
   if (deck.dischargeTable) {
@@ -123,7 +156,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.NON_POSITIVE_DISCHARGE.rule,
           severity: Hec2ErrorCode.NON_POSITIVE_DISCHARGE.severity,
           message: Hec2ErrorCode.NON_POSITIVE_DISCHARGE.message("QT", qVal),
-          line: deck.dischargeTable.line,
+          ...findHec2Span(lines, deck.dischargeTable.line, String(qVal)),
         });
       }
     }
@@ -139,7 +172,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
         rule: Hec2ErrorCode.GR_COUNT_MISMATCH.rule,
         severity: Hec2ErrorCode.GR_COUNT_MISMATCH.severity,
         message: Hec2ErrorCode.GR_COUNT_MISMATCH.message(xs.secno, xs.numst, xs.grPoints.length),
-        line: xs.line,
+        ...findHec2Span(lines, xs.line, String(xs.numst)),
       });
     }
 
@@ -154,7 +187,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.NON_MONOTONIC_STATION.rule,
           severity: Hec2ErrorCode.NON_MONOTONIC_STATION.severity,
           message: Hec2ErrorCode.NON_MONOTONIC_STATION.message(xs.secno, prev.station, curr.station),
-          line: xs.line,
+          ...findHec2Span(lines, xs.line),
         });
         break;
       }
@@ -175,7 +208,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.BANK_STATION_INVERTED.rule,
           severity: Hec2ErrorCode.BANK_STATION_INVERTED.severity,
           message: Hec2ErrorCode.BANK_STATION_INVERTED.message(xs.secno, xs.stchl, xs.stchr),
-          line: xs.line,
+          ...findHec2Span(lines, xs.line, String(xs.stchl)),
         });
       }
       if (xs.stchl < minSta || xs.stchl > maxSta) {
@@ -185,7 +218,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.BANK_STATION_OUT_OF_BOUNDS.rule,
           severity: Hec2ErrorCode.BANK_STATION_OUT_OF_BOUNDS.severity,
           message: Hec2ErrorCode.BANK_STATION_OUT_OF_BOUNDS.message(xs.secno, "STCHL", xs.stchl, minSta, maxSta),
-          line: xs.line,
+          ...findHec2Span(lines, xs.line, String(xs.stchl)),
         });
       }
       if (xs.stchr < minSta || xs.stchr > maxSta) {
@@ -195,7 +228,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.BANK_STATION_OUT_OF_BOUNDS.rule,
           severity: Hec2ErrorCode.BANK_STATION_OUT_OF_BOUNDS.severity,
           message: Hec2ErrorCode.BANK_STATION_OUT_OF_BOUNDS.message(xs.secno, "STCHR", xs.stchr, minSta, maxSta),
-          line: xs.line,
+          ...findHec2Span(lines, xs.line, String(xs.stchr)),
         });
       }
     }
@@ -214,7 +247,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
           rule: Hec2ErrorCode.NEGATIVE_REACH_LENGTH.rule,
           severity: Hec2ErrorCode.NEGATIVE_REACH_LENGTH.severity,
           message: Hec2ErrorCode.NEGATIVE_REACH_LENGTH.message(xs.secno, field, val),
-          line: xs.line,
+          ...findHec2Span(lines, xs.line, String(val)),
         });
       }
     }
@@ -228,7 +261,7 @@ export function lintHec2Deck(deck: Hec2Deck): Hec2Diagnostic[] {
       rule: Hec2ErrorCode.INSUFFICIENT_CROSS_SECTIONS.rule,
       severity: Hec2ErrorCode.INSUFFICIENT_CROSS_SECTIONS.severity,
       message: Hec2ErrorCode.INSUFFICIENT_CROSS_SECTIONS.message(deck.crossSections.length),
-      line: 1,
+      ...findHec2Span(lines, 1),
     });
   }
 

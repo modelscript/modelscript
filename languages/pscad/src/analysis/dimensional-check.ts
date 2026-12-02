@@ -111,13 +111,21 @@ export function verifyPscadDimensionalUnits(project: PscxProject): PscadDiagnost
 
         if (!dimsEqual(actual.dim, expected.dim) || actual.kind !== expected.kind) {
           const pLoc = cmp.paramLocations?.[paramName];
+          const diagLine = pLoc?.line ?? cmp.line;
+          const diagCol = pLoc?.column ?? cmp.column;
+          const diagEndCol = pLoc
+            ? pLoc.column + Math.max(1, paramName.length)
+            : (cmp.endColumn ??
+              (diagCol !== undefined ? diagCol + Math.max(1, (cmp.instanceName || cmp.id).length) : undefined));
           diagnostics.push({
             code: "M6071",
             rule: "dimensional-unit-mismatch",
             severity: "error",
             componentId: cmp.id,
-            line: pLoc?.line ?? cmp.line,
-            column: pLoc?.column ?? cmp.column,
+            line: diagLine,
+            column: diagCol,
+            endLine: diagLine,
+            endColumn: diagEndCol,
             message: `Component '${cmp.instanceName || cmp.id}' parameter '${paramName}' has unit '[${unitRaw}]' (${actual.kind}), incompatible with expected physical dimension (${expected.kind}).`,
             rigor: "rigorous",
           });

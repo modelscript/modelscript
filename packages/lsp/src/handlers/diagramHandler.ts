@@ -6,6 +6,7 @@ import {
   DiagramDrillDownParams,
   DiagramGetPaletteParams,
   DiagramMethods,
+  type DiagramGetDataParams,
   type DiagramValidateConnectionParams,
   type DiagramValidateConnectionResult,
 } from "@modelscript/diagram/protocol";
@@ -221,6 +222,7 @@ export function registerDiagramHandlers(context: LspContext) {
       diagramType?: string | undefined;
       sidecarContent?: string | undefined;
       documentText?: string | undefined;
+      psseOptions?: DiagramGetDataParams["psseOptions"];
     }) => {
       return await context.diagramService.handleGetDiagramData(params);
     },
@@ -252,6 +254,7 @@ export function registerDiagramHandlers(context: LspContext) {
       className?: string | undefined;
       diagramType?: string | undefined;
       documentText?: string | undefined;
+      psseOptions?: DiagramGetDataParams["psseOptions"];
     }) => await context.diagramService.handleGetDiagramData(params),
   );
 

@@ -4,6 +4,12 @@ import crypto from "node:crypto";
 import { generateVAPIDKeys } from "web-push";
 import { PERSONA_SEED_TOPICS } from "../../util/extract-topics.js";
 import { sanitizeRemoteHtml } from "../../util/html-sanitizer.js";
+import {
+  deriveActorEd25519Keypair,
+  deriveInstanceEd25519Keypair,
+  getPublicDbActorRsaKeypair,
+  isPublicDbModeEnabled,
+} from "../../util/public-db-mode.js";
 import type { PostVisibility, ProfileField, RemoteActorProfile, UserFederationInfo, UserRow } from "../types.js";
 import { BaseRepository } from "./base.js";
 
@@ -332,6 +338,9 @@ export class UserLifecycleRepository extends BaseRepository {
   // ── Instance & User Cryptographic Keys ──────────────────────────
 
   getInstanceKeys(): { publicKey: string; privateKey: string } {
+    if (isPublicDbModeEnabled()) {
+      return getPublicDbActorRsaKeypair();
+    }
     const existing = this.db.prepare(`SELECT value FROM settings WHERE key = 'instance_keys'`).get() as
       { value: string } | undefined;
     if (existing) {
@@ -343,6 +352,9 @@ export class UserLifecycleRepository extends BaseRepository {
   }
 
   getInstanceEd25519Keys(): { publicKey: string; privateKey: string } {
+    if (isPublicDbModeEnabled()) {
+      return deriveInstanceEd25519Keypair();
+    }
     const existing = this.db.prepare(`SELECT value FROM settings WHERE key = 'instance_ed25519_keys'`).get() as
       { value: string } | undefined;
     if (existing) {
@@ -373,6 +385,9 @@ export class UserLifecycleRepository extends BaseRepository {
   }
 
   ensureUserRSAKeys(userId: number): { publicKey: string; privateKey: string } {
+    if (isPublicDbModeEnabled()) {
+      return getPublicDbActorRsaKeypair();
+    }
     const user = this.db.prepare(`SELECT rsa_private_key, rsa_public_key FROM users WHERE id = ?`).get(userId) as
       { rsa_private_key?: string | null | undefined; rsa_public_key?: string | null | undefined } | undefined;
     if (user?.rsa_private_key && user?.rsa_public_key) {
@@ -392,6 +407,15 @@ export class UserLifecycleRepository extends BaseRepository {
       )
       .get(userId) as UserFederationInfo | undefined;
     if (!row) return undefined;
+    if (isPublicDbModeEnabled()) {
+      const rsaKeys = getPublicDbActorRsaKeypair();
+      const edKeys = deriveActorEd25519Keypair(userId);
+      row.rsa_private_key = rsaKeys.privateKey;
+      row.rsa_public_key = row.rsa_public_key || rsaKeys.publicKey;
+      row.ed25519_private_key = edKeys.privateKey;
+      row.ed25519_public_key = row.ed25519_public_key || edKeys.publicKey;
+      return row;
+    }
     if (!row.rsa_private_key || !row.rsa_public_key) {
       const keys = this.ensureUserRSAKeys(userId);
       row.rsa_private_key = keys.privateKey;

@@ -19,6 +19,8 @@ export const simscriptLanguage = language({
   },
   errorCodes: SimscriptErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) =>
       repeat(

@@ -5,6 +5,7 @@
  * diagnostics, documentSymbols, hover, and completions.
  */
 
+import type { TwentySimDiagnostic } from "./errors.js";
 import { lintTwentySim } from "./lints/index.js";
 import { parseTwentySim } from "./parser/emx-parser.js";
 import type { TwentySimSubmodel } from "./types.js";
@@ -23,6 +24,8 @@ export interface TwentySimLspDiagnostic {
   range: TwentySimLspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
   source: string;
   message: string;
 }
@@ -92,6 +95,32 @@ const BOND_GRAPH_DOCS: Record<string, string> = {
   int: "**int(x, x0):** Time integrator with initial state `x0`.",
 };
 
+function makeTrimmedLineRange(source: string, line1Based = 1): TwentySimLspRange {
+  const lines = source.split(/\r?\n/);
+  const lineIdx = Math.max(0, Math.min(lines.length - 1, line1Based - 1));
+  const raw = lines[lineIdx] ?? "";
+  const startChar = raw.length - raw.trimStart().length;
+  const endChar = Math.max(startChar + 1, raw.trimEnd().length);
+  return {
+    start: { line: lineIdx, character: startChar },
+    end: { line: lineIdx, character: Math.min(raw.length, endChar) },
+  };
+}
+
+function diagnosticToRange(source: string, d: TwentySimDiagnostic): TwentySimLspRange {
+  if (d.line !== undefined && d.column !== undefined && d.endLine !== undefined && d.endColumn !== undefined) {
+    const startLine = Math.max(0, d.line - 1);
+    const startChar = Math.max(0, d.column - 1);
+    const endLine = Math.max(startLine, d.endLine - 1);
+    const endChar = endLine === startLine ? Math.max(startChar + 1, d.endColumn - 1) : Math.max(0, d.endColumn - 1);
+    return {
+      start: { line: startLine, character: startChar },
+      end: { line: endLine, character: endChar },
+    };
+  }
+  return makeTrimmedLineRange(source, d.line ?? 1);
+}
+
 function makeLineRange(line1Based = 1): TwentySimLspRange {
   const line = Math.max(0, line1Based - 1);
   return {
@@ -140,9 +169,11 @@ function submodelToSymbol(sub: TwentySimSubmodel): TwentySimLspDocumentSymbol {
 export function validateTwentySim(source: string): TwentySimLspDiagnostic[] {
   const diagnostics = lintTwentySim(source);
   return diagnostics.map((d) => ({
-    range: makeLineRange(d.line ?? 1),
+    range: diagnosticToRange(source, d),
     severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
     code: d.id,
+    rule: d.rule,
+    ...(d.tags ? { tags: d.tags } : {}),
     source: "twentysim",
     message: d.message,
   }));

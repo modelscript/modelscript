@@ -15,6 +15,8 @@ export interface NasaCdfDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine: number;
+  endColumn: number;
 }
 
 const RECOMMENDED_ISTP_GLOBALS = ["Project", "Source_name", "Discipline", "Data_type", "Descriptor"] as const;
@@ -53,7 +55,9 @@ function isIstpDataVariable(v: CdfVariable): boolean {
  * (`NCDF1001`–`NCDF5006`) on a parsed `CdfDocument`.
  */
 export function lintNasaCdf(doc: CdfDocument): NasaCdfDiagnostic[] {
-  const diagnostics: NasaCdfDiagnostic[] = [];
+  const diagnostics: Array<
+    Omit<NasaCdfDiagnostic, "endLine" | "endColumn"> & { endLine?: number; endColumn?: number }
+  > = [];
 
   // 1. Parser issues (NCDF1001–NCDF1003)
   for (const issue of doc.parseIssues) {
@@ -412,5 +416,16 @@ export function lintNasaCdf(doc: CdfDocument): NasaCdfDiagnostic[] {
     }
   }
 
-  return diagnostics;
+  return diagnostics.map((d) => {
+    const sp = doc.lineSpans?.[d.line];
+    const col = d.column > 1 ? d.column : (sp?.col ?? d.column);
+    const endLine = d.endLine ?? d.line;
+    const endCol = d.endColumn ?? sp?.endCol ?? Math.max(col + 1, col + 1);
+    return {
+      ...d,
+      column: col,
+      endLine,
+      endColumn: Math.max(col + 1, endCol),
+    };
+  });
 }

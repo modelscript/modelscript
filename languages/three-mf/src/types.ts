@@ -15,6 +15,18 @@ export interface ThreeMfSourceRange {
 }
 
 export type ThreeMfDiagnosticSeverity = "error" | "warning" | "info";
+export type ThreeMfDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface ThreeMfRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface ThreeMfDiagnostic {
   code: string;
@@ -22,6 +34,8 @@ export interface ThreeMfDiagnostic {
   severity: ThreeMfDiagnosticSeverity;
   message: string;
   range: ThreeMfSourceRange;
+  tags?: ThreeMfDiagnosticTag[] | undefined;
+  relatedInformation?: ThreeMfRelatedLocation[] | undefined;
 }
 
 export type ThreeMfUnit = "micron" | "millimeter" | "centimeter" | "inch" | "foot" | "meter";
@@ -109,8 +123,7 @@ export interface ThreeMfBuildItem {
    * 3MF 4x3 affine matrix: [m00, m01, m02, m10, m11, m12, m20, m21, m22, m30, m31, m32]
    */
   transform?:
-    | [number, number, number, number, number, number, number, number, number, number, number, number]
-    | undefined;
+    [number, number, number, number, number, number, number, number, number, number, number, number] | undefined;
   rawTransform?: string | undefined;
   partNumber?: string | undefined;
   range: ThreeMfSourceRange;

@@ -8,7 +8,6 @@ import type {
   ZonotopeWorkbenchState,
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { PcbSolderMaskColor } from "@modelscript/cad/ecad";
-import { SegmentedControl } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
 import { useEditorFeatureFlag } from "../../../host";
@@ -498,9 +497,11 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
               : isFloatingLayout
                 ? embed
                   ? nestedModels.length > 1
-                    ? 96
-                    : 64
-                  : 120
+                    ? 88
+                    : 56
+                  : nestedModels.length > 1
+                    ? 104
+                    : 68
                 : hideCenterFloatingToolbar
                   ? 0
                   : nestedModels.length > 1
@@ -532,32 +533,52 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
       >
         {availableInspectorSubtabs.length > 1 && (
           <div
+            role="tablist"
+            aria-label="Inspector Mode"
             style={{
               display: "flex",
               alignItems: "center",
-              gap: 6,
-              padding: "8px 14px",
-              borderBottom: "1px solid var(--ms-divider, rgba(15,23,42,0.08))",
+              gap: 2,
+              padding: "0 12px",
+              borderBottom: "1px solid var(--ms-border, var(--color-border-default, rgba(15,23,42,0.12)))",
               background: "var(--ms-bg-alt, var(--color-canvas-subtle, transparent))",
               overflowX: "auto",
-              scrollbarWidth: "none",
+              scrollbarWidth: "thin",
               flexShrink: 0,
             }}
           >
-            <SegmentedControl
-              aria-label="Inspector Mode"
-              size="medium"
-              onChange={(idx) => {
-                const chosen = availableInspectorSubtabs[idx];
-                if (chosen) setInspectorSubtab(chosen.id);
-              }}
-            >
-              {availableInspectorSubtabs.map((tab) => (
-                <SegmentedControl.Button key={tab.id} selected={inspectorSubtab === tab.id}>
+            {availableInspectorSubtabs.map((tab) => {
+              const isSelected = inspectorSubtab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  onClick={() => setInspectorSubtab(tab.id)}
+                  style={{
+                    appearance: "none",
+                    background: "transparent",
+                    border: "none",
+                    borderBottom: isSelected
+                      ? "2px solid var(--ms-brand, var(--color-accent-fg, #0891b2))"
+                      : "2px solid transparent",
+                    color: isSelected
+                      ? "var(--ms-text-heading, var(--color-fg-default, inherit))"
+                      : "var(--ms-text-2, var(--color-fg-muted, #64748b))",
+                    fontWeight: isSelected ? 600 : 500,
+                    fontSize: "12.5px",
+                    padding: "7px 10px",
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                    flexShrink: 0,
+                    transition: "color 120ms ease",
+                  }}
+                >
                   {tab.label}
-                </SegmentedControl.Button>
-              ))}
-            </SegmentedControl>
+                </button>
+              );
+            })}
           </div>
         )}
         <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>

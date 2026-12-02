@@ -98,8 +98,7 @@ export const AmlErrorCode = {
     code: "M8311",
     rule: "aml-duplicate-caex-id",
     severity: "error" as const,
-    message: (id: string, elementName: string) =>
-      `Duplicate CAEX ID '${id}' declared on '${elementName}'.`,
+    message: (id: string, elementName: string) => `Duplicate CAEX ID '${id}' declared on '${elementName}'.`,
   },
   EMPTY_SYSTEM_UNIT_FAMILY: {
     code: "M8312",
@@ -303,6 +302,7 @@ export function lintAutomationML(doc: AmlDocument, options?: AmlLintOptions): Am
         severity: AmlErrorCode.EMPTY_SYSTEM_UNIT_FAMILY.severity,
         message: AmlErrorCode.EMPTY_SYSTEM_UNIT_FAMILY.message(lib.name),
         range: lib.range,
+        tags: ["unnecessary"],
       });
     }
   }
@@ -356,12 +356,24 @@ export function lintAutomationML(doc: AmlDocument, options?: AmlLintOptions): Am
   const collectElements = (el: AmlInternalElement): void => {
     allElements.push(el);
     if (el.id && elementsById.has(el.id)) {
+      const prevEl = elementsById.get(el.id)!;
       diagnostics.push({
         code: AmlErrorCode.DUPLICATE_CAEX_ID.code,
         rule: AmlErrorCode.DUPLICATE_CAEX_ID.rule,
         severity: AmlErrorCode.DUPLICATE_CAEX_ID.severity,
         message: AmlErrorCode.DUPLICATE_CAEX_ID.message(el.id, el.name),
         range: el.range,
+        relatedInformation: [
+          {
+            message: `Previous CAEX ID '${el.id}' declared on '${prevEl.name}' here.`,
+            startOffset: prevEl.range.startOffset,
+            endOffset: prevEl.range.endOffset,
+            line: prevEl.range.startLine,
+            col: prevEl.range.startColumn,
+            endLine: prevEl.range.endLine,
+            endCol: prevEl.range.endColumn,
+          },
+        ],
       });
     } else {
       elementsById.set(el.id, el);

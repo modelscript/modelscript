@@ -424,6 +424,40 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     }
     return;
   }
+  if (norm === "c") {
+    const { C_STD_LIB_NAME, ensureBuiltInCLibraryRegistered } = await import("@modelscript/c/stdlib");
+    const pkg = ensureBuiltInCLibraryRegistered();
+    if (!mountedLibraryMetadata.has(C_STD_LIB_NAME)) {
+      if (host.getSharedFs()) {
+        const loaderCtx = getOrCreateLoaderContextImpl(host);
+        await mountCuratedFallbackPackage(C_STD_LIB_NAME, pkg.version, loaderCtx);
+      }
+      mountedLibraryMetadata.set(C_STD_LIB_NAME, {
+        name: C_STD_LIB_NAME,
+        version: pkg.version,
+        language: "c",
+        description: "ISO C11/C17 + POSIX.1-2017 Cleanroom Standard Library (libc)",
+        category: "library",
+      });
+      host.sendProjectTreeChanged();
+    }
+    return;
+  }
+  if (norm === "kicad") {
+    const { KICAD_STD_LIB_NAME, ensureBuiltInKiCadLibraryRegistered } = await import("@modelscript/kicad/stdlib");
+    const pkg = ensureBuiltInKiCadLibraryRegistered();
+    if (!mountedLibraryMetadata.has(KICAD_STD_LIB_NAME)) {
+      mountedLibraryMetadata.set(KICAD_STD_LIB_NAME, {
+        name: KICAD_STD_LIB_NAME,
+        version: pkg.version,
+        language: "kicad",
+        description: "KiCad 8 Standard Symbol & Footprint Library",
+        category: "library",
+      });
+      host.sendProjectTreeChanged();
+    }
+    return;
+  }
   if (host.isDisableRemoteLookups?.() && !host.isUseLocalMsl()) return;
 
   const depName =
@@ -460,6 +494,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
     host.setServerDistBase(serverDistBase);
 
     let anyMounted = false;
+    let anyNeedsRevalidation = false;
     let anyLoadingNotified = false;
     await Promise.all(
       polyglotLibs.map(async (lib) => {
@@ -486,7 +521,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
                 const uw = host.workspaceManager?.unifiedWorkspace;
                 if (uw && typeof uw.setDocument === "function") {
                   for (const [relPath, fileContent] of Object.entries(curatedFallback.files)) {
-                    if (/\.(scad|step|stp|usda|usd|qif|urdf|xacro)$/i.test(relPath)) {
+                    if (/\.(scad|step|stp|usda|usd|qif|urdf|xacro|cir|sp|lib|net)$/i.test(relPath)) {
                       const stdlibUri = `file:///stdlib/${lib.packageName}/${relPath}`;
                       try {
                         uw.setDocument(stdlibUri, fileContent);
@@ -498,6 +533,9 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
                 }
                 mountOk = true;
                 anyMounted = true;
+                if (norm !== "psse") {
+                  anyNeedsRevalidation = true;
+                }
                 host.connection.console.info(`[lsp] Mounted curated fallback stdlib ${libKey} for ${norm}.`);
                 return;
               }
@@ -543,6 +581,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
 
           if (mountOk) {
             anyMounted = true;
+            anyNeedsRevalidation = true;
           }
         })();
 
@@ -558,7 +597,7 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
       }),
     );
 
-    if (anyMounted) {
+    if (anyNeedsRevalidation) {
       const validationServiceRef = host.getValidationServiceRef();
       for (const doc of host.documents.all()) {
         const docLang = host.resolveNormalizedLanguageId(doc.languageId || doc.uri);
@@ -570,6 +609,8 @@ export async function ensureStdlibForLanguageImpl(host: StdlibLoaderHost, langId
           }
         }
       }
+    }
+    if (anyMounted) {
       host.sendProjectTreeChanged();
     }
 

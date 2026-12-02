@@ -15,6 +15,7 @@
  *   4. Item Flow / Pin typing and dimensional compatibility checking.
  */
 
+import type { DiagnosticTagName, LintRelatedLocation } from "@modelscript/dsl";
 import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
 import {
   collectCstLeaves,
@@ -172,12 +173,14 @@ export interface ActivityGraph {
 }
 
 export interface CfaDiagnostic {
-  severity: "error" | "warning" | "info";
+  severity: "error" | "warning" | "info" | "hint";
   rule: string;
   nodeName: string;
   message: string;
   startOffset?: number | undefined;
   endOffset?: number | undefined;
+  tags?: DiagnosticTagName[] | undefined;
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 export interface ActivityCfaResult {
@@ -1612,6 +1615,7 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
         message: `Action '${n.name}' is disconnected or unreachable from the workflow execution path.`,
         startOffset: n.startOffset,
         endOffset: n.endOffset,
+        tags: ["unnecessary"],
       });
     }
   }
@@ -1670,6 +1674,7 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
         for (const d of d1) {
           if (d2.has(d)) {
             deadlockNodes.push(join.name);
+            const decideNode = nodeMap.get(d);
             diagnostics.push({
               severity: "error",
               rule: "join-decide-deadlock",
@@ -1677,6 +1682,20 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
               message: `Join deadlock: join node '${join.name}' synchronizes mutually exclusive paths originating from decision node '${d}' without an intervening merge node.`,
               startOffset: join.startOffset,
               endOffset: join.endOffset,
+              ...(decideNode &&
+              decideNode.startOffset !== undefined &&
+              decideNode.endOffset !== undefined &&
+              decideNode.endOffset > decideNode.startOffset
+                ? {
+                    relatedInformation: [
+                      {
+                        message: `Decision node '${d}' diverges mutually exclusive paths synchronized by '${join.name}'.`,
+                        startOffset: decideNode.startOffset,
+                        endOffset: decideNode.endOffset,
+                      },
+                    ],
+                  }
+                : {}),
             });
             break;
           }
@@ -1897,6 +1916,20 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
             message: `Output variable '${v}' is declared but not assigned across all action paths.`,
             startOffset: outPin?.startOffset || m.startOffset,
             endOffset: outPin?.endOffset || m.endOffset,
+            ...(outPin?.startOffset !== undefined &&
+            m.startOffset !== undefined &&
+            m.endOffset !== undefined &&
+            m.endOffset > m.startOffset
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Conflicting branch merge point at '${m.name}' where '${v}' is not assigned along all paths.`,
+                      startOffset: m.startOffset,
+                      endOffset: m.endOffset,
+                    },
+                  ],
+                }
+              : {}),
           });
         }
       }
@@ -2273,11 +2306,30 @@ export function analyzeInterproceduralCfa(
         path.push(callee);
         const cycleStart = path.indexOf(callee);
         const cyclePath = path.slice(cycleStart);
+        const currGraph = activityMap.get(curr);
+        const calleeGraph = activityMap.get(callee);
         diagnostics.push({
           severity: "error",
           rule: "cyclic-activity-invocation",
           nodeName: curr,
           message: `Cyclic activity invocation detected: ${cyclePath.join(" -> ")}. Recursive activities are not sound without guarded termination.`,
+          ...(currGraph?.startOffset !== undefined && currGraph?.endOffset !== undefined
+            ? { startOffset: currGraph.startOffset, endOffset: currGraph.endOffset }
+            : {}),
+          ...(callee !== curr &&
+          calleeGraph?.startOffset !== undefined &&
+          calleeGraph?.endOffset !== undefined &&
+          calleeGraph.endOffset > calleeGraph.startOffset
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Cycle closes on callee activity '${callee}'.`,
+                    startOffset: calleeGraph.startOffset,
+                    endOffset: calleeGraph.endOffset,
+                  },
+                ],
+              }
+            : {}),
         });
         return true;
       }
@@ -2330,6 +2382,19 @@ export function analyzeInterproceduralCfa(
           message: `Action invocation '${node.name}' calls activity '${callee.name}', which has soundness errors (${calleeRes.summary}).`,
           startOffset: node.startOffset,
           endOffset: node.endOffset,
+          ...(callee.startOffset !== undefined &&
+          callee.endOffset !== undefined &&
+          callee.endOffset > callee.startOffset
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Callee activity '${callee.name}' declared here.`,
+                    startOffset: callee.startOffset,
+                    endOffset: callee.endOffset,
+                  },
+                ],
+              }
+            : {}),
         });
       }
 
@@ -2356,6 +2421,17 @@ export function analyzeInterproceduralCfa(
             message: `Required input pin '${pinName}' of activity '${callee.name}' is unfulfilled at call site '${node.name}'.`,
             startOffset: node.startOffset,
             endOffset: node.endOffset,
+            ...(pin.startOffset !== undefined && pin.endOffset !== undefined && pin.endOffset > pin.startOffset
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Required input pin '${pinName}' declared on '${callee.name}' here.`,
+                      startOffset: pin.startOffset,
+                      endOffset: pin.endOffset,
+                    },
+                  ],
+                }
+              : {}),
           });
         }
       }

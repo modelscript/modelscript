@@ -203,6 +203,7 @@ export interface Hec2Deck {
   hasEndJob: boolean;
   hasEndRun: boolean;
   parseErrors: Hec2ParseError[];
+  rawText?: string | undefined;
 }
 
 export interface Hec2Diagnostic {
@@ -213,4 +214,7 @@ export interface Hec2Diagnostic {
   message: string;
   line: number;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }

@@ -7,7 +7,7 @@
  * with OpenModelica-style diagnostic formatting and 1-click Quick-Fix actions.
  */
 
-import type { ReqIfDiagnostic, ReqIfDocument, ReqIfSpecHierarchy } from "../types.js";
+import type { ReqIfDiagnostic, ReqIfDocument, ReqIfSpecHierarchy, SourceSpan } from "../types.js";
 
 export const ReqIfErrorCode = {
   DANGLING_RELATION: {
@@ -96,33 +96,61 @@ export const ReqIfErrorCode = {
   },
 };
 
+function toRelatedLocation(
+  message: string,
+  span: SourceSpan | undefined,
+): NonNullable<ReqIfDiagnostic["relatedInformation"]>[number] | undefined {
+  if (!span) return undefined;
+  return {
+    message,
+    line: span.startLine,
+    col: span.startCol,
+    endLine: span.endLine,
+    endCol: span.endCol,
+  };
+}
+
 export function lintReqIf(doc: ReqIfDocument): ReqIfDiagnostic[] {
   const diagnostics: ReqIfDiagnostic[] = [];
 
   // M7006: Duplicate Identifiers (recorded during parsing before Map.set overwrites)
   if (doc.duplicateIdentifiers && doc.duplicateIdentifiers.length > 0) {
     for (const dup of doc.duplicateIdentifiers) {
+      const origSpan =
+        doc.specObjects.get(dup.id)?.span ??
+        doc.specifications.find((s) => s.identifier === dup.id)?.span ??
+        doc.specRelations.find((r) => r.identifier === dup.id)?.span;
+      const rel = toRelatedLocation(`First declaration of identifier '${dup.id}'.`, origSpan);
       diagnostics.push({
         code: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.code,
         rule: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.rule,
         severity: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.severity,
         message: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.message(dup.id),
         span: dup.span,
+        ...(rel ? { relatedInformation: [rel] } : {}),
       });
     }
   } else {
-    const seenRelIds = new Set<string>();
+    const seenRelIds = new Map<string, SourceSpan | undefined>();
     for (const rel of doc.specRelations) {
+      const priorSpan =
+        seenRelIds.get(rel.identifier) ??
+        doc.specObjects.get(rel.identifier)?.identifierSpan ??
+        doc.specObjects.get(rel.identifier)?.span;
       if (seenRelIds.has(rel.identifier) || doc.specObjects.has(rel.identifier)) {
+        const relInfo = toRelatedLocation(`First declaration of identifier '${rel.identifier}'.`, priorSpan);
         diagnostics.push({
           code: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.code,
           rule: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.rule,
           severity: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.severity,
           message: ReqIfErrorCode.DUPLICATE_SPEC_OBJECT_ID.message(rel.identifier),
           span: rel.identifierSpan ?? rel.span,
+          ...(relInfo ? { relatedInformation: [relInfo] } : {}),
         });
       }
-      seenRelIds.add(rel.identifier);
+      if (!seenRelIds.has(rel.identifier)) {
+        seenRelIds.set(rel.identifier, rel.identifierSpan ?? rel.span);
+      }
     }
   }
 

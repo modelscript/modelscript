@@ -19,6 +19,8 @@ export const nec2Language = language({
   },
   errorCodes: Nec2ErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) =>
       repeat(

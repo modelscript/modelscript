@@ -12,6 +12,7 @@
  *      witness values extracted from the SMT solution box.
  */
 
+import type { DiagnosticTagName, LintRelatedLocation } from "@modelscript/dsl";
 import { DpllTSolver, Interval, type ExprNode, type NonlinearConstraint, type SmtStatus } from "@modelscript/runtime";
 
 // =============================================================================
@@ -31,10 +32,15 @@ export interface ParsedSysmlTransition {
   constraints: NonlinearConstraint[];
   line: number;
   column: number;
+  endLine: number;
+  endCol: number;
+  startOffset: number;
+  endOffset: number;
 }
 
 export interface SysmlGuardDiagnostic {
   code: SysmlGuardVerificationCode;
+  rule: string;
   severity: "error" | "warning";
   message: string;
   stateMachine: string;
@@ -47,6 +53,12 @@ export interface SysmlGuardDiagnostic {
   witness?: Record<string, number> | undefined;
   line: number;
   column: number;
+  endLine: number;
+  endCol: number;
+  startOffset: number;
+  endOffset: number;
+  tags?: DiagnosticTagName[] | undefined;
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 export interface SysmlGuardVerificationOptions {
@@ -695,6 +707,7 @@ function parseSysmlStateMachines(source: string): {
   let anonCounter = 0;
   for (const m of cleaned.matchAll(transitionRe)) {
     const matchIndex = m.index ?? 0;
+    const matchEnd = matchIndex + m[0].length;
     const explicitName = m[1];
     const sourceState = m[2]!;
     const middle = m[3] ?? "";
@@ -715,6 +728,7 @@ function parseSysmlStateMachines(source: string): {
     }
 
     const { line, column } = offsetToLineCol(source, matchIndex);
+    const { line: endLine, column: endCol } = offsetToLineCol(source, matchEnd);
     const stateMachine = findEnclosingStateMachine(matchIndex);
     const name = explicitName ?? `${sourceState}_to_${targetState}_${++anonCounter}`;
 
@@ -731,6 +745,10 @@ function parseSysmlStateMachines(source: string): {
       formula: parsed.formula,
       line,
       column,
+      endLine,
+      endCol,
+      startOffset: matchIndex,
+      endOffset: matchEnd,
     });
   }
 
@@ -772,6 +790,7 @@ export function verifySysmlStateMachineGuards(
       deadTransitionIndices.add(i);
       diagnostics.push({
         code: "SYSML_UNREACHABLE_TRANSITION",
+        rule: "unreachable-transition",
         severity: "error",
         message:
           `Transition '${t.name}' (${t.sourceState} -> ${t.targetState}) has an unsatisfiable guard ` +
@@ -782,6 +801,11 @@ export function verifySysmlStateMachineGuards(
         guardText: t.guardText,
         line: t.line,
         column: t.column,
+        endLine: t.endLine,
+        endCol: t.endCol,
+        startOffset: t.startOffset,
+        endOffset: t.endOffset,
+        tags: ["unnecessary"],
       });
     }
   }
@@ -822,6 +846,7 @@ export function verifySysmlStateMachineGuards(
           const witnessStr = formatWitness(solved.witness);
           diagnostics.push({
             code: "SYSML_OVERLAPPING_GUARDS",
+            rule: "overlapping-guards",
             severity: "error",
             message:
               `Nondeterministic overlapping guards from state '${a.sourceState}' between ` +
@@ -837,6 +862,21 @@ export function verifySysmlStateMachineGuards(
             witness: solved.witness,
             line: a.line,
             column: a.column,
+            endLine: a.endLine,
+            endCol: a.endCol,
+            startOffset: a.startOffset,
+            endOffset: a.endOffset,
+            relatedInformation: [
+              {
+                message: `Conflicting transition '${b.name}' (${b.guardText ?? "unguarded"}) from state '${b.sourceState}'.`,
+                startOffset: b.startOffset,
+                endOffset: b.endOffset,
+                line: b.line,
+                col: b.column,
+                endLine: b.endLine,
+                endCol: b.endCol,
+              },
+            ],
           });
         }
       }

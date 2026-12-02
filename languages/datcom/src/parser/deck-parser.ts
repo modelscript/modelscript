@@ -613,6 +613,9 @@ export function parseDatcomDeck(source: string): DatcomDeck {
     currentCase.endOffset = source.length;
     cases.push(currentCase);
   }
+  for (const cs of cases) {
+    cs.rawText = source;
+  }
 
-  return { cases, parseErrors: globalErrors };
+  return { cases, parseErrors: globalErrors, rawText: source };
 }

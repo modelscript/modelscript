@@ -38,6 +38,16 @@ export type MisraSemanticDiagnosticCode =
 export type MisraSemanticRule =
   "2.1" | "13.2" | "13.5" | "13.6" | "14.1" | "14.2" | "14.3" | "17.2" | "18.2" | "18.3" | "18.6" | "WCSU";
 
+export interface MisraSemanticRelatedInformation {
+  readonly message: string;
+  readonly line?: number | undefined;
+  readonly col?: number | undefined;
+  readonly endLine?: number | undefined;
+  readonly endCol?: number | undefined;
+  readonly startOffset?: number | undefined;
+  readonly endOffset?: number | undefined;
+}
+
 export interface MisraSemanticDiagnostic {
   readonly code: MisraSemanticDiagnosticCode;
   readonly rule: MisraSemanticRule;
@@ -45,6 +55,12 @@ export interface MisraSemanticDiagnostic {
   readonly message: string;
   readonly line: number;
   readonly col: number;
+  readonly endLine?: number | undefined;
+  readonly endCol?: number | undefined;
+  readonly startOffset?: number | undefined;
+  readonly endOffset?: number | undefined;
+  readonly tags?: ("unnecessary" | "deprecated")[] | undefined;
+  readonly relatedInformation?: MisraSemanticRelatedInformation[] | undefined;
   readonly functionName?: string | undefined;
 }
 
@@ -791,11 +807,118 @@ interface VarBinding {
   readonly isParam: boolean;
 }
 
+interface SourceSpanInfo {
+  readonly lines: string[];
+  readonly lineStarts: number[];
+}
+
+function buildSourceSpanInfo(source: string): SourceSpanInfo {
+  const lines = source.split("\n");
+  const lineStarts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    lineStarts.push(offset);
+    offset += line.length + 1;
+  }
+  return { lines, lineStarts };
+}
+
+function getLastStmtLine(stmt: CStmt): number {
+  let maxLine = stmt.line ?? 1;
+  switch (stmt.kind) {
+    case "block":
+      for (const s of stmt.body) maxLine = Math.max(maxLine, getLastStmtLine(s));
+      break;
+    case "if":
+      for (const s of stmt.thenBody) maxLine = Math.max(maxLine, getLastStmtLine(s));
+      if (stmt.elseBody) {
+        for (const s of stmt.elseBody) maxLine = Math.max(maxLine, getLastStmtLine(s));
+      }
+      break;
+    case "while":
+    case "doWhile":
+      for (const s of stmt.body) maxLine = Math.max(maxLine, getLastStmtLine(s));
+      break;
+    case "for":
+      for (const s of stmt.body) maxLine = Math.max(maxLine, getLastStmtLine(s));
+      break;
+    case "switch":
+      for (const c of stmt.cases) {
+        for (const s of c.body) maxLine = Math.max(maxLine, getLastStmtLine(s));
+      }
+      break;
+    default:
+      break;
+  }
+  return maxLine;
+}
+
+function spanForLineRange(
+  spanInfo: SourceSpanInfo | undefined,
+  startLine: number,
+  startCol: number,
+  endLine: number,
+  explicitEndCol?: number,
+): {
+  line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+  startOffset?: number;
+  endOffset?: number;
+} {
+  if (!spanInfo || spanInfo.lines.length === 0) {
+    return {
+      line: startLine,
+      col: startCol,
+      endLine,
+      endCol: explicitEndCol ?? startCol + 1,
+    };
+  }
+  const sLineIdx = Math.min(Math.max(0, startLine - 1), spanInfo.lines.length - 1);
+  const eLineIdx = Math.min(Math.max(sLineIdx, endLine - 1), spanInfo.lines.length - 1);
+  const endLineRaw = (spanInfo.lines[eLineIdx] ?? "").replace(/\r$/, "");
+  const computedEndCol =
+    explicitEndCol ?? Math.max(eLineIdx === sLineIdx ? startCol + 1 : 1, endLineRaw.trimEnd().length + 1);
+  const sOffset = (spanInfo.lineStarts[sLineIdx] ?? 0) + Math.max(0, startCol - 1);
+  const eOffset = (spanInfo.lineStarts[eLineIdx] ?? 0) + Math.max(0, computedEndCol - 1);
+  return {
+    line: startLine,
+    col: startCol,
+    endLine,
+    endCol: computedEndCol,
+    startOffset: sOffset,
+    endOffset: Math.max(sOffset, eOffset),
+  };
+}
+
+function spanForStmtRange(firstStmt: CStmt, lastStmt: CStmt, spanInfo: SourceSpanInfo | undefined) {
+  const startLine = firstStmt.line ?? 1;
+  const startCol = firstStmt.col ?? 1;
+  let endLine = getLastStmtLine(lastStmt);
+  if (
+    spanInfo &&
+    (lastStmt.kind === "block" ||
+      lastStmt.kind === "if" ||
+      lastStmt.kind === "while" ||
+      lastStmt.kind === "doWhile" ||
+      lastStmt.kind === "for" ||
+      lastStmt.kind === "switch")
+  ) {
+    const nextLineText = spanInfo.lines[endLine]?.trim();
+    if (nextLineText?.startsWith("}")) {
+      endLine = endLine + 1;
+    }
+  }
+  return spanForLineRange(spanInfo, startLine, startCol, endLine);
+}
+
 interface SemanticContext {
   readonly scopes: Map<string, VarBinding>[];
   readonly ptrProvs: Map<string, PointerProvenance>[];
   readonly enumNames: ReadonlySet<string>;
   readonly diagnostics: MisraSemanticDiagnostic[];
+  readonly spanInfo?: SourceSpanInfo | undefined;
   currentFunction: string | undefined;
   scopeDepth: number;
   heapCounter: number;
@@ -1316,23 +1439,19 @@ function blockAlwaysTerminates(stmts: readonly CStmt[]): boolean {
 
 function analyzeStmtList(stmts: readonly CStmt[], ctx: SemanticContext, isTopLevel = false): void {
   let terminated = false;
+  let terminatorStmt: CStmt | null = null;
+  let firstDead: CStmt | null = null;
+  let lastDead: CStmt | null = null;
 
   for (const s of stmts) {
     const line = s.line ?? 1;
     const col = s.col ?? 1;
 
     if (!isTopLevel && terminated) {
-      ctx.diagnostics.push({
-        code: "MISRA_2_1_UNREACHABLE_CODE",
-        rule: "2.1",
-        severity: "warning",
-        message: "Unreachable statement after unconditional control transfer (MISRA C Rule 2.1).",
-        line,
-        col,
-        functionName: ctx.currentFunction,
-      });
-      // Continue analyzing remaining statements once or avoid cascading duplicate 2.1 reports
-      terminated = false;
+      if (!firstDead) {
+        firstDead = s;
+      }
+      lastDead = s;
     }
 
     switch (s.kind) {
@@ -1420,14 +1539,28 @@ function analyzeStmtList(stmts: readonly CStmt[], ctx: SemanticContext, isTopLev
         }
 
         if (truth.alwaysFalse && s.thenBody.length > 0) {
-          const dead = s.thenBody[0];
+          const deadStart = s.thenBody[0]!;
+          const deadEnd = s.thenBody[s.thenBody.length - 1]!;
+          const deadSpan = spanForStmtRange(deadStart, deadEnd, ctx.spanInfo);
+          const condSpan = spanForLineRange(
+            ctx.spanInfo,
+            s.condition.line ?? line,
+            s.condition.col ?? col,
+            s.condition.line ?? line,
+          );
           ctx.diagnostics.push({
             code: "MISRA_2_1_UNREACHABLE_CODE",
             rule: "2.1",
             severity: "warning",
             message: "Unreachable 'then' branch due to invariant false condition (MISRA C Rule 2.1).",
-            line: dead?.line ?? line,
-            col: dead?.col ?? col,
+            ...deadSpan,
+            tags: ["unnecessary"],
+            relatedInformation: [
+              {
+                message: "Controlling expression is always false here.",
+                ...condSpan,
+              },
+            ],
             functionName: ctx.currentFunction,
           });
         } else {
@@ -1442,14 +1575,28 @@ function analyzeStmtList(stmts: readonly CStmt[], ctx: SemanticContext, isTopLev
 
         if (s.elseBody) {
           if (truth.alwaysTrue && s.elseBody.length > 0) {
-            const dead = s.elseBody[0];
+            const deadStart = s.elseBody[0]!;
+            const deadEnd = s.elseBody[s.elseBody.length - 1]!;
+            const deadSpan = spanForStmtRange(deadStart, deadEnd, ctx.spanInfo);
+            const condSpan = spanForLineRange(
+              ctx.spanInfo,
+              s.condition.line ?? line,
+              s.condition.col ?? col,
+              s.condition.line ?? line,
+            );
             ctx.diagnostics.push({
               code: "MISRA_2_1_UNREACHABLE_CODE",
               rule: "2.1",
               severity: "warning",
               message: "Unreachable 'else' branch due to invariant true condition (MISRA C Rule 2.1).",
-              line: dead?.line ?? line,
-              col: dead?.col ?? col,
+              ...deadSpan,
+              tags: ["unnecessary"],
+              relatedInformation: [
+                {
+                  message: "Controlling expression is always true here.",
+                  ...condSpan,
+                },
+              ],
               functionName: ctx.currentFunction,
             });
           } else {
@@ -1508,14 +1655,28 @@ function analyzeStmtList(stmts: readonly CStmt[], ctx: SemanticContext, isTopLev
         }
 
         if (truth.alwaysFalse && s.body.length > 0) {
-          const dead = s.body[0];
+          const deadStart = s.body[0]!;
+          const deadEnd = s.body[s.body.length - 1]!;
+          const deadSpan = spanForStmtRange(deadStart, deadEnd, ctx.spanInfo);
+          const condSpan = spanForLineRange(
+            ctx.spanInfo,
+            s.condition.line ?? line,
+            s.condition.col ?? col,
+            s.condition.line ?? line,
+          );
           ctx.diagnostics.push({
             code: "MISRA_2_1_UNREACHABLE_CODE",
             rule: "2.1",
             severity: "warning",
             message: "Unreachable 'while' loop body due to invariant false condition (MISRA C Rule 2.1).",
-            line: dead?.line ?? line,
-            col: dead?.col ?? col,
+            ...deadSpan,
+            tags: ["unnecessary"],
+            relatedInformation: [
+              {
+                message: "Controlling expression is always false here.",
+                ...condSpan,
+              },
+            ],
             functionName: ctx.currentFunction,
           });
         } else {
@@ -1608,14 +1769,28 @@ function analyzeStmtList(stmts: readonly CStmt[], ctx: SemanticContext, isTopLev
             });
           }
           if (truth.alwaysFalse && s.body.length > 0) {
-            const dead = s.body[0];
+            const deadStart = s.body[0]!;
+            const deadEnd = s.body[s.body.length - 1]!;
+            const deadSpan = spanForStmtRange(deadStart, deadEnd, ctx.spanInfo);
+            const condSpan = spanForLineRange(
+              ctx.spanInfo,
+              s.condition.line ?? line,
+              s.condition.col ?? col,
+              s.condition.line ?? line,
+            );
             ctx.diagnostics.push({
               code: "MISRA_2_1_UNREACHABLE_CODE",
               rule: "2.1",
               severity: "warning",
               message: "Unreachable 'for' loop body due to invariant false condition (MISRA C Rule 2.1).",
-              line: dead?.line ?? line,
-              col: dead?.col ?? col,
+              ...deadSpan,
+              tags: ["unnecessary"],
+              relatedInformation: [
+                {
+                  message: "Controlling expression is always false here.",
+                  ...condSpan,
+                },
+              ],
               functionName: ctx.currentFunction,
             });
           }
@@ -1740,9 +1915,34 @@ function analyzeStmtList(stmts: readonly CStmt[], ctx: SemanticContext, isTopLev
         break;
     }
 
-    if (!isTopLevel && stmtAlwaysTerminates(s)) {
+    if (!isTopLevel && !terminated && stmtAlwaysTerminates(s)) {
       terminated = true;
+      terminatorStmt = s;
     }
+  }
+
+  if (firstDead && lastDead) {
+    const deadSpan = spanForStmtRange(firstDead, lastDead, ctx.spanInfo);
+    const termSpan = terminatorStmt ? spanForStmtRange(terminatorStmt, terminatorStmt, ctx.spanInfo) : undefined;
+    ctx.diagnostics.push({
+      code: "MISRA_2_1_UNREACHABLE_CODE",
+      rule: "2.1",
+      severity: "warning",
+      message: "Unreachable statement after unconditional control transfer (MISRA C Rule 2.1).",
+      ...deadSpan,
+      tags: ["unnecessary"],
+      ...(termSpan
+        ? {
+            relatedInformation: [
+              {
+                message: "Control flow terminated here.",
+                ...termSpan,
+              },
+            ],
+          }
+        : {}),
+      functionName: ctx.currentFunction,
+    });
   }
 }
 
@@ -1827,6 +2027,7 @@ export function verifyMisraSemanticRules(source: string, options: MisraSemanticO
     ptrProvs: [new Map()],
     enumNames,
     diagnostics,
+    spanInfo: buildSourceSpanInfo(source),
     currentFunction: undefined,
     scopeDepth: 0,
     heapCounter: 0,

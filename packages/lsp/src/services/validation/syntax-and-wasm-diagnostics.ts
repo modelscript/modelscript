@@ -9,6 +9,7 @@ import { Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LanguagePlugin } from "../../registry/LanguageRegistry.js";
 import type { DocumentManager } from "../document-manager.js";
+import { mapDiagnosticTags } from "./diagnostic-enrichment.js";
 import { findFirstNonWsIndex, hasWordMatch, type WasmLintDiagnostic } from "./text-helpers.js";
 
 interface WalkableNodeLike {
@@ -46,6 +47,7 @@ interface WasmFacadeLike {
 
 export interface SyntaxCollectionContext {
   readonly defaultModelicaFacade: WasmFacadeLike | null | undefined;
+  readonly getFacade?: ((langId: string) => WasmFacadeLike | null | undefined) | undefined;
   readonly console: {
     error(msg: string): void;
     warn(msg: string): void;
@@ -71,7 +73,16 @@ export function collectSyntaxErrorsFromRoot(
   const clampRangeToLine = (r: Range): Range => {
     if (r.end.line <= r.start.line) {
       if (r.start.character === r.end.character) {
-        return { start: r.start, end: { line: r.start.line, character: r.start.character + 1 } };
+        const nextLineOffset = textDocument.offsetAt({ line: r.start.line + 1, character: 0 });
+        const lineRest = textDocument
+          .getText({
+            start: r.start,
+            end: textDocument.positionAt(nextLineOffset),
+          })
+          .replace(/\r?\n$/, "");
+        const tokMatch = /^[A-Za-z0-9_]+|^\S+/.exec(lineRest);
+        const spanLen = Math.max(1, tokMatch ? tokMatch[0].length : 1);
+        return { start: r.start, end: { line: r.start.line, character: r.start.character + spanLen } };
       }
       return r;
     }
@@ -148,6 +159,7 @@ export function collectSyntaxErrorsFromRoot(
   const facade =
     (plugin?.facade as WasmFacadeLike | undefined) ??
     rootNode.tree?.facade ??
+    (plugin?.id ? ctx.getFacade?.(plugin.id) : null) ??
     (isModelicaPlugin ? ctx.defaultModelicaFacade : null);
   if (facade && typeof facade.getDiagnostics === "function") {
     try {
@@ -329,14 +341,17 @@ export function convertWasmLintDiagnosticsToLsp(
     type MatchedLintDef = {
       code?: unknown;
       severity?: string;
+      tags?: Array<number | string>;
       message?: (target: { text: string }, extra: { text: string }) => string;
     };
     let matchedLint: MatchedLintDef | null = null;
+    let matchedLintKey: string | undefined;
 
     if (pluginLints && code) {
-      for (const lint of Object.values(pluginLints)) {
+      for (const [lintKey, lint] of Object.entries(pluginLints)) {
         if ((lint as { code?: unknown })?.code === code) {
           matchedLint = lint as MatchedLintDef;
+          matchedLintKey = lintKey;
           break;
         }
       }
@@ -452,6 +467,8 @@ export function convertWasmLintDiagnosticsToLsp(
 
     if (d.severity === 1 || defSeverity === "error") {
       severity = DiagnosticSeverity.Error;
+    } else if (defSeverity === "hint") {
+      severity = DiagnosticSeverity.Hint;
     } else if (defSeverity === "info") {
       severity = DiagnosticSeverity.Information;
     } else if (defSeverity === "warning") {
@@ -461,12 +478,21 @@ export function convertWasmLintDiagnosticsToLsp(
     }
 
     const diagCode = code ?? d.lintName;
+    const ruleSlug = d.rule ?? matchedCodeDef?.rule ?? d.lintName ?? matchedLintKey;
+    const tags = mapDiagnosticTags(d.tags ?? matchedLint?.tags, ruleSlug, message);
+    const data: Record<string, unknown> = {
+      langId,
+      ...(ruleSlug ? { rule: ruleSlug } : {}),
+      ...((d.lintName ?? matchedLintKey) ? { lintName: d.lintName ?? matchedLintKey } : {}),
+    };
     diagnostics.push({
       severity,
       range,
       message,
       source: pluginSource,
       ...(diagCode !== undefined ? { code: diagCode } : {}),
+      ...(tags ? { tags } : {}),
+      data,
     });
   }
 

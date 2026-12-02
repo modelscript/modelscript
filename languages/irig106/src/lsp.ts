@@ -4,19 +4,46 @@
  * Language Server Protocol (LSP) services for `@modelscript/irig106` (IRIG 106 Chapter 9 TMATS).
  */
 
-import { lintIrig106, type Irig106Diagnostic } from "./lints/index.js";
+import { lintIrig106 } from "./lints/index.js";
 import { parseIrig106 } from "./parser/tmats-parser.js";
 import { buildCommutatorGrid } from "./solver/commutator.js";
 
-export interface Irig106Position {
+export interface LspPosition {
   line: number;
   character: number;
 }
 
-export interface Irig106Range {
-  start: Irig106Position;
-  end: Irig106Position;
+export interface LspRange {
+  start: LspPosition;
+  end: LspPosition;
 }
+
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
+export interface LspDiagnostic {
+  range: LspRange;
+  severity: 1 | 2 | 3 | 4;
+  code: string;
+  rule?: string | undefined;
+  source: string;
+  message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
+}
+
+export type Irig106Position = LspPosition;
+export type Irig106Range = LspRange;
 
 export interface Irig106DocumentSymbol {
   name: string;
@@ -77,11 +104,91 @@ const ATTRIBUTE_DOCS: Record<string, string> = {
   "C\\CO": "Polynomial Calibration Coefficient $c_k$ in $y = \\sum c_k x^k$.",
 };
 
+function computeLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToLspPosition(lineStarts: readonly number[], offset: number): LspPosition {
+  const clamped = Math.max(0, offset);
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= clamped) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, clamped - lineStarts[line]!) };
+}
+
+function getTrimmedLineRange(lines: readonly string[], lineIdx0: number): LspRange {
+  const raw = lines[lineIdx0] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) {
+    return {
+      start: { line: lineIdx0, character: 0 },
+      end: { line: lineIdx0, character: 1 },
+    };
+  }
+  const firstNonWs = raw.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  return {
+    start: { line: lineIdx0, character: startChar },
+    end: { line: lineIdx0, character: Math.max(startChar + 1, trimmedEnd) },
+  };
+}
+
 /**
  * Validates an IRIG 106 Chapter 9 TMATS document and returns all diagnostics.
  */
-export function validateIrig106(source: string): Irig106Diagnostic[] {
-  return lintIrig106(source);
+export function validateIrig106(source: string): LspDiagnostic[] {
+  const diags = lintIrig106(source);
+  const lines = source.split(/\r?\n/);
+  const lineStarts = computeLineStarts(source);
+
+  return diags.map((d) => {
+    const lineIdx = Math.max(0, d.line - 1);
+    const lineRange = getTrimmedLineRange(lines, lineIdx);
+    let range: LspRange;
+    if (d.endOffset > d.startOffset && d.endOffset <= source.length) {
+      const start = offsetToLspPosition(lineStarts, d.startOffset);
+      const end = offsetToLspPosition(lineStarts, d.endOffset);
+      range = { start, end };
+    } else if (d.endLine !== undefined || d.endColumn !== undefined) {
+      const endLineIdx = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
+      const startChar = Math.max(0, d.column - 1);
+      const endChar =
+        d.endColumn !== undefined
+          ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+          : getTrimmedLineRange(lines, endLineIdx).end.character;
+      range = {
+        start: { line: lineIdx, character: startChar },
+        end: { line: endLineIdx, character: endChar },
+      };
+    } else {
+      const startChar = d.column > 1 ? Math.max(0, d.column - 1) : lineRange.start.character;
+      range = {
+        start: { line: lineIdx, character: startChar },
+        end: { line: lineIdx, character: Math.max(startChar + 1, lineRange.end.character) },
+      };
+    }
+
+    const severity: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+    return {
+      range,
+      severity,
+      code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
+      source: "modelscript-irig106",
+      message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
+    };
+  });
 }
 
 /**
@@ -89,11 +196,12 @@ export function validateIrig106(source: string): Irig106Diagnostic[] {
  */
 export function getIrig106DocumentSymbols(source: string): Irig106DocumentSymbol[] {
   const model = parseIrig106(source);
+  const lines = source.split(/\r?\n/);
   const children: Irig106DocumentSymbol[] = [];
 
   for (const pcm of model.pcmFormats.values()) {
     const line0 = Math.max(0, (pcm.line ?? 1) - 1);
-    const range: Irig106Range = { start: { line: line0, character: 0 }, end: { line: line0, character: 40 } };
+    const range = getTrimmedLineRange(lines, line0);
     children.push({
       name: pcm.dataLinkName ?? `P-${pcm.index}`,
       detail: `${pcm.bitRateBps ?? 0} bps, ${pcm.commonWordLengthBits ?? 0}-bit, MF1=${pcm.wordsPerMinorFrame ?? 0}`,
@@ -106,7 +214,7 @@ export function getIrig106DocumentSymbols(source: string): Irig106DocumentSymbol
   for (const dg of model.measurementGroups.values()) {
     for (const meas of dg.measurements) {
       const line0 = Math.max(0, meas.line - 1);
-      const range: Irig106Range = { start: { line: line0, character: 0 }, end: { line: line0, character: 40 } };
+      const range = getTrimmedLineRange(lines, line0);
       children.push({
         name: meas.name,
         detail: `WP=${meas.wordPosition ?? "?"}${meas.wordInterval ? `, WI=${meas.wordInterval}` : ""}`,
@@ -119,7 +227,7 @@ export function getIrig106DocumentSymbols(source: string): Irig106DocumentSymbol
 
   for (const conv of model.conversions.values()) {
     const line0 = Math.max(0, conv.line - 1);
-    const range: Irig106Range = { start: { line: line0, character: 0 }, end: { line: line0, character: 40 } };
+    const range = getTrimmedLineRange(lines, line0);
     children.push({
       name: conv.measurementName,
       detail: `${conv.conversionType}${conv.engineeringUnits ? ` (${conv.engineeringUnits})` : ""}`,
@@ -129,10 +237,11 @@ export function getIrig106DocumentSymbols(source: string): Irig106DocumentSymbol
     });
   }
 
-  const lineCount = Math.max(1, source.split(/\r?\n/).length);
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineEnd = (lines[lastLineIdx] ?? "").trimEnd().length;
   const rootRange: Irig106Range = {
     start: { line: 0, character: 0 },
-    end: { line: lineCount - 1, character: 0 },
+    end: { line: lastLineIdx, character: lastLineEnd },
   };
 
   return [
@@ -141,7 +250,7 @@ export function getIrig106DocumentSymbols(source: string): Irig106DocumentSymbol
       detail: "IRIG 106 Chapter 9 TMATS",
       kind: "Package",
       range: rootRange,
-      selectionRange: { start: { line: 0, character: 0 }, end: { line: 0, character: 10 } },
+      selectionRange: getTrimmedLineRange(lines, 0),
       children,
     },
   ];

@@ -11,7 +11,7 @@ import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
 import type { EditorRelationalHypergraphRecord } from "../util/lsp-bridge.js";
 import { DiagramMacro } from "./macros/DiagramMacro.js";
-import { RequirementsMacro } from "./macros/RequirementsMacro.js";
+import { RequirementsMacro, type MarkdownRequirementItem } from "./macros/RequirementsMacro.js";
 import { remarkInterpolation } from "./remark-interpolation-plugin.js";
 import { ZonotopeProseAnnotator } from "./ZonotopeProseAnnotator.js";
 
@@ -51,6 +51,8 @@ function remarkDirectiveToHast() {
 export interface MarkdownViewerProps {
   content: string;
   context?: Record<string, unknown> | undefined;
+  requirements?: MarkdownRequirementItem[] | undefined;
+  diagrams?: Record<string, string> | undefined;
   className?: string | undefined;
   zonotopeWorkbenchState?: ZonotopeWorkbenchState | undefined;
   hypergraphRecord?: EditorRelationalHypergraphRecord | null | undefined;
@@ -63,6 +65,8 @@ export interface MarkdownViewerProps {
 export function MarkdownViewer({
   content,
   context,
+  requirements,
+  diagrams,
   className,
   zonotopeWorkbenchState,
   hypergraphRecord,
@@ -83,6 +87,9 @@ export function MarkdownViewer({
 
   const resolveVariable = (path: string): unknown => {
     if (!context) return undefined;
+    if (Object.prototype.hasOwnProperty.call(context, path)) {
+      return context[path];
+    }
     const parts = path.split(".");
     let current: unknown = context;
     for (const part of parts) {
@@ -92,17 +99,27 @@ export function MarkdownViewer({
     return current;
   };
 
+  const resolveDiagramSvg = (model?: string): string | undefined => {
+    if (!model || !diagrams) return undefined;
+    if (diagrams[model]) return diagrams[model];
+    const base = model.split("/").pop() ?? model;
+    if (diagrams[base]) return diagrams[base];
+    const stem = base.replace(/\.[^.]+$/, "");
+    return diagrams[stem];
+  };
+
   const components = useMemo(
     () =>
       ({
         diagram: (props: Record<string, unknown> & { node?: unknown; model?: string; type?: string }) => {
           // Avoid passing down the 'node' prop to clean up the DOM
           const { node: _node, ...rest } = props;
-          return <DiagramMacro {...rest} />;
+          const svg = resolveDiagramSvg(typeof rest.model === "string" ? rest.model : undefined);
+          return <DiagramMacro {...rest} svg={svg} colorMode={colorMode} />;
         },
         requirements: (props: Record<string, unknown> & { node?: unknown; target?: string }) => {
           const { node: _node, ...rest } = props;
-          return <RequirementsMacro {...rest} />;
+          return <RequirementsMacro {...rest} requirements={requirements} />;
         },
         var: (
           props: React.HTMLAttributes<HTMLSpanElement> & { name?: string; node?: unknown; children?: React.ReactNode },
@@ -130,7 +147,7 @@ export function MarkdownViewer({
           );
         },
       }) as NonNullable<React.ComponentProps<typeof ReactMarkdown>["components"]>,
-    [context],
+    [context, requirements, diagrams, colorMode],
   );
 
   if (!zonotopeActive || !zonotopeWorkbenchState) {

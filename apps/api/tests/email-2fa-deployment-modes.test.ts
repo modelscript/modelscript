@@ -265,6 +265,7 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
         assert.strictEqual(configRes.status, 200);
         assert.strictEqual(configRes.body.airgapEnforced, true);
         assert.strictEqual(configRes.body.turnstileEnabled, false);
+        assert.strictEqual(configRes.body.turnstileSiteKey, undefined);
         assert.deepStrictEqual(configRes.body.oauthProviders, []);
 
         // Register in air-gapped mode without live SMTP -> should auto-verify and grant initial credits
@@ -279,6 +280,23 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
         assert.strictEqual(regRes.body.user.email_verified, 1);
       } finally {
         delete process.env["AIRGAP_ENFORCED"];
+      }
+    },
+  );
+
+  await t.test(
+    "Phase 3.1b: Exposes turnstileSiteKey on /api/v1/auth/config when Turnstile keys are configured",
+    async () => {
+      process.env["TURNSTILE_SECRET_KEY"] = "test-turnstile-secret";
+      process.env["TURNSTILE_SITE_KEY"] = "0x4AAAAAAA-test-site-key";
+      try {
+        const configRes = await request(app).get("/api/v1/auth/config");
+        assert.strictEqual(configRes.status, 200);
+        assert.strictEqual(configRes.body.turnstileEnabled, true);
+        assert.strictEqual(configRes.body.turnstileSiteKey, "0x4AAAAAAA-test-site-key");
+      } finally {
+        delete process.env["TURNSTILE_SECRET_KEY"];
+        delete process.env["TURNSTILE_SITE_KEY"];
       }
     },
   );

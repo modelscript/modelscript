@@ -19,6 +19,8 @@ export const gerberLanguage = language({
   },
   errorCodes: GerberErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     GerberFile: ($) =>
       repeat(

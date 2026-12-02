@@ -13,10 +13,17 @@
  */
 
 import {
+  AiCegarRefiner,
   checkIntegerOverflow,
   checkShiftUB,
   clonePtrValue,
+  CongruenceDomain,
+  CongruenceEnv,
+  CongruenceValue,
   FixpointSolver,
+  FloatErrorDomain,
+  FloatErrorEnv,
+  FloatErrorValue,
   FunctionSummaryRegistry,
   GenericCFG,
   INTEGER_TYPE_SPECS,
@@ -33,10 +40,17 @@ import {
   TracePartitionedState,
   verifyPointerLoopViaChc,
   type AbstractPtrValue,
+  type AiCegarRefinementReport,
+  type AiCegarRefinerOptions,
+  type AiCfgAlarmSpec,
   type DerefCheckReport,
+  type ExprNode,
+  type FloatPrecision,
   type FunctionSummary,
+  type NonlinearConstraint,
   type PointerLoopCounterexampleStep,
   type PointerLoopSpec,
+  type RTECheckResult,
   type VerificationSummary,
   type WitnessRefiner,
 } from "@modelscript/runtime";
@@ -47,6 +61,8 @@ import { createCCfgTransferFunctions, CtoCFGLowerer } from "./c-cfg-lowerer.js";
 import { verifyCCstWithFixpointSync } from "./cst-to-cfg-lowerer.js";
 
 const memoryDomain = new MemoryStoreDomain();
+const floatErrorDomain = new FloatErrorDomain();
+const congruenceDomain = new CongruenceDomain();
 
 export interface NumericInterval {
   min: number;
@@ -73,6 +89,8 @@ export type CVerificationDiagnosticCode =
   | "C_VERIFY_INT_OVERFLOW"
   | "C_VERIFY_SHIFT_UB"
   | "C_VERIFY_PTR_OOB"
+  | "C_VERIFY_FLOAT_PRECISION"
+  | "C_VERIFY_NAN_INF"
   | AcslDiagnosticCode;
 
 export interface CVerificationDiagnostic {
@@ -105,6 +123,18 @@ export interface CVerificationOptions {
   maxSpacerFrames?: number | undefined;
   /** Route C source through the synchronous WASM C11 CST-to-CFG fixpoint verifier (`verifyCCstWithFixpointSync`). */
   useCst?: boolean | undefined;
+  /** Default floating-point precision for `FloatErrorDomain` analysis (`"float64"` | `"float32"` | fixed-point). */
+  floatPrecision?: FloatPrecision | undefined;
+  /** Maximum acceptable absolute floating-point rounding error; emits `C_VERIFY_FLOAT_PRECISION` when exceeded. */
+  floatErrorTolerance?: number | undefined;
+  /** Maximum acceptable relative floating-point rounding error; emits `C_VERIFY_FLOAT_PRECISION` when exceeded. */
+  floatRelErrorTolerance?: number | undefined;
+  /** Explicitly check for reachable `NaN`/`±Inf` flags and emit `C_VERIFY_NAN_INF`. */
+  checkFloatNanInf?: boolean | undefined;
+  /** Explicitly enable floating-point precision/cancellation diagnostics via `FloatErrorDomain`. */
+  checkFloatPrecision?: boolean | undefined;
+  /** Enable `AiCegarRefiner` auto-refined pointer/array loop proofs with counterexamples. */
+  aiCegar?: boolean | AiCegarRefinerOptions | undefined;
 }
 
 /**
@@ -174,6 +204,12 @@ export interface CVerificationResult {
   summaries: FunctionSummaryRegistry;
   /** Optional inline ACSL contract verification result when `options.acsl` is enabled. */
   acslResult?: AcslVerificationResult | undefined;
+  /** Final Fluctuat-style affine real & rounding-error environment. */
+  floatErrors?: FloatErrorEnv | undefined;
+  /** Final linear congruence environment (`aℤ + b`). */
+  congruence?: CongruenceEnv | undefined;
+  /** Optional AI-CEGAR refinement report when `options.aiCegar` is enabled. */
+  cegarReport?: AiCegarRefinementReport | undefined;
 }
 
 interface AbstractEnv {
@@ -182,6 +218,8 @@ interface AbstractEnv {
   arrays: Map<string, number>;
   varTypes: Map<string, string>;
   memory: MemoryStoreState;
+  floatErrors: FloatErrorEnv;
+  congruence: CongruenceEnv;
   flagPartitions: Map<string, TracePartitionedState<AbstractEnv>>;
   returnPtr?: AbstractPtrValue | undefined;
   isBottom?: boolean | undefined;
@@ -206,6 +244,8 @@ function cloneEnv(env: AbstractEnv, includePartitions = true): AbstractEnv {
     arrays: new Map(env.arrays),
     varTypes: new Map(env.varTypes),
     memory: env.memory.clone(),
+    floatErrors: env.floatErrors.clone(),
+    congruence: env.congruence.clone(),
     flagPartitions,
     ...(env.returnPtr ? { returnPtr: clonePtrValue(env.returnPtr) } : {}),
     isBottom: env.isBottom,
@@ -258,6 +298,8 @@ function joinEnvs(a: AbstractEnv, b: AbstractEnv): AbstractEnv {
   const arrays = new Map<string, number>([...a.arrays.entries(), ...b.arrays.entries()]);
   const varTypes = new Map<string, string>([...a.varTypes.entries(), ...b.varTypes.entries()]);
   const memory = memoryDomain.join(a.memory, b.memory);
+  const floatErrors = floatErrorDomain.join(a.floatErrors, b.floatErrors);
+  const congruence = congruenceDomain.join(a.congruence, b.congruence);
   const returnPtr =
     a.returnPtr && b.returnPtr
       ? joinPtrValues(a.returnPtr, b.returnPtr)
@@ -272,6 +314,8 @@ function joinEnvs(a: AbstractEnv, b: AbstractEnv): AbstractEnv {
     arrays,
     varTypes,
     memory,
+    floatErrors,
+    congruence,
     flagPartitions: new Map(),
     ...(returnPtr ? { returnPtr } : {}),
     isBottom: false,
@@ -287,6 +331,8 @@ const abstractEnvDomain = {
       arrays: new Map(),
       varTypes: new Map(),
       memory: MemoryStoreState.top(),
+      floatErrors: FloatErrorEnv.top(),
+      congruence: CongruenceEnv.top(),
       flagPartitions: new Map(),
       isBottom: false,
     };
@@ -298,6 +344,8 @@ const abstractEnvDomain = {
       arrays: new Map(),
       varTypes: new Map(),
       memory: MemoryStoreState.bottom(),
+      floatErrors: FloatErrorEnv.bottom(),
+      congruence: CongruenceEnv.bottom(),
       flagPartitions: new Map(),
       isBottom: true,
     };
@@ -512,30 +560,13 @@ export function extractPointerLoopSpec(
 /**
  * Perform formal interval abstract interpretation on a C source string or `CStmt[]` AST.
  */
-export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerificationOptions = {}): CVerificationResult {
-  let stmts: CStmt[];
-  let pragmaRealStates = options.numRealStates;
-  let pragmaIntStates = options.numIntStates;
-
-  if (typeof sourceOrAst === "string") {
-    const prep = preprocessCSegment(sourceOrAst);
-    if (pragmaRealStates === undefined && prep.numRealStates > 0) {
-      pragmaRealStates = prep.numRealStates;
-    }
-    if (pragmaIntStates === undefined && prep.numIntStates > 0) {
-      pragmaIntStates = prep.numIntStates;
-    }
-    // Parse original source lines (replacing non-blank preprocessor directive lines with empty lines
-    // so 1-indexed line numbers match the original source text)
-    const preservedLines = sourceOrAst
-      .split(/\r?\n/)
-      .map((line) => (line.trim().startsWith("#") ? "" : line))
-      .join("\n");
-    stmts = parseCScript(preservedLines);
-  } else {
-    stmts = sourceOrAst;
-  }
-
+function verifyCRoutineCore(
+  stmts: CStmt[],
+  options: CVerificationOptions,
+  pragmaRealStates: number | undefined,
+  pragmaIntStates: number | undefined,
+  acslSource: string | undefined,
+): CVerificationResult {
   const diagnostics: CVerificationDiagnostic[] = [];
   const emittedKeys = new Set<string>();
   let suppressDiagnostics = 0;
@@ -564,6 +595,7 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
   }
 
   const summaries = options.summaries ?? new FunctionSummaryRegistry();
+  const defaultFloatPrecision: FloatPrecision = options.floatPrecision ?? "float64";
 
   const env: AbstractEnv = {
     intervals: new Map<string, NumericInterval>(),
@@ -571,6 +603,8 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
     arrays: new Map<string, number>(),
     varTypes: new Map<string, string>(),
     memory: MemoryStoreState.top(),
+    floatErrors: FloatErrorEnv.top(defaultFloatPrecision),
+    congruence: CongruenceEnv.top(),
     flagPartitions: new Map<string, TracePartitionedState<AbstractEnv>>(),
   };
 
@@ -597,6 +631,316 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
   if (options.inputIntervals) {
     for (const [k, iv] of Object.entries(options.inputIntervals)) {
       env.intervals.set(k, { min: iv.min, max: iv.max });
+      if (Number.isFinite(iv.min) && Number.isFinite(iv.max)) {
+        env.floatErrors = env.floatErrors.set(k, FloatErrorValue.interval(iv.min, iv.max, defaultFloatPrecision));
+        if (iv.min === iv.max && Number.isSafeInteger(iv.min)) {
+          env.congruence = env.congruence.set(k, CongruenceValue.const(iv.min));
+        }
+      }
+    }
+  }
+
+  function classifyCTypePrecision(varType: string): {
+    isFloat: boolean;
+    isInteger: boolean;
+    precision: FloatPrecision;
+  } {
+    const norm = varType.trim().toLowerCase();
+    if (/\bfloat\b/.test(norm)) return { isFloat: true, isInteger: false, precision: "float32" };
+    if (/\b(double|real_t)\b/.test(norm)) return { isFloat: true, isInteger: false, precision: "float64" };
+    if (
+      /\b(int|short|long|char|bool|_bool|size_t|uint|int8_t|int16_t|int32_t|int64_t|uint8_t|uint16_t|uint32_t|uint64_t)\b/.test(
+        norm,
+      )
+    ) {
+      return { isFloat: false, isInteger: true, precision: defaultFloatPrecision };
+    }
+    return { isFloat: false, isInteger: false, precision: defaultFloatPrecision };
+  }
+
+  function evalAstCongruence(expr: CExpr, curEnv: AbstractEnv): CongruenceValue {
+    switch (expr.kind) {
+      case "number":
+        return Number.isInteger(expr.value) && Number.isSafeInteger(expr.value)
+          ? CongruenceValue.const(expr.value)
+          : CongruenceValue.TOP;
+      case "boolean":
+        return CongruenceValue.const(expr.value ? 1 : 0);
+      case "var": {
+        const c = curEnv.congruence.get(expr.name);
+        if (!c.isTop()) return c;
+        const iv = curEnv.intervals.get(expr.name);
+        if (iv && iv.min === iv.max && Number.isSafeInteger(iv.min)) {
+          return CongruenceValue.const(iv.min);
+        }
+        return CongruenceValue.TOP;
+      }
+      case "cast":
+        return classifyCTypePrecision(expr.targetType).isInteger
+          ? evalAstCongruence(expr.expr, curEnv)
+          : CongruenceValue.TOP;
+      case "unary":
+        if (expr.op === "-") return evalAstCongruence(expr.expr, curEnv).neg();
+        if (expr.op === "+") return evalAstCongruence(expr.expr, curEnv);
+        return CongruenceValue.TOP;
+      case "binary": {
+        const l = evalAstCongruence(expr.left, curEnv);
+        const r = evalAstCongruence(expr.right, curEnv);
+        if (expr.op === "+") return l.add(r);
+        if (expr.op === "-") return l.sub(r);
+        if (expr.op === "*") return l.mul(r);
+        if (expr.op === "%") return l.rem(r);
+        return CongruenceValue.TOP;
+      }
+      default:
+        return CongruenceValue.TOP;
+    }
+  }
+
+  function astExprUsesTopFloat(expr: CExpr, curEnv: AbstractEnv): boolean {
+    switch (expr.kind) {
+      case "number":
+      case "boolean":
+      case "string":
+        return false;
+      case "var": {
+        if (expr.name === "NAN" || expr.name === "INFINITY" || expr.name === "HUGE_VAL" || expr.name === "HUGE_VALF") {
+          return false;
+        }
+        if (curEnv.floatErrors.has(expr.name)) {
+          const fe = curEnv.floatErrors.get(expr.name);
+          return fe.isTop() || !fe.hasFiniteRealRange() || !Number.isFinite(fe.realLo) || !Number.isFinite(fe.realHi);
+        }
+        const iv = curEnv.intervals.get(expr.name);
+        return !iv || !Number.isFinite(iv.min) || !Number.isFinite(iv.max);
+      }
+      case "port": {
+        if (curEnv.floatErrors.has(expr.portName)) {
+          const fe = curEnv.floatErrors.get(expr.portName);
+          return fe.isTop() || !fe.hasFiniteRealRange() || !Number.isFinite(fe.realLo) || !Number.isFinite(fe.realHi);
+        }
+        const iv = curEnv.intervals.get(expr.portName) ?? curEnv.intervals.get(`$${expr.portName}`);
+        return !iv || !Number.isFinite(iv.min) || !Number.isFinite(iv.max);
+      }
+      case "cast":
+      case "unary":
+        return astExprUsesTopFloat(expr.expr, curEnv);
+      case "binary":
+        return astExprUsesTopFloat(expr.left, curEnv) || astExprUsesTopFloat(expr.right, curEnv);
+      case "ternary":
+        return astExprUsesTopFloat(expr.thenExpr, curEnv) || astExprUsesTopFloat(expr.elseExpr, curEnv);
+      case "math":
+      case "call":
+        return expr.args.some((a) => astExprUsesTopFloat(a, curEnv));
+      default:
+        return false;
+    }
+  }
+
+  function evalAstFloatError(expr: CExpr, curEnv: AbstractEnv, precHint?: FloatPrecision): FloatErrorValue {
+    const prec = precHint ?? defaultFloatPrecision;
+    switch (expr.kind) {
+      case "number": {
+        const raw = expr.raw?.toLowerCase() ?? "";
+        const litPrec: FloatPrecision = raw.endsWith("f") ? "float32" : prec;
+        return FloatErrorValue.const(expr.value, litPrec);
+      }
+      case "boolean":
+        return FloatErrorValue.const(expr.value ? 1 : 0, prec);
+      case "var": {
+        if (expr.name === "NAN") return FloatErrorValue.const(NaN, prec);
+        if (expr.name === "INFINITY" || expr.name === "HUGE_VAL" || expr.name === "HUGE_VALF") {
+          return FloatErrorValue.const(Infinity, prec);
+        }
+        const varType = curEnv.varTypes.get(expr.name);
+        const varPrec = varType ? classifyCTypePrecision(varType).precision : prec;
+        if (curEnv.floatErrors.has(expr.name)) {
+          const v = curEnv.floatErrors.get(expr.name);
+          return precHint && v.precision !== precHint ? v.castTo(precHint) : v;
+        }
+        const iv = curEnv.intervals.get(expr.name);
+        if (iv && Number.isFinite(iv.min) && Number.isFinite(iv.max)) {
+          return FloatErrorValue.interval(iv.min, iv.max, varPrec);
+        }
+        return FloatErrorValue.top(varPrec);
+      }
+      case "port": {
+        if (curEnv.floatErrors.has(expr.portName)) {
+          return curEnv.floatErrors.get(expr.portName);
+        }
+        const iv = curEnv.intervals.get(expr.portName) ?? curEnv.intervals.get(`$${expr.portName}`);
+        if (iv && Number.isFinite(iv.min) && Number.isFinite(iv.max)) {
+          return FloatErrorValue.interval(iv.min, iv.max, prec);
+        }
+        return FloatErrorValue.top(prec);
+      }
+      case "cast": {
+        const cls = classifyCTypePrecision(expr.targetType);
+        const inner = evalAstFloatError(expr.expr, curEnv, cls.isFloat ? cls.precision : prec);
+        return cls.isFloat ? inner.castTo(cls.precision) : inner;
+      }
+      case "unary": {
+        const inner = evalAstFloatError(expr.expr, curEnv, prec);
+        if (expr.op === "-") return inner.neg();
+        if (expr.op === "+") return inner;
+        return FloatErrorValue.interval(0, 1, prec);
+      }
+      case "binary": {
+        const l = evalAstFloatError(expr.left, curEnv, prec);
+        const r = evalAstFloatError(expr.right, curEnv, l.precision);
+        if (expr.op === "+") return l.add(r);
+        if (expr.op === "-") return l.sub(r);
+        if (expr.op === "*") return l.mul(r);
+        if (expr.op === "/") return l.div(r);
+        return FloatErrorValue.interval(0, 1, prec);
+      }
+      case "ternary": {
+        const condIv = evalAbstractExpr(expr.cond, curEnv);
+        if (condIv.min > 0 || condIv.max < 0) return evalAstFloatError(expr.thenExpr, curEnv, prec);
+        if (condIv.min === 0 && condIv.max === 0) return evalAstFloatError(expr.elseExpr, curEnv, prec);
+        return evalAstFloatError(expr.thenExpr, curEnv, prec).join(evalAstFloatError(expr.elseExpr, curEnv, prec));
+      }
+      case "math":
+      case "call": {
+        const fnName = (expr.kind === "math" ? expr.func : expr.callee).toLowerCase();
+        const a0 = expr.args[0] ? evalAstFloatError(expr.args[0], curEnv, prec) : FloatErrorValue.top(prec);
+        const a1 = expr.args[1] ? evalAstFloatError(expr.args[1], curEnv, a0.precision) : FloatErrorValue.top(prec);
+        if (fnName === "sqrt") return a0.sqrt();
+        if (fnName === "fabs" || fnName === "abs") return a0.abs();
+        if (fnName === "sin" || fnName === "cos") return FloatErrorValue.interval(-1, 1, a0.precision, a0.maxAbsError);
+        if (fnName === "log" || fnName === "log10") {
+          const fn = fnName === "log10" ? Math.log10 : Math.log;
+          const mayNeg = a0.realLo < 0 || a0.floatLo < 0 || !a0.hasFiniteRealRange();
+          const mayZero = a0.canBeZero() || a0.realLo <= 0 || !a0.hasFiniteRealRange();
+          const lo = a0.hasFiniteRealRange() && a0.realLo > 0 ? fn(a0.realLo) : -Infinity;
+          const hi = a0.hasFiniteRealRange() && a0.realHi > 0 ? fn(a0.realHi) : Infinity;
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: lo,
+            realHi: hi,
+            errSlack: a0.maxAbsError,
+            canBeNaN: a0.canBeNaN || mayNeg,
+            canBeInf: a0.canBeInf || mayZero,
+          });
+        }
+        if (fnName === "asin" || fnName === "acos") {
+          const mayOob =
+            !a0.hasFiniteRealRange() || a0.realLo < -1 || a0.realHi > 1 || a0.floatLo < -1 || a0.floatHi > 1;
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: fnName === "asin" ? -Math.PI / 2 : 0,
+            realHi: fnName === "asin" ? Math.PI / 2 : Math.PI,
+            errSlack: a0.maxAbsError,
+            canBeNaN: a0.canBeNaN || mayOob,
+            canBeInf: a0.canBeInf,
+          });
+        }
+        if (fnName === "exp") {
+          if (!a0.hasFiniteRealRange()) {
+            return new FloatErrorValue({
+              precision: a0.precision,
+              realLo: Infinity,
+              realHi: -Infinity,
+              errSlack: Infinity,
+              canBeNaN: a0.canBeNaN,
+              canBeInf: true,
+            });
+          }
+          const eLo = Math.exp(a0.realLo);
+          const eHi = Math.exp(a0.realHi);
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: eLo,
+            realHi: eHi,
+            errSlack: a0.maxAbsError,
+            canBeNaN: a0.canBeNaN,
+            canBeInf: a0.canBeInf || !Number.isFinite(eHi),
+          });
+        }
+        if (fnName === "fmin" || fnName === "fmax") {
+          if (!a0.hasFiniteRealRange() || !a1.hasFiniteRealRange()) return FloatErrorValue.top(a0.precision);
+          return new FloatErrorValue({
+            precision: a0.precision,
+            realLo: fnName === "fmin" ? Math.min(a0.realLo, a1.realLo) : Math.max(a0.realLo, a1.realLo),
+            realHi: fnName === "fmin" ? Math.min(a0.realHi, a1.realHi) : Math.max(a0.realHi, a1.realHi),
+            errSlack: Math.max(a0.maxAbsError, a1.maxAbsError),
+            canBeNaN: a0.canBeNaN || a1.canBeNaN,
+            canBeInf: a0.canBeInf || a1.canBeInf,
+          });
+        }
+        return FloatErrorValue.top(prec);
+      }
+      default:
+        return FloatErrorValue.top(prec);
+    }
+  }
+
+  function isDirectDivOrMathDomainAstExpr(expr: CExpr | undefined): boolean {
+    if (!expr) return false;
+    if (expr.kind === "binary" && (expr.op === "/" || expr.op === "%")) return true;
+    if (expr.kind === "math" || expr.kind === "call") {
+      const fn = (expr.kind === "math" ? expr.func : expr.callee).toLowerCase();
+      return fn === "sqrt" || fn === "log" || fn === "log10" || fn === "asin" || fn === "acos";
+    }
+    return false;
+  }
+
+  function checkAstFloatErrorAndEmit(
+    feVal: FloatErrorValue,
+    targetLabel: string | undefined,
+    rhsExpr: CExpr | undefined,
+    curEnv: AbstractEnv,
+    line: number,
+    col: number,
+  ): void {
+    const usesTop = rhsExpr ? astExprUsesTopFloat(rhsExpr, curEnv) : false;
+    const isExplicitSpecial =
+      rhsExpr?.kind === "var" &&
+      (rhsExpr.name === "NAN" ||
+        rhsExpr.name === "INFINITY" ||
+        rhsExpr.name === "HUGE_VAL" ||
+        rhsExpr.name === "HUGE_VALF");
+
+    if (usesTop && !isExplicitSpecial) return;
+
+    const alreadyCovered = !options.checkFloatNanInf && isDirectDivOrMathDomainAstExpr(rhsExpr);
+    if ((feVal.canBeNaN || feVal.canBeInf) && !alreadyCovered) {
+      const kindLabel = feVal.canBeNaN && feVal.canBeInf ? "NaN/Inf" : feVal.canBeNaN ? "NaN" : "Inf";
+      emit(
+        "C_VERIFY_NAN_INF",
+        "error",
+        `Potential IEEE-754 ${kindLabel} reachability${targetLabel ? ` for '${targetLabel}'` : ""} (${feVal.precision}).`,
+        line,
+        col,
+        feVal.hasFiniteRealRange() ? { min: feVal.floatLo, max: feVal.floatHi } : undefined,
+      );
+    }
+
+    if (feVal.hasFiniteRealRange()) {
+      const absTol = options.floatErrorTolerance;
+      const relTol = options.floatRelErrorTolerance;
+      const absExceeded = absTol !== undefined && feVal.maxAbsError > absTol;
+      const nonZeroRange = feVal.realLo > 0 || feVal.realHi < 0;
+      const relExceeded = relTol !== undefined && nonZeroRange && feVal.maxRelError > relTol;
+      const defaultCancellation =
+        (options.checkFloatPrecision ||
+          absTol !== undefined ||
+          relTol !== undefined ||
+          feVal.precision === "float32") &&
+        nonZeroRange &&
+        feVal.maxRelError > 1e-3 &&
+        feVal.maxAbsError > 1e-6;
+
+      if (absExceeded || relExceeded || defaultCancellation) {
+        emit(
+          "C_VERIFY_FLOAT_PRECISION",
+          "error",
+          `Floating-point precision loss${targetLabel ? ` on '${targetLabel}'` : ""}: maxAbsError=${feVal.maxAbsError.toExponential(3)}, maxRelError=${feVal.maxRelError.toExponential(3)} (${feVal.precision})${absTol !== undefined ? ` exceeds tolerance ${absTol}` : ""}.`,
+          line,
+          col,
+          { min: feVal.floatLo, max: feVal.floatHi },
+        );
+      }
     }
   }
 
@@ -826,7 +1170,16 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
     line = 1,
     col = 1,
   ): NumericInterval {
-    const idxIv = evalAbstractExpr(indexExpr, curEnv);
+    const rawIdxIv = evalAbstractExpr(indexExpr, curEnv);
+    const idxCong = evalAstCongruence(indexExpr, curEnv);
+    let idxIv = rawIdxIv;
+    if (!idxCong.isTop() && !idxCong.isBottom()) {
+      const tightened = idxCong.tightenInterval(rawIdxIv.min, rawIdxIv.max);
+      if (tightened.isBottom()) {
+        return rawIdxIv;
+      }
+      idxIv = { min: tightened.low, max: tightened.high };
+    }
     const pState = curEnv.pointers.get(arrayName);
     if (pState) {
       checkPointerDeref(arrayName, curEnv, line, col);
@@ -1029,6 +1382,11 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
               return { ...TOP_INTERVAL };
             }
             if (expr.op === "%") {
+              const remCong = evalAstCongruence(expr, curEnv);
+              if (!remCong.isBottom() && remCong.stride === 0n && !remCong.isTop()) {
+                const c = Number(remCong.offset);
+                return { min: c, max: c };
+              }
               const bound = Math.max(Math.abs(r.min), Math.abs(r.max)) - 1;
               return { min: l.min >= 0 ? 0 : -bound, max: bound };
             }
@@ -1053,14 +1411,20 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
             if (l.min >= r.max) return { min: 1, max: 1 };
             if (l.max < r.min) return { min: 0, max: 0 };
             return { min: 0, max: 1 };
-          case "==":
+          case "==": {
             if (l.min === l.max && r.min === r.max && l.min === r.min) return { min: 1, max: 1 };
             if (l.max < r.min || r.max < l.min) return { min: 0, max: 0 };
+            const eqMeet = evalAstCongruence(expr.left, curEnv).meet(evalAstCongruence(expr.right, curEnv));
+            if (eqMeet.isBottom()) return { min: 0, max: 0 };
             return { min: 0, max: 1 };
-          case "!=":
+          }
+          case "!=": {
             if (l.max < r.min || r.max < l.min) return { min: 1, max: 1 };
             if (l.min === l.max && r.min === r.max && l.min === r.min) return { min: 0, max: 0 };
+            const neqMeet = evalAstCongruence(expr.left, curEnv).meet(evalAstCongruence(expr.right, curEnv));
+            if (neqMeet.isBottom()) return { min: 1, max: 1 };
             return { min: 0, max: 1 };
+          }
           default:
             return { min: 0, max: 1 };
         }
@@ -1161,6 +1525,9 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
         }
         return { ...TOP_INTERVAL };
       }
+
+      default:
+        return { ...TOP_INTERVAL };
     }
   }
 
@@ -1306,6 +1673,15 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
           targetEnv.intervals.set(varName, { min: EPS, max: Math.max(Math.abs(curIv.min), Math.abs(curIv.max)) });
         }
       }
+
+      const updatedIv = targetEnv.intervals.get(varName);
+      if (updatedIv && targetEnv.floatErrors.has(varName)) {
+        const curFe = targetEnv.floatErrors.get(varName);
+        const metFe = curFe.meetWithInterval(new NumericalInterval(updatedIv.min, updatedIv.max));
+        if (!metFe.isBottom()) {
+          targetEnv.floatErrors = targetEnv.floatErrors.set(varName, metFe);
+        }
+      }
     }
 
     return targetEnv;
@@ -1368,8 +1744,20 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
             fnEnv.memory = fnEnv.memory
               .allocLocation(paramLoc, "param", { liveness: "alive" })
               .writeSlot(paramLoc, ptrTo(paramLoc, undefined, NumericalInterval.ZERO, false));
-          } else if (!fnEnv.intervals.has(p.name)) {
-            fnEnv.intervals.set(p.name, { ...TOP_INTERVAL });
+          } else {
+            fnEnv.varTypes.set(p.name, p.type.trim().toLowerCase());
+            if (!fnEnv.intervals.has(p.name)) {
+              fnEnv.intervals.set(p.name, { ...TOP_INTERVAL });
+            } else {
+              const iv = fnEnv.intervals.get(p.name)!;
+              const cls = classifyCTypePrecision(p.type);
+              if (cls.isFloat && Number.isFinite(iv.min) && Number.isFinite(iv.max)) {
+                fnEnv.floatErrors = fnEnv.floatErrors.set(
+                  p.name,
+                  FloatErrorValue.interval(iv.min, iv.max, cls.precision),
+                );
+              }
+            }
           }
         }
         interpBlock(s.body, fnEnv);
@@ -1448,6 +1836,7 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
         curEnv.memory = curEnv.memory.allocLocation(`stack:${s.name}`, "stack", { liveness: "alive" });
         const normType = s.varType.trim().toLowerCase();
         curEnv.varTypes.set(s.name, normType);
+        const declCls = classifyCTypePrecision(normType);
         if (s.init !== undefined) {
           const initIv = evalAbstractExpr(s.init, curEnv);
           const intSpec = INTEGER_TYPE_SPECS[normType];
@@ -1465,8 +1854,20 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
             }
           }
           curEnv.intervals.set(s.name, initIv);
+          if (declCls.isFloat) {
+            const feVal = evalAstFloatError(s.init, curEnv, declCls.precision);
+            checkAstFloatErrorAndEmit(feVal, s.name, s.init, curEnv, s.line ?? 1, s.col ?? 1);
+            curEnv.floatErrors = curEnv.floatErrors.set(s.name, feVal);
+          } else {
+            curEnv.congruence = curEnv.congruence.set(s.name, evalAstCongruence(s.init, curEnv));
+          }
         } else {
           curEnv.intervals.set(s.name, { min: 0, max: 0 });
+          if (declCls.isFloat) {
+            curEnv.floatErrors = curEnv.floatErrors.set(s.name, FloatErrorValue.const(0, declCls.precision));
+          } else {
+            curEnv.congruence = curEnv.congruence.set(s.name, CongruenceValue.const(0));
+          }
         }
         break;
       }
@@ -1536,14 +1937,35 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
           break;
         }
 
+        if (s.target.type !== "var" && s.target.type !== "port") {
+          break;
+        }
         const targetName = s.target.type === "var" ? s.target.name : `$${s.target.portName}`;
         const prevIv = curEnv.intervals.get(targetName) ?? { min: 0, max: 0 };
+        const targetType = curEnv.varTypes.get(targetName) ?? "";
+        const targetCls = classifyCTypePrecision(targetType);
+        const isFloatTarget = targetCls.isFloat || curEnv.floatErrors.has(targetName);
+        const prevFe = curEnv.floatErrors.has(targetName)
+          ? curEnv.floatErrors.get(targetName)
+          : isFloatTarget && Number.isFinite(prevIv.min) && Number.isFinite(prevIv.max)
+            ? FloatErrorValue.interval(prevIv.min, prevIv.max, targetCls.precision)
+            : FloatErrorValue.top(targetCls.precision);
+        const rhsFe = isFloatTarget ? evalAstFloatError(s.expr, curEnv, targetCls.precision) : undefined;
+        let nextFe: FloatErrorValue | undefined = rhsFe;
+        const prevCong = curEnv.congruence.get(targetName);
+        const rhsCong = !isFloatTarget ? evalAstCongruence(s.expr, curEnv) : CongruenceValue.TOP;
+        let nextCong = rhsCong;
+
         if (s.op === "=") {
           curEnv.intervals.set(targetName, rhsIv);
         } else if (s.op === "+=") {
           curEnv.intervals.set(targetName, { min: prevIv.min + rhsIv.min, max: prevIv.max + rhsIv.max });
+          if (isFloatTarget && rhsFe) nextFe = prevFe.add(rhsFe);
+          if (!isFloatTarget) nextCong = prevCong.add(rhsCong);
         } else if (s.op === "-=") {
           curEnv.intervals.set(targetName, { min: prevIv.min - rhsIv.max, max: prevIv.max - rhsIv.min });
+          if (isFloatTarget && rhsFe) nextFe = prevFe.sub(rhsFe);
+          if (!isFloatTarget) nextCong = prevCong.sub(rhsCong);
         } else if (s.op === "*=") {
           const products = [
             prevIv.min * rhsIv.min,
@@ -1552,6 +1974,8 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
             prevIv.max * rhsIv.max,
           ];
           curEnv.intervals.set(targetName, { min: Math.min(...products), max: Math.max(...products) });
+          if (isFloatTarget && rhsFe) nextFe = prevFe.mul(rhsFe);
+          if (!isFloatTarget) nextCong = prevCong.mul(rhsCong);
         } else if (s.op === "/=") {
           if (rhsIv.min <= 0 && rhsIv.max >= 0) {
             emit(
@@ -1572,6 +1996,21 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
             ];
             curEnv.intervals.set(targetName, { min: Math.min(...quotients), max: Math.max(...quotients) });
           }
+          if (isFloatTarget && rhsFe) nextFe = prevFe.div(rhsFe);
+          if (!isFloatTarget) nextCong = CongruenceValue.TOP;
+        }
+        if (isFloatTarget && nextFe) {
+          checkAstFloatErrorAndEmit(
+            nextFe,
+            targetName,
+            s.op === "=" ? s.expr : undefined,
+            curEnv,
+            s.line ?? 1,
+            s.col ?? 1,
+          );
+          curEnv.floatErrors = curEnv.floatErrors.set(targetName, nextFe);
+        } else {
+          curEnv.congruence = curEnv.congruence.set(targetName, nextCong);
         }
         break;
       }
@@ -1611,6 +2050,8 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
         curEnv.pointers = joined.pointers;
         curEnv.arrays = joined.arrays;
         curEnv.memory = joined.memory;
+        curEnv.floatErrors = joined.floatErrors;
+        curEnv.congruence = joined.congruence;
 
         if (flagInfo) {
           const truePart = flagInfo.expected ? thenEnv : elseEnv;
@@ -1688,8 +2129,10 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
         const loopEnv = cloneEnv(curEnv);
 
         // Extract loop variable bounds from `i < N`, `i <= N`, `i > N`, `i >= N`
+        let loopVarName: string | null = null;
         if (s.condition?.kind === "binary" && s.condition.left.kind === "var") {
           const loopVar = s.condition.left.name;
+          loopVarName = loopVar;
           const initIv = loopEnv.intervals.get(loopVar) ?? { min: 0, max: 0 };
           const boundIv = evalAbstractExpr(s.condition.right, loopEnv);
           if (s.condition.op === "<") {
@@ -1705,6 +2148,47 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
           refineEnvByCondition(s.condition, true, loopEnv);
         }
 
+        // Propagate step congruence (e.g. `i += 2` from `i = 0` => `2ℤ + 0`) into loop body interval
+        if (
+          loopVarName &&
+          s.step?.kind === "assign" &&
+          s.step.target.type === "var" &&
+          s.step.target.name === loopVarName
+        ) {
+          const initCong = curEnv.congruence.get(loopVarName);
+          if (initCong.isConstant()) {
+            let stepDelta: bigint | null = null;
+            if (s.step.op === "+=" && s.step.expr.kind === "number" && Number.isInteger(s.step.expr.value)) {
+              stepDelta = BigInt(s.step.expr.value);
+            } else if (s.step.op === "-=" && s.step.expr.kind === "number" && Number.isInteger(s.step.expr.value)) {
+              stepDelta = -BigInt(s.step.expr.value);
+            } else if (
+              s.step.op === "=" &&
+              s.step.expr.kind === "binary" &&
+              (s.step.expr.op === "+" || s.step.expr.op === "-") &&
+              s.step.expr.left.kind === "var" &&
+              s.step.expr.left.name === loopVarName &&
+              s.step.expr.right.kind === "number" &&
+              Number.isInteger(s.step.expr.right.value)
+            ) {
+              stepDelta = BigInt(
+                s.step.op === "=" && s.step.expr.op === "+" ? s.step.expr.right.value : -s.step.expr.right.value,
+              );
+            }
+            if (stepDelta !== null && stepDelta !== 0n) {
+              const stepCong = initCong.join(initCong.add(CongruenceValue.const(stepDelta)));
+              loopEnv.congruence = loopEnv.congruence.set(loopVarName, stepCong);
+              const curLoopIv = loopEnv.intervals.get(loopVarName);
+              if (curLoopIv) {
+                const tightened = stepCong.tightenInterval(curLoopIv.min, curLoopIv.max);
+                if (!tightened.isBottom()) {
+                  loopEnv.intervals.set(loopVarName, { min: tightened.low, max: tightened.high });
+                }
+              }
+            }
+          }
+        }
+
         interpBlock(s.body, loopEnv);
         if (s.step) interpStmt(s.step, loopEnv);
         const joined = joinEnvs(curEnv, loopEnv);
@@ -1712,6 +2196,8 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
         curEnv.pointers = joined.pointers;
         curEnv.arrays = joined.arrays;
         curEnv.memory = joined.memory;
+        curEnv.floatErrors = joined.floatErrors;
+        curEnv.congruence = joined.congruence;
         break;
       }
       case "while": {
@@ -1753,6 +2239,8 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
         curEnv.pointers = accEnv.pointers;
         curEnv.arrays = accEnv.arrays;
         curEnv.memory = accEnv.memory;
+        curEnv.floatErrors = accEnv.floatErrors;
+        curEnv.congruence = accEnv.congruence;
         break;
       }
       case "call": {
@@ -1794,6 +2282,48 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
           const retIv = evalAbstractExpr(s.expr, curEnv);
           const prevRet = curEnv.intervals.get("__return__");
           curEnv.intervals.set("__return__", prevRet ? joinIntervals(prevRet, retIv) : retIv);
+          const isFloatAstExpr = (ex: CExpr): boolean => {
+            switch (ex.kind) {
+              case "number":
+                return !Number.isInteger(ex.value) || Boolean(ex.raw && /[.eEfF]/.test(ex.raw));
+              case "var":
+                return (
+                  classifyCTypePrecision(curEnv.varTypes.get(ex.name) ?? "").isFloat ||
+                  curEnv.floatErrors.has(ex.name) ||
+                  ex.name === "NAN" ||
+                  ex.name === "INFINITY" ||
+                  ex.name === "HUGE_VAL" ||
+                  ex.name === "HUGE_VALF"
+                );
+              case "port":
+                return true;
+              case "cast":
+                return classifyCTypePrecision(ex.targetType).isFloat || isFloatAstExpr(ex.expr);
+              case "unary":
+                return isFloatAstExpr(ex.expr);
+              case "binary":
+                return isFloatAstExpr(ex.left) || isFloatAstExpr(ex.right);
+              case "ternary":
+                return isFloatAstExpr(ex.thenExpr) || isFloatAstExpr(ex.elseExpr);
+              case "math":
+                return true;
+              default:
+                return false;
+            }
+          };
+          if (isFloatAstExpr(s.expr)) {
+            const retFe = evalAstFloatError(s.expr, curEnv, defaultFloatPrecision);
+            checkAstFloatErrorAndEmit(
+              retFe,
+              "__return__",
+              s.expr,
+              curEnv,
+              s.expr.line ?? s.line ?? 1,
+              s.expr.col ?? s.col ?? 1,
+            );
+            const prevRetFe = curEnv.floatErrors.has("__return__") ? curEnv.floatErrors.get("__return__") : undefined;
+            curEnv.floatErrors = curEnv.floatErrors.set("__return__", prevRetFe ? prevRetFe.join(retFe) : retFe);
+          }
         }
         break;
       }
@@ -1805,9 +2335,9 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
 
   interpBlock(stmts, env);
 
-  if (typeof sourceOrAst === "string" && (options.useCst || needsWasmC11Cst(sourceOrAst))) {
+  if (typeof acslSource === "string" && (options.useCst || needsWasmC11Cst(acslSource))) {
     try {
-      const cstRes = verifyCCstWithFixpointSync(sourceOrAst);
+      const cstRes = verifyCCstWithFixpointSync(acslSource);
       const instLocById = new Map<number, { line: number; col: number }>();
       for (const block of cstRes.cfgResult.cfg.blocks.values()) {
         for (const inst of block.instructions) {
@@ -1833,7 +2363,6 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
   }
 
   let acslResult: AcslVerificationResult | undefined;
-  const acslSource = typeof sourceOrAst === "string" ? sourceOrAst : options.source;
   if (options.acsl && acslSource !== undefined) {
     acslResult = verifyAcslContracts(acslSource, "c", {
       maxSpacerFrames: options.maxSpacerFrames,
@@ -1874,19 +2403,21 @@ export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerifica
     arrays: env.arrays,
     memory: env.memory,
     summaries,
+    floatErrors: env.floatErrors,
+    congruence: env.congruence,
     ...(acslResult ? { acslResult } : {}),
   };
 }
 
-/**
- * CFG-backed formal verification entry point for C routines using `CtoCFGLowerer`,
- * `GenericCFG`, `FixpointSolver`, `ReducedProductDomain`, and optional SMT `WitnessRefiner`.
- */
-export function verifyCRoutineCFG(
+function parseInputToStmts(
   sourceOrAst: string | CStmt[],
-  options: CVerificationOptions & { witnessRefiner?: WitnessRefiner | undefined } = {},
-): { cfg: GenericCFG; summary: VerificationSummary; routineResult: CVerificationResult } {
-  let stmts: CStmt[];
+  options: CVerificationOptions,
+): {
+  stmts: CStmt[];
+  pragmaRealStates: number | undefined;
+  pragmaIntStates: number | undefined;
+  acslSource: string | undefined;
+} {
   let pragmaRealStates = options.numRealStates;
   let pragmaIntStates = options.numIntStates;
 
@@ -1902,18 +2433,442 @@ export function verifyCRoutineCFG(
       .split(/\r?\n/)
       .map((line) => (line.trim().startsWith("#") ? "" : line))
       .join("\n");
-    stmts = parseCScript(preservedLines);
-  } else {
-    stmts = sourceOrAst;
+    return {
+      stmts: parseCScript(preservedLines),
+      pragmaRealStates,
+      pragmaIntStates,
+      acslSource: sourceOrAst,
+    };
   }
+  return {
+    stmts: sourceOrAst,
+    pragmaRealStates,
+    pragmaIntStates,
+    acslSource: options.source,
+  };
+}
 
-  const routineResult = verifyCRoutine(stmts, {
-    ...options,
-    source: typeof sourceOrAst === "string" ? sourceOrAst : options.source,
-    numRealStates: pragmaRealStates,
-    numIntStates: pragmaIntStates,
-  });
+function cExprToSmtExpr(expr: CExpr, primeVars?: Set<string>): ExprNode | null {
+  switch (expr.kind) {
+    case "number":
+      return Number.isFinite(expr.value) ? { kind: "const", value: expr.value } : null;
+    case "boolean":
+      return { kind: "const", value: expr.value ? 1 : 0 };
+    case "var": {
+      const name = primeVars?.has(expr.name) ? `${expr.name}_prime` : expr.name;
+      return { kind: "var", name };
+    }
+    case "cast":
+      return cExprToSmtExpr(expr.expr, primeVars);
+    case "unary": {
+      const inner = cExprToSmtExpr(expr.expr, primeVars);
+      if (!inner) return null;
+      if (expr.op === "-") return { kind: "neg", child: inner };
+      if (expr.op === "+") return inner;
+      return null;
+    }
+    case "binary": {
+      const l = cExprToSmtExpr(expr.left, primeVars);
+      const r = cExprToSmtExpr(expr.right, primeVars);
+      if (!l || !r) return null;
+      if (expr.op === "+") return { kind: "add", left: l, right: r };
+      if (expr.op === "-") return { kind: "sub", left: l, right: r };
+      if (expr.op === "*") return { kind: "mul", left: l, right: r };
+      if (expr.op === "/") return { kind: "div", left: l, right: r };
+      return null;
+    }
+    default:
+      return null;
+  }
+}
 
+function collectExprVars(expr: CExpr, out: Set<string>): void {
+  switch (expr.kind) {
+    case "var":
+      if (expr.name !== "NULL") out.add(expr.name);
+      break;
+    case "unary":
+    case "cast":
+    case "deref":
+      collectExprVars(expr.expr, out);
+      break;
+    case "binary":
+      collectExprVars(expr.left, out);
+      collectExprVars(expr.right, out);
+      break;
+    case "subscript":
+      collectExprVars(expr.indexExpr, out);
+      break;
+    case "ternary":
+      collectExprVars(expr.cond, out);
+      collectExprVars(expr.thenExpr, out);
+      collectExprVars(expr.elseExpr, out);
+      break;
+    default:
+      break;
+  }
+}
+
+function cCondToConstraints(cond: CExpr, primeVars?: Set<string>): NonlinearConstraint[] {
+  if (cond.kind === "binary" && cond.op === "&&") {
+    return [...cCondToConstraints(cond.left, primeVars), ...cCondToConstraints(cond.right, primeVars)];
+  }
+  if (
+    cond.kind === "binary" &&
+    (cond.op === "<" || cond.op === "<=" || cond.op === ">" || cond.op === ">=" || cond.op === "==")
+  ) {
+    const l = cExprToSmtExpr(cond.left, primeVars);
+    const r = cExprToSmtExpr(cond.right, primeVars);
+    if (!l || !r) return [];
+    const diff: ExprNode = { kind: "sub", left: l, right: r };
+    if (cond.op === "<") {
+      return [{ expr: diff, rel: "<=", rhs: -1 }];
+    }
+    if (cond.op === ">") {
+      return [{ expr: diff, rel: ">=", rhs: 1 }];
+    }
+    return [{ expr: diff, rel: cond.op, rhs: 0 }];
+  }
+  return [];
+}
+
+function findSubscriptInExpr(expr: CExpr | undefined): { arrayName: string; indexExpr: CExpr } | null {
+  if (!expr) return null;
+  switch (expr.kind) {
+    case "subscript":
+      return { arrayName: expr.arrayName, indexExpr: expr.indexExpr };
+    case "binary":
+      if ((expr.op === "+" || expr.op === "-") && expr.left.kind === "var") {
+        return { arrayName: expr.left.name, indexExpr: expr.right };
+      }
+      return findSubscriptInExpr(expr.left) ?? findSubscriptInExpr(expr.right);
+    case "unary":
+    case "cast":
+    case "deref":
+      return findSubscriptInExpr(expr.expr);
+    case "ternary":
+      return findSubscriptInExpr(expr.cond) ?? findSubscriptInExpr(expr.thenExpr) ?? findSubscriptInExpr(expr.elseExpr);
+    case "math":
+    case "call":
+      for (const a of expr.args) {
+        const hit = findSubscriptInExpr(a);
+        if (hit) return hit;
+      }
+      return null;
+    default:
+      return null;
+  }
+}
+
+function findSubscriptForInst(inst: { op: string; metadata?: Record<string, unknown> | undefined }): {
+  arrayName: string;
+  indexExpr: CExpr;
+} | null {
+  const stmt = inst.metadata?.["stmt"] as CStmt | undefined;
+  if (stmt?.kind === "assign") {
+    if (stmt.target.type === "subscript") {
+      return { arrayName: stmt.target.arrayName, indexExpr: stmt.target.indexExpr };
+    }
+    return findSubscriptInExpr(stmt.expr);
+  }
+  if (stmt?.kind === "decl") {
+    return findSubscriptInExpr(stmt.init);
+  }
+  if (stmt?.kind === "return") {
+    return findSubscriptInExpr(stmt.expr);
+  }
+  if (stmt?.kind === "call") {
+    for (const a of stmt.args) {
+      const hit = findSubscriptInExpr(a);
+      if (hit) return hit;
+    }
+  }
+  const cond = inst.metadata?.["condition"] as CExpr | undefined;
+  return findSubscriptInExpr(cond);
+}
+
+function collectAstWhileSpecs(
+  stmts: readonly CStmt[],
+  out: Map<number, PointerLoopSpec & { pointerName: string; headMayBeNull: boolean }>,
+): void {
+  for (const s of stmts) {
+    if (s.kind === "while") {
+      const spec = extractPointerLoopSpec(s);
+      if (spec) out.set(s.line ?? 1, spec);
+      collectAstWhileSpecs(s.body, out);
+    } else if (s.kind === "block" || s.kind === "func") {
+      collectAstWhileSpecs(s.body, out);
+    } else if (s.kind === "if") {
+      collectAstWhileSpecs(s.thenBody, out);
+      if (s.elseBody) collectAstWhileSpecs(s.elseBody, out);
+    } else if (s.kind === "for") {
+      collectAstWhileSpecs(s.body, out);
+    }
+  }
+}
+
+function buildCAlarmResolver(
+  cfg: GenericCFG,
+  stmts: readonly CStmt[],
+  arraySizes: ReadonlyMap<string, number>,
+): (check: RTECheckResult, summary: VerificationSummary, targetCfg: GenericCFG) => AiCfgAlarmSpec | null {
+  const instBlockMap = new Map<number, { blockId: number; instIdx: number }>();
+  for (const block of cfg.blocks.values()) {
+    block.instructions.forEach((inst, idx) => {
+      instBlockMap.set(inst.id, { blockId: block.id, instIdx: idx });
+    });
+  }
+  const loops = cfg.detectNaturalLoops();
+  const pointerSpecsByLine = new Map<number, PointerLoopSpec & { pointerName: string; headMayBeNull: boolean }>();
+  collectAstWhileSpecs(stmts, pointerSpecsByLine);
+
+  return (check, summary, targetCfg) => {
+    const loc = instBlockMap.get(check.instId);
+    if (!loc) return null;
+    const block = targetCfg.getBlock(loc.blockId);
+    const inst = block?.instructions[loc.instIdx];
+    if (!block || !inst) return null;
+
+    const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+    const enclosingLoop = loops.find((l) => l.headerBlockId === block.id || l.bodyBlockIds.has(block.id));
+
+    if (check.category === "array_out_of_bounds" || check.category === "pointer_out_of_bounds") {
+      const sub = findSubscriptForInst(inst);
+      if (!sub) return null;
+
+      const blockIn = summary.blockEntryStates.get(block.id);
+      const cap = arraySizes.get(sub.arrayName) ?? blockIn?.memory.locations.get(`stack:${sub.arrayName}`)?.size?.high;
+      if (cap === undefined || !Number.isFinite(cap)) return null;
+
+      const idxNode = cExprToSmtExpr(sub.indexExpr);
+      if (!idxNode) return null;
+
+      const safetyCondition: NonlinearConstraint[] = [
+        { expr: idxNode, rel: ">=", rhs: 0 },
+        { expr: idxNode, rel: "<=", rhs: cap - 1 },
+      ];
+
+      const varSet = new Set<string>();
+      collectExprVars(sub.indexExpr, varSet);
+
+      const initConstraints: NonlinearConstraint[] = [];
+      const transitionConstraints: NonlinearConstraint[] = [];
+
+      if (enclosingLoop) {
+        const headerBlock = targetCfg.getBlock(enclosingLoop.headerBlockId);
+        const prePredIds = headerBlock
+          ? headerBlock.predecessors.filter(
+              (p) => !enclosingLoop.bodyBlockIds.has(p) && p !== enclosingLoop.headerBlockId,
+            )
+          : [];
+        const preStates = prePredIds
+          .map((pId) => summary.blockExitStates.get(pId))
+          .filter((s): s is ReducedProductState => Boolean(s && !s.isBottom()));
+
+        // Collect loop condition from header's TrueBranch edge
+        const trueEdge = targetCfg.edges.find(
+          (e) => e.fromBlockId === enclosingLoop.headerBlockId && e.kind === "TrueBranch",
+        );
+        const edgeCondExpr =
+          trueEdge?.conditionExpr && typeof trueEdge.conditionExpr === "object" && "expr" in trueEdge.conditionExpr
+            ? (trueEdge.conditionExpr as { expr: CExpr }).expr
+            : undefined;
+        if (edgeCondExpr) {
+          collectExprVars(edgeCondExpr, varSet);
+        }
+
+        // Collect step assignments inside loop blocks
+        const updatedVars = new Set<string>();
+        const loopBlockIds = new Set<number>([enclosingLoop.headerBlockId, ...enclosingLoop.bodyBlockIds]);
+        const assignStmts: Extract<CStmt, { kind: "assign" }>[] = [];
+        for (const bId of loopBlockIds) {
+          const lb = targetCfg.getBlock(bId);
+          if (!lb) continue;
+          for (const lInst of lb.instructions) {
+            if (lInst.op === "c_assign") {
+              const astStmt = lInst.metadata?.["stmt"] as Extract<CStmt, { kind: "assign" }> | undefined;
+              if (astStmt && astStmt.target.type === "var" && varSet.has(astStmt.target.name)) {
+                assignStmts.push(astStmt);
+                updatedVars.add(astStmt.target.name);
+              }
+            }
+          }
+        }
+
+        // Seed initial bounds from pre-header state
+        for (const vName of varSet) {
+          let iv: NumericalInterval | null = null;
+          for (const ps of preStates) {
+            const pIv = ps.intervals.get(vName);
+            iv = iv ? iv.join(pIv) : pIv;
+          }
+          if (iv && !iv.isBottom()) {
+            if (iv.isConstant() && Number.isFinite(iv.low)) {
+              initConstraints.push({ expr: { kind: "var", name: vName }, rel: "==", rhs: iv.low });
+            } else {
+              if (Number.isFinite(iv.low)) {
+                initConstraints.push({ expr: { kind: "var", name: vName }, rel: ">=", rhs: iv.low });
+              }
+              if (Number.isFinite(iv.high)) {
+                initConstraints.push({ expr: { kind: "var", name: vName }, rel: "<=", rhs: iv.high });
+              }
+            }
+          }
+        }
+
+        if (edgeCondExpr) {
+          initConstraints.push(...cCondToConstraints(edgeCondExpr));
+          const allPrimeVars = new Set<string>(varSet);
+          transitionConstraints.push(...cCondToConstraints(edgeCondExpr, allPrimeVars));
+        }
+
+        for (const aStmt of assignStmts) {
+          if (aStmt.target.type !== "var") continue;
+          const vName = aStmt.target.name;
+          const vPrime: ExprNode = { kind: "var", name: `${vName}_prime` };
+          if (aStmt.op === "=") {
+            const rhsNode = cExprToSmtExpr(aStmt.expr);
+            if (rhsNode) {
+              transitionConstraints.push({ expr: { kind: "sub", left: vPrime, right: rhsNode }, rel: "==", rhs: 0 });
+            }
+          } else if (aStmt.op === "+=" || aStmt.op === "-=") {
+            const deltaNode = cExprToSmtExpr(aStmt.expr);
+            if (deltaNode) {
+              const rhsNode: ExprNode = {
+                kind: aStmt.op === "+=" ? "add" : "sub",
+                left: { kind: "var", name: vName },
+                right: deltaNode,
+              };
+              transitionConstraints.push({ expr: { kind: "sub", left: vPrime, right: rhsNode }, rel: "==", rhs: 0 });
+            }
+          }
+        }
+
+        for (const vName of varSet) {
+          if (!updatedVars.has(vName)) {
+            transitionConstraints.push({
+              expr: { kind: "sub", left: { kind: "var", name: `${vName}_prime` }, right: { kind: "var", name: vName } },
+              rel: "==",
+              rhs: 0,
+            });
+          }
+        }
+      } else if (blockIn) {
+        for (const vName of varSet) {
+          const iv = blockIn.intervals.get(vName);
+          if (!iv.isBottom()) {
+            if (iv.isConstant() && Number.isFinite(iv.low)) {
+              initConstraints.push({ expr: { kind: "var", name: vName }, rel: "==", rhs: iv.low });
+            } else {
+              if (Number.isFinite(iv.low)) {
+                initConstraints.push({ expr: { kind: "var", name: vName }, rel: ">=", rhs: iv.low });
+              }
+              if (Number.isFinite(iv.high)) {
+                initConstraints.push({ expr: { kind: "var", name: vName }, rel: "<=", rhs: iv.high });
+              }
+            }
+          }
+          transitionConstraints.push({
+            expr: { kind: "sub", left: { kind: "var", name: `${vName}_prime` }, right: { kind: "var", name: vName } },
+            rel: "==",
+            rhs: 0,
+          });
+        }
+      }
+
+      const variables = Array.from(varSet);
+      if (variables.length === 0) return null;
+
+      return {
+        id: `c_array_${check.instId}`,
+        instId: check.instId,
+        verdict: check.verdict,
+        kind: "array_oob",
+        nodeId: block.label,
+        line,
+        message: check.description,
+        safetyCondition,
+        variables,
+        initConstraints,
+        transitionConstraints,
+      };
+    }
+
+    if (check.category === "null_dereference" && enclosingLoop) {
+      let spec = pointerSpecsByLine.get(line);
+      if (!spec) {
+        const headerBlock = targetCfg.getBlock(enclosingLoop.headerBlockId);
+        const hLine =
+          typeof headerBlock?.instructions[0]?.metadata?.["line"] === "number"
+            ? headerBlock.instructions[0].metadata["line"]
+            : undefined;
+        if (hLine !== undefined) spec = pointerSpecsByLine.get(hLine);
+      }
+      if (!spec) {
+        for (const candidate of pointerSpecsByLine.values()) {
+          spec = candidate;
+          break;
+        }
+      }
+      if (!spec) return null;
+
+      const nullChecked = spec.nullChecked;
+      const headNonNull = spec.headNonNull ?? false;
+      const maxAddr = 12;
+      const initConstraints: NonlinearConstraint[] = [
+        { expr: { kind: "var", name: "target" }, rel: "==", rhs: 1 },
+        { expr: { kind: "var", name: "cur" }, rel: ">=", rhs: nullChecked || headNonNull ? 1 : 0 },
+        { expr: { kind: "var", name: "cur" }, rel: "<=", rhs: maxAddr },
+        { expr: { kind: "var", name: "next" }, rel: ">=", rhs: 0 },
+        { expr: { kind: "var", name: "next" }, rel: "<=", rhs: maxAddr },
+      ];
+      const transitionConstraints: NonlinearConstraint[] = [
+        {
+          expr: { kind: "sub", left: { kind: "var", name: "cur_prime" }, right: { kind: "var", name: "next" } },
+          rel: "==",
+          rhs: 0,
+        },
+        {
+          expr: { kind: "sub", left: { kind: "var", name: "target_prime" }, right: { kind: "var", name: "target" } },
+          rel: "==",
+          rhs: 0,
+        },
+        { expr: { kind: "var", name: "cur_prime" }, rel: ">=", rhs: nullChecked ? 1 : 0 },
+        { expr: { kind: "var", name: "next_prime" }, rel: ">=", rhs: 0 },
+        { expr: { kind: "var", name: "next_prime" }, rel: "<=", rhs: maxAddr },
+      ];
+
+      return {
+        id: `c_ptr_loop_${check.instId}`,
+        instId: check.instId,
+        verdict: check.verdict,
+        kind: "null_deref",
+        nodeId: block.label,
+        line,
+        message: check.description,
+        safetyCondition: [{ expr: { kind: "var", name: "cur" }, rel: ">=", rhs: 1 }],
+        variables: ["cur", "target", "next"],
+        initConstraints,
+        transitionConstraints,
+      };
+    }
+
+    return null;
+  };
+}
+
+function runCCfgAnalysis(
+  stmts: CStmt[],
+  options: CVerificationOptions & { witnessRefiner?: WitnessRefiner | undefined },
+  routineResult: CVerificationResult,
+  pragmaRealStates: number | undefined,
+  pragmaIntStates: number | undefined,
+): {
+  cfg: GenericCFG;
+  summary: VerificationSummary;
+  routineResult: CVerificationResult;
+  cegarReport?: AiCegarRefinementReport | undefined;
+} {
   const lowerer = new CtoCFGLowerer();
   const cfg = lowerer.lower(stmts);
 
@@ -1934,15 +2889,24 @@ export function verifyCRoutineCFG(
     }
   }
 
+  const defaultFloatPrecision: FloatPrecision = options.floatPrecision ?? "float64";
   let initial = ReducedProductState.top(32);
   let intervals = initial.intervals
     .set("TIME", new NumericalInterval(0, 1e6))
     .set("DT", new NumericalInterval(1e-6, 0.1))
     .set("FIRST_STEP", new NumericalInterval(0, 1));
+  let floatErrors = FloatErrorEnv.top(defaultFloatPrecision);
+  let congruence = CongruenceEnv.top();
 
   if (options.inputIntervals) {
     for (const [k, iv] of Object.entries(options.inputIntervals)) {
       intervals = intervals.set(k, new NumericalInterval(iv.min, iv.max));
+      if (Number.isFinite(iv.min) && Number.isFinite(iv.max)) {
+        floatErrors = floatErrors.set(k, FloatErrorValue.interval(iv.min, iv.max, defaultFloatPrecision));
+        if (iv.min === iv.max && Number.isSafeInteger(iv.min)) {
+          congruence = congruence.set(k, CongruenceValue.const(iv.min));
+        }
+      }
     }
   }
 
@@ -1954,14 +2918,230 @@ export function verifyCRoutineCFG(
     false,
     initial.tvpi,
     initial.memory,
+    initial.knownBits,
+    initial.typestate,
+    floatErrors,
+    congruence,
   ).reduce();
 
   const { instructionTransfer, edgeTransfer } = createCCfgTransferFunctions({
     arraySizes,
     summaries: routineResult.summaries,
+    defaultFloatPrecision,
+    floatErrorTolerance: options.floatErrorTolerance,
+    floatRelErrorTolerance: options.floatRelErrorTolerance,
+    checkFloatNanInf: options.checkFloatNanInf,
+    checkFloatPrecision: options.checkFloatPrecision,
   });
 
   const solver = new FixpointSolver(cfg, instructionTransfer, undefined, 20, edgeTransfer);
-  const summary = solver.solve(initial, options.witnessRefiner);
-  return { cfg, summary, routineResult };
+  let summary = solver.solve(initial, options.witnessRefiner);
+  let cegarReport: AiCegarRefinementReport | undefined;
+
+  if (options.aiCegar) {
+    const refiner = new AiCegarRefiner(typeof options.aiCegar === "object" ? options.aiCegar : undefined);
+    const alarmResolver = buildCAlarmResolver(cfg, stmts, arraySizes);
+    cegarReport = refiner.refineWithThresholds(
+      {
+        cfg,
+        transferFn: instructionTransfer,
+        edgeTransferFn: edgeTransfer,
+        initialState: initial,
+      },
+      alarmResolver,
+    );
+
+    const baseSummary = cegarReport.refinedSummary ?? summary;
+    const mergedChecks = cegarReport.refinedChecks.length > 0 ? cegarReport.refinedChecks : baseSummary.checks;
+    let provenSafeCount = 0;
+    let definiteBugCount = 0;
+    let potentialBugCount = 0;
+    for (const c of mergedChecks) {
+      if (c.verdict === "proven_safe") provenSafeCount++;
+      else if (c.verdict === "definite_bug") definiteBugCount++;
+      else if (c.verdict === "potential_bug") potentialBugCount++;
+    }
+    summary = {
+      ...baseSummary,
+      checks: mergedChecks,
+      provenSafeCount,
+      definiteBugCount,
+      potentialBugCount,
+    };
+
+    const instMetaById = new Map<number, { line: number; col: number }>();
+    for (const b of cfg.blocks.values()) {
+      for (const inst of b.instructions) {
+        const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+        const col = typeof inst.metadata?.["col"] === "number" ? inst.metadata["col"] : 1;
+        instMetaById.set(inst.id, { line, col });
+      }
+    }
+
+    for (const outcome of cegarReport.outcomes) {
+      if (outcome.instId === undefined) continue;
+      const loc = instMetaById.get(outcome.instId);
+      const matchedCheck = mergedChecks.find((c) => c.instId === outcome.instId);
+      if (outcome.status === "discharged" && loc && matchedCheck) {
+        const expectedCode: CVerificationDiagnosticCode =
+          matchedCheck.category === "null_dereference"
+            ? "C_VERIFY_NULL_DEREF"
+            : matchedCheck.category === "pointer_out_of_bounds"
+              ? "C_VERIFY_PTR_OOB"
+              : "C_VERIFY_ARRAY_OUT_OF_BOUNDS";
+        for (let i = routineResult.diagnostics.length - 1; i >= 0; i--) {
+          const d = routineResult.diagnostics[i]!;
+          if (d.code === expectedCode && d.line === loc.line) {
+            routineResult.diagnostics.splice(i, 1);
+          }
+        }
+      } else if (outcome.status === "witnessed" && loc) {
+        const traceSteps: PointerLoopCounterexampleStep[] =
+          outcome.counterexampleTrace && outcome.counterexampleTrace.length > 0
+            ? outcome.counterexampleTrace.map((st, idx) => ({
+                step: st.step ?? idx,
+                predicate: st.predicate ?? "Inv",
+                state: Object.fromEntries(st.state.entries()),
+                note: outcome.reason ?? "AI-CEGAR counterexample",
+              }))
+            : outcome.counterexample
+              ? [
+                  {
+                    step: 0,
+                    predicate: "Inv",
+                    state: outcome.counterexample,
+                    note: outcome.reason ?? "AI-CEGAR counterexample",
+                  },
+                ]
+              : [];
+
+        const expectedCode: CVerificationDiagnosticCode =
+          matchedCheck?.category === "null_dereference"
+            ? "C_VERIFY_NULL_DEREF"
+            : matchedCheck?.category === "pointer_out_of_bounds"
+              ? "C_VERIFY_PTR_OOB"
+              : "C_VERIFY_ARRAY_OUT_OF_BOUNDS";
+        const existingDiag = routineResult.diagnostics.find((d) => d.code === expectedCode && d.line === loc.line);
+        if (existingDiag) {
+          if (traceSteps.length > 0) existingDiag.counterexample = traceSteps;
+        } else {
+          routineResult.diagnostics.push({
+            code: expectedCode,
+            severity: "error",
+            message: `${matchedCheck?.description ?? "Loop safety violation"} [AI-CEGAR counterexample: ${JSON.stringify(outcome.counterexample ?? {})}]`,
+            line: loc.line,
+            col: loc.col,
+            column: loc.col,
+            ...(traceSteps.length > 0 ? { counterexample: traceSteps } : {}),
+          });
+        }
+      }
+    }
+  }
+
+  // Sync CFG nan_propagation checks into routineResult.diagnostics (precision loss & NaN/Inf)
+  const instLocMap = new Map<number, { line: number; col: number }>();
+  for (const b of cfg.blocks.values()) {
+    for (const inst of b.instructions) {
+      const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : 1;
+      const col = typeof inst.metadata?.["col"] === "number" ? inst.metadata["col"] : 1;
+      instLocMap.set(inst.id, { line, col });
+    }
+  }
+  for (const c of summary.checks) {
+    if (c.category !== "nan_propagation") continue;
+    if (c.verdict !== "definite_bug" && c.verdict !== "potential_bug") continue;
+    const code: CVerificationDiagnosticCode = c.description.includes("Floating-point precision loss")
+      ? "C_VERIFY_FLOAT_PRECISION"
+      : "C_VERIFY_NAN_INF";
+    const loc = instLocMap.get(c.instId) ?? { line: 1, col: 1 };
+    const alreadyPresent = routineResult.diagnostics.some((d) => d.code === code && d.line === loc.line);
+    if (!alreadyPresent) {
+      routineResult.diagnostics.push({
+        code,
+        severity: "error",
+        message: c.description,
+        line: loc.line,
+        col: loc.col,
+        column: loc.col,
+      });
+    }
+  }
+
+  // Reconcile CFG-checked loop array OOB checks discharged by CongruenceDomain / FixpointSolver
+  const cfgOobLines = new Set<number>();
+  const cfgVisitedLines = new Set<number>();
+  for (const b of cfg.blocks.values()) {
+    const inState = summary.blockEntryStates.get(b.id);
+    if (inState && !inState.isBottom()) {
+      for (const inst of b.instructions) {
+        const line = typeof inst.metadata?.["line"] === "number" ? inst.metadata["line"] : undefined;
+        if (line !== undefined) cfgVisitedLines.add(line);
+      }
+    }
+  }
+  for (const c of summary.checks) {
+    if (c.category === "array_out_of_bounds" || c.category === "pointer_out_of_bounds") {
+      const loc = instLocMap.get(c.instId);
+      if (loc) cfgOobLines.add(loc.line);
+    }
+  }
+  for (let i = routineResult.diagnostics.length - 1; i >= 0; i--) {
+    const d = routineResult.diagnostics[i]!;
+    if (
+      (d.code === "C_VERIFY_ARRAY_OUT_OF_BOUNDS" || d.code === "C_VERIFY_PTR_OOB") &&
+      cfgVisitedLines.has(d.line) &&
+      !cfgOobLines.has(d.line)
+    ) {
+      routineResult.diagnostics.splice(i, 1);
+    }
+  }
+
+  // Extract converged exit floatErrors & congruence from CFG exit block
+  for (const exitId of cfg.exitBlockIds) {
+    const exitState = summary.blockExitStates.get(exitId);
+    if (exitState && !exitState.isBottom()) {
+      routineResult.floatErrors = exitState.floatErrors;
+      routineResult.congruence = exitState.congruence;
+      break;
+    }
+  }
+  if (cegarReport) {
+    routineResult.cegarReport = cegarReport;
+  }
+  routineResult.verified = routineResult.diagnostics.length === 0;
+
+  return { cfg, summary, routineResult, ...(cegarReport ? { cegarReport } : {}) };
+}
+
+/**
+ * Perform formal interval abstract interpretation on a C source string or `CStmt[]` AST.
+ */
+export function verifyCRoutine(sourceOrAst: string | CStmt[], options: CVerificationOptions = {}): CVerificationResult {
+  const { stmts, pragmaRealStates, pragmaIntStates, acslSource } = parseInputToStmts(sourceOrAst, options);
+  const result = verifyCRoutineCore(stmts, options, pragmaRealStates, pragmaIntStates, acslSource);
+  if (options.aiCegar) {
+    const cfgOut = runCCfgAnalysis(stmts, options, result, pragmaRealStates, pragmaIntStates);
+    return cfgOut.routineResult;
+  }
+  return result;
+}
+
+/**
+ * CFG-backed formal verification entry point for C routines using `CtoCFGLowerer`,
+ * `GenericCFG`, `FixpointSolver`, `ReducedProductDomain`, `FloatErrorDomain`, `CongruenceDomain`,
+ * and optional SMT `WitnessRefiner` / `AiCegarRefiner`.
+ */
+export function verifyCRoutineCFG(
+  sourceOrAst: string | CStmt[],
+  options: CVerificationOptions & { witnessRefiner?: WitnessRefiner | undefined } = {},
+): {
+  cfg: GenericCFG;
+  summary: VerificationSummary;
+  routineResult: CVerificationResult;
+  cegarReport?: AiCegarRefinementReport | undefined;
+} {
+  const { stmts, pragmaRealStates, pragmaIntStates, acslSource } = parseInputToStmts(sourceOrAst, options);
+  const routineResult = verifyCRoutineCore(stmts, options, pragmaRealStates, pragmaIntStates, acslSource);
+  return runCCfgAnalysis(stmts, options, routineResult, pragmaRealStates, pragmaIntStates);
 }

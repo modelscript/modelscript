@@ -35,6 +35,8 @@ export const endf6Language = language({
 
   errorCodes: Endf6ErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Tape: ($) => repeat($["CardItem"]!),
 

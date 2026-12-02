@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { LibraryDatabase } from "../database.js";
+import { isPublicDbModeEnabled } from "./public-db-mode.js";
 import { resolveTierPreset, type SetupTierPreset } from "./tier-presets.js";
 
 export interface AdminSeedResult {
@@ -40,6 +41,13 @@ export async function seedInitialAdmin(
 ): Promise<AdminSeedResult> {
   const username = options?.username || process.env["ADMIN_INIT_USERNAME"] || "admin";
   const email = options?.email || process.env["ADMIN_INIT_EMAIL"] || "admin@modelscript.org";
+  if (isPublicDbModeEnabled()) {
+    return {
+      created: false,
+      username,
+      email,
+    };
+  }
   const envPassword = options?.password || process.env["ADMIN_INIT_PASSWORD"];
   const presetKey = options?.preset || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"];
 

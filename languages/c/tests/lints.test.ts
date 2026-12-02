@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
-import { lintC } from "../src/lints/index.js";
+import { lintC, lintCWorkspace } from "../src/lints/index.js";
 
 describe("@modelscript/c Static Linter Suite (M8401–M8410)", () => {
   test("M8401: flags uninitialized local variable read", () => {
@@ -126,5 +126,107 @@ double bad = 5.0 / 0.0;
     assert.equal(diags.length, 1, `Expected only 1 diagnostic, got: ${JSON.stringify(diags)}`);
     assert.equal(diags[0]!.code, 8402);
     assert.equal(diags[0]!.line, 7);
+  });
+
+  test("M8404: multi-statement dead code after return produces single spanning diagnostic with unnecessary tag and relatedInformation", () => {
+    const src = `
+int compute(int x) {
+  int y = x + 1;
+  return y;
+  int a = 10;
+  int b = a + 20;
+  return b;
+}
+`;
+    const diags = lintC(src);
+    const deadDiags = diags.filter((d) => d.code === 8404);
+    assert.equal(deadDiags.length, 1, `Expected 1 spanning M8404 diagnostic, got: ${JSON.stringify(deadDiags)}`);
+
+    const m = deadDiags[0]!;
+    assert.equal(m.rule, "unreachable-code");
+    assert.deepEqual(m.tags, ["unnecessary"]);
+    assert.equal(m.line, 5);
+    assert.equal(m.endLine, 7);
+    assert.ok(m.startOffset !== undefined && m.endOffset !== undefined);
+    const deadSlice = src.slice(m.startOffset, m.endOffset);
+    assert.ok(deadSlice.startsWith("int a = 10;"), `Expected span to start at 'int a = 10;', got: ${deadSlice}`);
+    assert.ok(deadSlice.endsWith("return b;"), `Expected span to end at 'return b;', got: ${deadSlice}`);
+
+    assert.ok(m.relatedInformation && m.relatedInformation.length === 1, "Expected 1 relatedInformation entry");
+    const rel = m.relatedInformation[0]!;
+    assert.equal(rel.message, "Control flow terminated here.");
+    assert.equal(rel.line, 4);
+    assert.ok(rel.startOffset !== undefined && rel.endOffset !== undefined);
+    assert.equal(src.slice(rel.startOffset, rel.endOffset), "return y;");
+  });
+
+  test("M8404: separate dead segments separated by a label emit separate spanning diagnostics", () => {
+    const src = `
+int branched(int x) {
+  return x;
+  x = 1;
+  x = 2;
+retry:
+  goto retry;
+  x = 3;
+}
+`;
+    const diags = lintC(src).filter((d) => d.code === 8404);
+    assert.equal(diags.length, 2, `Expected 2 dead segments, got: ${JSON.stringify(diags)}`);
+    assert.equal(diags[0]!.line, 4);
+    assert.equal(diags[0]!.endLine, 5);
+    assert.equal(diags[0]!.relatedInformation?.[0]?.line, 3);
+    assert.equal(diags[1]!.line, 8);
+    assert.equal(diags[1]!.endLine, 8);
+    assert.equal(diags[1]!.relatedInformation?.[0]?.line, 7);
+  });
+
+  test("M8413 & M8432: unused variable and unused static function carry unnecessary tag and identifier spans", () => {
+    const src = `
+static int helper(int v) {
+  return v + 1;
+}
+int main_fn(int x) {
+  int unused_var = 5;
+  return x;
+}
+`;
+    const diags = lintC(src);
+    const unusedVar = diags.find((d) => d.code === 8413);
+    assert.ok(unusedVar, "Expected M8413 unused variable");
+    assert.equal(unusedVar.rule, "unused-variable");
+    assert.deepEqual(unusedVar.tags, ["unnecessary"]);
+    assert.ok(unusedVar.startOffset !== undefined && unusedVar.endOffset !== undefined);
+    assert.equal(src.slice(unusedVar.startOffset, unusedVar.endOffset), "unused_var");
+    assert.equal(unusedVar.line, 6);
+    assert.equal(unusedVar.endLine, 6);
+
+    const unusedFn = diags.find((d) => d.code === 8432);
+    assert.ok(unusedFn, "Expected M8432 unused static function");
+    assert.equal(unusedFn.rule, "unused-static-function");
+    assert.deepEqual(unusedFn.tags, ["unnecessary"]);
+    assert.ok(unusedFn.startOffset !== undefined && unusedFn.endOffset !== undefined);
+    assert.equal(src.slice(unusedFn.startOffset, unusedFn.endOffset), "helper");
+  });
+
+  test("lintCWorkspace preserves endLine, endCol, offsets, tags, and relatedInformation", () => {
+    const src = `
+int foo(int x) {
+  return x;
+  int dead1 = 1;
+  int dead2 = 2;
+}
+`;
+    const wsDiags = lintCWorkspace({ "main.c": src }, "main.c");
+    const dead = wsDiags.find((d) => d.code === "8404");
+    assert.ok(dead, "Expected workspace M8404 diagnostic");
+    assert.equal(dead.rule, "unreachable-code");
+    assert.deepEqual(dead.tags, ["unnecessary"]);
+    assert.equal(dead.line, 4);
+    assert.equal(dead.endLine, 5);
+    assert.ok(dead.startOffset !== undefined && dead.endOffset !== undefined);
+    assert.ok(dead.range && dead.range.startLine === 4 && dead.range.endLine === 5);
+    assert.equal(dead.relatedInformation?.[0]?.uri, "main.c");
+    assert.equal(dead.relatedInformation?.[0]?.message, "Control flow terminated here.");
   });
 });

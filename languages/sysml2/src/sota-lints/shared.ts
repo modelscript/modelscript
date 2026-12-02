@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { LintRangeOptions, LintResult } from "@modelscript/dsl";
+import type { LintRangeOptions, LintRelatedLocation, LintResult } from "@modelscript/dsl";
 import { isTypeLikeSymbol, type QueryDB, type SymbolEntry } from "@modelscript/runtime";
 import {
   collectCstLeaves,
@@ -122,7 +122,13 @@ export function narrowDiagnosticRange(
     typeof target.endOffset === "number" &&
     target.endOffset > target.startOffset
   ) {
-    return clampSingleLineSpan(db, self, target.startOffset, target.endOffset);
+    const clamped = clampSingleLineSpan(db, self, target.startOffset, target.endOffset);
+    return {
+      ...clamped,
+      ...(target.tags ? { tags: target.tags } : {}),
+      ...(target.relatedInformation ? { relatedInformation: target.relatedInformation } : {}),
+      ...(target.rule ? { rule: target.rule } : {}),
+    };
   }
 
   const selfFieldRange =
@@ -158,14 +164,68 @@ export function narrowDiagnosticRange(
   return clampSingleLineSpan(db, self, self.startOffset, self.endOffset);
 }
 
+/**
+ * Builds a `LintRelatedLocation` from a `SymbolEntry` or CST node, safely using
+ * same-file byte offsets or cross-file 1-indexed line/column spans when available.
+ */
+export function makeSysmlRelatedLocation(
+  db: QueryDB,
+  message: string,
+  target: SymbolEntry | { node: SysmlCstNode; baseOffset?: number | undefined },
+  self: SymbolEntry,
+): LintRelatedLocation | null {
+  const selfUri = self.resourceId ?? self.documentUri;
+  if ("id" in target) {
+    const targetUri = target.resourceId ?? target.documentUri;
+    const span = narrowDiagnosticRange(db, target, target);
+    if (targetUri && selfUri && targetUri !== selfUri) {
+      const cst = db.cstNode(target.id) as SysmlCstNode | null | undefined;
+      const sp = cst?.startPosition;
+      if (!sp) return null;
+      const ep = cst?.endPosition ?? sp;
+      return {
+        message,
+        uri: targetUri,
+        line: sp.row + 1,
+        col: sp.column + 1,
+        endLine: ep.row + 1,
+        endCol: ep.column + 1,
+      };
+    }
+    const startOffset = span.startOffset ?? target.startOffset;
+    const endOffset = span.endOffset ?? target.endOffset;
+    if (endOffset <= startOffset) return null;
+    return {
+      message,
+      ...(targetUri ? { uri: targetUri } : {}),
+      startOffset,
+      endOffset,
+    };
+  }
+
+  const offs = getNodeOffsets(target.node, target.baseOffset ?? 0);
+  if (!offs) return null;
+  const clamped = clampSingleLineSpan(db, self, offs.startOffset, offs.endOffset);
+  return {
+    message,
+    ...(selfUri ? { uri: selfUri } : {}),
+    startOffset: clamped.startOffset,
+    endOffset: clamped.endOffset,
+  };
+}
+
 export function emitDiag<TArgs extends readonly unknown[]>(
   db: QueryDB,
   self: SymbolEntry,
   def: ErrorCodeDef<TArgs>,
   args: TArgs,
   target?: SymbolEntry | { node: SysmlCstNode; baseOffset?: number | undefined } | LintRangeOptions | null,
+  extraOptions?: Partial<LintRangeOptions>,
 ): LintResult {
-  return createSysML2Diagnostic(def, args, narrowDiagnosticRange(db, self, target));
+  return createSysML2Diagnostic(def, args, {
+    ...narrowDiagnosticRange(db, self, target),
+    ...extraOptions,
+  });
 }
 
 export function isTruthyMeta(entry: SymbolEntry, key: string): boolean {
@@ -173,7 +233,9 @@ export function isTruthyMeta(entry: SymbolEntry, key: string): boolean {
   if (raw === true) return true;
   if (typeof raw === "string") {
     const clean = raw.trim().toLowerCase();
-    return clean === "true" || clean === key.toLowerCase() || (clean.length > 0 && clean !== "false");
+    return (
+      clean === "true" || clean === key.toLowerCase() || (key.startsWith("is") && clean === key.slice(2).toLowerCase())
+    );
   }
   return false;
 }
@@ -462,6 +524,15 @@ export function resolveSpecializationTarget(
         const hit = findInheritedMemberOnSymbol(db, parentSym, clean, self.id);
         if (hit) return hit;
       }
+    }
+
+    // For state entry/transition reference subsettings (`entry; then off;`), resolve target states inside `self` first.
+    if (
+      specRule === "OwnedReferenceSubsetting" &&
+      (self.ruleName === "StateDefinition" || self.ruleName === "StateUsage" || self.ruleName === "ExhibitStateUsage")
+    ) {
+      const inSelf = findInheritedMemberOnSymbol(db, self, clean, self.id);
+      if (inSelf) return inSelf;
     }
 
     // Search enclosing parent + its inheritance chain (excluding `self.id`)

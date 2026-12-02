@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Context } from "../src/context.js";
+import { allModelicaLints } from "../src/lints/index.js";
 import { NodeFileSystem } from "./node-filesystem.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -66,6 +67,11 @@ describe("Modelica Control Flow Analysis (CFA) Linter Suite", () => {
 
     assert.ok(m5021.length > 0, "Expected M5021 for reading uninitialized temp");
     assert.ok(m5021[0].message.includes("Variable 'temp'"));
+    assert.strictEqual(m5021[0].rule, "uninitialized-variable-read");
+    assert.ok(
+      Array.isArray(m5021[0].relatedInformation) && m5021[0].relatedInformation.length > 0,
+      "Expected relatedInformation pointing to uninitialized variable declaration",
+    );
   });
 
   it("should detect M5022 when unreachable statement follows return", async () => {
@@ -91,6 +97,12 @@ describe("Modelica Control Flow Analysis (CFA) Linter Suite", () => {
     const m5022 = diags.filter((d: any) => d.code === 5022 || d.message?.includes("Unreachable statement"));
 
     assert.ok(m5022.length > 0, "Expected M5022 for statement after return");
+    assert.deepStrictEqual(m5022[0].tags, ["unnecessary"]);
+    assert.strictEqual(m5022[0].rule, "unreachable-statement");
+    assert.ok(
+      Array.isArray(m5022[0].relatedInformation) && m5022[0].relatedInformation.length > 0,
+      "Expected relatedInformation pointing to terminating return statement",
+    );
   });
 
   it("should pass cleanly when all outputs are definitely assigned on all paths", async () => {
@@ -391,5 +403,63 @@ describe("Modelica Control Flow Analysis (CFA) Linter Suite", () => {
     const diags = await ctx.queryEngine.runAllLintsAsync(uri);
     const m5021 = diags.filter((d: any) => d.code === 5021 && String(d.message).includes("uninitFlag"));
     assert.ok(m5021.length > 0, `Expected M5021 for uninitFlag in elsewhen guard, got ${JSON.stringify(diags)}`);
+  });
+
+  it("should expose unnecessary/deprecated tags and relatedInformation on Modelica lints", async () => {
+    assert.deepStrictEqual(allModelicaLints["deprecatedCardinalityOperator"]?.tags, ["deprecated"]);
+    assert.deepStrictEqual(allModelicaLints["unusedProtectedParameter"]?.tags, ["unnecessary"]);
+
+    const { parser } = await createWasmParser(modelicaWasm);
+    Context.registerParser(".mo", parser as any);
+    const ctx = new Context(new NodeFileSystem());
+
+    const src = `
+      package PkgA
+        model Sub
+          Real x;
+        end Sub;
+      end PkgA;
+      package PkgB
+        model Sub
+          Real y;
+        end Sub;
+      end PkgB;
+      model OldModel
+        Real z;
+        annotation(obsolete="Use NewModel instead");
+      end OldModel;
+      model TestTags
+        import PkgA.Sub;
+        import PkgB.Sub;
+        OldModel m;
+      equation
+        m.z = 1.0;
+      end TestTags;
+    `;
+    const uri = "file:///test/TestTags.mo";
+    ctx.load(src, uri);
+    const diags = await ctx.queryEngine.runAllLintsAsync(uri);
+
+    const unusedImport = diags.find((d: any) => d.code === 2024);
+    assert.ok(unusedImport, "Expected M2024 unused-import diagnostic");
+    assert.deepStrictEqual(unusedImport.tags, ["unnecessary"]);
+    assert.strictEqual(unusedImport.rule, "unused-import");
+
+    const conflictImport = diags.find((d: any) => d.code === 2021);
+    assert.ok(conflictImport, "Expected M2021 import-conflict diagnostic");
+    assert.strictEqual(conflictImport.rule, "import-conflict");
+    assert.ok(
+      Array.isArray(conflictImport.relatedInformation) && conflictImport.relatedInformation.length > 0,
+      "Expected relatedInformation pointing to first conflicting import",
+    );
+
+    const obsoleteUsage = diags.find((d: any) => d.code === 4147);
+    assert.ok(obsoleteUsage, "Expected M4147 obsolete-class-usage diagnostic");
+    assert.deepStrictEqual(obsoleteUsage.tags, ["deprecated"]);
+    assert.strictEqual(obsoleteUsage.rule, "obsolete-class-usage");
+    assert.ok(
+      Array.isArray(obsoleteUsage.relatedInformation) && obsoleteUsage.relatedInformation.length > 0,
+      "Expected relatedInformation pointing to obsolete class declaration",
+    );
   });
 });

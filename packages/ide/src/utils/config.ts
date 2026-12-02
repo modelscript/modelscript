@@ -654,6 +654,8 @@ export function buildLspSettingsPayload(languageIds: string[] = Object.keys(LANG
     maxNumberOfProblems: number;
     disabledRules: string[];
     crossDomainDrift: "error" | "warning" | "information" | "off";
+    lintProfile: "default" | "relaxed" | "strict" | "misra";
+    unnecessaryAsHint: boolean;
     formalVerificationOnSave: boolean;
     daeSingularityCheck: boolean;
   };
@@ -695,6 +697,12 @@ export function buildLspSettingsPayload(languageIds: string[] = Object.keys(LANG
       ? rawDrift
       : "warning";
 
+  const rawLintProfile = diagCfg?.get<string>("lintProfile");
+  const lintProfile: "default" | "relaxed" | "strict" | "misra" =
+    rawLintProfile === "relaxed" || rawLintProfile === "strict" || rawLintProfile === "misra"
+      ? rawLintProfile
+      : "default";
+
   return {
     features,
     languages: {
@@ -721,6 +729,8 @@ export function buildLspSettingsPayload(languageIds: string[] = Object.keys(LANG
       maxNumberOfProblems: diagCfg?.get<number>("maxNumberOfProblems") ?? 250,
       disabledRules: diagCfg?.get<string[]>("disabledRules") ?? [],
       crossDomainDrift,
+      lintProfile,
+      unnecessaryAsHint: diagCfg?.get<boolean>("unnecessaryAsHint") ?? false,
       formalVerificationOnSave: diagCfg?.get<boolean>("formalVerificationOnSave") ?? false,
       daeSingularityCheck: diagCfg?.get<boolean>("daeSingularityCheck") ?? true,
     },

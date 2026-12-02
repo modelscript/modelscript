@@ -100,4 +100,5 @@ export interface DbcDocument {
   attributes: DbcAttribute[];
   comments: DbcComment[];
   baudrate: number;
+  rawText?: string | undefined;
 }

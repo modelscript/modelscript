@@ -7,7 +7,7 @@
  * sorting for CSMP/360 & CSSL-67 `SORT` sections.
  */
 
-import { CsmpErrorCode } from "../errors.js";
+import { CsmpErrorCode, type CsmpDiagnosticTag, type CsmpRelatedLocation } from "../errors.js";
 import type { CsmpAssignment, CsmpExpr, CsmpProgram, CsmpSpan } from "../types.js";
 
 export interface CsmpDiagnostic {
@@ -20,6 +20,8 @@ export interface CsmpDiagnostic {
   column: number;
   startOffset: number;
   endOffset: number;
+  tags?: CsmpDiagnosticTag[] | undefined;
+  relatedInformation?: CsmpRelatedLocation[] | undefined;
 }
 
 export const VALID_CSMP_METHODS = new Set<string>([
@@ -249,10 +251,26 @@ export function topologicalSortEquations(statements: CsmpAssignment[]): TopoSort
   };
 }
 
+function spanToRelated(span: CsmpSpan, message: string): CsmpRelatedLocation {
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.line,
+    col: span.column,
+  };
+}
+
 function makeDiag(
-  entry: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
+  entry: {
+    code: number;
+    id: string;
+    rule: string;
+    severity: "error" | "warning" | "info";
+    tags?: readonly CsmpDiagnosticTag[] | undefined;
+  },
   message: string,
   span?: CsmpSpan,
+  relatedInformation?: CsmpRelatedLocation[] | undefined,
 ): CsmpDiagnostic {
   return {
     code: entry.code,
@@ -264,6 +282,8 @@ function makeDiag(
     column: span?.column ?? 1,
     startOffset: span?.startOffset ?? 0,
     endOffset: span?.endOffset ?? 0,
+    ...(entry.tags && entry.tags.length > 0 ? { tags: [...entry.tags] } : {}),
+    ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
   };
 }
 
@@ -285,23 +305,25 @@ export function lintCsmp(program: CsmpProgram): CsmpDiagnostic[] {
   }
 
   // 2. Duplicate PARAM / CONST / INCON declarations (CSMP2001)
-  const seenDecls = new Set<string>();
+  const seenDecls = new Map<string, CsmpSpan>();
   for (const decl of program.allDataDecls) {
-    if (seenDecls.has(decl.name)) {
+    const prevSpan = seenDecls.get(decl.name);
+    if (prevSpan) {
       diags.push(
         makeDiag(
           CsmpErrorCode.DUPLICATE_DECLARATION,
           CsmpErrorCode.DUPLICATE_DECLARATION.message(decl.name, decl.kind),
           decl.span,
+          [spanToRelated(prevSpan, `Previous declaration of '${decl.name}'.`)],
         ),
       );
     } else {
-      seenDecls.add(decl.name);
+      seenDecls.set(decl.name, decl.span);
     }
   }
 
   // 3. Collect all defined symbols in the program
-  const definedVars = new Set<string>([...CSMP_BUILTIN_VARS, ...seenDecls, ...program.fixedVars]);
+  const definedVars = new Set<string>([...CSMP_BUILTIN_VARS, ...seenDecls.keys(), ...program.fixedVars]);
   for (const s of program.initialStatements) definedVars.add(s.target);
   for (const s of program.dynamicStatements) definedVars.add(s.target);
   for (const s of program.terminalStatements) definedVars.add(s.target);
@@ -313,12 +335,14 @@ export function lintCsmp(program: CsmpProgram): CsmpDiagnostic[] {
   const sortTargets = new Map<string, CsmpSpan>();
   for (const stmt of program.dynamicStatements) {
     if (stmt.sortMode === "SORT") {
-      if (sortTargets.has(stmt.target)) {
+      const prevSortSpan = sortTargets.get(stmt.target);
+      if (prevSortSpan) {
         diags.push(
           makeDiag(
             CsmpErrorCode.DUPLICATE_SORT_ASSIGNMENT,
             CsmpErrorCode.DUPLICATE_SORT_ASSIGNMENT.message(stmt.target),
             stmt.span,
+            [spanToRelated(prevSortSpan, `Previous assignment to '${stmt.target}' in SORT section.`)],
           ),
         );
       } else {

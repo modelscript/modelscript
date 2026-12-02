@@ -63,6 +63,20 @@ export interface LspDiagnostic {
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -75,8 +89,33 @@ export interface LspHover {
 
 const DEFAULT_RANGE: LspRange = {
   start: { line: 0, character: 0 },
-  end: { line: 0, character: 1 },
+  end: { line: 0, character: 0 },
 };
+
+function trimmedLineRange(content: string, preferredLine?: number): LspRange {
+  const lines = content.split(/\r?\n/);
+  if (preferredLine !== undefined && preferredLine >= 0 && preferredLine < lines.length) {
+    const raw = lines[preferredLine] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: preferredLine, character: lead },
+        end: { line: preferredLine, character: raw.trimEnd().length },
+      };
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return DEFAULT_RANGE;
+}
 
 /**
  * Validates a CFD deck (SU2 / OpenFOAM) and returns LSP diagnostics.
@@ -93,6 +132,7 @@ export function validateCfd(content: string, uri: string = "model.cfg"): LspDiag
       },
       severity: 1,
       code: "M7300",
+      rule: "syntax-error",
       source: "modelscript-cfd",
       message: sp.message,
     }));
@@ -102,18 +142,30 @@ export function validateCfd(content: string, uri: string = "model.cfg"): LspDiag
 
     const semanticDiags: LspDiagnostic[] = diags.map((d) => {
       const lineNum = d.line ? Math.max(0, d.line - 1) : 0;
-      const colNum = d.column ? Math.max(0, d.column - 1) : 0;
-      const lineLen = lines[lineNum]?.length ?? 1;
+      const rawLine = lines[lineNum] ?? "";
+      const lead = rawLine.search(/\S/);
+      const colNum = d.column && d.column > 1 ? Math.max(0, d.column - 1) : lead >= 0 ? lead : 0;
+      const endLineNum = d.endLine ? Math.max(lineNum, d.endLine - 1) : lineNum;
+      const endRawLine = lines[endLineNum] ?? "";
+      const endColNum = d.endColumn ? Math.max(0, d.endColumn - 1) : Math.max(colNum, endRawLine.trimEnd().length);
+
+      const relatedInformation = d.relatedInformation?.map((rel) => ({
+        ...rel,
+        uri: rel.uri ?? uri,
+      }));
 
       return {
         range: {
           start: { line: lineNum, character: colNum },
-          end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
+          end: { line: endLineNum, character: endColNum },
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: `M${d.code}`,
         source: "modelscript-cfd",
         message: d.message,
+        ...(d.rule ? { rule: d.rule } : {}),
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(relatedInformation ? { relatedInformation } : {}),
       };
     });
 
@@ -122,9 +174,10 @@ export function validateCfd(content: string, uri: string = "model.cfg"): LspDiag
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: DEFAULT_RANGE,
+        range: trimmedLineRange(content),
         severity: 1,
         code: "M7300",
+        rule: "parse-error",
         source: "modelscript-cfd",
         message: `Failed to parse CFD configuration: ${errMsg}`,
       },

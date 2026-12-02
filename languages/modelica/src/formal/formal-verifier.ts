@@ -35,6 +35,7 @@ import {
   ExprKind,
   type ExprNode,
   formatDimension,
+  Hc4Contractor,
   HybridModeConsistencyVerifier,
   IC3Engine,
   InductiveProver,
@@ -60,10 +61,18 @@ import {
   type TransitionSystem,
   Variability,
   VarType,
+  VerificationProofCache,
 } from "@modelscript/runtime";
 import type { Context } from "../context.js";
 import { type DiagnosticSeverity, type ErrorCodeDef, type ModelicaDiagnostic, ModelicaErrorCode } from "../errors.js";
 import type { CstNodeLike } from "../flattener/expressions/cst-utils.js";
+import { verifyClocksAndStateMachinesFormal } from "./clock-sm-verifier.js";
+import {
+  applyExternalContractsToArena,
+  checkClassRedeclareSubstitutability,
+  type ExternalContractRegistry,
+} from "./external-contract-bridge.js";
+import { arenaExprToHc4Node, verifyInitializationFormal } from "./initialization-verifier.js";
 import { ModelicaAlgorithmAnalyzer } from "./modelica-analyzer.js";
 import { findCstNodesByType, ModelicaCFGLowerer } from "./modelica-cfg-lowerer.js";
 
@@ -104,6 +113,16 @@ export interface FormalVerificationOptions {
   reachability?: boolean | undefined;
   /** Enable E-graph algebraic tautology/contradiction/redundancy (`M7701..M7703`). Default: true. */
   algebraic?: boolean | undefined;
+  /** Enable HC4 + NLSAT initialization consistency verification (`M7113`, `M7114`). Default: true. */
+  initialization?: boolean | undefined;
+  /** Enable synchronous clock-domain crossing and state machine livelock verification (`M7506`, `M7507`). Default: true. */
+  clocksAndStateMachines?: boolean | undefined;
+  /** Optional registry of external `"C"` / `"FORTRAN 77"` routine contracts and relational summaries. */
+  externalContracts?: ExternalContractRegistry | undefined;
+  /** Optional `VerificationProofCache` instance used to memoize per-class formal verification proofs. */
+  proofCache?: VerificationProofCache | undefined;
+  /** Enable `VerificationProofCache` memoization in `verifyModelicaFormal`. Default: true. */
+  useProofCache?: boolean | undefined;
   /** Minimum coupled BLT block size reported as a large algebraic loop (`M7105`). Default: 4. */
   largeLoopThreshold?: number | undefined;
   /** Reachability time horizon in seconds. Default: 1.0. */
@@ -325,6 +344,9 @@ async function checkStructuralFormal(
           ]),
         );
       }
+
+      // M7106: Pantelides Jacobian interval nonsingularity check via IntervalNewtonRootFinder
+      checkPantelidesJacobianNonsingularity(arena, indexAnalysis, className, classRange, diags);
     }
 
     // M5052: Variable declares stateSelect = StateSelect.always but is neither differentiated nor selected as a state
@@ -3141,6 +3163,289 @@ function checkStateMachineFormal(
   return diags;
 }
 
+const defaultFormalProofCache = new VerificationProofCache();
+
+/** Returns the shared default {@link VerificationProofCache} used by {@link verifyModelicaFormal}. */
+export function getDefaultFormalProofCache(): VerificationProofCache {
+  return defaultFormalProofCache;
+}
+
+/** Clears the shared default {@link VerificationProofCache}. */
+export function clearFormalProofCache(): void {
+  defaultFormalProofCache.clear();
+}
+
+function evalExprIntervalAD(
+  node: ExprNode,
+  targetVar: string,
+  box: Map<string, Interval>,
+): { value: Interval; deriv: Interval } {
+  switch (node.kind) {
+    case "const":
+      return { value: new Interval(node.value, node.value), deriv: new Interval(0, 0) };
+    case "var": {
+      const iv = box.get(node.name) ?? new Interval(-1, 1);
+      return {
+        value: new Interval(iv.lo, iv.hi),
+        deriv: node.name === targetVar ? new Interval(1, 1) : new Interval(0, 0),
+      };
+    }
+    case "neg": {
+      const c = evalExprIntervalAD(node.child, targetVar, box);
+      return { value: new Interval(-c.value.hi, -c.value.lo), deriv: new Interval(-c.deriv.hi, -c.deriv.lo) };
+    }
+    case "add": {
+      const l = evalExprIntervalAD(node.left, targetVar, box);
+      const r = evalExprIntervalAD(node.right, targetVar, box);
+      return {
+        value: Interval.addOutward(l.value, r.value),
+        deriv: Interval.addOutward(l.deriv, r.deriv),
+      };
+    }
+    case "sub": {
+      const l = evalExprIntervalAD(node.left, targetVar, box);
+      const r = evalExprIntervalAD(node.right, targetVar, box);
+      return {
+        value: Interval.subOutward(l.value, r.value),
+        deriv: Interval.subOutward(l.deriv, r.deriv),
+      };
+    }
+    case "mul": {
+      const l = evalExprIntervalAD(node.left, targetVar, box);
+      const r = evalExprIntervalAD(node.right, targetVar, box);
+      return {
+        value: Interval.mulOutward(l.value, r.value),
+        deriv: Interval.addOutward(Interval.mulOutward(l.deriv, r.value), Interval.mulOutward(l.value, r.deriv)),
+      };
+    }
+    case "div": {
+      const l = evalExprIntervalAD(node.left, targetVar, box);
+      const r = evalExprIntervalAD(node.right, targetVar, box);
+      const num = Interval.subOutward(Interval.mulOutward(l.deriv, r.value), Interval.mulOutward(l.value, r.deriv));
+      const den = Interval.mulOutward(r.value, r.value);
+      return {
+        value: Interval.divOutward(l.value, r.value),
+        deriv: Interval.divOutward(num, den),
+      };
+    }
+    case "sqr": {
+      const c = evalExprIntervalAD(node.child, targetVar, box);
+      const val = Hc4Contractor.evalInterval({ kind: "sqr", child: node.child }, box);
+      return {
+        value: val,
+        deriv: Interval.mulOutward(new Interval(2, 2), Interval.mulOutward(c.value, c.deriv)),
+      };
+    }
+    case "pow": {
+      const val = Hc4Contractor.evalInterval(node, box);
+      const c = evalExprIntervalAD(node.left, targetVar, box);
+      const expIv = Hc4Contractor.evalInterval(node.right, box);
+      if (expIv.lo === expIv.hi && Number.isInteger(expIv.lo)) {
+        const n = expIv.lo;
+        if (n === 0) return { value: val, deriv: new Interval(0, 0) };
+        const basePow = Hc4Contractor.evalInterval(
+          { kind: "pow", left: node.left, right: { kind: "const", value: n - 1 } },
+          box,
+        );
+        return {
+          value: val,
+          deriv: Interval.mulOutward(new Interval(n, n), Interval.mulOutward(basePow, c.deriv)),
+        };
+      }
+      return { value: val, deriv: new Interval(-Infinity, Infinity) };
+    }
+    case "sin": {
+      const c = evalExprIntervalAD(node.child, targetVar, box);
+      const val = Hc4Contractor.evalInterval(node, box);
+      const cosIv = Hc4Contractor.evalInterval({ kind: "cos", child: node.child }, box);
+      return { value: val, deriv: Interval.mulOutward(cosIv, c.deriv) };
+    }
+    case "cos": {
+      const c = evalExprIntervalAD(node.child, targetVar, box);
+      const val = Hc4Contractor.evalInterval(node, box);
+      const sinIv = Hc4Contractor.evalInterval({ kind: "sin", child: node.child }, box);
+      return { value: val, deriv: Interval.mulOutward(new Interval(-sinIv.hi, -sinIv.lo), c.deriv) };
+    }
+    default:
+      return {
+        value: Hc4Contractor.evalInterval(node, box),
+        deriv: new Interval(-Infinity, Infinity),
+      };
+  }
+}
+
+function collectExprNodeVars(node: ExprNode, out: Set<string>): void {
+  if (node.kind === "var") out.add(node.name);
+  else if ("left" in node) {
+    collectExprNodeVars(node.left, out);
+    collectExprNodeVars(node.right, out);
+  } else if ("child" in node) {
+    collectExprNodeVars(node.child, out);
+  } else if (node.kind === "call") {
+    for (const a of node.args) collectExprNodeVars(a, out);
+  }
+}
+
+function checkPantelidesJacobianNonsingularity(
+  arena: DAEBuilder,
+  indexAnalysis: ReturnType<typeof analyzeStructuralDaeIndex>,
+  className: string,
+  classRange: Range | null,
+  diags: ModelicaFormalDiagnostic[],
+): void {
+  const sig = indexAnalysis.signatureMatrix;
+  if (sig.matchingSkipped || sig.eqIdxs.length === 0 || sig.varIdxs.length === 0) return;
+
+  const evaluator = new DaeIntervalEvaluator(arena, { checkAttributes: true });
+  const box = new Map<string, Interval>();
+  const hasExplicitBounds = new Set<string>();
+
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.isVarRemoved(v) || arena.isVarVirtual(v)) continue;
+    const vn = arena.getVarName(v);
+    if (!vn) continue;
+    const minE = arena.getVarAttr(v, "min");
+    const maxE = arena.getVarAttr(v, "max");
+    const lo = minE !== undefined ? evaluator.evaluateExpr(minE).interval.low : -Infinity;
+    const hi = maxE !== undefined ? evaluator.evaluateExpr(maxE).interval.high : Infinity;
+    if (Number.isFinite(lo) && Number.isFinite(hi)) {
+      box.set(vn, new Interval(lo, hi));
+      hasExplicitBounds.add(vn);
+    } else {
+      const bindE = arena.getVarBindingExpr(v) ?? arena.getVarExpression(v);
+      if (bindE !== undefined && bindE >= 0) {
+        const biv = evaluator.evaluateExpr(bindE).interval;
+        if (!biv.isBottom() && Number.isFinite(biv.low) && Number.isFinite(biv.high)) {
+          box.set(vn, new Interval(biv.low, biv.high));
+          continue;
+        }
+      }
+      const st = arena.getVarStartValue(v);
+      const center = Number.isFinite(st) ? st : 0;
+      box.set(vn, new Interval(center - 0.25, center + 0.25));
+    }
+  }
+
+  for (let row = 0; row < sig.eqIdxs.length; row++) {
+    const col = sig.rowMatch[row];
+    if (col === undefined || col < 0) continue;
+    const diffOrder = sig.c[row] ?? 0;
+    if (diffOrder <= 0) continue;
+
+    const eqIdx = sig.eqIdxs[row]!;
+    const matchedVarIdx = sig.varIdxs[col]!;
+    const matchedVarName = arena.getVarName(matchedVarIdx);
+    if (!matchedVarName || matchedVarName.startsWith("$")) continue;
+
+    const lNode = arenaExprToHc4Node(arena, arena.getEqLhs(eqIdx));
+    const rNode = arenaExprToHc4Node(arena, arena.getEqRhs(eqIdx));
+    if (!lNode || !rNode) continue;
+
+    const residualNode: ExprNode = { kind: "sub", left: lNode, right: rNode };
+    const eqVars = new Set<string>();
+    collectExprNodeVars(residualNode, eqVars);
+    if (!eqVars.has(matchedVarName)) continue;
+
+    const initIv = box.get(matchedVarName) ?? new Interval(-0.25, 0.25);
+    const refinedIv = IntervalNewtonRootFinder.refineRoot(
+      (iv) => {
+        const localBox = new Map(box);
+        localBox.set(matchedVarName, iv);
+        return evalExprIntervalAD(residualNode, matchedVarName, localBox);
+      },
+      initIv,
+      5,
+      1e-4,
+    );
+
+    const checkBox = new Map(box);
+    checkBox.set(matchedVarName, refinedIv);
+    const matchedEval = evalExprIntervalAD(residualNode, matchedVarName, checkBox);
+    const matchedDerivContainsZero = matchedEval.deriv.lo <= 0 && matchedEval.deriv.hi >= 0;
+    const valContainsZero = matchedEval.value.lo <= 0 && matchedEval.value.hi >= 0;
+    if (!matchedDerivContainsZero || !valContainsZero) continue;
+
+    // Check if any alternative non-der variable in the same differentiated constraint has a strictly
+    // nonzero partial derivative (full row rank under Dummy Derivatives state selection).
+    let hasNonsingularAlternate = false;
+    for (const altVar of eqVars) {
+      if (altVar === matchedVarName || altVar.startsWith("der(")) continue;
+      const altEval = evalExprIntervalAD(residualNode, altVar, checkBox);
+      if (altEval.deriv.hi < -1e-9 || altEval.deriv.lo > 1e-9) {
+        hasNonsingularAlternate = true;
+        break;
+      }
+    }
+
+    if (!hasNonsingularAlternate || hasExplicitBounds.has(matchedVarName)) {
+      if (!hasNonsingularAlternate) {
+        diags.push(
+          makeFormalDiag(ModelicaErrorCode.FORMAL_NUMERICALLY_SINGULAR_LOOP, className, "structural", classRange, [
+            `${className}.${matchedVarName} (Pantelides constraint '${printArenaEqSafe(arena, eqIdx)}')`,
+            `[${matchedEval.deriv.lo.toFixed(4)}, ${matchedEval.deriv.hi.toFixed(4)}]`,
+          ]),
+        );
+      }
+    }
+  }
+}
+
+function hasDeterministicArenaFingerprint(arena: DAEBuilder): boolean {
+  for (let i = 0; i < arena.exprCount; i++) {
+    const k = arena.getExprKind(i);
+    if (
+      k !== ExprKind.RealLiteral &&
+      k !== ExprKind.IntLiteral &&
+      k !== ExprKind.BoolLiteral &&
+      k !== ExprKind.Name &&
+      k !== ExprKind.Binary &&
+      k !== ExprKind.Unary &&
+      k !== ExprKind.Negate &&
+      k !== ExprKind.Call &&
+      k !== ExprKind.IfElse &&
+      k !== ExprKind.Der &&
+      k !== ExprKind.Tuple
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function computeFormalCacheFingerprint(
+  arena: DAEBuilder,
+  className: string,
+  classCst: CstNodeLike | null,
+  options: FormalVerificationOptions,
+): string {
+  const parts: string[] = [className];
+  if (hasDeterministicArenaFingerprint(arena)) {
+    parts.push(VerificationProofCache.fingerprintArena(arena));
+  }
+  for (let v = 0; v < arena.varCount; v++) {
+    if (arena.isVarRemoved(v)) continue;
+    parts.push(
+      `v:${arena.getVarName(v)}:${arena.getVarType(v)}:${arena.getVarVariability(v)}:${arena.getVarCausality(v)}:${arena.getVarStartValue(v)}:${arena.getVarFlags(v)}`,
+    );
+  }
+  for (let eq = 0; eq < arena.eqCount; eq++) {
+    if (arena.isEqRemoved?.(eq)) continue;
+    parts.push(`e:${arena.getEqKind(eq)}:${printArenaEqSafe(arena, eq)}`);
+  }
+  if (arena.externalDecl) parts.push(`ext:${arena.externalDecl}`);
+  const sms = arena.getStateMachines?.() ?? [];
+  if (sms.length > 0) {
+    parts.push(`sm:${sms.map((s) => `${s.name}:${s.initialState}:${s.transitions.length}`).join(",")}`);
+  }
+  if (typeof classCst?.text === "string") {
+    parts.push(`cst:${VerificationProofCache.hashContent(classCst.text)}`);
+  }
+  parts.push(
+    `opt:${options.structural !== false}:${options.abstractInterpretation !== false}:${options.satisfiability !== false}:${options.hybrid !== false}:${options.stateMachine !== false}:${options.reachability !== false}:${options.algebraic !== false}:${options.initialization !== false}:${options.clocksAndStateMachines !== false}:${options.largeLoopThreshold ?? 4}:${options.timeHorizon ?? 1.0}`,
+  );
+  return VerificationProofCache.hashContent(parts.join("\n"));
+}
+
 /**
  * Executes the on-demand `7xxx` formal verification suite directly on a flattened `DAEBuilder` arena.
  */
@@ -3168,8 +3473,18 @@ export async function verifyArenaFormal(
     }
   }
 
+  if (options.initialization !== false) {
+    const initRes = verifyInitializationFormal(arena, className, classRange, { classCst });
+    diags.push(...initRes.diagnostics);
+  }
+
   if (options.abstractInterpretation !== false || options.satisfiability !== false || options.reachability !== false) {
     diags.push(...checkAbstractInterpAndSatFormal(arena, bltResult, className, classCst, classRange, options));
+  }
+
+  if (options.abstractInterpretation !== false) {
+    const extRes = applyExternalContractsToArena(arena, className, classRange, classCst, options.externalContracts);
+    diags.push(...extRes.diagnostics);
   }
 
   if (options.hybrid !== false) {
@@ -3178,6 +3493,11 @@ export async function verifyArenaFormal(
 
   if (options.stateMachine !== false) {
     diags.push(...checkStateMachineFormal(arena, className, classRange));
+  }
+
+  if (options.clocksAndStateMachines !== false && options.stateMachine !== false) {
+    const clockSmRes = verifyClocksAndStateMachinesFormal(arena, className, classRange, classCst);
+    diags.push(...clockSmRes.diagnostics);
   }
 
   if (options.algebraic !== false) {
@@ -3294,7 +3614,36 @@ export async function verifyModelicaFormal(
     if (!arena) continue;
 
     classesVerified.push(name);
-    const classDiags = await verifyArenaFormal(arena, name, classCst, classRange, options);
+    let classDiags: ModelicaFormalDiagnostic[];
+    const useCache = options.useProofCache !== false;
+    if (useCache) {
+      const cache = options.proofCache ?? defaultFormalProofCache;
+      const fp = computeFormalCacheFingerprint(arena, name, classCst, options);
+      const cached = await cache.getOrCompute(fp, "modelica_formal_suite", async () => {
+        const computed = await verifyArenaFormal(arena, name, classCst, classRange, options);
+        const hasErrors = computed.some((d) => d.severity === "error");
+        return {
+          status: (hasErrors ? "FALSIFIED" : "CERTIFIED_SAFE") as "FALSIFIED" | "CERTIFIED_SAFE",
+          invariantOrCertificate: `${name}: ${computed.length} formal diagnostic(s)`,
+          smtLibWitness: JSON.stringify(computed),
+          domain: "formal_proof" as const,
+          identifier: `Modelica::${name}`,
+        };
+      });
+      try {
+        classDiags = cached.smtLibWitness
+          ? (JSON.parse(cached.smtLibWitness) as ModelicaFormalDiagnostic[])
+          : await verifyArenaFormal(arena, name, classCst, classRange, options);
+      } catch {
+        classDiags = await verifyArenaFormal(arena, name, classCst, classRange, options);
+      }
+    } else {
+      classDiags = await verifyArenaFormal(arena, name, classCst, classRange, options);
+    }
+
+    if (options.abstractInterpretation !== false && classCst) {
+      classDiags = [...classDiags, ...checkClassRedeclareSubstitutability(context, name, classCst, classRange)];
+    }
     diagnostics.push(...classDiags);
 
     if (sysmlReqs.length > 0 && options.satisfiability !== false) {

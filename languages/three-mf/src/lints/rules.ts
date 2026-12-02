@@ -17,7 +17,7 @@
  */
 
 import { verifyMeshTopology } from "../topology/index.js";
-import type { ThreeMfDiagnostic, ThreeMfDocument } from "../types.js";
+import type { ThreeMfDiagnostic, ThreeMfDocument, ThreeMfSourceRange } from "../types.js";
 
 export const MIN_SURGICAL_WALL_THICKNESS_MM = 0.8;
 
@@ -137,18 +137,31 @@ export function lintThreeMfDocument(doc: ThreeMfDocument): ThreeMfDiagnostic[] {
   const diagnostics: ThreeMfDiagnostic[] = [];
 
   // 1. M9710: Duplicate <object id="...">
-  const seenObjectIds = new Set<string>();
+  const seenObjectIds = new Map<string, ThreeMfSourceRange>();
   for (const obj of doc.objects) {
-    if (seenObjectIds.has(obj.id)) {
+    const prevRange = seenObjectIds.get(obj.id);
+    if (prevRange) {
       diagnostics.push({
         code: ThreeMfErrorCode.DUPLICATE_OBJECT_ID.code,
         rule: ThreeMfErrorCode.DUPLICATE_OBJECT_ID.rule,
         severity: ThreeMfErrorCode.DUPLICATE_OBJECT_ID.severity,
         message: ThreeMfErrorCode.DUPLICATE_OBJECT_ID.message(obj.id),
         range: obj.range,
+        relatedInformation: [
+          {
+            message: `Previous declaration of '<object id="${obj.id}">'.`,
+            ...(prevRange.endOffset > prevRange.startOffset
+              ? { startOffset: prevRange.startOffset, endOffset: prevRange.endOffset }
+              : {}),
+            line: prevRange.startLine,
+            col: prevRange.startColumn,
+            endLine: prevRange.endLine,
+            endCol: prevRange.endColumn,
+          },
+        ],
       });
     } else {
-      seenObjectIds.add(obj.id);
+      seenObjectIds.set(obj.id, obj.range);
     }
   }
 

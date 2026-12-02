@@ -11,9 +11,23 @@ import type { PowerFactoryModel } from "../types.js";
 
 export interface PowerFactoryDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: "error" | "warning" | "info";
   element: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export const PowerFactoryErrorCode = {
@@ -49,8 +63,7 @@ export const PowerFactoryErrorCode = {
     code: "PF1005",
     rule: "generator-power-exceeds-mbase",
     severity: "warning",
-    message: (genName: string) =>
-      `Generator '${genName}' scheduled active power exceeds rated apparent power MVA.`,
+    message: (genName: string) => `Generator '${genName}' scheduled active power exceeds rated apparent power MVA.`,
   },
   UNRESOLVED_TERMINAL_REFERENCE: {
     code: "PF1008",
@@ -75,6 +88,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!model.terminals.has(line.bus1Id)) {
       diags.push({
         code: "PF1008",
+        rule: PowerFactoryErrorCode.UNRESOLVED_TERMINAL_REFERENCE.rule,
         severity: "error",
         element: `ElmLne/${line.loc_name}`,
         message: `Line '${line.loc_name}' references unknown from-terminal '${line.bus1Id}'.`,
@@ -86,6 +100,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!model.terminals.has(line.bus2Id)) {
       diags.push({
         code: "PF1008",
+        rule: PowerFactoryErrorCode.UNRESOLVED_TERMINAL_REFERENCE.rule,
         severity: "error",
         element: `ElmLne/${line.loc_name}`,
         message: `Line '${line.loc_name}' references unknown to-terminal '${line.bus2Id}'.`,
@@ -97,6 +112,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (line.dline <= 0) {
       diags.push({
         code: "PF1002",
+        rule: PowerFactoryErrorCode.INVALID_LINE_PARAMETERS.rule,
         severity: "warning",
         element: `ElmLne/${line.loc_name}`,
         message: `Line '${line.loc_name}' has non-positive length (${line.dline} km).`,
@@ -106,6 +122,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!line.r1 && !line.typId) {
       diags.push({
         code: "PF1002",
+        rule: PowerFactoryErrorCode.INVALID_LINE_PARAMETERS.rule,
         severity: "error",
         element: `ElmLne/${line.loc_name}`,
         message: `Line '${line.loc_name}' lacks explicit resistance R1 and has no type definition (typ_id).`,
@@ -121,6 +138,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!hvTerm) {
       diags.push({
         code: "PF1008",
+        rule: PowerFactoryErrorCode.UNRESOLVED_TERMINAL_REFERENCE.rule,
         severity: "error",
         element: `ElmTr2/${tr.loc_name}`,
         message: `Transformer '${tr.loc_name}' references unknown HV terminal '${tr.bushvId}'.`,
@@ -132,6 +150,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!lvTerm) {
       diags.push({
         code: "PF1008",
+        rule: PowerFactoryErrorCode.UNRESOLVED_TERMINAL_REFERENCE.rule,
         severity: "error",
         element: `ElmTr2/${tr.loc_name}`,
         message: `Transformer '${tr.loc_name}' references unknown LV terminal '${tr.buslvId}'.`,
@@ -147,6 +166,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
         if (Math.abs(type.utrn_h - hvTerm.uknom) / hvTerm.uknom > 0.2) {
           diags.push({
             code: "PF1003",
+            rule: PowerFactoryErrorCode.TRANSFORMER_VOLTAGE_MISMATCH.rule,
             severity: "warning",
             element: `ElmTr2/${tr.loc_name}`,
             message: `Transformer '${tr.loc_name}' rated HV voltage (${type.utrn_h} kV) differs by >20% from bus nominal (${hvTerm.uknom} kV).`,
@@ -161,6 +181,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!model.terminals.has(gen.bus1Id)) {
       diags.push({
         code: "PF1008",
+        rule: PowerFactoryErrorCode.UNRESOLVED_TERMINAL_REFERENCE.rule,
         severity: "error",
         element: `ElmSym/${gen.loc_name}`,
         message: `Generator '${gen.loc_name}' references unknown terminal '${gen.bus1Id}'.`,
@@ -172,6 +193,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (gen.usetp < 0.8 || gen.usetp > 1.2) {
       diags.push({
         code: "PF1004",
+        rule: PowerFactoryErrorCode.GENERATOR_VOLTAGE_SETPOINT_OUT_OF_RANGE.rule,
         severity: "warning",
         element: `ElmSym/${gen.loc_name}`,
         message: `Generator '${gen.loc_name}' voltage setpoint (${gen.usetp} pu) is outside typical range [0.8, 1.2].`,
@@ -182,6 +204,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (mbase && gen.pgini > mbase) {
       diags.push({
         code: "PF1005",
+        rule: PowerFactoryErrorCode.GENERATOR_POWER_EXCEEDS_MBASE.rule,
         severity: "warning",
         element: `ElmSym/${gen.loc_name}`,
         message: `Generator '${gen.loc_name}' scheduled active power (${gen.pgini} MW) exceeds rated apparent power (${mbase} MVA).`,
@@ -205,6 +228,7 @@ export function lintPowerFactoryModel(model: PowerFactoryModel): PowerFactoryDia
     if (!connectedTerms.has(id)) {
       diags.push({
         code: "PF1001",
+        rule: PowerFactoryErrorCode.FLOATING_TERMINAL.rule,
         severity: "warning",
         element: `ElmTerm/${term.loc_name}`,
         message: `Terminal '${term.loc_name}' is floating and not connected to any electrical equipment.`,

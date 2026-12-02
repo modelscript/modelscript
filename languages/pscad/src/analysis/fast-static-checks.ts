@@ -189,6 +189,7 @@ export function verifyControlFeedbackAndDeadBranches(blocks: readonly EmtControl
         severity: "warning",
         message: `Dead control branch on block '${b.id}': gain is identically 0, folding downstream signal to constant zero.`,
         componentId: b.id,
+        tags: ["unnecessary"],
         rigor: "rigorous",
       });
     }
@@ -278,14 +279,26 @@ export function verifyUdmNumericalHazardsFast(project: PscxProject): PscadDiagno
       const lk = segKey.toLowerCase();
       if ((lk === "fortran" || lk === "dsdyn" || lk === "dsout" || lk === "c") && seg.content?.trim()) {
         const hazards = analyzeUdmNumericalSafety(seg.content);
+        const segLines = seg.content.split(/\r?\n/);
         for (const h of hazards) {
+          const relLine = h.lineOffset ?? 0;
+          const diagLine = (seg.startLine ?? 1) + relLine;
+          const lineText = segLines[Math.max(0, Math.min(segLines.length - 1, relLine))] ?? "";
+          const tokenIdx = h.variable ? lineText.indexOf(h.variable) : -1;
+          const leadingWs = lineText.length - lineText.trimStart().length;
+          const diagCol = tokenIdx >= 0 ? tokenIdx + 1 : leadingWs + 1;
+          const diagEndCol =
+            tokenIdx >= 0 ? tokenIdx + 1 + h.variable.length : Math.max(diagCol + 1, lineText.trimEnd().length + 1);
           out.push({
             code: "M6088",
             rule: "udm-interval-numerical-hazard",
             severity: h.kind === "division_by_zero" ? "error" : "warning",
             message: `UDM '${defName}' (${seg.name}): static numerical hazard (${h.kind}) on '${h.variable}' with interval [${h.interval[0]}, ${h.interval[1]}].`,
             componentId: defName,
-            line: (seg.startLine ?? 0) + (h.lineOffset ?? 0),
+            line: diagLine,
+            column: diagCol,
+            endLine: diagLine,
+            endColumn: diagEndCol,
             rigor: "float-sound",
           });
         }

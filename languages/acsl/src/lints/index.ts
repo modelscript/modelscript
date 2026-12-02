@@ -178,13 +178,14 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
   }
 
   // 3. Duplicate declarations (ACSL2001) & collect defined symbols
-  const declaredSymbols = new Set<string>();
+  const declaredSymbols = new Map<string, { startOffset: number; endOffset: number; line: number; column: number }>();
   const definedSymbols = new Set<string>(BUILTIN_IDENTIFIERS);
   const constants = new Map<string, number>();
 
   for (const decl of program.declarations) {
     const key = decl.name.toUpperCase();
-    if (declaredSymbols.has(key)) {
+    const prevDecl = declaredSymbols.get(key);
+    if (prevDecl) {
       diags.push({
         code: AcslErrorCode.DUPLICATE_SYMBOL.code,
         id: AcslErrorCode.DUPLICATE_SYMBOL.id,
@@ -196,9 +197,23 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
         line: decl.line,
         column: decl.column,
         symbol: decl.name,
+        relatedInformation: [
+          {
+            message: `Previous declaration of '${decl.name}' here.`,
+            startOffset: prevDecl.startOffset,
+            endOffset: prevDecl.endOffset,
+            line: prevDecl.line,
+            col: prevDecl.column,
+          },
+        ],
       });
     } else {
-      declaredSymbols.add(key);
+      declaredSymbols.set(key, {
+        startOffset: decl.startOffset,
+        endOffset: decl.endOffset,
+        line: decl.line,
+        column: decl.column,
+      });
       definedSymbols.add(key);
     }
     const val = evalConstNumber(decl.initialValue, constants);
@@ -207,7 +222,8 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
 
   for (const tbl of program.tables) {
     const key = tbl.name.toUpperCase();
-    if (declaredSymbols.has(key)) {
+    const prevDecl = declaredSymbols.get(key);
+    if (prevDecl) {
       diags.push({
         code: AcslErrorCode.DUPLICATE_SYMBOL.code,
         id: AcslErrorCode.DUPLICATE_SYMBOL.id,
@@ -219,9 +235,23 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
         line: tbl.line,
         column: tbl.column,
         symbol: tbl.name,
+        relatedInformation: [
+          {
+            message: `Previous declaration of '${tbl.name}' here.`,
+            startOffset: prevDecl.startOffset,
+            endOffset: prevDecl.endOffset,
+            line: prevDecl.line,
+            col: prevDecl.column,
+          },
+        ],
       });
     } else {
-      declaredSymbols.add(key);
+      declaredSymbols.set(key, {
+        startOffset: tbl.startOffset,
+        endOffset: tbl.endOffset,
+        line: tbl.line,
+        column: tbl.column,
+      });
       definedSymbols.add(key);
     }
     // ACSL5005: table dimension mismatch
@@ -255,7 +285,10 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
 
   // 4. Integrator checks (ACSL4001: uninitialized integrator, ACSL5004: duplicate state assignment)
   const stateVars = new Set<string>();
-  const derivStateCounts = new Map<string, number>();
+  const derivStateFirstAssign = new Map<
+    string,
+    { startOffset: number; endOffset: number; line: number; column: number }
+  >();
 
   for (const integ of program.integrators) {
     const key = integ.stateVar.toUpperCase();
@@ -280,9 +313,8 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
     if (assign.section === "DERIVATIVE" && !assign.procedural) {
       const key = assign.target.toUpperCase();
       if (stateVars.has(key)) {
-        const count = (derivStateCounts.get(key) ?? 0) + 1;
-        derivStateCounts.set(key, count);
-        if (count > 1) {
+        const firstAssign = derivStateFirstAssign.get(key);
+        if (firstAssign) {
           diags.push({
             code: AcslErrorCode.DUPLICATE_STATE_ASSIGNMENT.code,
             id: AcslErrorCode.DUPLICATE_STATE_ASSIGNMENT.id,
@@ -294,6 +326,22 @@ export function lintAcsl(program: AcslProgram): AcslDiagnostic[] {
             line: assign.line,
             column: assign.column,
             symbol: assign.target,
+            relatedInformation: [
+              {
+                message: `First assignment to state '${assign.target}' here.`,
+                startOffset: firstAssign.startOffset,
+                endOffset: firstAssign.endOffset,
+                line: firstAssign.line,
+                col: firstAssign.column,
+              },
+            ],
+          });
+        } else {
+          derivStateFirstAssign.set(key, {
+            startOffset: assign.startOffset,
+            endOffset: assign.endOffset,
+            line: assign.line,
+            column: assign.column,
           });
         }
       }

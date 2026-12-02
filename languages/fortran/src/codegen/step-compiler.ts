@@ -8,6 +8,12 @@
  */
 
 import {
+  isWasmProceduralVmAvailable,
+  PvmTrackedKind,
+  WasmProceduralVmInstance,
+  type PvmTrackedSignal,
+} from "@modelscript/runtime";
+import {
   parseFortranModule,
   type FortranArraySpec,
   type FortranExpr,
@@ -19,6 +25,7 @@ import {
 } from "../ast.js";
 import { lintFortranSource } from "../lints/index.js";
 import { preprocessFortranSegment, type PreprocessedFortran } from "../preprocessor.js";
+import { compileFortranToBytecode } from "./bytecode-compiler.js";
 
 export interface RuntimeFortranArray {
   data: Float64Array;
@@ -1337,6 +1344,7 @@ export interface FortranSimulationOptions {
   inputs?: Record<string, number | ((t: number) => number)> | undefined;
   params?: Record<string, string | number> | undefined;
   onStatement?: ((line: number, env: Record<string, number>) => Promise<void> | void) | undefined;
+  backend?: "auto" | "wasm" | "ts" | undefined;
 }
 
 export interface FortranSimulationResult {
@@ -1434,6 +1442,105 @@ export async function simulateFortranRoutine(
   const persistentArrays: Record<string, RuntimeFortranArray> = {};
 
   const numSteps = Math.max(1, Math.min(2000, Math.round((stopTime - startTime) / dt)));
+
+  const backendPref = options.backend ?? "auto";
+  if (backendPref !== "ts" && !options.onStatement) {
+    const wasmReady = isWasmProceduralVmAvailable();
+    if (backendPref === "wasm" && !wasmReady) {
+      throw new Error("WASM procedural VM backend requested for Fortran simulation, but WASM runtime is unavailable.");
+    }
+    if (backendPref === "wasm" || wasmReady) {
+      const compiledBc = compileFortranToBytecode(compiled.moduleAst, compiled.metadata);
+      if (!compiledBc && backendPref === "wasm") {
+        throw new Error("Fortran routine uses constructs unsupported by the WASM procedural bytecode VM.");
+      }
+      if (compiledBc) {
+        const { bytecode, slotByUpper } = compiledBc;
+        const numCols = bytecode.inputPorts.length;
+        const inputTable = numCols > 0 ? new Float64Array((numSteps + 1) * numCols) : undefined;
+        const inputSlotMap = numCols > 0 ? new Int32Array(numCols).fill(-1) : undefined;
+        const sigInputUpper = new Set(sig.inputs.map((inp) => inp.toUpperCase()));
+
+        if (inputSlotMap) {
+          for (let c = 0; c < numCols; c++) {
+            const pName = bytecode.inputPorts[c]!;
+            if (sigInputUpper.has(pName.toUpperCase())) {
+              const sIdx = slotByUpper.get(pName.toUpperCase());
+              if (sIdx !== undefined) inputSlotMap[c] = sIdx;
+            }
+          }
+        }
+        if (inputTable && numCols > 0) {
+          for (let stepIdx = 0; stepIdx <= numSteps; stepIdx++) {
+            const t = startTime + stepIdx * dt;
+            const rowBase = stepIdx * numCols;
+            for (let c = 0; c < numCols; c++) {
+              const pName = bytecode.inputPorts[c]!;
+              const sigIdx = sig.inputs.findIndex((inp) => inp.toUpperCase() === pName.toUpperCase());
+              const custom =
+                options.inputs?.[pName] ??
+                options.inputs?.[pName.toLowerCase()] ??
+                options.inputs?.[pName.toUpperCase()];
+              if (typeof custom === "function") {
+                inputTable[rowBase + c] = custom(t);
+              } else if (typeof custom === "number") {
+                inputTable[rowBase + c] = custom;
+              } else {
+                inputTable[rowBase + c] = defaultExcitationForInput(pName, t, stopTime, sigIdx >= 0 ? sigIdx : 0);
+              }
+            }
+          }
+        }
+
+        const tracked: PvmTrackedSignal[] = [];
+        for (const vName of trackedVars) {
+          if (vName === "storf_0") {
+            tracked.push({ kind: PvmTrackedKind.STATE_REAL, index: 0, name: vName });
+          } else {
+            const outIdx = bytecode.outputPorts.indexOf(vName);
+            if (outIdx >= 0) {
+              tracked.push({ kind: PvmTrackedKind.OUTPUT_PORT, index: outIdx, name: vName });
+            } else {
+              const slotIdx = slotByUpper.get(vName.toUpperCase());
+              if (slotIdx !== undefined) {
+                tracked.push({ kind: PvmTrackedKind.SLOT, index: slotIdx, name: vName });
+              } else {
+                const inIdx = bytecode.inputPorts.indexOf(vName);
+                tracked.push({ kind: PvmTrackedKind.INPUT_PORT, index: Math.max(0, inIdx), name: vName });
+              }
+            }
+          }
+        }
+
+        const vm = new WasmProceduralVmInstance(bytecode);
+        try {
+          const simRes = vm.simulate({
+            startTime,
+            stopTime,
+            dt,
+            inputTable,
+            inputSlotMap,
+            tracked,
+            backend: backendPref,
+          });
+          const finalLocals: Record<string, number> = {};
+          for (const [k, v] of Object.entries(simRes.finalSlots)) {
+            if (!k.startsWith("__")) finalLocals[k] = v;
+          }
+          return {
+            routineName: sig.name,
+            t: simRes.t.map((tv) => Number(tv.toFixed(6))),
+            states: simRes.states,
+            y: simRes.y,
+            finalLocals,
+            finalArrays: simRes.finalArrays,
+          };
+        } finally {
+          vm.dispose();
+        }
+      }
+    }
+  }
 
   for (let stepIdx = 0; stepIdx <= numSteps; stepIdx++) {
     const t = startTime + stepIdx * dt;

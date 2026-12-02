@@ -10,6 +10,19 @@ import type { Nec2Deck } from "../types.js";
 
 const C0 = 299792458.0;
 
+export type Nec2DiagnosticTag = "unnecessary" | "deprecated";
+
+export interface Nec2DiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface Nec2Diagnostic {
   code: number;
   id: string;
@@ -20,6 +33,8 @@ export interface Nec2Diagnostic {
   column: number;
   startOffset: number;
   endOffset: number;
+  tags?: Nec2DiagnosticTag[] | undefined;
+  relatedInformation?: Nec2DiagnosticRelatedInformation[] | undefined;
 }
 
 /**
@@ -95,11 +110,12 @@ export function lintNec2(deck: Nec2Deck): Nec2Diagnostic[] {
   // Build tag -> total segment count map from expanded geometry
   const expandedWires = expandNec2Geometry(deck);
   const tagSegments = new Map<number, number>();
-  const seenDeclaredTags = new Set<number>();
+  const seenDeclaredTags = new Map<number, { line: number; column: number; startOffset: number; endOffset: number }>();
 
   for (const w of deck.wires) {
     if (w.tag > 0) {
-      if (seenDeclaredTags.has(w.tag)) {
+      const firstWire = seenDeclaredTags.get(w.tag);
+      if (firstWire) {
         // NEC5005: Duplicate non-zero wire tag
         diags.push({
           code: Nec2ErrorCode.DUPLICATE_WIRE_TAG.code,
@@ -111,9 +127,24 @@ export function lintNec2(deck: Nec2Deck): Nec2Diagnostic[] {
           column: w.column,
           startOffset: w.startOffset,
           endOffset: w.endOffset,
+          relatedInformation: [
+            {
+              message: `Wire tag '${w.tag}' was previously declared at line ${firstWire.line}.`,
+              line: firstWire.line,
+              col: firstWire.column,
+              startOffset: firstWire.startOffset,
+              endOffset: firstWire.endOffset,
+            },
+          ],
+        });
+      } else {
+        seenDeclaredTags.set(w.tag, {
+          line: w.line,
+          column: w.column,
+          startOffset: w.startOffset,
+          endOffset: w.endOffset,
         });
       }
-      seenDeclaredTags.add(w.tag);
     }
   }
 

@@ -18,6 +18,8 @@ export const cifLanguage = language({
   },
   errorCodes: CifErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Document: ($) => repeat($["Command"]!),
 

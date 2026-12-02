@@ -8,9 +8,23 @@ import type { PslfDydCase, PslfEpcCase } from "../types.js";
 
 export interface PslfDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: "error" | "warning" | "info";
   message: string;
   element?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export const PslfErrorCode = {
@@ -94,6 +108,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
   if (slackCount === 0) {
     diagnostics.push({
       code: "PSLF-E001",
+      rule: PslfErrorCode.MISSING_SLACK_BUS.rule,
       severity: "error",
       message: "No slack / swing bus (busType 3) defined in the power flow case.",
     });
@@ -104,6 +119,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (!epcCase.buses.has(br.fromBus)) {
       diagnostics.push({
         code: "PSLF-E002",
+        rule: PslfErrorCode.DANGLING_BRANCH_BUS.rule,
         severity: "error",
         message: `Transmission line connects to non-existent from-bus ${br.fromBus}.`,
         element: `Branch ${br.fromBus}-${br.toBus}`,
@@ -112,6 +128,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (!epcCase.buses.has(br.toBus)) {
       diagnostics.push({
         code: "PSLF-E002",
+        rule: PslfErrorCode.DANGLING_BRANCH_BUS.rule,
         severity: "error",
         message: `Transmission line connects to non-existent to-bus ${br.toBus}.`,
         element: `Branch ${br.fromBus}-${br.toBus}`,
@@ -120,6 +137,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (br.xPu <= 0) {
       diagnostics.push({
         code: "PSLF-W001",
+        rule: PslfErrorCode.NON_POSITIVE_BRANCH_REACTANCE.rule,
         severity: "warning",
         message: `Branch series reactance X is non-positive (${br.xPu.toFixed(5)} pu).`,
         element: `Branch ${br.fromBus}-${br.toBus}`,
@@ -132,6 +150,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (!epcCase.buses.has(tr.fromBus)) {
       diagnostics.push({
         code: "PSLF-E003",
+        rule: PslfErrorCode.DANGLING_TRANSFORMER_BUS.rule,
         severity: "error",
         message: `Transformer connects to non-existent from-bus ${tr.fromBus}.`,
         element: `Xfmr ${tr.fromBus}-${tr.toBus}`,
@@ -140,6 +159,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (!epcCase.buses.has(tr.toBus)) {
       diagnostics.push({
         code: "PSLF-E003",
+        rule: PslfErrorCode.DANGLING_TRANSFORMER_BUS.rule,
         severity: "error",
         message: `Transformer connects to non-existent to-bus ${tr.toBus}.`,
         element: `Xfmr ${tr.fromBus}-${tr.toBus}`,
@@ -148,6 +168,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (tr.ratio <= 0.5 || tr.ratio >= 2.0) {
       diagnostics.push({
         code: "PSLF-W002",
+        rule: PslfErrorCode.TRANSFORMER_RATIO_OUT_OF_BOUNDS.rule,
         severity: "warning",
         message: `Transformer off-nominal turns ratio ${tr.ratio.toFixed(4)} pu is outside typical operating envelope [0.8, 1.2].`,
         element: `Xfmr ${tr.fromBus}-${tr.toBus}`,
@@ -160,6 +181,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (!epcCase.buses.has(g.busNumber)) {
       diagnostics.push({
         code: "PSLF-E004",
+        rule: PslfErrorCode.DANGLING_GENERATOR_BUS.rule,
         severity: "error",
         message: `Generator is connected to non-existent bus ${g.busNumber}.`,
         element: `Gen ${g.busNumber}-${g.genId}`,
@@ -168,6 +190,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (g.qminMvar > g.qmaxMvar) {
       diagnostics.push({
         code: "PSLF-E005",
+        rule: PslfErrorCode.INVERTED_GENERATOR_REACTIVE_LIMITS.rule,
         severity: "error",
         message: `Generator reactive lower limit Q_min (${g.qminMvar} Mvar) exceeds Q_max (${g.qmaxMvar} Mvar).`,
         element: `Gen ${g.busNumber}-${g.genId}`,
@@ -194,6 +217,7 @@ export function lintPslfEpc(epcCase: PslfEpcCase): PslfDiagnostic[] {
     if (b.busType !== 4 && !connectedBuses.has(bNum)) {
       diagnostics.push({
         code: "PSLF-W003",
+        rule: PslfErrorCode.ISOLATED_BUS.rule,
         severity: "warning",
         message: `Bus ${bNum} ('${b.name}') is electrically isolated without any in-service branch or transformer connections.`,
         element: `Bus ${bNum}`,
@@ -214,6 +238,7 @@ export function lintPslfDyd(dydCase: PslfDydCase, epcCase?: PslfEpcCase): PslfDi
     if (epcCase && !epcCase.buses.has(m.busNumber)) {
       diagnostics.push({
         code: "PSLF-E006",
+        rule: PslfErrorCode.DANGLING_DYNAMIC_MODEL_BUS.rule,
         severity: "error",
         message: `Dynamic model '${m.modelType}' refers to non-existent power flow bus ${m.busNumber}.`,
         element: `${m.modelType} ${m.busNumber}-${m.id}`,
@@ -227,6 +252,7 @@ export function lintPslfDyd(dydCase: PslfDydCase, epcCase?: PslfEpcCase): PslfDi
       if (h <= 0) {
         diagnostics.push({
           code: "PSLF-E007",
+          rule: PslfErrorCode.NON_POSITIVE_GENERATOR_INERTIA.rule,
           severity: "error",
           message: `Classical generator model has non-positive inertia H = ${h}.`,
           element: `gencls ${m.busNumber}`,

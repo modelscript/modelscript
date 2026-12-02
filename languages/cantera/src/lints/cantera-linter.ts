@@ -75,6 +75,7 @@ export function lintCantera(doc: CanteraDocument): DiagnosticItem[] {
             severity: CanteraErrorCode.UNREFERENCED_ELEMENT_DECLARATION.severity,
             message: CanteraErrorCode.UNREFERENCED_ELEMENT_DECLARATION.message(elem),
             range: phase.range,
+            tags: ["unnecessary"],
           });
         }
       }
@@ -170,6 +171,19 @@ export function lintCantera(doc: CanteraDocument): DiagnosticItem[] {
           severity: CanteraErrorCode.DUPLICATE_REACTION_DECLARATION.severity,
           message: CanteraErrorCode.DUPLICATE_REACTION_DECLARATION.message(rxn.equation),
           range: rxn.range,
+          ...(prevRxn.range
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous reaction '${prevRxn.equation}' declared here.`,
+                    line: prevRxn.range.startLine,
+                    col: prevRxn.range.startColumn,
+                    endLine: prevRxn.range.endLine,
+                    endCol: prevRxn.range.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       }
     } else {

@@ -189,6 +189,7 @@ export const AmlPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -199,22 +200,40 @@ export const AmlPanel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No AutomationML lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const line = d.range?.startLine;
+              const clickable = Boolean(line && host.onRevealLine);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(line!) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(line!);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

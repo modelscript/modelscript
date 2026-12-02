@@ -138,7 +138,10 @@ describe("Polyglot VFS Library Mount", () => {
 
     const ok = await mountCuratedFallbackPackage("SPICE-Standard", "1.0.0", loaderCtx);
     assert.equal(ok, true);
-    assert.equal(vfs.exists("/packages/SPICE-Standard/SPICE/package.mo"), true);
+    assert.equal(vfs.exists("/packages/SPICE-Standard/diodes.lib"), true);
+    assert.equal(vfs.exists("/packages/SPICE-Standard/opamps.lib"), true);
+    assert.equal(vfs.exists("/packages/SPICE-Standard/examples/SallenKeyFilter.cir"), true);
+    assert.equal(vfs.exists("/packages/SPICE-Standard/SPICE/package.mo"), false);
     assert.equal(mountedLibraryMetadata.get("SPICE-Standard")?.language, "spice");
   });
 
@@ -247,5 +250,29 @@ describe("Polyglot VFS Library Mount", () => {
       assert.ok(pkgs.length > 0, `Built-in cleanroom stdlib for '${lang}' should be registered`);
       assert.ok(pkgs[0]!.symbols.length > 0, `Built-in cleanroom stdlib for '${lang}' should have symbols`);
     }
+
+    const cPkgs = globalLibraryRegistry.getPackagesForLanguage("c");
+    assert.ok(cPkgs.some((p) => p.packageName === "libc" && p.version === "11.0.0"));
+  });
+
+  it("mounts libc curated fallback package into VFS with C11 and POSIX headers", async () => {
+    const sharedFs = new BrowserFileSystem();
+    const loaderCtx: LoaderContext = {
+      connectionState: { sendNotification: () => {} },
+      logger: { log: () => {}, warn: () => {}, error: () => {} },
+      sharedFs,
+      sharedContext: null,
+      globalWorkspaceIndex: new LanguageWorkspaceIndex(),
+      sysml2WorkspaceIndex: null,
+      documentTrees: new Map(),
+      sysml2Parser: null,
+      federatedEndpoints: [],
+    };
+
+    const ok = await mountCuratedFallbackPackage("libc", "11.0.0", loaderCtx);
+    assert.equal(ok, true);
+    assert.ok(sharedFs.read("/packages/libc/include/stdio.h")?.includes("printf"));
+    assert.ok(sharedFs.read("/packages/libc/include/pthread.h")?.includes("pthread_mutex_lock"));
+    assert.ok(sharedFs.read("/packages/libc/include/sys/types.h")?.includes("ssize_t"));
   });
 });

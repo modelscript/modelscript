@@ -8,7 +8,7 @@
 
 import { BnglErrorCode, type DiagnosticItem } from "../errors.js";
 import { serializeComplexPattern } from "../parser/bngl-parser.js";
-import type { BnglComplexPattern, BnglDocument } from "../types.js";
+import type { BnglComplexPattern, BnglDocument, BnglRange } from "../types.js";
 
 const BUILTIN_MATH_IDENTIFIERS = new Set([
   "time",
@@ -196,18 +196,32 @@ export function lintBngl(doc: BnglDocument): DiagnosticItem[] {
   }
 
   // Validate Observables (M9051-M9054, M9059)
-  const seenObservableNames = new Set<string>();
+  const seenObservableNames = new Map<string, BnglRange | undefined>();
   for (const obs of obsList) {
     if (seenObservableNames.has(obs.name)) {
+      const prevRange = seenObservableNames.get(obs.name);
       diagnostics.push({
         code: BnglErrorCode.DUPLICATE_OBSERVABLE_NAME.code,
         rule: BnglErrorCode.DUPLICATE_OBSERVABLE_NAME.rule,
         severity: BnglErrorCode.DUPLICATE_OBSERVABLE_NAME.severity,
         message: BnglErrorCode.DUPLICATE_OBSERVABLE_NAME.message(obs.name),
         range: obs.range ?? model.range,
+        ...(prevRange
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous observable '${obs.name}' declared here.`,
+                  line: prevRange.startLine,
+                  col: prevRange.startColumn,
+                  endLine: prevRange.endLine,
+                  endCol: prevRange.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     } else {
-      seenObservableNames.add(obs.name);
+      seenObservableNames.set(obs.name, obs.range);
     }
 
     for (const pat of obs.patterns) {

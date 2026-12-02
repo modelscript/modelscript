@@ -17,6 +17,7 @@ export const gdsiiLanguage = language({
     fileExtensions: [".gds", ".gds2", ".gdsii", ".gdt"],
   },
   errorCodes: GdsiiErrorCode,
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
 
   rules: {
     Library: ($) =>
@@ -25,7 +26,7 @@ export const gdsiiLanguage = language({
         optional($["BgnlibRecord"]!),
         optional($["LibnameRecord"]!),
         optional($["UnitsRecord"]!),
-        repeat(choice($["Structure"]!, $["Comment"]!)),
+        repeat($["Structure"]!),
         optional(semanticToken("keyword", "ENDLIB")),
       ),
 
@@ -51,7 +52,7 @@ export const gdsiiLanguage = language({
         semanticToken("keyword", "BGNSTR"),
         repeat($["NumberLiteral"]!),
         optional($["StrnameRecord"]!),
-        repeat(choice($["Element"]!, $["Comment"]!)),
+        repeat($["Element"]!),
         semanticToken("keyword", "ENDSTR"),
       ),
 

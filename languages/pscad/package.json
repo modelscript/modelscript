@@ -55,6 +55,10 @@
       "types": "./dist/src/ui/Ieee2800Card.d.ts",
       "default": "./dist/src/ui/Ieee2800Card.js"
     },
+    "./ui/PscadPanel": {
+      "types": "./dist/src/ui/PscadPanel.d.ts",
+      "default": "./dist/src/ui/PscadPanel.js"
+    },
     "./ui/PscadComponentWizardModal": {
       "types": "./dist/src/ui/PscadComponentWizardModal.d.ts",
       "default": "./dist/src/ui/PscadComponentWizardModal.js"

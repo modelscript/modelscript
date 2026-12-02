@@ -269,7 +269,7 @@ function buildDefaultEngineeringSpec(
     `Peak operating response linked to \`${s3}\` MUST NEVER exceed the rated safety ceiling, and thermal/structural limit \`${s4}\` MUST NOT be violated under any admissible corner ξ ∈ [-1, 1]^m.`,
     ``,
     `## REQ-003: Cross-Modal Traceability`,
-    `Click tokens below with the **🔒 Lock(0)** Safety Lock Brush to freeze critical safety terms, or use **+1 Sync / -1 Inv** to couple \`${s1}\` and \`${s2}\` directly with code, 2D schematic, and 3D CAD generators.`,
+    `Click tokens below with the **Lock(0)** Safety Lock Brush to freeze critical safety terms, or use **+1 Sync / -1 Inv** to couple \`${s1}\` and \`${s2}\` directly with code, 2D schematic, and 3D CAD generators.`,
   ].join("\n");
 }
 
@@ -323,6 +323,8 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
   const [includeSocial, setIncludeSocial] = useState(true);
   const [diskAnnResults, setDiskAnnResults] = useState<DiskAnnChunkPreview[]>([]);
   const [diskAnnLatencyMs, setDiskAnnLatencyMs] = useState<number | null>(null);
+  const [diskAnnLoading, setDiskAnnLoading] = useState(false);
+  const [diskAnnError, setDiskAnnError] = useState<string | null>(null);
   const [escalateStatus, setEscalateStatus] = useState<string | null>(null);
 
   // Visual Recipe Debugger, OPFS Scrubber & X-Ray state
@@ -577,6 +579,8 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
         }
       }
     }
+    setDiskAnnLoading(true);
+    setDiskAnnError(null);
     try {
       const res = await fetch(`${apiBaseUrl}/api/v1/memory/query`, {
         method: "POST",
@@ -591,13 +595,27 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
           topK: 5,
         }),
       });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.chunks)) {
-        setDiskAnnResults(data.chunks as DiskAnnChunkPreview[]);
-        setDiskAnnLatencyMs(typeof data.latencyMs === "number" ? data.latencyMs : null);
+      const data = (await res.json().catch(() => ({}))) as {
+        chunks?: DiskAnnChunkPreview[];
+        latencyMs?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
       }
-    } catch {
-      // ignore offline error
+      if (Array.isArray(data.chunks)) {
+        setDiskAnnResults(data.chunks);
+        setDiskAnnLatencyMs(typeof data.latencyMs === "number" ? data.latencyMs : null);
+      } else {
+        setDiskAnnResults([]);
+        setDiskAnnLatencyMs(null);
+      }
+    } catch (err) {
+      setDiskAnnResults([]);
+      setDiskAnnLatencyMs(null);
+      setDiskAnnError(err instanceof Error ? err.message : "DiskANN query failed (backend unreachable).");
+    } finally {
+      setDiskAnnLoading(false);
     }
   }, [apiBaseUrl, queryText, packagePinInput, includeSocial, dialect, hypergraph]);
 
@@ -692,12 +710,34 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
     };
   }, [evalBeforeText, evalAfterText, selectedFlippedCaseId]);
 
-  const border = isDark ? "#30363d" : "#d0d7de";
-  const bg = isDark ? "#0d1117" : "#ffffff";
-  const bgSubtle = isDark ? "#161b22" : "#f6f8fa";
-  const fg = isDark ? "#e6edf3" : "#1f2328";
-  const fgMuted = isDark ? "#8b949e" : "#656d76";
-  const accent = isDark ? "#38bdf8" : "#0969da";
+  const border = isDark ? "var(--ms-border, #30363d)" : "var(--ms-border, #d0d7de)";
+  const bg = isDark ? "var(--ms-bg, #0d1117)" : "var(--ms-bg, #ffffff)";
+  const bgSubtle = isDark ? "var(--ms-bg-alt, #161b22)" : "var(--ms-bg-alt, #f6f8fa)";
+  const fg = isDark ? "var(--ms-text-1, #e6edf3)" : "var(--ms-text-1, #1f2328)";
+  const fgMuted = isDark ? "var(--ms-text-2, #8b949e)" : "var(--ms-text-2, #656d76)";
+  const accent = isDark ? "var(--ms-brand, #38bdf8)" : "var(--ms-brand, #0969da)";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusPassBg = isDark
+    ? "var(--ms-status-pass-bg, rgba(52,211,153,0.14))"
+    : "var(--ms-status-pass-bg, rgba(5,150,105,0.12))";
+  const statusPassBorder = isDark
+    ? "var(--ms-status-pass-border, rgba(52,211,153,0.45))"
+    : "var(--ms-status-pass-border, rgba(5,150,105,0.35))";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusFailBg = isDark
+    ? "var(--ms-status-fail-bg, rgba(251,113,133,0.14))"
+    : "var(--ms-status-fail-bg, rgba(225,29,72,0.10))";
+  const statusFailBorder = isDark
+    ? "var(--ms-status-fail-border, rgba(251,113,133,0.45))"
+    : "var(--ms-status-fail-border, rgba(225,29,72,0.35))";
+  const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
+  const statusWarnBg = isDark
+    ? "var(--ms-status-warn-bg, rgba(251,191,36,0.14))"
+    : "var(--ms-status-warn-bg, rgba(217,119,6,0.12))";
+  const statusWarnBorder = isDark
+    ? "var(--ms-status-warn-border, rgba(251,191,36,0.45))"
+    : "var(--ms-status-warn-border, rgba(217,119,6,0.35))";
+  const statusInfoFg = isDark ? "var(--ms-status-info-fg, #38bdf8)" : "var(--ms-status-info-fg, #0369a1)";
 
   return (
     <div
@@ -724,7 +764,11 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
           flexWrap: "wrap",
         }}
       >
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div
+          role="tablist"
+          aria-label="RLVR Training Studio sections"
+          style={{ display: "flex", gap: 6, flexWrap: "wrap" }}
+        >
           {(
             [
               ["train", "Train & Dispatch"],
@@ -747,6 +791,8 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
             <button
               key={id}
               type="button"
+              role="tab"
+              aria-selected={activeTab === id}
               onClick={() => setActiveTab(id)}
               style={{
                 padding: "4px 10px",
@@ -777,7 +823,17 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
       </div>
 
       {/* Body */}
-      <div style={{ flex: 1, overflowY: "auto", padding: 12, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: "auto",
+          padding: 12,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
         {activeTab === "train" && (
           <TrainAndDispatchSection
             apiBaseUrl={apiBaseUrl}
@@ -878,8 +934,8 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
               <div>
                 <div style={{ fontWeight: 600, fontSize: 12 }}>Prose &amp; Requirements Spec (Zonotope Annotator)</div>
                 <div style={{ fontSize: 11, color: fgMuted }}>
-                  Use the docked ribbon brushes (🔒 Lock(0), +1 Sync, -1 Inv) directly on requirement tokens, coref
-                  chips, and paraphrase neighborhoods.
+                  Use the docked ribbon brushes (Lock(0), +1 Sync, -1 Inv) directly on requirement tokens, coref chips,
+                  and paraphrase neighborhoods.
                 </div>
               </div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -1191,6 +1247,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                 </label>
                 <button
                   type="button"
+                  disabled={diskAnnLoading}
                   onClick={handleQueryDiskAnn}
                   style={{
                     padding: "5px 12px",
@@ -1200,14 +1257,31 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                     color: accent,
                     fontSize: 11,
                     fontWeight: 600,
-                    cursor: "pointer",
+                    cursor: diskAnnLoading ? "wait" : "pointer",
+                    opacity: diskAnnLoading ? 0.65 : 1,
                   }}
                 >
-                  Query DiskANN
+                  {diskAnnLoading ? "Querying…" : "Query DiskANN"}
                 </button>
               </div>
+              {diskAnnError && (
+                <div
+                  role="alert"
+                  style={{
+                    fontSize: 11,
+                    padding: "6px 8px",
+                    borderRadius: 6,
+                    border: `1px solid ${statusFailBorder}`,
+                    background: statusFailBg,
+                    color: statusFailFg,
+                    fontFamily: "monospace",
+                  }}
+                >
+                  DiskANN query failed: {diskAnnError}
+                </div>
+              )}
               {diskAnnLatencyMs !== null && (
-                <div style={{ fontSize: 11, color: "#34d399", fontFamily: "monospace" }}>
+                <div style={{ fontSize: 11, color: statusPassFg, fontFamily: "monospace" }}>
                   DiskANN INT8 beam + NVMe FP32 rerank: {diskAnnLatencyMs.toFixed(2)} ms · {diskAnnResults.length}{" "}
                   chunks
                 </div>
@@ -1219,7 +1293,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginBottom: 4 }}>
                     <code>{ch.sourceUri}</code>
-                    <span style={{ color: ch.formalVerified ? "#34d399" : fgMuted }}>
+                    <span style={{ color: ch.formalVerified ? statusPassFg : fgMuted }}>
                       score={ch.score} {ch.formalVerified ? "· ✓ Verified" : ""}
                     </span>
                   </div>
@@ -1239,9 +1313,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                   style={{
                     padding: "5px 10px",
                     borderRadius: 6,
-                    border: "1px solid rgba(251,191,36,0.5)",
-                    background: "rgba(251,191,36,0.14)",
-                    color: "#fbbf24",
+                    border: `1px solid ${statusWarnBorder}`,
+                    background: statusWarnBg,
+                    color: statusWarnFg,
                     fontSize: 11,
                     fontWeight: 600,
                     cursor: "pointer",
@@ -1418,9 +1492,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                           style={{
                             padding: "4px 10px",
                             borderRadius: 6,
-                            border: "1px solid rgba(244,63,94,0.55)",
-                            background: "rgba(244,63,94,0.14)",
-                            color: "#fb7185",
+                            border: `1px solid ${statusFailBorder}`,
+                            background: statusFailBg,
+                            color: statusFailFg,
                             fontSize: 11,
                             fontWeight: 600,
                             cursor: "pointer",
@@ -1568,7 +1642,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
               </div>
 
               {xrayError && (
-                <div style={{ fontSize: 11, color: "#fb7185", fontFamily: "monospace" }}>X-Ray error: {xrayError}</div>
+                <div style={{ fontSize: 11, color: statusFailFg, fontFamily: "monospace" }}>
+                  X-Ray error: {xrayError}
+                </div>
               )}
 
               {xrayResult && (
@@ -1588,7 +1664,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                           fontFamily: "monospace",
                           fontWeight: 700,
                           fontSize: 13,
-                          color: xrayResult.maxSpreadDeltaT > xrayResult.retrievalTau ? "#fb7185" : "#34d399",
+                          color: xrayResult.maxSpreadDeltaT > xrayResult.retrievalTau ? statusFailFg : statusPassFg,
                         }}
                       >
                         {xrayResult.maxSpreadDeltaT.toFixed(5)}
@@ -1617,7 +1693,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                           fontWeight: 700,
                           fontSize: 11,
                           marginTop: 2,
-                          color: xrayResult.rewardHackingAudit?.isRewardHacking ? "#fb7185" : "#34d399",
+                          color: xrayResult.rewardHackingAudit?.isRewardHacking ? statusFailFg : statusPassFg,
                         }}
                       >
                         {xrayResult.rewardHackingAudit?.isRewardHacking ? "⚠ Flagged" : "✓ Clean"}
@@ -1629,12 +1705,12 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                     xrayResult.rewardHackingAudit.reasons.length > 0 && (
                       <div
                         style={{
-                          border: "1px solid rgba(244,63,94,0.45)",
-                          background: "rgba(244,63,94,0.1)",
+                          border: `1px solid ${statusFailBorder}`,
+                          background: statusFailBg,
                           borderRadius: 6,
                           padding: "6px 8px",
                           fontSize: 11,
-                          color: "#fb7185",
+                          color: statusFailFg,
                         }}
                       >
                         {xrayResult.rewardHackingAudit.reasons.join(" · ")}
@@ -1673,7 +1749,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                             </span>
                             <span style={{ fontFamily: "monospace", color: fgMuted }}>
                               m: <strong style={{ color: fg }}>{layer.mIn}</strong> →{" "}
-                              <strong style={{ color: layer.mOut > layer.mIn ? "#fbbf24" : "#34d399" }}>
+                              <strong style={{ color: layer.mOut > layer.mIn ? statusWarnFg : statusPassFg }}>
                                 {layer.mOut}
                               </strong>{" "}
                               · ‖G‖max={layer.maxGeneratorNorm.toFixed(4)}
@@ -1687,10 +1763,10 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                                     style={{
                                       color:
                                         ev.kind === "expanded-nonlinear"
-                                          ? "#fbbf24"
+                                          ? statusWarnFg
                                           : ev.kind === "girard-capped"
-                                            ? "#fb7185"
-                                            : "#34d399",
+                                            ? statusFailFg
+                                            : statusPassFg,
                                       fontWeight: 600,
                                     }}
                                   >
@@ -1744,9 +1820,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                             style={{
                               padding: "3px 8px",
                               borderRadius: 5,
-                              border: `1px solid ${nominalSnapshot ? "rgba(52,211,153,0.55)" : border}`,
-                              background: nominalSnapshot ? "rgba(52,211,153,0.14)" : bgSubtle,
-                              color: nominalSnapshot ? "#34d399" : fgMuted,
+                              border: `1px solid ${nominalSnapshot ? statusPassBorder : border}`,
+                              background: nominalSnapshot ? statusPassBg : bgSubtle,
+                              color: nominalSnapshot ? statusPassFg : fgMuted,
                               fontSize: 10,
                               fontWeight: 600,
                               cursor: nominalSnapshot && onLoadExampleSource ? "pointer" : "not-allowed",
@@ -1781,9 +1857,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                               style={{
                                 padding: "2px 6px",
                                 borderRadius: 4,
-                                border: `1px solid ${m.xiSign > 0 ? "rgba(56,189,248,0.45)" : "rgba(251,113,133,0.45)"}`,
-                                background: m.xiSign > 0 ? "rgba(56,189,248,0.12)" : "rgba(251,113,133,0.12)",
-                                color: m.xiSign > 0 ? "#38bdf8" : "#fb7185",
+                                border: `1px solid ${m.xiSign > 0 ? "rgba(56,189,248,0.45)" : statusFailBorder}`,
+                                background: m.xiSign > 0 ? "rgba(56,189,248,0.12)" : statusFailBg,
+                                color: m.xiSign > 0 ? statusInfoFg : statusFailFg,
                                 fontSize: 10,
                               }}
                             >
@@ -1795,7 +1871,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                     )}
 
                     {cornerReplayNotice && (
-                      <div style={{ fontSize: 10, color: "#fbbf24", fontFamily: "monospace" }}>
+                      <div style={{ fontSize: 10, color: statusWarnFg, fontFamily: "monospace" }}>
                         {cornerReplayNotice}
                       </div>
                     )}
@@ -1830,7 +1906,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                                   <span style={{ color: fgMuted, fontSize: 10 }}>(ε_{row.groupId})</span>
                                 </td>
                                 <td style={{ padding: "4px 8px", fontFamily: "monospace", fontWeight: 700 }}>
-                                  <span style={{ color: row.xiSign > 0 ? "#38bdf8" : "#fb7185" }}>
+                                  <span style={{ color: row.xiSign > 0 ? statusInfoFg : statusFailFg }}>
                                     {row.xiSign > 0 ? "+1" : "-1"}
                                   </span>
                                 </td>
@@ -1889,7 +1965,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
               </div>
 
               {preFlightError && (
-                <div style={{ fontSize: 11, color: "#fb7185", fontFamily: "monospace" }}>
+                <div style={{ fontSize: 11, color: statusFailFg, fontFamily: "monospace" }}>
                   Pre-Flight error: {preFlightError}
                 </div>
               )}
@@ -1926,7 +2002,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
                     <div style={{ border: `1px solid ${border}`, borderRadius: 6, padding: 8, background: bgSubtle }}>
                       <div style={{ fontSize: 10, color: fgMuted }}>Dynamic-m VRAM Savings</div>
-                      <div style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 14, color: "#34d399" }}>
+                      <div style={{ fontFamily: "monospace", fontWeight: 700, fontSize: 14, color: statusPassFg }}>
                         {preFlightReport.bucketingEfficiency.estimatedVramSavingsPct.toFixed(2)}%
                       </div>
                       <div style={{ fontSize: 10, color: fgMuted }}>
@@ -1941,7 +2017,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                           fontFamily: "monospace",
                           fontWeight: 700,
                           fontSize: 14,
-                          color: preFlightReport.rewardHackingCount > 0 ? "#fb7185" : "#34d399",
+                          color: preFlightReport.rewardHackingCount > 0 ? statusFailFg : statusPassFg,
                         }}
                       >
                         {preFlightReport.rewardHackingCount}
@@ -1971,7 +2047,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                       </span>
                     </div>
                     {preFlightReport.diskAnnCoverage.missingSymbols.length === 0 ? (
-                      <div style={{ fontSize: 11, color: "#34d399" }}>All example symbols are covered in DiskANN.</div>
+                      <div style={{ fontSize: 11, color: statusPassFg }}>
+                        All example symbols are covered in DiskANN.
+                      </div>
                     ) : (
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
                         {preFlightReport.diskAnnCoverage.missingSymbols.map((sym) => (
@@ -1980,9 +2058,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                             style={{
                               padding: "2px 6px",
                               borderRadius: 4,
-                              border: "1px solid rgba(251,191,36,0.45)",
-                              background: "rgba(251,191,36,0.12)",
-                              color: "#fbbf24",
+                              border: `1px solid ${statusWarnBorder}`,
+                              background: statusWarnBg,
+                              color: statusWarnFg,
                               fontSize: 10,
                             }}
                           >
@@ -2043,16 +2121,16 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         borderRadius: 4,
                         border: `1px solid ${
                           evalDiffAnalysis.diff.promotionChange === "promoted"
-                            ? "#34d399"
+                            ? statusPassFg
                             : evalDiffAnalysis.diff.promotionChange === "regressed"
-                              ? "#fb7185"
+                              ? statusFailFg
                               : accent
                         }`,
                         color:
                           evalDiffAnalysis.diff.promotionChange === "promoted"
-                            ? "#34d399"
+                            ? statusPassFg
                             : evalDiffAnalysis.diff.promotionChange === "regressed"
-                              ? "#fb7185"
+                              ? statusFailFg
                               : accent,
                       }}
                     >
@@ -2138,7 +2216,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         style={{
                           background: bgSubtle,
                           color: fg,
-                          border: `1px solid ${evalDiffAnalysis.beforeError ? "#fb7185" : border}`,
+                          border: `1px solid ${evalDiffAnalysis.beforeError ? statusFailFg : border}`,
                           borderRadius: 6,
                           padding: 6,
                           fontSize: 10,
@@ -2147,7 +2225,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         }}
                       />
                       {evalDiffAnalysis.beforeError && (
-                        <span style={{ fontSize: 10, color: "#fb7185", fontFamily: "monospace" }}>
+                        <span style={{ fontSize: 10, color: statusFailFg, fontFamily: "monospace" }}>
                           Before JSON: {evalDiffAnalysis.beforeError}
                         </span>
                       )}
@@ -2164,7 +2242,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         style={{
                           background: bgSubtle,
                           color: fg,
-                          border: `1px solid ${evalDiffAnalysis.afterError ? "#fb7185" : border}`,
+                          border: `1px solid ${evalDiffAnalysis.afterError ? statusFailFg : border}`,
                           borderRadius: 6,
                           padding: 6,
                           fontSize: 10,
@@ -2173,7 +2251,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         }}
                       />
                       {evalDiffAnalysis.afterError && (
-                        <span style={{ fontSize: 10, color: "#fb7185", fontFamily: "monospace" }}>
+                        <span style={{ fontSize: 10, color: statusFailFg, fontFamily: "monospace" }}>
                           After JSON: {evalDiffAnalysis.afterError}
                         </span>
                       )}
@@ -2195,9 +2273,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                               fontSize: 12,
                               color:
                                 evalDiffAnalysis.diff.promotionChange === "promoted"
-                                  ? "#34d399"
+                                  ? statusPassFg
                                   : evalDiffAnalysis.diff.promotionChange === "regressed"
-                                    ? "#fb7185"
+                                    ? statusFailFg
                                     : accent,
                             }}
                           >
@@ -2215,9 +2293,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                               fontSize: 12,
                               color:
                                 evalDiffAnalysis.diff.formalPassRateDelta > 0
-                                  ? "#34d399"
+                                  ? statusPassFg
                                   : evalDiffAnalysis.diff.formalPassRateDelta < 0
-                                    ? "#fb7185"
+                                    ? statusFailFg
                                     : fg,
                             }}
                           >
@@ -2236,9 +2314,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                               fontSize: 12,
                               color:
                                 evalDiffAnalysis.diff.eceDelta < 0
-                                  ? "#34d399"
+                                  ? statusPassFg
                                   : evalDiffAnalysis.diff.eceDelta > 0
-                                    ? "#fb7185"
+                                    ? statusFailFg
                                     : fg,
                             }}
                           >
@@ -2257,9 +2335,9 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                               fontSize: 12,
                               color:
                                 evalDiffAnalysis.diff.rewardHackingRateDelta < 0
-                                  ? "#34d399"
+                                  ? statusPassFg
                                   : evalDiffAnalysis.diff.rewardHackingRateDelta > 0
-                                    ? "#fb7185"
+                                    ? statusFailFg
                                     : fg,
                             }}
                           >
@@ -2274,7 +2352,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         <div
                           style={{ border: `1px solid ${border}`, borderRadius: 6, padding: 8, background: bgSubtle }}
                         >
-                          <div style={{ fontSize: 10, fontWeight: 700, color: "#fb7185", marginBottom: 4 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: statusFailFg, marginBottom: 4 }}>
                             PASS -&gt; FAIL ({evalDiffAnalysis.diff.flippedPassToFail.length})
                           </div>
                           {evalDiffAnalysis.diff.flippedPassToFail.length === 0 ? (
@@ -2291,9 +2369,11 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                                     style={{
                                       padding: "2px 7px",
                                       borderRadius: 4,
-                                      border: `1px solid ${isSel ? "#fb7185" : "rgba(251,113,133,0.45)"}`,
-                                      background: isSel ? "rgba(251,113,133,0.24)" : "rgba(251,113,133,0.12)",
-                                      color: "#fb7185",
+                                      border: `1px solid ${isSel ? statusFailFg : statusFailBorder}`,
+                                      background: isSel
+                                        ? "var(--ms-status-fail-bg, rgba(225,29,72,0.22))"
+                                        : statusFailBg,
+                                      color: statusFailFg,
                                       fontSize: 10,
                                       fontFamily: "monospace",
                                       cursor: "pointer",
@@ -2310,7 +2390,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                         <div
                           style={{ border: `1px solid ${border}`, borderRadius: 6, padding: 8, background: bgSubtle }}
                         >
-                          <div style={{ fontSize: 10, fontWeight: 700, color: "#34d399", marginBottom: 4 }}>
+                          <div style={{ fontSize: 10, fontWeight: 700, color: statusPassFg, marginBottom: 4 }}>
                             FAIL -&gt; PASS ({evalDiffAnalysis.diff.flippedFailToPass.length})
                           </div>
                           {evalDiffAnalysis.diff.flippedFailToPass.length === 0 ? (
@@ -2327,9 +2407,11 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                                     style={{
                                       padding: "2px 7px",
                                       borderRadius: 4,
-                                      border: `1px solid ${isSel ? "#34d399" : "rgba(52,211,153,0.45)"}`,
-                                      background: isSel ? "rgba(52,211,153,0.24)" : "rgba(52,211,153,0.12)",
-                                      color: "#34d399",
+                                      border: `1px solid ${isSel ? statusPassFg : statusPassBorder}`,
+                                      background: isSel
+                                        ? "var(--ms-status-pass-bg, rgba(5,150,105,0.22))"
+                                        : statusPassBg,
+                                      color: statusPassFg,
                                       fontSize: 10,
                                       fontFamily: "monospace",
                                       cursor: "pointer",
@@ -2380,7 +2462,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                                 </div>
                                 <div>Δ_t={evalDiffAnalysis.selectedBeforeCase.outputSpreadDeltaT.toFixed(3)}</div>
                                 {(evalDiffAnalysis.selectedBeforeCase.rewardHackingReasons ?? []).length > 0 && (
-                                  <div style={{ color: "#fb7185" }}>
+                                  <div style={{ color: statusFailFg }}>
                                     {(evalDiffAnalysis.selectedBeforeCase.rewardHackingReasons ?? []).join(" · ")}
                                   </div>
                                 )}
@@ -2394,7 +2476,7 @@ export const ModelScriptTrainingStudioPanel: React.FC<ModelScriptTrainingStudioP
                                 </div>
                                 <div>Δ_t={evalDiffAnalysis.selectedAfterCase.outputSpreadDeltaT.toFixed(3)}</div>
                                 {(evalDiffAnalysis.selectedAfterCase.rewardHackingReasons ?? []).length > 0 && (
-                                  <div style={{ color: "#fb7185" }}>
+                                  <div style={{ color: statusFailFg }}>
                                     {(evalDiffAnalysis.selectedAfterCase.rewardHackingReasons ?? []).join(" · ")}
                                   </div>
                                 )}

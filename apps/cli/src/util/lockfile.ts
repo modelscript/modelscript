@@ -94,6 +94,19 @@ export function updateLockfilePackage(
 }
 
 /**
+ * Removes a package entry from the local workspace lockfile if present.
+ */
+export function removeLockfilePackage(cwd: string, packageName: string): boolean {
+  const lockfile = readLockfile(cwd);
+  if (!lockfile || !(packageName in lockfile.packages)) {
+    return false;
+  }
+  Reflect.deleteProperty(lockfile.packages, packageName);
+  writeLockfile(cwd, lockfile);
+  return true;
+}
+
+/**
  * Verifies that a downloaded or local buffer matches the expected integrity hash.
  */
 export function verifyIntegrity(buffer: Buffer, expectedIntegrity: string): boolean {

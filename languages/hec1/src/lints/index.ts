@@ -9,14 +9,50 @@ import type { Hec1Deck } from "../types.js";
 
 export { Hec1ErrorCode, type Hec1Diagnostic } from "../errors.js";
 
+interface Hec1Span {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findHec1Span(lines: string[] | null, line1Based: number, ...tokens: string[]): Hec1Span {
+  const safeLine = Math.max(1, line1Based);
+  if (!lines || safeLine > lines.length) {
+    const tok = tokens.find((t) => t.length > 0);
+    return { line: safeLine, column: 1, endLine: safeLine, endColumn: tok ? 1 + tok.length : 2 };
+  }
+  const raw = lines[safeLine - 1] ?? "";
+  for (const tok of tokens) {
+    if (!tok) continue;
+    const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`(?<!\\S)${escaped}(?!\\S)|${escaped}`, "i").exec(raw);
+    if (m && m.index !== undefined && m[0].length > 0) {
+      const col = m.index + 1;
+      return { line: safeLine, column: col, endLine: safeLine, endColumn: col + m[0].length };
+    }
+  }
+  const trimmed = raw.trim();
+  const lead = raw.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    const col = lead + 1;
+    return { line: safeLine, column: col, endLine: safeLine, endColumn: col + trimmed.length };
+  }
+  return { line: safeLine, column: 1, endLine: safeLine, endColumn: Math.max(2, raw.trimEnd().length + 1) };
+}
+
 /**
  * Runs all HEC-1 hydrologic and structural lint rules on a parsed `Hec1Deck`.
  */
 export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
   const diagnostics: Hec1Diagnostic[] = [];
+  const lines = deck.rawText !== undefined ? deck.rawText.split(/\r?\n/) : null;
 
   // HEC11001: Syntax errors from parser
   for (const err of deck.parseErrors) {
+    const span = findHec1Span(lines, err.line);
+    const col = err.column > 1 ? err.column : span.column;
+    const endCol = Math.max(col + 1, span.endColumn);
     diagnostics.push({
       code: Hec1ErrorCode.SYNTAX_ERROR.code,
       id: Hec1ErrorCode.SYNTAX_ERROR.id,
@@ -24,7 +60,9 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
       severity: Hec1ErrorCode.SYNTAX_ERROR.severity,
       message: Hec1ErrorCode.SYNTAX_ERROR.message(err.message),
       line: err.line,
-      column: err.column,
+      column: col,
+      endLine: err.line,
+      endColumn: endCol,
     });
   }
 
@@ -36,7 +74,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
       rule: Hec1ErrorCode.MISSING_TIME_INTERVAL.rule,
       severity: Hec1ErrorCode.MISSING_TIME_INTERVAL.severity,
       message: Hec1ErrorCode.MISSING_TIME_INTERVAL.message(),
-      line: 1,
+      ...findHec1Span(lines, 1),
     });
   } else if (deck.timeControl.nmin <= 0 || deck.timeControl.nq <= 0) {
     diagnostics.push({
@@ -45,7 +83,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
       rule: Hec1ErrorCode.INVALID_TIME_INTERVAL.rule,
       severity: Hec1ErrorCode.INVALID_TIME_INTERVAL.severity,
       message: Hec1ErrorCode.INVALID_TIME_INTERVAL.message(deck.timeControl.nmin, deck.timeControl.nq),
-      line: deck.timeControl.line,
+      ...findHec1Span(lines, deck.timeControl.line),
     });
   }
 
@@ -58,7 +96,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
       rule: Hec1ErrorCode.MISSING_END_CARD.rule,
       severity: Hec1ErrorCode.MISSING_END_CARD.severity,
       message: Hec1ErrorCode.MISSING_END_CARD.message(),
-      line: lastLine,
+      ...findHec1Span(lines, lastLine),
     });
   }
 
@@ -77,7 +115,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
         rule: Hec1ErrorCode.DUPLICATE_STATION_ID.rule,
         severity: Hec1ErrorCode.DUPLICATE_STATION_ID.severity,
         message: Hec1ErrorCode.DUPLICATE_STATION_ID.message(st.id),
-        line: st.line,
+        ...findHec1Span(lines, st.line, st.id),
         stationId: st.id,
       });
     } else {
@@ -93,7 +131,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
           rule: Hec1ErrorCode.NON_POSITIVE_DRAINAGE_AREA.rule,
           severity: Hec1ErrorCode.NON_POSITIVE_DRAINAGE_AREA.severity,
           message: Hec1ErrorCode.NON_POSITIVE_DRAINAGE_AREA.message(st.id, st.area),
-          line: st.areaLine ?? st.line,
+          ...findHec1Span(lines, st.areaLine ?? st.line, String(st.area)),
           stationId: st.id,
         });
       }
@@ -110,7 +148,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
           rule: Hec1ErrorCode.MISSING_PRECIPITATION.rule,
           severity: Hec1ErrorCode.MISSING_PRECIPITATION.severity,
           message: Hec1ErrorCode.MISSING_PRECIPITATION.message(st.id),
-          line: st.line,
+          ...findHec1Span(lines, st.line, st.id),
           stationId: st.id,
         });
       }
@@ -126,7 +164,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
               rule: Hec1ErrorCode.CURVE_NUMBER_OUT_OF_RANGE.rule,
               severity: Hec1ErrorCode.CURVE_NUMBER_OUT_OF_RANGE.severity,
               message: Hec1ErrorCode.CURVE_NUMBER_OUT_OF_RANGE.message(st.id, cn),
-              line: st.loss.line,
+              ...findHec1Span(lines, st.loss.line, String(cn)),
               stationId: st.id,
             });
           }
@@ -140,7 +178,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
                 st.id,
                 `initial abstraction STRTL (${st.loss.strtl}) must be >= 0`,
               ),
-              line: st.loss.line,
+              ...findHec1Span(lines, st.loss.line, String(st.loss.strtl)),
               stationId: st.id,
             });
           }
@@ -154,7 +192,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
                 st.id,
                 `impervious percentage RTIMP (${st.loss.rtimp}) must be within [0, 100]`,
               ),
-              line: st.loss.line,
+              ...findHec1Span(lines, st.loss.line, String(st.loss.rtimp)),
               stationId: st.id,
             });
           }
@@ -169,7 +207,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
                 st.id,
                 `uniform loss parameters must be non-negative and RTIMP in [0, 100]`,
               ),
-              line: st.loss.line,
+              ...findHec1Span(lines, st.loss.line),
               stationId: st.id,
             });
           }
@@ -184,7 +222,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
           rule: Hec1ErrorCode.MISSING_UNIT_HYDROGRAPH.rule,
           severity: Hec1ErrorCode.MISSING_UNIT_HYDROGRAPH.severity,
           message: Hec1ErrorCode.MISSING_UNIT_HYDROGRAPH.message(st.id),
-          line: st.line,
+          ...findHec1Span(lines, st.line, st.id),
           stationId: st.id,
         });
       } else if (st.unitHydrograph.method === "Clark") {
@@ -204,7 +242,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
               "Clark",
               `TC (${st.unitHydrograph.tc}) and R (${st.unitHydrograph.r}) must be > 0`,
             ),
-            line: st.unitHydrograph.line,
+            ...findHec1Span(lines, st.unitHydrograph.line),
             stationId: st.id,
           });
         }
@@ -220,7 +258,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
               "SCS",
               `TLAG (${st.unitHydrograph.tlag}) must be > 0`,
             ),
-            line: st.unitHydrograph.line,
+            ...findHec1Span(lines, st.unitHydrograph.line, String(st.unitHydrograph.tlag)),
             stationId: st.id,
           });
         }
@@ -241,7 +279,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
               "Snyder",
               `TP (${st.unitHydrograph.tp}) and CP (${st.unitHydrograph.cp}) must be > 0`,
             ),
-            line: st.unitHydrograph.line,
+            ...findHec1Span(lines, st.unitHydrograph.line),
             stationId: st.id,
           });
         }
@@ -258,7 +296,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
           rule: Hec1ErrorCode.ROUTING_WITHOUT_UPSTREAM.rule,
           severity: Hec1ErrorCode.ROUTING_WITHOUT_UPSTREAM.severity,
           message: Hec1ErrorCode.ROUTING_WITHOUT_UPSTREAM.message(st.id),
-          line: st.line,
+          ...findHec1Span(lines, st.line, st.id),
           stationId: st.id,
         });
       }
@@ -273,7 +311,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
             rule: Hec1ErrorCode.INVALID_MUSKINGUM_K_OR_STEPS.rule,
             severity: Hec1ErrorCode.INVALID_MUSKINGUM_K_OR_STEPS.severity,
             message: Hec1ErrorCode.INVALID_MUSKINGUM_K_OR_STEPS.message(st.id, amskk, nstps),
-            line,
+            ...findHec1Span(lines, line),
             stationId: st.id,
           });
         }
@@ -286,7 +324,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
             rule: Hec1ErrorCode.INVALID_MUSKINGUM_X.rule,
             severity: Hec1ErrorCode.INVALID_MUSKINGUM_X.severity,
             message: Hec1ErrorCode.INVALID_MUSKINGUM_X.message(st.id, x),
-            line,
+            ...findHec1Span(lines, line, String(x)),
             stationId: st.id,
           });
         }
@@ -301,7 +339,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
               rule: Hec1ErrorCode.MUSKINGUM_STABILITY_VIOLATION.rule,
               severity: Hec1ErrorCode.MUSKINGUM_STABILITY_VIOLATION.severity,
               message: Hec1ErrorCode.MUSKINGUM_STABILITY_VIOLATION.message(st.id, dtHours, kSub, x),
-              line,
+              ...findHec1Span(lines, line),
               stationId: st.id,
             });
           }
@@ -317,7 +355,7 @@ export function lintHec1Deck(deck: Hec1Deck): Hec1Diagnostic[] {
           rule: Hec1ErrorCode.INVALID_COMBINE_COUNT.rule,
           severity: Hec1ErrorCode.INVALID_COMBINE_COUNT.severity,
           message: Hec1ErrorCode.INVALID_COMBINE_COUNT.message(st.id, count, stackDepth),
-          line: st.combineLine ?? st.line,
+          ...findHec1Span(lines, st.combineLine ?? st.line, String(count)),
           stationId: st.id,
         });
       }

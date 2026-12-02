@@ -179,6 +179,11 @@ export function runAllLintsSync(host: LintHost, resourceId?: string): LintDiagno
         severity: result.severity,
         lintName,
         code: result.code,
+        ...(result.rule ? { rule: result.rule } : {}),
+        ...(result.tags && result.tags.length > 0 ? { tags: result.tags } : {}),
+        ...(result.relatedInformation && result.relatedInformation.length > 0
+          ? { relatedInformation: result.relatedInformation }
+          : {}),
       });
     }
   }
@@ -279,6 +284,11 @@ export async function runAllLintsIncrementalAsync(
         severity: result.severity,
         lintName,
         code: result.code,
+        ...(result.rule ? { rule: result.rule } : {}),
+        ...(result.tags && result.tags.length > 0 ? { tags: result.tags } : {}),
+        ...(result.relatedInformation && result.relatedInformation.length > 0
+          ? { relatedInformation: result.relatedInformation }
+          : {}),
       });
     }
     perSymbolCache.set(id, diags);

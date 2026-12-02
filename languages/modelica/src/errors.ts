@@ -1989,6 +1989,20 @@ export const ModelicaErrorCode = {
     message: (varName: string) =>
       `Tearing iteration variable '${varName}' has no explicit start attribute and defaults to 0.0.`,
   },
+  FORMAL_INITIALIZATION_CONFLICT: {
+    code: 7113,
+    rule: "formal-initialization-conflict",
+    severity: "error",
+    message: (modelName: string, coreDesc: string) =>
+      `Initialization system of '${modelName}' has an inconsistent constraint core: '${coreDesc}'.`,
+  },
+  FORMAL_INITIALIZATION_CONSISTENT: {
+    code: 7114,
+    rule: "formal-initialization-consistent",
+    severity: "info",
+    message: (modelName: string, detail: string) =>
+      `Initialization system of '${modelName}' is certified consistent: '${detail}'.`,
+  },
   FORMAL_POSSIBLE_DIVISION_BY_ZERO: {
     code: 7201,
     rule: "formal-possible-division-by-zero",
@@ -2192,6 +2206,20 @@ export const ModelicaErrorCode = {
     severity: "error",
     message: (fnName: string, propertyName: string, detail: string) =>
       `Function '${fnName}' violates relational property '${propertyName}': ${detail}.`,
+  },
+  FORMAL_CLOCK_DOMAIN_CROSSING_UNSAFE: {
+    code: 7506,
+    rule: "formal-clock-domain-crossing-unsafe",
+    severity: "error",
+    message: (modelName: string, detail: string) =>
+      `Unsafe synchronous clock-domain crossing or sample/hold freshness violation in '${modelName}': '${detail}'.`,
+  },
+  FORMAL_STATE_MACHINE_LIVELOCK: {
+    code: 7507,
+    rule: "formal-state-machine-livelock",
+    severity: "warning",
+    message: (modelName: string, detail: string) =>
+      `State machine livelock or non-progressing cycle detected in '${modelName}': '${detail}'.`,
   },
   FORMAL_PHYSICAL_BOUND_FLOWPIPE: {
     code: 7601,

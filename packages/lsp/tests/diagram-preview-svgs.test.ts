@@ -170,9 +170,15 @@ describe("Headless Diagram Preview SVGs & Connected Curated Package Examples", (
 
     const spiceMeta = CURATED_PACKAGE_FALLBACKS["SPICE-Standard"];
     assert.ok(spiceMeta, "Expected curated fallback for SPICE-Standard");
+    assert.ok(spiceMeta.files["diodes.lib"], "Expected native SPICE diodes.lib in SPICE-Standard");
+    assert.ok(spiceMeta.files["opamps.lib"], "Expected native SPICE opamps.lib in SPICE-Standard");
+    assert.ok(
+      spiceMeta.files["examples/SallenKeyFilter.cir"],
+      "Expected native SPICE SallenKeyFilter.cir example in SPICE-Standard",
+    );
+    assert.equal(spiceMeta.files["SPICE/package.mo"], undefined, "SPICE-Standard should not embed Modelica .mo stubs");
     const spicePkg = Object.values(spiceMeta.files).join("\n");
-    assert.ok(spicePkg.includes("model ActiveClampStage"));
-    assert.ok(spicePkg.includes("Placement(transformation("));
-    assert.ok(spicePkg.includes("connect(nmos1.d, clampDiode.p)"));
+    assert.ok(spicePkg.includes(".MODEL D1N4148"));
+    assert.ok(spicePkg.includes(".SUBCKT LM741"));
   });
 });

@@ -239,17 +239,16 @@ export function createOnDidChangeContentHandler(
       (plugin?.id === "step" || /\.(step|stp|p21)$/i.test(uri)) && change.document.getText().length > 32_768;
     const hasCustomValidator = Boolean(plugin?.customHandlers?.validate);
     if (isCfd || isFea || isLargeStep || hasCustomValidator) {
+      const hasPriorSyntaxErrors = (lastSyntaxErrorsCount.get(uri) ?? 0) > 0;
+      const delayMs = hasCustomValidator ? (hasPriorSyntaxErrors ? 25 : 60) : 100;
       activeSyntaxDebounceTimers.set(
         uri,
-        setTimeout(
-          async () => {
-            activeSyntaxDebounceTimers.delete(uri);
-            if ((validationService.documentRevisions.get(uri) ?? 0) !== currentRevision) return;
-            const latestDoc = documents.get(uri);
-            await validationService.validateTextDocument(latestDoc ?? change.document);
-          },
-          hasCustomValidator ? 60 : 100,
-        ),
+        setTimeout(async () => {
+          activeSyntaxDebounceTimers.delete(uri);
+          if ((validationService.documentRevisions.get(uri) ?? 0) !== currentRevision) return;
+          const latestDoc = documents.get(uri);
+          await validationService.validateTextDocument(latestDoc ?? change.document);
+        }, delayMs),
       );
       return;
     }
@@ -309,11 +308,13 @@ export function createOnDidChangeContentHandler(
           const prevSemantic = validationService.lastSemanticDiagnostics.get(uri) || [];
           const hadFastDiag = lastCount > 0 || prevSemantic.some(isFastSyntaxOrCstDiagnostic);
 
+          const langId = plugin?.id ?? (change.document.languageId || "modelica");
           // Surface fast syntax and WASM CST lint errors: clear immediately when 0, debounce by 40ms when editing
           if (fastDiags.length === 0 && hadFastDiag) {
             lastSyntaxErrorsCount.set(uri, 0);
             const cachedSemantic = validationService.applyDiagnosticFilters(
               prevSemantic.filter((d) => !isFastSyntaxOrCstDiagnostic(d)),
+              { text, langId, uri },
             );
             validationService.lastSemanticDiagnostics.set(uri, cachedSemantic);
             connection.sendDiagnostics({ uri, diagnostics: cachedSemantic });
@@ -329,6 +330,7 @@ export function createOnDidChangeContentHandler(
                 );
                 const allDiags = validationService.applyDiagnosticFilters(
                   deduplicateAllDiagnostics([...fastDiags, ...cachedSemantic]),
+                  { text, langId, uri },
                 );
                 validationService.lastSemanticDiagnostics.set(uri, allDiags);
                 connection.sendDiagnostics({ uri, diagnostics: allDiags });

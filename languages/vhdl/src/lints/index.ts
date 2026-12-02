@@ -4,7 +4,7 @@
  * Static Analysis & Linter Engine for `@modelscript/vhdl` (`VHDL1001`–`VHDL5006`).
  */
 
-import { VhdlErrorCode, type VhdlDiagnostic } from "../errors.js";
+import { VhdlErrorCode, type VhdlDiagnostic, type VhdlDiagnosticTag, type VhdlRelatedLocation } from "../errors.js";
 import { computeRangeWidth, parseVhdl } from "../parser/vhdl-parser.js";
 import type {
   VhdlArchitecture,
@@ -40,11 +40,29 @@ const BUILTIN_IDENTS = new Set([
   "resize",
 ]);
 
+function spanToRelated(span: VhdlSpan, message: string): VhdlRelatedLocation {
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.line,
+    col: span.column,
+    endLine: span.endLine,
+    endCol: span.endColumn,
+  };
+}
+
 function makeDiag(
-  spec: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
+  spec: {
+    code: number;
+    id: string;
+    rule: string;
+    severity: "error" | "warning" | "info";
+    tags?: readonly VhdlDiagnosticTag[] | undefined;
+  },
   message: string,
   span: VhdlSpan,
   entityName?: string,
+  relatedInformation?: VhdlRelatedLocation[] | undefined,
 ): VhdlDiagnostic {
   return {
     code: spec.code,
@@ -59,6 +77,8 @@ function makeDiag(
     startOffset: span.startOffset,
     endOffset: span.endOffset,
     entityName,
+    ...(spec.tags && spec.tags.length > 0 ? { tags: [...spec.tags] } : {}),
+    ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
   };
 }
 
@@ -263,34 +283,40 @@ export function lintVhdl(input: VhdlDesignFile | string): VhdlDiagnostic[] {
     }
 
     // VHDL2001: Duplicate generics & ports
-    const seen = new Set<string>();
+    const seen = new Map<string, VhdlSpan>();
     for (const g of ent.generics) {
       const k = g.name.toLowerCase();
-      if (seen.has(k)) {
+      const prevSpan = seen.get(k);
+      if (prevSpan) {
         diags.push(
           makeDiag(
             VhdlErrorCode.DUPLICATE_DECLARATION,
             VhdlErrorCode.DUPLICATE_DECLARATION.message("generic", g.name, ent.name),
             g.span,
             ent.name,
+            [spanToRelated(prevSpan, `Previous declaration of '${g.name}'.`)],
           ),
         );
+      } else {
+        seen.set(k, g.span);
       }
-      seen.add(k);
     }
     for (const p of ent.ports) {
       const k = p.name.toLowerCase();
-      if (seen.has(k)) {
+      const prevSpan = seen.get(k);
+      if (prevSpan) {
         diags.push(
           makeDiag(
             VhdlErrorCode.DUPLICATE_DECLARATION,
             VhdlErrorCode.DUPLICATE_DECLARATION.message("port", p.name, ent.name),
             p.span,
             ent.name,
+            [spanToRelated(prevSpan, `Previous declaration of '${p.name}'.`)],
           ),
         );
+      } else {
+        seen.set(k, p.span);
       }
-      seen.add(k);
     }
   }
 
@@ -389,20 +415,23 @@ function lintArchitecture(
     }
   }
 
-  const seenArchDecls = new Set<string>();
+  const seenArchDecls = new Map<string, VhdlSpan>();
   for (const s of arch.signals) {
     const k = s.name.toLowerCase();
-    if (seenArchDecls.has(k) || ports.has(k)) {
+    const prevSpan = seenArchDecls.get(k) ?? ports.get(k)?.span;
+    if (prevSpan) {
       diags.push(
         makeDiag(
           VhdlErrorCode.DUPLICATE_DECLARATION,
           VhdlErrorCode.DUPLICATE_DECLARATION.message("signal", s.name, arch.name),
           s.span,
           arch.entityName,
+          [spanToRelated(prevSpan, `Previous declaration of '${s.name}'.`)],
         ),
       );
+    } else {
+      seenArchDecls.set(k, s.span);
     }
-    seenArchDecls.add(k);
     signals.set(k, s);
     declared.add(k);
     typeByName.set(k, s.type);
@@ -411,17 +440,20 @@ function lintArchitecture(
 
   for (const c of arch.constants) {
     const k = c.name.toLowerCase();
-    if (seenArchDecls.has(k)) {
+    const prevSpan = seenArchDecls.get(k);
+    if (prevSpan) {
       diags.push(
         makeDiag(
           VhdlErrorCode.DUPLICATE_DECLARATION,
           VhdlErrorCode.DUPLICATE_DECLARATION.message("constant", c.name, arch.name),
           c.span,
           arch.entityName,
+          [spanToRelated(prevSpan, `Previous declaration of '${c.name}'.`)],
         ),
       );
+    } else {
+      seenArchDecls.set(k, c.span);
     }
-    seenArchDecls.add(k);
     declared.add(k);
     if (c.type.width !== undefined) widths.set(k, c.type.width);
   }
@@ -434,7 +466,7 @@ function lintArchitecture(
   }
 
   const componentsByLower = new Map(arch.components.map((c) => [c.name.toLowerCase(), c]));
-  const driverCounts = new Map<string, { count: number; span: VhdlSpan; name: string }>();
+  const driverCounts = new Map<string, { count: number; span: VhdlSpan; spans: VhdlSpan[]; name: string }>();
   const readSignals = new Set<string>();
 
   const recordDriver = (name: string, span: VhdlSpan): void => {
@@ -442,8 +474,9 @@ function lintArchitecture(
     const cur = driverCounts.get(k);
     if (cur) {
       cur.count++;
+      cur.spans.push(span);
     } else {
-      driverCounts.set(k, { count: 1, span, name });
+      driverCounts.set(k, { count: 1, span, spans: [span], name });
     }
   };
 
@@ -607,33 +640,38 @@ function lintArchitecture(
       }
     } else if (stmt.kind === "process") {
       const procLabel = stmt.label ?? `process@${stmt.span.line}`;
-      const localVars = new Set<string>();
+      const localVars = new Map<string, VhdlSpan>();
       const localWidths = new Map(widths);
 
       for (const v of stmt.variables) {
         const k = v.name.toLowerCase();
-        if (localVars.has(k)) {
+        const prevSpan = localVars.get(k);
+        if (prevSpan) {
           diags.push(
             makeDiag(
               VhdlErrorCode.DUPLICATE_DECLARATION,
               VhdlErrorCode.DUPLICATE_DECLARATION.message("variable", v.name, procLabel),
               v.span,
               arch.entityName,
+              [spanToRelated(prevSpan, `Previous declaration of '${v.name}'.`)],
             ),
           );
+        } else {
+          localVars.set(k, v.span);
         }
-        localVars.add(k);
         if (v.type.width !== undefined) localWidths.set(k, v.type.width);
       }
       for (const c of stmt.constants) {
-        localVars.add(c.name.toLowerCase());
+        if (!localVars.has(c.name.toLowerCase())) {
+          localVars.set(c.name.toLowerCase(), c.span);
+        }
       }
 
       const procDriven = new Set<string>();
       const procReads = new Set<string>();
 
       const walkSeq = (seqStmts: VhdlSeqStmt[], loopVars: Set<string>): void => {
-        const scope = new Set([...localVars, ...loopVars]);
+        const scope = new Set([...localVars.keys(), ...loopVars]);
         for (const s of seqStmts) {
           if (s.kind === "signalAssign") {
             procDriven.add(s.target.name.toLowerCase());
@@ -751,6 +789,7 @@ function lintArchitecture(
             VhdlErrorCode.MULTIPLE_DRIVERS_UNRESOLVED.message(info.name, tRef.name, info.count),
             info.span,
             arch.entityName,
+            info.spans.slice(1).map((sp) => spanToRelated(sp, `Additional concurrent driver on '${info.name}'.`)),
           ),
         );
       }

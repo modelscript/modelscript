@@ -70,6 +70,8 @@ export const simpackLanguage = language({
 
   conflicts: ($) => [[$["GenericCard"]!, $["Identifier"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) => repeat(choice($["CardStatement"]!, $["Comment"]!)),
 

@@ -27,7 +27,19 @@ describe("@modelscript/ihex LSP, Diagram SVG & React UI Suite", () => {
     assert.equal(validateIhex(sampleHex, "fw.hex").length, 0);
 
     const badDiags = validateIhex(":0000000100\n", "bad.hex");
-    assert.ok(badDiags.some((d) => d.code === "IHEX2001"));
+    const checksumDiag = badDiags.find((d) => d.code === "IHEX2001");
+    assert.ok(checksumDiag);
+    assert.equal(checksumDiag.rule, "checksum-mismatch");
+
+    const afterEofDiags = validateIhex(":00000001FF\n:01000000AA55\n:00000001FF\n", "after-eof.hex");
+    const afterEof = afterEofDiags.find((d) => d.code === "IHEX4002");
+    assert.ok(afterEof);
+    assert.deepEqual(afterEof.tags, ["unnecessary"]);
+    assert.equal(afterEof.relatedInformation?.[0]?.line, 1);
+    const dupEof = afterEofDiags.find((d) => d.code === "IHEX4003");
+    assert.ok(dupEof);
+    assert.deepEqual(dupEof.tags, ["unnecessary"]);
+    assert.equal(dupEof.relatedInformation?.[0]?.line, 1);
 
     const symbols = getIhexDocumentSymbols(sampleHex, "fw.hex");
     assert.equal(symbols.length, 1);

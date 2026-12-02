@@ -217,6 +217,8 @@ export interface ModelScriptLspSettings {
         maxNumberOfProblems?: number | undefined;
         disabledRules?: string[] | undefined;
         crossDomainDrift?: "error" | "warning" | "information" | "off" | undefined;
+        lintProfile?: "default" | "relaxed" | "strict" | "misra" | undefined;
+        unnecessaryAsHint?: boolean | undefined;
         formalVerificationOnSave?: boolean | undefined;
         daeSingularityCheck?: boolean | undefined;
       }

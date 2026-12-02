@@ -685,7 +685,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
   const [drcPreset, setDrcPreset] = useState<"standard" | "hdi">("standard");
   const [autoRoute, setAutoRoute] = useState<boolean>(true);
   const [layerPeelMm, setLayerPeelMm] = useState<number>(0);
-  const [showVrSignoffOverlays, setShowVrSignoffOverlays] = useState<boolean>(true);
+  const [showVrSignoffOverlays, setShowVrSignoffOverlays] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<OutputTab>("gerber");
   const [supplyQty, setSupplyQty] = useState<number>(10);
   const [nyquistGHz, setNyquistGHz] = useState<number>(5);
@@ -914,16 +914,18 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
 
   const palette = useMemo(
     () => ({
-      bg: isDark ? "#0d1117" : "#ffffff",
-      surface: isDark ? "#161b22" : "#f6f8fa",
-      border: isDark ? "#30363d" : "#d0d7de",
-      text: isDark ? "#e6edf3" : "#1f2328",
-      muted: isDark ? "#8b949e" : "#656d76",
-      accent: isDark ? "#3fb950" : "#1a7f37",
-      accentSoft: isDark ? "rgba(63, 185, 80, 0.14)" : "rgba(26, 127, 55, 0.10)",
-      warn: isDark ? "#d29922" : "#9a6700",
-      err: isDark ? "#f85149" : "#cf222e",
-      codeBg: isDark ? "#0b0f14" : "#f3f4f6",
+      bg: isDark ? "var(--ms-bg, #0d1117)" : "var(--ms-bg, #ffffff)",
+      surface: isDark ? "var(--ms-bg-alt, #161b22)" : "var(--ms-bg-alt, #f6f8fa)",
+      border: isDark ? "var(--ms-border, #30363d)" : "var(--ms-border, #d0d7de)",
+      text: isDark ? "var(--ms-text-1, #e6edf3)" : "var(--ms-text-1, #1f2328)",
+      muted: isDark ? "var(--ms-text-2, #8b949e)" : "var(--ms-text-2, #656d76)",
+      accent: isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)",
+      accentSoft: isDark
+        ? "var(--ms-status-pass-bg, rgba(52, 211, 153, 0.14))"
+        : "var(--ms-status-pass-bg, rgba(5, 150, 105, 0.10))",
+      warn: isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)",
+      err: isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)",
+      codeBg: isDark ? "var(--ms-bg-soft, #0b0f14)" : "var(--ms-bg-soft, #f3f4f6)",
     }),
     [isDark],
   );
@@ -951,9 +953,12 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
   return (
     <div
       style={{
+        flex: 1,
+        minHeight: 0,
         height: "100%",
         width: "100%",
         overflowY: "auto",
+        boxSizing: "border-box",
         background: palette.bg,
         color: palette.text,
         padding: "14px 16px",
@@ -1079,6 +1084,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                 VR Signoff Pins
               </label>
               <select
+                aria-label="DRC Rule Preset"
                 value={drcPreset}
                 onChange={(e) => setDrcPreset(e.target.value as "standard" | "hdi")}
                 style={{

@@ -1020,11 +1020,24 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
       ) {
         const sByte = exprStartByte + idx;
         const eByte = exprStartByte + end;
+        const declInfo = outputs.get(varName) ?? locals.get(varName);
         results.push(
           warning(ModelicaErrorCode.UNINITIALIZED_VARIABLE_READ.message(varName), {
             startOffset: sByte,
             endOffset: eByte,
             code: ModelicaErrorCode.UNINITIALIZED_VARIABLE_READ.code,
+            rule: ModelicaErrorCode.UNINITIALIZED_VARIABLE_READ.rule,
+            ...(declInfo && declInfo.endOffset > declInfo.startOffset
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Variable '${varName}' declared here without default value.`,
+                      startOffset: declInfo.startOffset,
+                      endOffset: declInfo.endOffset,
+                    },
+                  ],
+                }
+              : {}),
           }),
         );
       }
@@ -1063,6 +1076,7 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
   ): StmtAnalysis => {
     let cur = new Set(inAssigned);
     let reachable = true;
+    let terminatingStmt: ParsedStatement | null = null;
     const breakStates: Set<string>[] = [];
 
     for (let i = 0; i < stmts.length; i++) {
@@ -1075,6 +1089,19 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
             startOffset: stmt.startOffset,
             endOffset: stmt.endOffset,
             code: ModelicaErrorCode.UNREACHABLE_STATEMENT.code,
+            rule: ModelicaErrorCode.UNREACHABLE_STATEMENT.rule,
+            tags: ["unnecessary"],
+            ...(terminatingStmt && terminatingStmt.endOffset > terminatingStmt.startOffset
+              ? {
+                  relatedInformation: [
+                    {
+                      message: "Control flow terminates here before reaching subsequent statements.",
+                      startOffset: terminatingStmt.startOffset,
+                      endOffset: terminatingStmt.endOffset,
+                    },
+                  ],
+                }
+              : {}),
           }),
         );
         break;
@@ -1091,15 +1118,29 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
                   startOffset: stmt.startOffset,
                   endOffset: stmt.endOffset,
                   code: ModelicaErrorCode.OUTPUT_NOT_DEFINITELY_ASSIGNED.code,
+                  rule: ModelicaErrorCode.OUTPUT_NOT_DEFINITELY_ASSIGNED.rule,
+                  ...(outInfo.endOffset > outInfo.startOffset
+                    ? {
+                        relatedInformation: [
+                          {
+                            message: `Output '${outName}' declared here.`,
+                            startOffset: outInfo.startOffset,
+                            endOffset: outInfo.endOffset,
+                          },
+                        ],
+                      }
+                    : {}),
                 }),
               );
             }
           }
         }
         reachable = false;
+        terminatingStmt = stmt;
       } else if (stmt.kind === "break") {
         breakStates.push(new Set(cur));
         reachable = false;
+        terminatingStmt = stmt;
       } else if (stmt.kind === "assignment") {
         // Check reads on RHS first
         if (stmt.valExpr) {
@@ -1173,6 +1214,7 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
 
         if (fallThrough.length === 0) {
           reachable = false;
+          terminatingStmt = stmt;
         } else {
           let intersected = new Set(fallThrough[0]!);
           for (let k = 1; k < fallThrough.length; k++) {
@@ -1229,6 +1271,7 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
           for (const bs of loopRes.breakStates) exitStates.push(bs);
           if (exitStates.length === 0) {
             reachable = false;
+            terminatingStmt = stmt;
           } else {
             let intersected = new Set(exitStates[0]!);
             for (let k = 1; k < exitStates.length; k++) {
@@ -1253,6 +1296,7 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
           // `while true` only exits through `break`; the state after the loop is the meet of all break states.
           if (whileRes.breakStates.length === 0) {
             reachable = false;
+            terminatingStmt = stmt;
           } else {
             let intersected = new Set(whileRes.breakStates[0]!);
             for (let k = 1; k < whileRes.breakStates.length; k++) {
@@ -1286,6 +1330,7 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
         checkExprReads(stmt.rawText, stmt.startOffset, cur, activeLoopVars);
         if (isAbortCallStatement(stmt.rawText)) {
           reachable = false;
+          terminatingStmt = stmt;
         }
       }
     }
@@ -1321,6 +1366,7 @@ export function runModelicaCfaAnalysis(_db: QueryDB, self: SymbolEntry, cst: unk
             startOffset: outInfo.startOffset,
             endOffset: outInfo.endOffset,
             code: ModelicaErrorCode.OUTPUT_NOT_DEFINITELY_ASSIGNED.code,
+            rule: ModelicaErrorCode.OUTPUT_NOT_DEFINITELY_ASSIGNED.rule,
           }),
         );
       }

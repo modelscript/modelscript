@@ -161,6 +161,7 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -168,20 +169,26 @@ export const StepPanel: React.FC<LanguagePanelProps> = ({
             gap: "6px",
           }}
         >
-          {relations.map((rel, idx) => (
-            <div
-              key={idx}
-              style={{
-                padding: "7px 10px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-              }}
-            >
-              {rel.parentPartId} → {rel.childPartId}
+          {relations.length === 0 ? (
+            <div style={{ padding: "28px 16px", textAlign: "center", color: "var(--ms-text-2)" }}>
+              {computed.error ?? "No STEP NAUO assembly relations parsed."}
             </div>
-          ))}
+          ) : (
+            relations.map((rel, idx) => (
+              <div
+                key={idx}
+                style={{
+                  padding: "7px 10px",
+                  borderRadius: "6px",
+                  background: "var(--ms-bg-alt)",
+                  border: "1px solid var(--ms-border)",
+                  fontFamily: "var(--ms-font-mono)",
+                }}
+              >
+                {rel.parentPartId} → {rel.childPartId}
+              </div>
+            ))
+          )}
         </div>
       )}
 

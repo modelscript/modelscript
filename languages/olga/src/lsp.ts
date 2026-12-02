@@ -60,8 +60,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1=Error, 2=Warning, 3=Info, 4=Hint
   code?: string | number | undefined;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -72,57 +86,93 @@ export interface LspHover {
   range?: LspRange | undefined;
 }
 
-const DEFAULT_RANGE: LspRange = {
-  start: { line: 0, character: 0 },
-  end: { line: 0, character: 0 },
-};
+function trimmedSpanOnLine(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function findNeedleSpan(lines: string[], needle: string | undefined): LspRange {
+  if (needle) {
+    const found = lines.findIndex((l) => l.includes(needle));
+    if (found >= 0) {
+      const idx = lines[found]!.indexOf(needle);
+      return {
+        start: { line: found, character: idx },
+        end: { line: found, character: idx + Math.max(1, needle.length) },
+      };
+    }
+  }
+  const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+  return trimmedSpanOnLine(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
+}
 
 /**
  * Validates an OLGA document and produces LSP diagnostics.
  */
 export function validateOlga(content: string, _uri: string = "model.genkey"): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   try {
     const model = parseOlga(content);
     const rawDiags = lintOlgaModel(model);
-    const lines = content.split(/\r?\n/);
+    const lineOffsets = computeOlgaLineOffsets(content);
 
     return rawDiags.map((d) => {
-      const hint = d.message.match(/'([^']+)'/)?.[1];
-      let lineIdx = 0;
-      let startChar = 0;
-      let endChar = 1;
-      if (hint) {
-        const found = lines.findIndex((l) => l.includes(hint));
-        if (found >= 0) {
-          lineIdx = found;
-          startChar = lines[found]!.indexOf(hint);
-          endChar = startChar + hint.length;
-        }
-      }
-      if (endChar <= startChar || (!hint && lines.length > 0)) {
+      let range: LspRange;
+      if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+        range = {
+          start: olgaOffsetToPosition(d.startOffset, lineOffsets),
+          end: olgaOffsetToPosition(d.endOffset, lineOffsets),
+        };
+      } else if (d.line !== undefined) {
+        const lineIdx = Math.max(0, d.line - 1);
         const lt = lines[lineIdx] ?? "";
-        while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
-        const tok = lt.slice(startChar).match(/^[^\s=,;]+/);
-        endChar = Math.min(lt.length, startChar + (tok ? tok[0].length : 1));
-      }
-      return {
-        range: {
+        const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : Math.max(0, lt.search(/\S/));
+        const endLine = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
+        const endLt = lines[endLine] ?? "";
+        const endChar =
+          d.endCol !== undefined
+            ? Math.max(0, d.endCol - 1)
+            : endLine === lineIdx
+              ? Math.max(startChar + 1, lt.trimEnd().length)
+              : Math.max(1, endLt.trimEnd().length);
+        range = {
           start: { line: lineIdx, character: startChar },
-          end: { line: lineIdx, character: Math.max(startChar + 1, endChar) },
-        },
+          end: { line: endLine, character: endLine === lineIdx ? Math.max(startChar + 1, endChar) : endChar },
+        };
+      } else {
+        const hint = d.target ?? d.message.match(/'([^']+)'/)?.[1];
+        range = findNeedleSpan(lines, hint);
+      }
+
+      return {
+        range,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.code,
+        rule: d.rule,
         source: "modelscript-olga",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: DEFAULT_RANGE,
+        range: trimmedSpanOnLine(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "M7600",
+        rule: "parse-error",
         source: "modelscript-olga",
         message: `OLGA syntax / deck parse error: ${msg}`,
       },
@@ -130,45 +180,49 @@ export function validateOlga(content: string, _uri: string = "model.genkey"): Ls
   }
 }
 
-function extractFlowpathSymbols(fp: OlgaFlowpath): LspDocumentSymbol {
+function extractFlowpathSymbols(fp: OlgaFlowpath, lines: string[]): LspDocumentSymbol {
   const children: LspDocumentSymbol[] = [];
 
   for (const pipe of fp.pipes) {
+    const pipeRange = findNeedleSpan(lines, pipe.label);
     children.push({
       name: pipe.label,
       detail: `Pipe (L=${pipe.length}m, D=${pipe.diameter}m, cells=${pipe.discretization})`,
       kind: LspSymbolKind.Field,
-      range: DEFAULT_RANGE,
-      selectionRange: DEFAULT_RANGE,
+      range: pipeRange,
+      selectionRange: pipeRange,
     });
   }
 
   for (const valve of fp.valves) {
+    const valveRange = findNeedleSpan(lines, valve.name);
     children.push({
       name: valve.name,
       detail: `Valve (opening=${valve.opening}, pos=${valve.position}m)`,
       kind: LspSymbolKind.Variable,
-      range: DEFAULT_RANGE,
-      selectionRange: DEFAULT_RANGE,
+      range: valveRange,
+      selectionRange: valveRange,
     });
   }
 
   for (const hex of fp.heatExchangers ?? []) {
+    const hexRange = findNeedleSpan(lines, hex.name);
     children.push({
       name: hex.name,
       detail: `HeatExchanger (pos=${hex.position}m, duty=${hex.dutyKw ?? 0}kW)`,
       kind: LspSymbolKind.Property,
-      range: DEFAULT_RANGE,
-      selectionRange: DEFAULT_RANGE,
+      range: hexRange,
+      selectionRange: hexRange,
     });
   }
 
+  const fpRange = findNeedleSpan(lines, fp.name);
   return {
     name: fp.name,
     detail: `Flowpath (${fp.pipes.length} pipes, ${fp.valves.length} valves)`,
     kind: LspSymbolKind.Class,
-    range: DEFAULT_RANGE,
-    selectionRange: DEFAULT_RANGE,
+    range: fpRange,
+    selectionRange: fpRange,
     children: children.length > 0 ? children : undefined,
   };
 }
@@ -179,29 +233,38 @@ function extractFlowpathSymbols(fp: OlgaFlowpath): LspDocumentSymbol {
 export function getOlgaDocumentSymbols(content: string, _uri: string = "model.genkey"): LspDocumentSymbol[] {
   try {
     const model = parseOlga(content);
+    const lines = content.split(/\r?\n/);
     const children: LspDocumentSymbol[] = [];
 
     for (const fp of model.flowpaths) {
-      children.push(extractFlowpathSymbols(fp));
+      children.push(extractFlowpathSymbols(fp, lines));
     }
 
     for (const node of model.nodes) {
+      const nodeRange = findNeedleSpan(lines, node.name);
       children.push({
         name: node.name,
         detail: `Node [${node.type}] (P=${((node.pressure ?? 0) / 1e5).toFixed(1)} bar)`,
         kind: LspSymbolKind.Interface,
-        range: DEFAULT_RANGE,
-        selectionRange: DEFAULT_RANGE,
+        range: nodeRange,
+        selectionRange: nodeRange,
       });
     }
+
+    const lastLineIdx = Math.max(0, lines.length - 1);
+    const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
+    const rootRange: LspRange = {
+      start: { line: 0, character: 0 },
+      end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
+    };
 
     return [
       {
         name: model.title || model.flowpaths[0]?.name || "OlgaCase",
         detail: `OLGA Simulation (${model.flowpaths.length} flowpaths, ${model.nodes.length} nodes)`,
         kind: LspSymbolKind.Package,
-        range: DEFAULT_RANGE,
-        selectionRange: DEFAULT_RANGE,
+        range: rootRange,
+        selectionRange: findNeedleSpan(lines, model.title || model.flowpaths[0]?.name),
         children: children.length > 0 ? children : undefined,
       },
     ];

@@ -71,12 +71,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -95,32 +109,54 @@ export interface LspCompletionItem {
   insertText?: string | undefined;
 }
 
-function toLspRange(r: FebioSourceRange): LspRange {
+function toLspRange(r: FebioSourceRange, lines?: string[]): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const rawStart = lines?.[startLine] ?? "";
+  const firstNonWs = rawStart.search(/\S/);
+  const startChar = r.startColumn > 1 ? Math.max(0, r.startColumn - 1) : firstNonWs >= 0 ? firstNonWs : 0;
+  const endLine = Math.max(startLine, r.endLine - 1);
+  let endChar = Math.max(0, r.endColumn - 1);
+  if (endLine === startLine && endChar <= startChar) {
+    if (r.endOffset > r.startOffset) {
+      const trimmedEnd = rawStart.trimEnd().length;
+      endChar = Math.min(Math.max(startChar + 1, trimmedEnd), startChar + (r.endOffset - r.startOffset));
+    } else {
+      const trimmedEnd = rawStart.trimEnd().length;
+      endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, rawStart.length);
+    }
+  }
   return {
     start: {
-      line: Math.max(0, r.startLine - 1),
-      character: Math.max(0, r.startColumn - 1),
+      line: startLine,
+      character: startChar,
     },
     end: {
-      line: Math.max(0, r.endLine - 1),
-      character: Math.max(0, r.endColumn - 1),
+      line: endLine,
+      character: endChar,
     },
   };
 }
 
 export function validateFebio(content: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
+  const lines = content.split(/\r?\n/);
   let doc: FebioDocument;
   try {
     doc = parseFebio(content, undefined, { cstTree });
   } catch (err: unknown) {
+    const firstLine = lines[0] ?? "";
+    const firstNonWs = firstLine.search(/\S/);
+    const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+    const trimmedEnd = firstLine.trimEnd().length;
+    const endChar = trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, firstLine.length);
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: 0, character: startChar },
+          end: { line: 0, character: endChar },
         },
         severity: 1,
         code: "M9400",
+        rule: "syntax-error",
         source: "febio-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -134,11 +170,16 @@ export function validateFebio(content: string, cstTree?: { rootNode?: unknown } 
     else if (d.severity === "info") sev = 3;
 
     return {
-      range: toLspRange(d.range),
+      range: toLspRange(d.range, lines),
       severity: sev,
       code: d.code,
       source: "febio-linter",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

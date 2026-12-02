@@ -37,6 +37,7 @@ export * from "./parser/kicad-parser.js";
 export * from "./plot-svg.js";
 export * from "./project.js";
 export * from "./schematic-netlist.js";
+export * from "./stdlib/kicad-std-lib.js";
 export * from "./supply-chain.js";
 export * from "./types.js";
 export * from "./vr-edit-session.js";

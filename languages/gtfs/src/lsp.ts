@@ -18,6 +18,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number | string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -41,29 +43,37 @@ export function validateGtfs(text: string): LspDiagnostic[] {
     const diags = lintGtfs(feed);
     const lines = text.split(/\r?\n/);
     return diags.map((d) => {
-      const lineIdx = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
-      const lt = lines[lineIdx] ?? "";
+      const startLine = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+      const endLine = Math.min(Math.max(startLine, (d.endLine ?? d.line) - 1), Math.max(0, lines.length - 1));
+      const lt = lines[startLine] ?? "";
       let sChar = 0;
       while (sChar < lt.length && (lt[sChar] === " " || lt[sChar] === "\t")) sChar++;
-      const tok = lt.slice(sChar).match(/^[^,\s]+/);
-      const eChar = Math.min(lt.length, sChar + (tok ? tok[0].length : 1));
+      const startChar = d.column ? Math.max(0, d.column - 1) : sChar;
+      const endLt = lines[endLine] ?? "";
+      const endChar = d.endColumn
+        ? Math.max(endLine === startLine ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, endLt.trimEnd().length);
       return {
         range: {
-          start: { line: lineIdx, character: sChar },
-          end: { line: lineIdx, character: eChar },
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: `GTFS${d.code}`,
+        rule: d.rule,
+        ...(d.tags ? { tags: d.tags } : {}),
         source: "gtfs",
         message: d.message,
       };
     });
   } catch (err) {
+    const firstLine = (text.split(/\r?\n/)[0] ?? "").trimEnd();
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: { start: { line: 0, character: 0 }, end: { line: 0, character: Math.max(1, firstLine.length) } },
         severity: 1,
         code: "GTFS1001",
+        rule: "gtfs-parse-error",
         source: "gtfs",
         message: err instanceof Error ? err.message : String(err),
       },

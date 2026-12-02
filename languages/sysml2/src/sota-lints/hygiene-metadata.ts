@@ -209,42 +209,44 @@ export function checkUnusedImportAndPrivateMember(db: QueryDB, self: SymbolEntry
       return null;
     }
 
-    const candidateNames = new Set<string>();
-    if (targetSym.name) candidateNames.add(targetSym.name);
-    if (isWildcard || targetSym.kind === "Package") {
-      const collectExported = (container: SymbolEntry, depth: number) => {
-        if (depth > 6) return;
-        for (const ch of db.childrenOf(container.id)) {
-          if (!isDeclarationEntry(ch) || !ch.name || ch.name === "<anonymous>") continue;
-          if (extractDeclaredVisibility(db, ch) === "private") continue;
-          candidateNames.add(ch.name);
-          if (ch.kind === "Package" || ch.kind === "Enumeration") {
-            collectExported(ch, depth + 1);
-          }
-        }
-      };
-      collectExported(targetSym, 0);
-    }
-
     const encSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
     const scopeStart = encSym ? encSym.startOffset : 0;
     const scopeEnd = encSym ? encSym.endOffset : Number.POSITIVE_INFINITY;
-
-    for (const cand of candidateNames) {
+    const isUsedOutsideImport = (cand: string): boolean => {
       const spans = index.identSpans.get(cand);
-      if (!spans) continue;
-      const usedOutsideImport = spans.some(
+      if (!spans) return false;
+      return spans.some(
         (sp) =>
           sp.uri === selfUri &&
           sp.start >= scopeStart &&
           sp.end <= scopeEnd &&
           (sp.end <= self.startOffset || sp.start >= self.endOffset),
       );
-      if (usedOutsideImport) return null;
+    };
+
+    if (targetSym.name && isUsedOutsideImport(targetSym.name)) return null;
+
+    if (isWildcard || targetSym.kind === "Package") {
+      const targetIsUser = isUserWorkspaceSymbol(targetSym);
+      const checkExported = (container: SymbolEntry, depth: number): boolean => {
+        if (depth > (targetIsUser ? 6 : 2)) return false;
+        for (const ch of db.childrenOf(container.id)) {
+          if (!isDeclarationEntry(ch) || !ch.name || ch.name === "<anonymous>") continue;
+          if (targetIsUser && extractDeclaredVisibility(db, ch) === "private") continue;
+          if (isUsedOutsideImport(ch.name)) return true;
+          if (ch.kind === "Package" || ch.kind === "Enumeration") {
+            if (checkExported(ch, depth + 1)) return true;
+          }
+        }
+        return false;
+      };
+      if (checkExported(targetSym, 0)) return null;
     }
 
     const displayTarget = isWildcard ? `${cleanPath}::*` : cleanPath;
-    return emitDiag(db, self, SysML2ErrorCode.UNUSED_IMPORT_OR_PRIVATE_MEMBER, ["import", displayTarget]);
+    return emitDiag(db, self, SysML2ErrorCode.UNUSED_IMPORT_OR_PRIVATE_MEMBER, ["import", displayTarget], null, {
+      tags: ["unnecessary"],
+    });
   }
 
   // 2. Unused `private` member inside a `Package` / `LibraryPackage` / `PartDefinition`
@@ -277,7 +279,9 @@ export function checkUnusedImportAndPrivateMember(db: QueryDB, self: SymbolEntry
     if (!referencedOutsideSelf) {
       const memberLabel =
         self.kind === "Definition" || self.kind === "Enumeration" ? "private definition" : "private member";
-      return emitDiag(db, self, SysML2ErrorCode.UNUSED_IMPORT_OR_PRIVATE_MEMBER, [memberLabel, self.name]);
+      return emitDiag(db, self, SysML2ErrorCode.UNUSED_IMPORT_OR_PRIVATE_MEMBER, [memberLabel, self.name], null, {
+        tags: ["unnecessary"],
+      });
     }
   }
 

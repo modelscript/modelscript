@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export * from "./analysis/advanced-formal-checks.js";
+export * from "./analysis/certified-contingency-pruner.js";
 export * from "./analysis/fast-static-checks.js";
 export * from "./analysis/formal-grid-checks.js";
+export * from "./analysis/network-solvability-certifier.js";
+export * from "./analysis/transient-cct-barrier.js";
 export * from "./builtins.js";
 export * from "./dae/index.js";
 export * from "./errors.js";

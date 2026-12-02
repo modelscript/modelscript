@@ -163,7 +163,8 @@ export const Compile: CommandModule<{}, CompileArgs> = {
       context.modelicaPath = args["modelica-path"] as string;
     }
 
-    // Auto-load root package from MODELICAPATH if specified in class name
+    // Auto-load workspace `.modelscript/packages` and root package from MODELICAPATH if specified
+    await context.loadWorkspacePackages();
     const rootName = args.name.split(".")[0];
     if (rootName) {
       await context.loadFromModelicaPath(rootName);

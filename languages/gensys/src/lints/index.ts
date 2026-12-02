@@ -5,9 +5,22 @@ import type { GensysModel } from "../types.js";
 
 export interface GensysDiagnostic {
   code: string;
-  rule?: string;
+  rule?: string | undefined;
   severity: "error" | "warning";
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export function lintGensysModel(model: GensysModel): GensysDiagnostic[] {
@@ -72,11 +85,7 @@ export function lintGensysModel(model: GensysModel): GensysDiagnostic[] {
       const p0 = model.track.points[i - 1]!;
       const p1 = model.track.points[i]!;
       const dx = p1.distance - p0.distance;
-      if (
-        dx <= 1e-6 ||
-        Math.abs(p1.cant - p0.cant) / dx > 0.05 ||
-        Math.abs(p1.curvature - p0.curvature) / dx > 0.05
-      ) {
+      if (dx <= 1e-6 || Math.abs(p1.cant - p0.cant) / dx > 0.05 || Math.abs(p1.curvature - p0.curvature) / dx > 0.05) {
         diagnostics.push({
           code: GensysErrorCode.DISCONTINUOUS_TRACK_CANT.code,
           rule: GensysErrorCode.DISCONTINUOUS_TRACK_CANT.rule,
@@ -171,4 +180,3 @@ export function lintGensysModel(model: GensysModel): GensysDiagnostic[] {
 
   return diagnostics;
 }
-

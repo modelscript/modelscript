@@ -578,8 +578,8 @@ export class NativeRuntime {
   }
 }
 export const SYNTAX_NAMES =
-  typeof ["ERROR","\"Sets\"","\"Set\"","\"SETS\"","\"SET\"","\"sets\"","\"set\"","\",\"","\";\"","\"Alias\"","\"ALIAS\"","\"alias\"","\"(\"","\")\"","\"Parameters\"","\"Parameter\"","\"PARAMETERS\"","\"PARAMETER\"","\"parameters\"","\"parameter\"","\"Scalars\"","\"Scalar\"","\"SCALARS\"","\"SCALAR\"","\"scalars\"","\"scalar\"","\"Tables\"","\"Table\"","\"TABLES\"","\"TABLE\"","\"tables\"","\"table\"","\"Positive\"","\"POSITIVE\"","\"positive\"","\"Negative\"","\"NEGATIVE\"","\"negative\"","\"Free\"","\"FREE\"","\"free\"","\"Binary\"","\"BINARY\"","\"binary\"","\"Integer\"","\"INTEGER\"","\"integer\"","\"Variables\"","\"Variable\"","\"VARIABLES\"","\"VARIABLE\"","\"variables\"","\"variable\"","\"Equations\"","\"Equation\"","\"EQUATIONS\"","\"EQUATION\"","\"equations\"","\"equation\"","\"..\"","\".\"","\"=\"","\"Model\"","\"Models\"","\"MODEL\"","\"MODELS\"","\"model\"","\"models\"","\"Solve\"","\"SOLVE\"","\"solve\"","\"using\"","\"USING\"","\"Using\"","\"lp\"","\"mip\"","\"nlp\"","\"rmip\"","\"qcp\"","\"minlp\"","\"LP\"","\"MIP\"","\"NLP\"","\"RMIP\"","\"QCP\"","\"MINLP\"","\"minimizing\"","\"maximizing\"","\"MINIMIZING\"","\"MAXIMIZING\"","\"min\"","\"max\"","\"Display\"","\"DISPLAY\"","\"display\"","\"$\"","\"/\"","\"+\"","\"-\"","\"*\"","\"**\"","\"^\"","\"sum\"","\"SUM\"","\"prod\"","\"PROD\"","\"smin\"","\"SMIN\"","\"smax\"","\"SMAX\"","/=[eElLgGnN]=/","/[A-Za-z_][A-Za-z0-9_-]*/","/[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/","/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|'[^'\\\\]*(?:\\\\.[^'\\\\]*)*'/","/\\$[oO][nN][tT][eE][xX][tT][^$]*\\$[oO][fF][fF][tT][eE][xX][tT]/","/\\*[^\\n]*/","Program","SetSection","SetDeclaration","AliasStatement","ParameterSection","ScalarSection","ParameterDeclaration","TableSection","VariableSection","VariableDeclaration","EquationSection","EquationDeclaration","EquationDefinition","AssignmentStatement","ModelStatement","SolveStatement","DisplayStatement","DomainSpec","IndexList","OptIndexList","OptDollarCondition","SlashData","DollarCondition","Expr","Term","Factor","IndexedOpExpr","_START","_(SetSection | AliasStatement | Parameter_26af9b29","_(SetSection | AliasStatement | Parameter_e97105b9","_(\"Sets\" | \"Set\" | \"SETS\" | \"SET\" | \"sets_34cd23c9","_\",\"?","_(SetDeclaration \",\"?)*","_DomainSpec?","_SlashData?","_(\"Alias\" | \"ALIAS\" | \"alias\")","_(\",\" Identifier)*","_\";\"?","_(\"Parameters\" | \"Parameter\" | \"PARAMETER_2fb8bcf3","_(ParameterDeclaration \",\"?)*","_(\"Scalars\" | \"Scalar\" | \"SCALARS\" | \"SCA_967ba403","_(\"Tables\" | \"Table\" | \"TABLES\" | \"TABLE\"_55515a09","_(Identifier | NumberLiteral | StringLiteral)","_(Identifier | NumberLiteral | StringLiteral)*","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _66f970dd","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _9db95f81","_(\"Variables\" | \"Variable\" | \"VARIABLES\" _70c2120f","_(VariableDeclaration \",\"?)*","_(\"Equations\" | \"Equation\" | \"EQUATIONS\" _21be2393","_(EquationDeclaration \",\"?)*","_((Identifier \".\" Identifier OptIndexList_53d8fa2e","_(\"Model\" | \"Models\" | \"MODEL\" | \"MODELS\"_a47a8855","_(\"Solve\" | \"SOLVE\" | \"solve\")","_(\"using\" | \"USING\" | \"Using\")","_(\"lp\" | \"mip\" | \"nlp\" | \"rmip\" | \"qcp\" |_cb1faca8","_(\"minimizing\" | \"maximizing\" | \"MINIMIZI_acc3a402","_(\"Display\" | \"DISPLAY\" | \"display\")","_(\".\" Identifier)?","_(Identifier (\".\" Identifier)? \",\"?)*","_(\",\" Identifier)*_1","_(\",\" Expr)*","_IndexList?","_(\"$\" DollarCondition)?","_(Identifier | NumberLiteral | StringLite_92790d8d","_(Identifier | NumberLiteral | StringLite_3b907de5","_((\"(\" Expr \")\") | Identifier)","_(\"+\" | \"-\" | \"$\")","_((\"+\" | \"-\" | \"$\") Term)*","_(\"*\" | \"/\" | \"**\" | \"^\")","_((\"*\" | \"/\" | \"**\" | \"^\") Factor)*","_(IndexedOpExpr | (\"-\" Factor) | (\"+\" Fac_81126301","_(\"sum\" | \"SUM\" | \"prod\" | \"PROD\" | \"smin_5e268032","_(DomainSpec | Identifier)","RelOp","Identifier","NumberLiteral","StringLiteral","BlockComment","LineComment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
-    ? ["ERROR","\"Sets\"","\"Set\"","\"SETS\"","\"SET\"","\"sets\"","\"set\"","\",\"","\";\"","\"Alias\"","\"ALIAS\"","\"alias\"","\"(\"","\")\"","\"Parameters\"","\"Parameter\"","\"PARAMETERS\"","\"PARAMETER\"","\"parameters\"","\"parameter\"","\"Scalars\"","\"Scalar\"","\"SCALARS\"","\"SCALAR\"","\"scalars\"","\"scalar\"","\"Tables\"","\"Table\"","\"TABLES\"","\"TABLE\"","\"tables\"","\"table\"","\"Positive\"","\"POSITIVE\"","\"positive\"","\"Negative\"","\"NEGATIVE\"","\"negative\"","\"Free\"","\"FREE\"","\"free\"","\"Binary\"","\"BINARY\"","\"binary\"","\"Integer\"","\"INTEGER\"","\"integer\"","\"Variables\"","\"Variable\"","\"VARIABLES\"","\"VARIABLE\"","\"variables\"","\"variable\"","\"Equations\"","\"Equation\"","\"EQUATIONS\"","\"EQUATION\"","\"equations\"","\"equation\"","\"..\"","\".\"","\"=\"","\"Model\"","\"Models\"","\"MODEL\"","\"MODELS\"","\"model\"","\"models\"","\"Solve\"","\"SOLVE\"","\"solve\"","\"using\"","\"USING\"","\"Using\"","\"lp\"","\"mip\"","\"nlp\"","\"rmip\"","\"qcp\"","\"minlp\"","\"LP\"","\"MIP\"","\"NLP\"","\"RMIP\"","\"QCP\"","\"MINLP\"","\"minimizing\"","\"maximizing\"","\"MINIMIZING\"","\"MAXIMIZING\"","\"min\"","\"max\"","\"Display\"","\"DISPLAY\"","\"display\"","\"$\"","\"/\"","\"+\"","\"-\"","\"*\"","\"**\"","\"^\"","\"sum\"","\"SUM\"","\"prod\"","\"PROD\"","\"smin\"","\"SMIN\"","\"smax\"","\"SMAX\"","/=[eElLgGnN]=/","/[A-Za-z_][A-Za-z0-9_-]*/","/[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/","/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|'[^'\\\\]*(?:\\\\.[^'\\\\]*)*'/","/\\$[oO][nN][tT][eE][xX][tT][^$]*\\$[oO][fF][fF][tT][eE][xX][tT]/","/\\*[^\\n]*/","Program","SetSection","SetDeclaration","AliasStatement","ParameterSection","ScalarSection","ParameterDeclaration","TableSection","VariableSection","VariableDeclaration","EquationSection","EquationDeclaration","EquationDefinition","AssignmentStatement","ModelStatement","SolveStatement","DisplayStatement","DomainSpec","IndexList","OptIndexList","OptDollarCondition","SlashData","DollarCondition","Expr","Term","Factor","IndexedOpExpr","_START","_(SetSection | AliasStatement | Parameter_26af9b29","_(SetSection | AliasStatement | Parameter_e97105b9","_(\"Sets\" | \"Set\" | \"SETS\" | \"SET\" | \"sets_34cd23c9","_\",\"?","_(SetDeclaration \",\"?)*","_DomainSpec?","_SlashData?","_(\"Alias\" | \"ALIAS\" | \"alias\")","_(\",\" Identifier)*","_\";\"?","_(\"Parameters\" | \"Parameter\" | \"PARAMETER_2fb8bcf3","_(ParameterDeclaration \",\"?)*","_(\"Scalars\" | \"Scalar\" | \"SCALARS\" | \"SCA_967ba403","_(\"Tables\" | \"Table\" | \"TABLES\" | \"TABLE\"_55515a09","_(Identifier | NumberLiteral | StringLiteral)","_(Identifier | NumberLiteral | StringLiteral)*","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _66f970dd","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _9db95f81","_(\"Variables\" | \"Variable\" | \"VARIABLES\" _70c2120f","_(VariableDeclaration \",\"?)*","_(\"Equations\" | \"Equation\" | \"EQUATIONS\" _21be2393","_(EquationDeclaration \",\"?)*","_((Identifier \".\" Identifier OptIndexList_53d8fa2e","_(\"Model\" | \"Models\" | \"MODEL\" | \"MODELS\"_a47a8855","_(\"Solve\" | \"SOLVE\" | \"solve\")","_(\"using\" | \"USING\" | \"Using\")","_(\"lp\" | \"mip\" | \"nlp\" | \"rmip\" | \"qcp\" |_cb1faca8","_(\"minimizing\" | \"maximizing\" | \"MINIMIZI_acc3a402","_(\"Display\" | \"DISPLAY\" | \"display\")","_(\".\" Identifier)?","_(Identifier (\".\" Identifier)? \",\"?)*","_(\",\" Identifier)*_1","_(\",\" Expr)*","_IndexList?","_(\"$\" DollarCondition)?","_(Identifier | NumberLiteral | StringLite_92790d8d","_(Identifier | NumberLiteral | StringLite_3b907de5","_((\"(\" Expr \")\") | Identifier)","_(\"+\" | \"-\" | \"$\")","_((\"+\" | \"-\" | \"$\") Term)*","_(\"*\" | \"/\" | \"**\" | \"^\")","_((\"*\" | \"/\" | \"**\" | \"^\") Factor)*","_(IndexedOpExpr | (\"-\" Factor) | (\"+\" Fac_81126301","_(\"sum\" | \"SUM\" | \"prod\" | \"PROD\" | \"smin_5e268032","_(DomainSpec | Identifier)","RelOp","Identifier","NumberLiteral","StringLiteral","BlockComment","LineComment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
+  typeof ["ERROR","/\\s+/","\"Sets\"","\"Set\"","\"SETS\"","\"SET\"","\"sets\"","\"set\"","\",\"","\";\"","\"Alias\"","\"ALIAS\"","\"alias\"","\"(\"","\")\"","\"Parameters\"","\"Parameter\"","\"PARAMETERS\"","\"PARAMETER\"","\"parameters\"","\"parameter\"","\"Scalars\"","\"Scalar\"","\"SCALARS\"","\"SCALAR\"","\"scalars\"","\"scalar\"","\"Tables\"","\"Table\"","\"TABLES\"","\"TABLE\"","\"tables\"","\"table\"","\"Positive\"","\"POSITIVE\"","\"positive\"","\"Negative\"","\"NEGATIVE\"","\"negative\"","\"Free\"","\"FREE\"","\"free\"","\"Binary\"","\"BINARY\"","\"binary\"","\"Integer\"","\"INTEGER\"","\"integer\"","\"Variables\"","\"Variable\"","\"VARIABLES\"","\"VARIABLE\"","\"variables\"","\"variable\"","\"Equations\"","\"Equation\"","\"EQUATIONS\"","\"EQUATION\"","\"equations\"","\"equation\"","\"..\"","\".\"","\"=\"","\"Model\"","\"Models\"","\"MODEL\"","\"MODELS\"","\"model\"","\"models\"","\"Solve\"","\"SOLVE\"","\"solve\"","\"using\"","\"USING\"","\"Using\"","\"lp\"","\"mip\"","\"nlp\"","\"rmip\"","\"qcp\"","\"minlp\"","\"LP\"","\"MIP\"","\"NLP\"","\"RMIP\"","\"QCP\"","\"MINLP\"","\"minimizing\"","\"maximizing\"","\"MINIMIZING\"","\"MAXIMIZING\"","\"min\"","\"max\"","\"Display\"","\"DISPLAY\"","\"display\"","\"$\"","\"/\"","\"+\"","\"-\"","\"*\"","\"**\"","\"^\"","\"sum\"","\"SUM\"","\"prod\"","\"PROD\"","\"smin\"","\"SMIN\"","\"smax\"","\"SMAX\"","/=[eElLgGnN]=/","/[A-Za-z_][A-Za-z0-9_-]*/","/[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/","/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|'[^'\\\\]*(?:\\\\.[^'\\\\]*)*'/","/\\$[oO][nN][tT][eE][xX][tT][^$]*\\$[oO][fF][fF][tT][eE][xX][tT]/","/\\*[^\\n]*/","Program","SetSection","SetDeclaration","AliasStatement","ParameterSection","ScalarSection","ParameterDeclaration","TableSection","VariableSection","VariableDeclaration","EquationSection","EquationDeclaration","EquationDefinition","AssignmentStatement","ModelStatement","SolveStatement","DisplayStatement","DomainSpec","IndexList","OptIndexList","OptDollarCondition","SlashData","DollarCondition","Expr","Term","Factor","IndexedOpExpr","_START","_(SetSection | AliasStatement | Parameter_26af9b29","_(SetSection | AliasStatement | Parameter_e97105b9","_(\"Sets\" | \"Set\" | \"SETS\" | \"SET\" | \"sets_34cd23c9","_\",\"?","_(SetDeclaration \",\"?)*","_DomainSpec?","_SlashData?","_(\"Alias\" | \"ALIAS\" | \"alias\")","_(\",\" Identifier)*","_\";\"?","_(\"Parameters\" | \"Parameter\" | \"PARAMETER_2fb8bcf3","_(ParameterDeclaration \",\"?)*","_(\"Scalars\" | \"Scalar\" | \"SCALARS\" | \"SCA_967ba403","_(\"Tables\" | \"Table\" | \"TABLES\" | \"TABLE\"_55515a09","_(Identifier | NumberLiteral | StringLiteral)","_(Identifier | NumberLiteral | StringLiteral)*","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _66f970dd","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _9db95f81","_(\"Variables\" | \"Variable\" | \"VARIABLES\" _70c2120f","_(VariableDeclaration \",\"?)*","_(\"Equations\" | \"Equation\" | \"EQUATIONS\" _21be2393","_(EquationDeclaration \",\"?)*","_((Identifier \".\" Identifier OptIndexList_53d8fa2e","_(\"Model\" | \"Models\" | \"MODEL\" | \"MODELS\"_a47a8855","_(\"Solve\" | \"SOLVE\" | \"solve\")","_(\"using\" | \"USING\" | \"Using\")","_(\"lp\" | \"mip\" | \"nlp\" | \"rmip\" | \"qcp\" |_cb1faca8","_(\"minimizing\" | \"maximizing\" | \"MINIMIZI_acc3a402","_(\"Display\" | \"DISPLAY\" | \"display\")","_(\".\" Identifier)?","_(Identifier (\".\" Identifier)? \",\"?)*","_(\",\" Identifier)*_1","_(\",\" Expr)*","_IndexList?","_(\"$\" DollarCondition)?","_(Identifier | NumberLiteral | StringLite_92790d8d","_(Identifier | NumberLiteral | StringLite_3b907de5","_((\"(\" Expr \")\") | Identifier)","_(\"+\" | \"-\" | \"$\")","_((\"+\" | \"-\" | \"$\") Term)*","_(\"*\" | \"/\" | \"**\" | \"^\")","_((\"*\" | \"/\" | \"**\" | \"^\") Factor)*","_(IndexedOpExpr | (\"-\" Factor) | (\"+\" Fac_81126301","_(\"sum\" | \"SUM\" | \"prod\" | \"PROD\" | \"smin_5e268032","_(DomainSpec | Identifier)","RelOp","Identifier","NumberLiteral","StringLiteral","BlockComment","LineComment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
+    ? ["ERROR","/\\s+/","\"Sets\"","\"Set\"","\"SETS\"","\"SET\"","\"sets\"","\"set\"","\",\"","\";\"","\"Alias\"","\"ALIAS\"","\"alias\"","\"(\"","\")\"","\"Parameters\"","\"Parameter\"","\"PARAMETERS\"","\"PARAMETER\"","\"parameters\"","\"parameter\"","\"Scalars\"","\"Scalar\"","\"SCALARS\"","\"SCALAR\"","\"scalars\"","\"scalar\"","\"Tables\"","\"Table\"","\"TABLES\"","\"TABLE\"","\"tables\"","\"table\"","\"Positive\"","\"POSITIVE\"","\"positive\"","\"Negative\"","\"NEGATIVE\"","\"negative\"","\"Free\"","\"FREE\"","\"free\"","\"Binary\"","\"BINARY\"","\"binary\"","\"Integer\"","\"INTEGER\"","\"integer\"","\"Variables\"","\"Variable\"","\"VARIABLES\"","\"VARIABLE\"","\"variables\"","\"variable\"","\"Equations\"","\"Equation\"","\"EQUATIONS\"","\"EQUATION\"","\"equations\"","\"equation\"","\"..\"","\".\"","\"=\"","\"Model\"","\"Models\"","\"MODEL\"","\"MODELS\"","\"model\"","\"models\"","\"Solve\"","\"SOLVE\"","\"solve\"","\"using\"","\"USING\"","\"Using\"","\"lp\"","\"mip\"","\"nlp\"","\"rmip\"","\"qcp\"","\"minlp\"","\"LP\"","\"MIP\"","\"NLP\"","\"RMIP\"","\"QCP\"","\"MINLP\"","\"minimizing\"","\"maximizing\"","\"MINIMIZING\"","\"MAXIMIZING\"","\"min\"","\"max\"","\"Display\"","\"DISPLAY\"","\"display\"","\"$\"","\"/\"","\"+\"","\"-\"","\"*\"","\"**\"","\"^\"","\"sum\"","\"SUM\"","\"prod\"","\"PROD\"","\"smin\"","\"SMIN\"","\"smax\"","\"SMAX\"","/=[eElLgGnN]=/","/[A-Za-z_][A-Za-z0-9_-]*/","/[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?/","/\"[^\"\\\\]*(?:\\\\.[^\"\\\\]*)*\"|'[^'\\\\]*(?:\\\\.[^'\\\\]*)*'/","/\\$[oO][nN][tT][eE][xX][tT][^$]*\\$[oO][fF][fF][tT][eE][xX][tT]/","/\\*[^\\n]*/","Program","SetSection","SetDeclaration","AliasStatement","ParameterSection","ScalarSection","ParameterDeclaration","TableSection","VariableSection","VariableDeclaration","EquationSection","EquationDeclaration","EquationDefinition","AssignmentStatement","ModelStatement","SolveStatement","DisplayStatement","DomainSpec","IndexList","OptIndexList","OptDollarCondition","SlashData","DollarCondition","Expr","Term","Factor","IndexedOpExpr","_START","_(SetSection | AliasStatement | Parameter_26af9b29","_(SetSection | AliasStatement | Parameter_e97105b9","_(\"Sets\" | \"Set\" | \"SETS\" | \"SET\" | \"sets_34cd23c9","_\",\"?","_(SetDeclaration \",\"?)*","_DomainSpec?","_SlashData?","_(\"Alias\" | \"ALIAS\" | \"alias\")","_(\",\" Identifier)*","_\";\"?","_(\"Parameters\" | \"Parameter\" | \"PARAMETER_2fb8bcf3","_(ParameterDeclaration \",\"?)*","_(\"Scalars\" | \"Scalar\" | \"SCALARS\" | \"SCA_967ba403","_(\"Tables\" | \"Table\" | \"TABLES\" | \"TABLE\"_55515a09","_(Identifier | NumberLiteral | StringLiteral)","_(Identifier | NumberLiteral | StringLiteral)*","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _66f970dd","_(\"Positive\" | \"POSITIVE\" | \"positive\" | _9db95f81","_(\"Variables\" | \"Variable\" | \"VARIABLES\" _70c2120f","_(VariableDeclaration \",\"?)*","_(\"Equations\" | \"Equation\" | \"EQUATIONS\" _21be2393","_(EquationDeclaration \",\"?)*","_((Identifier \".\" Identifier OptIndexList_53d8fa2e","_(\"Model\" | \"Models\" | \"MODEL\" | \"MODELS\"_a47a8855","_(\"Solve\" | \"SOLVE\" | \"solve\")","_(\"using\" | \"USING\" | \"Using\")","_(\"lp\" | \"mip\" | \"nlp\" | \"rmip\" | \"qcp\" |_cb1faca8","_(\"minimizing\" | \"maximizing\" | \"MINIMIZI_acc3a402","_(\"Display\" | \"DISPLAY\" | \"display\")","_(\".\" Identifier)?","_(Identifier (\".\" Identifier)? \",\"?)*","_(\",\" Identifier)*_1","_(\",\" Expr)*","_IndexList?","_(\"$\" DollarCondition)?","_(Identifier | NumberLiteral | StringLite_92790d8d","_(Identifier | NumberLiteral | StringLite_3b907de5","_((\"(\" Expr \")\") | Identifier)","_(\"+\" | \"-\" | \"$\")","_((\"+\" | \"-\" | \"$\") Term)*","_(\"*\" | \"/\" | \"**\" | \"^\")","_((\"*\" | \"/\" | \"**\" | \"^\") Factor)*","_(IndexedOpExpr | (\"-\" Factor) | (\"+\" Fac_81126301","_(\"sum\" | \"SUM\" | \"prod\" | \"PROD\" | \"smin_5e268032","_(DomainSpec | Identifier)","RelOp","Identifier","NumberLiteral","StringLiteral","BlockComment","LineComment","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
     : [];
 export const LINT_MESSAGES =
   typeof {} !== "undefined"
@@ -7194,41 +7194,41 @@ export const semanticLegend = { tokenTypes: ["keyword","type","class","variable"
 
 export const SyntaxKind = {
   ERROR: 0,
-  Program: 116,
-  SetSection: 117,
-  SetDeclaration: 118,
-  AliasStatement: 119,
-  ParameterSection: 120,
-  ScalarSection: 121,
-  ParameterDeclaration: 122,
-  TableSection: 123,
-  VariableSection: 124,
-  VariableDeclaration: 125,
-  EquationSection: 126,
-  EquationDeclaration: 127,
-  EquationDefinition: 128,
-  AssignmentStatement: 129,
-  ModelStatement: 130,
-  SolveStatement: 131,
-  DisplayStatement: 132,
-  DomainSpec: 133,
-  IndexList: 134,
-  OptIndexList: 135,
-  OptDollarCondition: 136,
-  SlashData: 137,
-  DollarCondition: 138,
-  Expr: 139,
-  Term: 140,
-  Factor: 141,
-  IndexedOpExpr: 142,
-  START: 143,
-  _START: 143,
-  RelOp: 189,
-  Identifier: 190,
-  NumberLiteral: 191,
-  StringLiteral: 192,
-  BlockComment: 193,
-  LineComment: 194,
+  Program: 117,
+  SetSection: 118,
+  SetDeclaration: 119,
+  AliasStatement: 120,
+  ParameterSection: 121,
+  ScalarSection: 122,
+  ParameterDeclaration: 123,
+  TableSection: 124,
+  VariableSection: 125,
+  VariableDeclaration: 126,
+  EquationSection: 127,
+  EquationDeclaration: 128,
+  EquationDefinition: 129,
+  AssignmentStatement: 130,
+  ModelStatement: 131,
+  SolveStatement: 132,
+  DisplayStatement: 133,
+  DomainSpec: 134,
+  IndexList: 135,
+  OptIndexList: 136,
+  OptDollarCondition: 137,
+  SlashData: 138,
+  DollarCondition: 139,
+  Expr: 140,
+  Term: 141,
+  Factor: 142,
+  IndexedOpExpr: 143,
+  START: 144,
+  _START: 144,
+  RelOp: 190,
+  Identifier: 191,
+  NumberLiteral: 192,
+  StringLiteral: 193,
+  BlockComment: 194,
+  LineComment: 195,
   EOF: 1023,
 };
 
@@ -7274,121 +7274,121 @@ export function cstKind(node) {
   return node ? normalizeToken(node.type) : "";
 }
 export function isProgram(node) {
-  return node != null && node.typeId === 116;
-}
-export function isSetSection(node) {
   return node != null && node.typeId === 117;
 }
-export function isSetDeclaration(node) {
+export function isSetSection(node) {
   return node != null && node.typeId === 118;
 }
-export function isAliasStatement(node) {
+export function isSetDeclaration(node) {
   return node != null && node.typeId === 119;
 }
-export function isParameterSection(node) {
+export function isAliasStatement(node) {
   return node != null && node.typeId === 120;
 }
-export function isScalarSection(node) {
+export function isParameterSection(node) {
   return node != null && node.typeId === 121;
 }
-export function isParameterDeclaration(node) {
+export function isScalarSection(node) {
   return node != null && node.typeId === 122;
 }
-export function isTableSection(node) {
+export function isParameterDeclaration(node) {
   return node != null && node.typeId === 123;
 }
-export function isVariableSection(node) {
+export function isTableSection(node) {
   return node != null && node.typeId === 124;
 }
-export function isVariableDeclaration(node) {
+export function isVariableSection(node) {
   return node != null && node.typeId === 125;
 }
-export function isEquationSection(node) {
+export function isVariableDeclaration(node) {
   return node != null && node.typeId === 126;
 }
-export function isEquationDeclaration(node) {
+export function isEquationSection(node) {
   return node != null && node.typeId === 127;
 }
-export function isEquationDefinition(node) {
+export function isEquationDeclaration(node) {
   return node != null && node.typeId === 128;
 }
-export function isAssignmentStatement(node) {
+export function isEquationDefinition(node) {
   return node != null && node.typeId === 129;
 }
-export function isModelStatement(node) {
+export function isAssignmentStatement(node) {
   return node != null && node.typeId === 130;
 }
-export function isSolveStatement(node) {
+export function isModelStatement(node) {
   return node != null && node.typeId === 131;
 }
-export function isDisplayStatement(node) {
+export function isSolveStatement(node) {
   return node != null && node.typeId === 132;
 }
-export function isDomainSpec(node) {
+export function isDisplayStatement(node) {
   return node != null && node.typeId === 133;
 }
-export function isIndexList(node) {
+export function isDomainSpec(node) {
   return node != null && node.typeId === 134;
 }
-export function isOptIndexList(node) {
+export function isIndexList(node) {
   return node != null && node.typeId === 135;
 }
-export function isOptDollarCondition(node) {
+export function isOptIndexList(node) {
   return node != null && node.typeId === 136;
 }
-export function isSlashData(node) {
+export function isOptDollarCondition(node) {
   return node != null && node.typeId === 137;
 }
-export function isDollarCondition(node) {
+export function isSlashData(node) {
   return node != null && node.typeId === 138;
 }
-export function isExpr(node) {
+export function isDollarCondition(node) {
   return node != null && node.typeId === 139;
 }
-export function isTerm(node) {
+export function isExpr(node) {
   return node != null && node.typeId === 140;
 }
-export function isFactor(node) {
+export function isTerm(node) {
   return node != null && node.typeId === 141;
 }
-export function isIndexedOpExpr(node) {
+export function isFactor(node) {
   return node != null && node.typeId === 142;
 }
-export function isRelOp(node) {
-  return node != null && node.typeId === 189;
+export function isIndexedOpExpr(node) {
+  return node != null && node.typeId === 143;
 }
-export function isIdentifier(node) {
+export function isRelOp(node) {
   return node != null && node.typeId === 190;
 }
-export function isNumberLiteral(node) {
+export function isIdentifier(node) {
   return node != null && node.typeId === 191;
 }
-export function isStringLiteral(node) {
+export function isNumberLiteral(node) {
   return node != null && node.typeId === 192;
 }
-export function isBlockComment(node) {
+export function isStringLiteral(node) {
   return node != null && node.typeId === 193;
 }
-export function isLineComment(node) {
+export function isBlockComment(node) {
   return node != null && node.typeId === 194;
+}
+export function isLineComment(node) {
+  return node != null && node.typeId === 195;
 }
 export const Cst = {
   kind: cstKind,
   normalize: normalizeToken,
   Program: {
-    typeId: 116,
-    type: "Program",
-    is(node) { return node != null && node.typeId === 116; },
-  },
-  SetSection: {
     typeId: 117,
-    type: "SetSection",
+    type: "Program",
     is(node) { return node != null && node.typeId === 117; },
   },
-  SetDeclaration: {
+  SetSection: {
     typeId: 118,
-    type: "SetDeclaration",
+    type: "SetSection",
     is(node) { return node != null && node.typeId === 118; },
+  },
+  SetDeclaration: {
+    typeId: 119,
+    type: "SetDeclaration",
+    is(node) { return node != null && node.typeId === 119; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7397,9 +7397,9 @@ export const Cst = {
     },
   },
   AliasStatement: {
-    typeId: 119,
+    typeId: 120,
     type: "AliasStatement",
-    is(node) { return node != null && node.typeId === 119; },
+    is(node) { return node != null && node.typeId === 120; },
     first(node) {
       return node ? node.childForFieldId(2) : null;
     },
@@ -7414,29 +7414,18 @@ export const Cst = {
     },
   },
   ParameterSection: {
-    typeId: 120,
-    type: "ParameterSection",
-    is(node) { return node != null && node.typeId === 120; },
-  },
-  ScalarSection: {
     typeId: 121,
-    type: "ScalarSection",
+    type: "ParameterSection",
     is(node) { return node != null && node.typeId === 121; },
   },
-  ParameterDeclaration: {
+  ScalarSection: {
     typeId: 122,
-    type: "ParameterDeclaration",
+    type: "ScalarSection",
     is(node) { return node != null && node.typeId === 122; },
-    name(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    nameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
   },
-  TableSection: {
+  ParameterDeclaration: {
     typeId: 123,
-    type: "TableSection",
+    type: "ParameterDeclaration",
     is(node) { return node != null && node.typeId === 123; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
@@ -7445,15 +7434,26 @@ export const Cst = {
       return node ? node.childrenForFieldId(1) : [];
     },
   },
-  VariableSection: {
+  TableSection: {
     typeId: 124,
-    type: "VariableSection",
+    type: "TableSection",
     is(node) { return node != null && node.typeId === 124; },
+    name(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    nameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+  },
+  VariableSection: {
+    typeId: 125,
+    type: "VariableSection",
+    is(node) { return node != null && node.typeId === 125; },
   },
   VariableDeclaration: {
-    typeId: 125,
+    typeId: 126,
     type: "VariableDeclaration",
-    is(node) { return node != null && node.typeId === 125; },
+    is(node) { return node != null && node.typeId === 126; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7462,14 +7462,14 @@ export const Cst = {
     },
   },
   EquationSection: {
-    typeId: 126,
+    typeId: 127,
     type: "EquationSection",
-    is(node) { return node != null && node.typeId === 126; },
+    is(node) { return node != null && node.typeId === 127; },
   },
   EquationDeclaration: {
-    typeId: 127,
+    typeId: 128,
     type: "EquationDeclaration",
-    is(node) { return node != null && node.typeId === 127; },
+    is(node) { return node != null && node.typeId === 128; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7478,9 +7478,9 @@ export const Cst = {
     },
   },
   EquationDefinition: {
-    typeId: 128,
+    typeId: 129,
     type: "EquationDefinition",
-    is(node) { return node != null && node.typeId === 128; },
+    is(node) { return node != null && node.typeId === 129; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7507,9 +7507,9 @@ export const Cst = {
     },
   },
   AssignmentStatement: {
-    typeId: 129,
+    typeId: 130,
     type: "AssignmentStatement",
-    is(node) { return node != null && node.typeId === 129; },
+    is(node) { return node != null && node.typeId === 130; },
     target(node) {
       return node ? node.childForFieldId(7) : null;
     },
@@ -7530,9 +7530,9 @@ export const Cst = {
     },
   },
   ModelStatement: {
-    typeId: 130,
+    typeId: 131,
     type: "ModelStatement",
-    is(node) { return node != null && node.typeId === 130; },
+    is(node) { return node != null && node.typeId === 131; },
     name(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -7541,9 +7541,9 @@ export const Cst = {
     },
   },
   SolveStatement: {
-    typeId: 131,
+    typeId: 132,
     type: "SolveStatement",
-    is(node) { return node != null && node.typeId === 131; },
+    is(node) { return node != null && node.typeId === 132; },
     model(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -7570,88 +7570,88 @@ export const Cst = {
     },
   },
   DisplayStatement: {
-    typeId: 132,
-    type: "DisplayStatement",
-    is(node) { return node != null && node.typeId === 132; },
-  },
-  DomainSpec: {
     typeId: 133,
-    type: "DomainSpec",
+    type: "DisplayStatement",
     is(node) { return node != null && node.typeId === 133; },
   },
-  IndexList: {
+  DomainSpec: {
     typeId: 134,
-    type: "IndexList",
+    type: "DomainSpec",
     is(node) { return node != null && node.typeId === 134; },
   },
-  OptIndexList: {
+  IndexList: {
     typeId: 135,
-    type: "OptIndexList",
+    type: "IndexList",
     is(node) { return node != null && node.typeId === 135; },
   },
-  OptDollarCondition: {
+  OptIndexList: {
     typeId: 136,
-    type: "OptDollarCondition",
+    type: "OptIndexList",
     is(node) { return node != null && node.typeId === 136; },
   },
-  SlashData: {
+  OptDollarCondition: {
     typeId: 137,
-    type: "SlashData",
+    type: "OptDollarCondition",
     is(node) { return node != null && node.typeId === 137; },
   },
-  DollarCondition: {
+  SlashData: {
     typeId: 138,
-    type: "DollarCondition",
+    type: "SlashData",
     is(node) { return node != null && node.typeId === 138; },
   },
-  Expr: {
+  DollarCondition: {
     typeId: 139,
-    type: "Expr",
+    type: "DollarCondition",
     is(node) { return node != null && node.typeId === 139; },
   },
-  Term: {
+  Expr: {
     typeId: 140,
-    type: "Term",
+    type: "Expr",
     is(node) { return node != null && node.typeId === 140; },
   },
-  Factor: {
+  Term: {
     typeId: 141,
-    type: "Factor",
+    type: "Term",
     is(node) { return node != null && node.typeId === 141; },
   },
-  IndexedOpExpr: {
+  Factor: {
     typeId: 142,
-    type: "IndexedOpExpr",
+    type: "Factor",
     is(node) { return node != null && node.typeId === 142; },
   },
-  RelOp: {
-    typeId: 189,
-    type: "RelOp",
-    is(node) { return node != null && node.typeId === 189; },
+  IndexedOpExpr: {
+    typeId: 143,
+    type: "IndexedOpExpr",
+    is(node) { return node != null && node.typeId === 143; },
   },
-  Identifier: {
+  RelOp: {
     typeId: 190,
-    type: "Identifier",
+    type: "RelOp",
     is(node) { return node != null && node.typeId === 190; },
   },
-  NumberLiteral: {
+  Identifier: {
     typeId: 191,
-    type: "NumberLiteral",
+    type: "Identifier",
     is(node) { return node != null && node.typeId === 191; },
   },
-  StringLiteral: {
+  NumberLiteral: {
     typeId: 192,
-    type: "StringLiteral",
+    type: "NumberLiteral",
     is(node) { return node != null && node.typeId === 192; },
   },
-  BlockComment: {
+  StringLiteral: {
     typeId: 193,
-    type: "BlockComment",
+    type: "StringLiteral",
     is(node) { return node != null && node.typeId === 193; },
   },
-  LineComment: {
+  BlockComment: {
     typeId: 194,
-    type: "LineComment",
+    type: "BlockComment",
     is(node) { return node != null && node.typeId === 194; },
+  },
+  LineComment: {
+    typeId: 195,
+    type: "LineComment",
+    is(node) { return node != null && node.typeId === 195; },
   },
 };

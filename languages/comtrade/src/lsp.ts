@@ -60,6 +60,8 @@ export interface LspDiagnosticItem {
   range: LspRange;
   severity: 1 | 2 | 3;
   code?: string | number | undefined;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -173,11 +175,13 @@ export function getComtradeDiagnostics(content: string, uri?: string): LspDiagno
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
+    const firstLine = (content.split(/\r?\n/)[0] ?? "").trimEnd();
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 10 } },
+        range: { start: { line: 0, character: 0 }, end: { line: 0, character: Math.max(1, firstLine.length) } },
         severity: 1,
         code: "CT1001",
+        rule: "index-mismatch",
         source: "comtrade-lint",
         message: `COMTRADE parse error: ${msg}`,
       },
@@ -187,18 +191,25 @@ export function getComtradeDiagnostics(content: string, uri?: string): LspDiagno
   const lines = content.split(/\r?\n/);
   const lints = lintComtradeRecord(record);
   return lints.map((l) => {
-    const lineIdx = Math.min(Math.max(0, l.line ? l.line - 1 : 0), Math.max(0, lines.length - 1));
-    const lt = lines[lineIdx] ?? "";
+    const startLine = Math.min(Math.max(0, l.line ? l.line - 1 : 0), Math.max(0, lines.length - 1));
+    const endLine = Math.min(Math.max(startLine, l.endLine ? l.endLine - 1 : startLine), Math.max(0, lines.length - 1));
+    const lt = lines[startLine] ?? "";
     let sChar = 0;
     while (sChar < lt.length && (lt[sChar] === " " || lt[sChar] === "\t")) sChar++;
-    const tok = lt.slice(sChar).match(/^[^,\s;]+/);
+    const startChar = l.column ? Math.max(0, l.column - 1) : sChar;
+    const endLt = lines[endLine] ?? "";
+    const endChar = l.endColumn
+      ? Math.max(endLine === startLine ? startChar + 1 : 0, l.endColumn - 1)
+      : Math.max(startChar + 1, endLt.trimEnd().length);
     return {
       range: {
-        start: { line: lineIdx, character: sChar },
-        end: { line: lineIdx, character: Math.min(lt.length, sChar + (tok ? tok[0].length : 1)) },
+        start: { line: startLine, character: startChar },
+        end: { line: endLine, character: endChar },
       },
       severity: l.severity === "error" ? 1 : l.severity === "warning" ? 2 : 3,
       code: l.code,
+      rule: l.rule,
+      ...(l.tags ? { tags: l.tags } : {}),
       source: "comtrade-lint",
       message: l.message,
     };

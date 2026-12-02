@@ -12,6 +12,7 @@ process.env["NODE_ENV"] = "test";
 import { compressEmbedPayload, type UniversalEmbedPayload } from "@modelscript/embed";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { renderStandaloneEmbedBundle } from "../src/routes/oembed.js";
 
 test("Universal oEmbed Provider Route (/api/v1/oembed)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oembed-test-"));
@@ -93,4 +94,17 @@ test("Universal oEmbed Provider Route (/api/v1/oembed)", async (t) => {
 
     assert.strictEqual(botRes.headers.location, `/api/v1/social/posts/${post.id}/card`);
   });
+
+  await t.test(
+    "GET /api/v1/embed.js and renderStandaloneEmbedBundle send structured simulate options and parentOrigin",
+    async () => {
+      const embedRes = await request(app).get("/api/v1/embed.js").expect(200);
+      assert.match(String(embedRes.headers["content-type"]), /javascript/);
+      assert.ok(embedRes.text.includes("ModelScriptEmbed") || embedRes.text.includes("modelscript-editor"));
+
+      const fallbackBundle = renderStandaloneEmbedBundle("https://modelscript.net");
+      assert.ok(fallbackBundle.includes('type: "TRIGGER_SIMULATE", options: options || {}'));
+      assert.ok(fallbackBundle.includes('params.set("parentOrigin", window.location.origin)'));
+    },
+  );
 });

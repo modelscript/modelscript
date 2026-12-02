@@ -500,6 +500,7 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -509,11 +510,13 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
         >
           {emtError && (
             <div
+              role="alert"
               style={{
                 padding: "8px 10px",
                 borderRadius: "6px",
-                border: "1px solid #ef4444",
-                color: "#ef4444",
+                background: "var(--ms-status-fail-bg, rgba(225,29,72,0.08))",
+                border: "1px solid var(--ms-status-fail-border, rgba(225,29,72,0.35))",
+                color: "var(--ms-status-fail-fg, #e11d48)",
                 fontSize: "12px",
               }}
             >
@@ -526,20 +529,77 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
               IBR compliance verification via the language server.
             </div>
           ) : (
-            <pre
-              style={{
-                margin: 0,
-                padding: "10px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-                fontSize: "11px",
-                overflowX: "auto",
-              }}
-            >
-              {JSON.stringify(emtResult, null, 2)}
-            </pre>
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+                  gap: "8px",
+                }}
+              >
+                {Object.entries(emtResult).map(([key, val]) => {
+                  const displayVal =
+                    val === null || val === undefined
+                      ? "—"
+                      : Array.isArray(val)
+                        ? `${val.length} items`
+                        : typeof val === "object"
+                          ? `${Object.keys(val as Record<string, unknown>).length} fields`
+                          : String(val);
+                  return (
+                    <div
+                      key={key}
+                      style={{
+                        padding: "8px 10px",
+                        borderRadius: "6px",
+                        background: "var(--ms-bg-alt)",
+                        border: "1px solid var(--ms-border)",
+                      }}
+                    >
+                      <div style={{ fontSize: "10.5px", color: "var(--ms-text-2)", textTransform: "uppercase" }}>
+                        {key}
+                      </div>
+                      <div
+                        style={{
+                          fontFamily: "var(--ms-font-mono)",
+                          fontSize: "13px",
+                          fontWeight: 600,
+                          marginTop: "2px",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                        title={displayVal}
+                      >
+                        {displayVal}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <details
+                style={{
+                  borderRadius: "6px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt)",
+                  padding: "8px 10px",
+                }}
+              >
+                <summary style={{ cursor: "pointer", fontSize: "11.5px", fontWeight: 600, color: "var(--ms-text-2)" }}>
+                  Raw Simulation Payload (JSON)
+                </summary>
+                <pre
+                  style={{
+                    margin: "8px 0 0 0",
+                    fontFamily: "var(--ms-font-mono)",
+                    fontSize: "11px",
+                    overflowX: "auto",
+                  }}
+                >
+                  {JSON.stringify(emtResult, null, 2)}
+                </pre>
+              </details>
+            </div>
           )}
         </div>
       )}

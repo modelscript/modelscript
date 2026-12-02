@@ -7,7 +7,46 @@
  */
 
 import { type DiagnosticItem, GpromsErrorCode } from "../errors.js";
-import type { GpromsDocument, GpromsModel, GpromsProcess } from "../types.js";
+import type { GpromsDocument, GpromsModel, GpromsProcess, GpromsRange } from "../types.js";
+
+function gpromsRangeToRelated(message: string, range?: GpromsRange) {
+  if (!range) return undefined;
+  return {
+    message,
+    startOffset: range.startOffset,
+    endOffset: range.endOffset,
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
+
+function findPriorGpromsDeclRange(
+  doc: GpromsDocument,
+  dup: { kind: string; name: string; scope: string; range?: GpromsRange | undefined },
+): GpromsRange | undefined {
+  let candidate: GpromsRange | undefined;
+  if (dup.kind === "TYPE") {
+    candidate = doc.variableTypes.get(dup.name)?.range;
+  } else if (dup.kind === "MODEL") {
+    candidate = doc.models.get(dup.name)?.range;
+  } else if (dup.kind === "PROCESS") {
+    candidate = doc.processes.get(dup.name)?.range;
+  } else {
+    const model = doc.models.get(dup.scope);
+    if (model) {
+      if (dup.kind === "PARAMETER") candidate = model.parameters.get(dup.name)?.range;
+      else if (dup.kind === "DISTRIBUTION_DOMAIN") candidate = model.domains.get(dup.name)?.range;
+      else if (dup.kind === "VARIABLE") candidate = model.variables.get(dup.name)?.range;
+    }
+  }
+  if (!candidate) return undefined;
+  if (dup.range && candidate.startOffset === dup.range.startOffset && candidate.endOffset === dup.range.endOffset) {
+    return undefined;
+  }
+  return candidate;
+}
 
 function resolveModelsForProcess(doc: GpromsDocument, proc: GpromsProcess): GpromsModel[] {
   const result: GpromsModel[] = [];
@@ -43,12 +82,15 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
 
   // M9460: Duplicate entity declarations recorded during parsing
   for (const dup of doc.duplicateDeclarations) {
+    const priorRange = findPriorGpromsDeclRange(doc, dup);
+    const rel = gpromsRangeToRelated(`Previous ${dup.kind} '${dup.name}' in '${dup.scope}' declared here.`, priorRange);
     diagnostics.push({
       code: GpromsErrorCode.DUPLICATE_ENTITY_DECLARATION.code,
       rule: GpromsErrorCode.DUPLICATE_ENTITY_DECLARATION.rule,
       severity: GpromsErrorCode.DUPLICATE_ENTITY_DECLARATION.severity,
       message: GpromsErrorCode.DUPLICATE_ENTITY_DECLARATION.message(dup.kind, dup.name, dup.scope),
       range: dup.range,
+      ...(rel ? { relatedInformation: [rel] } : {}),
     });
   }
 
@@ -233,10 +275,15 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
 
   // M9458: Overassigned parameter or variable in PROCESS
   for (const proc of doc.processes.values()) {
-    const seenSets = new Set<string>();
+    const seenSets = new Map<string, (typeof proc.setEntries)[number]>();
     for (const entry of proc.setEntries) {
       const m = resolveModelForEntry(doc, proc, entry.unitName);
-      if (seenSets.has(entry.target)) {
+      const priorSet = seenSets.get(entry.target);
+      if (priorSet) {
+        const rel = gpromsRangeToRelated(
+          `Previous SET assignment for '${entry.target}' in '${proc.name}' defined here.`,
+          priorSet.range ?? proc.range,
+        );
         diagnostics.push({
           code: GpromsErrorCode.OVERASSIGNED_PARAMETER_OR_VARIABLE.code,
           rule: GpromsErrorCode.OVERASSIGNED_PARAMETER_OR_VARIABLE.rule,
@@ -247,9 +294,11 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
             "parameter is specified multiple times in SET",
           ),
           range: entry.range ?? proc.range,
+          ...(rel ? { relatedInformation: [rel] } : {}),
         });
+      } else {
+        seenSets.set(entry.target, entry);
       }
-      seenSets.add(entry.target);
 
       if (m && m.variables.has(entry.entityName) && !m.parameters.has(entry.entityName)) {
         diagnostics.push({
@@ -266,10 +315,15 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
       }
     }
 
-    const seenAssigns = new Set<string>();
+    const seenAssigns = new Map<string, (typeof proc.assignEntries)[number]>();
     for (const entry of proc.assignEntries) {
       const m = resolveModelForEntry(doc, proc, entry.unitName);
-      if (seenAssigns.has(entry.target)) {
+      const priorAssign = seenAssigns.get(entry.target);
+      if (priorAssign) {
+        const rel = gpromsRangeToRelated(
+          `Previous ASSIGN entry for '${entry.target}' in '${proc.name}' defined here.`,
+          priorAssign.range ?? proc.range,
+        );
         diagnostics.push({
           code: GpromsErrorCode.OVERASSIGNED_PARAMETER_OR_VARIABLE.code,
           rule: GpromsErrorCode.OVERASSIGNED_PARAMETER_OR_VARIABLE.rule,
@@ -280,9 +334,11 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
             "variable is specified multiple times in ASSIGN",
           ),
           range: entry.range ?? proc.range,
+          ...(rel ? { relatedInformation: [rel] } : {}),
         });
+      } else {
+        seenAssigns.set(entry.target, entry);
       }
-      seenAssigns.add(entry.target);
 
       if (m && m.parameters.has(entry.entityName) && !m.variables.has(entry.entityName)) {
         diagnostics.push({
@@ -299,9 +355,14 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
       }
     }
 
-    const seenInitials = new Set<string>();
+    const seenInitials = new Map<string, (typeof proc.initialEntries)[number]>();
     for (const entry of proc.initialEntries) {
-      if (seenInitials.has(entry.target)) {
+      const priorInit = seenInitials.get(entry.target);
+      if (priorInit) {
+        const rel = gpromsRangeToRelated(
+          `Previous INITIAL entry for '${entry.target}' in '${proc.name}' defined here.`,
+          priorInit.range ?? proc.range,
+        );
         diagnostics.push({
           code: GpromsErrorCode.OVERASSIGNED_PARAMETER_OR_VARIABLE.code,
           rule: GpromsErrorCode.OVERASSIGNED_PARAMETER_OR_VARIABLE.rule,
@@ -312,9 +373,11 @@ export function lintGproms(doc: GpromsDocument): DiagnosticItem[] {
             "differential state is initialized multiple times in INITIAL",
           ),
           range: entry.range ?? proc.range,
+          ...(rel ? { relatedInformation: [rel] } : {}),
         });
+      } else {
+        seenInitials.set(entry.target, entry);
       }
-      seenInitials.add(entry.target);
     }
   }
 

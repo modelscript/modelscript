@@ -48,12 +48,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -137,6 +153,36 @@ function buildMpsCstIndex(content: string): MpsCstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
+function computeLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToPosition(lineStarts: readonly number[], offset: number): LspPosition {
+  const clamped = Math.max(0, offset);
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= clamped) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, clamped - lineStarts[line]!) };
+}
+
+function getTrimmedLineBounds(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
 /**
  * Validates an MPS document and returns LSP diagnostics.
  */
@@ -144,22 +190,52 @@ export function validateMps(content: string, _uri: string = "problem.mps"): LspD
   const model = parseMps(content);
   const diags = lintMps(model);
   const cstIndex = buildMpsCstIndex(content);
+  const lines = content.split(/\r?\n/);
+  const lineStarts = computeLineStarts(content);
 
   return diags.map((d) => {
-    const lineNum = d.line ? Math.max(0, d.line - 1) : 0;
-    const entry = cstIndex.byRow.get(lineNum);
-    const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-    const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+    let range: LspRange;
+    if (
+      d.startOffset !== undefined &&
+      d.endOffset !== undefined &&
+      d.endOffset > d.startOffset &&
+      d.endOffset <= content.length
+    ) {
+      range = {
+        start: offsetToPosition(lineStarts, d.startOffset),
+        end: offsetToPosition(lineStarts, d.endOffset),
+      };
+    } else {
+      const lineNum = d.line ? Math.max(0, d.line - 1) : 0;
+      const endLineNum = d.endLine ? Math.max(lineNum, d.endLine - 1) : lineNum;
+      const entry = cstIndex.byRow.get(lineNum);
+      const lineSpan = getTrimmedLineBounds(lines, lineNum);
+      const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : (entry?.startCol ?? lineSpan.start);
+      const fallbackEnd =
+        d.symbol !== undefined && d.column !== undefined
+          ? startChar + Math.max(1, d.symbol.length)
+          : (entry?.endCol ?? lineSpan.end);
+      const endChar =
+        d.endColumn !== undefined
+          ? Math.max(endLineNum === lineNum ? startChar + 1 : 0, d.endColumn - 1)
+          : endLineNum === lineNum
+            ? Math.max(startChar + 1, fallbackEnd)
+            : getTrimmedLineBounds(lines, endLineNum).end;
+      range = {
+        start: { line: lineNum, character: startChar },
+        end: { line: endLineNum, character: endChar },
+      };
+    }
 
     return {
-      range: {
-        start: { line: lineNum, character: startChar },
-        end: { line: lineNum, character: endChar },
-      },
+      range,
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "modelscript-mps",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

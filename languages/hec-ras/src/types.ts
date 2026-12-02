@@ -67,6 +67,7 @@ export interface HecRasGeometry {
   junctions?: HecRasJunction[] | undefined;
   crossSections: HecRasCrossSection[];
   inlineStructures: HecRasInlineStructure[];
+  rawText?: string | undefined;
 }
 
 export type BoundaryType =

@@ -23,6 +23,18 @@ export interface OscalSourceRange {
 }
 
 export type OscalDiagnosticSeverity = "error" | "warning" | "info";
+export type OscalDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface OscalRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface OscalDiagnostic {
   code: string;
@@ -30,6 +42,8 @@ export interface OscalDiagnostic {
   severity: OscalDiagnosticSeverity;
   message: string;
   range: OscalSourceRange;
+  tags?: OscalDiagnosticTag[] | undefined;
+  relatedInformation?: OscalRelatedLocation[] | undefined;
 }
 
 export type OscalDocumentKind =
@@ -163,14 +177,7 @@ export interface OscalModify {
 }
 
 export type OscalComponentType =
-  | "hardware"
-  | "software"
-  | "service"
-  | "interconnection"
-  | "policy"
-  | "ot-controller"
-  | "plc"
-  | "ied";
+  "hardware" | "software" | "service" | "interconnection" | "policy" | "ot-controller" | "plc" | "ied";
 
 export interface OscalProtocol {
   uuid?: string | undefined;

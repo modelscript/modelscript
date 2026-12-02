@@ -1,5 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+export type SimaDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SimaRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SimaDiagnostic {
   code: number;
   id: string;
@@ -11,6 +24,8 @@ export interface SimaDiagnostic {
   endLine?: number;
   endColumn?: number;
   target?: string;
+  tags?: SimaDiagnosticTag[] | undefined;
+  relatedInformation?: SimaRelatedLocation[] | undefined;
 }
 
 export const SimaErrorCode = {

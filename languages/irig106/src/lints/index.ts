@@ -9,6 +9,19 @@ import { parseIrig106 } from "../parser/tmats-parser.js";
 import { buildCommutatorGrid, expandFramePositions, expandWordPositions } from "../solver/commutator.js";
 import type { TmatsModel } from "../types.js";
 
+export type Irig106DiagnosticTag = "unnecessary" | "deprecated";
+
+export interface Irig106DiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface Irig106Diagnostic {
   code: string;
   rule: string;
@@ -16,8 +29,12 @@ export interface Irig106Diagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   startOffset: number;
   endOffset: number;
+  tags?: Irig106DiagnosticTag[] | undefined;
+  relatedInformation?: Irig106DiagnosticRelatedInformation[] | undefined;
 }
 
 const STANDARD_SYNC_BIT_WIDTHS = new Set([16, 24, 32]);
@@ -44,23 +61,37 @@ export function lintIrig106(modelOrSource: TmatsModel | string): Irig106Diagnost
   }
 
   // 2. IRIG2001: Duplicate TMATS attribute codes (excluding COMMENT)
-  const seenCodes = new Map<string, number>();
+  const seenCodes = new Map<string, { line: number; column: number; startOffset: number; endOffset: number }>();
   for (const attr of model.attributes) {
     if (attr.group === "COMMENT") continue;
-    const prevLine = seenCodes.get(attr.rawCode);
-    if (prevLine !== undefined) {
+    const prev = seenCodes.get(attr.rawCode);
+    if (prev !== undefined) {
       diagnostics.push({
         code: Irig106ErrorCode.DUPLICATE_ATTRIBUTE_CODE.code,
         rule: Irig106ErrorCode.DUPLICATE_ATTRIBUTE_CODE.rule,
         severity: Irig106ErrorCode.DUPLICATE_ATTRIBUTE_CODE.severity,
-        message: Irig106ErrorCode.DUPLICATE_ATTRIBUTE_CODE.message(attr.rawCode, prevLine),
+        message: Irig106ErrorCode.DUPLICATE_ATTRIBUTE_CODE.message(attr.rawCode, prev.line),
+        line: attr.line,
+        column: attr.column,
+        startOffset: attr.startOffset,
+        endOffset: attr.endOffset,
+        relatedInformation: [
+          {
+            message: `First declaration of '${attr.rawCode}' at line ${prev.line}.`,
+            line: prev.line,
+            col: prev.column,
+            startOffset: prev.startOffset,
+            endOffset: prev.endOffset,
+          },
+        ],
+      });
+    } else {
+      seenCodes.set(attr.rawCode, {
         line: attr.line,
         column: attr.column,
         startOffset: attr.startOffset,
         endOffset: attr.endOffset,
       });
-    } else {
-      seenCodes.set(attr.rawCode, attr.line);
     }
   }
 
@@ -197,6 +228,17 @@ export function lintIrig106(modelOrSource: TmatsModel | string): Irig106Diagnost
         column: 1,
         startOffset,
         endOffset,
+        ...(conflict.firstLine !== undefined
+          ? {
+              relatedInformation: [
+                {
+                  message: `Conflicting measurement '${conflict.measurementA}' declared at line ${conflict.firstLine}.`,
+                  line: conflict.firstLine,
+                  col: 1,
+                },
+              ],
+            }
+          : {}),
       });
     }
   }

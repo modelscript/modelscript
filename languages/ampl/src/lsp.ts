@@ -9,12 +9,12 @@
  */
 
 import {
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
   LspSymbolKind,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 import { lookupAmplModelSchema } from "./catalog/library-package-adapter.js";
 import { lintAmpl } from "./lints/index.js";
@@ -41,12 +41,28 @@ import type {
 
 export {
   LspSymbolKind,
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
 } from "@modelscript/runtime";
+
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
+}
 
 // ── LSP Types for AMPL Intelligence ──
 
@@ -801,18 +817,22 @@ export function getAmplDiagnostics(documentText: string, documentUri?: string): 
       return [];
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const lines = documentText.split(/\r?\n/);
       const locMatch = /at line (\d+), column (\d+)/i.exec(msg);
       let range: LspRange;
       if (locMatch) {
         const line = Math.max(0, Number(locMatch[1]) - 1);
         const char = Math.max(0, Number(locMatch[2]) - 1);
+        const rawLine = lines[line] ?? "";
+        const rest = rawLine.slice(char);
+        const tokMatch = /^\S+/.exec(rest);
+        const endChar = tokMatch ? char + tokMatch[0].length : Math.max(char, rawLine.trimEnd().length);
         range = {
           start: { line, character: char },
-          end: { line, character: char + 1 },
+          end: { line, character: endChar },
         };
       } else {
-        const lines = documentText.split(/\r?\n/);
-        range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+        range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
         for (let i = 0; i < lines.length; i++) {
           const match = /\S+/.exec(lines[i] ?? "");
           if (match) {
@@ -829,6 +849,7 @@ export function getAmplDiagnostics(documentText: string, documentUri?: string): 
           range,
           severity: 1,
           code: "M9501",
+          rule: "parse-error",
           source: "ampl",
           message: msg,
         },
@@ -842,24 +863,32 @@ export function getAmplDiagnostics(documentText: string, documentUri?: string): 
       range: toLspRange(err.range),
       severity: 1,
       code: "M9501",
+      rule: "syntax-error",
       source: "ampl",
       message: err.message,
     }));
 
     const diags = lintAmpl(model);
     for (const d of diags) {
+      const relatedInformation = d.relatedInformation?.map((rel) => ({
+        ...rel,
+        ...((rel.uri ?? documentUri) ? { uri: rel.uri ?? documentUri } : {}),
+      }));
       out.push({
         range: toLspRange(d.range),
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: `M${d.code}`,
         source: "ampl",
         message: d.message,
+        ...(d.rule ? { rule: d.rule } : {}),
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(relatedInformation ? { relatedInformation } : {}),
       });
     }
     return out;
   } catch (err) {
     const lines = documentText.split(/\r?\n/);
-    let range = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+    let range = { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
     for (let i = 0; i < lines.length; i++) {
       const match = /\S+/.exec(lines[i] ?? "");
       if (match) {
@@ -875,6 +904,7 @@ export function getAmplDiagnostics(documentText: string, documentUri?: string): 
         range,
         severity: 1,
         code: "M9501",
+        rule: "parse-error",
         source: "ampl",
         message: err instanceof Error ? err.message : String(err),
       },

@@ -23,11 +23,28 @@ function spanCoords(span?: SourceSpan): {
   };
 }
 
+function spanToRelated(message: string, span?: SourceSpan) {
+  if (!span) return undefined;
+  return {
+    message,
+    startOffset: span.startOffset,
+    endOffset: span.endOffset,
+    line: span.startLine,
+    col: span.startColumn,
+    endLine: span.endLine,
+    endCol: span.endColumn,
+  };
+}
+
 function makeDiag(
   entry: { id: string; code: number; rule: string; severity: "error" | "warning" | "info" },
   message: string,
   span?: SourceSpan,
   symbol?: string,
+  extra?: {
+    tags?: GamsDiagnostic["tags"];
+    relatedInformation?: GamsDiagnostic["relatedInformation"];
+  },
 ): GamsDiagnostic {
   const c = spanCoords(span);
   return {
@@ -42,6 +59,8 @@ function makeDiag(
     endColumn: c.endColumn,
     symbol,
     span,
+    ...(extra?.tags !== undefined ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation !== undefined ? { relatedInformation: extra.relatedInformation } : {}),
   };
 }
 
@@ -76,9 +95,17 @@ export function lintGams(model: GamsModel): GamsDiagnostic[] {
 
   for (const s of model.sets) {
     const key = s.name.toLowerCase();
-    if (setMap.has(key)) {
+    const prior = setMap.get(key);
+    if (prior) {
+      const rel = spanToRelated(`Previous declaration of set '${prior.name}' defined here.`, prior.span);
       diags.push(
-        makeDiag(GamsErrorCode.DUPLICATE_SYMBOL, GamsErrorCode.DUPLICATE_SYMBOL.message("set", s.name), s.span, s.name),
+        makeDiag(
+          GamsErrorCode.DUPLICATE_SYMBOL,
+          GamsErrorCode.DUPLICATE_SYMBOL.message("set", s.name),
+          s.span,
+          s.name,
+          rel ? { relatedInformation: [rel] } : undefined,
+        ),
       );
     } else {
       setMap.set(key, s);
@@ -111,13 +138,16 @@ export function lintGams(model: GamsModel): GamsDiagnostic[] {
 
   for (const p of model.parameters) {
     const key = p.name.toLowerCase();
-    if (paramMap.has(key)) {
+    const prior = paramMap.get(key);
+    if (prior) {
+      const rel = spanToRelated(`Previous declaration of '${prior.name}' defined here.`, prior.span);
       diags.push(
         makeDiag(
           GamsErrorCode.DUPLICATE_SYMBOL,
           GamsErrorCode.DUPLICATE_SYMBOL.message(p.kind, p.name),
           p.span,
           p.name,
+          rel ? { relatedInformation: [rel] } : undefined,
         ),
       );
     } else {
@@ -132,13 +162,16 @@ export function lintGams(model: GamsModel): GamsDiagnostic[] {
 
   for (const v of model.variables) {
     const key = v.name.toLowerCase();
-    if (varMap.has(key)) {
+    const prior = varMap.get(key);
+    if (prior) {
+      const rel = spanToRelated(`Previous declaration of variable '${prior.name}' defined here.`, prior.span);
       diags.push(
         makeDiag(
           GamsErrorCode.DUPLICATE_SYMBOL,
           GamsErrorCode.DUPLICATE_SYMBOL.message("variable", v.name),
           v.span,
           v.name,
+          rel ? { relatedInformation: [rel] } : undefined,
         ),
       );
     } else {
@@ -153,13 +186,16 @@ export function lintGams(model: GamsModel): GamsDiagnostic[] {
 
   for (const eq of model.equationDecls) {
     const key = eq.name.toLowerCase();
-    if (eqDeclMap.has(key)) {
+    const prior = eqDeclMap.get(key);
+    if (prior) {
+      const rel = spanToRelated(`Previous declaration of equation '${prior.name}' defined here.`, prior.span);
       diags.push(
         makeDiag(
           GamsErrorCode.DUPLICATE_SYMBOL,
           GamsErrorCode.DUPLICATE_SYMBOL.message("equation", eq.name),
           eq.span,
           eq.name,
+          rel ? { relatedInformation: [rel] } : undefined,
         ),
       );
     } else {
@@ -409,13 +445,16 @@ export function lintGams(model: GamsModel): GamsDiagnostic[] {
   // Check Model declarations (GAMS2001, GAMS4001)
   for (const m of model.models) {
     const mk = m.name.toLowerCase();
-    if (modelMap.has(mk)) {
+    const priorModel = modelMap.get(mk);
+    if (priorModel) {
+      const rel = spanToRelated(`Previous declaration of model '${priorModel.name}' defined here.`, priorModel.span);
       diags.push(
         makeDiag(
           GamsErrorCode.DUPLICATE_SYMBOL,
           GamsErrorCode.DUPLICATE_SYMBOL.message("model", m.name),
           m.span,
           m.name,
+          rel ? { relatedInformation: [rel] } : undefined,
         ),
       );
     } else {

@@ -14,6 +14,19 @@ export interface AspenDiagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   loc: SourceLocation;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 const KNOWN_COMPONENT_KEYS = (() => {
@@ -65,12 +78,28 @@ export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
   // 0a. M8107: Duplicate component IDs in COMPONENTS
   if (deck.duplicateComponents) {
     for (const dup of deck.duplicateComponents) {
+      const firstLoc = deck.components.get(dup.id)?.loc;
       diagnostics.push({
         code: AspenErrorCode.DUPLICATE_COMPONENT_ID.code,
         rule: AspenErrorCode.DUPLICATE_COMPONENT_ID.rule,
         severity: AspenErrorCode.DUPLICATE_COMPONENT_ID.severity,
         message: AspenErrorCode.DUPLICATE_COMPONENT_ID.message(dup.id),
         loc: dup.loc,
+        ...(firstLoc
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous component '${dup.id}' declared here.`,
+                  startOffset: firstLoc.startOffset,
+                  endOffset: firstLoc.endOffset,
+                  line: firstLoc.startLine,
+                  col: firstLoc.startColumn,
+                  endLine: firstLoc.endLine,
+                  endCol: firstLoc.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     }
   }
@@ -104,18 +133,31 @@ export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
   }
 
   // 1. Check duplicate block declarations in FLOWSHEET
-  const seenFlowsheetBlocks = new Set<string>();
+  const seenFlowsheetBlocks = new Map<string, SourceLocation>();
   for (const entry of deck.flowsheet) {
-    if (seenFlowsheetBlocks.has(entry.blockId)) {
+    const prevLoc = seenFlowsheetBlocks.get(entry.blockId);
+    if (prevLoc) {
       diagnostics.push({
         code: AspenErrorCode.DUPLICATE_BLOCK_ID.code,
         rule: AspenErrorCode.DUPLICATE_BLOCK_ID.rule,
         severity: AspenErrorCode.DUPLICATE_BLOCK_ID.severity,
         message: AspenErrorCode.DUPLICATE_BLOCK_ID.message(entry.blockId),
         loc: entry.loc,
+        relatedInformation: [
+          {
+            message: `Previous flowsheet block '${entry.blockId}' declared here.`,
+            startOffset: prevLoc.startOffset,
+            endOffset: prevLoc.endOffset,
+            line: prevLoc.startLine,
+            col: prevLoc.startColumn,
+            endLine: prevLoc.endLine,
+            endCol: prevLoc.endColumn,
+          },
+        ],
       });
+    } else {
+      seenFlowsheetBlocks.set(entry.blockId, entry.loc);
     }
-    seenFlowsheetBlocks.add(entry.blockId);
   }
 
   // 2. M8101: Unconnected stream port check
@@ -263,6 +305,7 @@ export function lintAspen(deck: AspenDeck): AspenDiagnostic[] {
         severity: AspenErrorCode.MISSING_FLOWSHEET_ENTRY.severity,
         message: AspenErrorCode.MISSING_FLOWSHEET_ENTRY.message(bId),
         loc: block.loc,
+        tags: ["unnecessary"],
       });
     }
 

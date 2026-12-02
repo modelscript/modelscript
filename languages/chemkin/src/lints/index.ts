@@ -2,7 +2,7 @@
 
 import { getStdThermoRecord } from "../catalog/chemkin-std-schemas.js";
 import { ChemkinErrorCode, type ChemkinDiagnostic } from "../errors.js";
-import type { ChemkinDocument, ChemkinReaction, ChemkinSpeciesStoich } from "../types.js";
+import type { ChemkinDocument, ChemkinRange, ChemkinReaction, ChemkinSpeciesStoich } from "../types.js";
 
 export { ChemkinErrorCode, type ChemkinDiagnostic, type ChemkinErrorCodeKey } from "../errors.js";
 
@@ -48,24 +48,64 @@ export function lintChemkin(doc: ChemkinDocument): ChemkinDiagnostic[] {
   }
 
   // CK2001: Duplicate element declarations
+  const elementRanges = new Map<string, ChemkinRange | undefined>();
+  for (const [name, el] of mech.elements) {
+    elementRanges.set(name.toUpperCase(), el.range);
+  }
   for (const dup of mech.duplicateElements) {
+    const firstRange = elementRanges.get(dup.name.toUpperCase());
     diags.push({
       code: ChemkinErrorCode.DUPLICATE_ELEMENT.code,
       rule: ChemkinErrorCode.DUPLICATE_ELEMENT.rule,
       severity: ChemkinErrorCode.DUPLICATE_ELEMENT.severity,
       message: ChemkinErrorCode.DUPLICATE_ELEMENT.message(dup.name),
       range: dup.range,
+      ...(firstRange
+        ? {
+            relatedInformation: [
+              {
+                message: `Previous element '${dup.name}' declared here.`,
+                startOffset: firstRange.startOffset,
+                endOffset: firstRange.endOffset,
+                line: firstRange.startLine,
+                col: firstRange.startColumn,
+                endLine: firstRange.endLine,
+                endCol: firstRange.endColumn,
+              },
+            ],
+          }
+        : {}),
     });
   }
 
   // CK2002: Duplicate species declarations
+  const speciesRanges = new Map<string, ChemkinRange | undefined>();
+  for (const [name, sp] of mech.species) {
+    speciesRanges.set(name.toUpperCase(), sp.range);
+  }
   for (const dup of mech.duplicateSpecies) {
+    const firstRange = speciesRanges.get(dup.name.toUpperCase());
     diags.push({
       code: ChemkinErrorCode.DUPLICATE_SPECIES.code,
       rule: ChemkinErrorCode.DUPLICATE_SPECIES.rule,
       severity: ChemkinErrorCode.DUPLICATE_SPECIES.severity,
       message: ChemkinErrorCode.DUPLICATE_SPECIES.message(dup.name),
       range: dup.range,
+      ...(firstRange
+        ? {
+            relatedInformation: [
+              {
+                message: `Previous species '${dup.name}' declared here.`,
+                startOffset: firstRange.startOffset,
+                endOffset: firstRange.endOffset,
+                line: firstRange.startLine,
+                col: firstRange.startColumn,
+                endLine: firstRange.endLine,
+                endCol: firstRange.endColumn,
+              },
+            ],
+          }
+        : {}),
     });
   }
 
@@ -264,12 +304,28 @@ export function lintChemkin(doc: ChemkinDocument): ChemkinDiagnostic[] {
     if (group.length > 1) {
       for (const rxn of group) {
         if (!rxn.duplicate) {
+          const peer = group.find((r) => r !== rxn);
           diags.push({
             code: ChemkinErrorCode.DUPLICATE_REACTION.code,
             rule: ChemkinErrorCode.DUPLICATE_REACTION.rule,
             severity: ChemkinErrorCode.DUPLICATE_REACTION.severity,
             message: ChemkinErrorCode.DUPLICATE_REACTION.message(rxn.equation, rxn.id),
             range: rxn.range,
+            ...(peer?.range
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Conflicting reaction '${peer.id}' (${peer.equation}) declared here.`,
+                      startOffset: peer.range.startOffset,
+                      endOffset: peer.range.endOffset,
+                      line: peer.range.startLine,
+                      col: peer.range.startColumn,
+                      endLine: peer.range.endLine,
+                      endCol: peer.range.endColumn,
+                    },
+                  ],
+                }
+              : {}),
           });
         }
       }

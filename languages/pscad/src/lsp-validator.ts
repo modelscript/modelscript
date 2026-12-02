@@ -45,6 +45,8 @@ export interface PscadLspDiagnostic {
   severity: 1 | 2 | 3 | 4;
   range: { start: { line: number; character: number }; end: { line: number; character: number } };
   code?: string | undefined;
+  rule?: string | undefined;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
   message: string;
   source: string;
 }
@@ -105,26 +107,49 @@ export function validatePscadDocumentCore(
     }
   }
 
+  const lines = text.split(/\r?\n/);
   const lints = lintPscx(project, { tier: "fast" });
   for (const lint of lints) {
-    const line = Math.max(0, (lint.line ?? 1) - 1);
-    const col = Math.max(0, (lint.column ?? 1) - 1);
-    const endLine = Math.max(line, (lint.endLine ?? lint.line ?? 1) - 1);
-    const endCol =
-      endLine === line
-        ? lint.endColumn !== undefined
-          ? Math.max(col + 1, lint.endColumn - 1)
-          : opts.computeTokenEndCharacter
-            ? opts.computeTokenEndCharacter(text, line, col)
-            : col + 1
-        : Math.max(0, (lint.endColumn ?? 1) - 1);
+    let startPos: { line: number; character: number };
+    let endPos: { line: number; character: number };
+
+    if (lint.startOffset !== undefined && lint.endOffset !== undefined && lint.endOffset > lint.startOffset) {
+      startPos = opts.positionAt(lint.startOffset);
+      endPos = opts.positionAt(lint.endOffset);
+    } else if (lint.line !== undefined) {
+      const line = Math.max(0, lint.line - 1);
+      const rawLine = lines[line] ?? "";
+      const lead = rawLine.length - rawLine.trimStart().length;
+      const trimmedEnd = Math.max(lead + 1, rawLine.trimEnd().length);
+      const col = lint.column !== undefined ? Math.max(0, lint.column - 1) : lead;
+      const endLine = Math.max(line, (lint.endLine ?? lint.line) - 1);
+      const endCol =
+        endLine === line
+          ? lint.endColumn !== undefined
+            ? Math.max(col + 1, lint.endColumn - 1)
+            : opts.computeTokenEndCharacter
+              ? opts.computeTokenEndCharacter(text, line, col)
+              : trimmedEnd
+          : Math.max(0, (lint.endColumn ?? 1) - 1);
+      startPos = { line, character: col };
+      endPos = { line: endLine, character: endCol };
+    } else {
+      const rawLine = lines[0] ?? "";
+      const lead = rawLine.length - rawLine.trimStart().length;
+      const trimmedEnd = Math.max(lead + 1, rawLine.trimEnd().length);
+      startPos = { line: 0, character: lead };
+      endPos = { line: 0, character: Math.min(rawLine.length, trimmedEnd) };
+    }
+
     diagnostics.push({
       severity: lint.severity === "warning" ? 2 : lint.severity === "info" ? 3 : 1,
       range: {
-        start: { line, character: col },
-        end: { line: endLine, character: endCol },
+        start: startPos,
+        end: endPos,
       },
       code: lint.code,
+      rule: lint.rule,
+      ...(lint.tags ? { tags: lint.tags } : {}),
       message: `[${lint.code}] ${lint.message}`,
       source: "pscad",
     });

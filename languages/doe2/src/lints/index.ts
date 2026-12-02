@@ -69,10 +69,11 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
 
   // 2. Duplicate object names per BDL command kind (DOE2001)
   const checkDuplicates = <T extends { name: string; range: Doe2Range }>(kind: string, items: T[]): Set<string> => {
-    const seen = new Set<string>();
+    const seen = new Map<string, Doe2Range>();
     for (const item of items) {
       const key = item.name.toLowerCase();
-      if (seen.has(key)) {
+      const prevRange = seen.get(key);
+      if (prevRange) {
         const spec = Doe2ErrorCode.DUPLICATE_OBJECT_NAME;
         diags.push({
           code: spec.code,
@@ -80,12 +81,23 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
           severity: spec.severity,
           message: spec.message(kind, item.name),
           range: resolveRange(item.range, docFallbackRange),
+          relatedInformation: [
+            {
+              message: `Previous ${kind} '${item.name}' declared here.`,
+              startOffset: prevRange.startOffset,
+              endOffset: prevRange.endOffset,
+              line: prevRange.startLine,
+              col: prevRange.startColumn,
+              endLine: prevRange.endLine,
+              endCol: prevRange.endColumn,
+            },
+          ],
         });
       } else {
-        seen.add(key);
+        seen.set(key, resolveRange(item.range, docFallbackRange));
       }
     }
-    return seen;
+    return new Set(seen.keys());
   };
 
   const materialNames = checkDuplicates("MATERIAL", doc.materials);
@@ -344,6 +356,7 @@ export function lintDoe2(doc: Doe2Document): Doe2Diagnostic[] {
         severity: spec.severity,
         message: spec.message(sp.name),
         range: spRange,
+        tags: ["unnecessary"],
       });
     }
   }

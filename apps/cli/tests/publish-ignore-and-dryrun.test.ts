@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test, { after, before, describe } from "node:test";
+import { Init } from "../src/commands/init.js";
 import { Publish } from "../src/commands/publish.js";
 import { collectPackageFiles, formatBytes, isFileIgnored, validatePackageManifest } from "../src/util/package-files.js";
 
@@ -148,5 +149,38 @@ describe("CLI Packaging Safety, Ignore Rules & Dry-Run", () => {
     assert.equal(formatBytes(1024), "1.0 KB");
     assert.equal(formatBytes(1536), "1.5 KB");
     assert.equal(formatBytes(1048576), "1.0 MB");
+  });
+
+  test("msx publish defaults path to cwd and msx init generates non-reserved @scope/<pkg>", async () => {
+    const initDir = path.join(process.cwd(), "apps/cli/tests/.tmp-init-publish");
+    fs.rmSync(initDir, { recursive: true, force: true });
+    fs.mkdirSync(initDir, { recursive: true });
+    fs.writeFileSync(path.join(initDir, "package.mo"), 'package ThermalLib\n  "Demo"\nend ThermalLib;\n');
+
+    const prevCwd = process.cwd();
+    const prevUser = process.env["USER"];
+    const logs: string[] = [];
+    const originalLog = console.log;
+    console.log = (...args: any[]) => logs.push(args.join(" "));
+    try {
+      process.env["USER"] = "alice";
+      await (Init.handler as any)({ path: initDir, yes: true });
+      const yaml = fs.readFileSync(path.join(initDir, "modelscript.yaml"), "utf-8");
+      assert.ok(yaml.includes('name: "@alice/thermallib"') || yaml.includes("name: @alice/thermallib"));
+      assert.ok(!yaml.includes("@modelscript/"));
+
+      process.chdir(initDir);
+      logs.length = 0;
+      await (Publish.handler as any)({ dryRun: true, tag: "latest" });
+      const output = logs.join("\n");
+      assert.ok(output.includes("Packaging @alice/thermallib@0.1.0"));
+      assert.ok(output.includes("Notice: Dry run complete. No network requests made."));
+    } finally {
+      process.chdir(prevCwd);
+      if (prevUser === undefined) delete process.env["USER"];
+      else process.env["USER"] = prevUser;
+      console.log = originalLog;
+      fs.rmSync(initDir, { recursive: true, force: true });
+    }
   });
 });

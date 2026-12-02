@@ -6,11 +6,22 @@ import type {
   EsterelDiagnostic,
   EsterelModule,
   EsterelProgram,
+  EsterelRelatedLocation,
   EsterelSignalDirection,
   EsterelSignalExpr,
   EsterelStatement,
   SourceSpan,
 } from "../types.js";
+
+function spanToRelated(span: SourceSpan, message: string): EsterelRelatedLocation {
+  return {
+    message,
+    line: span.startLine,
+    col: span.startColumn,
+    endLine: span.endLine,
+    endCol: span.endColumn,
+  };
+}
 
 export { EsterelErrorCode } from "../errors.js";
 
@@ -342,10 +353,12 @@ function detectCausalityCycles(edges: DependencyEdge[], modName: string, diags: 
 
 function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: EsterelDiagnostic[]): void {
   const signalScope = new Map<string, EsterelSignalDirection>();
+  const signalSpans = new Map<string, SourceSpan>();
 
   // 1. Check duplicate signals in interface
   for (const sig of mod.signals) {
-    if (signalScope.has(sig.name)) {
+    const prevSpan = signalSpans.get(sig.name);
+    if (prevSpan) {
       diags.push({
         id: EsterelErrorCode.DUPLICATE_SIGNAL.code,
         rule: EsterelErrorCode.DUPLICATE_SIGNAL.rule,
@@ -357,9 +370,11 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
         endColumn: sig.span.endColumn,
         moduleName: mod.name,
         symbol: sig.name,
+        relatedInformation: [spanToRelated(prevSpan, `Previous declaration of signal '${sig.name}'.`)],
       });
     } else {
       signalScope.set(sig.name, sig.direction);
+      signalSpans.set(sig.name, sig.span);
     }
   }
 
@@ -379,6 +394,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
           message: EsterelErrorCode.UNDECLARED_SIGNAL.message(s, mod.name),
           line: rel.span.startLine,
           column: rel.span.startColumn,
+          endLine: rel.span.endLine,
+          endColumn: rel.span.endColumn,
           moduleName: mod.name,
           symbol: s,
         });
@@ -390,6 +407,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
           message: EsterelErrorCode.RELATION_NON_INPUT.message(s),
           line: rel.span.startLine,
           column: rel.span.startColumn,
+          endLine: rel.span.endLine,
+          endColumn: rel.span.endColumn,
           moduleName: mod.name,
           symbol: s,
         });
@@ -409,6 +428,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
             ),
             line: rel.span.startLine,
             column: rel.span.startColumn,
+            endLine: rel.span.endLine,
+            endColumn: rel.span.endColumn,
             moduleName: mod.name,
             symbol: s,
           });
@@ -431,6 +452,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
               ),
               line: rel.span.startLine,
               column: rel.span.startColumn,
+              endLine: rel.span.endLine,
+              endColumn: rel.span.endColumn,
               moduleName: mod.name,
             });
           }
@@ -446,6 +469,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
           message: EsterelErrorCode.INVALID_RELATION_CONFLICT.message(`trivial self-implication '${lhs} => ${rhs}'`),
           line: rel.span.startLine,
           column: rel.span.startColumn,
+          endLine: rel.span.endLine,
+          endColumn: rel.span.endColumn,
           moduleName: mod.name,
           symbol: lhs,
         });
@@ -462,6 +487,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
           ),
           line: rel.span.startLine,
           column: rel.span.startColumn,
+          endLine: rel.span.endLine,
+          endColumn: rel.span.endColumn,
           moduleName: mod.name,
         });
       }
@@ -474,9 +501,12 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
       id: EsterelErrorCode.EMPTY_MODULE_BODY.code,
       rule: EsterelErrorCode.EMPTY_MODULE_BODY.rule,
       severity: EsterelErrorCode.EMPTY_MODULE_BODY.severity,
+      tags: [...EsterelErrorCode.EMPTY_MODULE_BODY.tags],
       message: EsterelErrorCode.EMPTY_MODULE_BODY.message(mod.name),
       line: mod.span.startLine,
       column: mod.span.startColumn,
+      endLine: mod.span.endLine,
+      endColumn: mod.span.endColumn,
       moduleName: mod.name,
     });
   }
@@ -524,6 +554,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
             message: EsterelErrorCode.EMIT_INPUT_SIGNAL.message(stmt.signal, dir),
             line: stmt.span.startLine,
             column: stmt.span.startColumn,
+            endLine: stmt.span.endLine,
+            endColumn: stmt.span.endColumn,
             moduleName: mod.name,
             symbol: stmt.signal,
           });
@@ -579,9 +611,10 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
         break;
       case "trap": {
         const innerTraps = new Set(traps);
-        const localTraps = new Set<string>();
+        const localTraps = new Map<string, SourceSpan>();
         for (const t of stmt.traps) {
-          if (localTraps.has(t)) {
+          const prevTrapSpan = localTraps.get(t);
+          if (prevTrapSpan) {
             diags.push({
               id: EsterelErrorCode.DUPLICATE_TRAP.code,
               rule: EsterelErrorCode.DUPLICATE_TRAP.rule,
@@ -589,15 +622,19 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
               message: EsterelErrorCode.DUPLICATE_TRAP.message(t),
               line: stmt.span.startLine,
               column: stmt.span.startColumn,
+              endLine: stmt.span.endLine,
+              endColumn: stmt.span.endColumn,
               moduleName: mod.name,
               symbol: t,
+              relatedInformation: [spanToRelated(prevTrapSpan, `Previous declaration of trap '${t}'.`)],
             });
+          } else {
+            localTraps.set(t, stmt.span);
           }
-          localTraps.add(t);
           innerTraps.add(t);
         }
         walk(stmt.body, scope, innerTraps);
-        const seenHandlers = new Set<string>();
+        const seenHandlers = new Map<string, SourceSpan>();
         for (const h of stmt.handlers) {
           if (!localTraps.has(h.trapName)) {
             diags.push({
@@ -607,11 +644,14 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
               message: EsterelErrorCode.UNDEFINED_TRAP.message(h.trapName),
               line: h.span.startLine,
               column: h.span.startColumn,
+              endLine: h.span.endLine,
+              endColumn: h.span.endColumn,
               moduleName: mod.name,
               symbol: h.trapName,
             });
           }
-          if (seenHandlers.has(h.trapName)) {
+          const prevHandlerSpan = seenHandlers.get(h.trapName);
+          if (prevHandlerSpan) {
             diags.push({
               id: EsterelErrorCode.DUPLICATE_HANDLER.code,
               rule: EsterelErrorCode.DUPLICATE_HANDLER.rule,
@@ -619,11 +659,15 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
               message: EsterelErrorCode.DUPLICATE_HANDLER.message(h.trapName),
               line: h.span.startLine,
               column: h.span.startColumn,
+              endLine: h.span.endLine,
+              endColumn: h.span.endColumn,
               moduleName: mod.name,
               symbol: h.trapName,
+              relatedInformation: [spanToRelated(prevHandlerSpan, `Previous handler for trap '${h.trapName}'.`)],
             });
+          } else {
+            seenHandlers.set(h.trapName, h.span);
           }
-          seenHandlers.add(h.trapName);
           walk(h.body, scope, traps);
         }
         break;
@@ -637,6 +681,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
             message: EsterelErrorCode.UNDEFINED_TRAP.message(stmt.trapName),
             line: stmt.span.startLine,
             column: stmt.span.startColumn,
+            endLine: stmt.span.endLine,
+            endColumn: stmt.span.endColumn,
             moduleName: mod.name,
             symbol: stmt.trapName,
           });
@@ -644,9 +690,10 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
         break;
       case "signal": {
         const innerScope = new Map(scope);
-        const localSeen = new Set<string>();
+        const localSeen = new Map<string, SourceSpan>();
         for (const s of stmt.signals) {
-          if (localSeen.has(s.name)) {
+          const prevSigSpan = localSeen.get(s.name);
+          if (prevSigSpan) {
             diags.push({
               id: EsterelErrorCode.DUPLICATE_SIGNAL.code,
               rule: EsterelErrorCode.DUPLICATE_SIGNAL.rule,
@@ -654,11 +701,15 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
               message: EsterelErrorCode.DUPLICATE_SIGNAL.message(s.name, "signal block"),
               line: s.span.startLine,
               column: s.span.startColumn,
+              endLine: s.span.endLine,
+              endColumn: s.span.endColumn,
               moduleName: mod.name,
               symbol: s.name,
+              relatedInformation: [spanToRelated(prevSigSpan, `Previous declaration of local signal '${s.name}'.`)],
             });
+          } else {
+            localSeen.set(s.name, s.span);
           }
-          localSeen.add(s.name);
           innerScope.set(s.name, "inputoutput");
         }
         walk(stmt.body, innerScope, traps);
@@ -673,6 +724,8 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
             message: EsterelErrorCode.UNKNOWN_RUN_MODULE.message(stmt.moduleName),
             line: stmt.span.startLine,
             column: stmt.span.startColumn,
+            endLine: stmt.span.endLine,
+            endColumn: stmt.span.endColumn,
             moduleName: mod.name,
             symbol: stmt.moduleName,
           });
@@ -691,10 +744,16 @@ function lintModule(mod: EsterelModule, allModuleNames: Set<string>, diags: Este
               id: EsterelErrorCode.UNREACHABLE_STATEMENT.code,
               rule: EsterelErrorCode.UNREACHABLE_STATEMENT.rule,
               severity: EsterelErrorCode.UNREACHABLE_STATEMENT.severity,
+              tags: [...EsterelErrorCode.UNREACHABLE_STATEMENT.tags],
               message: EsterelErrorCode.UNREACHABLE_STATEMENT.message(cur.kind),
               line: next.span.startLine,
               column: next.span.startColumn,
+              endLine: next.span.endLine,
+              endColumn: next.span.endColumn,
               moduleName: mod.name,
+              relatedInformation: [
+                spanToRelated(cur.span, `Preceding '${cur.kind}' statement terminates control flow.`),
+              ],
             });
           }
         }
@@ -732,10 +791,11 @@ export function lintEsterel(programOrSource: EsterelProgram | string): EsterelDi
   }
 
   const allModuleNames = new Set(program.modules.map((m) => m.name));
-  const seenModules = new Set<string>();
+  const seenModules = new Map<string, SourceSpan>();
 
   for (const mod of program.modules) {
-    if (seenModules.has(mod.name)) {
+    const prevModSpan = seenModules.get(mod.name);
+    if (prevModSpan) {
       diags.push({
         id: EsterelErrorCode.DUPLICATE_MODULE.code,
         rule: EsterelErrorCode.DUPLICATE_MODULE.rule,
@@ -743,11 +803,15 @@ export function lintEsterel(programOrSource: EsterelProgram | string): EsterelDi
         message: EsterelErrorCode.DUPLICATE_MODULE.message(mod.name),
         line: mod.span.startLine,
         column: mod.span.startColumn,
+        endLine: mod.span.endLine,
+        endColumn: mod.span.endColumn,
         moduleName: mod.name,
         symbol: mod.name,
+        relatedInformation: [spanToRelated(prevModSpan, `Previous declaration of module '${mod.name}'.`)],
       });
+    } else {
+      seenModules.set(mod.name, mod.span);
     }
-    seenModules.add(mod.name);
     lintModule(mod, allModuleNames, diags);
   }
 

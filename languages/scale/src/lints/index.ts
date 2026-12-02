@@ -6,8 +6,22 @@
  * Implements diagnostic rules SCL1001–SCL5006.
  */
 
-import { ScaleErrorCode, type ScaleDiagnostic } from "../errors.js";
-import { KNOWN_SCALE_SEQUENCES, type ScaleDeck } from "../types.js";
+import { ScaleErrorCode, type ScaleDiagnostic, type ScaleRelatedLocation } from "../errors.js";
+import { KNOWN_SCALE_SEQUENCES, type ScaleDeck, type ScaleRange } from "../types.js";
+
+function toRelatedLocation(message: string, range?: ScaleRange): ScaleRelatedLocation | undefined {
+  if (!range) return undefined;
+  return {
+    message,
+    ...(range.endOffset !== undefined && range.startOffset !== undefined && range.endOffset > range.startOffset
+      ? { startOffset: range.startOffset, endOffset: range.endOffset }
+      : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
 
 /**
  * Runs all static semantic & physics checks on a parsed `ScaleDeck`.
@@ -51,18 +65,23 @@ export function lintScale(deck: ScaleDeck): ScaleDiagnostic[] {
   }
 
   // Compositions: SCL2002 (duplicate mixture), SCL4001 (density), SCL4002 (temp), SCL4003 (enrichment)
-  const definedMixtures = new Set<number>();
+  const definedMixtures = new Map<number, ScaleRange | undefined>();
   for (const comp of deck.compositions) {
     if (definedMixtures.has(comp.mixtureId)) {
+      const prevRel = toRelatedLocation(
+        `Previous declaration of mixture '${comp.mixtureId}'.`,
+        definedMixtures.get(comp.mixtureId),
+      );
       diagnostics.push({
         code: ScaleErrorCode.DUPLICATE_MIXTURE_ID.code,
         rule: ScaleErrorCode.DUPLICATE_MIXTURE_ID.rule,
         severity: ScaleErrorCode.DUPLICATE_MIXTURE_ID.severity,
         message: ScaleErrorCode.DUPLICATE_MIXTURE_ID.message(comp.mixtureId),
         range: comp.range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     } else {
-      definedMixtures.add(comp.mixtureId);
+      definedMixtures.set(comp.mixtureId, comp.range);
     }
 
     if (comp.density !== undefined && comp.density <= 0) {
@@ -98,23 +117,30 @@ export function lintScale(deck: ScaleDeck): ScaleDiagnostic[] {
 
   // SCL2003: Duplicate KENO unit IDs
   for (const dup of deck.duplicateUnitIds) {
+    const prevRel = toRelatedLocation(`Previous declaration of KENO unit '${dup.id}'.`, deck.units.get(dup.id)?.range);
     diagnostics.push({
       code: ScaleErrorCode.DUPLICATE_UNIT_ID.code,
       rule: ScaleErrorCode.DUPLICATE_UNIT_ID.rule,
       severity: ScaleErrorCode.DUPLICATE_UNIT_ID.severity,
       message: ScaleErrorCode.DUPLICATE_UNIT_ID.message(dup.id),
       range: dup.range,
+      ...(prevRel ? { relatedInformation: [prevRel] } : {}),
     });
   }
 
   // SCL2004: Duplicate KENO array IDs
   for (const dup of deck.duplicateArrayIds) {
+    const prevRel = toRelatedLocation(
+      `Previous declaration of KENO array '${dup.id}'.`,
+      deck.arrays.get(dup.id)?.range,
+    );
     diagnostics.push({
       code: ScaleErrorCode.DUPLICATE_ARRAY_ID.code,
       rule: ScaleErrorCode.DUPLICATE_ARRAY_ID.rule,
       severity: ScaleErrorCode.DUPLICATE_ARRAY_ID.severity,
       message: ScaleErrorCode.DUPLICATE_ARRAY_ID.message(dup.id),
       range: dup.range,
+      ...(prevRel ? { relatedInformation: [prevRel] } : {}),
     });
   }
 
@@ -272,6 +298,7 @@ export function lintScale(deck: ScaleDeck): ScaleDiagnostic[] {
         severity: ScaleErrorCode.EMPTY_ORIGEN_CASE.severity,
         message: ScaleErrorCode.EMPTY_ORIGEN_CASE.message(oc.id),
         range: oc.range,
+        tags: ["unnecessary"],
       });
     }
 

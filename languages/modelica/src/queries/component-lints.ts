@@ -11,7 +11,7 @@ import { collectClassComponents, findAncestor } from "../flattener/validation/cs
 import type { ModelicaModArgs, ModificationArg } from "../modifications.js";
 import { parseUnit, unitsCompatible } from "../units.js";
 import { collapseSpaceTokens } from "../workspace-hooks.js";
-import { stripModelicaComments, stripTrailingBrackets } from "./cst-helpers.js";
+import { makeRelatedLocation, stripModelicaComments, stripTrailingBrackets } from "./cst-helpers.js";
 import { findNonParamDimRef } from "./dimensions.js";
 import { checkModifierNotFound } from "./modifications.js";
 import { getQualifiedTypeFailRange, resolveQualified } from "./name-resolution.js";
@@ -290,10 +290,14 @@ export const componentLintQueries: ModelicaQueryHooks = {
 
     const cst = db.cstNode(self.id) as SyntaxNode | null;
     const msg = ModelicaErrorCode.OBSOLETE_CLASS_USAGE.message(typeEntry.name, obsoleteReason);
+    const relLoc = makeRelatedLocation(`Class '${typeEntry.name}' is marked obsolete here.`, typeCst, typeEntry, self);
     return warning(msg, {
       startOffset: cst?.startIndex ?? cst?.startOffset ?? self.startOffset,
       endOffset: cst?.endIndex ?? cst?.endOffset ?? self.endOffset,
       code: ModelicaErrorCode.OBSOLETE_CLASS_USAGE.code,
+      rule: ModelicaErrorCode.OBSOLETE_CLASS_USAGE.rule,
+      tags: ["deprecated"],
+      ...(relLoc ? { relatedInformation: [relLoc] } : {}),
     });
   },
 
@@ -620,6 +624,12 @@ export const componentLintQueries: ModelicaQueryHooks = {
           }),
         );
         const errTarget = compClause ?? cstNode;
+        const attrRel = makeRelatedLocation(
+          `Mismatched value '${valText}' for attribute '${attrName}'.`,
+          ch,
+          self,
+          self,
+        );
         diags.push(
           error(
             ModelicaErrorCode.BUILTIN_ATTRIBUTE_TYPE_MISMATCH.message(attrName, valText, expectedType, actualType),
@@ -627,6 +637,8 @@ export const componentLintQueries: ModelicaQueryHooks = {
               startOffset: errTarget.startIndex ?? errTarget.startOffset ?? self.startOffset,
               endOffset: errTarget.endIndex ?? errTarget.endOffset ?? self.endOffset,
               code: ModelicaErrorCode.BUILTIN_ATTRIBUTE_TYPE_MISMATCH.code,
+              rule: ModelicaErrorCode.BUILTIN_ATTRIBUTE_TYPE_MISMATCH.rule,
+              ...(attrRel ? { relatedInformation: [attrRel] } : {}),
             },
           ),
         );
@@ -764,11 +776,19 @@ export const componentLintQueries: ModelicaQueryHooks = {
               }),
             );
             const errTarget = arrClause ?? cstNode;
+            const modRel = makeRelatedLocation(
+              `Scalar modification without 'each' on array attribute '${attrName}' occurs here.`,
+              elMod,
+              self,
+              self,
+            );
             diags.push(
               error(ModelicaErrorCode.NON_ARRAY_MODIFICATION.message(valText, attrName), {
                 startOffset: errTarget.startIndex ?? errTarget.startOffset ?? self.startOffset,
                 endOffset: errTarget.endIndex ?? errTarget.endOffset ?? self.endOffset,
                 code: ModelicaErrorCode.NON_ARRAY_MODIFICATION.code,
+                rule: ModelicaErrorCode.NON_ARRAY_MODIFICATION.rule,
+                ...(modRel ? { relatedInformation: [modRel] } : {}),
               }),
             );
           }

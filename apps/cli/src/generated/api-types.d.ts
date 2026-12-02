@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-
 // AUTO-GENERATED FILE — DO NOT EDIT MANUALLY.
 // Regenerate via: pnpm run generate:api-types
 
@@ -5232,6 +5231,53 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/cae/sweeps/polyglot/estimate": {
+    post: {
+      body: {
+        templateId?: string | undefined;
+        sampleCount?: number | undefined;
+        shardSize?: number | undefined;
+        maxParallelShards?: number | undefined;
+        profile?: string | undefined;
+        profileId?: string | undefined;
+        sampling?:
+          | {
+              sampleCount?: number | undefined;
+            }
+          | undefined;
+        sharding?:
+          | {
+              shardSize?: number | undefined;
+              maxParallelShards?: number | undefined;
+            }
+          | undefined;
+        options?:
+          | {
+              profile?: string | undefined;
+            }
+          | undefined;
+      };
+      responses: {
+        200: {
+          templateId: string;
+          totalSamples: number;
+          totalShards: number;
+          shardSize: number;
+          maxParallelShards: number;
+          profileId: string;
+          perSampleSeconds: number;
+          desktopBaselineSeconds: number;
+          estimatedWallClockSeconds: number;
+          estimatedCpuCoreHours: number;
+          estimatedCredits: number;
+          estimatedSpeedupFactor: number;
+          arrayDirective: string;
+        };
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/cae/sweeps/polyglot/{sweepId}": {
     delete: {
       params: {
@@ -5295,6 +5341,18 @@ export interface ApiPaths {
   };
   "/api/v1/cae/sweeps/polyglot/{sweepId}/summary": {
     get: {
+      params: {
+        sweepId: string;
+      };
+      responses: {
+        200: Record<string, unknown>;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/cae/sweeps/polyglot/{sweepId}/train-surrogate": {
+    post: {
       params: {
         sweepId: string;
       };
@@ -6127,6 +6185,15 @@ export interface ApiPaths {
   };
   "/api/v1/ee/capabilities": {
     get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/ee/ci-tokens/exchange-oidc": {
+    post: {
       responses: {
         200: unknown;
         400: ApiSchemas["ApiError"];
@@ -16278,6 +16345,132 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/scada/alarms": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/alarms/collapse": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/alarms/raise": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/alarms/{alarmId}/ack": {
+    post: {
+      params: {
+        alarmId: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/alarms/{alarmId}/shelve": {
+    post: {
+      params: {
+        alarmId: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/compile": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/copilot/query": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/copilot/switching-card": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/rlvr/evaluate": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/shield/verify": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/state": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/tags/{tagId}": {
+    post: {
+      params: {
+        tagId: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/scada/what-if": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/search/completions": {
     get: {
       query: {
@@ -23949,6 +24142,15 @@ export interface ApiPaths {
     };
   };
   "/legal": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/metrics": {
     get: {
       responses: {
         200: unknown;

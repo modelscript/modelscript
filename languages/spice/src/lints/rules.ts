@@ -9,7 +9,19 @@
  */
 
 import { parseSpiceNumber } from "../parser/spice-parser.js";
-import type { SpiceCircuit, SpiceComponent, SpiceDiagnostic } from "../types.js";
+import type { SpiceCircuit, SpiceComponent, SpiceDiagnostic, SpiceRelatedLocation, SpiceSourceSpan } from "../types.js";
+
+function spanToRelated(message: string, span?: SpiceSourceSpan): SpiceRelatedLocation | undefined {
+  if (!span) return undefined;
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.startLine,
+    col: span.startCol,
+    endLine: span.endLine,
+    endCol: span.endCol,
+  };
+}
 
 export const SPICE_ERROR_CODES = {
   FLOATING_NODE: {
@@ -106,13 +118,19 @@ export function lintSpiceCircuit(circuit: SpiceCircuit): SpiceDiagnostic[] {
   const seenNames = new Map<string, SpiceComponent>();
   for (const comp of circuit.components) {
     const upperName = comp.name.toUpperCase();
-    if (seenNames.has(upperName)) {
+    const prevComp = seenNames.get(upperName);
+    if (prevComp) {
+      const prevRel = spanToRelated(
+        `Previous declaration of component '${prevComp.name}'.`,
+        prevComp.tokenSpans?.[0] ?? prevComp.span,
+      );
       diagnostics.push({
         code: SPICE_ERROR_CODES.DUPLICATE_DEVICE.code,
         rule: SPICE_ERROR_CODES.DUPLICATE_DEVICE.rule,
         severity: SPICE_ERROR_CODES.DUPLICATE_DEVICE.severity,
         message: SPICE_ERROR_CODES.DUPLICATE_DEVICE.message(comp.name),
         span: comp.tokenSpans?.[0] ?? comp.span,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     } else {
       seenNames.set(upperName, comp);
@@ -298,12 +316,17 @@ export function lintSpiceCircuit(circuit: SpiceCircuit): SpiceDiagnostic[] {
   for (const [, vList] of vPairs) {
     if (vList.length > 1) {
       for (const comp of vList) {
+        const peers = vList
+          .filter((other) => other !== comp)
+          .map((other) => spanToRelated(`Parallel voltage source '${other.name}' in loop.`, other.span))
+          .filter((r): r is SpiceRelatedLocation => Boolean(r));
         diagnostics.push({
           code: SPICE_ERROR_CODES.VOLTAGE_LOOP.code,
           rule: SPICE_ERROR_CODES.VOLTAGE_LOOP.rule,
           severity: SPICE_ERROR_CODES.VOLTAGE_LOOP.severity,
           message: SPICE_ERROR_CODES.VOLTAGE_LOOP.message(comp.name),
           span: comp.span,
+          ...(peers.length > 0 ? { relatedInformation: peers } : {}),
         });
       }
     }

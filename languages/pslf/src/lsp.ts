@@ -67,8 +67,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1: Error, 2: Warning, 3: Info, 4: Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -195,14 +209,16 @@ export function validatePslf(epcSource: string, dydSource?: string): LspDiagnost
   try {
     epcCase = parsePslfEpc(epcSource);
   } catch (err: unknown) {
+    const first = cstIndex.entries[0];
     return [
       {
         range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
+          start: { line: first?.row ?? 0, character: first?.startCol ?? 0 },
+          end: { line: first?.row ?? 0, character: Math.max((first?.startCol ?? 0) + 1, first?.endCol ?? 1) },
         },
         severity: 1,
         code: "PSLF-PARSE",
+        rule: "parse-error",
         source: "pslf-epc-parser",
         message: `EPC Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -226,8 +242,8 @@ export function validatePslf(epcSource: string, dydSource?: string): LspDiagnost
     const range = lint.element
       ? findPslfNeedleRange(cstIndex, lint.element)
       : {
-          start: { line: 0, character: cstIndex.entries[0]?.startCol ?? 0 },
-          end: { line: 0, character: Math.max(1, cstIndex.entries[0]?.endCol ?? 1) },
+          start: { line: cstIndex.entries[0]?.row ?? 0, character: cstIndex.entries[0]?.startCol ?? 0 },
+          end: { line: cstIndex.entries[0]?.row ?? 0, character: Math.max(1, cstIndex.entries[0]?.endCol ?? 1) },
         };
 
     let sev: 1 | 2 | 3 | 4 = 1;
@@ -238,8 +254,13 @@ export function validatePslf(epcSource: string, dydSource?: string): LspDiagnost
       range,
       severity: sev,
       code: lint.code,
+      ...(lint.rule ? { rule: lint.rule } : {}),
       source: "pslf-linter",
       message: lint.message,
+      ...(lint.tags && lint.tags.length > 0 ? { tags: lint.tags } : {}),
+      ...(lint.relatedInformation && lint.relatedInformation.length > 0
+        ? { relatedInformation: lint.relatedInformation }
+        : {}),
     });
   }
 

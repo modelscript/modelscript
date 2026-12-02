@@ -18,13 +18,58 @@ import {
   countLinesFast,
   cstLineLength,
   findSeqRecordRange,
+  firstTokenRange,
   getCachedCstDoc,
   getCachedRawParse,
   getLineLengthFromOffsets,
+  offsetToLspPosition,
+  psseOffsetToPosition,
   spanToRange,
   toLatin1Bytes,
 } from "./cache-and-utils.js";
-import type { LspDiagnostic } from "./types.js";
+import type { LspDiagnostic, LspRange } from "./types.js";
+
+const PSSE_RULE_BY_CODE = new Map<string, string>(
+  Object.values(PsseErrorCode).map((entry) => [entry.code, entry.rule]),
+);
+
+function firstNonEmptyLineRange(content: string): LspRange {
+  const nl = content.indexOf("\n");
+  const firstLine = (nl >= 0 ? content.slice(0, nl) : content).replace(/\r$/, "");
+  let startChar = 0;
+  while (startChar < firstLine.length && (firstLine[startChar] === " " || firstLine[startChar] === "\t")) startChar++;
+  const endChar = firstLine.trimEnd().length;
+  return {
+    start: { line: 0, character: Math.min(startChar, endChar) },
+    end: { line: 0, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function buildLspDiag(
+  range: LspRange,
+  severity: 1 | 2 | 3 | 4,
+  code: string,
+  message: string,
+  extra?: {
+    rule?: string | undefined;
+    tags?: LspDiagnostic["tags"] | undefined;
+    relatedInformation?: LspDiagnostic["relatedInformation"] | undefined;
+  },
+): LspDiagnostic {
+  const rule = extra?.rule ?? PSSE_RULE_BY_CODE.get(code);
+  return {
+    range,
+    severity,
+    code,
+    ...(rule ? { rule } : {}),
+    source: "modelscript-psse",
+    message,
+    ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+      ? { relatedInformation: extra.relatedInformation }
+      : {}),
+  };
+}
 
 const NUMERIC_RE = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eEdD][-+]?\d+)?$/;
 
@@ -50,18 +95,20 @@ function collectRawSyntaxErrors(content: string, cstDoc: PsseCstDocument, precom
       if (node.type === "ERROR" || node.isMissing) {
         const sp = node.startPosition ?? { row: 0, column: 0 };
         const ep = node.endPosition ?? { row: sp.row, column: sp.column + 1 };
-        syntaxDiags.push({
-          range: {
-            start: { line: sp.row, character: sp.column },
-            end: { line: ep.row, character: Math.max(sp.column + 1, ep.column) },
-          },
-          severity: 1,
-          code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
-          source: "modelscript-psse",
-          message: node.isMissing
-            ? `Syntax error: missing expected token '${node.type}'.`
-            : `Syntax error: unexpected token '${String(node.text ?? "").slice(0, 32)}'.`,
-        });
+        syntaxDiags.push(
+          buildLspDiag(
+            {
+              start: { line: sp.row, character: sp.column },
+              end: { line: ep.row, character: Math.max(sp.column + 1, ep.column) },
+            },
+            1,
+            PsseErrorCode.RAW_SYNTAX_ERROR.code,
+            node.isMissing
+              ? `Syntax error: missing expected token '${node.type}'.`
+              : `Syntax error: unexpected token '${String(node.text ?? "").slice(0, 32)}'.`,
+            { rule: PsseErrorCode.RAW_SYNTAX_ERROR.rule },
+          ),
+        );
         continue;
       }
       if (Array.isArray(node.children)) {
@@ -141,21 +188,23 @@ function collectRawSyntaxErrors(content: string, cstDoc: PsseCstDocument, precom
 
     if (fields.length === 0 || !NUMERIC_RE.test(fields[0]!.value.trim())) {
       const f0 = fields[0];
-      syntaxDiags.push({
-        range: f0
-          ? {
-              start: { line: f0.line0, character: f0.startCol0 },
-              end: { line: f0.line0, character: Math.max(f0.startCol0 + 1, f0.endCol0) },
-            }
-          : {
-              start: { line: info.row, character: 0 },
-              end: { line: info.row, character: Math.max(1, info.line.length) },
-            },
-        severity: 1,
-        code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
-        source: "modelscript-psse",
-        message: `Syntax error in PSS/E record: expected numeric bus identifier, got '${f0?.value ?? info.line.trim()}'.`,
-      });
+      syntaxDiags.push(
+        buildLspDiag(
+          f0
+            ? {
+                start: { line: f0.line0, character: f0.startCol0 },
+                end: { line: f0.line0, character: Math.max(f0.startCol0 + 1, f0.endCol0) },
+              }
+            : {
+                start: { line: info.row, character: 0 },
+                end: { line: info.row, character: Math.max(1, info.line.trimEnd().length) },
+              },
+          1,
+          PsseErrorCode.RAW_SYNTAX_ERROR.code,
+          `Syntax error in PSS/E record: expected numeric bus identifier, got '${f0?.value ?? info.line.trim()}'.`,
+          { rule: PsseErrorCode.RAW_SYNTAX_ERROR.rule },
+        ),
+      );
       continue;
     }
 
@@ -164,16 +213,18 @@ function collectRawSyntaxErrors(content: string, cstDoc: PsseCstDocument, precom
       if (!field) continue;
       const val = field.value.trim();
       if (val !== "" && !NUMERIC_RE.test(val)) {
-        syntaxDiags.push({
-          range: {
-            start: { line: field.line0, character: field.startCol0 },
-            end: { line: field.line0, character: Math.max(field.startCol0 + 1, field.endCol0) },
-          },
-          severity: 1,
-          code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
-          source: "modelscript-psse",
-          message: `Syntax error in PSS/E record: expected numeric value at column ${colIdx + 1}, got '${val}'.`,
-        });
+        syntaxDiags.push(
+          buildLspDiag(
+            {
+              start: { line: field.line0, character: field.startCol0 },
+              end: { line: field.line0, character: Math.max(field.startCol0 + 1, field.endCol0) },
+            },
+            1,
+            PsseErrorCode.RAW_SYNTAX_ERROR.code,
+            `Syntax error in PSS/E record: expected numeric value at column ${colIdx + 1}, got '${val}'.`,
+            { rule: PsseErrorCode.RAW_SYNTAX_ERROR.rule },
+          ),
+        );
       }
     }
   }
@@ -198,13 +249,14 @@ export function validatePsse(
       const bytes = toLatin1Bytes(content);
       if (isPsseSavBuffer(bytes) || bytes.length > 0) {
         const info = inspectPsseSavBuffer(bytes);
-        return info.diagnostics.map((d) => ({
-          range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
-          severity: (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
-          code: d.code,
-          source: "modelscript-psse",
-          message: d.message,
-        }));
+        return info.diagnostics.map((d) =>
+          buildLspDiag(
+            firstNonEmptyLineRange(content),
+            (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
+            d.code,
+            d.message,
+          ),
+        );
       }
       return [];
     }
@@ -216,13 +268,13 @@ export function validatePsse(
         return [];
       } catch (err: unknown) {
         return [
-          {
-            range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
-            severity: 2,
-            code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
-            source: "modelscript-psse",
-            message: `PSS/E .out channel file check: ${err instanceof Error ? err.message : String(err)}`,
-          },
+          buildLspDiag(
+            firstNonEmptyLineRange(content),
+            2,
+            PsseErrorCode.RAW_SYNTAX_ERROR.code,
+            `PSS/E .out channel file check: ${err instanceof Error ? err.message : String(err)}`,
+            { rule: PsseErrorCode.RAW_SYNTAX_ERROR.rule },
+          ),
         ];
       }
     }
@@ -239,19 +291,28 @@ export function validatePsse(
       const soaDiags = lintPsseSoa(soa);
       const lineStarts = soaDiags.length > 0 ? buildLineStartOffsetsFast(content) : [];
       return soaDiags.map((d) => {
-        const lineNum = Math.max(0, (d.line ?? 1) - 1);
-        const colNum = Math.max(0, (d.column ?? 1) - 1);
-        const lineLen = getLineLengthFromOffsets(content, lineStarts, lineNum);
-        return {
-          range: {
-            start: { line: lineNum, character: colNum },
-            end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
-          },
-          severity: (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
-          code: d.code,
-          source: "modelscript-psse",
-          message: d.message,
-        };
+        const range: LspRange =
+          d.endOffset > d.startOffset
+            ? {
+                start: psseOffsetToPosition(content, d.startOffset),
+                end: psseOffsetToPosition(content, d.endOffset),
+              }
+            : (() => {
+                const lineNum = Math.max(0, (d.line ?? 1) - 1);
+                const colNum = Math.max(0, (d.column ?? 1) - 1);
+                const lineLen = getLineLengthFromOffsets(content, lineStarts, lineNum);
+                return {
+                  start: { line: lineNum, character: colNum },
+                  end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
+                };
+              })();
+        return buildLspDiag(
+          range,
+          (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
+          d.code,
+          d.message,
+          { rule: d.rule, tags: d.tags, relatedInformation: d.relatedInformation },
+        );
       });
     }
 
@@ -262,13 +323,15 @@ export function validatePsse(
       const diags: LspDiagnostic[] = [];
       for (const c of con.contingencies) {
         if (c.actions.length === 0) {
-          diags.push({
-            range: spanToRange(c.span, cstDoc),
-            severity: 2,
-            code: "P5101",
-            source: "modelscript-psse",
-            message: `Contingency '${c.id}' declares no outage or tripping actions.`,
-          });
+          diags.push(
+            buildLspDiag(
+              spanToRange(c.span, cstDoc),
+              2,
+              "P5101",
+              `Contingency '${c.id}' declares no outage or tripping actions.`,
+              { rule: "empty-contingency" },
+            ),
+          );
         }
       }
       return diags;
@@ -289,41 +352,41 @@ export function validatePsse(
       const diags: LspDiagnostic[] = [];
       for (const g of seq.generators) {
         if (g.zxpos <= 0 || g.zxneg <= 0 || g.zx0 <= 0) {
-          diags.push({
-            range: g.span ? spanToRange(g.span, cstDoc) : findSeqRecordRange(cstDoc, content, g.i),
-            severity: 2,
-            code: PsseErrorCode.SEQ_GENERATOR_REACTANCE_INVALID.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.SEQ_GENERATOR_REACTANCE_INVALID.message(
-              g.id.trim() || "1",
-              g.i,
-              g.zxpos,
-              g.zxneg,
-              g.zx0,
+          diags.push(
+            buildLspDiag(
+              g.span ? spanToRange(g.span, cstDoc) : findSeqRecordRange(cstDoc, content, g.i),
+              2,
+              PsseErrorCode.SEQ_GENERATOR_REACTANCE_INVALID.code,
+              PsseErrorCode.SEQ_GENERATOR_REACTANCE_INVALID.message(g.id.trim() || "1", g.i, g.zxpos, g.zxneg, g.zx0),
+              { rule: PsseErrorCode.SEQ_GENERATOR_REACTANCE_INVALID.rule },
             ),
-          });
+          );
         }
       }
       for (const br of seq.branches) {
         if (Math.abs(br.r0) < 1e-9 && Math.abs(br.x0) < 1e-9) {
-          diags.push({
-            range: br.span ? spanToRange(br.span, cstDoc) : findSeqRecordRange(cstDoc, content, br.i),
-            severity: 2,
-            code: PsseErrorCode.SEQ_BRANCH_ZERO_IMPEDANCE.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.SEQ_BRANCH_ZERO_IMPEDANCE.message(br.i, br.j, br.ckt.trim() || "1"),
-          });
+          diags.push(
+            buildLspDiag(
+              br.span ? spanToRange(br.span, cstDoc) : findSeqRecordRange(cstDoc, content, br.i),
+              2,
+              PsseErrorCode.SEQ_BRANCH_ZERO_IMPEDANCE.code,
+              PsseErrorCode.SEQ_BRANCH_ZERO_IMPEDANCE.message(br.i, br.j, br.ckt.trim() || "1"),
+              { rule: PsseErrorCode.SEQ_BRANCH_ZERO_IMPEDANCE.rule },
+            ),
+          );
         }
       }
       for (const xf of seq.transformers) {
         if (xf.cc < 1 || xf.cc > 22) {
-          diags.push({
-            range: xf.span ? spanToRange(xf.span, cstDoc) : findSeqRecordRange(cstDoc, content, xf.i),
-            severity: 1,
-            code: PsseErrorCode.SEQ_TRANSFORMER_CC_INVALID.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.SEQ_TRANSFORMER_CC_INVALID.message(xf.i, xf.j, xf.cc),
-          });
+          diags.push(
+            buildLspDiag(
+              xf.span ? spanToRange(xf.span, cstDoc) : findSeqRecordRange(cstDoc, content, xf.i),
+              1,
+              PsseErrorCode.SEQ_TRANSFORMER_CC_INVALID.code,
+              PsseErrorCode.SEQ_TRANSFORMER_CC_INVALID.message(xf.i, xf.j, xf.cc),
+              { rule: PsseErrorCode.SEQ_TRANSFORMER_CC_INVALID.rule },
+            ),
+          );
         }
       }
       return diags;
@@ -335,46 +398,47 @@ export function validatePsse(
       for (const rec of dyr.records) {
         const schema = DYR_MODEL_SCHEMAS[rec.model];
         if (schema && rec.con.length < schema.params.length) {
-          diags.push({
-            range: spanToRange(rec.span, cstDoc),
-            severity: 2,
-            code: PsseErrorCode.DYR_PARAM_COUNT_MISMATCH.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.DYR_PARAM_COUNT_MISMATCH.message(
-              rec.model,
-              rec.ibus,
-              rec.con.length,
-              schema.params.length,
+          diags.push(
+            buildLspDiag(
+              spanToRange(rec.span, cstDoc),
+              2,
+              PsseErrorCode.DYR_PARAM_COUNT_MISMATCH.code,
+              PsseErrorCode.DYR_PARAM_COUNT_MISMATCH.message(rec.model, rec.ibus, rec.con.length, schema.params.length),
+              { rule: PsseErrorCode.DYR_PARAM_COUNT_MISMATCH.rule },
             ),
-          });
+          );
         }
         if (rec.headerKind === "usrmdl" && !schema) {
-          diags.push({
-            range: spanToRange(rec.span, cstDoc),
-            severity: 3,
-            code: PsseErrorCode.DYR_USRMDL_UNMAPPED_CUSTOM.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.DYR_USRMDL_UNMAPPED_CUSTOM.message(rec.model, rec.ibus),
-          });
+          diags.push(
+            buildLspDiag(
+              spanToRange(rec.span, cstDoc),
+              3,
+              PsseErrorCode.DYR_USRMDL_UNMAPPED_CUSTOM.code,
+              PsseErrorCode.DYR_USRMDL_UNMAPPED_CUSTOM.message(rec.model, rec.ibus),
+              { rule: PsseErrorCode.DYR_USRMDL_UNMAPPED_CUSTOM.rule },
+            ),
+          );
         }
         if (schema?.icons && rec.icons && rec.icons.length > 0) {
           for (let idx = 0; idx < schema.icons.length && idx < rec.icons.length; idx++) {
             const im = schema.icons[idx]!;
             const val = rec.icons[idx]!;
             if (im.validValues && typeof val === "number" && !im.validValues.includes(val)) {
-              diags.push({
-                range: spanToRange(rec.span, cstDoc),
-                severity: 1,
-                code: PsseErrorCode.DYR_ICON_INVALID_VALUE.code,
-                source: "modelscript-psse",
-                message: PsseErrorCode.DYR_ICON_INVALID_VALUE.message(
-                  rec.model,
-                  rec.ibus,
-                  im.name,
-                  String(val),
-                  im.validValues.join(", "),
+              diags.push(
+                buildLspDiag(
+                  spanToRange(rec.span, cstDoc),
+                  1,
+                  PsseErrorCode.DYR_ICON_INVALID_VALUE.code,
+                  PsseErrorCode.DYR_ICON_INVALID_VALUE.message(
+                    rec.model,
+                    rec.ibus,
+                    im.name,
+                    String(val),
+                    im.validValues.join(", "),
+                  ),
+                  { rule: PsseErrorCode.DYR_ICON_INVALID_VALUE.rule },
                 ),
-              });
+              );
             }
           }
         }
@@ -383,33 +447,37 @@ export function validatePsse(
             const pm = schema.params[idx]!;
             const v = rec.con[idx]!;
             if ((pm.min !== undefined && v < pm.min) || (pm.max !== undefined && v > pm.max)) {
-              diags.push({
-                range: spanToRange(rec.span, cstDoc),
-                severity: 2,
-                code: PsseErrorCode.DYR_CON_PHYSICAL_BOUNDS.code,
-                source: "modelscript-psse",
-                message: PsseErrorCode.DYR_CON_PHYSICAL_BOUNDS.message(
-                  rec.model,
-                  rec.ibus,
-                  pm.name,
-                  v,
-                  pm.min ?? -Infinity,
-                  pm.max ?? Infinity,
+              diags.push(
+                buildLspDiag(
+                  spanToRange(rec.span, cstDoc),
+                  2,
+                  PsseErrorCode.DYR_CON_PHYSICAL_BOUNDS.code,
+                  PsseErrorCode.DYR_CON_PHYSICAL_BOUNDS.message(
+                    rec.model,
+                    rec.ibus,
+                    pm.name,
+                    v,
+                    pm.min ?? -Infinity,
+                    pm.max ?? Infinity,
+                  ),
+                  { rule: PsseErrorCode.DYR_CON_PHYSICAL_BOUNDS.rule },
                 ),
-              });
+              );
             }
           }
         }
         const s10 = rec.namedParams["S10"] ?? rec.namedParams["SE1"];
         const s12 = rec.namedParams["S12"] ?? rec.namedParams["SE2"];
         if (s10 !== undefined && s12 !== undefined && (s10 < 0 || s12 < 0 || (s10 > 0 && s12 < s10))) {
-          diags.push({
-            range: spanToRange(rec.span, cstDoc),
-            severity: 1,
-            code: PsseErrorCode.DYR_SATURATION_NON_MONOTONIC.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.DYR_SATURATION_NON_MONOTONIC.message(rec.model, rec.ibus, s10, s12),
-          });
+          diags.push(
+            buildLspDiag(
+              spanToRange(rec.span, cstDoc),
+              1,
+              PsseErrorCode.DYR_SATURATION_NON_MONOTONIC.code,
+              PsseErrorCode.DYR_SATURATION_NON_MONOTONIC.message(rec.model, rec.ibus, s10, s12),
+              { rule: PsseErrorCode.DYR_SATURATION_NON_MONOTONIC.rule },
+            ),
+          );
         }
         if (schema?.daeArchetype === "load_composite_cmpldw") {
           const fSum =
@@ -419,23 +487,27 @@ export function validatePsse(
             (rec.namedParams["Fmd"] ?? 0) +
             (rec.namedParams["Fel"] ?? 0);
           if (fSum > 1.001 || fSum < 0) {
-            diags.push({
-              range: spanToRange(rec.span, cstDoc),
-              severity: 1,
-              code: PsseErrorCode.DYR_COMPOSITE_LOAD_FRACTION_SUM.code,
-              source: "modelscript-psse",
-              message: PsseErrorCode.DYR_COMPOSITE_LOAD_FRACTION_SUM.message(rec.model, rec.ibus, fSum),
-            });
+            diags.push(
+              buildLspDiag(
+                spanToRange(rec.span, cstDoc),
+                1,
+                PsseErrorCode.DYR_COMPOSITE_LOAD_FRACTION_SUM.code,
+                PsseErrorCode.DYR_COMPOSITE_LOAD_FRACTION_SUM.message(rec.model, rec.ibus, fSum),
+                { rule: PsseErrorCode.DYR_COMPOSITE_LOAD_FRACTION_SUM.rule },
+              ),
+            );
           }
         }
         if (rec.category === "generator" && (rec.namedParams["H"] ?? 1) <= 0) {
-          diags.push({
-            range: spanToRange(rec.span, cstDoc),
-            severity: 1,
-            code: PsseErrorCode.ZERO_INERTIA_DYNAMIC_BUS.code,
-            source: "modelscript-psse",
-            message: PsseErrorCode.ZERO_INERTIA_DYNAMIC_BUS.message(rec.ibus),
-          });
+          diags.push(
+            buildLspDiag(
+              spanToRange(rec.span, cstDoc),
+              1,
+              PsseErrorCode.ZERO_INERTIA_DYNAMIC_BUS.code,
+              PsseErrorCode.ZERO_INERTIA_DYNAMIC_BUS.message(rec.ibus),
+              { rule: PsseErrorCode.ZERO_INERTIA_DYNAMIC_BUS.rule },
+            ),
+          );
         }
       }
       return diags;
@@ -448,31 +520,46 @@ export function validatePsse(
     return [
       ...syntaxDiags,
       ...diags.map((d) => {
-        const lineNum = Math.max(0, (d.line ?? 1) - 1);
-        const colNum = Math.max(0, (d.column ?? 1) - 1);
-        const lineLen = cstLineLength(cstDoc, lineNum);
+        const range: LspRange =
+          d.endOffset > d.startOffset
+            ? {
+                start: offsetToLspPosition(cstDoc, content, d.startOffset),
+                end: offsetToLspPosition(cstDoc, content, d.endOffset),
+              }
+            : (() => {
+                const lineNum = Math.max(0, (d.line ?? 1) - 1);
+                const colNum = Math.max(0, (d.column ?? 1) - 1);
+                const lineLen = cstLineLength(cstDoc, lineNum);
+                return {
+                  start: { line: lineNum, character: colNum },
+                  end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
+                };
+              })();
 
-        return {
-          range: {
-            start: { line: lineNum, character: colNum },
-            end: { line: lineNum, character: Math.max(colNum + 1, lineLen) },
-          },
-          severity: (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
-          code: d.code,
-          source: "modelscript-psse",
-          message: d.message,
-        };
+        return buildLspDiag(
+          range,
+          (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3,
+          d.code,
+          d.message,
+          { rule: d.rule, tags: d.tags, relatedInformation: d.relatedInformation },
+        );
       }),
     ];
   } catch (err: unknown) {
+    let fallbackRange: LspRange;
+    try {
+      fallbackRange = firstTokenRange(getCachedCstDoc(content, uri, precomputedTree));
+    } catch {
+      fallbackRange = firstNonEmptyLineRange(content);
+    }
     return [
-      {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
-        severity: 1,
-        code: PsseErrorCode.RAW_SYNTAX_ERROR.code,
-        source: "modelscript-psse",
-        message: `Failed to parse PSS/E base case: ${err instanceof Error ? err.message : String(err)}`,
-      },
+      buildLspDiag(
+        fallbackRange,
+        1,
+        PsseErrorCode.RAW_SYNTAX_ERROR.code,
+        `Failed to parse PSS/E base case: ${err instanceof Error ? err.message : String(err)}`,
+        { rule: PsseErrorCode.RAW_SYNTAX_ERROR.rule },
+      ),
     ];
   }
 }

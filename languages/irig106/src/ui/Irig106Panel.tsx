@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -63,6 +65,109 @@ export const Irig106Panel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.grid]);
+
+  const schedules = computed.grid?.schedules ?? [];
+  type ScheduleRow = (typeof schedules)[number];
+
+  const measurementColumns = useMemo<PanelDataGridColumn<ScheduleRow>[]>(
+    () => [
+      { key: "name", label: "Channel", mono: true, sortValue: (s) => s.name, render: (s) => <strong>{s.name}</strong> },
+      {
+        key: "words",
+        label: "Words",
+        mono: true,
+        sortValue: (s) => s.wordPositions.join(", "),
+        render: (s) => s.wordPositions.join(", ") || "—",
+      },
+      {
+        key: "frames",
+        label: "Frames",
+        mono: true,
+        sortValue: (s) => s.framePositions.join(", "),
+        render: (s) => s.framePositions.join(", ") || "—",
+      },
+      {
+        key: "commutationType",
+        label: "Mode",
+        mono: true,
+        sortValue: (s) => s.commutationType,
+        render: (s) => <span style={{ color: "var(--ms-text-2)" }}>{s.commutationType}</span>,
+      },
+      {
+        key: "sampleRateHz",
+        label: "Sample Rate",
+        mono: true,
+        align: "right",
+        sortValue: (s) => s.sampleRateHz,
+        render: (s) => `${s.sampleRateHz.toFixed(2)} Hz`,
+      },
+      {
+        key: "nyquistBandwidthHz",
+        label: "Nyquist BW",
+        mono: true,
+        align: "right",
+        sortValue: (s) => s.nyquistBandwidthHz,
+        render: (s) => `${s.nyquistBandwidthHz.toFixed(2)} Hz`,
+      },
+      {
+        key: "engineeringUnits",
+        label: "Units",
+        mono: true,
+        sortValue: (s) => s.engineeringUnits ?? "",
+        render: (s) => <span style={{ color: "var(--ms-text-2)" }}>{s.engineeringUnits ?? "—"}</span>,
+      },
+    ],
+    [],
+  );
+
+  const conversions = useMemo(() => Array.from(computed.model?.conversions.values() ?? []), [computed.model]);
+  type ConversionRow = (typeof conversions)[number];
+
+  const conversionColumns = useMemo<PanelDataGridColumn<ConversionRow>[]>(
+    () => [
+      {
+        key: "measurementName",
+        label: "DCN",
+        mono: true,
+        sortValue: (c) => c.measurementName,
+        render: (c) => <strong>{c.measurementName}</strong>,
+      },
+      {
+        key: "conversionType",
+        label: "Type",
+        mono: true,
+        sortValue: (c) => c.conversionType,
+        render: (c) => c.conversionType,
+      },
+      {
+        key: "coefficients",
+        label: "Coefficients / Rule",
+        mono: true,
+        sortValue: (c) => (c.coefficients.length > 0 ? `[${c.coefficients.join(", ")}]` : (c.derivedFormula ?? "")),
+        render: (c) => (
+          <span style={{ color: "var(--ms-text-2)" }}>
+            {c.coefficients.length > 0 ? `[${c.coefficients.join(", ")}]` : (c.derivedFormula ?? "—")}
+          </span>
+        ),
+      },
+      {
+        key: "eu",
+        label: `EU @ x=${rawTestCount}`,
+        mono: true,
+        align: "right",
+        sortValue: (c) => evaluateConversion(c, rawTestCount),
+        render: (c) => <strong>{evaluateConversion(c, rawTestCount).toFixed(4)}</strong>,
+      },
+      {
+        key: "engineeringUnits",
+        label: "Units",
+        mono: true,
+        sortValue: (c) => c.engineeringUnits ?? "",
+        render: (c) => <span style={{ color: "var(--ms-text-2)" }}>{c.engineeringUnits ?? "—"}</span>,
+      },
+    ],
+    [rawTestCount],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const bitRate = computed.grid?.bitRateBps ?? 0;
@@ -148,109 +253,62 @@ export const Irig106Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "measurements" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Channel</th>
-                <th style={{ padding: "5px 6px" }}>Words</th>
-                <th style={{ padding: "5px 6px" }}>Frames</th>
-                <th style={{ padding: "5px 6px" }}>Mode</th>
-                <th style={{ padding: "5px 6px" }}>Sample Rate</th>
-                <th style={{ padding: "5px 6px" }}>Nyquist BW</th>
-                <th style={{ padding: "5px 6px" }}>Units</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.grid?.schedules ?? []).map((s, idx) => (
-                <tr
-                  key={`${s.name}-${idx}`}
-                  onClick={() => host.onRevealLine?.(s.line)}
-                  style={{
-                    borderBottom: "1px solid var(--ms-divider)",
-                    fontFamily: "var(--ms-font-mono)",
-                    cursor: host.onRevealLine ? "pointer" : "default",
-                  }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{s.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.wordPositions.join(", ") || "—"}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.framePositions.join(", ") || "—"}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{s.commutationType}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.sampleRateHz.toFixed(2)} Hz</td>
-                  <td style={{ padding: "4px 6px" }}>{s.nyquistBandwidthHz.toFixed(2)} Hz</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{s.engineeringUnits ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={schedules}
+          columns={measurementColumns}
+          rowKey={(s, idx) => `${s.name}-${idx}`}
+          onRowClick={host.onRevealLine ? (s) => s.line && host.onRevealLine?.(s.line, s.name) : undefined}
+          searchPlaceholder="Filter measurements by channel, mode, or units…"
+          emptyMessage="No IRIG 106 TMATS measurement schedules parsed."
+        />
       )}
 
       {activeTab === "conversions" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "10px", fontSize: "11px" }}>
-            <label htmlFor="irig106-raw-input" style={{ color: "var(--ms-text-2)" }}>
-              Test Raw Counts (x):
-            </label>
-            <input
-              id="irig106-raw-input"
-              type="number"
-              value={rawTestCount}
-              onChange={(e) => setRawTestCount(Number(e.target.value) || 0)}
+        <PanelDataGrid
+          rows={conversions}
+          columns={conversionColumns}
+          rowKey={(c, idx) => `${c.measurementName}-${idx}`}
+          onRowClick={host.onRevealLine ? (c) => c.line && host.onRevealLine?.(c.line, c.measurementName) : undefined}
+          searchPlaceholder="Filter conversions by DCN, type, or units…"
+          emptyMessage="No IRIG 106 data conversions defined."
+          toolbarExtra={
+            <label
+              htmlFor="irig106-raw-input"
               style={{
-                width: "100px",
-                padding: "3px 6px",
-                fontFamily: "var(--ms-font-mono)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
                 fontSize: "11px",
-                background: "var(--ms-bg-alt)",
-                color: "var(--ms-text)",
-                border: "1px solid var(--ms-border)",
-                borderRadius: "4px",
+                color: "var(--ms-text-2)",
               }}
-            />
-          </div>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>DCN</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Coefficients / Rule</th>
-                <th style={{ padding: "5px 6px" }}>EU @ x={rawTestCount}</th>
-                <th style={{ padding: "5px 6px" }}>Units</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from(computed.model?.conversions.values() ?? []).map((c, idx) => {
-                const euVal = evaluateConversion(c, rawTestCount);
-                return (
-                  <tr
-                    key={`${c.measurementName}-${idx}`}
-                    onClick={() => host.onRevealLine?.(c.line)}
-                    style={{
-                      borderBottom: "1px solid var(--ms-divider)",
-                      fontFamily: "var(--ms-font-mono)",
-                      cursor: host.onRevealLine ? "pointer" : "default",
-                    }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{c.measurementName}</td>
-                    <td style={{ padding: "4px 6px" }}>{c.conversionType}</td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                      {c.coefficients.length > 0 ? `[${c.coefficients.join(", ")}]` : (c.derivedFormula ?? "—")}
-                    </td>
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{euVal.toFixed(4)}</td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{c.engineeringUnits ?? "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+            >
+              Test Raw Counts (x):
+              <input
+                id="irig106-raw-input"
+                type="number"
+                value={rawTestCount}
+                onChange={(e) => setRawTestCount(Number(e.target.value) || 0)}
+                style={{
+                  width: "84px",
+                  padding: "3px 6px",
+                  fontFamily: "var(--ms-font-mono)",
+                  fontSize: "11px",
+                  background: "var(--ms-bg-alt)",
+                  color: "var(--ms-text-1)",
+                  border: "1px solid var(--ms-border)",
+                  borderRadius: "4px",
+                }}
+              />
+            </label>
+          }
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -261,24 +319,39 @@ export const Irig106Panel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No IRIG 106 TMATS diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                onClick={() => host.onRevealLine?.(d.line)}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                  cursor: host.onRevealLine ? "pointer" : "default",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}] (L{d.line})
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const clickable = Boolean(d.line && host.onRevealLine);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(d.line) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(d.line);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}] (L{d.line})
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

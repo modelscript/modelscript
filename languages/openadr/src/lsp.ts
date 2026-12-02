@@ -55,8 +55,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export function getDocumentSymbols(text: string): LspDocumentSymbol[] {
@@ -105,58 +107,43 @@ export function getDocumentSymbols(text: string): LspDocumentSymbol[] {
   return symbols;
 }
 
-function getLineTokenRange(text: string, zeroBasedLine: number): LspRange {
-  const len = text.length;
-  let currentLine = 0;
-  let lineStart = 0;
-  let i = 0;
-
-  while (i < len && currentLine < zeroBasedLine) {
-    if (text.charCodeAt(i) === 10) {
-      currentLine++;
-      lineStart = i + 1;
-    }
-    i++;
-  }
-
-  let lineEnd = lineStart;
-  while (lineEnd < len && text.charCodeAt(lineEnd) !== 10 && text.charCodeAt(lineEnd) !== 13) {
-    lineEnd++;
-  }
-
-  const clampedLine = Math.max(0, currentLine);
-  let sChar = 0;
-  const lineLen = lineEnd - lineStart;
-  while (sChar < lineLen) {
-    const ch = text.charCodeAt(lineStart + sChar);
-    if (ch !== 32 && ch !== 9) break;
-    sChar++;
-  }
-
-  let eChar = sChar;
-  while (eChar < lineLen) {
-    const ch = text.charCodeAt(lineStart + eChar);
-    if (ch <= 32 || ch === 61 || ch === 44 || ch === 59) break;
-    eChar++;
-  }
-  if (eChar === sChar && sChar < lineLen) eChar = sChar + 1;
-
+function getTrimmedLineRange(lines: string[], zeroBasedLine: number): LspRange {
+  const clampedLine = Math.min(Math.max(0, zeroBasedLine), Math.max(0, lines.length - 1));
+  const lt = lines[clampedLine] ?? "";
+  const firstNonWs = lt.search(/\S/);
+  const sChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const eChar = Math.max(sChar + 1, lt.trimEnd().length);
   return {
     start: { line: clampedLine, character: sChar },
-    end: { line: clampedLine, character: eChar },
+    end: { line: clampedLine, character: Math.min(lt.length, eChar) },
   };
 }
 
 export function getDiagnostics(text: string): LspDiagnostic[] {
   const deck = parseOpenAdr(text);
   const raw = lintOpenAdr(deck);
+  const lines = text.split(/\r?\n/);
 
   return raw.map((d) => {
     const sev = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+    const startLine = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+    const endLine = Math.min(Math.max(startLine, d.endLine - 1), Math.max(0, lines.length - 1));
+    const startLt = lines[startLine] ?? "";
+    const endLt = lines[endLine] ?? "";
+    const startChar = Math.min(Math.max(0, d.col - 1), startLt.length);
+    const endChar =
+      endLine === startLine
+        ? Math.min(Math.max(startChar + 1, d.endCol - 1), Math.max(startChar + 1, startLt.trimEnd().length))
+        : Math.min(Math.max(0, d.endCol - 1), endLt.length);
+    const range: LspRange =
+      d.endCol > d.col || endLine > startLine
+        ? { start: { line: startLine, character: startChar }, end: { line: endLine, character: endChar } }
+        : getTrimmedLineRange(lines, startLine);
     return {
-      range: getLineTokenRange(text, Math.max(0, d.line - 1)),
+      range,
       severity: sev,
       code: d.code,
+      rule: d.rule,
       source: "openadr",
       message: `[M${d.code}] ${d.message}`,
     };

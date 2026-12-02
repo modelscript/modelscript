@@ -21,7 +21,7 @@ import {
   type SimulationStepStimulus,
   type StimulusValue,
 } from "./solver/index.js";
-import type { BitRange, VerilogDesign } from "./types.js";
+import type { BitRange, VerilogDesign, VerilogDiagnosticTag, VerilogRelatedLocation } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -75,8 +75,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: VerilogDiagnosticTag[] | undefined;
+  relatedInformation?: VerilogRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -96,6 +99,50 @@ function formatRange(range?: BitRange): string {
   return range ? `[${range.msb}:${range.lsb}]` : "[0:0]";
 }
 
+function firstNonEmptyVerilogRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return DEFAULT_RANGE;
+}
+
+function resolveVerilogDiagRange(
+  lines: string[],
+  line1: number,
+  col1: number,
+  symbolName?: string,
+  startOffset?: number,
+  endOffset?: number,
+): LspRange {
+  const lineNum = Math.max(0, line1 - 1);
+  const lt = (lines[lineNum] ?? "").trimEnd();
+  const startChar = Math.max(0, col1 - 1);
+  let endChar: number;
+  if (symbolName) {
+    endChar = Math.min(Math.max(startChar + symbolName.length, startChar + 1), Math.max(lt.length, startChar + 1));
+  } else if (startOffset !== undefined && endOffset !== undefined && endOffset > startOffset) {
+    endChar = Math.min(
+      Math.max(startChar + (endOffset - startOffset), startChar + 1),
+      Math.max(lt.length, startChar + 1),
+    );
+  } else {
+    endChar = Math.max(startChar + 1, lt.length);
+  }
+  return {
+    start: { line: lineNum, character: startChar },
+    end: { line: lineNum, character: endChar },
+  };
+}
+
 /**
  * Validates IEEE 1364 Verilog source text and returns LSP diagnostics (`VLOG1001`–`VLOG5006`).
  */
@@ -105,41 +152,25 @@ export function validateVerilog(content: string, _uri: string = "design.v"): Lsp
     const diags = lintVerilog(design);
     const lines = content.split(/\r?\n/);
 
-    const lspDiags: LspDiagnostic[] = diags.map((d) => {
-      const lineNum = Math.max(0, d.line - 1);
-      const lt = lines[lineNum] ?? "";
-      const startChar = Math.max(0, d.column - 1);
-      const tokLen = d.symbolName ? d.symbolName.length : 1;
-      const endChar = Math.min(Math.max(startChar + tokLen, startChar + 1), Math.max(lt.length, startChar + 1));
-
-      return {
-        range: {
-          start: { line: lineNum, character: startChar },
-          end: { line: lineNum, character: endChar },
-        },
-        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-        code: d.code,
-        source: "modelscript-verilog",
-        message: d.message,
-      };
-    });
+    const lspDiags: LspDiagnostic[] = diags.map((d) => ({
+      range: resolveVerilogDiagRange(lines, d.line, d.column, d.symbolName, d.startOffset, d.endOffset),
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.code,
+      rule: d.rule,
+      source: "modelscript-verilog",
+      message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
+    }));
 
     try {
       const formalResult = verifyVerilogModule(content);
       for (const fd of formalResult.diagnostics) {
-        const lineNum = Math.max(0, fd.line - 1);
-        const lt = lines[lineNum] ?? "";
-        const startChar = Math.max(0, fd.column - 1);
-        const tokLen = fd.signalName ? fd.signalName.length : 1;
-        const endChar = Math.min(Math.max(startChar + tokLen, startChar + 1), Math.max(lt.length, startChar + 1));
-
         lspDiags.push({
-          range: {
-            start: { line: lineNum, character: startChar },
-            end: { line: lineNum, character: endChar },
-          },
+          range: resolveVerilogDiagRange(lines, fd.line, fd.column, fd.signalName, fd.startOffset, fd.endOffset),
           severity: fd.severity === "error" ? 1 : 2,
           code: fd.code,
+          rule: fd.code.toLowerCase().replace(/_/g, "-"),
           source: "verilog-verifier",
           message: fd.message,
         });
@@ -152,9 +183,10 @@ export function validateVerilog(content: string, _uri: string = "design.v"): Lsp
   } catch (err: unknown) {
     return [
       {
-        range: DEFAULT_RANGE,
+        range: firstNonEmptyVerilogRange(content),
         severity: 1,
         code: "VLOG1001",
+        rule: "parse-error",
         source: "modelscript-verilog",
         message: `Failed to parse Verilog source: ${err instanceof Error ? err.message : String(err)}`,
       },

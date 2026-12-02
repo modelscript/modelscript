@@ -16,6 +16,19 @@ import {
   type NormalizeFortranOptions,
 } from "./normalize.js";
 
+export type FortranDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface FortranRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface FortranDiagnostic {
   code: number;
   id: string;
@@ -28,6 +41,8 @@ export interface FortranDiagnostic {
   column: number;
   endLine?: number | undefined;
   endColumn?: number | undefined;
+  tags?: FortranDiagnosticTag[] | undefined;
+  relatedInformation?: FortranRelatedLocation[] | undefined;
 }
 
 export const FortranErrorCode = {
@@ -65,6 +80,7 @@ export const FortranErrorCode = {
     id: "M4074",
     rule: "dead-code-after-return",
     severity: "warning" as const,
+    tags: ["unnecessary"] as FortranDiagnosticTag[],
     message: () => `Unreachable statements detected following unconditional RETURN.`,
   },
   DO_LOOP_INDEX_MUTATION: {
@@ -102,6 +118,7 @@ export const FortranErrorCode = {
     id: "M4079",
     rule: "obsolete-arithmetic-if",
     severity: "info" as const,
+    tags: ["deprecated"] as FortranDiagnosticTag[],
     message: () => `Three-way arithmetic IF is obsolescent; prefer structured IF/THEN/ELSE.`,
   },
   IDENTIFIER_MISMATCH: {
@@ -154,6 +171,7 @@ export const FortranErrorCode = {
     id: "M4087",
     rule: "unused-variable",
     severity: "warning" as const,
+    tags: ["unnecessary"] as FortranDiagnosticTag[],
     message: (varName: string) => `Unused local variable '${varName}' declared but never referenced.`,
   },
   DUPLICATE_DECLARATION: {
@@ -191,6 +209,7 @@ export const FortranErrorCode = {
     id: "M4092",
     rule: "obsolete-feature",
     severity: "info" as const,
+    tags: ["deprecated"] as FortranDiagnosticTag[],
     message: (feature: string) => `Obsolescent or deleted Fortran feature '${feature}' detected.`,
   },
   CALL_ARG_TYPE_MISMATCH: {
@@ -230,6 +249,7 @@ export const FortranErrorCode = {
     id: "M4097",
     rule: "obsolete-real-do-var",
     severity: "warning" as const,
+    tags: ["deprecated"] as FortranDiagnosticTag[],
     message: (varName: string) => `Deleted F95 feature: DO-loop variable '${varName}' has REAL/DOUBLE PRECISION type.`,
   },
   MISSING_FUNCTION_RESULT: {
@@ -1872,10 +1892,23 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
   const maxRealStorage = Math.max(options?.numRealStates ?? 0, norm.numRealStates);
   const maxIntStorage = Math.max(options?.numIntStates ?? 0, norm.numIntStates);
 
+  const nodeRelated = (node: SyntaxNode, message: string): FortranRelatedLocation => {
+    const sp = norm.mapSpan(node.startIndex, node.endIndex);
+    return {
+      message,
+      ...(sp.endOffset > sp.startOffset ? { startOffset: sp.startOffset, endOffset: sp.endOffset } : {}),
+      line: sp.line,
+      col: sp.column,
+      endLine: sp.endLine,
+      endCol: sp.endColumn,
+    };
+  };
+
   const emit = (
-    entry: (typeof FortranErrorCode)[keyof typeof FortranErrorCode],
+    entry: (typeof FortranErrorCode)[keyof typeof FortranErrorCode] & { tags?: FortranDiagnosticTag[] | undefined },
     message: string,
     span: NormalizedSpanLocation,
+    relatedInformation?: FortranRelatedLocation[] | undefined,
   ): void => {
     diagnostics.push({
       code: entry.code,
@@ -1889,15 +1922,18 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
       column: span.column,
       endLine: span.endLine,
       endColumn: span.endColumn,
+      ...(entry.tags ? { tags: [...entry.tags] } : {}),
+      ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
     });
   };
 
   const emitNode = (
-    entry: (typeof FortranErrorCode)[keyof typeof FortranErrorCode],
+    entry: (typeof FortranErrorCode)[keyof typeof FortranErrorCode] & { tags?: FortranDiagnosticTag[] | undefined },
     message: string,
     node: SyntaxNode,
+    relatedInformation?: FortranRelatedLocation[] | undefined,
   ): void => {
-    emit(entry, message, norm.mapSpan(node.startIndex, node.endIndex));
+    emit(entry, message, norm.mapSpan(node.startIndex, node.endIndex), relatedInformation);
   };
 
   // Pass 1: Collect modules, global procedure signatures, and top-level interface signatures
@@ -3533,6 +3569,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
 
   const analyzeStatementList = (nodes: readonly SyntaxNode[], scope: UnitScope, inProcBody: boolean): void => {
     let terminated = false;
+    let terminatorStmt: SyntaxNode | null = null;
     let flaggedDeadInBlock = false;
 
     for (const rawNode of nodes) {
@@ -3566,11 +3603,17 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
       // A labeled executable statement can be branched to via GOTO
       if (labelNode) {
         terminated = false;
+        terminatorStmt = null;
         flaggedDeadInBlock = false;
       }
 
       if (terminated && !isControlOrEnd && !flaggedDeadInBlock) {
-        emitNode(FortranErrorCode.DEAD_CODE_AFTER_RETURN, FortranErrorCode.DEAD_CODE_AFTER_RETURN.message(), stmt);
+        emitNode(
+          FortranErrorCode.DEAD_CODE_AFTER_RETURN,
+          FortranErrorCode.DEAD_CODE_AFTER_RETURN.message(),
+          stmt,
+          terminatorStmt ? [nodeRelated(terminatorStmt, "Control flow terminated here.")] : undefined,
+        );
         flaggedDeadInBlock = true;
       }
 
@@ -3588,6 +3631,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
         stmt.type === "CycleStatement"
       ) {
         terminated = true;
+        terminatorStmt = stmt;
       }
     }
   };
@@ -3853,6 +3897,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
               FortranErrorCode.DUPLICATE_DECLARATION,
               FortranErrorCode.DUPLICATE_DECLARATION.message(vName),
               idNode,
+              existing.declNode ? [nodeRelated(existing.declNode, `Previous declaration of '${vName}'.`)] : undefined,
             );
             continue;
           }
@@ -5515,6 +5560,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
             `size ${curTotal} bytes differs from ${firstTotal} bytes in earlier declaration`,
           ),
           cur.node,
+          [nodeRelated(first.node, `Earlier COMMON '/${blockName}/' declaration (${firstTotal} bytes).`)],
         );
       } else if ((firstTotal === null || curTotal === null) && first.vars.length !== cur.vars.length) {
         emitNode(
@@ -5524,6 +5570,7 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
             `element count ${cur.vars.length} differs from ${first.vars.length} in earlier declaration`,
           ),
           cur.node,
+          [nodeRelated(first.node, `Earlier COMMON '/${blockName}/' declaration (${first.vars.length} element(s)).`)],
         );
       }
     }

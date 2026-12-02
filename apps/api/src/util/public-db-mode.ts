@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import type Database from "better-sqlite3";
+import crypto from "node:crypto";
+
+const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const HKDF_SALT = Buffer.from("modelscript-public-db-ed25519-v1", "utf8");
+const DEV_FALLBACK_MASTER_SEED = "modelscript-dev-public-db-master-key";
+
+let warnedDevMasterKey = false;
+let cachedActorRsaKeypair: { publicKey: string; privateKey: string } | null = null;
+let cachedRsaEnvSource: string | undefined;
+
+export interface PublicDbViolation {
+  table: string;
+  column?: string;
+  count: number;
+  reason: string;
+}
+
+export interface PublicDbAuditReport {
+  ok: boolean;
+  checkedAt: string;
+  violations: PublicDbViolation[];
+}
+
+export function isPublicDbModeEnabled(): boolean {
+  return process.env["MSX_PUBLIC_DB_MODE"] === "true";
+}
+
+export function resolvePublicDbRetentionCount(): number {
+  const raw = Number(process.env["MSX_PUBLIC_DB_RETENTION_DAYS"]);
+  if (!Number.isFinite(raw)) return 7;
+  return Math.max(1, Math.min(30, Math.floor(raw)));
+}
+
+export function resolvePublicDbIntervalHours(): number {
+  const raw = Number(process.env["MSX_PUBLIC_DB_INTERVAL_HOURS"]);
+  if (!Number.isFinite(raw)) return 24;
+  return Math.max(1, raw);
+}
+
+export function makePublicPlaceholderEmail(provider: string, providerUserId: string): string {
+  const sanitize = (value: string, fallback: string) => {
+    const cleaned = value
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 64);
+    return cleaned || fallback;
+  };
+  const safeProvider = sanitize(provider, "oauth");
+  const safeId = sanitize(providerUserId, "user");
+  return `public+${safeProvider}+${safeId}@public.modelscript.invalid`;
+}
+
+export function isPublicPlaceholderEmail(email: string): boolean {
+  const trimmed = email.trim();
+  return (
+    /^public\+[a-z0-9._-]+\+[a-z0-9._-]+@public\.modelscript\.invalid$/i.test(trimmed) ||
+    /^[^@\s]+@modelscript\.invalid$/i.test(trimmed)
+  );
+}
+
+export function getMasterKeyBytes(): Buffer {
+  const envKey = process.env["MSX_MASTER_KEY"]?.trim();
+  if (envKey && envKey.length >= 32) {
+    return crypto.createHash("sha256").update(envKey, "utf8").digest();
+  }
+  if (process.env["NODE_ENV"] === "production" && isPublicDbModeEnabled()) {
+    throw new Error("MSX_MASTER_KEY must be set to at least 32 characters in production when MSX_PUBLIC_DB_MODE=true.");
+  }
+  if (!warnedDevMasterKey) {
+    warnedDevMasterKey = true;
+    console.warn(
+      "[PublicDbMode] MSX_MASTER_KEY is not configured (>= 32 chars); using deterministic development fallback key.",
+    );
+  }
+  return crypto.createHash("sha256").update(DEV_FALLBACK_MASTER_SEED, "utf8").digest();
+}
+
+function deriveEd25519KeypairFromInfo(info: string): { publicKey: string; privateKey: string } {
+  const masterKey = getMasterKeyBytes();
+  const seed = Buffer.from(crypto.hkdfSync("sha256", masterKey, HKDF_SALT, Buffer.from(info, "utf8"), 32));
+  const pkcs8Der = Buffer.concat([PKCS8_ED25519_PREFIX, seed]);
+  const privKeyObj = crypto.createPrivateKey({ key: pkcs8Der, format: "der", type: "pkcs8" });
+  const pubKeyObj = crypto.createPublicKey(privKeyObj);
+  return {
+    privateKey: privKeyObj.export({ type: "pkcs8", format: "pem" }).toString(),
+    publicKey: pubKeyObj.export({ type: "spki", format: "pem" }).toString(),
+  };
+}
+
+export function deriveActorEd25519Keypair(userId: number): { publicKey: string; privateKey: string } {
+  return deriveEd25519KeypairFromInfo(`actor:${userId}`);
+}
+
+export function deriveInstanceEd25519Keypair(): { publicKey: string; privateKey: string } {
+  return deriveEd25519KeypairFromInfo("instance:ed25519");
+}
+
+export function getPublicDbActorRsaKeypair(): { publicKey: string; privateKey: string } {
+  const envPem = process.env["MSX_FEDERATION_RSA_PRIVATE_KEY"]?.trim();
+  if (cachedActorRsaKeypair && cachedRsaEnvSource === envPem) {
+    return cachedActorRsaKeypair;
+  }
+  if (envPem) {
+    const normalizedPem = envPem.replace(/\\n/g, "\n");
+    const privKeyObj = crypto.createPrivateKey(normalizedPem);
+    const pubKeyObj = crypto.createPublicKey(privKeyObj);
+    cachedActorRsaKeypair = {
+      privateKey: privKeyObj.export({ type: "pkcs8", format: "pem" }).toString(),
+      publicKey: pubKeyObj.export({ type: "spki", format: "pem" }).toString(),
+    };
+    cachedRsaEnvSource = envPem;
+    return cachedActorRsaKeypair;
+  }
+  const generated = crypto.generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  cachedActorRsaKeypair = {
+    publicKey: generated.publicKey,
+    privateKey: generated.privateKey,
+  };
+  cachedRsaEnvSource = envPem;
+  return cachedActorRsaKeypair;
+}
+
+const FORBIDDEN_NON_EMPTY_TABLES = [
+  "pending_totp_secrets",
+  "api_tokens",
+  "persistent_signing_keys",
+  "staff_notes",
+  "dmca_notices",
+  "content_reports",
+  "account_warnings",
+  "ip_blocks",
+  "canonical_email_blocks",
+  "stripe_processed_events",
+  "credit_transactions",
+  "credit_escrow_holds",
+  "waitlist_submissions",
+  "user_account_locations",
+  "push_subscriptions",
+  "repo_webhooks",
+  "webhook_deliveries",
+  "user_blocks",
+  "user_mutes",
+  "bookmarks",
+  "notifications",
+  "audit_logs",
+  "instance_invites",
+] as const;
+
+const FORBIDDEN_USER_NON_NULL_COLUMNS = [
+  "password_hash",
+  "rsa_private_key",
+  "ed25519_private_key",
+  "totp_secret",
+  "verification_token",
+  "registration_ip",
+  "bot_token_hash",
+  "bot_api_key",
+] as const;
+
+const FORBIDDEN_OAUTH_NON_NULL_COLUMNS = ["access_token", "refresh_token", "expires_at"] as const;
+
+const SECRET_SETTING_KEY_REGEX = /(secret|token|password|private_key|vapid|smtp|oauth|api_key|ed25519_keys)/i;
+
+function getExistingTables(db: Database.Database): Set<string> {
+  const rows = db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
+    .all() as Array<{ name: string }>;
+  return new Set(rows.map((r) => r.name));
+}
+
+function getTableColumns(db: Database.Database, table: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info("${table}")`).all() as Array<{ name: string }>;
+  return new Set(rows.map((r) => r.name));
+}
+
+export function auditPublicDbClean(db: Database.Database): PublicDbAuditReport {
+  const violations: PublicDbViolation[] = [];
+  const existingTables = getExistingTables(db);
+
+  for (const table of FORBIDDEN_NON_EMPTY_TABLES) {
+    if (!existingTables.has(table)) continue;
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM "${table}"`).get() as { cnt: number } | undefined;
+    const count = row?.cnt ?? 0;
+    if (count > 0) {
+      violations.push({
+        table,
+        count,
+        reason: `Forbidden private/sensitive table '${table}' contains ${count} row(s).`,
+      });
+    }
+  }
+
+  if (existingTables.has("users")) {
+    const userCols = getTableColumns(db, "users");
+    for (const col of FORBIDDEN_USER_NON_NULL_COLUMNS) {
+      if (!userCols.has(col)) continue;
+      const row = db
+        .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE "${col}" IS NOT NULL AND TRIM(CAST("${col}" AS TEXT)) != ''`)
+        .get() as { cnt: number } | undefined;
+      const count = row?.cnt ?? 0;
+      if (count > 0) {
+        violations.push({
+          table: "users",
+          column: col,
+          count,
+          reason: `Column 'users.${col}' must be NULL/empty in Public-Database Mode (${count} row(s) populated).`,
+        });
+      }
+    }
+
+    if (userCols.has("backup_codes")) {
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM users WHERE backup_codes IS NOT NULL AND TRIM(backup_codes) NOT IN ('', '[]')`,
+        )
+        .get() as { cnt: number } | undefined;
+      const count = row?.cnt ?? 0;
+      if (count > 0) {
+        violations.push({
+          table: "users",
+          column: "backup_codes",
+          count,
+          reason: `Column 'users.backup_codes' contains non-empty backup codes for ${count} user(s).`,
+        });
+      }
+    }
+
+    if (userCols.has("email")) {
+      const emails = db
+        .prepare(`SELECT email FROM users WHERE email IS NOT NULL AND TRIM(email) != ''`)
+        .all() as Array<{
+        email: string;
+      }>;
+      let nonPlaceholderCount = 0;
+      for (const row of emails) {
+        if (!isPublicPlaceholderEmail(row.email)) {
+          nonPlaceholderCount += 1;
+        }
+      }
+      if (nonPlaceholderCount > 0) {
+        violations.push({
+          table: "users",
+          column: "email",
+          count: nonPlaceholderCount,
+          reason: `Column 'users.email' contains ${nonPlaceholderCount} non-placeholder email address(es).`,
+        });
+      }
+    }
+  }
+
+  if (existingTables.has("oauth_accounts")) {
+    const oauthCols = getTableColumns(db, "oauth_accounts");
+    for (const col of FORBIDDEN_OAUTH_NON_NULL_COLUMNS) {
+      if (!oauthCols.has(col)) continue;
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS cnt FROM oauth_accounts WHERE "${col}" IS NOT NULL AND TRIM(CAST("${col}" AS TEXT)) != ''`,
+        )
+        .get() as { cnt: number } | undefined;
+      const count = row?.cnt ?? 0;
+      if (count > 0) {
+        violations.push({
+          table: "oauth_accounts",
+          column: col,
+          count,
+          reason: `Column 'oauth_accounts.${col}' must be NULL in Public-Database Mode (${count} row(s) populated).`,
+        });
+      }
+    }
+  }
+
+  if (existingTables.has("posts")) {
+    const postCols = getTableColumns(db, "posts");
+    if (postCols.has("visibility")) {
+      const row = db
+        .prepare(`SELECT COUNT(*) AS cnt FROM posts WHERE visibility IS NOT NULL AND visibility != 'public'`)
+        .get() as { cnt: number } | undefined;
+      const count = row?.cnt ?? 0;
+      if (count > 0) {
+        violations.push({
+          table: "posts",
+          column: "visibility",
+          count,
+          reason: `Table 'posts' contains ${count} non-public post(s).`,
+        });
+      }
+    }
+  }
+
+  if (existingTables.has("spaces")) {
+    const spaceCols = getTableColumns(db, "spaces");
+    if (spaceCols.has("visibility")) {
+      const row = db.prepare(`SELECT COUNT(*) AS cnt FROM spaces WHERE visibility IN ('private', 'internal')`).get() as
+        { cnt: number } | undefined;
+      const count = row?.cnt ?? 0;
+      if (count > 0) {
+        violations.push({
+          table: "spaces",
+          column: "visibility",
+          count,
+          reason: `Table 'spaces' contains ${count} private or internal space(s).`,
+        });
+      }
+    }
+  }
+
+  if (existingTables.has("settings")) {
+    const settingRows = db.prepare(`SELECT key FROM settings`).all() as Array<{ key: string }>;
+    const secretKeys = settingRows.filter((r) => SECRET_SETTING_KEY_REGEX.test(r.key));
+    if (secretKeys.length > 0) {
+      violations.push({
+        table: "settings",
+        column: "key",
+        count: secretKeys.length,
+        reason: `Table 'settings' contains ${secretKeys.length} secret setting key(s): ${secretKeys.map((k) => k.key).join(", ")}.`,
+      });
+    }
+  }
+
+  return {
+    ok: violations.length === 0,
+    checkedAt: new Date().toISOString(),
+    violations,
+  };
+}
+
+export function assertPublicDbClean(db: Database.Database): PublicDbAuditReport {
+  const report = auditPublicDbClean(db);
+  if (!report.ok) {
+    const summary = report.violations.map((v) => `- ${v.reason}`).join("\n");
+    throw new Error(
+      `Public-Database Mode schema/data audit failed with ${report.violations.length} violation(s):\n${summary}`,
+    );
+  }
+  return report;
+}

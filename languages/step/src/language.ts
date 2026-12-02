@@ -27,6 +27,11 @@ import { stepPolyglotConfig } from "./tgg/index.js";
 interface StepActionContext {
   uri?: string | undefined;
   documentText?: string | undefined;
+  parserService?:
+    | {
+        getServerDistBase?: () => string;
+      }
+    | undefined;
   documents?:
     | {
         get?: (uri: string) => { getText(): string } | undefined;
@@ -75,11 +80,13 @@ export const stepLanguage = language({
     panels: [
       {
         id: "stepPanel",
+        viewType: "modelscript.step.stepPanel",
         title: "STEP Assembly & PMI",
         shortTitle: "STEP",
         selector: ["*.step", "*.stp", "*.p21"],
         entry: "./src/ui/StepPanel.tsx",
         exportName: "StepPanel",
+        targets: ["vscode", "editor", "artifact"],
         artifactViewTypes: ["step", "step-assembly"],
       },
     ],
@@ -730,10 +737,19 @@ export const stepLanguage = language({
           } catch {}
         }
 
+        const serverDistBase =
+          ctx.parserService?.getServerDistBase?.() ||
+          (globalThis as { serverDistBase?: string | undefined }).serverDistBase ||
+          null;
         const cachedSourceText = unifiedWs?.getParsedModel<string>(targetUri, "meshesSourceText");
         if (unifiedWs && stepSourceText && (meshes.length === 0 || cachedSourceText !== stepSourceText)) {
           try {
-            await indexStepDocument(unifiedWs, targetUri, stepSourceText);
+            await indexStepDocument(
+              unifiedWs,
+              targetUri,
+              stepSourceText,
+              serverDistBase ? { serverDistBase } : undefined,
+            );
             meshes = [...getStepMeshes(unifiedWs, targetUri)];
             unifiedIndex = unifiedWs.getIndex?.();
           } catch {}
@@ -742,7 +758,10 @@ export const stepLanguage = language({
         if (meshes.length === 0 && stepSourceText) {
           try {
             const { tessellateStepWithOcct } = await import("./occt-tessellator.js");
-            const stepMesh = await tessellateStepWithOcct(stepSourceText);
+            const stepMesh = await tessellateStepWithOcct(
+              stepSourceText,
+              serverDistBase ? { serverDistBase } : undefined,
+            );
             if (stepMesh.triangleCount > 0) {
               const targets = stepMesh.solids.length > 0 ? stepMesh.solids : [stepMesh];
               meshes = targets.map((s) => ({

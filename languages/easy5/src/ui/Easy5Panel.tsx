@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -54,6 +56,47 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.model]);
+
+  const componentRows = useMemo(() => Array.from(computed.model?.components?.values() ?? []), [computed.model]);
+  type ComponentRow = (typeof componentRows)[number];
+
+  const componentColumns = useMemo<PanelDataGridColumn<ComponentRow>[]>(
+    () => [
+      { key: "id", label: "Instance", mono: true, sortValue: (c) => c.id, render: (c) => <strong>{c.id}</strong> },
+      { key: "type", label: "Type", mono: true, sortValue: (c) => c.type, render: (c) => c.type },
+      {
+        key: "title",
+        label: "Library",
+        mono: true,
+        sortValue: (c) => c.title ?? "gp",
+        render: (c) => <span style={{ color: "var(--ms-text-2)" }}>{c.title ?? "gp"}</span>,
+      },
+    ],
+    [],
+  );
+
+  const connectionRows = computed.model?.connections ?? [];
+  type ConnectionRow = (typeof connectionRows)[number];
+
+  const connectionColumns = useMemo<PanelDataGridColumn<ConnectionRow>[]>(
+    () => [
+      {
+        key: "from",
+        label: "From",
+        mono: true,
+        sortValue: (cn) => `${cn.fromComponent}.${cn.fromPort}`,
+        render: (cn) => `${cn.fromComponent}.${cn.fromPort}`,
+      },
+      {
+        key: "to",
+        label: "To",
+        mono: true,
+        sortValue: (cn) => `${cn.toComponent}.${cn.toPort}`,
+        render: (cn) => `${cn.toComponent}.${cn.toPort}`,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const comps = computed.model?.components?.size ?? 0;
@@ -116,63 +159,32 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "components" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Instance</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Library</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from(computed.model?.components?.values() ?? []).map((c, idx) => (
-                <tr
-                  key={`${c.id}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{c.id}</td>
-                  <td style={{ padding: "4px 6px" }}>{c.type}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{c.title ?? "gp"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={componentRows}
+          columns={componentColumns}
+          rowKey={(c, idx) => `${c.id}-${idx}`}
+          onRowClick={host.onRevealLine ? (c) => c.line && host.onRevealLine?.(c.line, c.id) : undefined}
+          searchPlaceholder="Filter components by instance, type, or library…"
+          emptyMessage="No EASY5 components parsed."
+        />
       )}
 
       {activeTab === "connections" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>From</th>
-                <th style={{ padding: "5px 6px" }}>To</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.model?.connections ?? []).map((cn, idx) => (
-                <tr
-                  key={idx}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px" }}>
-                    {cn.fromComponent}.{cn.fromPort}
-                  </td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {cn.toComponent}.{cn.toPort}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={connectionRows}
+          columns={connectionColumns}
+          rowKey={(cn, idx) => `${cn.fromComponent}.${cn.fromPort}->${cn.toComponent}.${cn.toPort}-${idx}`}
+          onRowClick={host.onRevealLine ? (cn) => cn.line && host.onRevealLine?.(cn.line) : undefined}
+          searchPlaceholder="Filter connections by source or target port…"
+          emptyMessage="No EASY5 connections parsed."
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -183,22 +195,39 @@ export const Easy5Panel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No EASY5 lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const clickable = Boolean(d.line && host.onRevealLine);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(d.line!) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(d.line!);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -75,6 +77,47 @@ export const IucrCifPanel: React.FC<LanguagePanelProps> = ({
     }
   }, [computed.solution, activeTab, azimuthDeg, elevationDeg, colorMode]);
 
+  const atomRows = useMemo(
+    () =>
+      (computed.solution?.expandedAtoms ?? []).map((atom) => ({
+        ...atom,
+        line: computed.solution?.structure.asymmetricAtoms[atom.asymmetricIndex]?.line,
+      })),
+    [computed.solution],
+  );
+  type AtomRow = (typeof atomRows)[number];
+
+  const atomColumns = useMemo<PanelDataGridColumn<AtomRow>[]>(
+    () => [
+      { key: "index", label: "#", mono: true, sortValue: (a) => a.index, render: (a) => a.index + 1 },
+      { key: "label", label: "Label", sortValue: (a) => a.label, render: (a) => <strong>{a.label}</strong> },
+      { key: "symbol", label: "Elem", mono: true, sortValue: (a) => a.symbol, render: (a) => a.symbol },
+      {
+        key: "fract",
+        label: "Fract (x, y, z)",
+        mono: true,
+        sortValue: (a) => a.fract[0],
+        render: (a) => `(${a.fract[0].toFixed(4)}, ${a.fract[1].toFixed(4)}, ${a.fract[2].toFixed(4)})`,
+      },
+      {
+        key: "cart",
+        label: "Cart (Å)",
+        mono: true,
+        sortValue: (a) => a.cart[0],
+        render: (a) => `(${a.cart[0].toFixed(3)}, ${a.cart[1].toFixed(3)}, ${a.cart[2].toFixed(3)})`,
+      },
+      {
+        key: "occupancy",
+        label: "Occ",
+        mono: true,
+        align: "right",
+        sortValue: (a) => a.occupancy,
+        render: (a) => a.occupancy.toFixed(3),
+      },
+    ],
+    [],
+  );
+
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const sol = computed.solution;
     const diagCount = computed.lints.length;
@@ -112,23 +155,6 @@ export const IucrCifPanel: React.FC<LanguagePanelProps> = ({
         badge={computed.error ? { label: "Parse Error", tone: "danger" } : { label: "CIF 1.1", tone: "info" }}
         actions={
           <>
-            {(activeTab === "combined" || activeTab === "lattice") && (
-              <>
-                <PanelButton onClick={() => setAzimuthDeg((a) => (a - 15 + 360) % 360)}>⟲ Az</PanelButton>
-                <PanelButton onClick={() => setAzimuthDeg((a) => (a + 15) % 360)}>⟳ Az</PanelButton>
-                <PanelButton onClick={() => setElevationDeg((e) => Math.max(-75, Math.min(75, e + 10)))}>
-                  ↑ El
-                </PanelButton>
-                <PanelButton
-                  onClick={() => {
-                    setAzimuthDeg(32);
-                    setElevationDeg(22);
-                  }}
-                >
-                  Reset
-                </PanelButton>
-              </>
-            )}
             {host.exportFile && svg && (
               <PanelButton onClick={() => host.exportFile?.(`${title}.svg`, svg, "image/svg+xml")}>
                 Export SVG
@@ -179,48 +205,61 @@ export const IucrCifPanel: React.FC<LanguagePanelProps> = ({
       />
 
       {(activeTab === "combined" || activeTab === "lattice" || activeTab === "xrd") && (
-        <PanelSvgStage
-          svg={svg}
-          onRevealLine={host.onRevealLine}
-          emptyMessage={computed.error ?? "Load an IUCr CIF (.cif / .star) file to inspect the crystal lattice & XRD."}
-        />
-      )}
-
-      {activeTab === "atoms" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>#</th>
-                <th style={{ padding: "5px 6px" }}>Label</th>
-                <th style={{ padding: "5px 6px" }}>Elem</th>
-                <th style={{ padding: "5px 6px" }}>Fract (x, y, z)</th>
-                <th style={{ padding: "5px 6px" }}>Cart (Å)</th>
-                <th style={{ padding: "5px 6px" }}>Occ</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.solution?.expandedAtoms ?? []).map((atom) => (
-                <tr key={atom.index} style={{ borderBottom: "1px solid var(--ms-border-subtle)" }}>
-                  <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>{atom.index + 1}</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{atom.label}</td>
-                  <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>{atom.symbol}</td>
-                  <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>
-                    ({atom.fract[0].toFixed(4)}, {atom.fract[1].toFixed(4)}, {atom.fract[2].toFixed(4)})
-                  </td>
-                  <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>
-                    ({atom.cart[0].toFixed(3)}, {atom.cart[1].toFixed(3)}, {atom.cart[2].toFixed(3)})
-                  </td>
-                  <td style={{ padding: "4px 6px", fontFamily: "monospace" }}>{atom.occupancy.toFixed(3)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+          {(activeTab === "combined" || activeTab === "lattice") && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "6px",
+                padding: "5px 12px",
+                borderBottom: "1px solid var(--ms-border)",
+                background: "var(--ms-bg-alt)",
+                fontSize: "11px",
+              }}
+            >
+              <span style={{ color: "var(--ms-text-2)" }}>
+                View ({azimuthDeg}° / {elevationDeg}°):
+              </span>
+              <PanelButton onClick={() => setAzimuthDeg((a) => (a - 15 + 360) % 360)}>⟲ Az</PanelButton>
+              <PanelButton onClick={() => setAzimuthDeg((a) => (a + 15) % 360)}>⟳ Az</PanelButton>
+              <PanelButton onClick={() => setElevationDeg((e) => Math.max(-75, Math.min(75, e + 10)))}>
+                ↑ El
+              </PanelButton>
+              <PanelButton
+                onClick={() => {
+                  setAzimuthDeg(32);
+                  setElevationDeg(22);
+                }}
+              >
+                Reset
+              </PanelButton>
+            </div>
+          )}
+          <PanelSvgStage
+            svg={svg}
+            onRevealLine={host.onRevealLine}
+            emptyMessage={
+              computed.error ?? "Load an IUCr CIF (.cif / .star) file to inspect the crystal lattice & XRD."
+            }
+          />
         </div>
       )}
 
+      {activeTab === "atoms" && (
+        <PanelDataGrid
+          rows={atomRows}
+          columns={atomColumns}
+          rowKey={(atom) => `atom-${atom.index}`}
+          onRowClick={host.onRevealLine ? (atom) => atom.line && host.onRevealLine?.(atom.line, atom.label) : undefined}
+          searchPlaceholder="Filter atomic sites by label or element…"
+          emptyMessage="No atomic sites parsed."
+        />
+      )}
+
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ fontSize: "12px", color: "var(--ms-text-2)" }}>
               No crystallographic diagnostics — structure passes all ICIF1001–ICIF5006 checks.
@@ -229,25 +268,40 @@ export const IucrCifPanel: React.FC<LanguagePanelProps> = ({
             <ul
               style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "6px" }}
             >
-              {computed.lints.map((d, idx) => (
-                <li
-                  key={`${d.code}-${idx}`}
-                  onClick={() => host.onRevealLine?.(d.line)}
-                  style={{
-                    padding: "6px 8px",
-                    borderRadius: "6px",
-                    border: "1px solid var(--ms-border)",
-                    cursor: host.onRevealLine ? "pointer" : "default",
-                    fontSize: "11px",
-                  }}
-                >
-                  <strong style={{ fontFamily: "monospace", marginRight: "6px" }}>[{d.code}]</strong>
-                  <span>{d.message}</span>
-                  <span style={{ marginLeft: "8px", color: "var(--ms-text-2)", fontFamily: "monospace" }}>
-                    L{d.line}:{d.column}
-                  </span>
-                </li>
-              ))}
+              {computed.lints.map((d, idx) => {
+                const clickable = Boolean(d.line && host.onRevealLine);
+                return (
+                  <li
+                    key={`${d.code}-${idx}`}
+                    role={clickable ? "button" : undefined}
+                    tabIndex={clickable ? 0 : undefined}
+                    onClick={clickable ? () => host.onRevealLine?.(d.line) : undefined}
+                    onKeyDown={
+                      clickable
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              host.onRevealLine?.(d.line);
+                            }
+                          }
+                        : undefined
+                    }
+                    style={{
+                      padding: "6px 8px",
+                      borderRadius: "6px",
+                      border: "1px solid var(--ms-border)",
+                      cursor: clickable ? "pointer" : "default",
+                      fontSize: "11px",
+                    }}
+                  >
+                    <strong style={{ fontFamily: "monospace", marginRight: "6px" }}>[{d.code}]</strong>
+                    <span>{d.message}</span>
+                    <span style={{ marginLeft: "8px", color: "var(--ms-text-2)", fontFamily: "monospace" }}>
+                      L{d.line}:{d.column}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

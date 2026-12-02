@@ -30,6 +30,13 @@ describe("@modelscript/irig106 LSP, Indexing, SVG Diagram & React Panel", () => 
   it("validates TMATS documents via validateIrig106", () => {
     const diags = validateIrig106(SAMPLE_LSP_TMATS);
     assert.strictEqual(diags.length, 0);
+
+    const dupDiags = validateIrig106("G\\PN:FIRST;\nG\\PN:SECOND;\n");
+    const dupAttr = dupDiags.find((d) => d.code === "IRIG2001");
+    assert.ok(dupAttr);
+    assert.strictEqual(dupAttr.rule, "duplicate-attribute-code");
+    assert.strictEqual(dupAttr.range.start.line, 1);
+    assert.strictEqual(dupAttr.relatedInformation?.[0]?.line, 1);
   });
 
   it("extracts hierarchical document symbols via getIrig106DocumentSymbols", () => {

@@ -637,7 +637,7 @@ export function createReleaseArtifactsAndExportsRouter(
           res.setHeader("Content-Length", String(archive.buffer.length));
           res.setHeader("Content-Disposition", `attachment; filename="${safeFileBase}.zip"`);
           res.setHeader("ETag", `"sha256:${archive.sha256}"`);
-          res.setHeader("X-Content-SHA256", archive.sha256);
+          res.setHeader("X-Content-SHA256", `sha256:${archive.sha256}`);
           res.setHeader("X-ModelScript-Package-Kind", "space");
           res.send(archive.buffer);
           return;

@@ -18,6 +18,7 @@ import { enforceExportCompliance } from "../../util/compliance.js";
 import { isDisposableEmail } from "../../util/email-filter.js";
 import { signEmailVerificationToken, verifyEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../../util/registration-policy.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -63,6 +64,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       const settings = database.getInstanceSettings();
       const airgapEnforced = process.env["AIRGAP_ENFORCED"] === "true";
       const turnstileEnabled = !airgapEnforced && Boolean(process.env["TURNSTILE_SECRET_KEY"]);
+      const turnstileSiteKey = turnstileEnabled ? process.env["TURNSTILE_SITE_KEY"]?.trim() || undefined : undefined;
       const mailerConfigured = defaultMailer.isConfiguredForLiveDelivery();
       const oauthProviders: ("github" | "gitlab" | "fediverse")[] = [];
       if (!airgapEnforced) {
@@ -85,9 +87,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         requireAdmin2FA: settings.requireAdmin2FA,
         airgapEnforced,
         turnstileEnabled,
+        ...(turnstileSiteKey ? { turnstileSiteKey } : {}),
         mailerConfigured,
         oauthProviders,
         oidcEnabled: defaultOidcService.isConfigured(),
+        publicDbMode: isPublicDbModeEnabled(),
+        passwordAuthEnabled: !isPublicDbModeEnabled(),
       });
     } catch (err: unknown) {
       res.status(500).json({ error: publicErrorMessage(err, "Failed to load auth config") });
@@ -108,6 +113,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
     "/register",
     enforceExportCompliance(() => database),
     async (req: Request, res: Response): Promise<void> => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "Password and email authentication are disabled in Public-Database Mode. Sign in with OAuth2 instead.",
+        });
+        return;
+      }
       const { username, email, password, acceptTerms, captchaToken } = req.body;
 
       // 1. Audit trail: Terms of Service agreement
@@ -357,6 +368,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       },
     },
     async ({ res, body, send }): Promise<void> => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "Password and email authentication are disabled in Public-Database Mode. Sign in with OAuth2 instead.",
+        });
+        return;
+      }
       const { email } = body || {};
       if (!email || typeof email !== "string") {
         res.status(400).json({ error: "Email address is required" });
@@ -441,6 +458,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       },
     ) => void,
   ): void => {
+    if (isPublicDbModeEnabled()) {
+      res.status(403).json({
+        error: "Password and email authentication are disabled in Public-Database Mode. Sign in with OAuth2 instead.",
+      });
+      return;
+    }
     if (!tokenRaw) {
       res.status(400).json({ error: "Email verification token is required" });
       return;
@@ -580,6 +603,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       },
     },
     async ({ req, res, body, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "Password and email authentication are disabled in Public-Database Mode. Sign in with OAuth2 instead.",
+        });
+        return;
+      }
       const { email, password } = body || {};
 
       if (!email || !password) {

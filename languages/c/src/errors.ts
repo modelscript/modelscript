@@ -220,6 +220,13 @@ export const CErrorCode = {
     severity: "warning" as const,
     message: (fnName: string) => `'${fnName}' defined but not used.`,
   },
+  HOSTED_HEADER_IN_FREESTANDING: {
+    code: 8433,
+    rule: "hosted-header-in-freestanding",
+    severity: "error" as const,
+    message: (headerName: string) =>
+      `Hosted or POSIX standard header '<${headerName}>' is not available in freestanding mode.`,
+  },
 } as const;
 
 export type CErrorCodeKey = keyof typeof CErrorCode;

@@ -94,10 +94,10 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
   SimulationResultsComponent,
 }) => {
   const isDark = colorMode === "dark";
-  const borderCol = isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)";
-  const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
-  const textPrimary = isDark ? "#e6edf3" : "#1f2328";
-  const textMuted = isDark ? "#8b949e" : "#59636e";
+  const borderCol = `var(--ms-border, ${isDark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"})`;
+  const cardBg = `var(--ms-bg-elv, ${isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)"})`;
+  const textPrimary = `var(--ms-text-1, ${isDark ? "#e6edf3" : "#1f2328"})`;
+  const textMuted = `var(--ms-text-2, ${isDark ? "#8b949e" : "#59636e"})`;
 
   const [studyKind, setStudyKind] = useState<PsseStudyKind>(() => {
     if (typeof window !== "undefined") {
@@ -444,7 +444,7 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
             padding: 10,
             borderRadius: 6,
             border: `1px solid ${borderCol}`,
-            backgroundColor: isDark ? "#121214" : "#f6f8fa",
+            backgroundColor: `var(--ms-bg-alt, ${isDark ? "#121214" : "#f6f8fa"})`,
             color: textPrimary,
             fontSize: 11,
             fontFamily: "monospace",
@@ -470,7 +470,11 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
           }}
         >
           <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
-            <strong style={{ color: pfResult.converged ? "#3fb950" : "#f85149" }}>
+            <strong
+              style={{
+                color: pfResult.converged ? "var(--ms-status-pass-fg, #3fb950)" : "var(--ms-status-fail-fg, #f85149)",
+              }}
+            >
               {pfResult.converged ? "Converged" : "Diverged"} ({pfResult.iterations} iters, max mismatch{" "}
               {pfResult.maxMismatchPu.toExponential(2)} pu)
             </strong>
@@ -525,12 +529,18 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
             return (
               <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 {vViol.length === 0 && tViolA.length === 0 ? (
-                  <div style={{ color: "#3fb950" }}>
+                  <div style={{ color: "var(--ms-status-pass-fg, #3fb950)" }}>
                     No bus voltage (&lt;0.95 / &gt;1.05 pu) or Rate A thermal (&gt;100%) violations.
                   </div>
                 ) : (
                   <div
-                    style={{ display: "flex", flexWrap: "wrap", gap: 10, color: "#f85149", fontFamily: "monospace" }}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      gap: 10,
+                      color: "var(--ms-status-fail-fg, #f85149)",
+                      fontFamily: "monospace",
+                    }}
                   >
                     {vViol.slice(0, 8).map((b) => (
                       <span key={`vv-${b.busNumber}`}>
@@ -577,10 +587,10 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
         >
           <div style={{ display: "flex", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
             <strong>ACCC N-1 Summary ({acccResult.totalContingencies} cases)</strong>
-            <span style={{ color: "#3fb950" }}>Secure: {acccResult.secureCount}</span>
-            <span style={{ color: "#d29922" }}>Warning: {acccResult.warningCount}</span>
-            <span style={{ color: "#f85149" }}>Violation: {acccResult.violationCount}</span>
-            <span style={{ color: "#f85149" }}>Collapse: {acccResult.collapseCount}</span>
+            <span style={{ color: "var(--ms-status-pass-fg, #3fb950)" }}>Secure: {acccResult.secureCount}</span>
+            <span style={{ color: "var(--ms-status-warn-fg, #d29922)" }}>Warning: {acccResult.warningCount}</span>
+            <span style={{ color: "var(--ms-status-fail-fg, #f85149)" }}>Violation: {acccResult.violationCount}</span>
+            <span style={{ color: "var(--ms-status-fail-fg, #f85149)" }}>Collapse: {acccResult.collapseCount}</span>
           </div>
           <div style={{ maxHeight: 220, overflow: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: "monospace", fontSize: 11 }}>
@@ -616,7 +626,10 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
                     style={{
                       borderBottom: `1px solid ${borderCol}`,
                       cursor: "pointer",
-                      backgroundColor: selectedAcccId === c.contingencyId ? "rgba(88, 166, 255, 0.12)" : "transparent",
+                      backgroundColor:
+                        selectedAcccId === c.contingencyId
+                          ? "var(--ms-brand-soft, rgba(88, 166, 255, 0.12))"
+                          : "transparent",
                     }}
                   >
                     <td style={{ padding: "4px 6px" }}>{c.description}</td>
@@ -624,7 +637,12 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
                       style={{
                         padding: "4px 6px",
                         fontWeight: 700,
-                        color: c.severity === "secure" ? "#3fb950" : c.severity === "warning" ? "#d29922" : "#f85149",
+                        color:
+                          c.severity === "secure"
+                            ? "var(--ms-status-pass-fg, #3fb950)"
+                            : c.severity === "warning"
+                              ? "var(--ms-status-warn-fg, #d29922)"
+                              : "var(--ms-status-fail-fg, #f85149)",
                       }}
                     >
                       {c.severity}
@@ -648,7 +666,7 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
                   {sel.description} — {sel.overloadedBranches.length} branch overload(s), {sel.voltageViolations.length}{" "}
                   voltage violation(s)
                 </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, color: "#f85149" }}>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 10, color: "var(--ms-status-fail-fg, #f85149)" }}>
                   {sel.overloadedBranches.map((ob, idx) => (
                     <span key={`ob-${idx}`}>
                       {ob.branch}: {ob.loadingPct.toFixed(1)}% ({ob.mvaFlow.toFixed(1)}/{ob.rateMva.toFixed(1)} MVA)
@@ -717,7 +735,14 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
             gap: 12,
           }}
         >
-          <strong style={{ color: opfResult.status === "OPTIMAL" ? "#3fb950" : "#d29922" }}>
+          <strong
+            style={{
+              color:
+                opfResult.status === "OPTIMAL"
+                  ? "var(--ms-status-pass-fg, #3fb950)"
+                  : "var(--ms-status-warn-fg, #d29922)",
+            }}
+          >
             {opfResult.formulation.toUpperCase()}-OPF: {opfResult.status}
           </strong>
           <span style={{ color: textMuted }}>Cost: ${opfResult.objectiveValue.toFixed(2)}/hr</span>
@@ -789,7 +814,13 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
           }}
         >
           <div style={{ display: "flex", gap: 12, marginBottom: 8, flexWrap: "wrap" }}>
-            <strong style={{ color: modalResult.summary.stable ? "#3fb950" : "#f85149" }}>
+            <strong
+              style={{
+                color: modalResult.summary.stable
+                  ? "var(--ms-status-pass-fg, #3fb950)"
+                  : "var(--ms-status-fail-fg, #f85149)",
+              }}
+            >
               Small-Signal Stability ({modalResult.summary.stable ? "Stable" : "Unstable"})
             </strong>
             <span style={{ color: textMuted }}>Min ζ: {(modalResult.summary.minDampingRatio * 100).toFixed(2)}%</span>
@@ -816,7 +847,12 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
                       style={{
                         padding: "4px 6px",
                         fontWeight: 700,
-                        color: m.severity === "stable" ? "#3fb950" : m.severity === "marginal" ? "#d29922" : "#f85149",
+                        color:
+                          m.severity === "stable"
+                            ? "var(--ms-status-pass-fg, #3fb950)"
+                            : m.severity === "marginal"
+                              ? "var(--ms-status-warn-fg, #d29922)"
+                              : "var(--ms-status-fail-fg, #f85149)",
                       }}
                     >
                       {(m.dampingRatio * 100).toFixed(2)}%
@@ -845,7 +881,13 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
             gap: 12,
           }}
         >
-          <strong style={{ color: gicResult.summary.compliant ? "#3fb950" : "#f85149" }}>
+          <strong
+            style={{
+              color: gicResult.summary.compliant
+                ? "var(--ms-status-pass-fg, #3fb950)"
+                : "var(--ms-status-fail-fg, #f85149)",
+            }}
+          >
             GIC TPL-007: {gicResult.summary.compliant ? "Compliant" : "Violations Found"}
           </strong>
           <span style={{ color: textMuted }}>Total Q_loss: {gicResult.totalSystemGicLossMvar.toFixed(2)} MVAr</span>
@@ -872,10 +914,10 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
               style={{
                 color:
                   compareResult.overallStatus === "PASS"
-                    ? "#3fb950"
+                    ? "var(--ms-status-pass-fg, #3fb950)"
                     : compareResult.overallStatus === "WARN"
-                      ? "#d29922"
-                      : "#f85149",
+                      ? "var(--ms-status-warn-fg, #d29922)"
+                      : "var(--ms-status-fail-fg, #f85149)",
               }}
             >
               Powerflow Parity: {compareResult.overallStatus}
@@ -923,7 +965,14 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
                           <td style={{ padding: "3px 6px", fontFamily: "monospace" }}>{b.comparatorVmPu.toFixed(4)}</td>
                           <td style={{ padding: "3px 6px", fontFamily: "monospace" }}>{b.deltaVmPu.toFixed(4)}</td>
                           <td style={{ padding: "3px 6px", fontFamily: "monospace" }}>{b.deltaVaDeg.toFixed(2)}</td>
-                          <td style={{ padding: "3px 6px", color: b.withinTolerance ? "#3fb950" : "#f85149" }}>
+                          <td
+                            style={{
+                              padding: "3px 6px",
+                              color: b.withinTolerance
+                                ? "var(--ms-status-pass-fg, #3fb950)"
+                                : "var(--ms-status-fail-fg, #f85149)",
+                            }}
+                          >
                             {b.withinTolerance ? "OK" : "DIFF"}
                           </td>
                         </tr>
@@ -951,7 +1000,14 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
           }}
         >
           <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-            <span style={{ fontWeight: 600, color: transientResult.summary.stable ? "#3fb950" : "#f85149" }}>
+            <span
+              style={{
+                fontWeight: 600,
+                color: transientResult.summary.stable
+                  ? "var(--ms-status-pass-fg, #3fb950)"
+                  : "var(--ms-status-fail-fg, #f85149)",
+              }}
+            >
               Transient Stability ({transientResult.summary.stable ? "Stable" : "Unstable"})
             </span>
             <span style={{ color: textMuted }}>
@@ -966,7 +1022,7 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
             </span>
             <span style={{ color: textMuted }}>Min V: {transientResult.summary.minBusVoltagePu.toFixed(3)} pu</span>
             {baselineTransientResult && (
-              <span style={{ color: "#58a6ff", fontFamily: "monospace" }}>
+              <span style={{ color: "var(--ms-brand, #58a6ff)", fontFamily: "monospace" }}>
                 vs {baselineLabel || "Baseline"}: Δ|Δf|{" "}
                 {(
                   transientResult.summary.maxFreqDeviationHz - baselineTransientResult.summary.maxFreqDeviationHz
@@ -1009,7 +1065,12 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
               const logDec = a1 > 1e-9 && a2 > 1e-9 ? Math.log(a1 / a2) : 0;
               const zeta = (logDec / Math.sqrt(4 * Math.PI * Math.PI + logDec * logDec)) * 100;
               return (
-                <span style={{ color: zeta < 5 ? "#d29922" : "#3fb950", fontFamily: "monospace" }}>
+                <span
+                  style={{
+                    color: zeta < 5 ? "var(--ms-status-warn-fg, #d29922)" : "var(--ms-status-pass-fg, #3fb950)",
+                    fontFamily: "monospace",
+                  }}
+                >
                   Ringdown ({targetKey}): f={freqHz.toFixed(2)} Hz, ζ={zeta.toFixed(1)}%
                 </span>
               );

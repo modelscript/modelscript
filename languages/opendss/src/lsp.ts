@@ -3,10 +3,10 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync } from "@modelscript/opendss/wasm-parser";
 import {
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
+  type LspRange,
   LspSymbolKind,
 } from "@modelscript/runtime";
 import { lowerOpenDssToDae } from "./dae/opendss-to-dae.js";
@@ -15,16 +15,70 @@ import { parseOpenDss } from "./parser/opendss-parser.js";
 import { openDssToModelica } from "./projections/opendss-to-modelica.js";
 import { solveDistributionPowerFlow } from "./solvers/power-flow-solver.js";
 
+export interface LspDiagnostic {
+  range: LspRange;
+  severity: 1 | 2 | 3 | 4;
+  code: number | string;
+  rule?: string | undefined;
+  source: string;
+  message: string;
+  data?: unknown | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
+}
+
 export {
   LspSymbolKind,
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
 } from "@modelscript/runtime";
 
+function firstNonEmptyLineRange(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  const lineIdx = Math.max(
+    0,
+    lines.findIndex((l) => l.trim().length > 0),
+  );
+  const lt = lines[lineIdx] ?? "";
+  const startChar = Math.max(0, lt.search(/\S/));
+  const endChar = Math.max(startChar + 1, lt.trimEnd().length);
+  return {
+    start: { line: lineIdx, character: startChar },
+    end: { line: lineIdx, character: endChar },
+  };
+}
+
+function dssRangeToLsp(
+  r: { startLine: number; startCol: number; endLine: number; endCol: number },
+  lines: string[],
+): LspRange {
+  const startLine = Math.max(0, r.startLine - 1);
+  const startCol = Math.max(0, r.startCol - 1);
+  const endLine = Math.max(startLine, r.endLine - 1);
+  const endLineText = lines[endLine] ?? "";
+  const rawEndCol = r.endCol > 1 ? r.endCol - 1 : endLineText.trimEnd().length;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validateOpenDss(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     try {
       getOrLoadLanguageWasmParser("opendss", import.meta.url, createWasmParserSync).parse(text);
@@ -37,26 +91,26 @@ export function validateOpenDss(text: string): LspDiagnostic[] {
     return diags.map((d) => {
       const severity = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
       return {
-        range: {
-          start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startCol - 1) },
-          end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endCol - 1) },
-        },
+        range: dssRangeToLsp(d.range, lines),
         severity,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "modelscript-opendss",
         message: `[M${d.code}] ${d.message}`,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptyLineRange(text),
         severity: 1,
         code: "M8400",
+        rule: "parse-error",
         source: "modelscript-opendss",
         message: `Parse Error: ${errMsg}`,
       },
@@ -67,7 +121,10 @@ export function validateOpenDss(text: string): LspDiagnostic[] {
 export function getOpenDssDocumentSymbols(text: string): LspDocumentSymbol[] {
   try {
     const deck = parseOpenDss(text);
+    const lines = text.split(/\r?\n/);
     const symbols: LspDocumentSymbol[] = [];
+    const lastLineIdx = Math.max(0, lines.length - 1);
+    const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
 
     const rootSymbol: LspDocumentSymbol = {
       name: deck.circuit ? `Circuit.${deck.circuit.name}` : "OpenDSS Circuit",
@@ -75,16 +132,29 @@ export function getOpenDssDocumentSymbols(text: string): LspDocumentSymbol[] {
       kind: LspSymbolKind.Package,
       range: {
         start: { line: 0, character: 0 },
-        end: { line: 100, character: 0 },
+        end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
       },
-      selectionRange: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 15 },
-      },
+      selectionRange: deck.circuit ? dssRangeToLsp(deck.circuit.range, lines) : firstNonEmptyLineRange(text),
       children: [],
     };
     const rootChildren: LspDocumentSymbol[] = [];
     rootSymbol.children = rootChildren;
+
+    const makeSelectionRange = (
+      range: { startLine: number; startCol: number; endLine: number; endCol: number },
+      id: string,
+    ): LspRange => {
+      const startLine = Math.max(0, range.startLine - 1);
+      const lt = lines[startLine] ?? "";
+      const idx = lt.indexOf(id);
+      if (idx >= 0) {
+        return {
+          start: { line: startLine, character: idx },
+          end: { line: startLine, character: idx + id.length },
+        };
+      }
+      return dssRangeToLsp(range, lines);
+    };
 
     // Transformers
     for (const [id, xfmr] of deck.transformers) {
@@ -92,14 +162,8 @@ export function getOpenDssDocumentSymbols(text: string): LspDocumentSymbol[] {
         name: `Transformer.${id}`,
         detail: `[${xfmr.buses.join(" -> ")}] (${xfmr.kvs.join("kV / ")}kV)`,
         kind: LspSymbolKind.Class,
-        range: {
-          start: { line: Math.max(0, xfmr.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, xfmr.range.endLine - 1), character: 30 },
-        },
-        selectionRange: {
-          start: { line: Math.max(0, xfmr.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, xfmr.range.startLine - 1), character: id.length },
-        },
+        range: dssRangeToLsp(xfmr.range, lines),
+        selectionRange: makeSelectionRange(xfmr.range, id),
       });
     }
 
@@ -109,14 +173,8 @@ export function getOpenDssDocumentSymbols(text: string): LspDocumentSymbol[] {
         name: `Line.${id}`,
         detail: `(${line.bus1} -> ${line.bus2}, L=${line.length})`,
         kind: LspSymbolKind.Class,
-        range: {
-          start: { line: Math.max(0, line.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, line.range.endLine - 1), character: 30 },
-        },
-        selectionRange: {
-          start: { line: Math.max(0, line.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, line.range.startLine - 1), character: id.length },
-        },
+        range: dssRangeToLsp(line.range, lines),
+        selectionRange: makeSelectionRange(line.range, id),
       });
     }
 
@@ -126,14 +184,8 @@ export function getOpenDssDocumentSymbols(text: string): LspDocumentSymbol[] {
         name: `Load.${id}`,
         detail: `(Bus: ${load.bus1}, P=${load.kw}kW, Q=${load.kvar}kvar)`,
         kind: LspSymbolKind.Variable,
-        range: {
-          start: { line: Math.max(0, load.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, load.range.endLine - 1), character: 30 },
-        },
-        selectionRange: {
-          start: { line: Math.max(0, load.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, load.range.startLine - 1), character: id.length },
-        },
+        range: dssRangeToLsp(load.range, lines),
+        selectionRange: makeSelectionRange(load.range, id),
       });
     }
 
@@ -143,14 +195,8 @@ export function getOpenDssDocumentSymbols(text: string): LspDocumentSymbol[] {
         name: `PVSystem.${id}`,
         detail: `(Bus: ${pv.bus1}, Pmpp=${pv.pmpp}kW, S=${pv.kva}kVA)`,
         kind: LspSymbolKind.Field,
-        range: {
-          start: { line: Math.max(0, pv.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, pv.range.endLine - 1), character: 30 },
-        },
-        selectionRange: {
-          start: { line: Math.max(0, pv.range.startLine - 1), character: 0 },
-          end: { line: Math.max(0, pv.range.startLine - 1), character: id.length },
-        },
+        range: dssRangeToLsp(pv.range, lines),
+        selectionRange: makeSelectionRange(pv.range, id),
       });
     }
 

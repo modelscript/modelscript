@@ -54,6 +54,20 @@ export interface LspDiagnostic {
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -71,6 +85,21 @@ function toLspRange(r: Doe2Range): LspRange {
   };
 }
 
+function trimmedLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 export function validateDoe2(content: string): LspDiagnostic[] {
   let doc: Doe2Document;
   try {
@@ -84,22 +113,32 @@ export function validateDoe2(content: string): LspDiagnostic[] {
     const message = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: trimmedLineRange(content),
         severity: 1,
         code: "DOE1001",
+        rule: "parse-error",
         source: "doe2-parser",
         message: `Parse error: ${message}`,
       },
     ];
   }
 
-  return lintDoe2(doc).map((d) => ({
-    range: toLspRange(d.range),
-    severity: d.severity === "warning" ? 2 : d.severity === "info" ? 3 : 1,
-    code: d.code,
-    source: "doe2-linter",
-    message: d.message,
-  }));
+  return lintDoe2(doc).map((d) => {
+    const relatedInformation = d.relatedInformation?.map((rel) => ({
+      ...rel,
+      ...((rel.uri ?? doc.uri) ? { uri: rel.uri ?? doc.uri } : {}),
+    }));
+    return {
+      range: toLspRange(d.range),
+      severity: d.severity === "warning" ? 2 : d.severity === "info" ? 3 : 1,
+      code: d.code,
+      source: "doe2-linter",
+      message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
+    };
+  });
 }
 
 export function getDoe2DocumentSymbols(content: string): LspDocumentSymbol[] {

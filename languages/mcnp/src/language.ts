@@ -21,6 +21,8 @@ export const mcnpLanguage = language({
 
   conflicts: ($) => [[$["SurfaceCard"]!, $["PositiveInt"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) => repeat(choice($["CellCard"]!, $["SurfaceCard"]!, $["DataCard"]!, $["Comment"]!)),
 

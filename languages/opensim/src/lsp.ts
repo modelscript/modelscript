@@ -75,8 +75,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -123,6 +137,21 @@ function resolveOffset(content: string, positionOrOffset: LspPosition | number):
   return Math.min(content.length, i + Math.max(0, positionOrOffset.character));
 }
 
+function firstNonEmptyLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  const lineIdx = Math.max(
+    0,
+    lines.findIndex((l) => l.trim().length > 0),
+  );
+  const lt = lines[lineIdx] ?? "";
+  const startChar = Math.max(0, lt.search(/\S/));
+  const endChar = Math.max(startChar + 1, lt.trimEnd().length);
+  return {
+    start: { line: lineIdx, character: startChar },
+    end: { line: lineIdx, character: endChar },
+  };
+}
+
 export function validateOpenSimDocument(content: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
   let doc: OpenSimDocument;
   try {
@@ -130,12 +159,10 @@ export function validateOpenSimDocument(content: string, cstTree?: { rootNode?: 
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptyLineRange(content),
         severity: 1,
         code: "M9100",
+        rule: "parse-error",
         source: "opensim-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -148,12 +175,21 @@ export function validateOpenSimDocument(content: string, cstTree?: { rootNode?: 
     if (d.severity === "warning") sev = 2;
     else if (d.severity === "info") sev = 3;
 
+    const r = toLspRange(d.range);
+    const range: LspRange =
+      r.end.line === r.start.line && r.end.character <= r.start.character
+        ? { start: r.start, end: { line: r.end.line, character: r.start.character + 1 } }
+        : r;
+
     return {
-      range: toLspRange(d.range),
+      range,
       severity: sev,
       code: d.code,
+      rule: d.rule,
       source: "opensim-linter",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

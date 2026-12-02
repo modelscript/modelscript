@@ -23,8 +23,10 @@ function findPort(sub: TwentySimSubmodel, portName: string): TwentySimPort | und
 
 function detectSignalAlgebraicLoops(container: TwentySimSubmodel, diagnostics: TwentySimDiagnostic[]): void {
   const adj = new Map<string, string[]>();
+  const subByName = new Map<string, TwentySimSubmodel>();
   const isIntegrator = new Set<string>();
   for (const sub of container.submodels) {
+    subByName.set(sub.name, sub);
     const typeNorm = (sub.typeName ?? sub.name).toLowerCase();
     if (
       sub.elementKind === "C" ||
@@ -58,12 +60,19 @@ function detectSignalAlgebraicLoops(container: TwentySimSubmodel, diagnostics: T
       if (stack.has(v)) {
         const idx = path.indexOf(v);
         const cycle = [...path.slice(idx), v].join(" -> ");
+        const closingConn = container.connections.find(
+          (c) => c.kind === "signal" && c.fromSubmodel === u && c.toSubmodel === v,
+        );
+        const anchor = closingConn ?? subByName.get(v) ?? container;
         diagnostics.push({
           code: TwentySimErrorCode.ALGEBRAIC_LOOP.code,
           id: TwentySimErrorCode.ALGEBRAIC_LOOP.id,
           rule: TwentySimErrorCode.ALGEBRAIC_LOOP.rule,
           severity: TwentySimErrorCode.ALGEBRAIC_LOOP.severity,
           message: TwentySimErrorCode.ALGEBRAIC_LOOP.message(cycle),
+          line: anchor.line,
+          startOffset: anchor.startOffset,
+          endOffset: anchor.endOffset,
           symbol: v,
         });
       } else if (!visited.has(v)) {
@@ -147,6 +156,8 @@ function lintSubmodel(container: TwentySimSubmodel, diagnostics: TwentySimDiagno
         severity: TwentySimErrorCode.UNRESOLVED_REFERENCE.severity,
         message: TwentySimErrorCode.UNRESOLVED_REFERENCE.message(`${conn.fromSubmodel}.${conn.fromPort}`),
         line: conn.line,
+        startOffset: conn.startOffset,
+        endOffset: conn.endOffset,
         symbol: conn.fromPort,
       });
       continue;
@@ -159,6 +170,8 @@ function lintSubmodel(container: TwentySimSubmodel, diagnostics: TwentySimDiagno
         severity: TwentySimErrorCode.UNRESOLVED_REFERENCE.severity,
         message: TwentySimErrorCode.UNRESOLVED_REFERENCE.message(`${conn.toSubmodel}.${conn.toPort}`),
         line: conn.line,
+        startOffset: conn.startOffset,
+        endOffset: conn.endOffset,
         symbol: conn.toPort,
       });
       continue;
@@ -191,13 +204,16 @@ function lintSubmodel(container: TwentySimSubmodel, diagnostics: TwentySimDiagno
       for (const port of sub.ports) {
         if (port.kind !== "power") continue;
         if (!connectedPorts.has(`${sub.name}.${port.name}`)) {
+          const anchor = port.line !== undefined ? port : sub;
           diagnostics.push({
             code: TwentySimErrorCode.UNCONNECTED_PORT.code,
             id: TwentySimErrorCode.UNCONNECTED_PORT.id,
             rule: TwentySimErrorCode.UNCONNECTED_PORT.rule,
             severity: TwentySimErrorCode.UNCONNECTED_PORT.severity,
             message: TwentySimErrorCode.UNCONNECTED_PORT.message(sub.name, port.name),
-            line: port.line ?? sub.line,
+            line: anchor.line,
+            startOffset: anchor.startOffset,
+            endOffset: anchor.endOffset,
             symbol: `${sub.name}.${port.name}`,
           });
         }
@@ -216,6 +232,8 @@ function lintSubmodel(container: TwentySimSubmodel, diagnostics: TwentySimDiagno
         severity: TwentySimErrorCode.CAUSALITY_CONFLICT.severity,
         message: TwentySimErrorCode.CAUSALITY_CONFLICT.message(conflict.node, conflict.detail),
         line: conflict.line,
+        startOffset: conflict.startOffset,
+        endOffset: conflict.endOffset,
         symbol: conflict.node,
       });
     }
@@ -227,6 +245,8 @@ function lintSubmodel(container: TwentySimSubmodel, diagnostics: TwentySimDiagno
         severity: TwentySimErrorCode.DERIVATIVE_CAUSALITY.severity,
         message: TwentySimErrorCode.DERIVATIVE_CAUSALITY.message(deriv.element, deriv.kind),
         line: deriv.line,
+        startOffset: deriv.startOffset,
+        endOffset: deriv.endOffset,
         symbol: deriv.element,
       });
     }
@@ -240,6 +260,69 @@ function lintSubmodel(container: TwentySimSubmodel, diagnostics: TwentySimDiagno
     if (child.submodels.length > 0 || child.connections.length > 0) {
       lintSubmodel(child, diagnostics);
     }
+  }
+}
+
+function buildLineStarts(source: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < source.length; i++) {
+    if (source.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToLineCol(starts: number[], offset: number): { line: number; column: number } {
+  const clamped = Math.max(0, offset);
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid]! <= clamped) lo = mid;
+    else hi = mid - 1;
+  }
+  return { line: lo + 1, column: clamped - starts[lo]! + 1 };
+}
+
+function enrichSpansFromSource(source: string, diagnostics: TwentySimDiagnostic[]): void {
+  const starts = buildLineStarts(source);
+  const lines = source.split(/\r?\n/);
+
+  for (const d of diagnostics) {
+    if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+      const start = offsetToLineCol(starts, d.startOffset);
+      const end = offsetToLineCol(starts, d.endOffset);
+      d.line = start.line;
+      d.column = start.column;
+      d.endLine = end.line;
+      d.endColumn = end.column;
+      continue;
+    }
+
+    const lineNum = Math.max(1, Math.min(lines.length, d.line ?? 1));
+    const lineText = lines[lineNum - 1] ?? "";
+    const leadingWs = lineText.length - lineText.trimStart().length;
+    const trimmedLen = lineText.trimEnd().length;
+    const lineStartOff = starts[lineNum - 1] ?? 0;
+
+    let startCol0 = leadingWs;
+    let endCol0 = Math.max(startCol0 + 1, trimmedLen);
+
+    if (d.symbol) {
+      const idx = lineText.indexOf(d.symbol);
+      if (idx >= 0) {
+        startCol0 = idx;
+        endCol0 = idx + d.symbol.length;
+      }
+    }
+
+    if (endCol0 > lineText.length) endCol0 = Math.max(startCol0, lineText.length);
+
+    d.line = lineNum;
+    d.column = startCol0 + 1;
+    d.endLine = lineNum;
+    d.endColumn = endCol0 + 1;
+    d.startOffset = lineStartOff + startCol0;
+    d.endOffset = lineStartOff + endCol0;
   }
 }
 
@@ -265,5 +348,8 @@ export function lintTwentySim(modelOrSource: TwentySimModel | string): TwentySim
   }
 
   lintSubmodel(model.root, diagnostics);
+  if (typeof modelOrSource === "string") {
+    enrichSpansFromSource(modelOrSource, diagnostics);
+  }
   return diagnostics;
 }

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { lowerSedmlToDae } from "./dae/sedml-to-dae.js";
+import type { SedmlDiagnosticTag, SedmlRelatedLocation } from "./errors.js";
 import { lintSedml } from "./lints/index.js";
 import { parseSedml } from "./parser/sedml-parser.js";
 import { sedmlToModelica } from "./projections/sedml-to-modelica.js";
 import { executeSedmlExperiment, type SedmlRunnerOptions } from "./solvers/sedml-runner.js";
+import type { SedmlRange } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -58,8 +60,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SedmlDiagnosticTag[] | undefined;
+  relatedInformation?: SedmlRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -69,42 +74,67 @@ export interface LspHover {
   };
 }
 
+function firstNonEmptySedmlRange(lines: string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
+function toSedmlLspRange(lines: string[], range?: SedmlRange): LspRange {
+  if (!range) return firstNonEmptySedmlRange(lines);
+  const startLine = Math.max(0, range.startLine - 1);
+  const startCol = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(startLine, range.endLine - 1);
+  let endCol = Math.max(0, range.endColumn - 1);
+  if (endLine === startLine && endCol <= startCol) {
+    const lineLen = (lines[startLine] ?? "").trimEnd().length;
+    endCol = Math.max(startCol + 1, lineLen);
+  }
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validateSedml(text: string, cstTree?: { rootNode?: unknown } | null): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const doc = parseSedml(text, undefined, cstTree);
     const diags = lintSedml(doc);
 
     return diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: toSedmlLspRange(lines, d.range),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "sedml-linter",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptySedmlRange(lines),
         severity: 1,
         code: "M9150",
+        rule: "parse-error",
         source: "sedml-parser",
         message: `SED-ML parse error: ${errMsg}`,
       },
@@ -114,23 +144,19 @@ export function validateSedml(text: string, cstTree?: { rootNode?: unknown } | n
 
 export function getSedmlDocumentSymbols(text: string): LspDocumentSymbol[] {
   const doc = parseSedml(text);
+  const lines = text.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lines.length, character: 0 },
   };
 
   const children: LspDocumentSymbol[] = [];
 
   // Simulations
   for (const sim of doc.simulations) {
-    const startLine = sim.range ? Math.max(0, sim.range.startLine - 1) : 0;
-    const endLine = sim.range ? Math.max(0, sim.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = toSedmlLspRange(lines, sim.range);
     const kisao = sim.algorithm?.kisaoID ?? "no-kisao";
     children.push({
       name: sim.id,
@@ -143,12 +169,7 @@ export function getSedmlDocumentSymbols(text: string): LspDocumentSymbol[] {
 
   // Models
   for (const m of doc.models) {
-    const startLine = m.range ? Math.max(0, m.range.startLine - 1) : 0;
-    const endLine = m.range ? Math.max(0, m.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = toSedmlLspRange(lines, m.range);
     children.push({
       name: m.id,
       detail: `Model (${m.source}) [${m.changes.length} changes]`,
@@ -160,12 +181,7 @@ export function getSedmlDocumentSymbols(text: string): LspDocumentSymbol[] {
 
   // Tasks
   for (const t of doc.tasks) {
-    const startLine = t.range ? Math.max(0, t.range.startLine - 1) : 0;
-    const endLine = t.range ? Math.max(0, t.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = toSedmlLspRange(lines, t.range);
     children.push({
       name: t.id,
       detail:
@@ -180,12 +196,7 @@ export function getSedmlDocumentSymbols(text: string): LspDocumentSymbol[] {
 
   // DataGenerators
   for (const dg of doc.dataGenerators) {
-    const startLine = dg.range ? Math.max(0, dg.range.startLine - 1) : 0;
-    const endLine = dg.range ? Math.max(0, dg.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = toSedmlLspRange(lines, dg.range);
     children.push({
       name: dg.id,
       detail: `DataGenerator (${dg.math})`,
@@ -197,12 +208,7 @@ export function getSedmlDocumentSymbols(text: string): LspDocumentSymbol[] {
 
   // Outputs
   for (const out of doc.outputs) {
-    const startLine = out.range ? Math.max(0, out.range.startLine - 1) : 0;
-    const endLine = out.range ? Math.max(0, out.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = toSedmlLspRange(lines, out.range);
     children.push({
       name: out.id,
       detail: `${out.type} (${out.curves.length} curves, ${out.dataSets.length} dataSets)`,

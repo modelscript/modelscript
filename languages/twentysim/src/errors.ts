@@ -14,6 +14,9 @@ export interface TwentySimDiagnostic {
   endOffset?: number | undefined;
   line?: number | undefined;
   column?: number | undefined;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
   symbol?: string | undefined;
 }
 

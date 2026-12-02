@@ -7,6 +7,7 @@ import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { sanitizeGitRef } from "../../services/local-git-vault.js";
 import { getSpaceDomainPreset, listSpaceDomainPresets } from "../../services/spaces/domain-presets.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import {
   CREATE_SPACE_TYPED_SCHEMA,
   findSpaceOr404,
@@ -371,6 +372,10 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
       const domainPreset = typeof body?.domainPreset === "string" ? body.domainPreset.trim() : "systems_general";
       const visibilityRaw = typeof body?.visibility === "string" ? body.visibility.trim().toLowerCase() : "public";
       if (visibilityRaw === "private" || visibilityRaw === "internal") {
+        if (isPublicDbModeEnabled()) {
+          res.status(403).json({ error: "Private and internal spaces are disabled in Public-Database Mode." });
+          return;
+        }
         res.status(400).json({ error: "Private spaces are not supported; all spaces on this platform are public." });
         return;
       }
@@ -585,6 +590,10 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
 
         const visibilityRaw = typeof body?.visibility === "string" ? body.visibility.trim().toLowerCase() : undefined;
         if (visibilityRaw === "private" || visibilityRaw === "internal") {
+          if (isPublicDbModeEnabled()) {
+            res.status(403).json({ error: "Private and internal spaces are disabled in Public-Database Mode." });
+            return;
+          }
           res.status(400).json({ error: "Private spaces are not supported; all spaces on this platform are public." });
           return;
         }

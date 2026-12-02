@@ -95,13 +95,48 @@ export interface PowerGridSummary {
   diagnostics?: PsseDiagnostic[] | undefined;
 }
 
-export function analyzePowerGrid(code: string, lines: string[]): PowerGridSummary {
+export function analyzePowerGrid(code: string, lines: string[], dyrText?: string | null): PowerGridSummary {
   const busMap = new Map<string, GridBus>();
   const branches: GridBranch[] = [];
   const lumpedL: Array<{ name: string; valH: number; n1: string; n2: string; line: number }> = [];
   const lumpedC: Array<{ name: string; valF: number; n1: string; n2: string; line: number }> = [];
   const lumpedR = new Map<string, number>();
-  const genInertias: Array<{ name: string; hSec: number; xDp: number; line: number }> = [];
+  const genInertias: Array<{ name: string; hSec: number; xDp: number; dPu?: number; line: number }> = [];
+
+  const dyrGenRecords: ReturnType<typeof parseDyr>["records"] = [];
+  if (dyrText && dyrText.trim()) {
+    try {
+      const parsedDyr = parseDyr(dyrText);
+      for (const rec of parsedDyr.records) {
+        if (rec.category === "generator" || rec.namedParams["H"] !== undefined) {
+          dyrGenRecords.push(rec);
+        }
+      }
+    } catch {
+      // Ignore partial/malformed .dyr text when computing summary eigenvalues
+    }
+  }
+
+  const lookupDyrGen = (busNum: number, genId?: string) => {
+    const cleanId = genId?.replace(/^'|'$/g, "").trim();
+    if (cleanId) {
+      const exact = dyrGenRecords.find((r) => r.ibus === busNum && r.id.trim() === cleanId);
+      if (exact) return exact;
+    }
+    return dyrGenRecords.find((r) => r.ibus === busNum);
+  };
+
+  const extractGenInertia = (busNum: number, genId?: string) => {
+    const dyrGen = Number.isFinite(busNum) ? lookupDyrGen(busNum, genId) : undefined;
+    const rawH = dyrGen?.namedParams["H"];
+    const rawXdp = dyrGen?.namedParams["Xdp"] ?? dyrGen?.namedParams["Xp"];
+    const rawD = dyrGen?.namedParams["D"];
+    return {
+      hSec: rawH !== undefined && Number.isFinite(rawH) && rawH > 0 ? rawH : 4.5,
+      xDp: rawXdp !== undefined && Number.isFinite(rawXdp) && rawXdp > 0 ? rawXdp : 0.25,
+      ...(rawD !== undefined && Number.isFinite(rawD) ? { dPu: rawD } : {}),
+    };
+  };
 
   const parseEng = (raw: string): number => {
     const m = /^([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)([TGMkmunpf]|meg)?/i.exec(raw.trim());
@@ -162,7 +197,14 @@ export function analyzePowerGrid(code: string, lines: string[]): PowerGridSummar
         }
         for (const g of psseCase.generators) {
           ensureBus(String(g.i), g.span?.line ?? 1).pInjMw += g.pg;
-          genInertias.push({ name: `Gen@${g.i}`, hSec: 4.5, xDp: 0.25, line: g.span?.line ?? 1 });
+          const { hSec, xDp, dPu } = extractGenInertia(g.i, g.id);
+          genInertias.push({
+            name: `Gen@${g.i}`,
+            hSec,
+            xDp,
+            ...(dPu !== undefined ? { dPu } : {}),
+            line: g.span?.line ?? 1,
+          });
         }
         for (const br of psseCase.branches) {
           const from = String(br.i);
@@ -269,7 +311,14 @@ export function analyzePowerGrid(code: string, lines: string[]): PowerGridSummar
         const bus = ensureBus(cols[0]!, i + 1);
         const pg = Number(cols[2]) || 0;
         bus.pInjMw += pg;
-        genInertias.push({ name: `Gen@${cols[0]}`, hSec: 4.5, xDp: 0.25, line: i + 1 });
+        const { hSec, xDp, dPu } = extractGenInertia(Number(cols[0]), cols[1]);
+        genInertias.push({
+          name: `Gen@${cols[0]}`,
+          hSec,
+          xDp,
+          ...(dPu !== undefined ? { dPu } : {}),
+          line: i + 1,
+        });
         continue;
       }
       if ((psseSection === "branch" || (!hasPsseHeaders && /^\d+$/.test(cols[1] ?? ""))) && cols.length >= 6) {
@@ -545,12 +594,27 @@ export function analyzePowerGrid(code: string, lines: string[]): PowerGridSummar
     });
   }
 
+  if (genInertias.length === 0 && dyrGenRecords.length > 0) {
+    for (const rec of dyrGenRecords) {
+      const rawH = rec.namedParams["H"];
+      const rawXdp = rec.namedParams["Xdp"] ?? rec.namedParams["Xp"];
+      const rawD = rec.namedParams["D"];
+      genInertias.push({
+        name: `Gen@${rec.ibus}`,
+        hSec: rawH !== undefined && Number.isFinite(rawH) && rawH > 0 ? rawH : 4.5,
+        xDp: rawXdp !== undefined && Number.isFinite(rawXdp) && rawXdp > 0 ? rawXdp : 0.25,
+        ...(rawD !== undefined && Number.isFinite(rawD) ? { dPu: rawD } : {}),
+        line: rec.span?.line ?? 1,
+      });
+    }
+  }
+
   for (let idx = 0; idx < genInertias.length; idx++) {
     const g = genInertias[idx]!;
     const eqX = g.xDp + (branches[idx]?.x ?? 0.1);
     const syncCoeff = (2 * Math.PI * 60) / (2 * g.hSec * Math.max(eqX, 0.05));
     const omega = Math.sqrt(syncCoeff);
-    const sigma = -0.35;
+    const sigma = g.dPu !== undefined && g.hSec > 0 ? Number((-g.dPu / (4 * g.hSec)).toFixed(3)) : -0.35;
     const mag = Math.hypot(sigma, omega);
     eigenmodes.push({
       name: `Swing Mode (${g.name})`,
@@ -641,6 +705,10 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   const cardBg = isDark ? "rgba(30, 30, 34, 0.75)" : "rgba(255, 255, 255, 0.9)";
   const textPrimary = isDark ? "#e6edf3" : "#1f2328";
   const textMuted = isDark ? "#8b949e" : "#59636e";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
+  const brandFg = isDark ? "var(--ms-brand, #22d3ee)" : "var(--ms-brand, #0891b2)";
 
   const workspaceBundle = useMemo(() => {
     const entries = projectFiles ? Object.entries(projectFiles) : [];
@@ -703,8 +771,8 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   }, [psseParserReady, isTouchstone]);
 
   const { buses, branches, yBusEntries, eigenmodes, diagnostics } = useMemo(
-    () => analyzePowerGrid(effectiveCode, effectiveLines),
-    [effectiveCode, effectiveLines, psseParserReady],
+    () => analyzePowerGrid(effectiveCode, effectiveLines, effectiveDyrText),
+    [effectiveCode, effectiveLines, effectiveDyrText, psseParserReady],
   );
 
   const handleAttachFiles = async (fileList: FileList | null) => {
@@ -1017,6 +1085,44 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
       setRunningStudy(false);
     }
   };
+
+  const reportText = useMemo(() => {
+    if (subView !== "reports" || isTouchstone) return "";
+    if (!psseParserReady) {
+      return "Loading PSS/E WebAssembly parser…";
+    }
+    try {
+      const c = parseRaw(effectiveCode);
+      if (effectiveDyrText) c.dyr = parseDyr(effectiveDyrText);
+      if (effectiveSeqText) c.seq = parseSeq(effectiveSeqText);
+      if (activeReport === "pout") {
+        const pf = solvePowerFlow(c, { enforceQLimits: true });
+        return formatPowerFlowReport(pf, c.title1 || "PSS/E BASE CASE", c);
+      }
+      if (activeReport === "accc") {
+        const accc = analyzeN1Contingencies(c);
+        return "reportText" in accc && typeof accc.reportText === "string"
+          ? accc.reportText
+          : JSON.stringify(accc, null, 2);
+      }
+      if (activeReport === "qv") {
+        const busId = Number(qvTargetBus) || (c.buses.keys().next().value ?? 1);
+        return solveQvCurve(c, busId).reportText;
+      }
+      return calculateShortCircuit(c, { seq: c.seq }).reportText;
+    } catch (err) {
+      return `Report generation error: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }, [
+    subView,
+    isTouchstone,
+    psseParserReady,
+    effectiveCode,
+    effectiveDyrText,
+    effectiveSeqText,
+    activeReport,
+    qvTargetBus,
+  ]);
 
   const btnStyle: React.CSSProperties = {
     padding: "4px 9px",
@@ -1411,7 +1517,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                   )}
                   <button
                     type="button"
-                    style={{ ...btnStyle, color: "#f85149" }}
+                    style={{ ...btnStyle, color: statusFailFg }}
                     onClick={() => setDynamicEvents((prev) => prev.filter((_, j) => j !== idx))}
                   >
                     Remove
@@ -1442,10 +1548,10 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
           style={{
             padding: "8px 12px",
             borderRadius: 6,
-            border: `1px solid ${diagnostics.some((d) => d.severity === "error") ? "#f85149" : "#d29922"}`,
+            border: `1px solid ${diagnostics.some((d) => d.severity === "error") ? "var(--ms-status-fail-border, rgba(225,29,72,0.35))" : "var(--ms-status-warn-border, rgba(217,119,6,0.35))"}`,
             backgroundColor: diagnostics.some((d) => d.severity === "error")
-              ? "rgba(248, 81, 73, 0.1)"
-              : "rgba(210, 153, 34, 0.1)",
+              ? "var(--ms-status-fail-bg, rgba(225,29,72,0.1))"
+              : "var(--ms-status-warn-bg, rgba(217,119,6,0.1))",
             fontSize: 12,
             color: textPrimary,
             display: "flex",
@@ -1457,7 +1563,15 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
           {diagnostics.slice(0, 5).map((d, idx) => (
             <div
               key={`${d.code}-${idx}`}
+              role={d.line ? "button" : undefined}
+              tabIndex={d.line ? 0 : undefined}
               onClick={() => d.line && onRevealLine?.(d.line)}
+              onKeyDown={(e) => {
+                if (d.line && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  onRevealLine?.(d.line);
+                }
+              }}
               style={{ cursor: d.line ? "pointer" : "default", color: textMuted }}
             >
               [{d.code}] {d.message}
@@ -1471,12 +1585,12 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
         value={subView}
         onChange={(id) => setSubView(id as typeof subView)}
         tabs={[
-          ...(isTouchstone ? [{ id: "table", label: "📊 S-Parameter Grid" }] : []),
-          ...(!isTouchstone ? [{ id: "spreadsheet", label: "📋 Editable RAW / DYR Grid" }] : []),
-          ...(!isTouchstone ? [{ id: "reports", label: "📑 POUT / ACCC / Q-V / ASCC" }] : []),
-          { id: "ybus", label: `🕸️ Nodal Admittance Y-Bus (${buses.length}×${buses.length})` },
-          { id: "thermal", label: `🔥 Branch Impedance & Loading (${branches.length})` },
-          { id: "eigen", label: `📈 Oscillatory Modes (${eigenmodes.length})` },
+          ...(isTouchstone ? [{ id: "table", label: "S-Parameter Grid" }] : []),
+          ...(!isTouchstone ? [{ id: "spreadsheet", label: "Editable RAW / DYR Grid" }] : []),
+          ...(!isTouchstone ? [{ id: "reports", label: "POUT / ACCC / Q-V / ASCC" }] : []),
+          { id: "ybus", label: `Nodal Admittance Y-Bus (${buses.length}×${buses.length})` },
+          { id: "thermal", label: `Branch Impedance & Loading (${branches.length})` },
+          { id: "eigen", label: `Oscillatory Modes (${eigenmodes.length})` },
         ]}
       />
 
@@ -1545,33 +1659,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
               whiteSpace: "pre",
             }}
           >
-            {(() => {
-              if (!psseParserReady) {
-                return "Loading PSS/E WebAssembly parser…";
-              }
-              try {
-                const c = parseRaw(effectiveCode);
-                if (effectiveDyrText) c.dyr = parseDyr(effectiveDyrText);
-                if (effectiveSeqText) c.seq = parseSeq(effectiveSeqText);
-                if (activeReport === "pout") {
-                  const pf = solvePowerFlow(c, { enforceQLimits: true });
-                  return formatPowerFlowReport(pf, c.title1 || "PSS/E BASE CASE", c);
-                }
-                if (activeReport === "accc") {
-                  const accc = analyzeN1Contingencies(c);
-                  return "reportText" in accc && typeof accc.reportText === "string"
-                    ? accc.reportText
-                    : JSON.stringify(accc, null, 2);
-                }
-                if (activeReport === "qv") {
-                  const busId = Number(qvTargetBus) || (c.buses.keys().next().value ?? 1);
-                  return solveQvCurve(c, busId).reportText;
-                }
-                return calculateShortCircuit(c, { seq: c.seq }).reportText;
-              } catch (err) {
-                return `Report generation error: ${err instanceof Error ? err.message : String(err)}`;
-              }
-            })()}
+            {reportText}
           </pre>
         </div>
       )}
@@ -1641,7 +1729,15 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                   {yBusEntries.slice(0, 60).map((entry, idx) => (
                     <tr
                       key={idx}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => onRevealLine?.(entry.line, entry.row)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          onRevealLine?.(entry.line, entry.row);
+                        }
+                      }}
                       style={{ borderBottom: `1px solid ${borderCol}`, cursor: "pointer" }}
                     >
                       <td
@@ -1653,7 +1749,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                       >
                         Y[{entry.row}, {entry.col}]
                       </td>
-                      <td style={{ padding: "6px 8px", color: entry.isDiag ? "#3fb950" : "#a371f7" }}>
+                      <td style={{ padding: "6px 8px", color: entry.isDiag ? statusPassFg : brandFg }}>
                         {entry.isDiag ? "Self-Admittance" : "Mutual Coupling"}
                       </td>
                       <td style={{ padding: "6px 8px" }}>{entry.g.toFixed(4)}</td>
@@ -1683,11 +1779,19 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
               {branches.map((br) => {
-                const barColor = br.loadingPct > 90 ? "#f85149" : br.loadingPct > 75 ? "#d29922" : "#3fb950";
+                const barColor = br.loadingPct > 90 ? statusFailFg : br.loadingPct > 75 ? statusWarnFg : statusPassFg;
                 return (
                   <div
                     key={br.id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onRevealLine?.(br.line, br.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onRevealLine?.(br.line, br.id);
+                      }
+                    }}
                     style={{
                       padding: "8px 12px",
                       borderRadius: 6,
@@ -1754,7 +1858,15 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
               {eigenmodes.map((m, idx) => (
                 <div
                   key={idx}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onRevealLine?.(m.line)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRevealLine?.(m.line);
+                    }
+                  }}
                   style={{
                     padding: "8px 10px",
                     borderRadius: 6,
@@ -1777,7 +1889,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                       λ = {m.sigma} ± j{m.omegaRad}
                     </span>
                     <span>f = {m.freqHz} Hz</span>
-                    <span style={{ color: m.dampingPct < 5 ? "#f0883e" : "#3fb950", fontWeight: 700 }}>
+                    <span style={{ color: m.dampingPct < 5 ? statusWarnFg : statusPassFg, fontWeight: 700 }}>
                       ζ = {m.dampingPct}%
                     </span>
                   </div>

@@ -30,7 +30,7 @@ export function loadLanguageExample(slug: string): Promise<LanguageExampleItem |
   const url = withBase(`/data/examples/${encodeURIComponent(slug)}.json`);
   const fetchInit =
     typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-      ? { signal: AbortSignal.timeout(8000) }
+      ? { signal: AbortSignal.timeout(15000) }
       : undefined;
   const promise = fetch(url, fetchInit)
     .then(async (res) => {

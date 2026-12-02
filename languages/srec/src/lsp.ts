@@ -7,7 +7,7 @@
 import { lintSrec } from "./lints/index.js";
 import { decodeHeaderAscii, parseSrec } from "./parser/index.js";
 import { solveSrecMemory } from "./solver/index.js";
-import type { SrecRecordType } from "./types.js";
+import type { SrecDiagnosticTag, SrecRecordType, SrecRelatedLocation } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -61,8 +61,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SrecDiagnosticTag[] | undefined;
+  relatedInformation?: SrecRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -148,7 +151,7 @@ export function validateSrec(content: string, uri: string = "firmware.srec"): Ls
 
   return diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
-    const lineText = lines[lineIdx] ?? "";
+    const lineText = (lines[lineIdx] ?? "").trimEnd();
     const startChar = Math.max(0, d.column - 1);
     const endChar =
       d.endColumn !== undefined ? Math.max(startChar + 1, d.endColumn - 1) : Math.max(startChar + 1, lineText.length);
@@ -160,8 +163,11 @@ export function validateSrec(content: string, uri: string = "firmware.srec"): Ls
       },
       severity,
       code: d.code,
+      rule: d.rule,
       source: "srec",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

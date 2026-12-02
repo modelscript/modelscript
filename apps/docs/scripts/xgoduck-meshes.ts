@@ -2194,8 +2194,19 @@ export function buildXgoDuckStepExample(): {
 
   const pt = (x: number, y: number, z: number, name = ""): string =>
     emit(alloc(), `CARTESIAN_POINT('${name}',(${fmtMm(x)},${fmtMm(y)},${fmtMm(z)}))`);
-  const dir = (x: number, y: number, z: number, name = ""): string =>
-    emit(alloc(), `DIRECTION('${name}',(${fmtDir(x)},${fmtDir(y)},${fmtDir(z)}))`);
+  const dirCache = new Map<string, string>();
+  const dir = (x: number, y: number, z: number, name = ""): string => {
+    const fx = fmtDir(x);
+    const fy = fmtDir(y);
+    const fz = fmtDir(z);
+    const key = `${name}|${fx},${fy},${fz}`;
+    let id = dirCache.get(key);
+    if (!id) {
+      id = emit(alloc(), `DIRECTION('${name}',(${fx},${fy},${fz}))`);
+      dirCache.set(key, id);
+    }
+    return id;
+  };
   const frame = (origin: Vec3, zAxis: Vec3, xAxis: Vec3, name = ""): string =>
     emit(
       alloc(),

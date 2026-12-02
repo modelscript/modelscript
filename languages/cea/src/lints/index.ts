@@ -11,35 +11,118 @@ import type { CeaDeck } from "../types.js";
 
 export { CeaErrorCode, type CeaDiagnostic, type CeaDiagnosticSeverity } from "../errors.js";
 
+interface CeaDiagSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findCeaSpanInRange(
+  lines: string[],
+  startLine: number,
+  endLine: number,
+  ...patterns: Array<RegExp | string>
+): CeaDiagSpan {
+  const safeStart = Math.max(1, Math.min(lines.length || 1, startLine));
+  const safeEnd = Math.max(safeStart, Math.min(lines.length || 1, endLine));
+  for (let ln = safeStart; ln <= safeEnd; ln++) {
+    const raw = lines[ln - 1] ?? "";
+    const commentIdx = raw.search(/[!#]/);
+    const codePart = commentIdx >= 0 ? raw.slice(0, commentIdx) : raw;
+    for (const pat of patterns) {
+      if (!pat) continue;
+      const re =
+        typeof pat === "string"
+          ? new RegExp(
+              `(?<!\\S)${pat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\S)|${pat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
+              "i",
+            )
+          : pat;
+      const m = re.exec(codePart);
+      if (m && m.index !== undefined && m[0].length > 0) {
+        const col = m.index + 1;
+        return {
+          line: ln,
+          column: col,
+          endLine: ln,
+          endColumn: col + m[0].length,
+        };
+      }
+    }
+  }
+  const raw = lines[safeStart - 1] ?? "";
+  const trimmed = raw.trim();
+  const lead = raw.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    return {
+      line: safeStart,
+      column: lead + 1,
+      endLine: safeStart,
+      endColumn: lead + 1 + trimmed.length,
+    };
+  }
+  return {
+    line: safeStart,
+    column: 1,
+    endLine: safeStart,
+    endColumn: Math.max(2, raw.trimEnd().length + 1),
+  };
+}
+
+function findFirstNonEmptyCeaLine(lines: string[]): number {
+  for (let i = 0; i < lines.length; i++) {
+    if ((lines[i] ?? "").trim().length > 0) return i + 1;
+  }
+  return 1;
+}
+
+function findLastNonEmptyCeaLine(lines: string[]): number {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if ((lines[i] ?? "").trim().length > 0) return i + 1;
+  }
+  return Math.max(1, lines.length);
+}
+
 /**
  * Validates a parsed `CeaDeck` and returns structured pre-flight diagnostics.
  */
 export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
   const diags: CeaDiagnostic[] = [];
+  const lines = deck.rawText ? deck.rawText.split(/\r?\n/) : [];
+  const totalLines = Math.max(1, lines.length);
 
   // CEA1001: Syntax errors recorded by the parser
   for (const err of deck.parseErrors) {
+    const span = findCeaSpanInRange(lines, err.line, err.line);
+    const col = err.column > 1 ? err.column : span.column;
+    const endCol = Math.max(col + 1, span.endColumn);
     diags.push({
       code: CeaErrorCode.SYNTAX_ERROR.code,
       rule: CeaErrorCode.SYNTAX_ERROR.rule,
       severity: CeaErrorCode.SYNTAX_ERROR.severity,
       message: CeaErrorCode.SYNTAX_ERROR.message(err.message),
       line: err.line,
-      column: err.column,
+      column: col,
+      endLine: err.line,
+      endColumn: endCol,
     });
   }
 
   // CEA1002: Missing problem dataset
   if (!deck.hasProblem) {
+    const firstLn = findFirstNonEmptyCeaLine(lines);
     diags.push({
       code: CeaErrorCode.MISSING_PROBLEM.code,
       rule: CeaErrorCode.MISSING_PROBLEM.rule,
       severity: CeaErrorCode.MISSING_PROBLEM.severity,
       message: CeaErrorCode.MISSING_PROBLEM.message(),
-      line: 1,
-      column: 1,
+      ...findCeaSpanInRange(lines, firstLn, firstLn),
     });
   }
+
+  const probStart = deck.problem.span?.startLine ?? findFirstNonEmptyCeaLine(lines);
+  const probEnd = deck.problem.span?.endLine ?? probStart;
 
   // CEA1003: Missing reactants dataset
   if (!deck.hasReactants || deck.reactants.length === 0) {
@@ -48,25 +131,23 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
       rule: CeaErrorCode.MISSING_REACTANTS.rule,
       severity: CeaErrorCode.MISSING_REACTANTS.severity,
       message: CeaErrorCode.MISSING_REACTANTS.message(),
-      line: deck.problem.span?.startLine ?? 1,
-      column: 1,
+      ...findCeaSpanInRange(lines, probStart, probStart, /\bproblem\b/i),
     });
   }
 
   // CEA1004: Missing end terminator
   if (!deck.hasEnd) {
-    const lastLine = Math.max(1, deck.rawText.split(/\r?\n/).length);
+    const lastLine = findLastNonEmptyCeaLine(lines);
     diags.push({
       code: CeaErrorCode.MISSING_END.code,
       rule: CeaErrorCode.MISSING_END.rule,
       severity: CeaErrorCode.MISSING_END.severity,
       message: CeaErrorCode.MISSING_END.message(),
-      line: lastLine,
-      column: 1,
+      ...findCeaSpanInRange(lines, lastLine, lastLine),
     });
   }
 
-  const probLine = deck.problem.span?.startLine ?? 1;
+  const probLine = probStart;
 
   // CEA2001: Unknown problem type / unrecognized problem tokens
   for (const unk of deck.problem.unknownTokens) {
@@ -75,8 +156,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
       rule: CeaErrorCode.UNKNOWN_PROBLEM_TYPE.rule,
       severity: CeaErrorCode.UNKNOWN_PROBLEM_TYPE.severity,
       message: CeaErrorCode.UNKNOWN_PROBLEM_TYPE.message(unk.token),
-      line: unk.line,
-      column: unk.column,
+      ...findCeaSpanInRange(lines, unk.line, unk.line, unk.token),
     });
   }
 
@@ -88,8 +168,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_PRESSURE.rule,
         severity: CeaErrorCode.NON_POSITIVE_PRESSURE.severity,
         message: CeaErrorCode.NON_POSITIVE_PRESSURE.message(p),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bp(?:,[a-z]+)?\s*=?\s*[-+]?[\d.eE+-]+/i, String(p)),
       });
     }
   }
@@ -102,8 +181,13 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_TEMPERATURE.rule,
         severity: CeaErrorCode.NON_POSITIVE_TEMPERATURE.severity,
         message: CeaErrorCode.NON_POSITIVE_TEMPERATURE.message(t),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(
+          lines,
+          probStart,
+          probEnd,
+          /\bt(?:,[a-z]+|\([a-z]+\))?\s*=?\s*[-+]?[\d.eE+-]+/i,
+          String(t),
+        ),
       });
     }
   }
@@ -114,8 +198,13 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_TEMPERATURE.rule,
         severity: CeaErrorCode.NON_POSITIVE_TEMPERATURE.severity,
         message: CeaErrorCode.NON_POSITIVE_TEMPERATURE.message(r.temperatureK),
-        line: r.line,
-        column: r.column,
+        ...findCeaSpanInRange(
+          lines,
+          r.line,
+          r.line,
+          /\bt(?:\([a-z]+\)|,[a-z]+)?\s*=?\s*[-+]?[\d.eE+-]+/i,
+          String(r.temperatureK),
+        ),
       });
     }
   }
@@ -128,8 +217,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.rule,
         severity: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.severity,
         message: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.message("supar", v),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bsupar\s*=?\s*[-+]?[\d.eE+-]+/i, "supar"),
       });
     }
   }
@@ -140,8 +228,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.rule,
         severity: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.severity,
         message: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.message("subar", v),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bsubar\s*=?\s*[-+]?[\d.eE+-]+/i, "subar"),
       });
     }
   }
@@ -152,8 +239,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.rule,
         severity: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.severity,
         message: CeaErrorCode.NON_POSITIVE_EXPANSION_RATIO.message("pi/pe", v),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bpi\/pe\s*=?\s*[-+]?[\d.eE+-]+/i, "pi/pe"),
       });
     }
   }
@@ -166,8 +252,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NEGATIVE_MIXTURE_RATIO.rule,
         severity: CeaErrorCode.NEGATIVE_MIXTURE_RATIO.severity,
         message: CeaErrorCode.NEGATIVE_MIXTURE_RATIO.message("o/f", v),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bo\/f\s*=?\s*[-+]?[\d.eE+-]+/i, "o/f"),
       });
     }
   }
@@ -178,8 +263,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NEGATIVE_MIXTURE_RATIO.rule,
         severity: CeaErrorCode.NEGATIVE_MIXTURE_RATIO.severity,
         message: CeaErrorCode.NEGATIVE_MIXTURE_RATIO.message("phi", v),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bphi\s*=?\s*[-+]?[\d.eE+-]+/i, "phi"),
       });
     }
   }
@@ -206,8 +290,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.UNKNOWN_REACTANT_SPECIES.rule,
         severity: CeaErrorCode.UNKNOWN_REACTANT_SPECIES.severity,
         message: CeaErrorCode.UNKNOWN_REACTANT_SPECIES.message(r.name),
-        line: r.line,
-        column: r.column,
+        ...findCeaSpanInRange(lines, r.line, r.line, r.name),
       });
     }
 
@@ -218,8 +301,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.DUPLICATE_REACTANT.rule,
         severity: CeaErrorCode.DUPLICATE_REACTANT.severity,
         message: CeaErrorCode.DUPLICATE_REACTANT.message(r.name),
-        line: r.line,
-        column: r.column,
+        ...findCeaSpanInRange(lines, r.line, r.line, r.name),
       });
     }
     seenReactants.add(dedupKey);
@@ -231,8 +313,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
           rule: CeaErrorCode.NON_POSITIVE_REACTANT_AMOUNT.rule,
           severity: CeaErrorCode.NON_POSITIVE_REACTANT_AMOUNT.severity,
           message: CeaErrorCode.NON_POSITIVE_REACTANT_AMOUNT.message(r.name, r.wtPercent),
-          line: r.line,
-          column: r.column,
+          ...findCeaSpanInRange(lines, r.line, r.line, /\bwt%?\s*=?\s*[-+]?[\d.eE+-]+/i, String(r.wtPercent)),
         });
       }
       if (r.role === "fuel") {
@@ -252,8 +333,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.NON_POSITIVE_REACTANT_AMOUNT.rule,
         severity: CeaErrorCode.NON_POSITIVE_REACTANT_AMOUNT.severity,
         message: CeaErrorCode.NON_POSITIVE_REACTANT_AMOUNT.message(r.name, r.moles),
-        line: r.line,
-        column: r.column,
+        ...findCeaSpanInRange(lines, r.line, r.line, /\bmoles?\s*=?\s*[-+]?[\d.eE+-]+/i, String(r.moles)),
       });
     }
   }
@@ -265,8 +345,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
       rule: CeaErrorCode.FUEL_WEIGHT_PERCENT_SUM.rule,
       severity: CeaErrorCode.FUEL_WEIGHT_PERCENT_SUM.severity,
       message: CeaErrorCode.FUEL_WEIGHT_PERCENT_SUM.message(fuelWtSum),
-      line: fuelFirstLine,
-      column: 1,
+      ...findCeaSpanInRange(lines, fuelFirstLine, fuelFirstLine),
     });
   }
 
@@ -277,8 +356,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
       rule: CeaErrorCode.OXID_WEIGHT_PERCENT_SUM.rule,
       severity: CeaErrorCode.OXID_WEIGHT_PERCENT_SUM.severity,
       message: CeaErrorCode.OXID_WEIGHT_PERCENT_SUM.message(oxidWtSum),
-      line: oxidFirstLine,
-      column: 1,
+      ...findCeaSpanInRange(lines, oxidFirstLine, oxidFirstLine),
     });
   }
 
@@ -292,8 +370,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.CONFLICTING_ONLY_OMIT.rule,
         severity: CeaErrorCode.CONFLICTING_ONLY_OMIT.severity,
         message: CeaErrorCode.CONFLICTING_ONLY_OMIT.message(sp),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, 1, totalLines, sp),
       });
     }
     if (!lookupCeaSpecies(sp)) {
@@ -302,8 +379,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.UNKNOWN_FILTER_SPECIES.rule,
         severity: CeaErrorCode.UNKNOWN_FILTER_SPECIES.severity,
         message: CeaErrorCode.UNKNOWN_FILTER_SPECIES.message("only", sp),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, 1, totalLines, sp),
       });
     }
   }
@@ -314,8 +390,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.UNKNOWN_FILTER_SPECIES.rule,
         severity: CeaErrorCode.UNKNOWN_FILTER_SPECIES.severity,
         message: CeaErrorCode.UNKNOWN_FILTER_SPECIES.message("omit", sp),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, 1, totalLines, sp),
       });
     }
   }
@@ -326,8 +401,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.UNKNOWN_FILTER_SPECIES.rule,
         severity: CeaErrorCode.UNKNOWN_FILTER_SPECIES.severity,
         message: CeaErrorCode.UNKNOWN_FILTER_SPECIES.message("insert", sp),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, 1, totalLines, sp),
       });
     }
   }
@@ -345,8 +419,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
       rule: CeaErrorCode.MISSING_PRESSURE.rule,
       severity: CeaErrorCode.MISSING_PRESSURE.severity,
       message: CeaErrorCode.MISSING_PRESSURE.message(pt),
-      line: probLine,
-      column: 1,
+      ...findCeaSpanInRange(lines, probStart, probEnd, pt, "problem"),
     });
   }
 
@@ -357,8 +430,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
       rule: CeaErrorCode.MISSING_TEMPERATURE.rule,
       severity: CeaErrorCode.MISSING_TEMPERATURE.severity,
       message: CeaErrorCode.MISSING_TEMPERATURE.message(pt),
-      line: probLine,
-      column: 1,
+      ...findCeaSpanInRange(lines, probStart, probEnd, pt, "problem"),
     });
   }
 
@@ -370,8 +442,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.MISSING_FUEL_OR_OXID.rule,
         severity: CeaErrorCode.MISSING_FUEL_OR_OXID.severity,
         message: CeaErrorCode.MISSING_FUEL_OR_OXID.message("o/f"),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bo\/f\b/i),
       });
     }
     if (deck.problem.phiRatios.length > 0 && (!hasFuel || !hasOxid)) {
@@ -380,8 +451,7 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
         rule: CeaErrorCode.MISSING_FUEL_OR_OXID.rule,
         severity: CeaErrorCode.MISSING_FUEL_OR_OXID.severity,
         message: CeaErrorCode.MISSING_FUEL_OR_OXID.message("phi"),
-        line: probLine,
-        column: 1,
+        ...findCeaSpanInRange(lines, probStart, probEnd, /\bphi\b/i),
       });
     }
   }
@@ -391,13 +461,14 @@ export function lintCeaDeck(deck: CeaDeck): CeaDiagnostic[] {
     deck.output.trace !== undefined &&
     (!Number.isFinite(deck.output.trace) || deck.output.trace <= 0 || deck.output.trace > 1)
   ) {
+    const outStart = deck.output.span?.startLine ?? probLine;
+    const outEnd = deck.output.span?.endLine ?? outStart;
     diags.push({
       code: CeaErrorCode.INVALID_TRACE_THRESHOLD.code,
       rule: CeaErrorCode.INVALID_TRACE_THRESHOLD.rule,
       severity: CeaErrorCode.INVALID_TRACE_THRESHOLD.severity,
       message: CeaErrorCode.INVALID_TRACE_THRESHOLD.message(deck.output.trace),
-      line: deck.output.span?.startLine ?? probLine,
-      column: 1,
+      ...findCeaSpanInRange(lines, outStart, outEnd, /\btrace\s*=?\s*[-+]?[\d.eE+-]+/i, "trace"),
     });
   }
 

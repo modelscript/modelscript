@@ -1,49 +1,80 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { lowerSwmmToDae } from "./dae/swmm-to-dae.js";
-import { lintSwmm } from "./lints/index.js";
+import { lintSwmm, type SwmmDiagnosticTag, type SwmmRelatedLocation } from "./lints/index.js";
 import { parseSwmm } from "./parser/swmm-parser.js";
 import { swmmToModelica } from "./projections/swmm-to-modelica.js";
 import { routeNetworkFlow } from "./solver/hydraulic-solver.js";
 
 import {
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
   LspSymbolKind,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: SwmmDiagnosticTag[] | undefined;
+  relatedInformation?: SwmmRelatedLocation[] | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+
+function firstNonEmptySwmmRange(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
 
 export function validateSwmm(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const deck = parseSwmm(text);
     const diags = lintSwmm(deck);
 
     return diags.map((d) => {
       const severity = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+      const startLine = Math.max(0, d.range.startLine - 1);
+      const startChar = Math.max(0, d.range.startColumn - 1);
+      const endLine = Math.max(startLine, d.range.endLine - 1);
+      let endChar = Math.max(0, d.range.endColumn - 1);
+      if (endLine === startLine && endChar <= startChar) {
+        endChar = Math.max(startChar + 1, (lines[startLine] ?? "").trimEnd().length);
+      }
       return {
         range: {
-          start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startColumn - 1) },
-          end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endColumn - 1) },
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
         },
         severity,
         code: d.code,
+        rule: d.rule,
         source: "modelscript-swmm",
         message: `[${d.code}] ${d.message}`,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptySwmmRange(text),
         severity: 1,
         code: "M8200",
+        rule: "parse-error",
         source: "modelscript-swmm",
         message: `Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -64,10 +95,7 @@ export function getSwmmDocumentSymbols(text: string): LspDocumentSymbol[] {
         start: { line: 0, character: 0 },
         end: { line: Math.max(0, (deck.range?.endLine ?? 1) - 1), character: 0 },
       },
-      selectionRange: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 10 },
-      },
+      selectionRange: firstNonEmptySwmmRange(text),
       children: [],
     };
 

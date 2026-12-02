@@ -1685,8 +1685,11 @@ export async function mountCuratedFallbackPackage(
   }
   const normName = normalizeLibraryName(curated.packageName);
   // Native PSS/E standard dynamics models are already registered in UnifiedWorkspace via psseLanguage.indexing.builtins;
-  // mounting the curated .mo stub would shadow their native port and DAE-lowering metadata.
-  if (curated.language === "psse" && normName === "PSSE-Standard-Dynamics") {
+  // mounting the curated .mo stub would shadow their native port and DAE-lowering metadata (or stall startup on .mo indexing).
+  if (
+    curated.language === "psse" &&
+    (normName === "PSSE-Standard-Dynamics" || normName === "IEEE-Transmission-Benchmarks")
+  ) {
     mountedLibraryMetadata.set(normName, {
       name: normName,
       version: targetVer,

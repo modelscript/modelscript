@@ -28,6 +28,19 @@ export interface GaussianDiagnostic {
   startOffset: number;
   endOffset: number;
   stepIndex?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 const VALID_MEM_REGEX = /^(\d+(?:\.\d+)?)\s*(kb|mb|gb|tb|kw|mw|gw|tw|b|w)?$/i;
@@ -180,10 +193,11 @@ function lintJobStep(job: GaussianJobStep, diagnostics: GaussianDiagnostic[]): v
   }
 
   // 4. Duplicate variable definitions
-  const seenVars = new Set<string>();
+  const seenVars = new Map<string, (typeof job.variableEntries)[number]>();
   for (const v of job.variableEntries) {
     const key = v.name.toLowerCase();
-    if (seenVars.has(key)) {
+    const prior = seenVars.get(key);
+    if (prior) {
       const def = GaussianErrorCode.DUPLICATE_VARIABLE;
       diagnostics.push({
         code: def.code,
@@ -196,9 +210,20 @@ function lintJobStep(job: GaussianJobStep, diagnostics: GaussianDiagnostic[]): v
         startOffset: v.startOffset,
         endOffset: v.endOffset,
         stepIndex: job.stepIndex,
+        relatedInformation: [
+          {
+            message: `Previous Z-matrix variable '${prior.name}' defined here.`,
+            startOffset: prior.startOffset,
+            endOffset: prior.endOffset,
+            line: prior.line,
+            col: 1,
+            endLine: prior.line,
+            endCol: 1 + Math.max(1, prior.endOffset - prior.startOffset),
+          },
+        ],
       });
     } else {
-      seenVars.add(key);
+      seenVars.set(key, v);
     }
   }
 

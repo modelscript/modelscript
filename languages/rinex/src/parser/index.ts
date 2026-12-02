@@ -14,6 +14,7 @@ import type {
   RinexDocument,
   RinexFileType,
   RinexHeader,
+  RinexLineSpan,
   RinexNavEphemeris,
   RinexObsEpoch,
   RinexObservationValue,
@@ -624,12 +625,23 @@ export function parseRinex(content: string): RinexDocument {
     }
   }
 
+  const lineSpans: Record<number, RinexLineSpan> = {};
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd().length;
+    const firstNonWs = raw.search(/\S/);
+    if (firstNonWs >= 0 && trimmedEnd > firstNonWs) {
+      lineSpans[i + 1] = { col: firstNonWs + 1, endCol: trimmedEnd + 1 };
+    }
+  }
+
   return {
     fileType: header.fileType,
     header,
     epochs,
     ephemerides,
     parseIssues,
+    lineSpans,
   };
 }
 

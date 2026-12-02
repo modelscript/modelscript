@@ -9,6 +9,19 @@ import type { SimscriptDistributionExpr, SimscriptModel, SimscriptRoutineBlock, 
 
 export { SimscriptErrorCode };
 
+export type SimscriptDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SimscriptRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SimscriptDiagnostic {
   code: number;
   id: string;
@@ -20,6 +33,8 @@ export interface SimscriptDiagnostic {
   startOffset?: number | undefined;
   endOffset?: number | undefined;
   symbol?: string | undefined;
+  tags?: SimscriptDiagnosticTag[] | undefined;
+  relatedInformation?: SimscriptRelatedLocation[] | undefined;
 }
 
 function flattenStatements(stmts: SimscriptStatement[]): SimscriptStatement[] {
@@ -149,7 +164,10 @@ export function lintSimscript(model: SimscriptModel): SimscriptDiagnostic[] {
   }
 
   // Track declared symbols & check SIMS2001: Duplicate entity/process/resource/event declarations
-  const seenDecl = new Set<string>();
+  const seenDecl = new Map<
+    string,
+    { kind: string; name: string; line: number; column: number; startOffset: number; endOffset: number }
+  >();
   const declaredResources = new Set<string>();
   const declaredProcesses = new Set<string>();
   const declaredEvents = new Set<string>();
@@ -159,7 +177,8 @@ export function lintSimscript(model: SimscriptModel): SimscriptDiagnostic[] {
   for (const ent of model.preamble.entities) {
     const key = ent.name.toUpperCase();
     const kindKey = `${ent.kind}:${key}`;
-    if (seenDecl.has(kindKey)) {
+    const prev = seenDecl.get(kindKey);
+    if (prev) {
       const def = SimscriptErrorCode.DUPLICATE_DECLARATION;
       diags.push({
         code: def.code,
@@ -169,9 +188,19 @@ export function lintSimscript(model: SimscriptModel): SimscriptDiagnostic[] {
         message: def.message(ent.kind, ent.name),
         ...ent.span,
         symbol: ent.name,
+        relatedInformation: [
+          {
+            message: `Previous ${prev.kind} declaration '${prev.name}'.`,
+            ...(prev.endOffset > prev.startOffset ? { startOffset: prev.startOffset, endOffset: prev.endOffset } : {}),
+            line: prev.line,
+            col: prev.column,
+            endLine: prev.line,
+            endCol: prev.column + Math.max(1, prev.name.length),
+          },
+        ],
       });
     } else {
-      seenDecl.add(kindKey);
+      seenDecl.set(kindKey, { kind: ent.kind, name: ent.name, ...ent.span });
     }
 
     declaredEntities.add(key);
@@ -271,6 +300,7 @@ export function lintSimscript(model: SimscriptModel): SimscriptDiagnostic[] {
         message: def.message(block.kind, block.name),
         ...block.span,
         symbol: block.name,
+        tags: ["unnecessary"],
       });
       continue;
     }

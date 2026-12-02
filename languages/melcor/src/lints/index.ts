@@ -4,13 +4,35 @@
  * @modelscript/melcor — Static Pre-Flight Linter (MEL1001 - MEL5006).
  */
 
-import { MelcorErrorCode, type MelcorDiagnostic } from "../errors.js";
-import type { MelcorDeck } from "../types.js";
+import {
+  MelcorErrorCode,
+  type MelcorDiagnostic,
+  type MelcorDiagnosticRelatedInformation,
+  type MelcorDiagnosticTag,
+} from "../errors.js";
+import type { MelcorDeck, MelcorRange } from "../types.js";
+
+function toRelatedLocation(message: string, range?: MelcorRange): MelcorDiagnosticRelatedInformation | undefined {
+  if (!range) return undefined;
+  return {
+    message,
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+    startOffset: range.startOffset,
+    endOffset: range.endOffset,
+  };
+}
 
 function makeDiag(
   spec: { code: string; rule: string; severity: "error" | "warning" | "info" },
   message: string,
   range?: MelcorDiagnostic["range"],
+  extra?: {
+    tags?: MelcorDiagnosticTag[] | undefined;
+    relatedInformation?: MelcorDiagnosticRelatedInformation[] | undefined;
+  },
 ): MelcorDiagnostic {
   return {
     code: spec.code,
@@ -18,6 +40,10 @@ function makeDiag(
     severity: spec.severity,
     message,
     range,
+    ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+      ? { relatedInformation: extra.relatedInformation }
+      : {}),
   };
 }
 
@@ -27,51 +53,83 @@ export function lintMelcor(deck: MelcorDeck): MelcorDiagnostic[] {
   // 1. Duplicate IDs (MEL2001 - MEL2005)
   for (const dup of deck.duplicateIds) {
     switch (dup.kind) {
-      case "CV":
+      case "CV": {
+        const orig = deck.controlVolumes.get(dup.id)?.range;
+        const rel = toRelatedLocation(
+          `First control volume '${dup.id}' declared at line ${orig?.startLine ?? 1}.`,
+          orig,
+        );
         diags.push(
           makeDiag(
             MelcorErrorCode.DUPLICATE_CV_ID,
             MelcorErrorCode.DUPLICATE_CV_ID.message(dup.id, dup.name),
             dup.range,
+            rel ? { relatedInformation: [rel] } : undefined,
           ),
         );
         break;
-      case "FL":
+      }
+      case "FL": {
+        const orig = deck.flowPaths.get(dup.id)?.range;
+        const rel = toRelatedLocation(`First flow path '${dup.id}' declared at line ${orig?.startLine ?? 1}.`, orig);
         diags.push(
           makeDiag(
             MelcorErrorCode.DUPLICATE_FL_ID,
             MelcorErrorCode.DUPLICATE_FL_ID.message(dup.id, dup.name),
             dup.range,
+            rel ? { relatedInformation: [rel] } : undefined,
           ),
         );
         break;
-      case "HS":
+      }
+      case "HS": {
+        const orig = deck.heatStructures.get(dup.id)?.range;
+        const rel = toRelatedLocation(
+          `First heat structure '${dup.id}' declared at line ${orig?.startLine ?? 1}.`,
+          orig,
+        );
         diags.push(
           makeDiag(
             MelcorErrorCode.DUPLICATE_HS_ID,
             MelcorErrorCode.DUPLICATE_HS_ID.message(dup.id, dup.name),
             dup.range,
+            rel ? { relatedInformation: [rel] } : undefined,
           ),
         );
         break;
-      case "CF":
+      }
+      case "CF": {
+        const orig = deck.controlFunctions.get(dup.id)?.range;
+        const rel = toRelatedLocation(
+          `First control function '${dup.id}' declared at line ${orig?.startLine ?? 1}.`,
+          orig,
+        );
         diags.push(
           makeDiag(
             MelcorErrorCode.DUPLICATE_CF_ID,
             MelcorErrorCode.DUPLICATE_CF_ID.message(dup.id, dup.name),
             dup.range,
+            rel ? { relatedInformation: [rel] } : undefined,
           ),
         );
         break;
-      case "TF":
+      }
+      case "TF": {
+        const orig = deck.tabularFunctions.get(dup.id)?.range;
+        const rel = toRelatedLocation(
+          `First tabular function '${dup.id}' declared at line ${orig?.startLine ?? 1}.`,
+          orig,
+        );
         diags.push(
           makeDiag(
             MelcorErrorCode.DUPLICATE_TF_ID,
             MelcorErrorCode.DUPLICATE_TF_ID.message(dup.id, dup.name),
             dup.range,
+            rel ? { relatedInformation: [rel] } : undefined,
           ),
         );
         break;
+      }
     }
   }
 
@@ -260,11 +318,21 @@ export function lintMelcor(deck: MelcorDeck): MelcorDiagnostic[] {
         const cycle = [...stack.slice(idx), v].map((id) => `CF_${id}`).join(" -> ");
         if (!reportedCycles.has(cycle)) {
           reportedCycles.add(cycle);
+          const cycleRel = stack
+            .slice(idx)
+            .map((id) =>
+              toRelatedLocation(
+                `Control function CF_${id} participates in cycle.`,
+                deck.controlFunctions.get(id)?.range,
+              ),
+            )
+            .filter((r): r is MelcorDiagnosticRelatedInformation => r !== undefined);
           diags.push(
             makeDiag(
               MelcorErrorCode.CYCLIC_CONTROL_FUNCTION,
               MelcorErrorCode.CYCLIC_CONTROL_FUNCTION.message(cycle),
               deck.controlFunctions.get(u)?.range,
+              cycleRel.length > 0 ? { relatedInformation: cycleRel } : undefined,
             ),
           );
         }

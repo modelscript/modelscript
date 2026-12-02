@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * High-Performance Simulation Step Compiler for C.
+ * High-Performance WebAssembly Linear-Memory Simulation Step Compiler for C.
  *
- * Compiles procedural C AST into zero-allocation step execution closures
- * for time-stepping simulation runners (PSCAD C segments, Simulink S-functions, discrete filters).
+ * Compiles procedural C11 AST into linear-memory VM bytecode (`wasm-c-compiler.ts`)
+ * executed inside `c-vm.wasm` (`wasm-c-runner.ts`) for time-stepping simulation runners
+ * (PSCAD C segments, Simulink S-functions, discrete filters, and standard C11/POSIX programs).
  */
 
-import { parseCScript, type CExpr, type CStmt } from "../ast.js";
-import { preprocessCSegment, type PreprocessedC } from "../preprocessor.js";
+import { mergeCProgramTypeMetadata, parseCScript, type CExpr, type CInitItem, type CStmt } from "../ast.js";
+import { lintCSource } from "../lints/index.js";
+import { preprocessCSegment, type CPreprocessOptions, type PreprocessedC } from "../preprocessor.js";
+import { CStdlibRuntime } from "../stdlib/sim-runtime.js";
+import { compileCProgramToWasmBytecode } from "./wasm-c-compiler.js";
+import { createWasmCStepFunction } from "./wasm-c-runner.js";
+
+type CAssignTarget = Extract<CStmt, { kind: "assign" }>["target"];
 
 export interface CExecutionContext {
   time: number;
@@ -20,6 +27,9 @@ export interface CExecutionContext {
   statesReal: Float64Array;
   statesInt: Int32Array;
   staticState?: Map<string, number | boolean | string | number[] | Float64Array> | undefined;
+  locals?: Record<string, number | boolean | string> | undefined;
+  stdlib?: CStdlibRuntime | undefined;
+  onStatementSync?: ((line: number, locals: Record<string, number | boolean | string>) => void) | undefined;
 }
 
 export type CStepFunction = (ctx: CExecutionContext) => void;
@@ -32,17 +42,48 @@ export interface CompiledCComponent {
   step: CStepFunction;
   ast: CStmt[];
   metadata: PreprocessedC;
+  entryFunctionName?: string | undefined;
 }
 
-export function compileCStep(scriptText: string, params: Record<string, string | number> = {}): CompiledCComponent {
+type CFuncStmt = Extract<CStmt, { kind: "func" }>;
+
+function findEntryFunction(stmts: CStmt[], explicitName?: string): CFuncStmt | undefined {
+  const hasImperativeTopLevel = stmts.some(
+    (s) =>
+      s.kind !== "func" &&
+      s.kind !== "decl" &&
+      s.kind !== "structDef" &&
+      s.kind !== "enumDef" &&
+      s.kind !== "typedef" &&
+      s.kind !== "staticAssert",
+  );
+  if (hasImperativeTopLevel) {
+    return undefined;
+  }
+  const funcs = stmts.filter((s): s is CFuncStmt => s.kind === "func" && s.body.length > 0);
+  if (funcs.length === 0) return undefined;
+  return (
+    (explicitName ? funcs.find((f) => f.name === explicitName) : undefined) ??
+    funcs.find((f) => f.name.toLowerCase() === "step") ??
+    funcs.find((f) => f.name.toLowerCase() === "main") ??
+    funcs[funcs.length - 1]
+  );
+}
+
+export function compileCStep(
+  scriptText: string,
+  params: Record<string, string | number> = {},
+  options: CPreprocessOptions = {},
+): CompiledCComponent {
   // Pass 1: Preprocessor & macro evaluation
-  const prep = preprocessCSegment(scriptText, params);
+  const prep = preprocessCSegment(scriptText, params, options);
 
   // Pass 2: Procedural AST parsing
   const ast = parseCScript(prep.lines.join("\n"));
+  const entryFunc = findEntryFunction(ast);
 
-  // Pass 3: Build optimized execution step closure
-  const step = buildCStepFunction(ast, prep.staticVars);
+  // Pass 3: Compile typed C11 bytecode & instantiate WASM linear-memory VM
+  const step = buildCStepFunction(ast, prep.staticVars, entryFunc?.name);
 
   return {
     numRealStates: Math.max(prep.numRealStates, 1),
@@ -52,514 +93,610 @@ export function compileCStep(scriptText: string, params: Record<string, string |
     step,
     ast,
     metadata: prep,
+    ...(entryFunc ? { entryFunctionName: entryFunc.name } : {}),
   };
 }
 
-export function buildCStepFunction(stmts: CStmt[], staticVars: ReadonlySet<string> = new Set()): CStepFunction {
-  const userFunctions = new Map<string, Extract<CStmt, { kind: "func" }>>();
+export function buildCStepFunction(
+  stmts: CStmt[],
+  staticVars: ReadonlySet<string> = new Set(),
+  entryFunctionName?: string,
+): CStepFunction {
+  const program = compileCProgramToWasmBytecode(stmts, staticVars, entryFunctionName);
+  return createWasmCStepFunction(program);
+}
+
+export interface CWorkspaceFile {
+  path: string;
+  source: string;
+}
+
+function renameExprSymbols(expr: CExpr, renames: ReadonlyMap<string, string>, shadowed: ReadonlySet<string>): CExpr {
+  const mapName = (n: string): string => (!shadowed.has(n) ? (renames.get(n) ?? n) : n);
+  const mapInitItem = (item: CInitItem): CInitItem => ({
+    ...item,
+    ...(item.expr ? { expr: renameExprSymbols(item.expr, renames, shadowed) } : {}),
+    ...(item.nested ? { nested: item.nested.map(mapInitItem) } : {}),
+  });
+  switch (expr.kind) {
+    case "var": {
+      const next = mapName(expr.name);
+      return next === expr.name ? expr : { ...expr, name: next };
+    }
+    case "subscript":
+      return {
+        ...expr,
+        arrayName: expr.baseExpr ? expr.arrayName : mapName(expr.arrayName),
+        ...(expr.baseExpr ? { baseExpr: renameExprSymbols(expr.baseExpr, renames, shadowed) } : {}),
+        indexExpr: renameExprSymbols(expr.indexExpr, renames, shadowed),
+      };
+    case "binary":
+      return {
+        ...expr,
+        left: renameExprSymbols(expr.left, renames, shadowed),
+        right: renameExprSymbols(expr.right, renames, shadowed),
+      };
+    case "unary":
+    case "cast":
+    case "deref":
+      return { ...expr, expr: renameExprSymbols(expr.expr, renames, shadowed) };
+    case "update":
+      return { ...expr, target: renameExprSymbols(expr.target, renames, shadowed) };
+    case "ternary":
+      return {
+        ...expr,
+        cond: renameExprSymbols(expr.cond, renames, shadowed),
+        thenExpr: renameExprSymbols(expr.thenExpr, renames, shadowed),
+        elseExpr: renameExprSymbols(expr.elseExpr, renames, shadowed),
+      };
+    case "addressof":
+      return {
+        ...expr,
+        varName: mapName(expr.varName),
+        ...(expr.target ? { target: renameExprSymbols(expr.target, renames, shadowed) } : {}),
+      };
+    case "member":
+      return { ...expr, object: renameExprSymbols(expr.object, renames, shadowed) };
+    case "call":
+      return {
+        ...expr,
+        callee: mapName(expr.callee),
+        args: expr.args.map((a) => renameExprSymbols(a, renames, shadowed)),
+      };
+    case "indirectCall":
+      return {
+        ...expr,
+        calleeExpr: renameExprSymbols(expr.calleeExpr, renames, shadowed),
+        args: expr.args.map((a) => renameExprSymbols(a, renames, shadowed)),
+      };
+    case "math":
+      return { ...expr, args: expr.args.map((a) => renameExprSymbols(a, renames, shadowed)) };
+    case "compoundLiteral":
+      return { ...expr, initItems: expr.initItems.map(mapInitItem) };
+    case "assignExpr":
+      return {
+        ...expr,
+        target: renameExprSymbols(expr.target, renames, shadowed),
+        value: renameExprSymbols(expr.value, renames, shadowed),
+      };
+    case "sizeof":
+    case "alignof":
+      return expr.targetExpr ? { ...expr, targetExpr: renameExprSymbols(expr.targetExpr, renames, shadowed) } : expr;
+    case "comma":
+      return { ...expr, exprs: expr.exprs.map((e) => renameExprSymbols(e, renames, shadowed)) };
+    case "generic":
+      return {
+        ...expr,
+        controlExpr: renameExprSymbols(expr.controlExpr, renames, shadowed),
+        associations: expr.associations.map((a) => ({
+          ...a,
+          expr: renameExprSymbols(a.expr, renames, shadowed),
+        })),
+      };
+    default:
+      return expr;
+  }
+}
+
+function renameAssignTargetSymbols(
+  target: CAssignTarget,
+  renames: ReadonlyMap<string, string>,
+  shadowed: ReadonlySet<string>,
+): CAssignTarget {
+  const mapName = (n: string): string => (!shadowed.has(n) ? (renames.get(n) ?? n) : n);
+  switch (target.type) {
+    case "var":
+      return { ...target, name: mapName(target.name) };
+    case "deref":
+      return { ...target, pointerName: mapName(target.pointerName) };
+    case "derefExpr":
+      return { ...target, expr: renameExprSymbols(target.expr, renames, shadowed) };
+    case "subscript":
+      return {
+        ...target,
+        arrayName: mapName(target.arrayName),
+        indexExpr: renameExprSymbols(target.indexExpr, renames, shadowed),
+      };
+    case "subscriptExpr":
+      return {
+        ...target,
+        base: renameExprSymbols(target.base, renames, shadowed),
+        indexExpr: renameExprSymbols(target.indexExpr, renames, shadowed),
+      };
+    case "member":
+      return { ...target, object: renameExprSymbols(target.object, renames, shadowed) };
+    default:
+      return target;
+  }
+}
+
+function renameTuStaticSymbols(
+  stmts: CStmt[],
+  renames: ReadonlyMap<string, string>,
+  isTopLevel = true,
+  shadowed: Set<string> = new Set(),
+): CStmt[] {
+  const mapInitItem = (item: CInitItem, curShadow: ReadonlySet<string>): CInitItem => ({
+    ...item,
+    ...(item.expr ? { expr: renameExprSymbols(item.expr, renames, curShadow) } : {}),
+    ...(item.nested ? { nested: item.nested.map((n) => mapInitItem(n, curShadow)) } : {}),
+  });
+  const blockShadow = new Set(shadowed);
+  const out: CStmt[] = [];
   for (const s of stmts) {
-    if (s.kind === "func" && s.body.length > 0) {
-      userFunctions.set(s.name, s);
+    switch (s.kind) {
+      case "func": {
+        const nextName = renames.get(s.name) ?? s.name;
+        const fnShadow = new Set(blockShadow);
+        for (const p of s.params) fnShadow.add(p.name);
+        out.push({
+          ...s,
+          name: nextName,
+          body: renameTuStaticSymbols(s.body, renames, false, fnShadow),
+        });
+        break;
+      }
+      case "decl": {
+        const declName = isTopLevel && !s.isExtern ? (renames.get(s.name) ?? s.name) : s.name;
+        if (!isTopLevel) blockShadow.add(s.name);
+        out.push({
+          ...s,
+          name: declName,
+          ...(s.vlaSizeExpr ? { vlaSizeExpr: renameExprSymbols(s.vlaSizeExpr, renames, blockShadow) } : {}),
+          ...(s.init ? { init: renameExprSymbols(s.init, renames, blockShadow) } : {}),
+          ...(s.initElements
+            ? { initElements: s.initElements.map((e) => renameExprSymbols(e, renames, blockShadow)) }
+            : {}),
+          ...(s.initItems ? { initItems: s.initItems.map((it) => mapInitItem(it, blockShadow)) } : {}),
+        });
+        break;
+      }
+      case "assign":
+        out.push({
+          ...s,
+          target: renameAssignTargetSymbols(s.target, renames, blockShadow),
+          expr: renameExprSymbols(s.expr, renames, blockShadow),
+        });
+        break;
+      case "call":
+        out.push({
+          ...s,
+          callee: !blockShadow.has(s.callee) ? (renames.get(s.callee) ?? s.callee) : s.callee,
+          args: s.args.map((a) => renameExprSymbols(a, renames, blockShadow)),
+        });
+        break;
+      case "expr":
+        out.push({ ...s, expr: renameExprSymbols(s.expr, renames, blockShadow) });
+        break;
+      case "block":
+        out.push({ ...s, body: renameTuStaticSymbols(s.body, renames, false, new Set(blockShadow)) });
+        break;
+      case "if":
+        out.push({
+          ...s,
+          condition: renameExprSymbols(s.condition, renames, blockShadow),
+          thenBody: renameTuStaticSymbols(s.thenBody, renames, false, new Set(blockShadow)),
+          ...(s.elseBody ? { elseBody: renameTuStaticSymbols(s.elseBody, renames, false, new Set(blockShadow)) } : {}),
+        });
+        break;
+      case "while":
+      case "doWhile":
+        out.push({
+          ...s,
+          condition: renameExprSymbols(s.condition, renames, blockShadow),
+          body: renameTuStaticSymbols(s.body, renames, false, new Set(blockShadow)),
+        });
+        break;
+      case "for": {
+        const forShadow = new Set(blockShadow);
+        const init = s.init ? renameTuStaticSymbols([s.init], renames, false, forShadow)[0] : undefined;
+        out.push({
+          ...s,
+          ...(init ? { init } : {}),
+          ...(s.condition ? { condition: renameExprSymbols(s.condition, renames, forShadow) } : {}),
+          ...(s.step ? { step: renameTuStaticSymbols([s.step], renames, false, forShadow)[0] } : {}),
+          body: renameTuStaticSymbols(s.body, renames, false, new Set(forShadow)),
+        });
+        break;
+      }
+      case "switch":
+        out.push({
+          ...s,
+          expr: renameExprSymbols(s.expr, renames, blockShadow),
+          cases: s.cases.map((c) => ({
+            ...c,
+            values: c.values.map((v) => renameExprSymbols(v, renames, blockShadow)),
+            body: renameTuStaticSymbols(c.body, renames, false, new Set(blockShadow)),
+          })),
+        });
+        break;
+      case "return":
+        out.push({ ...s, ...(s.expr ? { expr: renameExprSymbols(s.expr, renames, blockShadow) } : {}) });
+        break;
+      default:
+        out.push(s);
     }
   }
-  const defaultStaticState = new Map<string, number | boolean | string | number[] | Float64Array>();
+  return out;
+}
 
-  return function step(ctx: CExecutionContext): void {
-    const topLocals: Record<string, number | boolean | string> = {};
-    const localArrays = new Map<string, Float64Array>();
-    const pointerTargets = new Map<string, string>();
-    const staticStore = ctx.staticState ?? defaultStaticState;
-    let callDepth = 0;
+/**
+ * Compiles and links a multi-file C workspace (`.c` and `.h` files) into one
+ * unified linear-memory WebAssembly VM component.
+ */
+export function compileCWorkspace(
+  files: CWorkspaceFile[] | Record<string, string>,
+  options: {
+    entryFunction?: string | undefined;
+    params?: Record<string, string | number> | undefined;
+  } = {},
+): CompiledCComponent {
+  const fileMap: Record<string, string> = Array.isArray(files)
+    ? Object.fromEntries(files.map((f) => [f.path, f.source]))
+    : { ...files };
 
-    function applyTypeCast(targetType: string, rawVal: number | boolean | string): number {
-      const v = Number(rawVal);
-      if (isNaN(v)) return 0;
-      const t = targetType.trim().toLowerCase();
-      if (t === "bool") return v !== 0 ? 1 : 0;
-      if (t === "float") return Math.fround(v);
-      if (t === "uint32_t" || t === "unsigned" || t === "unsigned int" || t === "size_t") {
-        return Math.trunc(v) >>> 0;
+  const entries = Object.entries(fileMap);
+  const cUnits = entries.filter(([p]) => !p.toLowerCase().endsWith(".h"));
+  const unitsToCompile = cUnits.length > 0 ? cUnits : entries;
+
+  const mergedAst: CStmt[] = [];
+  const parsedUnitAsts: CStmt[][] = [];
+  const seenStructs = new Set<string>();
+  const seenEnums = new Set<string>();
+  const seenTypedefs = new Set<string>();
+  const mergedStaticVars = new Set<string>();
+  const mergedReferencedPorts = new Set<string>();
+  const mergedAssignedPorts = new Set<string>();
+  const mergedIncludes: string[] = [];
+  const mergedDefines = new Map<string, string>();
+  const mergedFuncMacros = new Map<string, PreprocessedC["funcMacros"] extends Map<string, infer V> ? V : never>();
+  const mergedLines: string[] = [];
+  let maxRealStates = 1;
+  let maxIntStates = 1;
+
+  for (let tuIdx = 0; tuIdx < unitsToCompile.length; tuIdx++) {
+    const [unitPath, src] = unitsToCompile[tuIdx]!;
+    const prep = preprocessCSegment(src, options.params ?? {}, { files: fileMap, filename: unitPath });
+    const rawUnitAst = parseCScript(prep.lines.join("\n"));
+
+    // Isolate file-scoped `static` functions and `static` variables to this translation unit
+    const tuRenames = new Map<string, string>();
+    for (const fnName of prep.staticFuncs ?? []) {
+      if (fnName !== options.entryFunction && fnName !== "main" && fnName !== "step") {
+        tuRenames.set(fnName, `__tu${tuIdx}__${fnName}`);
       }
-      if (t === "uint16_t" || t === "unsigned short") {
-        return Math.trunc(v) & 0xffff;
+    }
+    for (const st of rawUnitAst) {
+      if (st.kind === "decl" && !st.isExtern && prep.staticVars.has(st.name)) {
+        tuRenames.set(st.name, `__tu${tuIdx}__${st.name}`);
       }
-      if (t === "uint8_t" || t === "unsigned char") {
-        return Math.trunc(v) & 0xff;
+    }
+    const unitAst = tuRenames.size > 0 ? renameTuStaticSymbols(rawUnitAst, tuRenames, true) : rawUnitAst;
+    parsedUnitAsts.push(unitAst);
+
+    maxRealStates = Math.max(maxRealStates, prep.numRealStates);
+    maxIntStates = Math.max(maxIntStates, prep.numIntStates);
+    for (const s of prep.staticVars) mergedStaticVars.add(tuRenames.get(s) ?? s);
+    for (const p of prep.referencedPorts) mergedReferencedPorts.add(p);
+    for (const p of prep.assignedPorts) mergedAssignedPorts.add(p);
+    mergedIncludes.push(...prep.includes);
+    for (const [k, v] of prep.defines) mergedDefines.set(k, v);
+    for (const [k, v] of prep.funcMacros) mergedFuncMacros.set(k, v);
+    mergedLines.push(...prep.lines);
+
+    for (const stmt of unitAst) {
+      if (stmt.kind === "structDef") {
+        const key = `${stmt.isUnion ? "union" : "struct"}:${stmt.name}`;
+        if (seenStructs.has(key) && stmt.fields.length === 0) continue;
+        if (stmt.fields.length > 0) seenStructs.add(key);
+      } else if (stmt.kind === "enumDef") {
+        if (stmt.name && seenEnums.has(stmt.name) && stmt.values.length === 0) continue;
+        if (stmt.name && stmt.values.length > 0) seenEnums.add(stmt.name);
+      } else if (stmt.kind === "typedef") {
+        if (seenTypedefs.has(stmt.alias)) continue;
+        seenTypedefs.add(stmt.alias);
+      } else if (stmt.kind === "func" && stmt.body.length === 0) {
+        // Forward declaration; definitions carry full body
+        continue;
       }
-      if (
-        t === "int" ||
-        t === "int32_t" ||
-        t === "short" ||
-        t === "int16_t" ||
-        t === "char" ||
-        t === "int8_t" ||
-        t === "long" ||
-        t === "signed" ||
-        t === "signed int"
-      ) {
-        return Math.trunc(v);
+      mergedAst.push(stmt);
+    }
+  }
+
+  mergeCProgramTypeMetadata(mergedAst, parsedUnitAsts);
+  const entryFunc = findEntryFunction(mergedAst, options.entryFunction);
+  const step = buildCStepFunction(mergedAst, mergedStaticVars, entryFunc?.name);
+
+  return {
+    numRealStates: maxRealStates,
+    numIntStates: maxIntStates,
+    referencedPorts: Array.from(mergedReferencedPorts),
+    assignedPorts: Array.from(mergedAssignedPorts),
+    step,
+    ast: mergedAst,
+    metadata: {
+      lines: mergedLines,
+      numRealStates: maxRealStates,
+      numIntStates: maxIntStates,
+      referencedPorts: mergedReferencedPorts,
+      assignedPorts: mergedAssignedPorts,
+      includes: mergedIncludes,
+      defines: mergedDefines,
+      funcMacros: mergedFuncMacros,
+      staticVars: mergedStaticVars,
+    },
+    ...(entryFunc ? { entryFunctionName: entryFunc.name } : {}),
+  };
+}
+
+export interface CSimulationOptions {
+  startTime?: number | undefined;
+  stopTime?: number | undefined;
+  dt?: number | undefined;
+  inputs?: Record<string, number | ((t: number) => number)> | undefined;
+  params?: Record<string, string | number> | undefined;
+  stdin?: string | undefined;
+  files?: Record<string, string> | undefined;
+  onStatement?: ((line: number, env: Record<string, number>) => Promise<void> | void) | undefined;
+  backend?: "auto" | "wasm" | "ts" | undefined;
+}
+
+export interface CSimulationResult {
+  routineName: string;
+  t: number[];
+  states: string[];
+  y: number[][];
+  finalLocals: Record<string, number>;
+  stdout?: string[] | undefined;
+  stderr?: string[] | undefined;
+  assertions?: string[] | undefined;
+  files?: Record<string, string> | undefined;
+}
+
+function defaultExcitationForCInput(t: number, stopTime: number, index: number): number {
+  const phase = index * 0.7;
+  return 2.0 + 1.5 * Math.sin((2 * Math.PI * t) / Math.max(stopTime, 1e-3) + phase);
+}
+
+/**
+ * Simulates a C routine, function, or time-stepping segment in-memory,
+ * with optional statement-level async debugging hook (`onStatement`) for DAP integration.
+ */
+export async function simulateCRoutine(
+  scriptText: string,
+  options: CSimulationOptions = {},
+): Promise<CSimulationResult> {
+  const compiled = compileCStep(scriptText, options.params ?? {}, { files: options.files });
+  const isStandardTranslationUnit =
+    !/\$[A-Za-z_]/.test(scriptText) && !/^\s*#STORAGE\b/im.test(scriptText) && compiled.entryFunctionName !== undefined;
+
+  if (isStandardTranslationUnit) {
+    const lintErrors = lintCSource(scriptText).filter((d) => d.severity === "error");
+    if (lintErrors.length > 0) {
+      const first = lintErrors[0]!;
+      const loc = first.line ? ` (line ${first.line})` : "";
+      throw new Error(`C compilation failed${loc}: ${first.message}`);
+    }
+  }
+
+  return runCompiledCSimulation(compiled, options);
+}
+
+export async function simulateCWorkspace(
+  files: CWorkspaceFile[] | Record<string, string>,
+  options: CSimulationOptions & { entryFunction?: string | undefined } = {},
+): Promise<CSimulationResult> {
+  const compiled = compileCWorkspace(files, {
+    entryFunction: options.entryFunction,
+    params: options.params,
+  });
+  return runCompiledCSimulation(compiled, options);
+}
+
+async function runCompiledCSimulation(
+  compiled: CompiledCComponent,
+  options: CSimulationOptions = {},
+): Promise<CSimulationResult> {
+  const startTime = options.startTime ?? 0;
+  const stopTime = options.stopTime ?? 1.0;
+  const dt = options.dt ?? Math.max((stopTime - startTime) / 100, 0.001);
+
+  const statesReal = new Float64Array(Math.max(compiled.numRealStates, 8));
+  const statesInt = new Int32Array(Math.max(compiled.numIntStates, 8));
+  const staticState = new Map<string, number | boolean | string | number[] | Float64Array>();
+  const portInputs = new Map<string, number>();
+  const portOutputs = new Map<string, number>();
+  const stdlib = new CStdlibRuntime({
+    stdin: options.stdin,
+    files: options.files,
+  });
+
+  const entryFunc = compiled.entryFunctionName
+    ? compiled.ast.find((s): s is CFuncStmt => s.kind === "func" && s.name === compiled.entryFunctionName)
+    : undefined;
+
+  const trackedVars: string[] = [];
+  const seenVars = new Set<string>();
+  const addTracked = (name: string) => {
+    if (!seenVars.has(name)) {
+      seenVars.add(name);
+      trackedVars.push(name);
+    }
+  };
+
+  for (const p of compiled.assignedPorts) addTracked(p);
+  if (entryFunc) {
+    if (entryFunc.returnType.trim().toLowerCase() !== "void") {
+      addTracked(entryFunc.name);
+    }
+    for (const p of entryFunc.params) {
+      if (p.isPointer) addTracked(p.name);
+    }
+    for (const p of entryFunc.params) {
+      if (!p.isPointer) addTracked(p.name);
+    }
+  }
+  for (const p of compiled.referencedPorts) addTracked(p);
+
+  const scanStatements = (stmts: CStmt[]) => {
+    for (const s of stmts) {
+      if (s.kind === "assign") {
+        if (s.target.type === "var") addTracked(s.target.name);
+        else if (s.target.type === "port") addTracked(s.target.portName);
+        else if (s.target.type === "deref") addTracked(s.target.pointerName);
+      } else if (s.kind === "decl") {
+        if (s.arraySize === undefined) addTracked(s.name);
+      } else if (s.kind === "if") {
+        scanStatements(s.thenBody);
+        if (s.elseBody) scanStatements(s.elseBody);
+      } else if (s.kind === "switch") {
+        for (const c of s.cases) scanStatements(c.body);
+      } else if (s.kind === "while" || s.kind === "doWhile") {
+        scanStatements(s.body);
+      } else if (s.kind === "for") {
+        if (s.init) scanStatements([s.init]);
+        scanStatements(s.body);
+      } else if (s.kind === "block") {
+        scanStatements(s.body);
       }
-      return v;
+    }
+  };
+  scanStatements(entryFunc ? entryFunc.body : compiled.ast);
+
+  if (trackedVars.length === 0) {
+    addTracked("statesReal_0");
+  }
+
+  const tSeries: number[] = [];
+  const ySeries: number[][] = [];
+  const persistentLocals: Record<string, number | boolean | string> = {};
+
+  const nonPointerInputs = entryFunc ? entryFunc.params.filter((p) => !p.isPointer) : [];
+  const numSteps = Math.max(1, Math.min(2000, Math.round((stopTime - startTime) / dt)));
+
+  const resolveInputValue = (name: string, t: number, index: number): number => {
+    const custom =
+      options.inputs?.[name] ?? options.inputs?.[name.toLowerCase()] ?? options.inputs?.[name.toUpperCase()];
+    if (typeof custom === "function") return custom(t);
+    if (typeof custom === "number") return custom;
+    return defaultExcitationForCInput(t, stopTime, index);
+  };
+
+  for (let stepIdx = 0; stepIdx <= numSteps; stepIdx++) {
+    const t = startTime + stepIdx * dt;
+    const firstStep = stepIdx === 0;
+
+    nonPointerInputs.forEach((inp, idx) => {
+      persistentLocals[inp.name] = resolveInputValue(inp.name, t, idx);
+    });
+
+    const inputFn = (portName: string): number => {
+      const val = resolveInputValue(portName, t, 0);
+      portInputs.set(portName, val);
+      return val;
+    };
+    const setOutputFn = (portName: string, val: number): void => {
+      portOutputs.set(portName, val);
+      persistentLocals[portName] = val;
+    };
+
+    if (options.onStatement) {
+      const hookedLines: { line: number; snapshot: Record<string, number> }[] = [];
+      compiled.step({
+        time: t,
+        dt,
+        firstStep,
+        inputs: inputFn,
+        setOutput: setOutputFn,
+        statesReal,
+        statesInt,
+        staticState,
+        locals: persistentLocals,
+        stdlib,
+        onStatementSync: (line, env) => {
+          const numericSnap: Record<string, number> = { time: t, dt };
+          for (const [k, v] of Object.entries(env)) {
+            if (typeof v === "number") numericSnap[k] = v;
+          }
+          hookedLines.push({ line, snapshot: numericSnap });
+        },
+      });
+      for (const h of hookedLines) {
+        await options.onStatement(h.line, h.snapshot);
+      }
+    } else {
+      compiled.step({
+        time: t,
+        dt,
+        firstStep,
+        inputs: inputFn,
+        setOutput: setOutputFn,
+        statesReal,
+        statesInt,
+        staticState,
+        locals: persistentLocals,
+        stdlib,
+      });
     }
 
-    function runFrame(
-      frameStmts: CStmt[],
-      locals: Record<string, number | boolean | string>,
-    ): number | boolean | string {
-      let breaking = false;
-      let continuing = false;
-      let returning = false;
-      let returnValue: number | boolean | string = 0;
-
-      function evalExpr(expr: CExpr): number | boolean | string {
-        switch (expr.kind) {
-          case "string":
-            return expr.value;
-          case "number":
-            return expr.value;
-          case "boolean":
-            return expr.value;
-          case "var": {
-            const val = locals[expr.name] ?? topLocals[expr.name];
-            if (val !== undefined) return val;
-            if (staticVars.has(expr.name)) {
-              const sVal = staticStore.get(expr.name);
-              if (typeof sVal === "number" || typeof sVal === "boolean" || typeof sVal === "string") return sVal;
-            }
-            return 0;
-          }
-          case "port": {
-            const fn = ctx.inputs ?? ctx.getInput;
-            return fn ? fn(expr.portName) : 0;
-          }
-          case "special": {
-            if (expr.name === "TIME") return ctx.time;
-            if (expr.name === "DT") return ctx.dt;
-            if (expr.name === "FIRST_STEP") return ctx.firstStep;
-            return 0;
-          }
-          case "subscript": {
-            const idx = Math.trunc(Number(evalExpr(expr.indexExpr)));
-            const localArr = localArrays.get(expr.arrayName);
-            if (localArr) {
-              return idx >= 0 && idx < localArr.length ? localArr[idx]! : 0;
-            }
-            const arrLower = expr.arrayName.toLowerCase();
-            if (arrLower === "statesreal" || arrLower === "storf" || arrLower === "s" || arrLower === "x") {
-              return idx >= 0 && idx < ctx.statesReal.length ? ctx.statesReal[idx]! : 0;
-            }
-            if (arrLower === "statesint" || arrLower === "stori") {
-              return idx >= 0 && idx < ctx.statesInt.length ? ctx.statesInt[idx]! : 0;
-            }
-            return 0;
-          }
-          case "ternary": {
-            const condVal = evalExpr(expr.cond);
-            return condVal && condVal !== 0 ? evalExpr(expr.thenExpr) : evalExpr(expr.elseExpr);
-          }
-          case "cast": {
-            return applyTypeCast(expr.targetType, evalExpr(expr.expr));
-          }
-          case "addressof": {
-            return expr.varName;
-          }
-          case "member": {
-            return 0;
-          }
-          case "deref": {
-            if (expr.expr.kind === "var") {
-              const targetVar = pointerTargets.get(expr.expr.name);
-              if (targetVar) {
-                return locals[targetVar] ?? topLocals[targetVar] ?? 0;
-              }
-            }
-            return Number(evalExpr(expr.expr));
-          }
-          case "unary": {
-            const inner = Number(evalExpr(expr.expr));
-            switch (expr.op) {
-              case "-":
-                return -inner;
-              case "+":
-                return +inner;
-              case "!":
-                return inner === 0 ? 1 : 0;
-              case "~":
-                return ~inner;
-            }
-            break;
-          }
-          case "binary": {
-            const l = Number(evalExpr(expr.left));
-            const r = Number(evalExpr(expr.right));
-            switch (expr.op) {
-              case "+":
-                return l + r;
-              case "-":
-                return l - r;
-              case "*":
-                return l * r;
-              case "/":
-                return r !== 0 ? l / r : 0;
-              case "%":
-                return r !== 0 ? l % r : 0;
-              case "==":
-                return l === r ? 1 : 0;
-              case "!=":
-                return l !== r ? 1 : 0;
-              case "<":
-                return l < r ? 1 : 0;
-              case "<=":
-                return l <= r ? 1 : 0;
-              case ">":
-                return l > r ? 1 : 0;
-              case ">=":
-                return l >= r ? 1 : 0;
-              case "&&":
-                return l !== 0 && r !== 0 ? 1 : 0;
-              case "||":
-                return l !== 0 || r !== 0 ? 1 : 0;
-              case "&":
-                return (l | 0) & (r | 0);
-              case "|":
-                return l | 0 | (r | 0);
-              case "^":
-                return (l | 0) ^ (r | 0);
-              case "<<":
-                return (l | 0) << (r | 0);
-              case ">>":
-                return (l | 0) >> (r | 0);
-            }
-            break;
-          }
-          case "math": {
-            const evaluatedArgs = expr.args.map((a) => Number(evalExpr(a)));
-            const a0 = evaluatedArgs[0] ?? 0;
-            const a1 = evaluatedArgs[1] ?? 0;
-            switch (expr.func) {
-              case "sin":
-                return Math.sin(a0);
-              case "cos":
-                return Math.cos(a0);
-              case "tan":
-                return Math.tan(a0);
-              case "asin":
-                return Math.asin(a0);
-              case "acos":
-                return Math.acos(a0);
-              case "atan":
-                return Math.atan(a0);
-              case "atan2":
-                return Math.atan2(a0, a1);
-              case "exp":
-                return Math.exp(a0);
-              case "log":
-                return Math.log(a0);
-              case "log10":
-                return Math.log10(a0);
-              case "sqrt":
-                return Math.sqrt(Math.max(0, a0));
-              case "fabs":
-                return Math.abs(a0);
-              case "pow":
-                return Math.pow(a0, a1);
-              case "fmin":
-                return Math.min(a0, a1);
-              case "fmax":
-                return Math.max(a0, a1);
-              case "floor":
-                return Math.floor(a0);
-              case "ceil":
-                return Math.ceil(a0);
-            }
-            break;
-          }
-          case "call": {
-            const fnDef = userFunctions.get(expr.callee);
-            if (fnDef && callDepth < 64) {
-              const evaluatedArgs = expr.args.map((a) => evalExpr(a));
-              const fnLocals: Record<string, number | boolean | string> = {};
-              for (let i = 0; i < fnDef.params.length; i++) {
-                fnLocals[fnDef.params[i]!.name] = evaluatedArgs[i] ?? 0;
-              }
-              callDepth++;
-              try {
-                return runFrame(fnDef.body, fnLocals);
-              } finally {
-                callDepth--;
-              }
-            }
-            return 0;
-          }
-        }
-        return 0;
+    tSeries.push(Number(t.toFixed(6)));
+    const stepRow: number[] = [];
+    for (const vName of trackedVars) {
+      let val = 0;
+      if (vName === "statesReal_0") {
+        val = statesReal[0] ?? 0;
+      } else if (portOutputs.has(vName)) {
+        val = portOutputs.get(vName)!;
+      } else if (vName in persistentLocals) {
+        const raw = persistentLocals[vName];
+        val = typeof raw === "number" ? raw : 0;
+      } else if (portInputs.has(vName)) {
+        val = portInputs.get(vName)!;
+      } else {
+        val = 0;
       }
-
-      function execBlock(block: CStmt[]): void {
-        for (const b of block) {
-          if (returning || breaking || continuing) break;
-          execStmt(b);
-        }
-      }
-
-      function execStmt(s: CStmt): void {
-        if (returning || breaking || continuing) return;
-        switch (s.kind) {
-          case "func": {
-            if (s.body.length > 0) {
-              userFunctions.set(s.name, s);
-            }
-            break;
-          }
-          case "block": {
-            execBlock(s.body);
-            break;
-          }
-          case "decl": {
-            const isStatic = staticVars.has(s.name);
-            if (isStatic && staticStore.has(s.name)) {
-              const saved = staticStore.get(s.name);
-              if (s.arraySize !== undefined) {
-                if (saved instanceof Float64Array) {
-                  localArrays.set(s.name, saved);
-                } else if (Array.isArray(saved)) {
-                  const arr = Float64Array.from(saved);
-                  staticStore.set(s.name, arr);
-                  localArrays.set(s.name, arr);
-                }
-              } else if (typeof saved === "number" || typeof saved === "boolean" || typeof saved === "string") {
-                locals[s.name] = saved;
-              }
-              break;
-            }
-            if (s.arraySize !== undefined) {
-              const buf = new Float64Array(s.arraySize);
-              if (s.initElements) {
-                for (let i = 0; i < Math.min(s.arraySize, s.initElements.length); i++) {
-                  buf[i] = Number(evalExpr(s.initElements[i]!));
-                }
-              }
-              localArrays.set(s.name, buf);
-              if (isStatic) staticStore.set(s.name, buf);
-            } else if (s.isPointer) {
-              if (s.init?.kind === "addressof") {
-                pointerTargets.set(s.name, s.init.varName);
-                locals[s.name] = 1;
-              } else if (s.init) {
-                locals[s.name] = evalExpr(s.init);
-              } else {
-                locals[s.name] = 0;
-              }
-              if (isStatic) staticStore.set(s.name, locals[s.name]!);
-            } else if (s.init !== undefined) {
-              const rawInit = evalExpr(s.init);
-              const val = typeof rawInit === "number" ? applyTypeCast(s.varType, rawInit) : rawInit;
-              locals[s.name] = val;
-              if (isStatic) staticStore.set(s.name, val);
-            } else {
-              locals[s.name] = 0;
-              if (isStatic) staticStore.set(s.name, 0);
-            }
-            break;
-          }
-          case "assign": {
-            if (s.expr.kind === "addressof" && s.target.type === "var") {
-              pointerTargets.set(s.target.name, s.expr.varName);
-              locals[s.target.name] = 1;
-              if (staticVars.has(s.target.name)) staticStore.set(s.target.name, 1);
-              break;
-            }
-            const val = Number(evalExpr(s.expr));
-            if (s.target.type === "deref") {
-              const targetVar = pointerTargets.get(s.target.pointerName);
-              if (targetVar) {
-                const targetStore = targetVar in locals || !(targetVar in topLocals) ? locals : topLocals;
-                const current = Number(targetStore[targetVar] ?? 0);
-                const nextVal =
-                  s.op === "+="
-                    ? current + val
-                    : s.op === "-="
-                      ? current - val
-                      : s.op === "*="
-                        ? current * val
-                        : s.op === "/="
-                          ? val !== 0
-                            ? current / val
-                            : 0
-                          : val;
-                targetStore[targetVar] = nextVal;
-                if (staticVars.has(targetVar)) staticStore.set(targetVar, nextVal);
-              }
-            } else if (s.target.type === "var") {
-              const targetStore = s.target.name in locals || !(s.target.name in topLocals) ? locals : topLocals;
-              const current = Number(targetStore[s.target.name] ?? 0);
-              switch (s.op) {
-                case "=":
-                  targetStore[s.target.name] = val;
-                  break;
-                case "+=":
-                  targetStore[s.target.name] = current + val;
-                  break;
-                case "-=":
-                  targetStore[s.target.name] = current - val;
-                  break;
-                case "*=":
-                  targetStore[s.target.name] = current * val;
-                  break;
-                case "/=":
-                  targetStore[s.target.name] = val !== 0 ? current / val : 0;
-                  break;
-              }
-              if (staticVars.has(s.target.name)) {
-                staticStore.set(s.target.name, targetStore[s.target.name]!);
-              }
-            } else if (s.target.type === "port") {
-              ctx.setOutput(s.target.portName, val);
-            } else if (s.target.type === "subscript") {
-              const idx = Math.trunc(Number(evalExpr(s.target.indexExpr)));
-              const localArr = localArrays.get(s.target.arrayName);
-              if (localArr) {
-                if (idx >= 0 && idx < localArr.length) {
-                  const current = localArr[idx]!;
-                  localArr[idx] =
-                    s.op === "+="
-                      ? current + val
-                      : s.op === "-="
-                        ? current - val
-                        : s.op === "*="
-                          ? current * val
-                          : s.op === "/="
-                            ? val !== 0
-                              ? current / val
-                              : 0
-                            : val;
-                }
-                break;
-              }
-              const arrLower = s.target.arrayName.toLowerCase();
-              if (arrLower === "statesreal" || arrLower === "storf" || arrLower === "s" || arrLower === "x") {
-                if (idx >= 0 && idx < ctx.statesReal.length) {
-                  const current = ctx.statesReal[idx]!;
-                  switch (s.op) {
-                    case "=":
-                      ctx.statesReal[idx] = val;
-                      break;
-                    case "+=":
-                      ctx.statesReal[idx] = current + val;
-                      break;
-                    case "-=":
-                      ctx.statesReal[idx] = current - val;
-                      break;
-                    case "*=":
-                      ctx.statesReal[idx] = current * val;
-                      break;
-                    case "/=":
-                      ctx.statesReal[idx] = val !== 0 ? current / val : 0;
-                      break;
-                  }
-                }
-              } else if (arrLower === "statesint" || arrLower === "stori") {
-                if (idx >= 0 && idx < ctx.statesInt.length) {
-                  ctx.statesInt[idx] = val | 0;
-                }
-              }
-            }
-            break;
-          }
-          case "if": {
-            const cond = evalExpr(s.condition);
-            if (cond && cond !== 0) {
-              execBlock(s.thenBody);
-            } else if (s.elseBody) {
-              execBlock(s.elseBody);
-            }
-            break;
-          }
-          case "switch": {
-            const disc = Number(evalExpr(s.expr));
-            let startIdx = -1;
-            let defaultIdx = -1;
-            for (let i = 0; i < s.cases.length; i++) {
-              const c = s.cases[i]!;
-              if (c.isDefault && defaultIdx === -1) {
-                defaultIdx = i;
-              }
-              if (c.values.some((v) => Number(evalExpr(v)) === disc)) {
-                startIdx = i;
-                break;
-              }
-            }
-            if (startIdx === -1) {
-              startIdx = defaultIdx;
-            }
-            if (startIdx !== -1) {
-              for (let i = startIdx; i < s.cases.length; i++) {
-                execBlock(s.cases[i]!.body);
-                if (returning || continuing) break;
-                if (breaking) {
-                  breaking = false;
-                  break;
-                }
-              }
-            }
-            break;
-          }
-          case "while": {
-            let count = 0;
-            while (count++ < 100000 && !returning && evalExpr(s.condition)) {
-              execBlock(s.body);
-              if (returning) break;
-              if (breaking) {
-                breaking = false;
-                break;
-              }
-              if (continuing) {
-                continuing = false;
-              }
-            }
-            break;
-          }
-          case "for": {
-            if (s.init) execStmt(s.init);
-            let count = 0;
-            while (count++ < 100000 && !returning && (s.condition ? evalExpr(s.condition) : true)) {
-              execBlock(s.body);
-              if (returning) break;
-              if (breaking) {
-                breaking = false;
-                break;
-              }
-              if (continuing) {
-                continuing = false;
-              }
-              if (s.step) execStmt(s.step);
-            }
-            break;
-          }
-          case "call": {
-            evalExpr({ kind: "call", callee: s.callee, args: s.args });
-            break;
-          }
-          case "return": {
-            returnValue = s.expr !== undefined ? evalExpr(s.expr) : 0;
-            returning = true;
-            break;
-          }
-          case "break": {
-            breaking = true;
-            break;
-          }
-          case "continue": {
-            continuing = true;
-            break;
-          }
-        }
-      }
-
-      execBlock(frameStmts);
-      return returnValue;
+      stepRow.push(val);
     }
+    ySeries.push(stepRow);
+    if (stdlib.exited) break;
+  }
 
-    runFrame(stmts, topLocals);
+  const finalLocals: Record<string, number> = {};
+  for (const [k, v] of Object.entries(persistentLocals)) {
+    if (typeof v === "number") finalLocals[k] = v;
+  }
+
+  const filesOut = stdlib.virtualFiles.size > 0 ? Object.fromEntries(stdlib.virtualFiles.entries()) : undefined;
+
+  return {
+    routineName: compiled.entryFunctionName ?? "c_routine",
+    t: tSeries,
+    states: trackedVars,
+    y: ySeries,
+    finalLocals,
+    ...(stdlib.stdout.length > 0 ? { stdout: stdlib.stdout } : {}),
+    ...(stdlib.stderr.length > 0 ? { stderr: stdlib.stderr } : {}),
+    ...(stdlib.assertions.length > 0 ? { assertions: stdlib.assertions } : {}),
+    ...(filesOut ? { files: filesOut } : {}),
   };
 }

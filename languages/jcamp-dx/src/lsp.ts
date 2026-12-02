@@ -47,12 +47,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[];
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -202,29 +218,48 @@ function buildJcampDxCstIndex(content: string): JcampDxCstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
+function getTrimmedLineSpan(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
 /**
  * Validates a JCAMP-DX document and returns LSP diagnostics.
  */
 export function validateJcampDx(content: string, _uri: string = "spectrum.jdx"): LspDiagnostic[] {
   const diags = lintJcampDx(content);
   const cstIndex = buildJcampDxCstIndex(content);
+  const lines = content.split(/\r?\n/);
 
   return diags.map((d) => {
     const lineIdx = Math.max(0, d.line - 1);
+    const endLineIdx = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
     const entry = cstIndex.byRow.get(lineIdx);
-    const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-    const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+    const lineSpan = getTrimmedLineSpan(lines, lineIdx);
+    const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : (entry?.startCol ?? lineSpan.start);
+    const endSpan = entry && endLineIdx === lineIdx ? entry.endCol : getTrimmedLineSpan(lines, endLineIdx).end;
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, endSpan);
     const severity: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
 
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "jcamp-dx",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

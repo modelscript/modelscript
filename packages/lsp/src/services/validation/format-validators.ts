@@ -10,6 +10,7 @@ import { computeTreeEdit, isLargeXmlForWasm, isWasmTreeActiveInFacade } from "..
 import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
+import { normalizePluginDiagnostics } from "./polyglot-validator.js";
 import {
   measureSyntaxTokenLength,
   type PolyglotTreeLike,
@@ -227,12 +228,18 @@ export async function validateScadDocumentImpl(
     }
 
     scadDiagnostics.push(
-      ...(validateScadDigitalThreadAndBounds(
+      ...normalizePluginDiagnostics(
+        validateScadDigitalThreadAndBounds(
+          text,
+          scadTreeRoot,
+          (off) => textDocument.positionAt(off),
+          ctx.showInformationalBadges,
+        ),
+        "scad",
         text,
-        scadTreeRoot,
-        (off) => textDocument.positionAt(off),
-        ctx.showInformationalBadges,
-      ) as Diagnostic[]),
+        textDocument,
+        (src, line, col) => computeTokenEndCharacterImpl(src, line, col),
+      ),
     );
   } catch (e: unknown) {
     scadValidationFailed = true;
@@ -332,7 +339,11 @@ export async function validatePscadDocumentImpl(
       positionAt: (off) => textDocument.positionAt(off),
       computeTokenEndCharacter: (src, line, col) => computeTokenEndCharacterImpl(src, line, col),
     });
-    pscadDiagnostics.push(...(coreDiags as Diagnostic[]));
+    pscadDiagnostics.push(
+      ...normalizePluginDiagnostics(coreDiags, "pscad", text, textDocument, (src, line, col) =>
+        computeTokenEndCharacterImpl(src, line, col),
+      ),
+    );
 
     if (wasmTree?.rootNode) {
       (wasmTree.rootNode as { data?: unknown }).data = project;
@@ -459,12 +470,10 @@ export async function validateStepDocumentImpl(
 
       const { indexStepDocument } = await import("@modelscript/step");
       const serverDistBase = ctx.parserService?.getServerDistBase?.() || undefined;
-      await indexStepDocument(
-        ctx.workspaceManager.unifiedWorkspace,
-        textDocument.uri,
-        buffer,
-        serverDistBase ? { serverDistBase } : undefined,
-      );
+      await indexStepDocument(ctx.workspaceManager.unifiedWorkspace, textDocument.uri, buffer, {
+        ...(serverDistBase ? { serverDistBase } : {}),
+        skipOcct: true,
+      });
 
       const unifiedIndex = ctx.workspaceManager.unifiedWorkspace.getIndex();
       ctx.workspaceManager.getQueryEngine("modelica")?.updateIndex(unifiedIndex);
@@ -516,7 +525,13 @@ export async function validateStepDocumentImpl(
 
     const { lintStepContent, validateStepReferencesAndSchema } = await import("@modelscript/step");
     stepDiagnostics.push(
-      ...(validateStepReferencesAndSchema(text, (off) => textDocument.positionAt(off)) as Diagnostic[]),
+      ...normalizePluginDiagnostics(
+        validateStepReferencesAndSchema(text, (off) => textDocument.positionAt(off)),
+        "step",
+        text,
+        textDocument,
+        (src, line, col) => computeTokenEndCharacterImpl(src, line, col),
+      ),
     );
     // Also run the pre-flight B-Rep & framing linter (T1001–T1014), skipping T1007
     // which is already reported with exact reference spans by validateStepReferencesAndSchema.

@@ -3,7 +3,7 @@
  * Shared types for Modelica Salsa query modules.
  */
 
-import type { error, info, warning } from "@modelscript/dsl";
+import type { error, info, LintRelatedLocation, warning } from "@modelscript/dsl";
 import type { CycleInfo, QueryDB, SymbolEntry, SymbolId } from "@modelscript/runtime";
 import type { SyntaxNode } from "../../src-gen/bindings.js";
 import type { CstNodeLike } from "../flattener/expressions/cst-utils.js";
@@ -113,6 +113,7 @@ export interface EnumValidationResult {
   message: string;
   startOffset: number;
   endOffset: number;
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 /** Closure returned by the `resolveSimpleName` Salsa query. */

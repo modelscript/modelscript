@@ -80,31 +80,69 @@ export function evaluateScadExpression(exprNode: ScadCstNode, scope: Scope, ctx:
   }
 
   if (type === "ListComprehension") {
-    const varNode = findChildByType(exprNode, "IDENTIFIER");
-    const exprChildren: ScadCstNode[] = [];
+    const bindings: Array<{ varName: string; rangeNode: ScadCstNode }> = [];
+    const trailingExprs: ScadCstNode[] = [];
+    let pendingVar: string | null = null;
+    let hasClosingParen = false;
     let hasIfToken = false;
     for (let i = 0; i < exprNode.childCount; i++) {
       const c = exprNode.child(i);
-      if (!c) continue;
-      if (c.type === "if" || (c.childCount === 0 && c.text.trim() === "if")) {
-        hasIfToken = true;
-      } else if (c.type === "Expression" || c.type.endsWith("Expression")) {
-        exprChildren.push(c);
+      if (c && c.childCount === 0 && c.text.trim() === ")") {
+        hasClosingParen = true;
+        break;
       }
     }
-    const rangeNode = exprChildren[0];
-    const condNode = exprChildren.length >= 3 ? (hasIfToken ? exprChildren[1] : exprChildren[2]) : undefined;
-    const bodyNode = exprChildren.length >= 3 ? (hasIfToken ? exprChildren[2] : exprChildren[1]) : exprChildren[1];
-    if (!varNode || !rangeNode || !bodyNode) return [];
-    const rangeVal = evaluateScadExpression(rangeNode, scope, ctx);
-    if (!Array.isArray(rangeVal)) return [];
-    const compScope = new Scope(scope);
-    const out: ScadValue[] = [];
-    for (const item of rangeVal) {
-      compScope.setVar(varNode.text.trim(), item);
-      if (condNode && !evaluateScadExpression(condNode, compScope, ctx)) continue;
-      out.push(evaluateScadExpression(bodyNode, compScope, ctx));
+    let closedBindings = !hasClosingParen;
+    for (let i = 0; i < exprNode.childCount; i++) {
+      const c = exprNode.child(i);
+      if (!c) continue;
+      if (hasClosingParen && !closedBindings && c.childCount === 0 && c.text.trim() === ")") {
+        closedBindings = true;
+        continue;
+      }
+      if (!closedBindings || (!hasClosingParen && (c.type === "IDENTIFIER" || pendingVar !== null))) {
+        if (c.type === "IDENTIFIER") {
+          pendingVar = c.text.trim();
+        } else if (pendingVar && (c.type === "Expression" || c.type.endsWith("Expression"))) {
+          bindings.push({ varName: pendingVar, rangeNode: c });
+          pendingVar = null;
+        }
+      } else {
+        if (c.type === "if" || (c.childCount === 0 && c.text.trim() === "if")) {
+          hasIfToken = true;
+        } else if (c.type === "Expression" || c.type.endsWith("Expression")) {
+          trailingExprs.push(c);
+        }
+      }
     }
+    const condNode = hasClosingParen
+      ? trailingExprs.length >= 2 && hasIfToken
+        ? trailingExprs[0]
+        : undefined
+      : trailingExprs[1];
+    const bodyNode = hasClosingParen
+      ? trailingExprs.length >= 2 && hasIfToken
+        ? trailingExprs[1]
+        : trailingExprs[0]
+      : trailingExprs[0];
+    if (bindings.length === 0 || !bodyNode) return [];
+    const out: ScadValue[] = [];
+    const runComp = (idx: number, currentScope: Scope): void => {
+      if (idx >= bindings.length) {
+        if (condNode && !evaluateScadExpression(condNode, currentScope, ctx)) return;
+        out.push(evaluateScadExpression(bodyNode, currentScope, ctx));
+        return;
+      }
+      const b = bindings[idx]!;
+      const rangeVal = evaluateScadExpression(b.rangeNode, currentScope, ctx);
+      if (!Array.isArray(rangeVal)) return;
+      const nextScope = new Scope(currentScope);
+      for (const item of rangeVal) {
+        nextScope.setVar(b.varName, item);
+        runComp(idx + 1, nextScope);
+      }
+    };
+    runComp(0, scope);
     return out;
   }
 

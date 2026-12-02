@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import { renderIgtlTransformTreeSvg, type IgtlDocumentLike } from "@modelscript/diagram/igtl-diagram-builder";
@@ -48,6 +50,33 @@ export const IgtlPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc]);
+
+  const devices = computed.doc?.devices ?? [];
+  const transforms = computed.doc?.transforms ?? [];
+  type DeviceRow = (typeof devices)[number];
+  type TransformRow = (typeof transforms)[number];
+
+  const deviceColumns = useMemo<PanelDataGridColumn<DeviceRow>[]>(
+    () => [
+      { key: "id", label: "Device ID", mono: true, sortValue: (d) => d.id, render: (d) => <strong>{d.id}</strong> },
+      { key: "type", label: "Type", mono: true, sortValue: (d) => d.type, render: (d) => d.type },
+    ],
+    [],
+  );
+
+  const transformColumns = useMemo<PanelDataGridColumn<TransformRow>[]>(
+    () => [
+      {
+        key: "from",
+        label: "From Frame",
+        mono: true,
+        sortValue: (t) => t.from,
+        render: (t) => <strong>{t.from}</strong>,
+      },
+      { key: "to", label: "To Frame", mono: true, sortValue: (t) => t.to, render: (t) => t.to },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
@@ -108,43 +137,31 @@ export const IgtlPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "devices" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          {(computed.doc?.devices ?? []).map((dev, idx) => (
-            <div
-              key={`${dev.id}-${idx}`}
-              style={{
-                padding: "7px 10px",
-                marginBottom: "6px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-              }}
-            >
-              <strong>{dev.id}</strong> ({dev.type})
-            </div>
-          ))}
-        </div>
+        <PanelDataGrid
+          rows={devices}
+          columns={deviceColumns}
+          rowKey={(dev, idx) => `${dev.id}-${idx}`}
+          onRowClick={
+            host.onRevealLine
+              ? (dev) => dev.range?.startLine && host.onRevealLine?.(dev.range.startLine, dev.id)
+              : undefined
+          }
+          searchPlaceholder="Filter OpenIGTLink devices by ID or type…"
+          emptyMessage="No OpenIGTLink devices configured."
+        />
       )}
 
       {activeTab === "transforms" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          {(computed.doc?.transforms ?? []).map((tf, idx) => (
-            <div
-              key={idx}
-              style={{
-                padding: "7px 10px",
-                marginBottom: "6px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-              }}
-            >
-              {tf.from} → {tf.to}
-            </div>
-          ))}
-        </div>
+        <PanelDataGrid
+          rows={transforms}
+          columns={transformColumns}
+          rowKey={(tf, idx) => `${tf.from}->${tf.to}-${idx}`}
+          onRowClick={
+            host.onRevealLine ? (tf) => tf.range?.startLine && host.onRevealLine?.(tf.range.startLine) : undefined
+          }
+          searchPlaceholder="Filter transforms by source or target frame…"
+          emptyMessage="No OpenIGTLink transforms defined."
+        />
       )}
     </PanelShell>
   );

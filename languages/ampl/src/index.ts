@@ -4,6 +4,7 @@ export * from "./analysis.js";
 export * from "./catalog/index.js";
 export * from "./dae/index.js";
 export * from "./errors.js";
+export * from "./formal/index.js";
 export * from "./indexing.js";
 export * from "./instantiator/index.js";
 export * from "./language.js";

@@ -10,6 +10,7 @@ import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelsc
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { GPSS_MODEL_SPECS, lookupGpssModelSchema } from "./catalog/index.js";
 import { gpssToDae } from "./dae/gpss-to-dae.js";
+import type { GpssDiagnosticTag, GpssRelatedLocation } from "./errors.js";
 import { lintGpss } from "./lints/index.js";
 import { parseGpss } from "./parser/gpss-parser.js";
 import { gpssToModelica } from "./projections/gpssToModelica.js";
@@ -68,8 +69,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: GpssDiagnosticTag[] | undefined;
+  relatedInformation?: GpssRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -180,8 +184,11 @@ export function validateGpss(content: string, _uri: string = "model.gps"): LspDi
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-gpss",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
   } catch (err: unknown) {
@@ -190,6 +197,7 @@ export function validateGpss(content: string, _uri: string = "model.gps"): LspDi
         range: DEFAULT_RANGE,
         severity: 1,
         code: "GPSS1001",
+        rule: "syntax-error",
         source: "modelscript-gpss",
         message: `Failed to parse GPSS model: ${err instanceof Error ? err.message : String(err)}`,
       },

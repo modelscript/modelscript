@@ -21,6 +21,8 @@ export const acslLanguage = language({
 
   conflicts: ($) => [[$["_OptionalBlockName"]!, $["Identifier"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) =>
       seq(

@@ -35,6 +35,8 @@ export const jcampDxLanguage = language({
 
   errorCodes: JcampDxErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Document: ($) =>
       repeat(

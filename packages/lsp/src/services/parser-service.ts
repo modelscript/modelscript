@@ -241,6 +241,17 @@ export class ParserService {
           resolvedFacade as unknown as Parameters<typeof registerPreloadedWasmParser>[2],
         );
       }
+      if ((norm === "sysml2" || norm === "sysml") && resolvedParser) {
+        void import("@modelscript/sysml2")
+          .then((sysmlMod) => {
+            if (typeof sysmlMod.registerSysmlWasmParser === "function") {
+              sysmlMod.registerSysmlWasmParser(
+                resolvedParser as unknown as Parameters<typeof sysmlMod.registerSysmlWasmParser>[0],
+              );
+            }
+          })
+          .catch(() => {});
+      }
     } finally {
       this.registeringLangs.delete(norm);
     }

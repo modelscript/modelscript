@@ -21,6 +21,7 @@ import {
   type TrasysOpticalProp,
   type TrasysOrbit,
   type TrasysParseError,
+  type TrasysSourceSpan,
   type TrasysSurface,
   type TrasysSurfaceKind,
   type TrasysTransform,
@@ -296,6 +297,7 @@ export function parseTrasysDeck(source: string): TrasysDeck {
   let currentSurface: TrasysSurface | undefined;
   let hasEndOfData = false;
   let autoSurfaceIdx = 0;
+  let firstLineSpan: TrasysSourceSpan | undefined;
 
   let offset = 0;
 
@@ -306,8 +308,23 @@ export function parseTrasysDeck(source: string): TrasysDeck {
     const lineEnd = offset + rawLine.length;
     offset = lineEnd + 1;
 
-    const cleaned = stripInlineComment(rawLine).trim();
+    const noComment = stripInlineComment(rawLine);
+    const cleaned = noComment.trim();
     if (!cleaned) continue;
+
+    const firstNonWs = Math.max(0, noComment.search(/\S/));
+    const trimmedEnd = Math.max(firstNonWs + 1, noComment.trimEnd().length);
+    const lineSpan: TrasysSourceSpan = {
+      line: lineNum,
+      column: firstNonWs + 1,
+      endLine: lineNum,
+      endColumn: trimmedEnd + 1,
+      startOffset: lineStart + firstNonWs,
+      endOffset: lineStart + trimmedEnd,
+    };
+    if (!firstLineSpan) {
+      firstLineSpan = lineSpan;
+    }
 
     const upper = cleaned.toUpperCase();
 
@@ -343,6 +360,8 @@ export function parseTrasysDeck(source: string): TrasysDeck {
           planetIr: 237.0,
           planetRadiusKm: 6371.0,
           line: lineNum,
+          span: lineSpan,
+          fieldSpans: {},
         };
       }
       continue;
@@ -377,7 +396,7 @@ export function parseTrasysDeck(source: string): TrasysDeck {
         else if ((key === "SIGMA" || key === "SB") && num !== undefined) options.stefanBoltzmann = num;
       }
       if (!matched) {
-        parseErrors.push({ message: `Unrecognized option card '${cleaned}'`, line: lineNum, column: 1 });
+        parseErrors.push({ message: `Unrecognized option card '${cleaned}'`, ...lineSpan });
       }
       continue;
     }
@@ -434,21 +453,22 @@ export function parseTrasysDeck(source: string): TrasysDeck {
           shade: true,
           dims: {},
           transform: defaultTransform(),
-          startOffset: lineStart,
-          endOffset: lineEnd,
+          startOffset: lineSpan.startOffset,
+          endOffset: lineSpan.endOffset,
           line: lineNum,
+          span: lineSpan,
+          fieldSpans: {},
         };
         applySurfaceAttributes(surf, restText, lineNum, parseErrors);
         surfaces.push(surf);
         currentSurface = surf;
       } else if (currentSurface) {
-        currentSurface.endOffset = lineEnd;
+        currentSurface.endOffset = lineSpan.endOffset;
         applySurfaceAttributes(currentSurface, cleaned, lineNum, parseErrors);
       } else {
         parseErrors.push({
           message: `Unexpected card '${cleaned}' in HEADER SURFACE DATA before any surface declaration`,
-          line: lineNum,
-          column: 1,
+          ...lineSpan,
         });
       }
       continue;
@@ -476,16 +496,28 @@ export function parseTrasysDeck(source: string): TrasysDeck {
           }
           case "ALTITUDE":
           case "ALT":
-            if (num !== undefined) orbit.altitudeKm = num;
+            if (num !== undefined) {
+              orbit.altitudeKm = num;
+              if (orbit.fieldSpans) orbit.fieldSpans["altitudeKm"] = lineSpan;
+            }
             break;
           case "BETA":
-            if (num !== undefined) orbit.betaDeg = num;
+            if (num !== undefined) {
+              orbit.betaDeg = num;
+              if (orbit.fieldSpans) orbit.fieldSpans["betaDeg"] = lineSpan;
+            }
             break;
           case "SOLAR":
-            if (num !== undefined) orbit.solarFlux = num;
+            if (num !== undefined) {
+              orbit.solarFlux = num;
+              if (orbit.fieldSpans) orbit.fieldSpans["solarFlux"] = lineSpan;
+            }
             break;
           case "ALBEDO":
-            if (num !== undefined) orbit.albedo = num;
+            if (num !== undefined) {
+              orbit.albedo = num;
+              if (orbit.fieldSpans) orbit.fieldSpans["albedo"] = lineSpan;
+            }
             break;
           case "PLANETIR":
           case "PIR":
@@ -501,7 +533,7 @@ export function parseTrasysDeck(source: string): TrasysDeck {
         }
       }
       if (!matched) {
-        parseErrors.push({ message: `Unrecognized orbit card '${cleaned}'`, line: lineNum, column: 1 });
+        parseErrors.push({ message: `Unrecognized orbit card '${cleaned}'`, ...lineSpan });
       }
       continue;
     }
@@ -525,7 +557,7 @@ export function parseTrasysDeck(source: string): TrasysDeck {
           operations.push({ kind, args, line: lineNum });
         }
       } else {
-        parseErrors.push({ message: `Unknown operation card '${cleaned}'`, line: lineNum, column: 1 });
+        parseErrors.push({ message: `Unknown operation card '${cleaned}'`, ...lineSpan });
       }
       continue;
     }
@@ -533,8 +565,7 @@ export function parseTrasysDeck(source: string): TrasysDeck {
     // Outside any HEADER block
     parseErrors.push({
       message: `Statement '${cleaned}' outside a HEADER DATA block`,
-      line: lineNum,
-      column: 1,
+      ...lineSpan,
     });
   }
 
@@ -548,5 +579,6 @@ export function parseTrasysDeck(source: string): TrasysDeck {
     operations,
     hasEndOfData,
     parseErrors,
+    firstLineSpan,
   };
 }

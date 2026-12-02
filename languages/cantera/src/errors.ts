@@ -16,6 +16,19 @@ export interface DiagnosticItem {
   severity: DiagnosticSeverity;
   message: string;
   range?: CanteraRange | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export const CanteraErrorCode = {
@@ -106,7 +119,6 @@ export const CanteraErrorCode = {
     code: 9213,
     rule: "unreferenced-element-declaration",
     severity: "info" as DiagnosticSeverity,
-    message: (elem: string) =>
-      `Element '${elem}' declared in mechanism but not present in any species composition.`,
+    message: (elem: string) => `Element '${elem}' declared in mechanism but not present in any species composition.`,
   },
 } as const;

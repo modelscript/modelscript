@@ -34,6 +34,8 @@ export const irig106Language = language({
 
   errorCodes: Irig106ErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     TmatsFile: ($) =>
       repeat(choice($["GeneralAttribute"]!, $["GroupAttribute"]!, $["CommentAttribute"]!, $["LineComment"]!)),

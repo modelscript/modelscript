@@ -7,7 +7,7 @@
  */
 
 import { AntimonyErrorCode, type DiagnosticItem } from "../errors.js";
-import type { AntimonyDocument, AntimonyModule } from "../types.js";
+import type { AntimonyDocument, AntimonyModule, AntimonyRange } from "../types.js";
 
 const BUILTIN_MATH_IDENTIFIERS = new Set([
   "time",
@@ -216,18 +216,32 @@ export function lintAntimony(doc: AntimonyDocument): DiagnosticItem[] {
     }
 
     // M9006: Duplicate reaction ID & M9003/M9004/M9005 reaction checks
-    const seenReactionIds = new Set<string>();
+    const seenReactionIds = new Map<string, AntimonyRange | undefined>();
     for (const rxn of reactionsList) {
       if (seenReactionIds.has(rxn.id)) {
+        const prevRange = seenReactionIds.get(rxn.id);
         diagnostics.push({
           code: AntimonyErrorCode.DUPLICATE_REACTION_ID.code,
           rule: AntimonyErrorCode.DUPLICATE_REACTION_ID.rule,
           severity: AntimonyErrorCode.DUPLICATE_REACTION_ID.severity,
           message: AntimonyErrorCode.DUPLICATE_REACTION_ID.message(rxn.id, mod.id),
           range: rxn.range ?? mod.range,
+          ...(prevRange
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous definition of reaction '${rxn.id}' here.`,
+                    line: prevRange.startLine,
+                    col: prevRange.startColumn,
+                    endLine: prevRange.endLine,
+                    endCol: prevRange.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       } else {
-        seenReactionIds.add(rxn.id);
+        seenReactionIds.set(rxn.id, rxn.range);
       }
 
       // M9003: Missing reaction rate law
@@ -289,10 +303,10 @@ export function lintAntimony(doc: AntimonyDocument): DiagnosticItem[] {
     }
 
     // M9008: Conflicting species variability (declared const AND modified by rate rule or non-boundary reaction)
-    const rateRuleTargets = new Set<string>();
+    const rateRuleTargets = new Map<string, AntimonyRange | undefined>();
     for (const rule of mod.rules) {
       if (rule.type === "rate") {
-        rateRuleTargets.add(rule.variable);
+        rateRuleTargets.set(rule.variable, rule.range);
       }
     }
 
@@ -309,6 +323,7 @@ export function lintAntimony(doc: AntimonyDocument): DiagnosticItem[] {
     const reportedConflictSpecies = new Set<string>();
     for (const sp of mod.species.values()) {
       if (sp.constant) {
+        const rateRuleRange = rateRuleTargets.get(sp.id);
         const modifiedByRateRule = rateRuleTargets.has(sp.id);
         const modifiedByReaction = !sp.boundaryCondition && reactionParticipants.has(sp.id);
         if ((modifiedByRateRule || modifiedByReaction) && !reportedConflictSpecies.has(sp.id)) {
@@ -319,6 +334,19 @@ export function lintAntimony(doc: AntimonyDocument): DiagnosticItem[] {
             severity: AntimonyErrorCode.CONFLICTING_SPECIES_VARIABILITY.severity,
             message: AntimonyErrorCode.CONFLICTING_SPECIES_VARIABILITY.message(sp.id),
             range: sp.range ?? mod.range,
+            ...(rateRuleRange
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Conflicting rate rule for '${sp.id}' here.`,
+                      line: rateRuleRange.startLine,
+                      col: rateRuleRange.startColumn,
+                      endLine: rateRuleRange.endLine,
+                      endCol: rateRuleRange.endColumn,
+                    },
+                  ],
+                }
+              : {}),
           });
         }
       }
@@ -326,6 +354,7 @@ export function lintAntimony(doc: AntimonyDocument): DiagnosticItem[] {
 
     for (const param of mod.parameters.values()) {
       if (param.isExplicitlyConst && rateRuleTargets.has(param.id) && !reportedConflictSpecies.has(param.id)) {
+        const rateRuleRange = rateRuleTargets.get(param.id);
         reportedConflictSpecies.add(param.id);
         diagnostics.push({
           code: AntimonyErrorCode.CONFLICTING_SPECIES_VARIABILITY.code,
@@ -333,6 +362,19 @@ export function lintAntimony(doc: AntimonyDocument): DiagnosticItem[] {
           severity: AntimonyErrorCode.CONFLICTING_SPECIES_VARIABILITY.severity,
           message: AntimonyErrorCode.CONFLICTING_SPECIES_VARIABILITY.message(param.id),
           range: param.range ?? mod.range,
+          ...(rateRuleRange
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Conflicting rate rule for '${param.id}' here.`,
+                    line: rateRuleRange.startLine,
+                    col: rateRuleRange.startColumn,
+                    endLine: rateRuleRange.endLine,
+                    endCol: rateRuleRange.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       }
     }

@@ -120,6 +120,15 @@ export interface McnpSdefCard {
   line: number;
 }
 
+export interface McnpSourceSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset: number;
+  endOffset: number;
+}
+
 export interface McnpKcodeCard {
   /** Number of source histories per cycle. */
   nsrck: number;
@@ -130,6 +139,8 @@ export interface McnpKcodeCard {
   /** Total number of cycles. */
   kct: number;
   line: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface McnpSourceSpec {
@@ -161,11 +172,18 @@ export interface McnpPhysCard {
 export interface McnpDuplicateEntry {
   id: number;
   line: number;
+  column?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface McnpParseError {
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
   message: string;
 }
 
@@ -179,6 +197,8 @@ export interface McnpDeck {
   source: McnpSourceSpec;
   nps?: number | undefined;
   npsLine?: number | undefined;
+  npsSpan?: McnpSourceSpan | undefined;
+  firstLineSpan?: McnpSourceSpan | undefined;
   phys: McnpPhysCard[];
   comments: Array<{ line: number; text: string }>;
   parseErrors: McnpParseError[];

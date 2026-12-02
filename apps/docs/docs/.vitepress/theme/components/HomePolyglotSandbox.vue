@@ -498,6 +498,22 @@ function createTabForLang(
   customFileName?: string,
   isUserAdded = false,
 ): SandboxTab {
+  const isMarkdown = slug === "markdown" || Boolean(customFileName?.toLowerCase().endsWith(".md"));
+  if (isMarkdown) {
+    const fileName = customFileName || `report_${idx}.md`;
+    const code = customCode ?? "";
+    return {
+      id: `tab-${idx}-${nextTabSeq++}`,
+      uri: `file:///sandbox/${fileName}`,
+      langSlug: "markdown",
+      fileName,
+      code,
+      originalCode: code,
+      expectedFaultedCode: code,
+      activeFaultIds: [],
+      isUserAdded,
+    };
+  }
   const meta = allLanguages.value.find((l) => l.slug === slug) ?? allLanguages.value[0]!;
   const ex = examplesBySlug.value.get(meta.slug);
   const ext = makePrimaryExt(meta.ext);
@@ -623,6 +639,7 @@ const simulateTriggerCount = ref(0);
 const hasSimulatedCurrentModel = ref(false);
 const workerError = ref<string | null>(null);
 const verifying = ref(false);
+const showProgressBar = ref(false);
 const verifyResult = ref<any>(null);
 const detectedHint = ref<(DetectedLanguageMatch & { targetName: string }) | null>(null);
 const faultBanner = ref<string | null>(null);
@@ -635,8 +652,23 @@ let autoFitTimer: ReturnType<typeof setTimeout> | null = null;
 const activeTab = computed<SandboxTab | null>(
   () => tabs.value.find((t) => t.id === activeTabId.value) ?? tabs.value[0] ?? null,
 );
-const activeLangMeta = computed(() => {
+const activeLangMeta = computed<LanguageMeta>(() => {
   const slug = activeTab.value?.langSlug ?? selectedLangSlug.value;
+  if (slug === "markdown") {
+    return {
+      slug: "markdown",
+      name: "Markdown Report",
+      ext: ".md",
+      tier: "beta",
+      workbenchViews: {
+        diagram: false,
+        simulation: false,
+        threeD: false,
+        inspector: false,
+        defaultView: "code",
+      },
+    };
+  }
   return allLanguages.value.find((l) => l.slug === slug) ?? allLanguages.value[0]!;
 });
 const activeExampleMeta = computed(() =>
@@ -649,21 +681,37 @@ const activeFaultCount = computed(() => activeTab.value?.activeFaultIds.length ?
 const activeTabModified = computed(() => isTabUserModified(activeTab.value));
 const isWorkspaceUserModified = computed(() => tabs.value.some((t) => isTabUserModified(t) || Boolean(t.isUserAdded)));
 
-type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector" | "rlvr" | "slm";
+type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector" | "rlvr" | "slm" | "preview";
+
+const isMarkdownTabActive = computed(
+  () => activeTab.value?.langSlug === "markdown" || Boolean(activeTab.value?.fileName.toLowerCase().endsWith(".md")),
+);
 
 const activeWorkbenchViews = computed(() => {
+  if (isMarkdownTabActive.value) {
+    return {
+      diagram: false,
+      simulation: false,
+      threeD: false,
+      inspector: false,
+      preview: true,
+      defaultView: "preview" as WorkbenchView,
+    };
+  }
   const wv = activeLangMeta.value?.workbenchViews;
   return {
     diagram: wv?.diagram ?? true,
     simulation: wv?.simulation ?? false,
     threeD: wv?.threeD ?? false,
     inspector: wv?.inspector ?? false,
+    preview: false,
     defaultView: (wv?.defaultView ?? "code") as WorkbenchView,
   };
 });
 
 function isViewSupportedForActiveLang(view: WorkbenchView): boolean {
   if (view === "code") return true;
+  if (view === "preview") return activeWorkbenchViews.value.preview;
   if (view === "rlvr" || view === "slm") return isSandboxRlvrSlmEnabled;
   if (view === "diagram") return activeWorkbenchViews.value.diagram;
   if (view === "simulation") return activeWorkbenchViews.value.simulation;
@@ -675,6 +723,7 @@ function isViewSupportedForActiveLang(view: WorkbenchView): boolean {
 function fallbackViewForActiveLang(): WorkbenchView {
   const pref = activeWorkbenchViews.value.defaultView;
   if (isViewSupportedForActiveLang(pref)) return pref;
+  if (activeWorkbenchViews.value.preview) return "preview";
   if (activeWorkbenchViews.value.diagram) return "diagram";
   if (activeWorkbenchViews.value.threeD) return "3d";
   if (activeWorkbenchViews.value.simulation) return "simulation";
@@ -1071,6 +1120,8 @@ const issueSummaryLabel = computed(() => {
 let stopDiagSub: (() => void) | null = null;
 let quickFixTimer: ReturnType<typeof setTimeout> | null = null;
 let autoVerifyTimer: ReturnType<typeof setTimeout> | null = null;
+let progressBarTimer: ReturnType<typeof setTimeout> | null = null;
+let suppressNextTabVerify = false;
 let codeActionRefreshToken = 0;
 let verifyReqSeq = 0;
 let lastQuickFixSig = "";
@@ -1178,6 +1229,9 @@ async function attachSharedDiagnostics(): Promise<void> {
     latestUriByFile.value = { ...latestUriByFile.value, [tab.fileName]: uri };
     diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: deduped };
     if (activeTab.value && tab.fileName === activeTab.value.fileName) {
+      if (deduped.length === 0) {
+        clearStaleSyntaxStageFromVerifyResult();
+      }
       scheduleQuickFixes(tab.fileName, uri, deduped);
     }
   });
@@ -1223,7 +1277,7 @@ function handleCodeChange(nextCode: string): void {
   } else {
     detectedHint.value = null;
   }
-  scheduleAutoVerify(250);
+  scheduleAutoVerify(350);
 }
 
 function handleUpdateProjectFile(fileName: string, nextContent: string): void {
@@ -1237,14 +1291,14 @@ function handleUpdateProjectFile(fileName: string, nextContent: string): void {
   if (tab && tab.code !== nextContent) {
     tab.code = nextContent;
     clearStaleSyntaxStageFromVerifyResult();
-    scheduleAutoVerify(250);
+    scheduleAutoVerify(80);
   }
 }
 
 function handleSelectProjectFile(fileName: string): void {
   const tab = tabs.value.find((t) => t.fileName === fileName);
   if (tab && tab.id !== activeTabId.value) {
-    activeTabId.value = tab.id;
+    selectTab(tab);
   }
 }
 
@@ -1265,14 +1319,15 @@ function handleActiveViewChange(view: string): void {
     view === "3d" ||
     view === "inspector" ||
     view === "rlvr" ||
-    view === "slm"
+    view === "slm" ||
+    view === "preview"
   ) {
     activeView.value = isViewSupportedForActiveLang(view) ? view : fallbackViewForActiveLang();
   }
 }
 
 function selectView(view: WorkbenchView): void {
-  if ((view === "rlvr" || view === "slm") && isSandboxRlvrSlmEnabled) {
+  if (((view === "rlvr" || view === "slm") && isSandboxRlvrSlmEnabled) || view === "preview") {
     eagerEditor.value = true;
   }
   const nextView = isViewSupportedForActiveLang(view) ? view : fallbackViewForActiveLang();
@@ -1280,6 +1335,14 @@ function selectView(view: WorkbenchView): void {
   if (nextView === "simulation" && !hasSimulatedCurrentModel.value) {
     hasSimulatedCurrentModel.value = true;
     simulateTriggerCount.value++;
+  }
+}
+
+function selectTab(tab: SandboxTab): void {
+  activeTabId.value = tab.id;
+  if (tab.langSlug === "markdown" || tab.fileName.toLowerCase().endsWith(".md")) {
+    eagerEditor.value = true;
+    activeView.value = "preview";
   }
 }
 
@@ -1625,6 +1688,7 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
       }
     }
     // Replace existing file tabs before switching to the new language example (+ companion stdlib/digital-thread tabs)
+    suppressNextTabVerify = true;
     tabs.value = [freshTab, ...companionTabs];
     activeTabId.value = freshTab.id;
     selectedLangSlug.value = meta.slug;
@@ -1872,6 +1936,21 @@ async function runVerifyAll(
   eagerEditor.value = true;
   verifyingMode.value = mode;
   verifying.value = true;
+  if (progressBarTimer) {
+    clearTimeout(progressBarTimer);
+    progressBarTimer = null;
+  }
+  if (mode === "full" || source === "cold" || source === "manual") {
+    showProgressBar.value = true;
+  } else {
+    showProgressBar.value = false;
+    progressBarTimer = setTimeout(() => {
+      progressBarTimer = null;
+      if (verifying.value && reqSeq === verifyReqSeq) {
+        showProgressBar.value = true;
+      }
+    }, 350);
+  }
   workerError.value = null;
   let verifyTimeoutHandle: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -1931,6 +2010,11 @@ async function runVerifyAll(
       clearTimeout(verifyTimeoutHandle);
     }
     if (reqSeq === verifyReqSeq) {
+      if (progressBarTimer) {
+        clearTimeout(progressBarTimer);
+        progressBarTimer = null;
+      }
+      showProgressBar.value = false;
       verifying.value = false;
     }
   }
@@ -1938,6 +2022,10 @@ async function runVerifyAll(
 
 watch(activeTabId, () => {
   scrollActiveTabIntoView();
+  if (suppressNextTabVerify) {
+    suppressNextTabVerify = false;
+    return;
+  }
   if (activeTab.value && editorMounted.value) {
     scheduleAutoVerify(120);
   }
@@ -2141,7 +2229,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   class="sb-tab"
                   :class="{ active: activeTab?.id === tab.id }"
                   :title="tab.fileName"
-                  @click="activeTabId = tab.id"
+                  @click="selectTab(tab)"
                 >
                   <LanguageFileIcon :lang="tab.langSlug" :size="18" class="sb-tab-icon" />
                   <span
@@ -2204,6 +2292,17 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
           <div class="sb-controls">
             <div class="sb-view-switch" role="tablist" aria-label="Workbench view">
+              <button
+                v-if="activeWorkbenchViews.preview"
+                type="button"
+                role="tab"
+                class="sb-view-btn"
+                :class="{ active: activeView === 'preview' }"
+                :aria-selected="activeView === 'preview'"
+                @click="selectView('preview')"
+              >
+                Preview
+              </button>
               <button
                 v-if="activeWorkbenchViews.diagram"
                 type="button"
@@ -2316,7 +2415,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 @click="verifierDrawerOpen = verifierTab === 'chat' ? true : !verifierDrawerOpen; if (verifierTab === 'chat') verifierTab = 'human'"
               >
                 <span class="sb-verifier-dot" aria-hidden="true" />
-                <span v-if="verifying">{{ verifyingMode === 'full' ? 'Verifying…' : 'Checking…' }}</span>
+                <span v-if="showProgressBar">{{ verifyingMode === 'full' ? 'Verifying…' : 'Checking…' }}</span>
                 <template v-else-if="totalIssueCount > 0 || fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null">
                   <span v-if="totalIssueCount > 0" class="sb-verifier-issue-count">
                     {{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}
@@ -2534,10 +2633,10 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
           <div
             class="sb-top-progress"
-            :class="{ 'is-active': verifying }"
+            :class="{ 'is-active': showProgressBar }"
             role="progressbar"
-            :aria-label="verifying ? 'Running live verification…' : 'WASM LSP Status'"
-            :aria-hidden="!verifying"
+            :aria-label="showProgressBar ? 'Running live verification…' : 'WASM LSP Status'"
+            :aria-hidden="!showProgressBar"
           >
             <div class="sb-top-progress-bar" />
           </div>

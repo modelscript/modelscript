@@ -106,6 +106,45 @@ export const IconPrimitiveInspector: React.FC<IconPrimitiveInspectorProps> = ({
   const textString = String(primitive["textString"] ?? "");
   const fontSize = Number(primitive["fontSize"] ?? 0);
   const horizontalAlignment = String(primitive["horizontalAlignment"] ?? "TextAlignment.Center");
+  const minPoints = type === "Polygon" ? 3 : 2;
+  const rawPoints = primitive["points"];
+  const points: [number, number][] = Array.isArray(rawPoints)
+    ? rawPoints.map((pt) => (Array.isArray(pt) ? [Number(pt[0]) || 0, Number(pt[1]) || 0] : [0, 0]))
+    : type === "Polygon"
+      ? [
+          [-20, -20],
+          [20, -20],
+          [0, 20],
+        ]
+      : [
+          [-20, 0],
+          [20, 0],
+        ];
+
+  const updatePoint = (ptIdx: number, coordIdx: 0 | 1, val: number) => {
+    if (!Number.isFinite(val)) return;
+    const nextPoints: [number, number][] = points.map((p, i) =>
+      i === ptIdx ? (coordIdx === 0 ? [val, p[1]] : [p[0], val]) : [p[0], p[1]],
+    );
+    onUpdate(primitiveIndex, { points: nextPoints });
+  };
+
+  const addPoint = () => {
+    const last = points[points.length - 1] ?? [0, 0];
+    const nextPoints: [number, number][] = [
+      ...points.map((p): [number, number] => [p[0], p[1]]),
+      [last[0] + 10, last[1]],
+    ];
+    onUpdate(primitiveIndex, { points: nextPoints });
+  };
+
+  const removePoint = (ptIdx: number) => {
+    if (points.length <= minPoints) return;
+    const nextPoints: [number, number][] = points
+      .filter((_, i) => i !== ptIdx)
+      .map((p): [number, number] => [p[0], p[1]]);
+    onUpdate(primitiveIndex, { points: nextPoints });
+  };
 
   const updateExtent = (pairIdx: 0 | 1, coordIdx: 0 | 1, val: number) => {
     if (!Number.isFinite(val)) return;
@@ -181,63 +220,134 @@ export const IconPrimitiveInspector: React.FC<IconPrimitiveInspectorProps> = ({
         <div>
           <div style={sectionLabelStyle}>Geometry</div>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <div>
-              <label style={fieldLabelStyle}>X1</label>
+            <label style={fieldLabelStyle}>
+              X1
               <input
                 type="number"
-                style={inputStyle}
+                style={{ ...inputStyle, marginTop: 2 }}
                 value={extent[0][0]}
                 onChange={(e) => updateExtent(0, 0, Number(e.target.value))}
               />
-            </div>
-            <div>
-              <label style={fieldLabelStyle}>Y1</label>
+            </label>
+            <label style={fieldLabelStyle}>
+              Y1
               <input
                 type="number"
-                style={inputStyle}
+                style={{ ...inputStyle, marginTop: 2 }}
                 value={extent[0][1]}
                 onChange={(e) => updateExtent(0, 1, Number(e.target.value))}
               />
-            </div>
-            <div>
-              <label style={fieldLabelStyle}>X2</label>
+            </label>
+            <label style={fieldLabelStyle}>
+              X2
               <input
                 type="number"
-                style={inputStyle}
+                style={{ ...inputStyle, marginTop: 2 }}
                 value={extent[1][0]}
                 onChange={(e) => updateExtent(1, 0, Number(e.target.value))}
               />
-            </div>
-            <div>
-              <label style={fieldLabelStyle}>Y2</label>
+            </label>
+            <label style={fieldLabelStyle}>
+              Y2
               <input
                 type="number"
-                style={inputStyle}
+                style={{ ...inputStyle, marginTop: 2 }}
                 value={extent[1][1]}
                 onChange={(e) => updateExtent(1, 1, Number(e.target.value))}
               />
-            </div>
-            <div>
-              <label style={fieldLabelStyle}>Rotation (°)</label>
+            </label>
+            <label style={fieldLabelStyle}>
+              Rotation (°)
               <input
                 type="number"
-                style={inputStyle}
+                style={{ ...inputStyle, marginTop: 2 }}
                 value={rotation}
                 onChange={(e) => onUpdate(primitiveIndex, { rotation: Number(e.target.value) || 0 })}
               />
-            </div>
+            </label>
             {type === "Rectangle" && (
-              <div>
-                <label style={fieldLabelStyle}>Corner Radius</label>
+              <label style={fieldLabelStyle}>
+                Corner Radius
                 <input
                   type="number"
                   min={0}
-                  style={inputStyle}
+                  style={{ ...inputStyle, marginTop: 2 }}
                   value={radius}
                   onChange={(e) => onUpdate(primitiveIndex, { radius: Math.max(0, Number(e.target.value) || 0) })}
                 />
-              </div>
+              </label>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Points / Vertices */}
+      {(type === "Line" || type === "Polygon") && (
+        <div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
+            <div style={{ ...sectionLabelStyle, marginBottom: 0 }}>Points / Vertices</div>
+            <button
+              type="button"
+              onClick={addPoint}
+              style={{
+                fontSize: 10.5,
+                fontWeight: 600,
+                padding: "2px 7px",
+                borderRadius: 4,
+                border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
+                background: "var(--ms-brand-soft, rgba(8, 145, 178, 0.12))",
+                color: "var(--ms-brand, #0891b2)",
+                cursor: "pointer",
+              }}
+            >
+              + Add Point
+            </button>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            {points.map((pt, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "24px 1fr 1fr auto",
+                  gap: 6,
+                  alignItems: "center",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontFamily: "var(--ms-font-mono, monospace)",
+                    color: "var(--ms-text-2, var(--color-fg-muted))",
+                  }}
+                >
+                  #{idx + 1}
+                </span>
+                <input
+                  type="number"
+                  aria-label={`Point ${idx + 1} X`}
+                  style={inputStyle}
+                  value={pt[0]}
+                  onChange={(e) => updatePoint(idx, 0, Number(e.target.value))}
+                />
+                <input
+                  type="number"
+                  aria-label={`Point ${idx + 1} Y`}
+                  style={inputStyle}
+                  value={pt[1]}
+                  onChange={(e) => updatePoint(idx, 1, Number(e.target.value))}
+                />
+                <IconButton
+                  icon={TrashIcon}
+                  size="small"
+                  variant="invisible"
+                  aria-label={`Remove point ${idx + 1}`}
+                  title="Remove point"
+                  disabled={points.length <= minPoints}
+                  onClick={() => removePoint(idx)}
+                />
+              </div>
+            ))}
           </div>
         </div>
       )}

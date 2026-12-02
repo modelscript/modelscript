@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -101,6 +103,7 @@ export const RinexPanel: React.FC<LanguagePanelProps> = ({
         doc: null as RinexDocument | null,
         satellites: [] as SatelliteGeometryInfo[],
         lints: [] as ReturnType<typeof lintRinex>,
+        hasExactEphemeris: false,
         error: undefined as string | undefined,
       };
     }
@@ -119,12 +122,14 @@ export const RinexPanel: React.FC<LanguagePanelProps> = ({
         }
       }
       const satellites = buildDisplaySatellites(doc, companionNav);
-      return { doc, satellites, lints, error: undefined };
+      const hasExactEphemeris = Boolean(doc.fileType === "N" || companionNav);
+      return { doc, satellites, lints, hasExactEphemeris, error: undefined };
     } catch (err) {
       return {
         doc: null,
         satellites: [],
         lints: [],
+        hasExactEphemeris: false,
         error: err instanceof Error ? err.message : String(err),
       };
     }
@@ -146,6 +151,121 @@ export const RinexPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc, computed.satellites, title, colorMode]);
+
+  const satelliteColumns = useMemo<PanelDataGridColumn<SatelliteGeometryInfo>[]>(
+    () => [
+      { key: "prn", label: "PRN", mono: true, sortValue: (s) => s.prn, render: (s) => <strong>{s.prn}</strong> },
+      {
+        key: "azimuthDeg",
+        label: "Azimuth (°)",
+        align: "right",
+        mono: true,
+        sortValue: (s) => s.azimuthDeg,
+        render: (s) => s.azimuthDeg.toFixed(1),
+      },
+      {
+        key: "elevationDeg",
+        label: "Elevation (°)",
+        align: "right",
+        mono: true,
+        sortValue: (s) => s.elevationDeg,
+        render: (s) => s.elevationDeg.toFixed(1),
+      },
+      {
+        key: "pseudorangeM",
+        label: "Pseudorange (m)",
+        align: "right",
+        mono: true,
+        sortValue: (s) => s.pseudorangeM,
+        render: (s) => s.pseudorangeM.toFixed(3),
+      },
+      {
+        key: "residualM",
+        label: "Residual (m)",
+        align: "right",
+        mono: true,
+        sortValue: (s) => s.residualM,
+        render: (s) => s.residualM.toFixed(4),
+      },
+    ],
+    [],
+  );
+
+  type EphemRow = RinexDocument["ephemerides"][number];
+  const ephemColumns = useMemo<PanelDataGridColumn<EphemRow>[]>(
+    () => [
+      { key: "prn", label: "PRN", mono: true, sortValue: (ep) => ep.prn, render: (ep) => <strong>{ep.prn}</strong> },
+      {
+        key: "toc",
+        label: "Toc",
+        mono: true,
+        sortValue: (ep) => formatRinexTimestamp(ep.toc),
+        render: (ep) => formatRinexTimestamp(ep.toc),
+      },
+      {
+        key: "sqrtA",
+        label: "sqrt(A)",
+        align: "right",
+        mono: true,
+        sortValue: (ep) => ep.sqrtA,
+        render: (ep) => ep.sqrtA.toFixed(4),
+      },
+      {
+        key: "e",
+        label: "Eccentricity",
+        align: "right",
+        mono: true,
+        sortValue: (ep) => ep.e,
+        render: (ep) => ep.e.toExponential(4),
+      },
+      {
+        key: "svHealth",
+        label: "Health",
+        align: "right",
+        mono: true,
+        sortValue: (ep) => ep.svHealth,
+        render: (ep) => ep.svHealth,
+      },
+    ],
+    [],
+  );
+
+  type EpochRow = RinexDocument["epochs"][number];
+  const epochColumns = useMemo<PanelDataGridColumn<EpochRow>[]>(
+    () => [
+      {
+        key: "timestamp",
+        label: "Epoch",
+        mono: true,
+        sortValue: (ep) => formatRinexTimestamp(ep.timestamp),
+        render: (ep) => <strong>{formatRinexTimestamp(ep.timestamp)}</strong>,
+      },
+      {
+        key: "epochFlag",
+        label: "Flag",
+        align: "right",
+        mono: true,
+        sortValue: (ep) => ep.epochFlag,
+        render: (ep) => ep.epochFlag,
+      },
+      {
+        key: "svCount",
+        label: "SVs",
+        align: "right",
+        mono: true,
+        sortValue: (ep) => ep.satellites.length,
+        render: (ep) => ep.satellites.length,
+      },
+      {
+        key: "prns",
+        label: "PRNs",
+        mono: true,
+        sortValue: (ep) => ep.satellites.map((s) => s.prn).join(" "),
+        render: (ep) => <span style={{ color: "var(--ms-text-2)" }}>{ep.satellites.map((s) => s.prn).join(" ")}</span>,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const doc = computed.doc;
@@ -213,109 +333,67 @@ export const RinexPanel: React.FC<LanguagePanelProps> = ({
       />
 
       {activeTab === "skyplot" && (
-        <PanelSvgStage
-          svg={svg}
-          onRevealLine={host.onRevealLine}
-          emptyMessage={computed.error ?? "Load a RINEX v2 (.obs / .nav / .rnx) file to render the GNSS skyplot."}
-        />
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          {computed.doc && !computed.hasExactEphemeris && computed.satellites.length > 0 && (
+            <div
+              role="status"
+              style={{
+                padding: "6px 12px",
+                fontSize: "11px",
+                color: "var(--ms-status-warn-fg, #d97706)",
+                background: "var(--ms-status-warn-bg, rgba(245,158,11,0.12))",
+                borderBottom: "1px solid var(--ms-status-warn-border, rgba(245,158,11,0.3))",
+                flexShrink: 0,
+              }}
+            >
+              Estimated satellite geometry — add a companion <code>.nav</code> ephemeris file for exact Az/El &amp;
+              pseudorange residuals.
+            </div>
+          )}
+          <PanelSvgStage
+            svg={svg}
+            onRevealLine={host.onRevealLine}
+            emptyMessage={computed.error ?? "Load a RINEX v2 (.obs / .nav / .rnx) file to render the GNSS skyplot."}
+          />
+        </div>
       )}
 
       {activeTab === "satellites" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>PRN</th>
-                <th style={{ padding: "5px 6px" }}>Azimuth (°)</th>
-                <th style={{ padding: "5px 6px" }}>Elevation (°)</th>
-                <th style={{ padding: "5px 6px" }}>Pseudorange (m)</th>
-                <th style={{ padding: "5px 6px" }}>Residual (m)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {computed.satellites.map((s, idx) => (
-                <tr
-                  key={`${s.prn}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{s.prn}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.azimuthDeg.toFixed(1)}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.elevationDeg.toFixed(1)}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.pseudorangeM.toFixed(3)}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.residualM.toFixed(4)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={computed.satellites}
+          columns={satelliteColumns}
+          rowKey={(s, idx) => `${s.prn}-${idx}`}
+          searchPlaceholder="Filter satellites by PRN…"
+          emptyMessage={computed.error ?? "No GNSS satellites parsed."}
+        />
       )}
 
-      {activeTab === "records" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          {computed.doc?.fileType === "N" ? (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-              <thead>
-                <tr
-                  style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}
-                >
-                  <th style={{ padding: "5px 6px" }}>PRN</th>
-                  <th style={{ padding: "5px 6px" }}>Toc</th>
-                  <th style={{ padding: "5px 6px" }}>sqrt(A)</th>
-                  <th style={{ padding: "5px 6px" }}>Eccentricity</th>
-                  <th style={{ padding: "5px 6px" }}>Health</th>
-                </tr>
-              </thead>
-              <tbody>
-                {computed.doc.ephemerides.map((ep, idx) => (
-                  <tr
-                    key={`${ep.prn}-${idx}`}
-                    style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{ep.prn}</td>
-                    <td style={{ padding: "4px 6px" }}>{formatRinexTimestamp(ep.toc)}</td>
-                    <td style={{ padding: "4px 6px" }}>{ep.sqrtA.toFixed(4)}</td>
-                    <td style={{ padding: "4px 6px" }}>{ep.e.toExponential(4)}</td>
-                    <td style={{ padding: "4px 6px" }}>{ep.svHealth}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-              <thead>
-                <tr
-                  style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}
-                >
-                  <th style={{ padding: "5px 6px" }}>Epoch</th>
-                  <th style={{ padding: "5px 6px" }}>Flag</th>
-                  <th style={{ padding: "5px 6px" }}>SVs</th>
-                  <th style={{ padding: "5px 6px" }}>PRNs</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(computed.doc?.epochs ?? []).map((ep, idx) => (
-                  <tr
-                    key={idx}
-                    style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                  >
-                    <td style={{ padding: "4px 6px", fontWeight: 600 }}>{formatRinexTimestamp(ep.timestamp)}</td>
-                    <td style={{ padding: "4px 6px" }}>{ep.epochFlag}</td>
-                    <td style={{ padding: "4px 6px" }}>{ep.satellites.length}</td>
-                    <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                      {ep.satellites.map((s) => s.prn).join(" ")}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
+      {activeTab === "records" &&
+        (computed.doc?.fileType === "N" ? (
+          <PanelDataGrid
+            rows={computed.doc.ephemerides}
+            columns={ephemColumns}
+            rowKey={(ep, idx) => `${ep.prn}-${ep.line}-${idx}`}
+            onRowClick={host.onRevealLine ? (ep) => host.onRevealLine?.(ep.line, ep.prn) : undefined}
+            searchPlaceholder="Filter navigation ephemerides by PRN or Toc…"
+            emptyMessage={computed.error ?? "No RINEX navigation ephemerides parsed."}
+          />
+        ) : (
+          <PanelDataGrid
+            rows={computed.doc?.epochs ?? []}
+            columns={epochColumns}
+            rowKey={(ep, idx) => `${ep.line}-${idx}`}
+            onRowClick={host.onRevealLine ? (ep) => host.onRevealLine?.(ep.line) : undefined}
+            searchPlaceholder="Filter observation epochs by timestamp or PRN…"
+            emptyMessage={computed.error ?? "No RINEX observation epochs parsed."}
+          />
+        ))}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -329,11 +407,13 @@ export const RinexPanel: React.FC<LanguagePanelProps> = ({
             computed.lints.map((d, idx) => (
               <div
                 key={`${d.code}-${idx}`}
+                onClick={d.line && host.onRevealLine ? () => host.onRevealLine?.(d.line, d.code) : undefined}
                 style={{
                   padding: "7px 10px",
                   borderRadius: "6px",
                   background: "var(--ms-bg-alt)",
                   border: "1px solid var(--ms-border)",
+                  cursor: d.line && host.onRevealLine ? "pointer" : "default",
                 }}
               >
                 <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>

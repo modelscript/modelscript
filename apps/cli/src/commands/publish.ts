@@ -58,13 +58,15 @@ async function fetchPackageStatus(apiUrl: string, pkgName: string, version: stri
 }
 
 export const Publish: CommandModule<{}, PublishArgs> = {
-  command: "publish <path>",
+  command: "publish [path]",
   describe: "Publish a library directory or single Modelica file to the ModelScript Package Registry",
   builder: ((yargs: Argv) => {
     return yargs
       .positional("path", {
-        demandOption: true,
-        description: "Path to the unzipped library directory (containing package.mo) or a single .mo file",
+        demandOption: false,
+        default: ".",
+        description:
+          "Path to the unzipped library directory (containing package.mo) or a single .mo file (defaults to cwd)",
         type: "string",
       })
       .option("signature", {
@@ -112,7 +114,7 @@ export const Publish: CommandModule<{}, PublishArgs> = {
       });
   }) as CommandModule<{}, PublishArgs>["builder"],
   handler: async (args) => {
-    const targetPath = path.resolve(args.path);
+    const targetPath = path.resolve(args.path ?? ".");
 
     if (!existsSync(targetPath)) {
       console.error(`Error: Path does not exist: ${targetPath}`);

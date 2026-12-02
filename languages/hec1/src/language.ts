@@ -24,6 +24,8 @@ export const hec1Language = language({
   },
   errorCodes: Hec1ErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Deck: ($) =>
       repeat(

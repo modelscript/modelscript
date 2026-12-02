@@ -6,7 +6,14 @@
 
 import { JedecErrorCode } from "../errors.js";
 import { formatHex16 } from "../parser/checksum.js";
-import type { JedecDiagnostic, JedecDocument, JedecSourceSpan } from "../types.js";
+import type {
+  JedecDiagnostic,
+  JedecDiagnosticRelatedInformation,
+  JedecDiagnosticTag,
+  JedecDocument,
+  JedecFuseBlock,
+  JedecSourceSpan,
+} from "../types.js";
 
 export { JedecErrorCode };
 
@@ -110,6 +117,10 @@ function pushDiag(
   spec: { code: number; id: string; rule: string; severity: "error" | "warning" | "info" },
   message: string,
   span: JedecSourceSpan,
+  extra?: {
+    tags?: JedecDiagnosticTag[] | undefined;
+    relatedInformation?: JedecDiagnosticRelatedInformation[] | undefined;
+  },
 ): void {
   const safeSpan = normalizeSpan(span);
   diags.push({
@@ -122,6 +133,10 @@ function pushDiag(
     column: safeSpan.column,
     startOffset: safeSpan.startOffset,
     endOffset: safeSpan.endOffset,
+    ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+      ? { relatedInformation: extra.relatedInformation }
+      : {}),
   });
 }
 
@@ -232,7 +247,8 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
 
   // 7. L fuse address bounds & overlapping fuse writes
   const fuseCount = doc.fuseCount;
-  const writtenMap = fuseCount !== undefined && fuseCount > 0 ? new Uint8Array(fuseCount) : undefined;
+  const writtenByBlock: Array<JedecFuseBlock | undefined> | undefined =
+    fuseCount !== undefined && fuseCount > 0 ? new Array<JedecFuseBlock | undefined>(fuseCount) : undefined;
 
   for (const block of doc.fuseBlocks) {
     const startAddr = block.address;
@@ -247,16 +263,21 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
       );
     }
 
-    if (writtenMap) {
+    if (writtenByBlock) {
       let overlapCount = 0;
       let firstOverlapAddr = -1;
+      let firstPrevBlock: JedecFuseBlock | undefined;
       const limit = Math.min(endAddr, fuseCount ?? 0);
       for (let addr = Math.max(0, startAddr); addr < limit; addr++) {
-        if (writtenMap[addr] === 1) {
-          if (firstOverlapAddr === -1) firstOverlapAddr = addr;
+        const prevBlock = writtenByBlock[addr];
+        if (prevBlock !== undefined) {
+          if (firstOverlapAddr === -1) {
+            firstOverlapAddr = addr;
+            firstPrevBlock = prevBlock;
+          }
           overlapCount++;
         } else {
-          writtenMap[addr] = 1;
+          writtenByBlock[addr] = block;
         }
       }
       if (overlapCount > 0) {
@@ -265,6 +286,19 @@ export function lintJedec(doc: JedecDocument, options?: JedecLintOptions): Jedec
           JedecErrorCode.OVERLAPPING_FUSE_WRITE,
           JedecErrorCode.OVERLAPPING_FUSE_WRITE.message(firstOverlapAddr, overlapCount),
           block.span,
+          firstPrevBlock
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Fuse ${firstOverlapAddr} was previously written by 'L${firstPrevBlock.address}' at line ${firstPrevBlock.span.line}.`,
+                    line: firstPrevBlock.span.line,
+                    col: firstPrevBlock.span.column,
+                    startOffset: firstPrevBlock.span.startOffset,
+                    endOffset: firstPrevBlock.span.endOffset,
+                  },
+                ],
+              }
+            : undefined,
         );
       }
     }

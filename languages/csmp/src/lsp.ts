@@ -11,6 +11,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { getCsmpSchemasFromLibraries, lookupCsmpBlockSchema } from "./catalog/library-package-adapter.js";
+import type { CsmpDiagnosticTag, CsmpRelatedLocation } from "./errors.js";
 import { lintCsmp, VALID_CSMP_METHODS } from "./lints/index.js";
 import { parseCsmpDeck } from "./parser/deck-parser.js";
 
@@ -54,8 +55,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: CsmpDiagnosticTag[] | undefined;
+  relatedInformation?: CsmpRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -214,8 +218,11 @@ export function validateCsmp(content: string, _uri: string = "model.csmp"): LspD
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      rule: d.rule,
       source: "modelscript-csmp",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

@@ -115,6 +115,9 @@ export interface IucrCifDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
   blockName?: string | undefined;
   tag?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }

@@ -66,6 +66,20 @@ export interface LspDiagnostic {
   code: string | number;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -76,6 +90,21 @@ export interface LspHover {
   range?: LspRange | undefined;
 }
 
+function trimmedLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 export function validateCcsds(content: string, filename?: string): LspDiagnostic[] {
   let doc: CcsdsDocument;
   try {
@@ -83,12 +112,10 @@ export function validateCcsds(content: string, filename?: string): LspDiagnostic
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(content),
         severity: 1,
         code: "M8200",
+        rule: "parse-error",
         source: "ccsds-parser",
         message: `Parse error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -100,6 +127,11 @@ export function validateCcsds(content: string, filename?: string): LspDiagnostic
     let sev: 1 | 2 | 3 | 4 = 1;
     if (d.severity === "warning") sev = 2;
     else if (d.severity === "info") sev = 3;
+
+    const relatedInformation = d.relatedInformation?.map((rel) => ({
+      ...rel,
+      ...((rel.uri ?? filename) ? { uri: rel.uri ?? filename } : {}),
+    }));
 
     return {
       range: {
@@ -116,6 +148,9 @@ export function validateCcsds(content: string, filename?: string): LspDiagnostic
       code: d.code,
       source: "ccsds-linter",
       message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
     };
   });
 }

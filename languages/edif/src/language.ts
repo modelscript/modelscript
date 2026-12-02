@@ -19,6 +19,8 @@ export const edifLanguage = language({
   },
   errorCodes: EdifErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     EdifFile: ($) =>
       seq(

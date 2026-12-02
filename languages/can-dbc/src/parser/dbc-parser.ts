@@ -496,6 +496,7 @@ export function parseDbc(source: string, filename?: string): DbcDocument {
     attributes,
     comments,
     baudrate,
+    rawText: source,
   };
 }
 

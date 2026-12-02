@@ -63,4 +63,29 @@ export const cActionHandlers: Record<string, (ctx: LspActionContext, params?: Ls
     const { lintC } = await import("./index.js");
     return lintC(text);
   }),
+  simulate_c: textAction(null, async (text, params) => {
+    const { simulateCRoutine } = await import("./index.js");
+    return simulateCRoutine(text, {
+      startTime: params?.startTime ?? 0,
+      stopTime: params?.stopTime ?? 1.0,
+      dt: params?.dt ?? 0.01,
+    });
+  }),
+  verify_c: textAction(null, async (text, params) => {
+    const { verifyCRoutine } = await import("./index.js");
+    return verifyCRoutine(text, params?.options as Parameters<typeof verifyCRoutine>[1]);
+  }),
+  lower_c_to_dae: textAction(null, async (text) => {
+    const { lowerCToDae, preprocessCSegment } = await import("./index.js");
+    const { DAEBuilder } = await import("@modelscript/runtime");
+    const prep = preprocessCSegment(text);
+    const builder = new DAEBuilder();
+    const lowered = lowerCToDae(builder, prep.lines, "c_model");
+    return {
+      equationCount: lowered.equationCount,
+      stateCount: lowered.stateVarIndices.length,
+      referencedPorts: Array.from(prep.referencedPorts),
+      assignedPorts: Array.from(prep.assignedPorts),
+    };
+  }),
 };

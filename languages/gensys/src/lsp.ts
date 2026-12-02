@@ -5,15 +5,52 @@ import { parseGensysDeck } from "./parser/index.js";
 import type { GensysModel } from "./types.js";
 
 import {
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
   LspSymbolKind,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+
+function firstNonEmptyLineSpan(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? "";
+    const trimmedEnd = line.trimEnd().length;
+    const firstNonWs = line.search(/\S/);
+    if (firstNonWs >= 0 && trimmedEnd > firstNonWs) {
+      return {
+        start: { line: i, character: firstNonWs },
+        end: { line: i, character: trimmedEnd },
+      };
+    }
+  }
+  const firstLineLen = lines[0]?.length ?? 1;
+  return {
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: Math.max(1, firstLineLen) },
+  };
+}
 
 function findLineAndCol(text: string, searchPattern: string): LspRange {
   const lines = text.split(/\r?\n/);
@@ -27,10 +64,7 @@ function findLineAndCol(text: string, searchPattern: string): LspRange {
       };
     }
   }
-  return {
-    start: { line: 0, character: 0 },
-    end: { line: 0, character: 1 },
-  };
+  return firstNonEmptyLineSpan(text);
 }
 
 /**
@@ -202,9 +236,10 @@ export function validateGensys(content: string): LspDiagnostic[] {
   } catch (err: unknown) {
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: firstNonEmptyLineSpan(content),
         severity: 1,
         code: "M1001",
+        rule: "syntax-error",
         source: "gensys",
         message: `GENSYS Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -215,18 +250,18 @@ export function validateGensys(content: string): LspDiagnostic[] {
   return diags.map((d) => {
     const match = d.message.match(/'([^']+)'/);
     const identifier = match ? match[1]! : "";
-    const range = identifier
-      ? findLineAndCol(content, identifier)
-      : {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        };
+    const range = identifier ? findLineAndCol(content, identifier) : firstNonEmptyLineSpan(content);
     return {
       range,
       severity: d.severity === "error" ? 1 : 2,
       code: d.code,
       source: "gensys",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

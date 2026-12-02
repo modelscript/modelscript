@@ -468,9 +468,13 @@ function deriveOutputStepPath(
     return existing ?? expected;
   }
   if (qifPath) {
+    const dir = dirnamePosix(qifPath);
     const stem = stemPosix(qifPath);
-    const expected = joinPosix(dirnamePosix(qifPath), `${stem}.step`);
-    const existing = stepFiles.find((s) => s === expected || stemPosix(s) === stem);
+    const expected = joinPosix(dir, `${stem}.step`);
+    const existing =
+      stepFiles.find((s) => s === expected || stemPosix(s) === stem) ??
+      stepFiles.find((s) => dirnamePosix(s) === dir) ??
+      (stepFiles.length === 1 ? stepFiles[0] : undefined);
     return existing ?? expected;
   }
   return stepFiles[0];

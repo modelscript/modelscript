@@ -62,8 +62,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -163,6 +177,34 @@ function findRocetsNeedleRange(cstIndex: RocetsCstIndex, needle: string): LspRan
   };
 }
 
+function offsetToPosition(content: string, offset: number): LspPosition {
+  const clamped = Math.max(0, Math.min(offset, content.length));
+  let line = 0;
+  let lineStart = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (content.charCodeAt(i) === 10) {
+      line++;
+      lineStart = i + 1;
+    }
+  }
+  return { line, character: clamped - lineStart };
+}
+
+function firstNonEmptyLineRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  const lineIdx = Math.max(
+    0,
+    lines.findIndex((l) => l.trim().length > 0),
+  );
+  const lt = lines[lineIdx] ?? "";
+  const startChar = Math.max(0, lt.search(/\S/));
+  const endChar = Math.max(startChar + 1, lt.trimEnd().length);
+  return {
+    start: { line: lineIdx, character: startChar },
+    end: { line: lineIdx, character: endChar },
+  };
+}
+
 /**
  * Validates a NASA ROCETS liquid rocket engine simulation deck and returns diagnostics.
  */
@@ -171,46 +213,63 @@ export function validateRocets(content: string, _uri: string = "engine.roc"): Ls
     const model = parseRocetsDeck(content);
     const diags = lintRocets(model);
     const cstIndex = buildRocetsCstIndex(content);
+    const firstEntry = cstIndex.entries[0];
 
     return diags.map((d) => {
-      let lineNum = d.line ? Math.max(0, d.line - 1) : 0;
-      const compId = d.componentId;
-      if (lineNum === 0 && compId) {
-        const found = cstIndex.entries.find((e) => e.text.includes(compId));
-        if (found) lineNum = found.row;
-      }
-      const entry = cstIndex.byRow.get(lineNum);
-      const lt = entry?.colLine ?? "";
-      let startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-      let endChar = 0;
-      if (!d.column && compId) {
-        const idx = lt.indexOf(compId);
-        if (idx >= 0) {
-          startChar = idx;
-          endChar = idx + compId.length;
+      let range: LspRange;
+      if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+        range = {
+          start: offsetToPosition(content, d.startOffset),
+          end: offsetToPosition(content, d.endOffset),
+        };
+      } else {
+        let lineNum = d.line ? Math.max(0, d.line - 1) : (firstEntry?.row ?? 0);
+        const compId = d.componentId;
+        if (!d.line && compId) {
+          const found = cstIndex.entries.find((e) => e.text.includes(compId));
+          if (found) lineNum = found.row;
         }
-      }
-      if (endChar <= startChar) {
-        endChar = entry?.endCol ?? startChar + 1;
+        const entry = cstIndex.byRow.get(lineNum);
+        const lt = entry?.colLine ?? "";
+        let startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
+        let endChar = d.endColumn ? Math.max(0, d.endColumn - 1) : 0;
+        const endLineNum = d.endLine ? Math.max(lineNum, d.endLine - 1) : lineNum;
+        if (!d.column && !d.endColumn && compId) {
+          const idx = lt.indexOf(compId);
+          if (idx >= 0) {
+            startChar = idx;
+            endChar = idx + compId.length;
+          }
+        }
+        if (endLineNum === lineNum && endChar <= startChar) {
+          endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+        }
+        range = {
+          start: { line: lineNum, character: startChar },
+          end: { line: endLineNum, character: endChar },
+        };
       }
 
       return {
-        range: {
-          start: { line: lineNum, character: startChar },
-          end: { line: lineNum, character: Math.max(startChar + 1, endChar) },
-        },
+        range,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-rocets",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
   } catch (err: unknown) {
     return [
       {
-        range: DEFAULT_RANGE,
+        range: firstNonEmptyLineRange(content),
         severity: 1,
         code: "M8000",
+        rule: "parse-error",
         source: "modelscript-rocets",
         message: `Failed to parse ROCETS engine deck: ${err instanceof Error ? err.message : String(err)}`,
       },

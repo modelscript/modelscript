@@ -173,13 +173,28 @@ function lintSystem(system: SimulinkSystem, diagnostics: SimulinkDiagnostic[]): 
   }
   for (const [name, list] of blocksByName.entries()) {
     if (list.length > 1) {
+      const firstBlock = list[0];
       const dupBlock = list[1] ?? list[0];
       diagnostics.push({
         code: "M7208",
+        rule: "duplicate-block-name",
         severity: "error",
         message: `Duplicate block name '${name}' found in subsystem scope '${system.name}'. Block names within a system must be unique.`,
         range: dupBlock?.range ?? DEFAULT_RANGE,
         blockName: name,
+        ...(firstBlock?.range
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous declaration of block '${name}'.`,
+                  line: firstBlock.range.startLine,
+                  col: firstBlock.range.startColumn,
+                  endLine: firstBlock.range.endLine,
+                  endCol: firstBlock.range.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     }
   }

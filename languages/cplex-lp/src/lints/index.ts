@@ -6,7 +6,7 @@
 
 import { CplexLpErrorCode, type CplexLpDiagnostic } from "../errors.js";
 import { parseCplexLp } from "../parser/lp-parser.js";
-import type { CplexLpModel } from "../types.js";
+import type { CplexLpModel, SourceLocation } from "../types.js";
 
 export { CplexLpErrorCode, type CplexLpDiagnostic } from "../errors.js";
 
@@ -51,10 +51,11 @@ export function lintCplexLp(model: CplexLpModel): CplexLpDiagnostic[] {
   }
 
   // LP3001: Duplicate constraint name & LP5001: Empty constraint
-  const seenConstraints = new Set<string>();
+  const seenConstraints = new Map<string, SourceLocation | undefined>();
   for (const con of model.constraints) {
     if (con.hasExplicitName) {
       if (seenConstraints.has(con.name)) {
+        const firstLoc = seenConstraints.get(con.name);
         diags.push({
           code: CplexLpErrorCode.DUPLICATE_CONSTRAINT_NAME.code,
           id: CplexLpErrorCode.DUPLICATE_CONSTRAINT_NAME.id,
@@ -63,9 +64,23 @@ export function lintCplexLp(model: CplexLpModel): CplexLpDiagnostic[] {
           message: CplexLpErrorCode.DUPLICATE_CONSTRAINT_NAME.message(con.name),
           location: con.location,
           symbol: con.name,
+          ...(firstLoc
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous constraint '${con.name}' declared here.`,
+                    startOffset: firstLoc.startOffset,
+                    endOffset: firstLoc.endOffset,
+                    line: firstLoc.line,
+                    col: firstLoc.column,
+                  },
+                ],
+              }
+            : {}),
         });
+      } else {
+        seenConstraints.set(con.name, con.location);
       }
-      seenConstraints.add(con.name);
     }
 
     const hasLinear = con.linearTerms.length > 0;
@@ -176,7 +191,7 @@ export function lintCplexLp(model: CplexLpModel): CplexLpDiagnostic[] {
       continue;
     }
 
-    const seenWeights = new Set<number>();
+    const seenWeights = new Map<number, SourceLocation | undefined>();
     for (const entry of sosCon.entries) {
       if (!Number.isFinite(entry.weight)) {
         diags.push({
@@ -192,6 +207,7 @@ export function lintCplexLp(model: CplexLpModel): CplexLpDiagnostic[] {
           symbol: entry.variable,
         });
       } else if (seenWeights.has(entry.weight)) {
+        const firstLoc = seenWeights.get(entry.weight);
         diags.push({
           code: CplexLpErrorCode.INVALID_SOS_WEIGHTS.code,
           id: CplexLpErrorCode.INVALID_SOS_WEIGHTS.id,
@@ -203,9 +219,22 @@ export function lintCplexLp(model: CplexLpModel): CplexLpDiagnostic[] {
           ),
           location: entry.location ?? sosCon.location,
           symbol: entry.variable,
+          ...(firstLoc
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous SOS entry with weight ${entry.weight} declared here.`,
+                    startOffset: firstLoc.startOffset,
+                    endOffset: firstLoc.endOffset,
+                    line: firstLoc.line,
+                    col: firstLoc.column,
+                  },
+                ],
+              }
+            : {}),
         });
       } else {
-        seenWeights.add(entry.weight);
+        seenWeights.set(entry.weight, entry.location ?? sosCon.location);
       }
     }
   }
@@ -230,6 +259,7 @@ export function lintCplexLp(model: CplexLpModel): CplexLpDiagnostic[] {
         message: CplexLpErrorCode.UNREFERENCED_VARIABLE_DECLARATION.message(varName, sectionName),
         location: info.firstLocation,
         symbol: varName,
+        tags: ["unnecessary"],
       });
     }
   }

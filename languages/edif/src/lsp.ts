@@ -50,12 +50,26 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
   source: string;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -83,12 +97,36 @@ const DEFAULT_RANGE: LspRange = {
   end: { line: 0, character: 1 },
 };
 
-function spanToRange(span?: EdifSpan): LspRange {
+function computeFallbackEndChar(
+  lines: string[],
+  startLine: number,
+  startChar: number,
+  startOffset?: number,
+  endOffset?: number,
+): number {
+  const lineText = lines[startLine] ?? "";
+  const trimmedEnd = lineText.trimEnd().length;
+  if (startOffset !== undefined && endOffset !== undefined && endOffset > startOffset) {
+    return Math.min(Math.max(startChar + 1, trimmedEnd), startChar + (endOffset - startOffset));
+  }
+  const rest = lineText.slice(startChar);
+  const tokMatch = /^[A-Za-z0-9_&$-]+/.exec(rest);
+  if (tokMatch) {
+    return startChar + tokMatch[0].length;
+  }
+  return trimmedEnd > startChar ? trimmedEnd : Math.max(startChar + 1, lineText.length);
+}
+
+function spanToRange(span?: EdifSpan, lines?: string[]): LspRange {
   if (!span) return DEFAULT_RANGE;
   const startLine = Math.max(0, span.line - 1);
   const startChar = Math.max(0, span.column - 1);
   const endLine = span.endLine ? Math.max(startLine, span.endLine - 1) : startLine;
-  const endChar = span.endColumn ? Math.max(0, span.endColumn - 1) : startChar + 1;
+  const endChar = span.endColumn
+    ? Math.max(0, span.endColumn - 1)
+    : lines
+      ? computeFallbackEndChar(lines, startLine, startChar, span.startOffset, span.endOffset)
+      : startChar + Math.max(1, (span.endOffset ?? span.startOffset) - span.startOffset);
   return {
     start: { line: startLine, character: startChar },
     end: { line: endLine, character: endLine === startLine ? Math.max(startChar + 1, endChar) : endChar },
@@ -101,11 +139,16 @@ function spanToRange(span?: EdifSpan): LspRange {
 export function validateEdif(content: string, _uri: string = "design.edf"): LspDiagnostic[] {
   const doc = parseEdif(content);
   const diags = lintEdif(doc);
+  const lines = content.split(/\r?\n/);
   return diags.map((d) => {
     const startLine = d.line ? Math.max(0, d.line - 1) : 0;
-    const startChar = d.column ? Math.max(0, d.column - 1) : 0;
+    const rawLine = lines[startLine] ?? "";
+    const firstNonWs = rawLine.search(/\S/);
+    const startChar = d.column ? Math.max(0, d.column - 1) : firstNonWs >= 0 ? firstNonWs : 0;
     const endLine = d.endLine ? Math.max(startLine, d.endLine - 1) : startLine;
-    const endChar = d.endColumn ? Math.max(0, d.endColumn - 1) : startChar + 1;
+    const endChar = d.endColumn
+      ? Math.max(0, d.endColumn - 1)
+      : computeFallbackEndChar(lines, startLine, startChar, d.startOffset, d.endOffset);
     return {
       range: {
         start: { line: startLine, character: startChar },
@@ -115,6 +158,11 @@ export function validateEdif(content: string, _uri: string = "design.edf"): LspD
       code: d.id,
       source: "modelscript-edif",
       message: d.message,
+      ...(d.rule !== undefined ? { rule: d.rule } : {}),
+      ...(d.tags !== undefined && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation !== undefined && d.relatedInformation.length > 0
+        ? { relatedInformation: d.relatedInformation }
+        : {}),
     };
   });
 }

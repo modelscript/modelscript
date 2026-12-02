@@ -7,12 +7,39 @@
 import { SwmmErrorCode } from "../errors.js";
 import type { SwmmDeck, SwmmRange } from "../types.js";
 
+export type SwmmDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SwmmRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SwmmDiagnostic {
   code: string;
   rule: string;
   severity: "error" | "warning" | "info";
   message: string;
   range: SwmmRange;
+  tags?: SwmmDiagnosticTag[] | undefined;
+  relatedInformation?: SwmmRelatedLocation[] | undefined;
+}
+
+function toRelatedLocation(message: string, range?: SwmmRange): SwmmRelatedLocation | undefined {
+  if (!range) return undefined;
+  return {
+    message,
+    ...(range.endOffset > range.startOffset ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
 }
 
 export function lintSwmm(deck: SwmmDeck): SwmmDiagnostic[] {
@@ -154,93 +181,114 @@ export function lintSwmm(deck: SwmmDeck): SwmmDiagnostic[] {
   const emittedDupNodes = new Set<string>();
   for (const dup of deck.duplicateNodes ?? []) {
     emittedDupNodes.add(`${dup.id}:${dup.range.startLine}`);
+    const origNode = deck.junctions.get(dup.id) ?? deck.outfalls.get(dup.id) ?? deck.storage.get(dup.id);
+    const prevRel = toRelatedLocation(`Previous declaration of node '${dup.id}'.`, origNode?.range);
     diags.push({
       code: SwmmErrorCode.DUPLICATE_NODE_ID.code,
       rule: SwmmErrorCode.DUPLICATE_NODE_ID.rule,
       severity: SwmmErrorCode.DUPLICATE_NODE_ID.severity,
       message: SwmmErrorCode.DUPLICATE_NODE_ID.message(dup.id),
       range: dup.range,
+      ...(prevRel ? { relatedInformation: [prevRel] } : {}),
     });
   }
-  const crossSectionNodeSeen = new Set<string>();
+  const crossSectionNodeSeen = new Map<string, SwmmRange>();
   for (const [id, j] of deck.junctions) {
-    crossSectionNodeSeen.add(id);
-    void j;
+    crossSectionNodeSeen.set(id, j.range);
   }
   for (const [id, o] of deck.outfalls) {
-    if (crossSectionNodeSeen.has(id) && !emittedDupNodes.has(`${id}:${o.range.startLine}`)) {
+    const prevRange = crossSectionNodeSeen.get(id);
+    if (prevRange && !emittedDupNodes.has(`${id}:${o.range.startLine}`)) {
+      const prevRel = toRelatedLocation(`Previous declaration of node '${id}'.`, prevRange);
       diags.push({
         code: SwmmErrorCode.DUPLICATE_NODE_ID.code,
         rule: SwmmErrorCode.DUPLICATE_NODE_ID.rule,
         severity: SwmmErrorCode.DUPLICATE_NODE_ID.severity,
         message: SwmmErrorCode.DUPLICATE_NODE_ID.message(id),
         range: o.range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     }
-    crossSectionNodeSeen.add(id);
+    if (!prevRange) crossSectionNodeSeen.set(id, o.range);
   }
   for (const [id, s] of deck.storage) {
-    if (crossSectionNodeSeen.has(id) && !emittedDupNodes.has(`${id}:${s.range.startLine}`)) {
+    const prevRange = crossSectionNodeSeen.get(id);
+    if (prevRange && !emittedDupNodes.has(`${id}:${s.range.startLine}`)) {
+      const prevRel = toRelatedLocation(`Previous declaration of node '${id}'.`, prevRange);
       diags.push({
         code: SwmmErrorCode.DUPLICATE_NODE_ID.code,
         rule: SwmmErrorCode.DUPLICATE_NODE_ID.rule,
         severity: SwmmErrorCode.DUPLICATE_NODE_ID.severity,
         message: SwmmErrorCode.DUPLICATE_NODE_ID.message(id),
         range: s.range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     }
-    crossSectionNodeSeen.add(id);
+    if (!prevRange) crossSectionNodeSeen.set(id, s.range);
   }
 
   // Check Duplicate Link IDs: M8207
   const emittedDupLinks = new Set<string>();
   for (const dup of deck.duplicateLinks ?? []) {
     emittedDupLinks.add(`${dup.id}:${dup.range.startLine}`);
+    const origLink =
+      deck.conduits.get(dup.id) ?? deck.pumps.get(dup.id) ?? deck.orifices.get(dup.id) ?? deck.weirs.get(dup.id);
+    const prevRel = toRelatedLocation(`Previous declaration of link '${dup.id}'.`, origLink?.range);
     diags.push({
       code: SwmmErrorCode.DUPLICATE_LINK_ID.code,
       rule: SwmmErrorCode.DUPLICATE_LINK_ID.rule,
       severity: SwmmErrorCode.DUPLICATE_LINK_ID.severity,
       message: SwmmErrorCode.DUPLICATE_LINK_ID.message(dup.id),
       range: dup.range,
+      ...(prevRel ? { relatedInformation: [prevRel] } : {}),
     });
   }
-  const crossSectionLinkSeen = new Set<string>();
-  for (const [id] of deck.conduits) crossSectionLinkSeen.add(id);
+  const crossSectionLinkSeen = new Map<string, SwmmRange>();
+  for (const [id, c] of deck.conduits) crossSectionLinkSeen.set(id, c.range);
   for (const [id, p] of deck.pumps) {
-    if (crossSectionLinkSeen.has(id) && !emittedDupLinks.has(`${id}:${p.range.startLine}`)) {
+    const prevRange = crossSectionLinkSeen.get(id);
+    if (prevRange && !emittedDupLinks.has(`${id}:${p.range.startLine}`)) {
+      const prevRel = toRelatedLocation(`Previous declaration of link '${id}'.`, prevRange);
       diags.push({
         code: SwmmErrorCode.DUPLICATE_LINK_ID.code,
         rule: SwmmErrorCode.DUPLICATE_LINK_ID.rule,
         severity: SwmmErrorCode.DUPLICATE_LINK_ID.severity,
         message: SwmmErrorCode.DUPLICATE_LINK_ID.message(id),
         range: p.range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     }
-    crossSectionLinkSeen.add(id);
+    if (!prevRange) crossSectionLinkSeen.set(id, p.range);
   }
   for (const [id, o] of deck.orifices) {
-    if (crossSectionLinkSeen.has(id) && !emittedDupLinks.has(`${id}:${o.range.startLine}`)) {
+    const prevRange = crossSectionLinkSeen.get(id);
+    if (prevRange && !emittedDupLinks.has(`${id}:${o.range.startLine}`)) {
+      const prevRel = toRelatedLocation(`Previous declaration of link '${id}'.`, prevRange);
       diags.push({
         code: SwmmErrorCode.DUPLICATE_LINK_ID.code,
         rule: SwmmErrorCode.DUPLICATE_LINK_ID.rule,
         severity: SwmmErrorCode.DUPLICATE_LINK_ID.severity,
         message: SwmmErrorCode.DUPLICATE_LINK_ID.message(id),
         range: o.range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     }
-    crossSectionLinkSeen.add(id);
+    if (!prevRange) crossSectionLinkSeen.set(id, o.range);
   }
   for (const [id, w] of deck.weirs) {
-    if (crossSectionLinkSeen.has(id) && !emittedDupLinks.has(`${id}:${w.range.startLine}`)) {
+    const prevRange = crossSectionLinkSeen.get(id);
+    if (prevRange && !emittedDupLinks.has(`${id}:${w.range.startLine}`)) {
+      const prevRel = toRelatedLocation(`Previous declaration of link '${id}'.`, prevRange);
       diags.push({
         code: SwmmErrorCode.DUPLICATE_LINK_ID.code,
         rule: SwmmErrorCode.DUPLICATE_LINK_ID.rule,
         severity: SwmmErrorCode.DUPLICATE_LINK_ID.severity,
         message: SwmmErrorCode.DUPLICATE_LINK_ID.message(id),
         range: w.range,
+        ...(prevRel ? { relatedInformation: [prevRel] } : {}),
       });
     }
-    crossSectionLinkSeen.add(id);
+    if (!prevRange) crossSectionLinkSeen.set(id, w.range);
   }
 
   // Check Outfalls: M8204
@@ -267,6 +315,7 @@ export function lintSwmm(deck: SwmmDeck): SwmmDiagnostic[] {
         severity: SwmmErrorCode.ISOLATED_NETWORK_NODE.severity,
         message: SwmmErrorCode.ISOLATED_NETWORK_NODE.message(id),
         range: j.range,
+        tags: ["unnecessary"],
       });
     }
 

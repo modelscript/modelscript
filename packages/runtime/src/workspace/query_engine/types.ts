@@ -11,6 +11,28 @@ import {
 } from "../../runtime.js";
 
 /**
+ * Secondary source location attached to a semantic lint diagnostic.
+ */
+export interface LintRelatedLocation {
+  /** Explanation of why this related location is relevant. */
+  message: string;
+  /** Optional target document URI. */
+  uri?: string | undefined;
+  /** Optional start character offset. */
+  startOffset?: number | undefined;
+  /** Optional end character offset. */
+  endOffset?: number | undefined;
+  /** Optional 1-indexed start line. */
+  line?: number | undefined;
+  /** Optional 1-indexed start column. */
+  col?: number | undefined;
+  /** Optional 1-indexed end line. */
+  endLine?: number | undefined;
+  /** Optional 1-indexed end column. */
+  endCol?: number | undefined;
+}
+
+/**
  * Raw diagnostic result returned by a `lint__*` semantic query hook before byte/offset
  * spans are resolved against the target `SymbolEntry`.
  */
@@ -27,6 +49,12 @@ export interface LintResult {
   field?: string | undefined;
   /** Optional numeric compiler error/lint code (e.g. `3001` for `M3001`). */
   code?: number | undefined;
+  /** Optional canonical rule slug. */
+  rule?: string | undefined;
+  /** Optional diagnostic tags (`"unnecessary"`, `"deprecated"`). */
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  /** Optional related source locations. */
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 /**
@@ -59,6 +87,12 @@ export interface LintDiagnostic {
   lintName: string;
   /** Optional numeric compiler error/lint code. */
   code?: number | undefined;
+  /** Optional canonical rule slug. */
+  rule?: string | undefined;
+  /** Optional diagnostic tags (`"unnecessary"`, `"deprecated"`). */
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  /** Optional related source locations. */
+  relatedInformation?: LintRelatedLocation[] | undefined;
 }
 
 /**

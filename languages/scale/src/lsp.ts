@@ -10,15 +10,16 @@ import {
   groupAllCstTokensByLine,
   LspSymbolKind,
   type CstNodeLike,
-  type LspDiagnostic,
   type LspDocumentSymbol,
   type LspHover,
   type LspPosition,
   type LspRange,
+  type LspDiagnostic as RuntimeLspDiagnostic,
 } from "@modelscript/runtime";
 import { buildKenoCadAssembly } from "./cad/keno-geometry.js";
 import { normalizeNuclideId, SCALE_NUCLIDE_DATA, SCALE_STANDARD_COMPOSITIONS } from "./catalog/scale-std-schemas.js";
 import { lowerScaleToDae } from "./dae/scale-to-dae.js";
+import type { ScaleDiagnosticTag, ScaleRelatedLocation } from "./errors.js";
 import { lintScale } from "./lints/index.js";
 import { parseScale } from "./parser/scale-parser.js";
 import { getScaleWasmParser } from "./parser/wasm-loader.js";
@@ -26,21 +27,53 @@ import { scaleToMcnp } from "./projections/scale-to-mcnp.js";
 import { scaleToModelica } from "./projections/scale-to-modelica.js";
 import { solveScaleDeck, type BatemanMethod } from "./solver/bateman-solver.js";
 
-export { LspSymbolKind, type LspDiagnostic, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+export interface LspDiagnostic extends RuntimeLspDiagnostic {
+  rule?: string | undefined;
+  tags?: ScaleDiagnosticTag[] | undefined;
+  relatedInformation?: ScaleRelatedLocation[] | undefined;
+}
+
+export { LspSymbolKind, type LspDocumentSymbol, type LspHover, type LspPosition, type LspRange };
+
+function firstNonEmptyScaleRange(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmed = raw.trimEnd();
+    if (trimmed.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmed.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
 
 export function validateScale(text: string): LspDiagnostic[] {
+  const rawLines = text.split(/\r?\n/);
   try {
     const syntaxDiags: LspDiagnostic[] = [];
     try {
       const cstTree = getScaleWasmParser().parse(text);
       for (const err of collectWasmSyntaxErrors(cstTree?.rootNode)) {
+        const startLine = Math.max(0, err.startLine - 1);
+        const startChar = Math.max(0, err.startColumn - 1);
+        const endLine = Math.max(startLine, err.endLine - 1);
+        let endChar = Math.max(0, err.endColumn - 1);
+        if (endLine === startLine && endChar <= startChar) {
+          const lineLen = (rawLines[startLine] ?? "").trimEnd().length;
+          endChar = Math.max(startChar + 1, lineLen);
+        }
         syntaxDiags.push({
           range: {
-            start: { line: Math.max(0, err.startLine - 1), character: Math.max(0, err.startColumn - 1) },
-            end: { line: Math.max(0, err.endLine - 1), character: Math.max(0, err.endColumn - 1) },
+            start: { line: startLine, character: startChar },
+            end: { line: endLine, character: endChar },
           },
           severity: 1,
           code: "SCL1001",
+          rule: "syntax-error",
           source: "scale-parser",
           message: err.message,
         });
@@ -50,25 +83,39 @@ export function validateScale(text: string): LspDiagnostic[] {
     }
 
     const deck = parseScale(text);
+    const fallbackRange = firstNonEmptyScaleRange(text);
     const semanticDiags: LspDiagnostic[] = lintScale(deck).map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
+      let range: LspRange;
+      if (d.range) {
+        const line = Math.max(0, d.range.startLine - 1);
+        const col = Math.max(0, d.range.startColumn - 1);
+        const endLine = Math.max(line, d.range.endLine - 1);
+        let endCol = Math.max(0, d.range.endColumn - 1);
+        if (endLine === line && endCol <= col) {
+          const lineLen = (rawLines[line] ?? "").trimEnd().length;
+          endCol = Math.max(col + 1, lineLen);
+        }
+        range = {
+          start: { line, character: col },
+          end: { line: endLine, character: endCol },
+        };
+      } else {
+        range = fallbackRange;
+      }
 
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range,
         severity: sev,
         code: d.code,
+        rule: d.rule,
         source: "scale-linter",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
 
@@ -77,9 +124,10 @@ export function validateScale(text: string): LspDiagnostic[] {
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: firstNonEmptyScaleRange(text),
         severity: 1,
         code: "SCL1001",
+        rule: "parse-error",
         source: "scale-parser",
         message: `SCALE parse error: ${errMsg}`,
       },

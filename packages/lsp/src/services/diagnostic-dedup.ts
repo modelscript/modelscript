@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getModelicaErrorCodeDef } from "@modelscript/modelica";
-import { Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
+import { Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, DiagnosticTag } from "vscode-languageserver";
 
 function isDigitsOnly(s: string): boolean {
   if (!s) return false;
@@ -270,6 +270,8 @@ export function tryDeduplicateOrMergeSemanticDiagnostic(
         existing.range = incoming.range;
       }
 
+      mergeDiagnosticMetadataInPlace(existing, incoming);
+
       if (lineIndex) {
         lineIndex.updateRange(existing, prevStartLine, prevEndLine);
       }
@@ -279,6 +281,66 @@ export function tryDeduplicateOrMergeSemanticDiagnostic(
   }
 
   return false;
+}
+
+function mergeTags(a?: DiagnosticTag[], b?: DiagnosticTag[]): DiagnosticTag[] | undefined {
+  if (!a?.length && !b?.length) return undefined;
+  const merged = new Set<DiagnosticTag>();
+  if (a) for (const t of a) merged.add(t);
+  if (b) for (const t of b) merged.add(t);
+  return merged.size > 0 ? Array.from(merged) : undefined;
+}
+
+function mergeRelatedInfo(
+  a?: DiagnosticRelatedInformation[],
+  b?: DiagnosticRelatedInformation[],
+): DiagnosticRelatedInformation[] | undefined {
+  if (!a?.length && !b?.length) return undefined;
+  const out: DiagnosticRelatedInformation[] = [];
+  const seen = new Set<string>();
+  for (const list of [a, b]) {
+    if (!list) continue;
+    for (const item of list) {
+      const key = `${item.location.uri}:${item.location.range.start.line}:${item.location.range.start.character}:${item.message}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(item);
+      }
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function mergeDiagnosticMetadataInPlace(target: Diagnostic, donor: Diagnostic): void {
+  const tags = mergeTags(target.tags, donor.tags);
+  if (tags) target.tags = tags;
+  const rel = mergeRelatedInfo(target.relatedInformation, donor.relatedInformation);
+  if (rel) target.relatedInformation = rel;
+  if (!target.codeDescription && donor.codeDescription) {
+    target.codeDescription = donor.codeDescription;
+  }
+  if (donor.data && typeof donor.data === "object") {
+    const tData = target.data && typeof target.data === "object" ? (target.data as Record<string, unknown>) : {};
+    target.data = { ...(donor.data as Record<string, unknown>), ...tData };
+  }
+}
+
+function rangeSpanSize(d: Diagnostic): number {
+  const lines = d.range.end.line - d.range.start.line;
+  return lines * 10000 + (d.range.end.character - d.range.start.character);
+}
+
+function getSemanticCategory(d: Diagnostic): string | null {
+  const rule =
+    typeof (d.data as { rule?: unknown } | undefined)?.rule === "string"
+      ? String((d.data as { rule: string }).rule).toLowerCase()
+      : "";
+  const code = String(d.code ?? "").toLowerCase();
+  const combined = `${rule} ${code}`;
+  if (/unreachable/.test(combined)) return "unreachable-code";
+  if (/dead[-_]?code|misra_2_2/.test(combined)) return "dead-code";
+  if (/unused[-_]?var/.test(combined)) return "unused-variable";
+  return null;
 }
 
 const SYNTAX_ERROR_CODES = new Set(["1001", "1002", "M1001", "M1002", "S1001", "S1002", "MSC-SYNTAX-ERROR", "ERROR"]);
@@ -309,6 +371,7 @@ function isGenericSyntaxMessage(message: string | undefined): boolean {
 export function deduplicateAllDiagnostics(diagnostics: Diagnostic[]): Diagnostic[] {
   const result: Diagnostic[] = [];
   const startBuckets = new Map<string, number[]>();
+  const startLineBuckets = new Map<number, number[]>();
 
   for (const d of diagnostics) {
     const startKey = `${d.range.start.line}:${d.range.start.character}`;
@@ -323,17 +386,25 @@ export function deduplicateAllDiagnostics(diagnostics: Diagnostic[]): Diagnostic
 
         if (sameEnd) {
           if (existing.message === d.message) {
+            const merged = { ...existing };
+            mergeDiagnosticMetadataInPlace(merged, d);
+            result[idx] = merged;
             isDup = true;
             break;
           }
           const existingIsGeneric = existing.message === "Syntax Error" || existing.message === "Syntax error";
           const dIsGeneric = d.message === "Syntax Error" || d.message === "Syntax error";
           if (existingIsGeneric && !dIsGeneric) {
-            result[idx] = d;
+            const merged = { ...d };
+            mergeDiagnosticMetadataInPlace(merged, existing);
+            result[idx] = merged;
             isDup = true;
             break;
           }
           if (!existingIsGeneric && dIsGeneric) {
+            const merged = { ...existing };
+            mergeDiagnosticMetadataInPlace(merged, d);
+            result[idx] = merged;
             isDup = true;
             break;
           }
@@ -358,6 +429,7 @@ export function deduplicateAllDiagnostics(diagnostics: Diagnostic[]): Diagnostic
           ) {
             chosen.range = { ...chosen.range, end: other.range.end };
           }
+          mergeDiagnosticMetadataInPlace(chosen, other);
           result[idx] = chosen;
           isDup = true;
           break;
@@ -369,8 +441,41 @@ export function deduplicateAllDiagnostics(diagnostics: Diagnostic[]): Diagnostic
           String(existing.code) === String(d.code) &&
           existing.message === d.message
         ) {
+          const merged = { ...existing };
+          mergeDiagnosticMetadataInPlace(merged, d);
+          result[idx] = merged;
           isDup = true;
           break;
+        }
+      }
+    }
+
+    // Collapse overlapping diagnostics on the same start line that share a canonical semantic category
+    // (e.g., C `UNREACHABLE_CODE` and `MISRA_2_1_UNREACHABLE_CODE`), keeping the wider span & merged metadata.
+    if (!isDup) {
+      const cat = getSemanticCategory(d);
+      if (cat) {
+        const lineBucket = startLineBuckets.get(d.range.start.line);
+        if (lineBucket) {
+          for (const idx of lineBucket) {
+            const existing = result[idx]!;
+            if (getSemanticCategory(existing) === cat) {
+              const pickIncoming = rangeSpanSize(d) > rangeSpanSize(existing);
+              const chosen = pickIncoming ? { ...d } : { ...existing };
+              const other = pickIncoming ? existing : d;
+              if (
+                chosen.severity === DiagnosticSeverity.Hint &&
+                other.severity &&
+                other.severity !== DiagnosticSeverity.Hint
+              ) {
+                chosen.severity = other.severity;
+              }
+              mergeDiagnosticMetadataInPlace(chosen, other);
+              result[idx] = chosen;
+              isDup = true;
+              break;
+            }
+          }
         }
       }
     }
@@ -382,6 +487,12 @@ export function deduplicateAllDiagnostics(diagnostics: Diagnostic[]): Diagnostic
         bucket.push(nextIdx);
       } else {
         startBuckets.set(startKey, [nextIdx]);
+      }
+      const lineBucket = startLineBuckets.get(d.range.start.line);
+      if (lineBucket) {
+        lineBucket.push(nextIdx);
+      } else {
+        startLineBuckets.set(d.range.start.line, [nextIdx]);
       }
     }
   }

@@ -24,7 +24,55 @@ function triangleArea3D(a: DxfPoint3D, b: DxfPoint3D, c: DxfPoint3D): number {
   return 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
 }
 
-function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, diags: DxfDiagnostic[]): void {
+interface DxfSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findDxfSpan(lines: string[] | null, line1Based: number, ...tokens: string[]): DxfSpan {
+  const safeLine = Math.max(1, line1Based);
+  if (!lines || safeLine > lines.length) {
+    const tok = tokens.find((t) => t.length > 0);
+    return {
+      line: safeLine,
+      column: 1,
+      endLine: safeLine,
+      endColumn: tok ? 1 + tok.length : 2,
+    };
+  }
+  const searchEnd = Math.min(lines.length, safeLine + 20);
+  for (const tok of tokens) {
+    if (!tok) continue;
+    for (let ln = safeLine; ln <= searchEnd; ln++) {
+      const raw = lines[ln - 1] ?? "";
+      const trimmed = raw.trim();
+      if (ln > safeLine && trimmed === "0") break;
+      if (trimmed.toUpperCase() === tok.toUpperCase()) {
+        const lead = raw.search(/\S/);
+        const col = (lead >= 0 ? lead : 0) + 1;
+        return { line: ln, column: col, endLine: ln, endColumn: col + trimmed.length };
+      }
+    }
+  }
+  const raw = lines[safeLine - 1] ?? "";
+  const trimmed = raw.trim();
+  const lead = raw.search(/\S/);
+  if (lead >= 0 && trimmed.length > 0) {
+    const col = lead + 1;
+    return { line: safeLine, column: col, endLine: safeLine, endColumn: col + trimmed.length };
+  }
+  return { line: safeLine, column: 1, endLine: safeLine, endColumn: Math.max(2, raw.trimEnd().length + 1) };
+}
+
+function lintEntity(
+  ent: DxfEntity,
+  doc: DxfDocument,
+  lines: string[] | null,
+  hasLayerTable: boolean,
+  diags: DxfDiagnostic[],
+): void {
   // DXF2001: Entity references undefined layer (layer "0" is always implicitly defined in DXF)
   if (hasLayerTable && ent.layer && ent.layer !== "0" && !doc.layers.has(ent.layer)) {
     const spec = DxfErrorCode.UNDEFINED_LAYER;
@@ -34,7 +82,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(ent.type, ent.layer),
-      line: ent.line,
+      ...findDxfSpan(lines, ent.line, ent.layer),
       entityType: ent.type,
       symbolName: ent.layer,
     });
@@ -50,7 +98,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ent.radius),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, String(ent.radius)),
           entityType: ent.type,
         });
       }
@@ -65,7 +113,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ent.radius),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, String(ent.radius)),
           entityType: ent.type,
         });
       }
@@ -80,7 +128,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ent.vertices.length),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.type),
           entityType: ent.type,
         });
       }
@@ -95,7 +143,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.type),
           entityType: ent.type,
         });
       }
@@ -112,7 +160,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.type),
           entityType: ent.type,
         });
       }
@@ -133,7 +181,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(detail),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.type),
           entityType: ent.type,
         });
       }
@@ -149,7 +197,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.type),
           entityType: ent.type,
         });
       }
@@ -166,7 +214,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ent.degree, ent.controlPoints.length),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, String(ent.degree), ent.type),
           entityType: ent.type,
         });
       }
@@ -182,7 +230,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ent.blockName || "<empty>"),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.blockName || ent.type),
           entityType: ent.type,
           symbolName: ent.blockName,
         });
@@ -195,7 +243,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
           rule: spec.rule,
           severity: spec.severity,
           message: spec.message(ent.blockName),
-          line: ent.line,
+          ...findDxfSpan(lines, ent.line, ent.type),
           entityType: ent.type,
           symbolName: ent.blockName,
         });
@@ -214,6 +262,7 @@ function lintEntity(ent: DxfEntity, doc: DxfDocument, hasLayerTable: boolean, di
 export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
   const doc = typeof docOrSource === "string" ? parseDxf(docOrSource) : docOrSource;
   const diags: DxfDiagnostic[] = [];
+  const lines = doc.source !== undefined ? doc.source.split(/\r?\n/) : null;
 
   // 1. Parse / Syntax errors (DXF1001, DXF1004)
   for (const err of doc.parseErrors) {
@@ -225,7 +274,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: err.message,
-      line: err.line,
+      ...findDxfSpan(lines, err.line),
     });
   }
 
@@ -239,7 +288,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(sec.name),
-        line: sec.startLine,
+        ...findDxfSpan(lines, sec.startLine, sec.name),
         symbolName: sec.name,
       });
     }
@@ -255,7 +304,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(),
-      line: lastLine,
+      ...findDxfSpan(lines, lastLine),
     });
   }
 
@@ -273,7 +322,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(rawVal),
-        line: entry.line,
+        ...findDxfSpan(lines, entry.line, rawVal),
         symbolName: "$INSUNITS",
       });
     }
@@ -288,7 +337,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(dup.name),
-      line: dup.line,
+      ...findDxfSpan(lines, dup.line, dup.name),
       symbolName: dup.name,
     });
   }
@@ -300,7 +349,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
       rule: spec.rule,
       severity: spec.severity,
       message: spec.message(dup.name),
-      line: dup.line,
+      ...findDxfSpan(lines, dup.line, dup.name),
       symbolName: dup.name,
     });
   }
@@ -315,7 +364,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
         rule: spec.rule,
         severity: spec.severity,
         message: spec.message(blk.name),
-        line: blk.line,
+        ...findDxfSpan(lines, blk.line, blk.name),
         symbolName: blk.name,
       });
     }
@@ -350,7 +399,7 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
               rule: spec.rule,
               severity: spec.severity,
               message: spec.message(cycle.join(" -> ")),
-              line: ent.line,
+              ...findDxfSpan(lines, ent.line, target),
               entityType: "INSERT",
               symbolName: target,
             });
@@ -375,11 +424,11 @@ export function lintDxf(docOrSource: DxfDocument | string): DxfDiagnostic[] {
   // 7. Entity-level lints (modelspace + inside blocks)
   const hasLayerTable = doc.layers.size > 0;
   for (const ent of doc.entities) {
-    lintEntity(ent, doc, hasLayerTable, diags);
+    lintEntity(ent, doc, lines, hasLayerTable, diags);
   }
   for (const blk of doc.blocks.values()) {
     for (const ent of blk.entities) {
-      lintEntity(ent, doc, hasLayerTable, diags);
+      lintEntity(ent, doc, lines, hasLayerTable, diags);
     }
   }
 

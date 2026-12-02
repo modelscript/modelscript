@@ -70,6 +70,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1: Error, 2: Warning, 3: Info, 4: Hint
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -166,6 +168,7 @@ export function validateCgmes(xmlSource: string): LspDiagnostic[] {
         range,
         severity: 1,
         code: "C1000",
+        rule: "xml-parse-error",
         source: "cgmes-parser",
         message: `XML Parsing Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -179,7 +182,12 @@ export function validateCgmes(xmlSource: string): LspDiagnostic[] {
   const rawLints = lintCgmesModel(model);
   for (const lint of rawLints) {
     let range: LspRange = fallbackRange;
-    if (lint.mRID) {
+    if (typeof lint.startOffset === "number" && typeof lint.endOffset === "number") {
+      range = {
+        start: offsetToLspPosition(xmlSource, lint.startOffset),
+        end: offsetToLspPosition(xmlSource, Math.max(lint.startOffset + 1, lint.endOffset)),
+      };
+    } else if (lint.mRID) {
       const stripped = lint.mRID.startsWith("#") ? lint.mRID.slice(1) : lint.mRID;
       const entry = index.byMrid.get(lint.mRID) ?? index.byMrid.get(stripped);
       if (entry) {
@@ -202,6 +210,8 @@ export function validateCgmes(xmlSource: string): LspDiagnostic[] {
       range,
       severity: sev,
       code: lint.code,
+      rule: lint.rule,
+      ...(lint.tags ? { tags: lint.tags } : {}),
       source: "cgmes-linter",
       message: lint.message,
     });

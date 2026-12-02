@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -54,6 +56,46 @@ export const RocetsPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.model]);
+
+  const modules = useMemo(() => Array.from(computed.model?.components?.values() ?? []), [computed.model]);
+  const streams = computed.model?.connections ?? [];
+
+  type ModuleRow = (typeof modules)[number];
+  const moduleColumns = useMemo<PanelDataGridColumn<ModuleRow>[]>(
+    () => [
+      { key: "id", label: "Module", mono: true, sortValue: (m) => m.id, render: (m) => <strong>{m.id}</strong> },
+      { key: "type", label: "Type", mono: true, sortValue: (m) => m.type, render: (m) => m.type },
+    ],
+    [],
+  );
+
+  type StreamRow = (typeof streams)[number];
+  const streamColumns = useMemo<PanelDataGridColumn<StreamRow>[]>(
+    () => [
+      {
+        key: "fromComponent",
+        label: "From",
+        mono: true,
+        sortValue: (s) => s.fromComponent,
+        render: (s) => s.fromComponent,
+      },
+      {
+        key: "toComponent",
+        label: "To",
+        mono: true,
+        sortValue: (s) => s.toComponent,
+        render: (s) => s.toComponent,
+      },
+      {
+        key: "fluid",
+        label: "Fluid",
+        mono: true,
+        sortValue: (s) => s.fluid ?? "",
+        render: (s) => <span style={{ color: "var(--ms-text-2)" }}>{s.fluid ?? "—"}</span>,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const mods = computed.model?.components?.size ?? 0;
@@ -113,59 +155,44 @@ export const RocetsPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "modules" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Module</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Array.from(computed.model?.components?.values() ?? []).map((m, idx) => (
-                <tr
-                  key={`${m.id}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{m.id}</td>
-                  <td style={{ padding: "4px 6px" }}>{m.type}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={modules}
+          columns={moduleColumns}
+          rowKey={(m, idx) => `${m.id}-${idx}`}
+          onRowClick={
+            host.onRevealLine && modules.some((m) => m.line)
+              ? (m) => {
+                  if (m.line) host.onRevealLine?.(m.line, m.id);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter ROCETS modules by ID or type…"
+          emptyMessage={computed.error ?? "No ROCETS modules parsed."}
+        />
       )}
 
       {activeTab === "streams" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>From</th>
-                <th style={{ padding: "5px 6px" }}>To</th>
-                <th style={{ padding: "5px 6px" }}>Fluid</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.model?.connections ?? []).map((s, idx) => (
-                <tr
-                  key={idx}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px" }}>{s.fromComponent}</td>
-                  <td style={{ padding: "4px 6px" }}>{s.toComponent}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{s.fluid ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={streams}
+          columns={streamColumns}
+          rowKey={(s, idx) => `${s.fromComponent}-${s.toComponent}-${idx}`}
+          onRowClick={
+            host.onRevealLine && streams.some((s) => s.line)
+              ? (s) => {
+                  if (s.line) host.onRevealLine?.(s.line, s.fromComponent);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter fluid streams by module or fluid…"
+          emptyMessage={computed.error ?? "No fluid streams parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -176,22 +203,34 @@ export const RocetsPanel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No ROCETS lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const diagLine =
+                d.line ??
+                d.relatedInformation?.[0]?.line ??
+                (d.componentId ? computed.model?.components?.get(d.componentId)?.line : undefined);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  onClick={
+                    diagLine && host.onRevealLine
+                      ? () => host.onRevealLine?.(diagLine, d.componentId ?? d.id)
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: diagLine && host.onRevealLine ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

@@ -53,6 +53,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -135,19 +137,27 @@ export function validateArinc429(content: string, _uri: string = "bus.a429"): Ls
   const doc = parseArinc429(content);
   const diags = lintArinc429(doc);
   const cstIndex = buildArinc429CstLineIndex(content);
+  const rawLines = content.split(/\r?\n/);
 
   const items: LspDiagnostic[] = diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
-    const entry = cstIndex.byRow.get(lineIdx);
+    const startLineIdx = Math.max(0, d.line - 1);
+    const endLineIdx = Math.max(startLineIdx, (d.endLine ?? d.line) - 1);
+    const entry = cstIndex.byRow.get(endLineIdx);
+    const rawTrimmedEnd = (rawLines[endLineIdx] ?? "").trimEnd().length;
     const startChar = Math.max(0, d.column - 1);
-    const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === startLineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, entry?.endCol ?? rawTrimmedEnd);
     return {
       range: {
-        start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        start: { line: startLineIdx, character: startChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "modelscript-arinc429",
       message: d.message,
     };
@@ -158,8 +168,11 @@ export function validateArinc429(content: string, _uri: string = "bus.a429"): Ls
     for (const fd of formal.diagnostics) {
       const lineIdx = Math.max(0, fd.line - 1);
       const entry = cstIndex.byRow.get(lineIdx);
-      const startChar = entry?.startCol ?? 0;
-      const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+      const rawLine = rawLines[lineIdx] ?? "";
+      const leadWs = Math.max(0, rawLine.search(/\S/));
+      const trimmedEnd = rawLine.trimEnd().length;
+      const startChar = entry?.startCol ?? leadWs;
+      const endChar = Math.max(startChar + 1, entry?.endCol ?? trimmedEnd);
       items.push({
         range: {
           start: { line: lineIdx, character: startChar },
@@ -167,6 +180,7 @@ export function validateArinc429(content: string, _uri: string = "bus.a429"): Ls
         },
         severity: fd.severity === "error" ? 1 : 2,
         code: fd.code,
+        rule: fd.code.toLowerCase().replace(/_/g, "-"),
         source: "modelscript-arinc429-formal",
         message: fd.message,
       });

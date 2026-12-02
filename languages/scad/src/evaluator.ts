@@ -494,19 +494,40 @@ export class ScadEvaluator {
     }
 
     if (type === "ForStatement") {
-      const varNode = findChildByType(stmtNode, "IDENTIFIER");
-      const exprNode = findChildByType(stmtNode, "Expression");
-      const bodyNode = findChildByType(stmtNode, "Statement") ?? findChildByType(stmtNode, "BlockStatement");
-      if (varNode && exprNode && bodyNode) {
-        const bodyMod = findPrecedingModifier(stmtNode, bodyNode);
-        const rangeOrList = this.evaluateExpression(exprNode, scope);
-        const loopScope = new Scope(scope);
-        if (Array.isArray(rangeOrList)) {
-          for (const item of rangeOrList) {
-            loopScope.setVar(varNode.text.trim(), item);
-            this.evaluateStatement(bodyNode, loopScope, outSolids, bodyMod);
-          }
+      const bindings: Array<{ varName: string; rangeNode: ScadCstNode }> = [];
+      let bodyNode: ScadCstNode | null = null;
+      let pendingIdent: string | null = null;
+      for (let i = 0; i < stmtNode.childCount; i++) {
+        const c = stmtNode.child(i);
+        if (!c) continue;
+        if (c.type === "Statement" || c.type === "BlockStatement") {
+          bodyNode = c;
+          break;
         }
+        if (c.type === "IDENTIFIER") {
+          pendingIdent = c.text.trim();
+        } else if (pendingIdent && (c.type === "Expression" || c.type.endsWith("Expression"))) {
+          bindings.push({ varName: pendingIdent, rangeNode: c });
+          pendingIdent = null;
+        }
+      }
+      if (bindings.length > 0 && bodyNode) {
+        const bodyMod = findPrecedingModifier(stmtNode, bodyNode);
+        const runLoop = (idx: number, currentScope: Scope): void => {
+          if (idx >= bindings.length) {
+            this.evaluateStatement(bodyNode, currentScope, outSolids, bodyMod);
+            return;
+          }
+          const binding = bindings[idx]!;
+          const rangeOrList = this.evaluateExpression(binding.rangeNode, currentScope);
+          if (!Array.isArray(rangeOrList)) return;
+          const nextScope = new Scope(currentScope);
+          for (const item of rangeOrList) {
+            nextScope.setVar(binding.varName, item);
+            runLoop(idx + 1, nextScope);
+          }
+        };
+        runLoop(0, scope);
       }
       return;
     }

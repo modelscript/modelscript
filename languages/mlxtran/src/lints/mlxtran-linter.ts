@@ -7,7 +7,7 @@
  */
 
 import { type DiagnosticItem, MlxtranErrorCode } from "../errors.js";
-import type { MlxtranDocument } from "../types.js";
+import type { MlxtranDocument, MlxtranRange } from "../types.js";
 
 const BUILTIN_MATH_IDENTIFIERS = new Set([
   "t",
@@ -76,23 +76,44 @@ export function lintMlxtran(doc: MlxtranDocument): DiagnosticItem[] {
   }
 
   // Set of all LHS identifiers and state variables
-  const definedLhs = new Set<string>();
+  const definedLhs = new Map<string, MlxtranRange | undefined>();
   const definedStates = new Set<string>();
+  const derivativeEqByState = new Map<string, MlxtranRange | undefined>();
 
   for (const eq of model.equations) {
     // M9426: Duplicate equation definition
     if (definedLhs.has(eq.lhs)) {
+      const prevRange = definedLhs.get(eq.lhs);
       diagnostics.push({
         code: MlxtranErrorCode.DUPLICATE_EQUATION_DEFINITION.code,
         rule: MlxtranErrorCode.DUPLICATE_EQUATION_DEFINITION.rule,
         severity: MlxtranErrorCode.DUPLICATE_EQUATION_DEFINITION.severity,
         message: MlxtranErrorCode.DUPLICATE_EQUATION_DEFINITION.message(eq.lhs),
         range: eq.range,
+        ...(prevRange
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous definition of '${eq.lhs}' at line ${prevRange.startLine}.`,
+                  line: prevRange.startLine,
+                  col: prevRange.startColumn,
+                  endLine: prevRange.endLine,
+                  endCol: prevRange.endColumn,
+                  startOffset: prevRange.startOffset,
+                  endOffset: prevRange.endOffset,
+                },
+              ],
+            }
+          : {}),
       });
+    } else {
+      definedLhs.set(eq.lhs, eq.range);
     }
-    definedLhs.add(eq.lhs);
     if (eq.isDerivative && eq.stateName) {
       definedStates.add(eq.stateName);
+      if (!derivativeEqByState.has(eq.stateName)) {
+        derivativeEqByState.set(eq.stateName, eq.range);
+      }
     }
   }
 
@@ -165,6 +186,8 @@ export function lintMlxtran(doc: MlxtranDocument): DiagnosticItem[] {
         rule: MlxtranErrorCode.ORPHAN_DERIVATIVE.rule,
         severity: MlxtranErrorCode.ORPHAN_DERIVATIVE.severity,
         message: MlxtranErrorCode.ORPHAN_DERIVATIVE.message(st),
+        range: derivativeEqByState.get(st) ?? model.range,
+        tags: ["unnecessary"],
       });
     }
   }

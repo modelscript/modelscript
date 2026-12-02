@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { decryptSecretAtRest, encryptSecretAtRest } from "../../util/totp.js";
 import { BaseRepository } from "./base.js";
 import { generateRSAKeys } from "./user-lifecycle.js";
@@ -462,6 +463,9 @@ export class BotOAuthRepository extends BaseRepository {
     refreshToken?: string | null,
     expiresAt?: string | null,
   ): void {
+    if (isPublicDbModeEnabled()) {
+      return;
+    }
     this.db
       .prepare(
         `UPDATE oauth_accounts SET access_token = ?, refresh_token = COALESCE(?, refresh_token), expires_at = COALESCE(?, expires_at) WHERE user_id = ? AND provider = ?`,
@@ -477,11 +481,19 @@ export class BotOAuthRepository extends BaseRepository {
     refreshToken?: string | null,
     expiresAt?: string | null,
   ): void {
+    const publicDbMode = isPublicDbModeEnabled();
     this.db
       .prepare(
         `INSERT INTO oauth_accounts (user_id, provider, provider_user_id, access_token, refresh_token, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(userId, provider, providerUserId, accessToken ?? null, refreshToken ?? null, expiresAt ?? null);
+      .run(
+        userId,
+        provider,
+        providerUserId,
+        publicDbMode ? null : (accessToken ?? null),
+        publicDbMode ? null : (refreshToken ?? null),
+        publicDbMode ? null : (expiresAt ?? null),
+      );
   }
 
   unlinkOAuthAccount(userId: number, provider: string): void {

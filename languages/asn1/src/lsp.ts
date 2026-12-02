@@ -7,7 +7,8 @@
  */
 
 import { getAsn1SchemasFromLibraries, lookupAsn1ModelSchema } from "./catalog/library-package-adapter.js";
-import { lintAsn1 } from "./lints/index.js";
+import type { Asn1DiagnosticTag, Asn1RelatedLocation } from "./errors.js";
+import { lintAsn1, type Asn1Diagnostic } from "./lints/index.js";
 import { parseAsn1 } from "./parser/asn1-parser.js";
 import { computeWireSizeBounds } from "./solver/wire-analyzer.js";
 
@@ -63,8 +64,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Asn1DiagnosticTag[] | undefined;
+  relatedInformation?: Asn1RelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -121,17 +125,44 @@ function spanToRange(line: number, column: number, length = 1): LspRange {
   };
 }
 
+function diagToRange(d: Asn1Diagnostic, lines: string[]): LspRange {
+  const startLine = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+  const startLineText = lines[startLine] ?? "";
+  const startChar = Math.max(0, Math.min(d.column - 1, startLineText.length));
+  if (d.endLine !== undefined && d.endColumn !== undefined) {
+    const endLine = Math.min(Math.max(startLine, d.endLine - 1), Math.max(0, lines.length - 1));
+    const endLineText = lines[endLine] ?? "";
+    const rawEndChar = Math.max(0, Math.min(d.endColumn - 1, endLineText.length));
+    const endChar = endLine === startLine ? Math.max(startChar + 1, rawEndChar) : rawEndChar;
+    return {
+      start: { line: startLine, character: startChar },
+      end: { line: endLine, character: endChar },
+    };
+  }
+  const rest = startLineText.slice(startChar);
+  const tok = rest.match(/^[A-Za-z0-9_.-]+|^[^\s,;(){}]+/);
+  const endChar = Math.min(startLineText.length, startChar + (tok ? tok[0].length : 1));
+  return {
+    start: { line: startLine, character: startChar },
+    end: { line: startLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
 /**
  * Validates an ASN.1 source string and returns LSP-compatible diagnostics (`ASN11001`–`ASN15006`).
  */
 export function validateAsn1(source: string): LspDiagnostic[] {
   const diags = lintAsn1(source);
+  const lines = source.split(/\r?\n/);
   return diags.map((d) => ({
-    range: spanToRange(d.line, d.column, 4),
+    range: diagToRange(d, lines),
     severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
     code: d.code,
+    rule: d.rule,
     source: "asn1",
     message: d.message,
+    ...(d.tags ? { tags: d.tags } : {}),
+    ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
   }));
 }
 

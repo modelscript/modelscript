@@ -13,6 +13,7 @@ import { choice, field, language, repeat, semanticToken, seq } from "@modelscrip
 export const kicadGrammar = language({
   name: "KiCad",
   word: ($) => $.Symbol,
+  extras: () => [/\s+/],
   lsp: {
     folding: ["SExpr"],
     outline: ["SExpr"],

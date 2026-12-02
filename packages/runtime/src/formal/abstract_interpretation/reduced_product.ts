@@ -2,7 +2,9 @@
 
 import { Float64OctagonDBM, OCTAGON_INF, OCTAGON_INF_F64, OctagonDBM } from "../../analysis/octagon_dbm.js";
 import { ArraySegmentState } from "./array_segment_domain.js";
+import { CongruenceDomain, CongruenceEnv, CongruenceValue } from "./congruence_domain.js";
 import type { AbstractDomain } from "./domain.js";
+import { FloatErrorDomain, FloatErrorEnv, FloatErrorValue } from "./float_error_domain.js";
 import { NumericalInterval as Interval, IntervalDomain, IntervalEnvironment } from "./interval_domain.js";
 import { KnownBitsDomain, KnownBitsEnv, KnownBitsValue } from "./known_bits_domain.js";
 import { MemoryStoreDomain, MemoryStoreState } from "./memory_store_domain.js";
@@ -18,6 +20,8 @@ import { TypestateDomain, TypestateState } from "./typestate_domain.js";
  *   5. Field-Sensitive Points-To, Nullability & Allocation Typestate (`MemoryStoreState`)
  *   6. Bitwise Known-Bits & Modular Congruence (`KnownBitsEnv`)
  *   7. Multi-Protocol Resource Typestate (`TypestateState`)
+ *   8. Fluctuat-style Affine Real & Rounding-Error Bounds (`FloatErrorEnv`)
+ *   9. Linear Congruence Lattice `aℤ + b` (`CongruenceEnv`)
  */
 export class ReducedProductState {
   constructor(
@@ -30,6 +34,8 @@ export class ReducedProductState {
     public readonly memory: MemoryStoreState = MemoryStoreState.top(),
     public readonly knownBits: KnownBitsEnv = KnownBitsEnv.top(),
     public readonly typestate: TypestateState = TypestateState.top(),
+    public readonly floatErrors: FloatErrorEnv = FloatErrorEnv.top(),
+    public readonly congruence: CongruenceEnv = CongruenceEnv.top(),
   ) {}
 
   static top(maxVars: number = 32): ReducedProductState {
@@ -43,6 +49,8 @@ export class ReducedProductState {
       MemoryStoreState.top(),
       KnownBitsEnv.top(),
       TypestateState.top(),
+      FloatErrorEnv.top(),
+      CongruenceEnv.top(),
     );
   }
 
@@ -57,6 +65,8 @@ export class ReducedProductState {
       MemoryStoreState.top(),
       KnownBitsEnv.top(),
       TypestateState.top(),
+      FloatErrorEnv.top(),
+      CongruenceEnv.top(),
     );
   }
 
@@ -71,6 +81,8 @@ export class ReducedProductState {
       MemoryStoreState.bottom(),
       KnownBitsEnv.bottom(),
       TypestateState.bottom(),
+      FloatErrorEnv.bottom(),
+      CongruenceEnv.bottom(),
     );
     return s;
   }
@@ -83,7 +95,9 @@ export class ReducedProductState {
       this.tvpi.isBottomState ||
       this.memory.isBottom() ||
       this.knownBits.isBottomState ||
-      this.typestate.isBottomState
+      this.typestate.isBottomState ||
+      this.floatErrors.isBottomState ||
+      this.congruence.isBottomState
     );
   }
 
@@ -103,6 +117,8 @@ export class ReducedProductState {
       this.memory.clone(),
       this.knownBits.clone(),
       this.typestate.clone(),
+      this.floatErrors.clone(),
+      this.congruence.clone(),
     );
   }
 
@@ -138,6 +154,68 @@ export class ReducedProductState {
           const met = currIval.meet(kbIval);
           if (met.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
           if (!met.equals(currIval)) seededIntervals = seededIntervals.set(name, met);
+        }
+      }
+    }
+
+    // 0b. Congruence -> Intervals pre-tightening (tightens [lo, hi] to aℤ + b)
+    for (const [name, congVal] of this.congruence.entries()) {
+      if (congVal.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+      if (!congVal.isTop()) {
+        const currIval = seededIntervals.get(name);
+        const tightened = congVal.tightenInterval(currIval.low, currIval.high);
+        if (tightened.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+        const nextIval = new Interval(
+          tightened.low,
+          tightened.high,
+          currIval.canBeNaN,
+          currIval.canBeInf && (!Number.isFinite(tightened.low) || !Number.isFinite(tightened.high)),
+        );
+        if (!nextIval.equals(currIval)) seededIntervals = seededIntervals.set(name, nextIval);
+      }
+    }
+
+    // 0c. FloatError -> Intervals pre-tightening (syncs total bounds & NaN/Inf flags)
+    const intervalKeys = new Set<string>(seededIntervals.keys());
+    for (const [name, feVal] of this.floatErrors.entries()) {
+      if (feVal.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+      if (!feVal.isTop()) {
+        const hasExplicitIval = intervalKeys.has(name);
+        const currIval = seededIntervals.get(name);
+        if (feVal.hasFiniteRealRange()) {
+          const fLo = feVal.floatLo;
+          const fHi = feVal.floatHi;
+          if (!hasExplicitIval) {
+            const nextIval = new Interval(
+              fLo,
+              fHi,
+              feVal.canBeNaN,
+              feVal.canBeInf || !Number.isFinite(fLo) || !Number.isFinite(fHi),
+            );
+            seededIntervals = seededIntervals.set(name, nextIval);
+            intervalKeys.add(name);
+          } else {
+            const lo = Math.max(currIval.low, fLo);
+            const hi = Math.min(currIval.high, fHi);
+            if (lo > hi) return ReducedProductState.bottom(this.octagon.numVars);
+            const canBeNaN = currIval.canBeNaN || feVal.canBeNaN;
+            const canBeInf = currIval.canBeInf || feVal.canBeInf || !Number.isFinite(lo) || !Number.isFinite(hi);
+            const nextIval = new Interval(lo, hi, canBeNaN, canBeInf);
+            if (!nextIval.equals(currIval)) seededIntervals = seededIntervals.set(name, nextIval);
+          }
+        } else {
+          if (!feVal.canBeNaN && !feVal.canBeInf) {
+            return ReducedProductState.bottom(this.octagon.numVars);
+          }
+          if (!hasExplicitIval) {
+            seededIntervals = seededIntervals.set(
+              name,
+              new Interval(-Infinity, Infinity, feVal.canBeNaN, feVal.canBeInf),
+            );
+            intervalKeys.add(name);
+          } else if (!(currIval.canBeNaN && feVal.canBeNaN) && !(currIval.canBeInf && feVal.canBeInf)) {
+            return ReducedProductState.bottom(this.octagon.numVars);
+          }
         }
       }
     }
@@ -261,6 +339,52 @@ export class ReducedProductState {
       }
     }
 
+    // 5. Bidirectional Intervals <-> Congruence tightening after Octagon/TVPI closure
+    let tightenedCongruence = this.congruence;
+    for (const [name, ival] of tightenedEnv.entries()) {
+      if (ival.isConstant() && Number.isSafeInteger(ival.low) && (!isF64 || tightenedCongruence.has(name))) {
+        const curCong = tightenedCongruence.get(name);
+        const refinedCong = curCong.meet(CongruenceValue.const(ival.low));
+        if (refinedCong.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+        if (!refinedCong.equals(curCong)) tightenedCongruence = tightenedCongruence.set(name, refinedCong);
+      }
+    }
+    for (const [name, cong] of tightenedCongruence.entries()) {
+      if (!cong.isTop()) {
+        const currIval = tightenedEnv.get(name);
+        const reTightened = cong.tightenInterval(currIval.low, currIval.high);
+        if (reTightened.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+        const nextIval = new Interval(
+          reTightened.low,
+          reTightened.high,
+          currIval.canBeNaN,
+          currIval.canBeInf && (!Number.isFinite(reTightened.low) || !Number.isFinite(reTightened.high)),
+        );
+        if (!nextIval.equals(currIval)) tightenedEnv = tightenedEnv.set(name, nextIval);
+      }
+    }
+
+    // 6. Intervals -> FloatError tightening (syncs real/total bounds & NaN/Inf flags)
+    let tightenedFloatErrors = this.floatErrors;
+    for (const [name, ival] of tightenedEnv.entries()) {
+      if (tightenedFloatErrors.has(name)) {
+        const curFe = tightenedFloatErrors.get(name);
+        const refinedFe = curFe.meetWithInterval(ival);
+        if (refinedFe.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+        if (!refinedFe.equals(curFe)) tightenedFloatErrors = tightenedFloatErrors.set(name, refinedFe);
+        if (refinedFe.canBeNaN !== ival.canBeNaN || refinedFe.canBeInf !== ival.canBeInf) {
+          tightenedEnv = tightenedEnv.set(
+            name,
+            new Interval(ival.low, ival.high, ival.canBeNaN || refinedFe.canBeNaN, ival.canBeInf || refinedFe.canBeInf),
+          );
+        }
+      } else if (ival.canBeNaN) {
+        const feFromIval = FloatErrorValue.top(tightenedFloatErrors.defaultPrecision).meetWithInterval(ival);
+        if (feFromIval.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
+        tightenedFloatErrors = tightenedFloatErrors.set(name, feFromIval);
+      }
+    }
+
     return new ReducedProductState(
       tightenedEnv,
       this.octagon,
@@ -271,6 +395,8 @@ export class ReducedProductState {
       this.memory,
       tightenedKnownBits,
       this.typestate,
+      tightenedFloatErrors,
+      tightenedCongruence,
     );
   }
 }
@@ -285,6 +411,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
   private memoryDomain = new MemoryStoreDomain();
   private knownBitsDomain = new KnownBitsDomain();
   private typestateDomain = new TypestateDomain();
+  private floatErrorDomain = new FloatErrorDomain();
+  private congruenceDomain = new CongruenceDomain();
 
   constructor(private maxVars: number = 64) {}
 
@@ -307,7 +435,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       this.tvpiDomain.isTop(state.tvpi) &&
       this.memoryDomain.isTop(state.memory) &&
       this.knownBitsDomain.isTop(state.knownBits) &&
-      this.typestateDomain.isTop(state.typestate)
+      this.typestateDomain.isTop(state.typestate) &&
+      this.floatErrorDomain.isTop(state.floatErrors) &&
+      this.congruenceDomain.isTop(state.congruence)
     );
   }
 
@@ -381,7 +511,9 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       this.tvpiDomain.isLeq(a.tvpi, b.tvpi) &&
       this.memoryDomain.isLeq(a.memory, b.memory) &&
       this.knownBitsDomain.isLeq(a.knownBits, b.knownBits) &&
-      this.typestateDomain.isLeq(a.typestate, b.typestate)
+      this.typestateDomain.isLeq(a.typestate, b.typestate) &&
+      this.floatErrorDomain.isLeq(a.floatErrors, b.floatErrors) &&
+      this.congruenceDomain.isLeq(a.congruence, b.congruence)
     );
   }
 
@@ -396,6 +528,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     const joinedMemory = this.memoryDomain.join(a.memory, b.memory);
     const joinedKnownBits = this.knownBitsDomain.join(a.knownBits, b.knownBits);
     const joinedTypestate = this.typestateDomain.join(a.typestate, b.typestate);
+    const joinedFloatErrors = this.floatErrorDomain.join(a.floatErrors, b.floatErrors);
+    const joinedCongruence = this.congruenceDomain.join(a.congruence, b.congruence);
 
     // Merge array segment states
     const joinedArrays = new Map<string, ArraySegmentState>();
@@ -416,6 +550,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       joinedMemory,
       joinedKnownBits,
       joinedTypestate,
+      joinedFloatErrors,
+      joinedCongruence,
     );
     return res.reduce();
   }
@@ -442,6 +578,12 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     const meetTypestate = this.typestateDomain.meet(a.typestate, b.typestate);
     if (this.typestateDomain.isBottom(meetTypestate)) return this.bottom();
 
+    const meetFloatErrors = this.floatErrorDomain.meet(a.floatErrors, b.floatErrors);
+    if (this.floatErrorDomain.isBottom(meetFloatErrors)) return this.bottom();
+
+    const meetCongruence = this.congruenceDomain.meet(a.congruence, b.congruence);
+    if (this.congruenceDomain.isBottom(meetCongruence)) return this.bottom();
+
     const meetArrays = new Map<string, ArraySegmentState>();
     const allArrayKeys = new Set([...a.arraySegments.keys(), ...b.arraySegments.keys()]);
     for (const k of allArrayKeys) {
@@ -462,6 +604,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       meetMemory,
       meetKnownBits,
       meetTypestate,
+      meetFloatErrors,
+      meetCongruence,
     );
     return res.reduce();
   }
@@ -504,6 +648,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       }
     }
     const widenedTypestate = this.typestateDomain.widen(a.typestate, b.typestate, thresholds);
+    const widenedFloatErrors = this.floatErrorDomain.widen(a.floatErrors, b.floatErrors, thresholds);
+    const widenedCongruence = this.congruenceDomain.widen(a.congruence, b.congruence, thresholds);
 
     const widenedArrays = new Map<string, ArraySegmentState>();
     const allArrayKeys = new Set([...a.arraySegments.keys(), ...b.arraySegments.keys()]);
@@ -523,6 +669,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       widenedMemory,
       widenedKnownBits,
       widenedTypestate,
+      widenedFloatErrors,
+      widenedCongruence,
     );
   }
 
@@ -536,6 +684,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     const narrowedMemory = this.memoryDomain.narrow(a.memory, b.memory);
     const narrowedKnownBits = this.knownBitsDomain.narrow(a.knownBits, b.knownBits);
     const narrowedTypestate = this.typestateDomain.narrow(a.typestate, b.typestate);
+    const narrowedFloatErrors = this.floatErrorDomain.narrow(a.floatErrors, b.floatErrors);
+    const narrowedCongruence = this.congruenceDomain.narrow(a.congruence, b.congruence);
 
     return new ReducedProductState(
       narrowedIntervals,
@@ -547,6 +697,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
       narrowedMemory,
       narrowedKnownBits,
       narrowedTypestate,
+      narrowedFloatErrors,
+      narrowedCongruence,
     ).reduce();
   }
 
@@ -562,6 +714,8 @@ export class ReducedProductDomain implements AbstractDomain<ReducedProductState>
     if (!this.memoryDomain.equals(a.memory, b.memory)) return false;
     if (!this.knownBitsDomain.equals(a.knownBits, b.knownBits)) return false;
     if (!this.typestateDomain.equals(a.typestate, b.typestate)) return false;
+    if (!this.floatErrorDomain.equals(a.floatErrors, b.floatErrors)) return false;
+    if (!this.congruenceDomain.equals(a.congruence, b.congruence)) return false;
     const aligned = this.alignOctagons(a, b);
     const octEq = aligned.isF64
       ? aligned.octA.isLeq(aligned.octB) && aligned.octB.isLeq(aligned.octA)

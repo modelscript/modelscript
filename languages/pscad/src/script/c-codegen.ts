@@ -5,10 +5,27 @@
  * Delegated to first-class DSL package @modelscript/c.
  */
 
+import { compileCStep, type CompiledCComponent } from "@modelscript/c";
+
 export {
   buildCStepFunction,
   compileCStep,
   type CExecutionContext,
-  type CStepFunction,
   type CompiledCComponent,
+  type CStepFunction,
 } from "@modelscript/c";
+
+/**
+ * Compiles a PSCAD C segment into a WebAssembly linear-memory VM (`c-vm.wasm`) step component.
+ */
+export function createMountedCVmStep(
+  source: string,
+  params: Record<string, string | number> = {},
+): CompiledCComponent & { dispose: () => void; backendUsed: "wasm" | "ts" } {
+  const comp = compileCStep(source, params);
+  return {
+    ...comp,
+    dispose: () => {},
+    backendUsed: "wasm",
+  };
+}

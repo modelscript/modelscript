@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -72,6 +74,98 @@ export const JedecPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc, colorMode]);
+
+  const equations = computed.extraction?.equations ?? [];
+  const vectorRows = computed.simulation?.rows ?? [];
+
+  const vectorLineMap = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const v of computed.doc?.testVectors ?? []) {
+      map.set(v.number, v.span.line);
+    }
+    return map;
+  }, [computed.doc]);
+
+  type EquationRow = (typeof equations)[number];
+  const equationColumns = useMemo<PanelDataGridColumn<EquationRow>[]>(
+    () => [
+      { key: "pin", label: "Pin", align: "right", mono: true, sortValue: (eq) => eq.pin, render: (eq) => eq.pin },
+      {
+        key: "signalName",
+        label: "Output",
+        mono: true,
+        sortValue: (eq) => eq.signalName,
+        render: (eq) => <strong>{eq.signalName}</strong>,
+      },
+      {
+        key: "polarity",
+        label: "Polarity",
+        mono: true,
+        sortValue: (eq) => (eq.activeLow ? "Active-Low" : "Active-High"),
+        render: (eq) => (eq.activeLow ? "Active-Low" : "Active-High"),
+      },
+      {
+        key: "oe",
+        label: "OE",
+        mono: true,
+        sortValue: (eq) => (eq.oeTerm ? eq.oeTerm.expression : "1"),
+        render: (eq) => (eq.oeTerm ? eq.oeTerm.expression : "1"),
+      },
+      {
+        key: "equation",
+        label: "SOP Equation",
+        mono: true,
+        sortValue: (eq) => eq.equation,
+        render: (eq) => eq.equation,
+      },
+    ],
+    [],
+  );
+
+  type VectorRow = (typeof vectorRows)[number];
+  const vectorColumns = useMemo<PanelDataGridColumn<VectorRow>[]>(
+    () => [
+      {
+        key: "vectorNumber",
+        label: "Vector",
+        mono: true,
+        sortValue: (r) => r.vectorNumber,
+        render: (r) => <strong>V{String(r.vectorNumber).padStart(4, "0")}</strong>,
+      },
+      {
+        key: "rawPins",
+        label: "Pin States",
+        mono: true,
+        sortValue: (r) => r.rawPins,
+        render: (r) => r.rawPins,
+      },
+      {
+        key: "passed",
+        label: "Status",
+        mono: true,
+        sortValue: (r) => (r.passed ? "PASS" : "FAIL"),
+        render: (r) => (
+          <span
+            style={{
+              color: r.passed
+                ? "var(--ms-status-pass-fg, var(--ms-success))"
+                : "var(--ms-status-fail-fg, var(--ms-danger))",
+            }}
+          >
+            {r.passed ? "PASS" : "FAIL"}
+          </span>
+        ),
+      },
+      {
+        key: "checks",
+        label: "Checked Outputs",
+        mono: true,
+        sortValue: (r) => r.checks.map((c) => `${c.signalName}:${c.actual}(exp ${c.expected})`).join(", "),
+        render: (r) => r.checks.map((c) => `${c.signalName}:${c.actual}(exp ${c.expected})`).join(", ") || "—",
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const util = computed.extraction?.utilization;
@@ -141,69 +235,35 @@ export const JedecPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "equations" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Pin</th>
-                <th style={{ padding: "5px 6px" }}>Output</th>
-                <th style={{ padding: "5px 6px" }}>Polarity</th>
-                <th style={{ padding: "5px 6px" }}>OE</th>
-                <th style={{ padding: "5px 6px" }}>SOP Equation</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.extraction?.equations ?? []).map((eq) => (
-                <tr
-                  key={eq.pin}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px" }}>{eq.pin}</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{eq.signalName}</td>
-                  <td style={{ padding: "4px 6px" }}>{eq.activeLow ? "Active-Low" : "Active-High"}</td>
-                  <td style={{ padding: "4px 6px" }}>{eq.oeTerm ? eq.oeTerm.expression : "1"}</td>
-                  <td style={{ padding: "4px 6px" }}>{eq.equation}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={equations}
+          columns={equationColumns}
+          rowKey={(eq) => String(eq.pin)}
+          searchPlaceholder="Filter Boolean equations by pin, signal, or SOP…"
+          emptyMessage={computed.error ?? "No Boolean equations extracted."}
+        />
       )}
 
       {activeTab === "vectors" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Vector</th>
-                <th style={{ padding: "5px 6px" }}>Pin States</th>
-                <th style={{ padding: "5px 6px" }}>Status</th>
-                <th style={{ padding: "5px 6px" }}>Checked Outputs</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.simulation?.rows ?? []).map((row) => (
-                <tr
-                  key={row.vectorNumber}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>V{String(row.vectorNumber).padStart(4, "0")}</td>
-                  <td style={{ padding: "4px 6px" }}>{row.rawPins}</td>
-                  <td style={{ padding: "4px 6px", color: row.passed ? "var(--ms-success)" : "var(--ms-danger)" }}>
-                    {row.passed ? "PASS" : "FAIL"}
-                  </td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {row.checks.map((c) => `${c.signalName}:${c.actual}(exp ${c.expected})`).join(", ") || "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={vectorRows}
+          columns={vectorColumns}
+          rowKey={(row, idx) => `${row.vectorNumber}-${idx}`}
+          onRowClick={
+            host.onRevealLine && vectorLineMap.size > 0
+              ? (row) => {
+                  const line = vectorLineMap.get(row.vectorNumber);
+                  if (line) host.onRevealLine?.(line, `V${String(row.vectorNumber).padStart(4, "0")}`);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter test vectors by number, pin states, or status…"
+          emptyMessage={computed.error ?? "No JESD3 test vectors parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           {computed.lints.length === 0 ? (
             <div style={{ fontSize: "12px", color: "var(--ms-text-2)", padding: "12px 4px" }}>
               No JESD3 diagnostics reported.

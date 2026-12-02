@@ -164,6 +164,15 @@ export interface CimGeographicalRegion extends IdentifiedObject {
   regionId?: string | undefined;
 }
 
+export interface CgmesSourceLocation {
+  startOffset: number;
+  endOffset: number;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
 /** Complete in-memory representation of parsed CGMES / CIM profiles. */
 export interface CgmesModel {
   substations: Map<string, CgmesSubstation>;
@@ -189,4 +198,5 @@ export interface CgmesModel {
   perLengthImpedances?: Map<string, CimPerLengthImpedance> | undefined;
   controlAreas?: Map<string, CimControlArea> | undefined;
   regions?: Map<string, CimGeographicalRegion> | undefined;
+  sourceLocations?: Map<string, CgmesSourceLocation> | undefined;
 }

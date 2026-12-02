@@ -425,6 +425,7 @@ export function parseGeometry(text: string): HecRasGeometry {
     ...(junctions.length > 0 ? { junctions } : {}),
     crossSections,
     inlineStructures,
+    rawText: text,
   };
 }
 

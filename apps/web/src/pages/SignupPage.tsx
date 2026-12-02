@@ -93,6 +93,7 @@ export default function SignupPage() {
   const [authConfig, setAuthConfig] = useState<{
     airgapEnforced?: boolean;
     turnstileEnabled?: boolean;
+    turnstileSiteKey?: string;
     oauthProviders?: string[];
     oidcEnabled?: boolean;
     registrationMode?: string;
@@ -104,7 +105,8 @@ export default function SignupPage() {
   const navigate = useNavigate();
 
   const passwordStrength = evaluatePasswordStrength(password);
-  const rawTurnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined;
+  const rawTurnstileSiteKey =
+    authConfig?.turnstileSiteKey || (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined);
   const turnstileSiteKey =
     authConfig?.airgapEnforced || authConfig?.turnstileEnabled === false ? undefined : rawTurnstileSiteKey;
 

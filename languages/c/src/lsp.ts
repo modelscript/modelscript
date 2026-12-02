@@ -20,6 +20,16 @@ import { checkMisraEssentialTypes } from "./formal/misra-essential-types.js";
 import { verifyMisraSemanticRules } from "./formal/misra-semantic-checks.js";
 import { verifyCRoutine } from "./formal/verifier.js";
 import { lintCSource, type CDiagnostic, type CLintOptions } from "./lints/rules.js";
+import {
+  getStdCHeaderDeclarations,
+  getStdCHeaderDescription,
+  getStdCHeaderProfile,
+  getStdCHeaderSymbols,
+  getStdCHeaderUri,
+  isStdCHeader,
+  listStdCHeaders,
+  type CStdHeaderDeclaration,
+} from "./stdlib/index.js";
 
 /**
  * Replaces C preprocessor directive lines (`#include`, `#define`, etc.) with spaces
@@ -242,6 +252,8 @@ export interface LspDiagnostic {
   code: string | number;
   source: string;
   message: string;
+  tags?: (1 | 2)[] | undefined;
+  relatedInformation?: Array<{ location: LspLocation; message: string }> | undefined;
 }
 
 export interface LspHover {
@@ -258,6 +270,11 @@ export interface LspCompletionItem {
   detail?: string | undefined;
   documentation?: string | undefined;
   insertText?: string | undefined;
+}
+
+export interface LspLocation {
+  uri: string;
+  range: LspRange;
 }
 
 /**
@@ -283,24 +300,61 @@ export function validateC(
     const lineNum = Math.min(Math.max(0, (lint.line ?? 1) - 1), Math.max(0, lines.length - 1));
     const lineText = lines[lineNum] ?? "";
     let colNum = Math.max(0, Math.min((lint.col ?? 1) - 1, lineText.length));
-    while (colNum < lineText.length && (lineText[colNum] === " " || lineText[colNum] === "\t")) {
-      colNum++;
+    if (lint.endLine === undefined || lint.endCol === undefined) {
+      while (colNum < lineText.length && (lineText[colNum] === " " || lineText[colNum] === "\t")) {
+        colNum++;
+      }
     }
-    const tok = lineText.slice(colNum).match(/^[A-Za-z_][A-Za-z0-9_]*|^[0-9]+(?:\.[0-9]+)?|^[^\s;(){},]+/);
-    const endCol = Math.min(lineText.length, colNum + (tok ? tok[0].length : 1));
+    const endLineNum =
+      lint.endLine !== undefined
+        ? Math.min(Math.max(lineNum, lint.endLine - 1), Math.max(0, lines.length - 1))
+        : lineNum;
+    const endLineText = lines[endLineNum] ?? "";
+    let endCol: number;
+    if (lint.endCol !== undefined) {
+      endCol = Math.min(Math.max(endLineNum === lineNum ? colNum + 1 : 0, lint.endCol - 1), endLineText.length);
+    } else {
+      const tok = lineText.slice(colNum).match(/^[A-Za-z_][A-Za-z0-9_]*|^[0-9]+(?:\.[0-9]+)?|^[^\s;(){},]+/);
+      endCol = Math.min(lineText.length, colNum + (tok ? tok[0].length : 1));
+    }
     let sev: 1 | 2 | 3 | 4 = 1;
     if (lint.severity === "warning") sev = 2;
     else if (lint.severity === "info") sev = 3;
+    else if (lint.severity === "hint") sev = 4;
+
+    const tags = lint.tags
+      ?.map((t) => (t === "unnecessary" ? 1 : t === "deprecated" ? 2 : undefined))
+      .filter((t): t is 1 | 2 => t !== undefined);
+    const relatedInformation = lint.relatedInformation
+      ?.filter((rel) => rel.line !== undefined)
+      .map((rel) => {
+        const rLine = Math.min(Math.max(0, (rel.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        const rCol = Math.max(0, (rel.col ?? 1) - 1);
+        const rEndLine = Math.min(Math.max(rLine, (rel.endLine ?? rel.line ?? 1) - 1), Math.max(0, lines.length - 1));
+        const rEndCol = Math.max(rEndLine === rLine ? rCol + 1 : 0, (rel.endCol ?? rel.col ?? 1) - 1);
+        return {
+          location: {
+            uri: rel.uri ?? "",
+            range: {
+              start: { line: rLine, character: rCol },
+              end: { line: rEndLine, character: rEndCol },
+            },
+          },
+          message: rel.message,
+        };
+      });
 
     diags.push({
       range: {
         start: { line: lineNum, character: colNum },
-        end: { line: lineNum, character: endCol },
+        end: { line: endLineNum, character: endCol },
       },
       severity: sev,
       code: `M${lint.code}`,
       source: "c-linter",
       message: lint.message,
+      ...(tags && tags.length > 0 ? { tags } : {}),
+      ...(relatedInformation && relatedInformation.length > 0 ? { relatedInformation } : {}),
     });
   }
 
@@ -703,6 +757,65 @@ const C_KEYWORDS_HOVER: Record<string, string> = {
   sizeof: "`sizeof` — Compile-time byte size operator.",
 };
 
+function collectIncludedStdHeaders(source: string): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  const addHeader = (h: string) => {
+    if (seen.has(h) || !isStdCHeader(h)) return;
+    seen.add(h);
+    result.push(h);
+    const syms = getStdCHeaderSymbols(h);
+    if (syms?.includedStdHeaders) {
+      for (const dep of syms.includedStdHeaders) {
+        addHeader(dep);
+      }
+    }
+  };
+  for (const line of source.split(/\r?\n/)) {
+    const m = /^\s*#\s*include\s*<([^>]+)>/.exec(line);
+    if (m) addHeader(m[1]!.trim());
+  }
+  return result;
+}
+
+function findStdHeaderAtPosition(source: string, pos: LspPosition): { header: string; range: LspRange } | undefined {
+  const lines = source.split(/\r?\n/);
+  const line = lines[pos.line];
+  if (!line) return undefined;
+  const m = /^(\s*#\s*include\s*<)([^>]+)(>)/.exec(line);
+  if (!m) return undefined;
+  const header = m[2]!.trim();
+  if (!isStdCHeader(header)) return undefined;
+  const startChar = m[1]!.length;
+  const endChar = startChar + m[2]!.length;
+  return {
+    header,
+    range: {
+      start: { line: pos.line, character: startChar },
+      end: { line: pos.line, character: endChar },
+    },
+  };
+}
+
+function extractWordAtPosition(source: string, pos: LspPosition): string {
+  const lines = source.split(/\r?\n/);
+  if (pos.line >= lines.length) return "";
+  const line = lines[pos.line] ?? "";
+  const left = line.slice(0, pos.character).match(/[a-zA-Z_]\w*$/);
+  const right = line.slice(pos.character).match(/^[a-zA-Z_]\w*/);
+  if (!left && !right) return "";
+  return (left ? left[0] : "") + (right ? right[0] : "");
+}
+
+function findStdDeclInIncludedHeaders(source: string, word: string): CStdHeaderDeclaration | undefined {
+  for (const header of collectIncludedStdHeaders(source)) {
+    const decls = getStdCHeaderDeclarations(header);
+    const hit = decls.find((d) => d.name === word);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
 /**
  * Returns contextual hover documentation for the token under the cursor.
  */
@@ -711,6 +824,20 @@ export function getCHover(
   pos: LspPosition,
   cstTree?: { rootNode?: unknown } | null,
 ): LspHover | undefined {
+  const stdIncludeHit = findStdHeaderAtPosition(source, pos);
+  if (stdIncludeHit) {
+    const profile = getStdCHeaderProfile(stdIncludeHit.header) ?? "hosted";
+    const desc = getStdCHeaderDescription(stdIncludeHit.header) ?? "";
+    const declCount = getStdCHeaderDeclarations(stdIncludeHit.header).length;
+    return {
+      contents: {
+        kind: "markdown",
+        value: `### \`<${stdIncludeHit.header}>\`\n\n${desc}\n\n*Standard \`libc\` (${profile} profile, ${declCount} declarations)*`,
+      },
+      range: stdIncludeHit.range,
+    };
+  }
+
   let word = "";
   let hoverRange: LspRange | undefined;
 
@@ -727,13 +854,7 @@ export function getCHover(
   }
 
   if (!word) {
-    const lines = source.split(/\r?\n/);
-    if (pos.line >= lines.length) return undefined;
-    const line = lines[pos.line] ?? "";
-    const left = line.slice(0, pos.character).match(/[a-zA-Z_]\w*$/);
-    const right = line.slice(pos.character).match(/^[a-zA-Z_]\w*/);
-    if (!left && !right) return undefined;
-    word = (left ? left[0] : "") + (right ? right[0] : "");
+    word = extractWordAtPosition(source, pos);
     if (!word) return undefined;
   }
 
@@ -840,6 +961,22 @@ export function getCHover(
     };
   }
 
+  // Look up in included cleanroom libc headers
+  const stdDecl = findStdDeclInIncludedHeaders(source, word);
+  if (stdDecl) {
+    return {
+      contents: {
+        kind: "markdown",
+        value:
+          "```c\n" +
+          `${stdDecl.signature}\n` +
+          "```\n\n" +
+          `*Standard \`libc\` (${stdDecl.profile}) — \`<${stdDecl.header}>\`*`,
+      },
+      ...(hoverRange ? { range: hoverRange } : {}),
+    };
+  }
+
   return {
     contents: {
       kind: "markdown",
@@ -850,9 +987,25 @@ export function getCHover(
 }
 
 /**
- * Provides intelligent completion suggestions.
+ * Provides intelligent completion suggestions, including `#include <...>` headers
+ * and symbols from included cleanroom `libc` headers.
  */
-export function getCCompletions(_source: string, _pos: LspPosition): LspCompletionItem[] {
+export function getCCompletions(source: string, pos: LspPosition): LspCompletionItem[] {
+  const lines = source.split(/\r?\n/);
+  const linePrefix = (lines[pos.line] ?? "").slice(0, pos.character);
+  const incMatch = /^\s*#\s*include\s*<([^>]*)$/.exec(linePrefix);
+  if (incMatch) {
+    const typed = incMatch[1]!.trim().toLowerCase();
+    return listStdCHeaders()
+      .filter((h) => !typed || h.toLowerCase().startsWith(typed))
+      .map((h) => ({
+        label: h,
+        kind: 17, // File
+        detail: `libc (${getStdCHeaderProfile(h) ?? "hosted"})`,
+        documentation: getStdCHeaderDescription(h),
+      }));
+  }
+
   const items: LspCompletionItem[] = [
     { label: "int", kind: 14, detail: "Primitive 32-bit signed integer" },
     { label: "double", kind: 14, detail: "Primitive 64-bit IEEE float" },
@@ -868,7 +1021,91 @@ export function getCCompletions(_source: string, _pos: LspPosition): LspCompleti
     { label: "free", kind: 3, detail: "void free(void *ptr)" },
     { label: "memcpy", kind: 3, detail: "void *memcpy(void *dest, const void *src, size_t n)" },
   ];
+
+  const seen = new Set(items.map((i) => i.label));
+  for (const header of collectIncludedStdHeaders(source)) {
+    for (const decl of getStdCHeaderDeclarations(header)) {
+      if (seen.has(decl.name)) continue;
+      seen.add(decl.name);
+      const kind =
+        decl.kind === "function"
+          ? 3
+          : decl.kind === "struct"
+            ? 23
+            : decl.kind === "typedef"
+              ? 14
+              : decl.kind === "macro"
+                ? 21
+                : 6;
+      items.push({
+        label: decl.name,
+        kind,
+        detail: `${decl.signature} (<${decl.header}>)`,
+      });
+    }
+  }
+
   return items;
+}
+
+/**
+ * Resolves go-to-definition for `#include <...>` directives, local symbols, and
+ * symbols declared in included cleanroom `libc` headers.
+ */
+export function getCDefinition(
+  source: string,
+  pos: LspPosition,
+  uri = "file:///main.c",
+  cstTree?: { rootNode?: unknown } | null,
+): LspLocation | null {
+  const stdIncludeHit = findStdHeaderAtPosition(source, pos);
+  if (stdIncludeHit) {
+    return {
+      uri: getStdCHeaderUri(stdIncludeHit.header),
+      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+    };
+  }
+
+  let word = "";
+  const root = tryParseCWasm(source, cstTree);
+  if (root) {
+    const target = root.descendantForPosition({ row: pos.line, column: pos.character });
+    if (target) {
+      const candidate = target.text.trim();
+      if (/^[a-zA-Z_]\w*$/.test(candidate)) {
+        word = candidate;
+      }
+    }
+  }
+  if (!word) {
+    word = extractWordAtPosition(source, pos);
+  }
+  if (!word) return null;
+
+  // Check local document symbols first
+  const localSyms = getCDocumentSymbols(source, cstTree);
+  const localMatch = localSyms.find(
+    (s) => s.name === word || s.name.startsWith(`${word}(`) || s.name.includes(`(${word})`),
+  );
+  if (localMatch) {
+    return { uri, range: localMatch.selectionRange };
+  }
+
+  // Check included cleanroom libc headers
+  const stdDecl = findStdDeclInIncludedHeaders(source, word);
+  if (stdDecl) {
+    const lineIdx = Math.max(0, stdDecl.line - 1);
+    const colIdx = Math.max(0, stdDecl.col - 1);
+    return {
+      uri: getStdCHeaderUri(stdDecl.header),
+      range: {
+        start: { line: lineIdx, character: colIdx },
+        end: { line: lineIdx, character: colIdx + stdDecl.name.length },
+      },
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -897,5 +1134,9 @@ export class CLspService {
 
   getCompletions(source: string, pos: LspPosition): LspCompletionItem[] {
     return getCCompletions(source, pos);
+  }
+
+  getDefinition(source: string, pos: LspPosition, uri?: string): LspLocation | null {
+    return getCDefinition(source, pos, uri);
   }
 }

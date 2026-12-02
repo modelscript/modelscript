@@ -109,5 +109,7 @@ export interface RinexDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine: number;
+  endColumn: number;
   prn?: string | undefined;
 }

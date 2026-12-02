@@ -22,6 +22,8 @@ export const dynamoLanguage = language({
   },
   errorCodes: DynamoErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Model: ($) =>
       repeat(

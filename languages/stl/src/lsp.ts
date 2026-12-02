@@ -6,6 +6,7 @@ import { createWasmParserSync } from "../src-gen/bindings.js";
 import { lintStl } from "./lints/index.js";
 import { parseAsciiStl } from "./parser/ascii-parser.js";
 import { analyzeStlTopology, computeStlMassProperties } from "./solver/index.js";
+import type { StlDiagnosticTag, StlRelatedLocation } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -48,8 +49,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Information, 4 = Hint
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: StlDiagnosticTag[] | undefined;
+  relatedInformation?: StlRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -158,23 +162,33 @@ export function validateStl(
   const doc = parseAsciiStl(content);
   const diags = lintStl(doc);
   const cstIndex = buildStlCstIndex(content, cstTree);
+  const rawLines = content.split(/\r?\n/);
+  const maxLineIdx = Math.max(cstIndex.maxRow, rawLines.length - 1);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, Math.min(cstIndex.maxRow, (d.line || 1) - 1));
+    const lineIdx = Math.max(0, Math.min(maxLineIdx, (d.line || 1) - 1));
     const lineEntry = cstIndex.byRow.get(lineIdx);
+    const rawLine = rawLines[lineIdx] ?? "";
     const startChar = Math.max(0, (d.column || 1) - 1);
-    const endChar = Math.max(startChar + 1, lineEntry?.endCol ?? startChar + 1);
+    const endLineIdx = d.endLine ? Math.max(lineIdx, Math.min(maxLineIdx, d.endLine - 1)) : lineIdx;
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, lineEntry?.endCol ?? rawLine.trimEnd().length);
     const severity: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
 
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity,
       code: d.code,
+      rule: d.rule,
       source: "modelscript-stl",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

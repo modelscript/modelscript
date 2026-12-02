@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { ToughErrorCode } from "./errors.js";
 import { lintTough } from "./lints/index.js";
 import { parseTough } from "./parser/index.js";
 import type { ToughDeck } from "./types.js";
@@ -18,8 +19,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -36,33 +39,52 @@ export interface LspDocumentSymbol {
 }
 
 export function validateTough(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
+  const trimmedLineRange = (lineOneBased: number): LspRange => {
+    const l = Math.min(Math.max(0, lineOneBased - 1), Math.max(0, lines.length - 1));
+    const lt = lines[l] ?? "";
+    const firstNonWs = lt.search(/\S/);
+    const sChar = firstNonWs >= 0 ? firstNonWs : 0;
+    const eChar = Math.max(sChar + 1, lt.trimEnd().length);
+    return { start: { line: l, character: sChar }, end: { line: l, character: Math.min(lt.length, eChar) } };
+  };
+
   try {
-    const lines = text.split(/\r?\n/);
     const deck = parseTough(text);
     const diags = lintTough(deck);
     return diags.map((d) => {
-      const l = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
-      const lt = lines[l] ?? "";
-      let sChar = 0;
-      while (sChar < lt.length && (lt[sChar] === " " || lt[sChar] === "\t")) sChar++;
-      const tok = lt.slice(sChar).match(/^[^\s,;]+/);
+      const startLine = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+      const endLine = Math.min(Math.max(startLine, d.endLine - 1), Math.max(0, lines.length - 1));
+      const startLt = lines[startLine] ?? "";
+      const endLt = lines[endLine] ?? "";
+      const startChar = Math.min(Math.max(0, d.col - 1), startLt.length);
+      const endChar =
+        endLine === startLine
+          ? Math.min(Math.max(startChar + 1, d.endCol - 1), Math.max(startChar + 1, startLt.trimEnd().length))
+          : Math.min(Math.max(0, d.endCol - 1), endLt.length);
       return {
-        range: {
-          start: { line: l, character: sChar },
-          end: { line: l, character: Math.min(lt.length, sChar + (tok ? tok[0].length : 1)) },
-        },
+        range:
+          d.endCol > d.col || endLine > startLine
+            ? { start: { line: startLine, character: startChar }, end: { line: endLine, character: endChar } }
+            : trimmedLineRange(d.line),
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: `T${d.code}`,
+        rule: d.rule,
         source: "tough",
         message: d.message,
       };
     });
   } catch (err) {
+    const firstNonEmptyIdx = Math.max(
+      0,
+      lines.findIndex((l) => l.trim().length > 0),
+    );
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+        range: trimmedLineRange(firstNonEmptyIdx + 1),
         severity: 1,
-        code: "T8401",
+        code: `T${ToughErrorCode.PARSE_ERROR.code}`,
+        rule: ToughErrorCode.PARSE_ERROR.rule,
         source: "tough",
         message: err instanceof Error ? err.message : String(err),
       },

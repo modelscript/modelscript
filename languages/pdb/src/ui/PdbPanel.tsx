@@ -121,16 +121,49 @@ export const PdbPanel: React.FC<LanguagePanelProps> = ({
   const svg = useMemo(() => (computed.doc ? renderPdbBackboneSvg(computed.doc, yaw) : ""), [computed.doc, yaw]);
 
   const chains = useMemo(() => {
-    const map = new Map<string, { chainId: string; atoms: number; residues: Set<number> }>();
+    const map = new Map<string, { chainId: string; atoms: number; residues: Set<number>; line?: number | undefined }>();
     for (const a of computed.doc?.atoms ?? []) {
       const id = a.chainId || "A";
-      const entry = map.get(id) ?? { chainId: id, atoms: 0, residues: new Set<number>() };
+      const entry = map.get(id) ?? { chainId: id, atoms: 0, residues: new Set<number>(), line: a.range?.startLine };
+      if (entry.line === undefined && a.range?.startLine !== undefined) {
+        entry.line = a.range.startLine;
+      }
       entry.atoms++;
       entry.residues.add(a.resSeq);
       map.set(id, entry);
     }
     return Array.from(map.values());
   }, [computed.doc]);
+
+  type ChainRow = (typeof chains)[number];
+  const chainColumns = useMemo<PanelDataGridColumn<ChainRow>[]>(
+    () => [
+      {
+        key: "chainId",
+        label: "Chain",
+        mono: true,
+        sortValue: (ch) => ch.chainId,
+        render: (ch) => <strong>{ch.chainId}</strong>,
+      },
+      {
+        key: "residues",
+        label: "Residues",
+        align: "right",
+        mono: true,
+        sortValue: (ch) => ch.residues.size,
+        render: (ch) => ch.residues.size,
+      },
+      {
+        key: "atoms",
+        label: "Atoms",
+        align: "right",
+        mono: true,
+        sortValue: (ch) => ch.atoms,
+        render: (ch) => ch.atoms,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(
     () => [
@@ -206,29 +239,20 @@ export const PdbPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "chains" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Chain</th>
-                <th style={{ padding: "5px 6px" }}>Residues</th>
-                <th style={{ padding: "5px 6px" }}>Atoms</th>
-              </tr>
-            </thead>
-            <tbody>
-              {chains.map((ch) => (
-                <tr
-                  key={ch.chainId}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{ch.chainId}</td>
-                  <td style={{ padding: "4px 6px" }}>{ch.residues.size}</td>
-                  <td style={{ padding: "4px 6px" }}>{ch.atoms}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={chains}
+          columns={chainColumns}
+          rowKey={(ch) => ch.chainId}
+          onRowClick={
+            host.onRevealLine && chains.some((c) => c.line)
+              ? (ch) => {
+                  if (ch.line) host.onRevealLine?.(ch.line, ch.chainId);
+                }
+              : undefined
+          }
+          searchPlaceholder="Filter PDB chains by ID…"
+          emptyMessage={computed.error ?? "No PDB chains parsed."}
+        />
       )}
 
       {activeTab === "residues" && (
@@ -273,6 +297,13 @@ export const PdbPanel: React.FC<LanguagePanelProps> = ({
             ] as PanelDataGridColumn<NonNullable<typeof computed.doc>["atoms"][number]>[]
           }
           rowKey={(a, idx) => `${a.serial}-${idx}`}
+          onRowClick={
+            host.onRevealLine && (computed.doc?.atoms ?? []).some((a) => a.range?.startLine)
+              ? (a) => {
+                  if (a.range?.startLine) host.onRevealLine?.(a.range.startLine, a.name);
+                }
+              : undefined
+          }
           searchPlaceholder="Filter atoms by serial, name, residue, or chain…"
           emptyMessage="No PDB atoms parsed."
         />

@@ -2,6 +2,8 @@
 
 import assert from "node:assert";
 import { describe, it } from "node:test";
+import { isDarkAuthoredMarkup, prepareDiagramRenderModel } from "../src/canvas-render-normalize.js";
+import type { Graph, RenderDiagramInput } from "../src/canvas-types.js";
 import {
   adaptColorForDarkMode,
   adaptSvgColors,
@@ -519,6 +521,80 @@ describe("Dark Mode Perceptual Color Adaptation Engine", () => {
 
       const adapted = adaptX6Markup(markup, false) as any;
       assert.strictEqual(adapted.attrs.style, "fill: rgb(0, 0, 0);");
+    });
+
+    it("preserves dark-authored node.markup (e.g. GDSII die-shot and layer cards) when isDark is true", () => {
+      const darkGdsiiNodeMarkup = {
+        tagName: "svg",
+        attrs: { width: 640, height: 640, viewBox: "0 0 640 640" },
+        children: [
+          {
+            tagName: "rect",
+            attrs: { x: 0, y: 0, width: 640, height: 640, fill: "#0b1120", stroke: "#334155" },
+          },
+          {
+            tagName: "text",
+            textContent: "UNIT_RECT",
+            attrs: { x: 16, y: 26, fill: "#e2e8f0" },
+          },
+        ],
+      };
+
+      const lightCardMarkup = {
+        tagName: "svg",
+        attrs: { width: 240, height: 100, viewBox: "0 0 240 100" },
+        children: [
+          {
+            tagName: "rect",
+            attrs: { x: 0, y: 0, width: 240, height: 100, fill: "#ffffff", stroke: "#cbd5e1" },
+          },
+          {
+            tagName: "text",
+            textContent: "LightNode",
+            attrs: { x: 16, y: 26, fill: "#0f172a" },
+          },
+        ],
+      };
+
+      assert.strictEqual(isDarkAuthoredMarkup(darkGdsiiNodeMarkup), true);
+      assert.strictEqual(isDarkAuthoredMarkup(lightCardMarkup), false);
+
+      const mockGraph = {} as unknown as Graph;
+      const input: RenderDiagramInput = {
+        nodes: [
+          {
+            id: "gdsii_die_shot",
+            x: 40,
+            y: 40,
+            width: 640,
+            height: 640,
+            markup: darkGdsiiNodeMarkup,
+          },
+          {
+            id: "light_card",
+            x: 720,
+            y: 40,
+            width: 240,
+            height: 100,
+            markup: lightCardMarkup,
+          },
+        ],
+        edges: [],
+      };
+
+      const result = prepareDiagramRenderModel(mockGraph, input, true);
+      const gdsiiNode = result.nodes.find((n) => n.id === "gdsii_die_shot");
+      const lightNode = result.nodes.find((n) => n.id === "light_card");
+      assert.ok(gdsiiNode && lightNode);
+
+      const gdsiiChildren = (gdsiiNode.markup as { children: Array<{ attrs: Record<string, unknown> }> }).children;
+      assert.strictEqual(gdsiiChildren[0]?.attrs["fill"], "#0b1120");
+      assert.strictEqual(gdsiiChildren[1]?.attrs["fill"], "#e2e8f0");
+      assert.strictEqual(gdsiiChildren[1]?.attrs["style"], undefined);
+
+      const lightChildren = (lightNode.markup as { children: Array<{ attrs: Record<string, unknown> }> }).children;
+      assert.notStrictEqual(lightChildren[0]?.attrs["fill"], "#ffffff");
+      assert.ok(String(lightChildren[1]?.attrs["style"] ?? "").includes("paint-order"));
     });
   });
 });

@@ -6,7 +6,7 @@
 
 import { EslErrorCode, type EslDiagnostic } from "../errors.js";
 import { parseEsl } from "../parser/esl-parser.js";
-import type { EslBlock, EslDeclaration, EslExpr, EslProgram, EslStatement } from "../types.js";
+import type { EslBlock, EslExpr, EslProgram, EslStatement } from "../types.js";
 
 const BUILTIN_VARS = new Set<string>([
   "T",
@@ -208,7 +208,15 @@ export function lintEsl(program: EslProgram): EslDiagnostic[] {
     }
 
     // Build local scope and check ESL2001 (duplicate declaration)
-    const localSeen = new Map<string, EslDeclaration | { name: string }>();
+    const localSeen = new Map<
+      string,
+      {
+        name: string;
+        span?:
+          | { line: number; column: number; endLine: number; endColumn: number; startOffset: number; endOffset: number }
+          | undefined;
+      }
+    >();
     const scope = new Map<string, SymbolInfo>(parentScope);
     const constantNames = new Set<string>();
     for (const [k, v] of scope) {
@@ -217,7 +225,8 @@ export function lintEsl(program: EslProgram): EslDiagnostic[] {
 
     for (const param of block.parameters) {
       const key = param.name.toUpperCase();
-      if (localSeen.has(key)) {
+      const prior = localSeen.get(key);
+      if (prior) {
         diagnostics.push({
           code: EslErrorCode.DUPLICATE_DECLARATION.code,
           id: EslErrorCode.DUPLICATE_DECLARATION.id,
@@ -231,6 +240,21 @@ export function lintEsl(program: EslProgram): EslDiagnostic[] {
           startOffset: param.span.startOffset,
           endOffset: param.span.endOffset,
           symbolName: param.name,
+          ...(prior.span
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous declaration of '${prior.name}' in '${block.name}' defined here.`,
+                    startOffset: prior.span.startOffset,
+                    endOffset: prior.span.endOffset,
+                    line: prior.span.line,
+                    col: prior.span.column,
+                    endLine: prior.span.endLine,
+                    endCol: prior.span.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       } else {
         localSeen.set(key, param);
@@ -244,7 +268,8 @@ export function lintEsl(program: EslProgram): EslDiagnostic[] {
 
     for (const decl of block.declarations) {
       const key = decl.name.toUpperCase();
-      if (localSeen.has(key)) {
+      const prior = localSeen.get(key);
+      if (prior) {
         diagnostics.push({
           code: EslErrorCode.DUPLICATE_DECLARATION.code,
           id: EslErrorCode.DUPLICATE_DECLARATION.id,
@@ -258,6 +283,21 @@ export function lintEsl(program: EslProgram): EslDiagnostic[] {
           startOffset: decl.span.startOffset,
           endOffset: decl.span.endOffset,
           symbolName: decl.name,
+          ...(prior.span
+            ? {
+                relatedInformation: [
+                  {
+                    message: `Previous declaration of '${prior.name}' in '${block.name}' defined here.`,
+                    startOffset: prior.span.startOffset,
+                    endOffset: prior.span.endOffset,
+                    line: prior.span.line,
+                    col: prior.span.column,
+                    endLine: prior.span.endLine,
+                    endCol: prior.span.endColumn,
+                  },
+                ],
+              }
+            : {}),
         });
       } else {
         localSeen.set(key, decl);

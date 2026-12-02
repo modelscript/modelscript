@@ -160,7 +160,13 @@ export function buildCompositionAndAssociationEdges(
   symbolIdToNodeId: Map<SymbolId, string>,
   STRUCTURAL_KINDS: Set<string>,
   edges: PolyglotDiagramEdge[],
+  nodes: PolyglotDiagramNode[] = [],
 ): void {
+  const nodeParentById = new Map<string, string | undefined>();
+  for (const n of nodes) {
+    nodeParentById.set(n.id, n.parent);
+  }
+
   // Composition edges for PartUsage/PartDefinition children
   for (const sym of allSymbols) {
     if (sym.parentId === null) continue;
@@ -172,6 +178,8 @@ export function buildCompositionAndAssociationEdges(
     const parentNodeId = symbolIdToNodeId.get(sym.parentId);
     const childNodeId = symbolIdToNodeId.get(sym.id);
     if (!parentNodeId || !childNodeId) continue;
+    // Skip redundant self-containment arrow when child is already visually nested inside parentNodeId (e.g. IBD).
+    if (nodeParentById.get(childNodeId) === parentNodeId) continue;
 
     edges.push({
       id: `composition_${sym.id}`,
@@ -248,16 +256,17 @@ export function buildTypingAndSpecializationEdges(
   // "typed-by" edges from Usages to their Definitions
   for (const sym of allSymbols) {
     if (!USAGE_KINDS.has(sym.ruleName)) continue;
+    if (sym.ruleName === "PortUsage") continue;
 
     const usageNodeId = symbolIdToNodeId.get(sym.id);
-    if (!usageNodeId) continue;
+    if (!usageNodeId || usageNodeId.includes(".")) continue;
 
     const refChildren = refChildrenByParent.get(sym.id) ?? [];
     for (const refEntry of refChildren) {
       const resolved = resolveEntryTargets(refEntry);
       for (const target of resolved) {
         const defNodeId = symbolIdToNodeId.get(target.id);
-        if (!defNodeId || defNodeId === usageNodeId) continue;
+        if (!defNodeId || defNodeId === usageNodeId || defNodeId.includes(".")) continue;
 
         if (USAGE_KINDS.has(target.ruleName)) continue;
 

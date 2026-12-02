@@ -34,6 +34,8 @@ export const stlLanguage = language({
 
   errorCodes: StlErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     StlFile: ($) => repeat($["SolidBlock"]!),
 

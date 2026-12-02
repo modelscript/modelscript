@@ -15,6 +15,23 @@ import { DYR_MODEL_SCHEMAS } from "../parser/dyr-parser.js";
 import { analyzeSmallSignalStability } from "../solver/small-signal.js";
 import type { PsseCase, PsseDiagnostic, PsseDyrRecord, PsseLintOptions } from "../types.js";
 
+const PSSE_RULE_BY_CODE = new Map<string, string>(
+  Object.values(PsseErrorCode).map((entry) => [entry.code, entry.rule]),
+);
+
+function spanToRelatedLocation(
+  message: string,
+  span: { startOffset: number; endOffset: number; line: number; column: number } | undefined,
+): NonNullable<PsseDiagnostic["relatedInformation"]>[number] | undefined {
+  if (!span) return undefined;
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.line,
+    col: span.column,
+  };
+}
+
 /**
  * Validates a parsed PSS/E base case (and optional `.dyr` dynamics) and returns semantic diagnostics.
  * Supports tiered execution via `options.tier`: `"fast"` (<20ms keystroke checks), `"deep"` (default), or `"formal"`.
@@ -29,16 +46,27 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
     message: string,
     span?: { startOffset: number; endOffset: number; line: number; column: number },
     rigor?: "rigorous" | "float-sound" | "heuristic",
+    extra?: {
+      rule?: string | undefined;
+      tags?: PsseDiagnostic["tags"] | undefined;
+      relatedInformation?: PsseDiagnostic["relatedInformation"] | undefined;
+    },
   ) {
+    const rule = extra?.rule ?? PSSE_RULE_BY_CODE.get(code);
     diagnostics.push({
       severity,
       code,
+      ...(rule ? { rule } : {}),
       message,
       startOffset: span?.startOffset ?? 0,
       endOffset: span?.endOffset ?? 0,
       line: span?.line,
       column: span?.column,
       ...(rigor ? { rigor } : {}),
+      ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+      ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+        ? { relatedInformation: extra.relatedInformation }
+        : {}),
     });
   }
 
@@ -116,18 +144,22 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
   >();
 
   // 2. Validate Generator limits (P1002, P1003, P2006, P2008, P2009, P3001-P3003)
-  const genKeys = new Set<string>();
+  const genKeys = new Map<string, typeof c.header.span>();
   for (const g of c.generators) {
     const key = `${g.i}:${g.id}`;
     if (genKeys.has(key)) {
+      const rel = spanToRelatedLocation(`First declaration of generator '${g.id}' at bus ${g.i}.`, genKeys.get(key));
       addDiag(
         PsseErrorCode.DUPLICATE_EQUIPMENT_ID.severity,
         PsseErrorCode.DUPLICATE_EQUIPMENT_ID.code,
         PsseErrorCode.DUPLICATE_EQUIPMENT_ID.message(g.id, g.i),
         g.fieldSpans?.[1] ?? g.span,
+        undefined,
+        rel ? { relatedInformation: [rel] } : undefined,
       );
+    } else {
+      genKeys.set(key, g.fieldSpans?.[1] ?? g.span);
     }
-    genKeys.add(key);
 
     const hostBus = c.buses.get(g.i);
     if (!hostBus) {
@@ -330,19 +362,26 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
   };
 
   // 6. Validate Branches (P1001, P1003, P2006, P4001, P4002, P4004, P4005, P4006, P4007)
-  const branchKeys = new Set<string>();
+  const branchKeys = new Map<string, typeof c.header.span>();
   for (const br of c.branches) {
     const jAbs = Math.abs(br.j);
     const key = `${Math.min(br.i, jAbs)}:${Math.max(br.i, jAbs)}:${br.ckt}`;
     if (branchKeys.has(key)) {
+      const rel = spanToRelatedLocation(
+        `First declaration of branch ${br.i}-${jAbs} ckt '${br.ckt}'.`,
+        branchKeys.get(key),
+      );
       addDiag(
         PsseErrorCode.DUPLICATE_EQUIPMENT_ID.severity,
         PsseErrorCode.DUPLICATE_EQUIPMENT_ID.code,
         PsseErrorCode.DUPLICATE_EQUIPMENT_ID.branchMessage(br.i, jAbs, br.ckt),
         br.span,
+        undefined,
+        rel ? { relatedInformation: [rel] } : undefined,
       );
+    } else {
+      branchKeys.set(key, br.span);
     }
-    branchKeys.add(key);
 
     const fromBus = c.buses.get(br.i);
     const toBus = c.buses.get(jAbs);
@@ -715,7 +754,7 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
 
   // 10. Dynamic (.dyr) parameter hierarchy, ICONs, bounds, coupling & steady-state checks (P3004, P5001-P5020, P7001)
   if (c.dyr && c.dyr.records.length > 0) {
-    const slotCategories = new Set<string>();
+    const slotCategories = new Map<string, typeof c.header.span>();
     const genDynamicKeys = new Set<string>();
     const genRecordBySlot = new Map<string, PsseDyrRecord>();
     const excRecordBySlot = new Map<string, PsseDyrRecord>();
@@ -754,14 +793,21 @@ export function lintPsse(c: PsseCase, options?: PsseLintOptions): PsseDiagnostic
       // P5002: Duplicate slot assignment
       if (rec.category !== "user" && rec.category !== "relay") {
         if (slotCategories.has(catSlotKey)) {
+          const rel = spanToRelatedLocation(
+            `First dynamic ${rec.category} model assigned to (${rec.ibus}, '${slotId}').`,
+            slotCategories.get(catSlotKey),
+          );
           addDiag(
             PsseErrorCode.DYR_DUPLICATE_SLOT.severity,
             PsseErrorCode.DYR_DUPLICATE_SLOT.code,
             PsseErrorCode.DYR_DUPLICATE_SLOT.message(rec.category, rec.ibus, slotId),
             rec.span,
+            undefined,
+            rel ? { relatedInformation: [rel] } : undefined,
           );
+        } else {
+          slotCategories.set(catSlotKey, rec.span);
         }
-        slotCategories.add(catSlotKey);
       }
 
       // P5013 & P5018: ICON validValues & remote bus existence checks

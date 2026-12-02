@@ -39,6 +39,8 @@ export const verilogLanguage = language({
 
   conflicts: ($) => [[$["_OptionalElse"]!], [$["_OptionalTernary"]!, $["BinaryOp"]!]],
 
+  extras: () => [/\s+/],
+
   rules: {
     SourceFile: ($) => repeat(choice($["ModuleDeclaration"]!, $["Comment"]!)),
 

@@ -381,7 +381,7 @@ export function indexStepFileSync(ctx: DslIndexFileContext): void {
 
 const inFlightStepIndexes = new WeakMap<
   UnifiedWorkspace,
-  Map<string, { text: string; promise: Promise<SymbolIndex> }>
+  Map<string, { text: string; skipOcct: boolean; promise: Promise<SymbolIndex> }>
 >();
 
 const PMI_ONLY_STEP_ENTITY_TYPES = new Set([
@@ -452,6 +452,7 @@ export interface IndexStepDocumentOptions {
   serverDistBase?: string | null | undefined;
   linearDeflection?: number | undefined;
   angularDeflection?: number | undefined;
+  skipOcct?: boolean | undefined;
 }
 
 /**
@@ -472,12 +473,17 @@ export async function indexStepDocument(
   const buffer = typeof bufferOrText === "string" ? new TextEncoder().encode(bufferOrText) : bufferOrText;
   const text = typeof bufferOrText === "string" ? bufferOrText : new TextDecoder().decode(bufferOrText);
   const dataSection = extractStepGeometryCacheKey(text);
+  const skipOcct = Boolean(options?.skipOcct);
 
   const cachedIndexedText = workspace.getParsedModel<string>(uri, "indexedSourceText");
   const cachedSourceText = workspace.getParsedModel<string>(uri, "meshesSourceText");
   const cachedDataSection = workspace.getParsedModel<string>(uri, "meshesDataText");
   const cachedMeshes = workspace.getParsedModel<OcctMesh[]>(uri, "meshes");
-  if (cachedIndexedText === text && cachedSourceText === text && cachedMeshes && cachedMeshes.length > 0) {
+  if (skipOcct) {
+    if (cachedIndexedText === text) {
+      return workspace.getIndex();
+    }
+  } else if (cachedIndexedText === text && cachedSourceText === text && cachedMeshes && cachedMeshes.length > 0) {
     return workspace.getIndex();
   }
 
@@ -487,15 +493,17 @@ export async function indexStepDocument(
     inFlightStepIndexes.set(workspace, wsInFlight);
   }
   const existing = wsInFlight.get(uri);
-  if (existing && existing.text === text) {
+  if (existing && existing.text === text && (!existing.skipOcct || skipOcct)) {
     return existing.promise;
   }
 
   const run = async (): Promise<SymbolIndex> => {
     let meshes: OcctMesh[] = [];
+    let hasValidCachedMeshes = false;
     if (cachedDataSection === dataSection && cachedMeshes && cachedMeshes.length > 0) {
       meshes = cachedMeshes;
-    } else {
+      hasValidCachedMeshes = true;
+    } else if (!skipOcct) {
       const occt = await getOcct(options?.serverDistBase ?? null);
       if (occt) {
         try {
@@ -520,9 +528,11 @@ export async function indexStepDocument(
     pendingMeshesByUri.set(uri, meshes);
     try {
       const fileIndex = workspace.indexDocumentText(uri, text, "step");
-      workspace.setParsedModel(uri, meshes, "meshes");
-      workspace.setParsedModel(uri, text, "meshesSourceText");
-      workspace.setParsedModel(uri, dataSection, "meshesDataText");
+      if (!skipOcct || !hasValidCachedMeshes) {
+        workspace.setParsedModel(uri, meshes, "meshes");
+        workspace.setParsedModel(uri, text, "meshesSourceText");
+        workspace.setParsedModel(uri, skipOcct ? "" : dataSection, "meshesDataText");
+      }
       workspace.setParsedModel(uri, text, "indexedSourceText");
       return (
         fileIndex ?? {
@@ -542,7 +552,7 @@ export async function indexStepDocument(
       wsInFlight.delete(uri);
     }
   });
-  wsInFlight.set(uri, { text, promise });
+  wsInFlight.set(uri, { text, skipOcct, promise });
   return promise;
 }
 

@@ -24,77 +24,90 @@ import type {
 export const PlcErrorCode = {
   UNASSIGNED_VARIABLE_READ: {
     code: "M7701",
+    rule: "unassigned-variable-read",
     severity: "error" as const,
     message: (name: string, pouName: string) =>
       `Variable '${name}' is read before being assigned or initialized in POU '${pouName}'.`,
   },
   CYCLIC_TASK_OVERRUN: {
     code: "M7702",
+    rule: "cyclic-task-overrun",
     severity: "warning" as const,
     message: (taskName: string, stmtCount: number, interval: string) =>
       `Computational complexity in task '${taskName}' (${stmtCount} statements) may exceed cycle time '${interval}'.`,
   },
   RECURSIVE_POU_CALL: {
     code: "M7703",
+    rule: "recursive-pou-call",
     severity: "error" as const,
     message: (calleeName: string, callerName: string) =>
       `Recursive invocation of POU '${calleeName}' detected in '${callerName}'. Recursion is prohibited in IEC 61131-3.`,
   },
   IO_MAPPING_COLLISION: {
     code: "M7704",
+    rule: "io-mapping-collision",
     severity: "error" as const,
     message: (address: string, var1: string, var2: string) =>
       `Hardware I/O address collision at '${address}': multiple variables ('${var1}', '${var2}') assigned to same output.`,
   },
   TYPE_MISMATCH_ASSIGNMENT: {
     code: "M7705",
+    rule: "type-mismatch-assignment",
     severity: "error" as const,
     message: (varName: string, expectedType: string, actualType: string) =>
       `Type mismatch in assignment to '${varName}': expected '${expectedType}', got '${actualType}'.`,
   },
   TIMER_PRESET_NEGATIVE: {
     code: "M7706",
+    rule: "timer-preset-negative",
     severity: "error" as const,
     message: (value: string, timerName: string) =>
       `Timer preset time '${value}' for '${timerName}' cannot be negative.`,
   },
   UNBOUNDED_LOOP_DETECTED: {
     code: "M7707",
+    rule: "unbounded-loop-detected",
     severity: "warning" as const,
     message: (pouName: string) =>
       `Loop in POU '${pouName}' does not have a deterministic bounded termination condition.`,
   },
   UNKNOWN_POU_TYPE: {
     code: "M7708",
+    rule: "unknown-pou-type",
     severity: "error" as const,
     message: (typeName: string, instanceName: string) =>
       `Unknown or unresolvable POU or function block type '${typeName}' instantiated in '${instanceName}'.`,
   },
   UNREACHABLE_CODE: {
     code: "M7709",
+    rule: "unreachable-code",
     severity: "warning" as const,
     message: (stmtKind: string, pouName: string) =>
       `Unreachable code detected after '${stmtKind}' statement in POU '${pouName}'.`,
   },
   INVALID_TASK_INTERVAL: {
     code: "M7710",
+    rule: "invalid-task-interval",
     severity: "error" as const,
     message: (taskName: string, interval: string) =>
       `Task '${taskName}' specifies invalid or non-positive periodic interval '${interval}'.`,
   },
   RETAIN_WITHOUT_NON_VOLATILE_STORAGE: {
     code: "M7711",
+    rule: "retain-without-non-volatile-storage",
     severity: "warning" as const,
     message: (varName: string, pouName: string) =>
       `Variable '${varName}' in '${pouName}' declared RETAIN but PLC configuration lacks non-volatile memory backup.`,
   },
   DIVISION_BY_ZERO_IN_EXPRESSION: {
     code: "M7712",
+    rule: "division-by-zero-in-expression",
     severity: "error" as const,
     message: (pouName: string) => `Constant expression in POU '${pouName}' evaluates to division by zero.`,
   },
   UNRESOLVED_FUNCTION_BLOCK: {
     code: "M7713",
+    rule: "unresolved-function-block",
     severity: "error" as const,
     message: (fbName: string, pouName: string) =>
       `Function block instance '${fbName}' in '${pouName}' does not resolve to a declared FunctionBlock.`,
@@ -140,6 +153,20 @@ export function lintPlcProject(project: PlcProject): PlcDiagnostic[] {
               PlcErrorCode.IO_MAPPING_COLLISION.message(v.address, existing.varName, v.name),
               v.range,
               v.name.length,
+              {
+                relatedInformation: [
+                  {
+                    message: `Previous mapping of output address '${v.address}' to '${existing.varName}'.`,
+                    ...(existing.range.endOffset > existing.range.startOffset
+                      ? { startOffset: existing.range.startOffset, endOffset: existing.range.endOffset }
+                      : {}),
+                    line: existing.range.startLine,
+                    col: existing.range.startColumn,
+                    endLine: existing.range.endLine,
+                    endCol: existing.range.endColumn,
+                  },
+                ],
+              },
             );
           } else {
             outputAddressMap.set(addrUpper, { varName: v.name, range: v.range });
@@ -288,6 +315,8 @@ function checkStatementSequence(
         PlcErrorCode.UNREACHABLE_CODE,
         PlcErrorCode.UNREACHABLE_CODE.message(statements[i - 1]?.kind ?? "termination", pou.name),
         stmt.range,
+        1,
+        { tags: ["unnecessary"] },
       );
       break; // Only report once per block
     }
@@ -590,15 +619,24 @@ function resolveConfigRange(
 
 function pushPlcDiag(
   diagnostics: PlcDiagnostic[],
-  spec: { code: string; severity: "error" | "warning" | "info" },
+  spec: { code: string; rule: string; severity: "error" | "warning" | "info" },
   message: string,
   range: PlcRange,
   minWidth = 1,
+  extra?: {
+    tags?: PlcDiagnostic["tags"];
+    relatedInformation?: PlcDiagnostic["relatedInformation"];
+  },
 ): void {
   diagnostics.push({
     code: spec.code,
+    rule: spec.rule,
     severity: spec.severity,
     message,
     range: ensureNonEmptyRange(range, minWidth),
+    ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+      ? { relatedInformation: extra.relatedInformation }
+      : {}),
   });
 }

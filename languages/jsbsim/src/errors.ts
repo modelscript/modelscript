@@ -10,12 +10,27 @@ import type { JsbsimRange } from "./types.js";
 
 export type DiagnosticSeverity = "error" | "warning" | "info";
 
+export type JsbsimDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface JsbsimDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface DiagnosticItem {
   code: number;
   rule: string;
   severity: DiagnosticSeverity;
   message: string;
   range?: JsbsimRange | undefined;
+  tags?: JsbsimDiagnosticTag[] | undefined;
+  relatedInformation?: JsbsimDiagnosticRelatedInformation[] | undefined;
 }
 
 export const JsbsimErrorCode = {

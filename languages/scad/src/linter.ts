@@ -29,6 +29,7 @@ export type ScadConstValue = number | string | boolean | undefined | ScadConstVa
  */
 export interface ScadDiagnostic {
   code: string;
+  rule?: string | undefined;
   /** Standard ModelScript alphanumeric diagnostic code (e.g., `"K1001"`). */
   standardCode?: string | undefined;
   /** Numeric error code (e.g., `1001`). */
@@ -47,6 +48,19 @@ export interface ScadDiagnostic {
   endLine: number;
   /** 1-indexed end column */
   endColumn: number;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 /**
@@ -395,11 +409,35 @@ export function lintScadCst(
   const currentUri = !isUnifiedWs ? (options as ScadLintOptions | undefined)?.uri : undefined;
   let suppressEmit = false;
 
+  const nodeToRelated = (
+    message: string,
+    node: ScadCstNode | null | undefined,
+  ): NonNullable<ScadDiagnostic["relatedInformation"]>[number] | undefined => {
+    if (!node) return undefined;
+    const sOff = getNodeStart(node);
+    const eOff = Math.max(sOff + 1, getNodeEnd(node));
+    const sPos = locator.offsetToPos(sOff);
+    const ePos = locator.offsetToPos(eOff);
+    return {
+      message,
+      startOffset: sOff,
+      endOffset: eOff,
+      line: sPos.line,
+      col: sPos.column,
+      endLine: ePos.line,
+      endCol: ePos.column,
+    };
+  };
+
   const emit = (
     node: ScadCstNode | null | undefined,
     code: string,
     severity: "error" | "warning" | "info",
     message: string,
+    extra?: {
+      tags?: ScadDiagnostic["tags"] | undefined;
+      relatedInformation?: ScadDiagnostic["relatedInformation"] | undefined;
+    },
   ) => {
     if (suppressEmit) return;
     const startOffset = getNodeStart(node);
@@ -409,6 +447,7 @@ export function lintScadCst(
     const stdMatch = Object.values(ScadErrorCode).find((e) => e.rule === code);
     diagnostics.push({
       code,
+      rule: stdMatch?.rule ?? code,
       standardCode: stdMatch?.stdCode,
       numericCode: stdMatch?.code,
       severity,
@@ -419,6 +458,10 @@ export function lintScadCst(
       column: startPos.column,
       endLine: endPos.line,
       endColumn: endPos.column,
+      ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+      ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+        ? { relatedInformation: extra.relatedInformation }
+        : {}),
     });
   };
 
@@ -743,22 +786,31 @@ export function lintScadCst(
     }
 
     if (type === "ListComprehension") {
-      const varNode = findChildByType(exprNode, "IDENTIFIER");
-      const exprs: ScadCstNode[] = [];
+      const compScope = new LintScope(scope);
+      const trailingExprs: ScadCstNode[] = [];
+      let pendingVar: ScadCstNode | null = null;
+      let closedBindings = false;
       for (let i = 0; i < exprNode.childCount; i++) {
         const c = exprNode.child(i);
-        if (c && (c.type === "Expression" || c.type.endsWith("Expression"))) {
-          exprs.push(c);
+        if (!c) continue;
+        if (!closedBindings && c.childCount === 0 && c.text.trim() === ")") {
+          closedBindings = true;
+          continue;
+        }
+        if (!closedBindings) {
+          if (c.type === "IDENTIFIER") {
+            pendingVar = c;
+          } else if (pendingVar && (c.type === "Expression" || c.type.endsWith("Expression"))) {
+            checkExpression(c, compScope);
+            compScope.vars.set(pendingVar.text.trim(), { value: undefined, node: pendingVar });
+            pendingVar = null;
+          }
+        } else if (c.type === "Expression" || c.type.endsWith("Expression")) {
+          trailingExprs.push(c);
         }
       }
-      const rangeNode = exprs[0];
-      if (rangeNode) checkExpression(rangeNode, scope);
-      const compScope = new LintScope(scope);
-      if (varNode) {
-        compScope.vars.set(varNode.text.trim(), { value: undefined, node: varNode });
-      }
-      for (let i = 1; i < exprs.length; i++) {
-        checkExpression(exprs[i], compScope);
+      for (const expr of trailingExprs) {
+        checkExpression(expr, compScope);
       }
       return;
     }
@@ -893,9 +945,9 @@ export function lintScadCst(
    * and check for duplicate declarations in the same scope.
    */
   const hoistDeclarations = (statements: ScadCstNode[], scope: LintScope) => {
-    const seenVars = new Set<string>();
-    const seenModules = new Set<string>();
-    const seenFunctions = new Set<string>();
+    const seenVars = new Map<string, ScadCstNode>();
+    const seenModules = new Map<string, ScadCstNode>();
+    const seenFunctions = new Map<string, ScadCstNode>();
 
     for (const rawStmt of statements) {
       const stmt = rawStmt?.type === "Statement" ? rawStmt.child(0) : rawStmt;
@@ -979,15 +1031,18 @@ export function lintScadCst(
         const exprNode = findChildByType(stmt, "Expression");
         if (nameNode) {
           const name = nameNode.text.trim();
-          if (seenVars.has(name) && !name.startsWith("$")) {
+          const priorVar = seenVars.get(name);
+          if (priorVar && !name.startsWith("$")) {
+            const rel = nodeToRelated(`Earlier assignment to '${name}' is overridden here.`, priorVar);
             emit(
               nameNode,
               "SCAD_DUPLICATE_DECLARATION",
               "warning",
               `Variable '${name}' is assigned multiple times in the same scope; the last assignment overrides earlier ones.`,
+              rel ? { relatedInformation: [rel] } : undefined,
             );
           }
-          seenVars.add(name);
+          seenVars.set(name, nameNode);
           const val = exprNode ? tryEvalExpr(exprNode, scope) : undefined;
           scope.vars.set(name, { value: val, node: nameNode });
         }
@@ -997,28 +1052,37 @@ export function lintScadCst(
         const bodyNode = findChildByType(stmt, "Statement") ?? findChildByType(stmt, "BlockStatement");
         if (nameNode) {
           const name = nameNode.text.trim();
-          if (seenModules.has(name)) {
+          const priorMod = seenModules.get(name);
+          if (priorMod) {
+            const rel = nodeToRelated(`First declaration of module '${name}'.`, priorMod);
             emit(
               nameNode,
               "SCAD_DUPLICATE_DECLARATION",
               "error",
               `Duplicate module declaration '${name}' in the same scope.`,
+              rel ? { relatedInformation: [rel] } : undefined,
             );
+          } else {
+            seenModules.set(name, nameNode);
           }
-          seenModules.add(name);
           const { params, paramNodes, requiredParams, defaultExprs } = parseParameterList(paramListNode);
           // Check duplicate parameter names
-          const seenParams = new Set<string>();
+          const seenParams = new Map<string, ScadCstNode>();
           for (const p of params) {
-            if (seenParams.has(p)) {
+            const paramNode = paramNodes.get(p) ?? nameNode;
+            const priorParam = seenParams.get(p);
+            if (priorParam) {
+              const rel = nodeToRelated(`First declaration of parameter '${p}'.`, priorParam);
               emit(
-                paramNodes.get(p) ?? nameNode,
+                paramNode,
                 "SCAD_DUPLICATE_DECLARATION",
                 "error",
                 `Duplicate parameter '${p}' in module '${name}'.`,
+                rel ? { relatedInformation: [rel] } : undefined,
               );
+            } else {
+              seenParams.set(p, paramNode);
             }
-            seenParams.add(p);
           }
           scope.modules.set(name, {
             name,
@@ -1035,27 +1099,36 @@ export function lintScadCst(
         const bodyNode = findChildByType(stmt, "Expression");
         if (nameNode) {
           const name = nameNode.text.trim();
-          if (seenFunctions.has(name)) {
+          const priorFn = seenFunctions.get(name);
+          if (priorFn) {
+            const rel = nodeToRelated(`First declaration of function '${name}'.`, priorFn);
             emit(
               nameNode,
               "SCAD_DUPLICATE_DECLARATION",
               "error",
               `Duplicate function declaration '${name}' in the same scope.`,
+              rel ? { relatedInformation: [rel] } : undefined,
             );
+          } else {
+            seenFunctions.set(name, nameNode);
           }
-          seenFunctions.add(name);
           const { params, paramNodes, requiredParams, defaultExprs } = parseParameterList(paramListNode);
-          const seenParams = new Set<string>();
+          const seenParams = new Map<string, ScadCstNode>();
           for (const p of params) {
-            if (seenParams.has(p)) {
+            const paramNode = paramNodes.get(p) ?? nameNode;
+            const priorParam = seenParams.get(p);
+            if (priorParam) {
+              const rel = nodeToRelated(`First declaration of parameter '${p}'.`, priorParam);
               emit(
-                paramNodes.get(p) ?? nameNode,
+                paramNode,
                 "SCAD_DUPLICATE_DECLARATION",
                 "error",
                 `Duplicate parameter '${p}' in function '${name}'.`,
+                rel ? { relatedInformation: [rel] } : undefined,
               );
+            } else {
+              seenParams.set(p, paramNode);
             }
-            seenParams.add(p);
           }
           scope.functions.set(name, {
             name,
@@ -1440,14 +1513,24 @@ export function lintScadCst(
     }
 
     if (type === "ForStatement") {
-      const varNode = findChildByType(stmt, "IDENTIFIER");
-      const rangeNode = findChildByType(stmt, "Expression");
-      if (rangeNode) checkExpression(rangeNode, scope);
       const loopScope = new LintScope(scope);
-      if (varNode) {
-        loopScope.vars.set(varNode.text.trim(), { value: undefined, node: varNode });
+      let bodyNode: ScadCstNode | null = null;
+      let pendingVar: ScadCstNode | null = null;
+      for (let i = 0; i < stmt.childCount; i++) {
+        const c = stmt.child(i);
+        if (!c) continue;
+        if (c.type === "Statement" || c.type === "BlockStatement") {
+          bodyNode = c;
+          break;
+        }
+        if (c.type === "IDENTIFIER") {
+          pendingVar = c;
+        } else if (pendingVar && (c.type === "Expression" || c.type.endsWith("Expression"))) {
+          checkExpression(c, loopScope);
+          loopScope.vars.set(pendingVar.text.trim(), { value: undefined, node: pendingVar });
+          pendingVar = null;
+        }
       }
-      const bodyNode = findChildByType(stmt, "Statement") ?? findChildByType(stmt, "BlockStatement");
       if (bodyNode) checkStatement(bodyNode, loopScope);
       return;
     }

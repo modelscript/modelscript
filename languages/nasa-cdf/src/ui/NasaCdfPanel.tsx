@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -78,6 +80,80 @@ export const NasaCdfPanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc, title, selectedChannel]);
+
+  const variables = computed.doc?.variables ?? [];
+  const globalAttributes = computed.doc?.globalAttributes ?? [];
+
+  type VariableRow = (typeof variables)[number];
+  const variableColumns = useMemo<PanelDataGridColumn<VariableRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Variable",
+        mono: true,
+        sortValue: (v) => v.name,
+        render: (v) => <strong>{v.name}</strong>,
+      },
+      { key: "dataType", label: "CDF Type", mono: true, sortValue: (v) => v.dataType, render: (v) => v.dataType },
+      {
+        key: "dims",
+        label: "Dims",
+        mono: true,
+        sortValue: (v) => `${v.numDims}:[${v.dimSizes.join(",")}]`,
+        render: (v) => `${v.numDims}:[${v.dimSizes.join(",")}]`,
+      },
+      {
+        key: "units",
+        label: "Units",
+        mono: true,
+        sortValue: (v) => String(v.attributes["UNITS"]?.values[0] ?? ""),
+        render: (v) => (
+          <span style={{ color: "var(--ms-text-2)" }}>{String(v.attributes["UNITS"]?.values[0] ?? "—")}</span>
+        ),
+      },
+      {
+        key: "records",
+        label: "Records",
+        align: "right",
+        mono: true,
+        sortValue: (v) => v.values.length,
+        render: (v) => v.values.length,
+      },
+    ],
+    [],
+  );
+
+  type AttributeRow = (typeof globalAttributes)[number];
+  const attributeColumns = useMemo<PanelDataGridColumn<AttributeRow>[]>(
+    () => [
+      {
+        key: "name",
+        label: "Global Attribute",
+        mono: true,
+        sortValue: (a) => a.name,
+        render: (a) => <strong>{a.name}</strong>,
+      },
+      {
+        key: "type",
+        label: "Type",
+        mono: true,
+        sortValue: (a) => a.entries[0]?.dataType ?? "",
+        render: (a) => a.entries[0]?.dataType ?? "—",
+      },
+      {
+        key: "value",
+        label: "Value",
+        mono: true,
+        sortValue: (a) => a.entries.map((e) => e.values.join(", ")).join(" ; "),
+        render: (a) => (
+          <span style={{ color: "var(--ms-text-2)" }}>
+            {a.entries.map((e) => e.values.join(", ")).join(" ; ") || "—"}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const varCount = computed.doc?.variables.length ?? 0;
@@ -175,79 +251,32 @@ export const NasaCdfPanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "variables" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Variable</th>
-                <th style={{ padding: "5px 6px" }}>CDF Type</th>
-                <th style={{ padding: "5px 6px" }}>Dims</th>
-                <th style={{ padding: "5px 6px" }}>Units</th>
-                <th style={{ padding: "5px 6px" }}>Records</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.variables ?? []).map((v, idx) => (
-                <tr
-                  key={`${v.name}-${idx}`}
-                  onClick={() => host.onRevealLine?.(v.line)}
-                  style={{
-                    borderBottom: "1px solid var(--ms-divider)",
-                    fontFamily: "var(--ms-font-mono)",
-                    cursor: host.onRevealLine ? "pointer" : "default",
-                  }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{v.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{v.dataType}</td>
-                  <td style={{ padding: "4px 6px" }}>{`${v.numDims}:[${v.dimSizes.join(",")}]`}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                    {String(v.attributes["UNITS"]?.values[0] ?? "—")}
-                  </td>
-                  <td style={{ padding: "4px 6px" }}>{v.values.length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={variables}
+          columns={variableColumns}
+          rowKey={(v, idx) => `${v.name}-${idx}`}
+          onRowClick={host.onRevealLine ? (v) => host.onRevealLine?.(v.line, v.name) : undefined}
+          searchPlaceholder="Filter CDF variables by name, type, or units…"
+          emptyMessage={computed.error ?? "No NASA CDF variables parsed."}
+        />
       )}
 
       {activeTab === "attributes" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Global Attribute</th>
-                <th style={{ padding: "5px 6px" }}>Type</th>
-                <th style={{ padding: "5px 6px" }}>Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.globalAttributes ?? []).map((attr, idx) => (
-                <tr
-                  key={`${attr.name}-${idx}`}
-                  onClick={() => host.onRevealLine?.(attr.line)}
-                  style={{
-                    borderBottom: "1px solid var(--ms-divider)",
-                    fontFamily: "var(--ms-font-mono)",
-                    cursor: host.onRevealLine ? "pointer" : "default",
-                  }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{attr.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{attr.entries[0]?.dataType ?? "—"}</td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>
-                    {attr.entries.map((e) => e.values.join(", ")).join(" ; ") || "—"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={globalAttributes}
+          columns={attributeColumns}
+          rowKey={(attr, idx) => `${attr.name}-${idx}`}
+          onRowClick={host.onRevealLine ? (attr) => host.onRevealLine?.(attr.line, attr.name) : undefined}
+          searchPlaceholder="Filter global attributes by name or value…"
+          emptyMessage={computed.error ?? "No NASA CDF global attributes parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",

@@ -1,9 +1,11 @@
-## 0.1.0 (2026-11-02)
+## 0.1.0 (2026-12-02)
 
 ### 🚀 Features
 
-- **compiler:** native WebAssembly GLR parser compiler (`buildParser`), arena-native compilation pipeline (`DAEBuilder`), Salsa incremental `QueryEngine`, Triple Graph Grammars (TGG), Critical Pair Analysis (CPA), and E-graph equality saturation (`@modelscript/dsl`, `@modelscript/runtime`)
-- **languages:** polyglot engineering compiler supporting 44 domain languages including Modelica 3.x, SysML v2, STEP (ISO 10303), OWL2 (SROIQ(D) tableau reasoner), PSCAD, PSSE, OpenDSS, GENSYS, SIMPACK, OLGA, SPICE, SBML, SWMM, OpenDRIVE, OpenSCENARIO, ReqIF, SSP, and native ModelScript (`.msx`)
+- **compiler:** native WebAssembly GLR parser compiler (`buildParser`), arena-native compilation pipeline (`DAEBuilder`), Salsa incremental `QueryEngine`, Triple Graph Grammars (TGG), Critical Pair Analysis (CPA), E-graph equality saturation, and 19 Nelson-Oppen formal verification theory oracles (`@modelscript/dsl`, `@modelscript/runtime`)
+- **languages:** polyglot engineering compiler supporting 174 domain languages (19 Alpha, 155 Pre-Alpha) including Modelica 3.x, SysML v2, STEP (ISO 10303), KiCad/ECAD, OWL2 (`SROIQ(D)` tableau reasoner), PSCAD, PSS/E, OpenDSS, GENSYS, SIMPACK, OLGA, SPICE, SBML, SWMM, OpenDRIVE, OpenSCENARIO, ReqIF, SSP, and native ModelScript (`.msx`)
+- **ai & rlvr:** verifiable RLVR environment suites, anti-hack verifiers, and WebGPU Small Language Model (`@modelscript/webgpu-slm`, `@modelscript/rlvr-core`)
+- **security & ops:** hardened non-root containers, read-only zero-egress `sim-runner` simulation sidecar, Caddy edge probe blocking, semantic tokens, and automated backup/rollback deployment sentinel
 - **simulate:** numerical DAE/ODE simulation engine with SUNDIALS CVODE/IDA, variable-order BDF, DOPRI5, WASM Pantelides index reduction, Kron tearing, interval arithmetic, McCormick relaxations, homotopy continuation, WebGPU batched solvers, surrogate ROMs, and Monte Carlo analysis (`@modelscript/simulate`)
 - **exchange:** FMI 2.0 and FMI 3.0 FMU export/import (Model Exchange, Co-Simulation, Scheduled Execution), directional derivatives, terminals and icons XML, SSP 1.0 container toolkit, and distributed MQTT/WASM co-simulation orchestrator (`@modelscript/exchange`)
 - **cad:** Constructive Solid Geometry (CSG), OpenCascade/Manifold B-Rep kernel, STEP AP242 tessellation and assembly extraction, web-native ECAD PCB layout, netlist extraction, and Gerber DRC (`@modelscript/cad`, `@modelscript/diagram`)

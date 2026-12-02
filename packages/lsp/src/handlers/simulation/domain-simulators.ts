@@ -137,8 +137,15 @@ async function tryRunSysml2Simulation(
   const stopTime = params.stopTime ?? 10.0;
   const step = params.interval ?? Math.max((stopTime - startTime) / 200, 0.01);
   try {
-    const { simulateSysml2 } = await import("@modelscript/sysml2");
-    const simRes = await simulateSysml2(text, { startTime, stopTime, step });
+    await context.parserService?.ensureLanguageParserLoaded?.("sysml2");
+    const sysmlMod = await import("@modelscript/sysml2");
+    const sysmlParser = context.parserService?.getParser?.("sysml2");
+    if (sysmlParser && typeof sysmlMod.registerSysmlWasmParser === "function") {
+      sysmlMod.registerSysmlWasmParser(
+        sysmlParser as unknown as Parameters<typeof sysmlMod.registerSysmlWasmParser>[0],
+      );
+    }
+    const simRes = await sysmlMod.simulateSysml2(text, { startTime, stopTime, step });
     const executionTimeMs = Date.now() - t0;
     return {
       t: simRes.t,
@@ -207,7 +214,11 @@ async function tryRunPsseSimulation(
     return { t: [], y: [], states: [], error: `Could not read PSS/E source for ${params.uri}` };
   }
   const t0 = Date.now();
-  const { getMergedPsseCase, parseRaw, simulatePsseTransient } = await import("@modelscript/psse");
+  const [{ getDefaultWasmExports, initBltWasm }, { getMergedPsseCase, parseRaw, simulatePsseTransient }] =
+    await Promise.all([import("@modelscript/runtime"), import("@modelscript/psse")]);
+  if (!getDefaultWasmExports()) {
+    await initBltWasm();
+  }
   const unifiedWs = context.workspaceManager?.unifiedWorkspace;
   const parsed = unifiedWs ? getMergedPsseCase(unifiedWs, params.uri, text) : parseRaw(text);
   const startTime = params.startTime ?? 0;

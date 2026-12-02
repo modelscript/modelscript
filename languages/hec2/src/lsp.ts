@@ -45,6 +45,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -183,16 +185,23 @@ export function getHec2Diagnostics(text: string): LspDiagnostic[] {
 
   return diags.map((d) => {
     const l = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
-    const lt = lines[l] ?? "";
-    const endChar = Math.max(1, lt.trimEnd().length);
+    const endL = Math.min(Math.max(l, (d.endLine ?? d.line) - 1), Math.max(0, lines.length - 1));
+    const lt = lines[endL] ?? "";
+    const startChar = d.column ? Math.max(0, d.column - 1) : 0;
+    const endChar =
+      d.endColumn !== undefined
+        ? Math.max(endL === l ? startChar + 1 : 0, d.endColumn - 1)
+        : Math.max(startChar + 1, lt.trimEnd().length);
     const sev: 1 | 2 | 3 | 4 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
     return {
       range: {
-        start: { line: l, character: 0 },
-        end: { line: l, character: endChar },
+        start: { line: l, character: startChar },
+        end: { line: endL, character: endChar },
       },
       severity: sev,
       code: d.codeId,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "hec2",
       message: `[${d.codeId}] ${d.message}`,
     };

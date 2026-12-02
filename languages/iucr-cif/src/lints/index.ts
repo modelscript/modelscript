@@ -17,11 +17,76 @@ import type { CifDocument } from "../types.js";
 
 export { IucrCifErrorCode, type IucrCifDiagnostic };
 
+interface IucrCifSpan {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+}
+
+function findIucrCifSpan(
+  lines: string[] | null,
+  line: number,
+  column: number,
+  token?: string,
+  spanFullLine?: boolean,
+): IucrCifSpan {
+  const safeLine = Math.max(1, line);
+  const safeCol = Math.max(1, column);
+  if (!lines || lines.length === 0) {
+    return {
+      line: safeLine,
+      column: safeCol,
+      endLine: safeLine,
+      endColumn: safeCol + Math.max(1, token?.length ?? 1),
+    };
+  }
+
+  const lineIdx = Math.min(safeLine - 1, lines.length - 1);
+  const rawLine = lines[lineIdx] ?? "";
+  const trimmedEnd = rawLine.trimEnd();
+
+  if (token) {
+    const startSearch = Math.max(0, safeCol - 1);
+    let idx = rawLine.indexOf(token, startSearch);
+    if (idx < 0) idx = rawLine.indexOf(token);
+    if (idx >= 0) {
+      return {
+        line: lineIdx + 1,
+        column: idx + 1,
+        endLine: lineIdx + 1,
+        endColumn: idx + token.length + 1,
+      };
+    }
+  }
+
+  if (trimmedEnd.length === 0) {
+    return { line: lineIdx + 1, column: safeCol, endLine: lineIdx + 1, endColumn: safeCol + 1 };
+  }
+
+  const firstNonWs = trimmedEnd.search(/\S/);
+  const startCol = spanFullLine
+    ? firstNonWs >= 0
+      ? firstNonWs + 1
+      : 1
+    : Math.min(Math.max(1, safeCol), trimmedEnd.length);
+  return {
+    line: lineIdx + 1,
+    column: startCol,
+    endLine: lineIdx + 1,
+    endColumn: Math.max(startCol + 1, trimmedEnd.length + 1),
+  };
+}
+
 /**
  * Validates a STAR/CIF 1.1 document or source string against all crystallographic lint rules (`ICIF1001`–`ICIF5006`).
  */
 export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnostic[] {
   const doc = typeof docOrSource === "string" ? parseIucrCif(docOrSource) : docOrSource;
+  const rawText = typeof docOrSource === "string" ? docOrSource : doc.rawText;
+  const rawLines = rawText ? rawText.split(/\r?\n/) : null;
+  const spanFor = (line: number, column: number, token?: string, spanFullLine?: boolean): IucrCifSpan =>
+    findIucrCifSpan(rawLines, line, column, token, spanFullLine);
   const diags: IucrCifDiagnostic[] = [];
 
   // ICIF1001: Syntax errors
@@ -31,8 +96,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
       rule: IucrCifErrorCode.SYNTAX_ERROR.rule,
       severity: IucrCifErrorCode.SYNTAX_ERROR.severity,
       message: IucrCifErrorCode.SYNTAX_ERROR.message(err.message),
-      line: err.line,
-      column: err.column,
+      ...spanFor(err.line, err.column),
     });
   }
 
@@ -46,8 +110,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
         rule: IucrCifErrorCode.DUPLICATE_DATA_BLOCK.rule,
         severity: IucrCifErrorCode.DUPLICATE_DATA_BLOCK.severity,
         message: IucrCifErrorCode.DUPLICATE_DATA_BLOCK.message(block.name),
-        line: block.line,
-        column: block.column,
+        ...spanFor(block.line, block.column, `data_${block.name}`),
         blockName: block.name,
       });
     } else {
@@ -63,8 +126,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
           rule: IucrCifErrorCode.DUPLICATE_TAG.rule,
           severity: IucrCifErrorCode.DUPLICATE_TAG.severity,
           message: IucrCifErrorCode.DUPLICATE_TAG.message(entry.tag, block.name),
-          line: entry.line,
-          column: entry.column,
+          ...spanFor(entry.line, entry.column, entry.tag),
           blockName: block.name,
           tag: entry.tag,
         });
@@ -81,9 +143,9 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
           rule: IucrCifErrorCode.EMPTY_LOOP.rule,
           severity: IucrCifErrorCode.EMPTY_LOOP.severity,
           message: IucrCifErrorCode.EMPTY_LOOP.message("loop_ has no column tags"),
-          line: loop.line,
-          column: loop.column,
+          ...spanFor(loop.line, loop.column, "loop_"),
           blockName: block.name,
+          tags: ["unnecessary"],
         });
         continue;
       }
@@ -97,8 +159,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
             rule: IucrCifErrorCode.DUPLICATE_TAG.rule,
             severity: IucrCifErrorCode.DUPLICATE_TAG.severity,
             message: IucrCifErrorCode.DUPLICATE_TAG.message(rawTag, block.name),
-            line: loop.line,
-            column: loop.column,
+            ...spanFor(loop.line, loop.column, rawTag),
             blockName: block.name,
             tag: rawTag,
           });
@@ -113,9 +174,9 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
           rule: IucrCifErrorCode.EMPTY_LOOP.rule,
           severity: IucrCifErrorCode.EMPTY_LOOP.severity,
           message: IucrCifErrorCode.EMPTY_LOOP.message("loop_ has no data rows"),
-          line: loop.line,
-          column: loop.column,
+          ...spanFor(loop.line, loop.column, "loop_"),
           blockName: block.name,
+          tags: ["unnecessary"],
         });
       } else if (loop.rawValueCount % loop.tags.length !== 0) {
         diags.push({
@@ -123,8 +184,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
           rule: IucrCifErrorCode.LOOP_COLUMN_MISMATCH.rule,
           severity: IucrCifErrorCode.LOOP_COLUMN_MISMATCH.severity,
           message: IucrCifErrorCode.LOOP_COLUMN_MISMATCH.message(String(loop.rawValueCount), String(loop.tags.length)),
-          line: loop.line,
-          column: loop.column,
+          ...spanFor(loop.line, loop.column, "loop_"),
           blockName: block.name,
         });
       }
@@ -143,8 +203,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
               rule: IucrCifErrorCode.INVALID_SYMMETRY_OP.rule,
               severity: IucrCifErrorCode.INVALID_SYMMETRY_OP.severity,
               message: IucrCifErrorCode.INVALID_SYMMETRY_OP.message(cell.value),
-              line: cell.line,
-              column: cell.column,
+              ...spanFor(cell.line, cell.column, cell.raw),
               blockName: block.name,
               tag: loop.tags[symIdx],
             });
@@ -165,8 +224,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
             rule: IucrCifErrorCode.MISSING_ATOM_FRACT_COORDS.rule,
             severity: IucrCifErrorCode.MISSING_ATOM_FRACT_COORDS.severity,
             message: IucrCifErrorCode.MISSING_ATOM_FRACT_COORDS.message(missingCoords.join(", ")),
-            line: loop.line,
-            column: loop.column,
+            ...spanFor(loop.line, loop.column, "loop_"),
             blockName: block.name,
           });
         }
@@ -190,8 +248,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
                   rule: IucrCifErrorCode.INVALID_OCCUPANCY.rule,
                   severity: IucrCifErrorCode.INVALID_OCCUPANCY.severity,
                   message: IucrCifErrorCode.INVALID_OCCUPANCY.message(label, occCell.raw),
-                  line: occCell.line,
-                  column: occCell.column,
+                  ...spanFor(occCell.line, occCell.column, occCell.raw),
                   blockName: block.name,
                   tag: "_atom_site_occupancy",
                 });
@@ -209,8 +266,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
                 rule: IucrCifErrorCode.UNKNOWN_ELEMENT_SYMBOL.rule,
                 severity: IucrCifErrorCode.UNKNOWN_ELEMENT_SYMBOL.severity,
                 message: IucrCifErrorCode.UNKNOWN_ELEMENT_SYMBOL.message(rawSymCell.value, label),
-                line: rawSymCell.line,
-                column: rawSymCell.column,
+                ...spanFor(rawSymCell.line, rawSymCell.column, rawSymCell.raw),
                 blockName: block.name,
                 tag: symColIdx >= 0 ? "_atom_site_type_symbol" : "_atom_site_label",
               });
@@ -233,8 +289,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
         rule: IucrCifErrorCode.MISSING_CELL_PARAMETERS.rule,
         severity: IucrCifErrorCode.MISSING_CELL_PARAMETERS.severity,
         message: IucrCifErrorCode.MISSING_CELL_PARAMETERS.message(missing.join(", ")),
-        line: block.line,
-        column: block.column,
+        ...spanFor(block.line, block.column, `data_${block.name}`),
         blockName: block.name,
       });
     }
@@ -250,8 +305,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
           rule: IucrCifErrorCode.NON_POSITIVE_CELL_LENGTH.rule,
           severity: IucrCifErrorCode.NON_POSITIVE_CELL_LENGTH.severity,
           message: IucrCifErrorCode.NON_POSITIVE_CELL_LENGTH.message(tag, entry.value.raw),
-          line: entry.line,
-          column: entry.column,
+          ...spanFor(entry.line, entry.column, undefined, true),
           blockName: block.name,
           tag,
         });
@@ -269,8 +323,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
           rule: IucrCifErrorCode.INVALID_CELL_ANGLE.rule,
           severity: IucrCifErrorCode.INVALID_CELL_ANGLE.severity,
           message: IucrCifErrorCode.INVALID_CELL_ANGLE.message(tag, entry.value.raw),
-          line: entry.line,
-          column: entry.column,
+          ...spanFor(entry.line, entry.column, undefined, true),
           blockName: block.name,
           tag,
         });
@@ -287,8 +340,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
             rule: IucrCifErrorCode.DEGENERATE_METRIC_TENSOR.rule,
             severity: IucrCifErrorCode.DEGENERATE_METRIC_TENSOR.severity,
             message: IucrCifErrorCode.DEGENERATE_METRIC_TENSOR.message(metric.detG.toFixed(6)),
-            line: block.line,
-            column: block.column,
+            ...spanFor(block.line, block.column, `data_${block.name}`),
             blockName: block.name,
           });
         } else if (structure.asymmetricAtoms.length > 0) {
@@ -308,8 +360,7 @@ export function lintIucrCif(docOrSource: CifDocument | string): IucrCifDiagnosti
                   rule: IucrCifErrorCode.OVERLAPPING_ATOMS.rule,
                   severity: IucrCifErrorCode.OVERLAPPING_ATOMS.severity,
                   message: IucrCifErrorCode.OVERLAPPING_ATOMS.message(a.label, b.label, distance.toFixed(4)),
-                  line: atomLine,
-                  column: 1,
+                  ...spanFor(atomLine, 1, undefined, true),
                   blockName: block.name,
                 });
               }

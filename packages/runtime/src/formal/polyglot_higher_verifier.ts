@@ -17,12 +17,19 @@
  *      safety invariant via `SpacerEngine`, and emits a SHA-256 `DigitalThreadProofManifest`.
  */
 
-import { Interval } from "../analysis/wasm_interval.js";
+import { Interval, outwardRoundInterval } from "../analysis/wasm_interval.js";
 import { ChcLowering, type AssumeGuaranteeContract } from "./chc/chc_lowering.js";
 import { SpacerEngine, type SpacerCounterexampleStep } from "./chc/spacer_engine.js";
 import { CraigInterpolator } from "./craig_interpolator.js";
+import type {
+  CoVerificationViolation,
+  DigitalThreadCoVerificationReport,
+  ExternalRoutineContract,
+  OptimizationDispatchEnvelope,
+  PlantReachabilityEnvelope,
+} from "./cross_language_contracts.js";
 import { DpllTSolver } from "./dpll_t_solver.js";
-import { type ExprNode, type NonlinearConstraint } from "./hc4_contractor.js";
+import { Hc4Contractor, type ExprNode, type NonlinearConstraint } from "./hc4_contractor.js";
 import { formatConstraint, isPrimedVar, toPrimedVar, toUnprimedVar } from "./inductive_prover.js";
 import {
   areDimensionsEqual,
@@ -1526,8 +1533,666 @@ export function verifyClosedLoopControllerPlant(
   };
 }
 
+// ============================================================================
+// 4. Dispatch-Physics Co-Verification (AMPL -> Modelica/PSCAD/PSS/E)
+// ============================================================================
+
+export interface DispatchPhysicsSafetyOptions {
+  strictBounds?: boolean | undefined;
+  uncertaintyMode?: "additive" | "absolute" | undefined;
+  maxKktGap?: number | undefined;
+  minSafetyMargin?: number | undefined;
+  requiredSafetyMargins?: Record<string, number> | undefined;
+  minCctSec?: number | undefined;
+  minPassivityMargin?: number | undefined;
+  delta?: number | undefined;
+  maxSubdivisions?: number | undefined;
+  gitCommitSha?: string | undefined;
+}
+
+export interface DispatchVariableEnclosure {
+  variable: string;
+  setpoint: number;
+  dispatchLow: number;
+  dispatchHigh: number;
+  boundLow: number;
+  boundHigh: number;
+  lowerMargin: number;
+  upperMargin: number;
+  satisfied: boolean;
+}
+
+export interface DispatchPhysicsSafetyResult extends DigitalThreadCoVerificationReport {
+  kind: "dispatch_physics_safety";
+  violatingVariables: string[];
+  violatingMargins: string[];
+  checkedEnclosures: Record<string, DispatchVariableEnclosure>;
+}
+
 /**
- * Facade bundling cross-language dimensional, relational, and closed-loop co-verification.
+ * Verifies that an AMPL `OptimizationDispatchEnvelope` (setpoints + uncertainty box)
+ * lies strictly inside a `PlantReachabilityEnvelope`'s `stateBounds`, validates safety
+ * margins, CCT lower bounds, and passivity margins via `DpllTSolver` and interval
+ * enclosure checks, and emits a SHA-256 `DigitalThreadProofManifest`.
+ */
+export function verifyDispatchPhysicsSafety(
+  dispatch: OptimizationDispatchEnvelope,
+  gridEnvelope: PlantReachabilityEnvelope,
+  options: DispatchPhysicsSafetyOptions = {},
+): DispatchPhysicsSafetyResult {
+  const startTime = performance.now();
+  const strictBounds = options.strictBounds ?? true;
+  const uncertaintyMode = options.uncertaintyMode ?? "additive";
+  const delta = options.delta ?? 1e-6;
+  const maxSubdivisions = options.maxSubdivisions ?? 1000;
+
+  const violations: CoVerificationViolation[] = [];
+  const violatingVariables = new Set<string>();
+  const violatingMargins = new Set<string>();
+  const checkedEnclosures: Record<string, DispatchVariableEnclosure> = {};
+  let sawUnknown = false;
+
+  let dispatchPreconditionsOk = true;
+  if (!dispatch.isCertifiedOptimal) {
+    dispatchPreconditionsOk = false;
+    violations.push({
+      code: "DISPATCH_NOT_OPTIMAL",
+      message: `AMPL dispatch '${dispatch.modelName}' is not certified optimal.`,
+    });
+  }
+  if (!dispatch.isRobustlyFeasible) {
+    dispatchPreconditionsOk = false;
+    violations.push({
+      code: "DISPATCH_NOT_ROBUSTLY_FEASIBLE",
+      message: `AMPL dispatch '${dispatch.modelName}' is not robustly feasible.`,
+    });
+  }
+  if (
+    !Number.isFinite(dispatch.kktGap) ||
+    dispatch.kktGap < 0 ||
+    (options.maxKktGap !== undefined && dispatch.kktGap > options.maxKktGap)
+  ) {
+    dispatchPreconditionsOk = false;
+    violatingMargins.add("kktGap");
+    violations.push({
+      code: "KKT_GAP_EXCEEDED",
+      margin: "kktGap",
+      expected: options.maxKktGap !== undefined ? `<= ${options.maxKktGap}` : ">= 0 (finite)",
+      actual: `${dispatch.kktGap}`,
+      message: `AMPL dispatch '${dispatch.modelName}' KKT gap ${dispatch.kktGap} violates optimality threshold.`,
+    });
+  }
+  for (const limit of dispatch.activeLimits) {
+    if (!Number.isFinite(limit.slack) || limit.slack < 0) {
+      dispatchPreconditionsOk = false;
+      violatingMargins.add(limit.name);
+      violations.push({
+        code: "ACTIVE_LIMIT_VIOLATION",
+        margin: limit.name,
+        expected: ">= 0",
+        actual: `${limit.slack}`,
+        message: `Dispatch active limit '${limit.name}' (${limit.expr}) has negative or non-finite slack ${limit.slack}.`,
+      });
+    }
+  }
+
+  let plantPreconditionsOk = true;
+  if (!gridEnvelope.isCertifiedSafe) {
+    plantPreconditionsOk = false;
+    violations.push({
+      code: "PLANT_NOT_CERTIFIED_SAFE",
+      message: `Plant reachability envelope '${gridEnvelope.systemName}' (${gridEnvelope.sourceLanguage}) is not certified safe.`,
+    });
+  }
+
+  // Collect all variables present in dispatch setpoints or uncertaintyBox
+  const dispatchVars = new Set<string>([...Object.keys(dispatch.setpoints), ...Object.keys(dispatch.uncertaintyBox)]);
+
+  for (const varName of dispatchVars) {
+    const hasSetpoint = Object.prototype.hasOwnProperty.call(dispatch.setpoints, varName);
+    const hasUnc = Object.prototype.hasOwnProperty.call(dispatch.uncertaintyBox, varName);
+    const setpoint = hasSetpoint ? dispatch.setpoints[varName]! : 0;
+    const unc = hasUnc ? dispatch.uncertaintyBox[varName]! : { low: 0, high: 0 };
+
+    if (!Number.isFinite(setpoint) || !Number.isFinite(unc.low) || !Number.isFinite(unc.high) || unc.low > unc.high) {
+      violatingVariables.add(varName);
+      violations.push({
+        code: "INVALID_DISPATCH_ENCLOSURE",
+        variable: varName,
+        actual: `setpoint=${setpoint}, uncertainty=[${unc.low}, ${unc.high}]`,
+        message: `Variable '${varName}' has malformed or inverted dispatch uncertainty interval [${unc.low}, ${unc.high}].`,
+      });
+      continue;
+    }
+
+    let enclInterval: Interval;
+    if (uncertaintyMode === "absolute" && hasUnc) {
+      const lo = hasSetpoint ? Math.min(setpoint, unc.low) : unc.low;
+      const hi = hasSetpoint ? Math.max(setpoint, unc.high) : unc.high;
+      enclInterval = outwardRoundInterval(lo, hi);
+    } else if (hasUnc) {
+      enclInterval = Interval.addOutward(
+        outwardRoundInterval(setpoint, setpoint),
+        outwardRoundInterval(unc.low, unc.high),
+      );
+    } else {
+      enclInterval = outwardRoundInterval(setpoint, setpoint);
+    }
+
+    const bound = Object.prototype.hasOwnProperty.call(gridEnvelope.stateBounds, varName)
+      ? gridEnvelope.stateBounds[varName]
+      : undefined;
+    if (!bound || !Number.isFinite(bound.low) || !Number.isFinite(bound.high) || bound.low > bound.high) {
+      violatingVariables.add(varName);
+      violations.push({
+        code: bound ? "INVALID_STATE_BOUND" : "MISSING_STATE_BOUND",
+        variable: varName,
+        actual: `[${enclInterval.lo}, ${enclInterval.hi}]`,
+        message: bound
+          ? `Plant state bound for '${varName}' is malformed: [${bound.low}, ${bound.high}].`
+          : `Missing state bound for dispatch variable '${varName}' in plant envelope '${gridEnvelope.systemName}'.`,
+      });
+      continue;
+    }
+
+    const lowerMargin = enclInterval.lo - bound.low;
+    const upperMargin = bound.high - enclInterval.hi;
+
+    // Formal refutation via DpllTSolver: check if any point in enclInterval lies outside (bound.low, bound.high)
+    const theoryLits = new Map<number, NonlinearConstraint>([
+      [1, { expr: { kind: "var", name: varName }, rel: strictBounds ? "<=" : "<", rhs: bound.low }],
+      [2, { expr: { kind: "var", name: varName }, rel: strictBounds ? ">=" : ">", rhs: bound.high }],
+    ]);
+    const smtSolver = new DpllTSolver({
+      clauses: [[1, 2]],
+      theoryLiterals: theoryLits,
+      initialBox: new Map([[varName, enclInterval]]),
+      delta,
+      maxSubdivisions,
+      useNlsat: true,
+    });
+    const smtRes = smtSolver.solve();
+
+    const intervalViolated = strictBounds
+      ? enclInterval.lo <= bound.low || enclInterval.hi >= bound.high
+      : enclInterval.lo < bound.low || enclInterval.hi > bound.high;
+
+    let satisfied = !intervalViolated;
+    if (strictBounds && smtRes.status === "DELTA_SAT") {
+      satisfied = false;
+    } else if (smtRes.status === "UNKNOWN" && !intervalViolated) {
+      sawUnknown = true;
+      satisfied = false;
+    }
+
+    checkedEnclosures[varName] = {
+      variable: varName,
+      setpoint,
+      dispatchLow: enclInterval.lo,
+      dispatchHigh: enclInterval.hi,
+      boundLow: bound.low,
+      boundHigh: bound.high,
+      lowerMargin,
+      upperMargin,
+      satisfied,
+    };
+
+    if (!satisfied && (intervalViolated || smtRes.status === "DELTA_SAT")) {
+      violatingVariables.add(varName);
+      let witnessVal = enclInterval.lo <= bound.low ? enclInterval.lo : enclInterval.hi;
+      if (smtRes.solutionBox) {
+        const solInv = smtRes.solutionBox.get(varName);
+        if (solInv) {
+          witnessVal = Math.min(enclInterval.hi, Math.max(enclInterval.lo, solInv.mid));
+        }
+      }
+      violations.push({
+        code: "STATE_BOUND_VIOLATION",
+        variable: varName,
+        expected: strictBounds ? `(${bound.low}, ${bound.high})` : `[${bound.low}, ${bound.high}]`,
+        actual: `[${enclInterval.lo}, ${enclInterval.hi}]`,
+        counterexample: { [varName]: witnessVal },
+        message: `Dispatch variable '${varName}' enclosure [${enclInterval.lo.toFixed(6)}, ${enclInterval.hi.toFixed(6)}] violates ${strictBounds ? "strict " : ""}plant state bound (${bound.low}, ${bound.high}) with margins [low=${lowerMargin.toFixed(6)}, high=${upperMargin.toFixed(6)}].`,
+      });
+    }
+  }
+
+  // Check declared safety margins
+  for (const [marginName, marginVal] of Object.entries(gridEnvelope.safetyMargins)) {
+    const threshold = options.minSafetyMargin ?? 0;
+    const marginFailed =
+      !Number.isFinite(marginVal) || (options.minSafetyMargin !== undefined ? marginVal < threshold : marginVal <= 0);
+    if (marginFailed) {
+      violatingMargins.add(marginName);
+      violations.push({
+        code: "SAFETY_MARGIN_VIOLATION",
+        margin: marginName,
+        expected: options.minSafetyMargin !== undefined ? `>= ${threshold}` : "> 0",
+        actual: `${marginVal}`,
+        message: `Plant safety margin '${marginName}' = ${marginVal} violates threshold (${options.minSafetyMargin !== undefined ? `>= ${threshold}` : "> 0"}).`,
+      });
+    }
+  }
+
+  if (options.requiredSafetyMargins) {
+    for (const [reqName, reqMin] of Object.entries(options.requiredSafetyMargins)) {
+      const actual = Object.prototype.hasOwnProperty.call(gridEnvelope.safetyMargins, reqName)
+        ? gridEnvelope.safetyMargins[reqName]
+        : undefined;
+      if (actual === undefined || !Number.isFinite(actual) || actual < reqMin) {
+        violatingMargins.add(reqName);
+        violations.push({
+          code: actual === undefined ? "MISSING_SAFETY_MARGIN" : "SAFETY_MARGIN_VIOLATION",
+          margin: reqName,
+          expected: `>= ${reqMin}`,
+          actual: actual === undefined ? "undefined" : `${actual}`,
+          message:
+            actual === undefined
+              ? `Required safety margin '${reqName}' (>= ${reqMin}) is missing from plant envelope.`
+              : `Required safety margin '${reqName}' = ${actual} is below minimum ${reqMin}.`,
+        });
+      }
+    }
+  }
+
+  // Check Critical Clearing Time (CCT) lower bound
+  if (options.minCctSec !== undefined) {
+    if (gridEnvelope.cctLowerBoundSec === undefined) {
+      violatingMargins.add("cctLowerBoundSec");
+      violations.push({
+        code: "MISSING_CCT_BOUND",
+        margin: "cctLowerBoundSec",
+        expected: `>= ${options.minCctSec}`,
+        actual: "undefined",
+        message: `Plant envelope '${gridEnvelope.systemName}' is missing 'cctLowerBoundSec' (required >= ${options.minCctSec}s).`,
+      });
+    } else if (!Number.isFinite(gridEnvelope.cctLowerBoundSec) || gridEnvelope.cctLowerBoundSec < options.minCctSec) {
+      violatingMargins.add("cctLowerBoundSec");
+      violations.push({
+        code: "CCT_THRESHOLD_VIOLATION",
+        margin: "cctLowerBoundSec",
+        expected: `>= ${options.minCctSec}`,
+        actual: `${gridEnvelope.cctLowerBoundSec}`,
+        message: `Critical clearing time lower bound ${gridEnvelope.cctLowerBoundSec}s is below required threshold ${options.minCctSec}s.`,
+      });
+    }
+  } else if (
+    gridEnvelope.cctLowerBoundSec !== undefined &&
+    (!Number.isFinite(gridEnvelope.cctLowerBoundSec) || gridEnvelope.cctLowerBoundSec <= 0)
+  ) {
+    violatingMargins.add("cctLowerBoundSec");
+    violations.push({
+      code: "CCT_THRESHOLD_VIOLATION",
+      margin: "cctLowerBoundSec",
+      expected: "> 0",
+      actual: `${gridEnvelope.cctLowerBoundSec}`,
+      message: `Critical clearing time lower bound ${gridEnvelope.cctLowerBoundSec}s must be positive.`,
+    });
+  }
+
+  // Check Passivity Margin
+  if (options.minPassivityMargin !== undefined) {
+    if (gridEnvelope.passivityMargin === undefined) {
+      violatingMargins.add("passivityMargin");
+      violations.push({
+        code: "MISSING_PASSIVITY_MARGIN",
+        margin: "passivityMargin",
+        expected: `>= ${options.minPassivityMargin}`,
+        actual: "undefined",
+        message: `Plant envelope '${gridEnvelope.systemName}' is missing 'passivityMargin' (required >= ${options.minPassivityMargin}).`,
+      });
+    } else if (
+      !Number.isFinite(gridEnvelope.passivityMargin) ||
+      gridEnvelope.passivityMargin < options.minPassivityMargin
+    ) {
+      violatingMargins.add("passivityMargin");
+      violations.push({
+        code: "PASSIVITY_MARGIN_VIOLATION",
+        margin: "passivityMargin",
+        expected: `>= ${options.minPassivityMargin}`,
+        actual: `${gridEnvelope.passivityMargin}`,
+        message: `Passivity margin ${gridEnvelope.passivityMargin} is below required threshold ${options.minPassivityMargin}.`,
+      });
+    }
+  } else if (
+    gridEnvelope.passivityMargin !== undefined &&
+    (!Number.isFinite(gridEnvelope.passivityMargin) || gridEnvelope.passivityMargin <= 0)
+  ) {
+    violatingMargins.add("passivityMargin");
+    violations.push({
+      code: "PASSIVITY_MARGIN_VIOLATION",
+      margin: "passivityMargin",
+      expected: "> 0",
+      actual: `${gridEnvelope.passivityMargin}`,
+      message: `Passivity margin ${gridEnvelope.passivityMargin} must be positive.`,
+    });
+  }
+
+  const verified = violations.length === 0 && !sawUnknown;
+  const status: DispatchPhysicsSafetyResult["status"] = verified
+    ? "CERTIFIED_SAFE"
+    : violations.length > 0
+      ? "VIOLATED"
+      : "UNKNOWN";
+
+  const timestamp = new Date().toISOString();
+  const jointPayload = JSON.stringify({
+    dispatchModel: dispatch.modelName,
+    plantSystem: gridEnvelope.systemName,
+    plantLanguage: gridEnvelope.sourceLanguage,
+    checkedEnclosures,
+    violations,
+    status,
+  });
+
+  const manifestItems: ProofManifestItem[] = [
+    {
+      domain: "formal_proof",
+      identifier: `${dispatch.modelName}::ampl_dispatch`,
+      sha256: ProofManifestGenerator.hashContent(JSON.stringify(dispatch)),
+      verificationStatus: dispatchPreconditionsOk ? "CERTIFIED_SAFE" : "FALSIFIED",
+      engine: "ampl_dispatch_contract",
+      rigor: "rigorous",
+      timestamp,
+    },
+    {
+      domain: gridEnvelope.sourceLanguage === "modelica" ? "modelica" : "formal_proof",
+      identifier: `${gridEnvelope.systemName}::${gridEnvelope.sourceLanguage}_plant`,
+      sha256: ProofManifestGenerator.hashContent(JSON.stringify(gridEnvelope)),
+      verificationStatus: plantPreconditionsOk ? "CERTIFIED_SAFE" : "FALSIFIED",
+      engine: `${gridEnvelope.sourceLanguage}_reachability`,
+      rigor: "rigorous",
+      timestamp,
+    },
+    {
+      domain: "formal_proof",
+      identifier: `${dispatch.modelName}__${gridEnvelope.systemName}::dispatch_physics_safety`,
+      sha256: ProofManifestGenerator.hashContent(jointPayload),
+      verificationStatus: verified ? "CERTIFIED_SAFE" : violations.length > 0 ? "FALSIFIED" : "UNCHECKED",
+      engine: "dpll_t_interval_enclosure",
+      rigor: status === "UNKNOWN" ? undefined : "rigorous",
+      witnessTraceId: violations.length > 0 ? `dispatch-violation-${violations[0]?.code ?? "cex"}` : undefined,
+      timestamp,
+    },
+  ];
+
+  const manifest = ProofManifestGenerator.generateManifest(manifestItems, options.gitCommitSha ?? "HEAD", {
+    algorithm: "sha256",
+  });
+  const digest = manifest.compositeRootHash;
+  const durationMs = performance.now() - startTime;
+  const violVarArr = Array.from(violatingVariables);
+  const violMarginArr = Array.from(violatingMargins);
+
+  const summary = verified
+    ? `CERTIFIED_SAFE: AMPL dispatch '${dispatch.modelName}' (${dispatchVars.size} variable(s)) strictly enclosed in ${gridEnvelope.sourceLanguage.toUpperCase()} plant '${gridEnvelope.systemName}' with all safety, CCT, and passivity margins satisfied.`
+    : `VIOLATED: Dispatch-physics co-verification failed for '${dispatch.modelName}' -> '${gridEnvelope.systemName}' with ${violations.length} violation(s) (variables: [${violVarArr.join(", ")}], margins: [${violMarginArr.join(", ")}]).`;
+
+  return {
+    reportId: `co-verify-dispatch-${Date.now()}`,
+    kind: "dispatch_physics_safety",
+    verified,
+    status,
+    sourceDomains: [dispatch.sourceLanguage, gridEnvelope.sourceLanguage],
+    targetSystem: `${dispatch.modelName} -> ${gridEnvelope.systemName}`,
+    violations,
+    violatingVariables: violVarArr,
+    violatingMargins: violMarginArr,
+    checkedEnclosures,
+    summary,
+    durationMs,
+    manifest,
+    digest,
+    timestamp,
+  };
+}
+
+// ============================================================================
+// 5. External C/Fortran Routine Equivalence Co-Verification
+// ============================================================================
+
+export interface ExternalRoutineEquivalenceOptions extends KernelEquivalenceExtraOptions {
+  requireCertifiedContract?: boolean | undefined;
+  gitCommitSha?: string | undefined;
+}
+
+export interface ExternalRoutineEquivalenceResult extends DigitalThreadCoVerificationReport {
+  kind: "external_routine_equivalence";
+  routineName: string;
+  sourceLanguage: "c" | "fortran";
+  epsilon: number;
+  derivedInputBounds: KernelInputBound[];
+  maxDeclaredFloatError: number;
+  equivalenceResult?: KernelEquivalenceResult | undefined;
+}
+
+/**
+ * Derives `KernelInputBound[]` from an `ExternalRoutineContract`, validates `epsilon`
+ * against the contract's `outputs` `maxFloatError` bounds and relational bounds, invokes
+ * `verifyKernelEquivalence`, and emits a combined SHA-256 `DigitalThreadProofManifest`.
+ */
+export function verifyExternalRoutineEquivalence(
+  contract: ExternalRoutineContract,
+  referenceSpec: KernelSpec,
+  targetSpec: KernelSpec,
+  epsilon: number,
+  options: ExternalRoutineEquivalenceOptions = {},
+): ExternalRoutineEquivalenceResult {
+  const startTime = performance.now();
+  const requireCertifiedContract = options.requireCertifiedContract ?? true;
+
+  if (!Number.isFinite(epsilon) || epsilon < 0) {
+    throw new Error(`External routine equivalence tolerance 'epsilon' must be a finite number >= 0, got ${epsilon}.`);
+  }
+
+  const violations: CoVerificationViolation[] = [];
+  const derivedInputBounds: KernelInputBound[] = [];
+  let inputsValid = true;
+
+  for (const inp of contract.inputs) {
+    if (!Number.isFinite(inp.low) || !Number.isFinite(inp.high) || inp.low > inp.high) {
+      inputsValid = false;
+      violations.push({
+        code: "INVALID_INPUT_BOUND",
+        variable: inp.name,
+        expected: "finite low <= high",
+        actual: `[${inp.low}, ${inp.high}]`,
+        message: `External routine '${contract.routineName}' input '${inp.name}' has invalid bound [${inp.low}, ${inp.high}].`,
+      });
+    } else {
+      derivedInputBounds.push({
+        variable: inp.name,
+        min: inp.low,
+        max: inp.high,
+      });
+    }
+  }
+
+  if (requireCertifiedContract && !contract.isCertifiedSafe) {
+    violations.push({
+      code: "CONTRACT_NOT_CERTIFIED_SAFE",
+      message: `External ${contract.sourceLanguage.toUpperCase()} routine '${contract.routineName}' contract is not certified safe.`,
+    });
+  }
+
+  let maxDeclaredFloatError = 0;
+  for (const out of contract.outputs) {
+    if (!Number.isFinite(out.low) || !Number.isFinite(out.high) || out.low > out.high) {
+      violations.push({
+        code: "INVALID_OUTPUT_BOUND",
+        variable: out.name,
+        expected: "finite low <= high",
+        actual: `[${out.low}, ${out.high}]`,
+        message: `External routine '${contract.routineName}' output '${out.name}' has invalid bound [${out.low}, ${out.high}].`,
+      });
+    }
+    if (out.maxFloatError !== undefined) {
+      if (!Number.isFinite(out.maxFloatError) || out.maxFloatError < 0) {
+        violations.push({
+          code: "INVALID_FLOAT_ERROR_BOUND",
+          variable: out.name,
+          expected: ">= 0 (finite)",
+          actual: `${out.maxFloatError}`,
+          message: `Output '${out.name}' has invalid maxFloatError ${out.maxFloatError}.`,
+        });
+      } else {
+        maxDeclaredFloatError = Math.max(maxDeclaredFloatError, out.maxFloatError);
+        if (out.maxFloatError > epsilon) {
+          violations.push({
+            code: "FLOAT_ERROR_EXCEEDS_EPSILON",
+            variable: out.name,
+            margin: "maxFloatError",
+            expected: `<= ${epsilon}`,
+            actual: `${out.maxFloatError}`,
+            message: `Output '${out.name}' declared maxFloatError (${out.maxFloatError}) exceeds allowed equivalence tolerance epsilon (${epsilon}).`,
+          });
+        }
+      }
+    }
+  }
+
+  // Check declared relational bounds for interval inconsistency when all referenced vars are bounded
+  const ioBox = new Map<string, Interval>();
+  for (const inp of contract.inputs) {
+    if (Number.isFinite(inp.low) && Number.isFinite(inp.high) && inp.low <= inp.high) {
+      ioBox.set(inp.name, outwardRoundInterval(inp.low, inp.high));
+    }
+  }
+  for (const out of contract.outputs) {
+    if (Number.isFinite(out.low) && Number.isFinite(out.high) && out.low <= out.high) {
+      ioBox.set(out.name, outwardRoundInterval(out.low, out.high));
+    }
+  }
+  for (const rb of contract.relationalBounds) {
+    try {
+      const ast = parseExprString(rb.expr);
+      const vars = new Set<string>();
+      collectExprVariables(ast, vars);
+      if (Array.from(vars).every((v) => ioBox.has(v))) {
+        const iv = Hc4Contractor.evalInterval(ast, ioBox);
+        const inconsistent =
+          (rb.relation === "<=" && iv.lo > rb.rhs) ||
+          (rb.relation === ">=" && iv.hi < rb.rhs) ||
+          (rb.relation === "==" && (iv.hi < rb.rhs || iv.lo > rb.rhs));
+        if (inconsistent) {
+          violations.push({
+            code: "RELATIONAL_BOUND_INCONSISTENT",
+            expected: `${rb.expr} ${rb.relation} ${rb.rhs}`,
+            actual: `[${iv.lo}, ${iv.hi}]`,
+            message: `Contract relational bound '${rb.expr} ${rb.relation} ${rb.rhs}' is inconsistent with declared I/O enclosure [${iv.lo}, ${iv.hi}].`,
+          });
+        }
+      }
+    } catch {
+      // Non-arithmetic relational annotations are preserved in the contract digest
+    }
+  }
+
+  let eqResult: KernelEquivalenceResult | undefined;
+  if (inputsValid) {
+    eqResult = verifyKernelEquivalence(referenceSpec, targetSpec, derivedInputBounds, epsilon, {
+      delta: options.delta,
+      maxSubdivisions: options.maxSubdivisions,
+    });
+    if (!eqResult.verified) {
+      violations.push({
+        code: eqResult.code ?? "RELATIONAL_DRIFT",
+        expected: `<= ${epsilon}`,
+        actual: eqResult.diff !== undefined ? `${eqResult.diff}` : eqResult.status,
+        counterexample: eqResult.counterexample,
+        message: eqResult.summary,
+      });
+    }
+  }
+
+  const verified = violations.length === 0 && (eqResult?.verified ?? false);
+  const status: ExternalRoutineEquivalenceResult["status"] = verified
+    ? "CERTIFIED_SAFE"
+    : violations.some((v) => v.code === "RELATIONAL_DRIFT" || v.code === "FLOAT_ERROR_EXCEEDS_EPSILON")
+      ? "RELATIONAL_DRIFT"
+      : violations.some((v) => v.code !== "SOLVER_UNKNOWN")
+        ? "VIOLATED"
+        : "UNKNOWN";
+
+  const contractOk =
+    (!requireCertifiedContract || contract.isCertifiedSafe) &&
+    !violations.some(
+      (v) =>
+        v.code === "FLOAT_ERROR_EXCEEDS_EPSILON" ||
+        v.code === "INVALID_INPUT_BOUND" ||
+        v.code === "INVALID_OUTPUT_BOUND" ||
+        v.code === "INVALID_FLOAT_ERROR_BOUND" ||
+        v.code === "RELATIONAL_BOUND_INCONSISTENT",
+    );
+
+  const timestamp = new Date().toISOString();
+  const manifestItems: ProofManifestItem[] = [
+    {
+      domain: "formal_proof",
+      identifier: `${contract.routineName}::${contract.sourceLanguage}_contract`,
+      sha256: ProofManifestGenerator.hashContent(JSON.stringify(contract)),
+      verificationStatus: contractOk ? "CERTIFIED_SAFE" : "FALSIFIED",
+      engine: `${contract.sourceLanguage}_contract_analyzer`,
+      rigor: "float-sound",
+      timestamp,
+    },
+    {
+      domain: "formal_proof",
+      identifier: `${contract.routineName}::kernel_equivalence`,
+      sha256: ProofManifestGenerator.hashContent(
+        JSON.stringify({
+          routineName: contract.routineName,
+          derivedInputBounds,
+          epsilon,
+          eqResult,
+        }),
+      ),
+      verificationStatus: eqResult?.verified
+        ? "CERTIFIED_SAFE"
+        : eqResult?.status === "RELATIONAL_DRIFT"
+          ? "FALSIFIED"
+          : "UNCHECKED",
+      engine: "dpll_t_relational_equivalence",
+      rigor: eqResult?.status === "UNKNOWN" ? undefined : "float-sound",
+      witnessTraceId: eqResult?.counterexample ? `${contract.routineName}-drift-cex` : undefined,
+      timestamp,
+    },
+  ];
+
+  const manifest = ProofManifestGenerator.generateManifest(manifestItems, options.gitCommitSha ?? "HEAD", {
+    algorithm: "sha256",
+  });
+  const digest = manifest.compositeRootHash;
+  const durationMs = performance.now() - startTime;
+
+  const summary = verified
+    ? `CERTIFIED_SAFE: ${contract.sourceLanguage.toUpperCase()} routine '${contract.routineName}' satisfies kernel equivalence within epsilon=${epsilon} (maxFloatError=${maxDeclaredFloatError}).`
+    : `${status}: External routine '${contract.routineName}' (${contract.sourceLanguage.toUpperCase()}) co-verification failed with ${violations.length} violation(s): ${violations[0]?.message ?? ""}`;
+
+  return {
+    reportId: `co-verify-routine-${Date.now()}`,
+    kind: "external_routine_equivalence",
+    routineName: contract.routineName,
+    sourceLanguage: contract.sourceLanguage,
+    epsilon,
+    derivedInputBounds,
+    maxDeclaredFloatError,
+    equivalenceResult: eqResult,
+    verified,
+    status,
+    sourceDomains: [contract.sourceLanguage, "modelica"],
+    targetSystem: contract.routineName,
+    violations,
+    summary,
+    durationMs,
+    manifest,
+    digest,
+    timestamp,
+  };
+}
+
+/**
+ * Facade bundling cross-language dimensional, relational, closed-loop, and contract co-verification.
  */
 export class PolyglotHigherVerifier {
   public verifyDimensionalConsistency(
@@ -1549,5 +2214,23 @@ export class PolyglotHigherVerifier {
 
   public verifyClosedLoopControllerPlant(input: ClosedLoopVerificationInput): ClosedLoopVerificationResult {
     return verifyClosedLoopControllerPlant(input);
+  }
+
+  public verifyDispatchPhysicsSafety(
+    dispatch: OptimizationDispatchEnvelope,
+    gridEnvelope: PlantReachabilityEnvelope,
+    options?: DispatchPhysicsSafetyOptions,
+  ): DispatchPhysicsSafetyResult {
+    return verifyDispatchPhysicsSafety(dispatch, gridEnvelope, options);
+  }
+
+  public verifyExternalRoutineEquivalence(
+    contract: ExternalRoutineContract,
+    referenceSpec: KernelSpec,
+    targetSpec: KernelSpec,
+    epsilon: number,
+    options?: ExternalRoutineEquivalenceOptions,
+  ): ExternalRoutineEquivalenceResult {
+    return verifyExternalRoutineEquivalence(contract, referenceSpec, targetSpec, epsilon, options);
   }
 }

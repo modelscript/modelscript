@@ -60,6 +60,8 @@ export interface LspDiagnosticItem {
   range: LspRange;
   severity: 1 | 2 | 3;
   code?: string | number | undefined;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -132,13 +134,23 @@ export function getCanDbcDocumentSymbols(content: string, uri?: string): LspDocu
   return symbols;
 }
 
-function diagnosticLineRange(lines: string[], line1Based?: number): LspRange {
+function diagnosticLineRange(lines: string[], line1Based?: number, token?: string): LspRange {
   const lineIdx = Math.min(Math.max(0, line1Based ? line1Based - 1 : 0), Math.max(0, lines.length - 1));
   const lineText = lines[lineIdx] ?? "";
+  if (token) {
+    const idx = lineText.indexOf(token);
+    if (idx >= 0) {
+      return {
+        start: { line: lineIdx, character: idx },
+        end: { line: lineIdx, character: idx + token.length },
+      };
+    }
+  }
   const trimmedStart = lineText.length - lineText.trimStart().length;
+  const trimmedEnd = lineText.trimEnd().length;
   return {
     start: { line: lineIdx, character: trimmedStart },
-    end: { line: lineIdx, character: Math.max(trimmedStart + 1, lineText.length) },
+    end: { line: lineIdx, character: Math.max(trimmedStart + 1, trimmedEnd) },
   };
 }
 
@@ -147,21 +159,39 @@ export function getCanDbcDiagnostics(content: string, uri?: string, options?: Db
   const lines = content.split(/\r?\n/);
   const diags = lintDbc(doc, options);
 
-  const items: LspDiagnosticItem[] = diags.map((d) => ({
-    range: diagnosticLineRange(lines, d.line),
-    severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-    code: d.code,
-    source: "can-dbc-lint",
-    message: d.message,
-  }));
+  const items: LspDiagnosticItem[] = diags.map((d) => {
+    let range: LspRange;
+    if (d.line !== undefined && d.column !== undefined && d.endColumn !== undefined) {
+      const startLine = Math.min(Math.max(0, d.line - 1), Math.max(0, lines.length - 1));
+      const endLine = Math.min(Math.max(startLine, (d.endLine ?? d.line) - 1), Math.max(0, lines.length - 1));
+      const startChar = Math.max(0, d.column - 1);
+      const endChar = Math.max(endLine === startLine ? startChar + 1 : 0, d.endColumn - 1);
+      range = {
+        start: { line: startLine, character: startChar },
+        end: { line: endLine, character: endChar },
+      };
+    } else {
+      range = diagnosticLineRange(lines, d.line, d.signalName);
+    }
+    return {
+      range,
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.code,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
+      source: "can-dbc-lint",
+      message: d.message,
+    };
+  });
 
   try {
     const formal = verifyDbcFormal(content);
     for (const fd of formal.diagnostics) {
       items.push({
-        range: diagnosticLineRange(lines, fd.line),
+        range: diagnosticLineRange(lines, fd.line, fd.signalName),
         severity: fd.severity === "error" ? 1 : 2,
         code: fd.code,
+        rule: fd.code.toLowerCase().replace(/_/g, "-"),
         source: "can-dbc-formal",
         message: fd.message,
       });

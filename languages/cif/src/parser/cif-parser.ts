@@ -125,9 +125,9 @@ export function parseCif(source: string): CifDocument {
   const lineIndex = buildLineIndex(source);
   const symbols = new Map<number, CifSymbolDef>();
   const symbolOrder: number[] = [];
-  const duplicateSymbolIds: Array<{ id: number; line: number; column: number }> = [];
-  const unmatchedDefFinishes: Array<{ line: number; column: number }> = [];
-  const nestedDefStarts: Array<{ id: number; parentId: number; line: number; column: number }> = [];
+  const duplicateSymbolIds: CifDocument["duplicateSymbolIds"] = [];
+  const unmatchedDefFinishes: CifDocument["unmatchedDefFinishes"] = [];
+  const nestedDefStarts: CifDocument["nestedDefStarts"] = [];
   const topLevelCommands: CifCommand[] = [];
   const allCommands: CifCommand[] = [];
   const parseErrors: CifParseError[] = [];
@@ -300,10 +300,10 @@ export function parseCif(source: string): CifDocument {
       allCommands.push(cmd);
 
       if (activeSymbol) {
-        nestedDefStarts.push({ id: symbolId, parentId: activeSymbol.id, line, column });
+        nestedDefStarts.push({ id: symbolId, parentId: activeSymbol.id, line, column, startOffset, endOffset });
       }
       if (symbols.has(symbolId)) {
-        duplicateSymbolIds.push({ id: symbolId, line, column });
+        duplicateSymbolIds.push({ id: symbolId, line, column, startOffset, endOffset });
       } else {
         symbolOrder.push(symbolId);
       }
@@ -334,7 +334,7 @@ export function parseCif(source: string): CifDocument {
       };
       allCommands.push(cmd);
       if (!activeSymbol) {
-        unmatchedDefFinishes.push({ line, column });
+        unmatchedDefFinishes.push({ line, column, startOffset, endOffset });
       } else {
         activeSymbol.closed = true;
         activeSymbol.endLine = line;
@@ -545,5 +545,6 @@ export function parseCif(source: string): CifDocument {
     hasEndCommand,
     parseErrors,
     rawLength: source.length,
+    rawText: source,
   };
 }

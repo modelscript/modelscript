@@ -395,12 +395,23 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   );
 
   useEffect(() => {
+    const activeDiagramTypes = getLanguageInfo(dialect).diagramTypes;
     const requested = props.diagramType ?? props.initialDiagramType;
     if (requested) {
-      const match = initialLangInfo.diagramTypes?.find((dt) => dt.id.toLowerCase() === requested.toLowerCase());
+      const match = activeDiagramTypes?.find((dt) => dt.id.toLowerCase() === requested.toLowerCase());
       setDiagramTypeState(match ? match.id : requested);
+      return;
     }
-  }, [props.diagramType, props.initialDiagramType, initialLangInfo.diagramTypes]);
+    if (
+      activeDiagramTypes &&
+      activeDiagramTypes.length > 0 &&
+      !activeDiagramTypes.some((dt) => dt.id === diagramType)
+    ) {
+      setDiagramTypeState(activeDiagramTypes[0]!.id);
+    } else if ((!activeDiagramTypes || activeDiagramTypes.length === 0) && diagramType !== "diagram") {
+      setDiagramTypeState("diagram");
+    }
+  }, [props.diagramType, props.initialDiagramType, dialect, diagramType]);
   const [sidecarContent, setSidecarContent] = useState<string | undefined>(undefined);
   const sidecarContentRef = useRef<string | undefined>(undefined);
   sidecarContentRef.current = sidecarContent;
@@ -752,6 +763,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const diagramDataRef = useRef<(DiagramData & { isLoading?: boolean }) | null>(null);
   diagramDataRef.current = diagramData;
   const lastDiagramTargetKeyRef = useRef<string>("");
+  const lastDiagramRequestSigRef = useRef<string>("");
   const diagramEditorRef = useRef<DiagramEditorHandle>(null);
   const [loadingProgress, setLoadingProgress] = useState(15);
   const [loadingMessage, setLoadingMessage] = useState("Initializing modeling & simulation engine…");
@@ -2570,6 +2582,23 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
 
     const currentCode = editorRef.current?.getValue() ?? lastLoadedContentRef.current ?? content;
+    const psseOptsSig = dialect === "psse" ? JSON.stringify(psseDiagramOptions ?? null) : "";
+    const requestSig = `${targetKey}|${sidecarContent ?? ""}|${psseOptsSig}|${currentCode.length}:${currentCode}`;
+    if (
+      !requiresClassName &&
+      !isTargetSwitch &&
+      lastDiagramRequestSigRef.current === requestSig &&
+      diagramDataRef.current &&
+      !diagramDataRef.current.isLoading
+    ) {
+      setIsDiagramLoading(false);
+      if (waitingForInitialDiagramRef.current) {
+        finishInitialLoading();
+      }
+      return;
+    }
+    lastDiagramRequestSigRef.current = requestSig;
+
     getDiagramData(
       documentUri,
       effectiveClassName || undefined,
@@ -2582,6 +2611,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (cancelled) return;
         setDiagramData(data);
         if (data?.isLoading) {
+          lastDiagramRequestSigRef.current = "";
           setIsDiagramLoading(true);
           setTimeout(() => {
             if (!cancelled) {
@@ -2598,6 +2628,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       .catch((e) => {
         console.error("Failed to fetch diagram data:", e);
         if (cancelled) return;
+        lastDiagramRequestSigRef.current = "";
         setDiagramData(null);
         setIsDiagramLoading(false);
         if (waitingForInitialDiagramRef.current) {

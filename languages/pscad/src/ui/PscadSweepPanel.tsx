@@ -31,10 +31,10 @@ export interface PscadSweepPanelProps {
 
 export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMode }) => {
   const isDark = colorMode === "dark";
-  const borderColor = isDark ? "#30363d" : "#d0d7de";
-  const bg = isDark ? "#121214" : "#f6f8fa";
-  const cardBg = isDark ? "#1b1d22" : "#ffffff";
-  const muted = isDark ? "#8b949e" : "#57606a";
+  const borderColor = `var(--ms-border, ${isDark ? "#30363d" : "#d0d7de"})`;
+  const bg = `var(--ms-bg-alt, ${isDark ? "#121214" : "#f6f8fa"})`;
+  const cardBg = `var(--ms-bg-elv, ${isDark ? "#1b1d22" : "#ffffff"})`;
+  const muted = `var(--ms-text-2, ${isDark ? "#8b949e" : "#57606a"})`;
 
   const [mode, setMode] = useState<"pow" | "mrun" | "freq" | "relay">("pow");
   const [numRuns, setNumRuns] = useState(24);
@@ -475,7 +475,7 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
             fontWeight: 600,
             border: "none",
             background: "var(--ms-brand, #2f81f7)",
-            color: "#ffffff",
+            color: "var(--ms-brand-contrast, #ffffff)",
             cursor: "pointer",
           }}
         >
@@ -484,7 +484,7 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
         </button>
       </div>
 
-      {errorMsg && <div style={{ fontSize: 11, color: "#f85149" }}>{errorMsg}</div>}
+      {errorMsg && <div style={{ fontSize: 11, color: "var(--ms-status-fail-fg, #f85149)" }}>{errorMsg}</div>}
 
       {mode === "relay" &&
         relayZones.length > 0 &&
@@ -578,7 +578,13 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
           <div style={{ fontSize: 11.5, fontFamily: "monospace", color: muted }}>
             Resonances: <strong>{freqResult.resonancePoints.length}</strong> · Min R:{" "}
             <strong>{freqResult.minResistanceOhm.toFixed(2)} Ω</strong> · SSCI Risk:{" "}
-            <strong style={{ color: freqResult.hasSsciRisk ? "#f85149" : "#3fb950" }}>
+            <strong
+              style={{
+                color: freqResult.hasSsciRisk
+                  ? "var(--ms-status-fail-fg, #f85149)"
+                  : "var(--ms-status-pass-fg, #3fb950)",
+              }}
+            >
               {freqResult.hasSsciRisk ? "YES" : "NO"}
             </strong>
           </div>

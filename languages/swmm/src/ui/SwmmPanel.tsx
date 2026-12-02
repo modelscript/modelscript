@@ -171,6 +171,13 @@ export const SwmmPanel: React.FC<LanguagePanelProps> = ({
           rows={subcatchments}
           columns={subColumns}
           rowKey={(s, idx) => `${s.id}-${idx}`}
+          onRowClick={
+            host.onRevealLine && subcatchments.some((s) => s.range?.startLine)
+              ? (s) => {
+                  if (s.range?.startLine) host.onRevealLine?.(s.range.startLine, s.id);
+                }
+              : undefined
+          }
           searchPlaceholder="Filter subcatchments by name or outlet…"
           emptyMessage="No subcatchments parsed."
         />
@@ -181,6 +188,13 @@ export const SwmmPanel: React.FC<LanguagePanelProps> = ({
           rows={conduits}
           columns={conduitColumns}
           rowKey={(c, idx) => `${c.id}-${idx}`}
+          onRowClick={
+            host.onRevealLine && conduits.some((c) => c.range?.startLine)
+              ? (c) => {
+                  if (c.range?.startLine) host.onRevealLine?.(c.range.startLine, c.id);
+                }
+              : undefined
+          }
           searchPlaceholder="Filter conduits by name or nodes…"
           emptyMessage="No conduits parsed."
         />

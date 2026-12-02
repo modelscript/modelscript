@@ -344,6 +344,25 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
   return hazards;
 }
 
+function udmLineSpanCols(
+  rawLines: string[],
+  lineOffset: number,
+  tokenHint?: string,
+): { column: number; endColumn: number } {
+  const lineText = rawLines[Math.max(0, Math.min(rawLines.length - 1, lineOffset))] ?? "";
+  if (tokenHint) {
+    const idx = lineText.indexOf(tokenHint);
+    if (idx >= 0) {
+      return { column: idx + 1, endColumn: idx + 1 + tokenHint.length };
+    }
+  }
+  const leadingWs = lineText.length - lineText.trimStart().length;
+  const trimmedLen = lineText.trimEnd().length;
+  const col = leadingWs + 1;
+  const endCol = Math.max(col + 1, trimmedLen + 1);
+  return { column: col, endColumn: endCol };
+}
+
 /**
  * Emits `M6066` diagnostics (`rigor: "float-sound"`) for CFG-proven UDM storage OOB,
  * loop-indexed `ArraySegmentState` violations, `ReducedProductState` div-by-zero / NaN hazards,
@@ -352,6 +371,8 @@ export function analyzeUdmNumericalSafety(raw: string): UdmNumericalHazard[] {
 export function lintUdmCfgStorage(defName: string, segName: string, raw: string, baseLine?: number): PscadDiagnostic[] {
   const res = analyzeUdmCfgStorage(raw);
   const diags: PscadDiagnostic[] = [];
+  const rawLines = raw.split(/\r?\n/);
+  const baseSpan = baseLine !== undefined ? udmLineSpanCols(rawLines, 0) : undefined;
   for (const oob of res.outOfBoundsAccesses) {
     diags.push({
       code: "M6066",
@@ -359,6 +380,7 @@ export function lintUdmCfgStorage(defName: string, segName: string, raw: string,
       severity: "error",
       message: `Definition '${defName}' ${segName} segment accesses ${oob.array}(N${oob.array}+${oob.offset}) outside allocated advance N${oob.array}+${oob.advance}, corrupting adjacent component storage.`,
       line: baseLine,
+      ...(baseSpan ? { column: baseSpan.column, endLine: baseLine, endColumn: baseSpan.endColumn } : {}),
       rigor: "float-sound",
     });
   }
@@ -369,16 +391,22 @@ export function lintUdmCfgStorage(defName: string, segName: string, raw: string,
       severity: "error",
       message: `Definition '${defName}' ${segName} loop '${lv.loopVar}=${lv.loopLo}..${lv.loopHi}' accesses ${lv.array}(N${lv.array}+${lv.loopVar}) outside ArraySegmentState budget [0, ${lv.allocatedLength - 1}].`,
       line: baseLine,
+      ...(baseSpan ? { column: baseSpan.column, endLine: baseLine, endColumn: baseSpan.endColumn } : {}),
       rigor: "float-sound",
     });
   }
   for (const hz of analyzeUdmNumericalSafety(raw)) {
+    const hzLine = baseLine !== undefined ? baseLine + hz.lineOffset : undefined;
+    const hzSpan = hzLine !== undefined ? udmLineSpanCols(rawLines, hz.lineOffset, hz.variable) : undefined;
     diags.push({
       code: "M6066",
       rule: "fortran-udm-uninitialized-history-state",
       severity: "error",
       message: `Definition '${defName}' ${segName} segment has ${hz.kind === "division_by_zero" ? "division by zero" : "negative SQRT (NaN)"} on '${hz.variable}' ∈ [${hz.interval[0]}, ${hz.interval[1]}] (ReducedProductState).`,
-      line: baseLine !== undefined ? baseLine + hz.lineOffset : undefined,
+      line: hzLine,
+      ...(hzSpan && hzLine !== undefined
+        ? { column: hzSpan.column, endLine: hzLine, endColumn: hzSpan.endColumn }
+        : {}),
       rigor: "float-sound",
     });
   }
@@ -389,6 +417,7 @@ export function lintUdmCfgStorage(defName: string, segName: string, raw: string,
       severity: "warning",
       message: `Definition '${defName}' ${segName} segment ${u.array} ${u.reason}.`,
       line: baseLine,
+      ...(baseSpan ? { column: baseSpan.column, endLine: baseLine, endColumn: baseSpan.endColumn } : {}),
       rigor: "float-sound",
     });
   }

@@ -6,6 +6,7 @@
  * structural analysis, numerical integrators, and symbolic solvers.
  */
 
+export * from "./analysis/cpz_hybrid_reach.js";
 export * from "./analysis/dae_flowpipe.js";
 export * from "./analysis/dde_flowpipe.js";
 export * from "./analysis/decomposed_reach.js";
@@ -60,12 +61,15 @@ export * from "./dae/wasm_neural_block.js";
 export * from "./dae/wasm_statement_executor.js";
 export * from "./dae/wasm_table.js";
 export * from "./formal/abstract_interpretation/array_segment_domain.js";
+export * from "./formal/abstract_interpretation/congruence_domain.js";
+export * from "./formal/abstract_interpretation/float_error_domain.js";
 export * from "./formal/abstract_interpretation/interprocedural_fixpoint.js";
 export * from "./formal/abstract_interpretation/interval_domain.js";
 export * from "./formal/abstract_interpretation/known_bits_domain.js";
 export * from "./formal/abstract_interpretation/memory_store_domain.js";
 export * from "./formal/abstract_interpretation/ownership_domain.js";
 export * from "./formal/abstract_interpretation/reduced_product.js";
+export * from "./formal/abstract_interpretation/relational_summary.js";
 export * from "./formal/abstract_interpretation/shape_domain.js";
 export * from "./formal/abstract_interpretation/tvpi_domain.js";
 export * from "./formal/abstract_interpretation/typestate_domain.js";
@@ -77,6 +81,7 @@ export * from "./formal/cdcl_sat.js";
 export * from "./formal/chc/index.js";
 export * from "./formal/chc/pointer_loop_chc.js";
 export * from "./formal/craig_interpolator.js";
+export * from "./formal/cross_language_contracts.js";
 export * from "./formal/dae/hybrid_mode_verifier.js";
 export * from "./formal/dae/pbox_arena.js";
 export * from "./formal/dpll_t_solver.js";
@@ -89,6 +94,7 @@ export * from "./formal/nlsat_solver.js";
 export * from "./formal/oracles/index.js";
 export * from "./formal/polyglot_drift_checker.js";
 export * from "./formal/polyglot_higher_verifier.js";
+export * from "./formal/proof_cache.js";
 export * from "./formal/proof_manifest.js";
 export * from "./formal/region_decomposer.js";
 export * from "./formal/relational_verifier.js";
@@ -244,6 +250,7 @@ export * from "./ml/sandbox-rollout-guard.js";
 export * from "./ml/schemas.js";
 export * from "./ml/webgpu-bmma-wgsl.js";
 export * from "./ml/webgpu-zonotope-wgsl.js";
+export * from "./simulation/wasm_procedural_vm.js";
 export * from "./solvers/distributed-krylov.js";
 export * from "./solvers/sparse_arnoldi.js";
 export * from "./util/snowflake.js";

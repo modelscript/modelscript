@@ -7,7 +7,7 @@
  */
 
 import { processTopology } from "../topology/topology-processor.js";
-import type { CgmesModel } from "../types.js";
+import type { CgmesModel, CgmesSourceLocation } from "../types.js";
 
 export interface CgmesDiagnostic {
   code: string;
@@ -15,6 +15,13 @@ export interface CgmesDiagnostic {
   severity: "error" | "warning" | "info";
   message: string;
   mRID?: string | undefined;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }
 
 export const CgmesErrorCode = {
@@ -87,6 +94,36 @@ export const CgmesErrorCode = {
   },
 } as const;
 
+function resolveCgmesLoc(
+  model: CgmesModel,
+  mRID?: string,
+  prop?: string,
+): {
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+} {
+  const locs = model.sourceLocations;
+  const hit: CgmesSourceLocation | undefined =
+    (mRID && prop ? locs?.get(`${mRID}#${prop.toLowerCase()}`) : undefined) ??
+    (mRID ? locs?.get(mRID) : undefined) ??
+    locs?.get("__root__");
+  if (hit) {
+    return {
+      line: hit.line,
+      column: hit.column,
+      endLine: hit.endLine,
+      endColumn: hit.endColumn,
+      startOffset: hit.startOffset,
+      endOffset: hit.endOffset,
+    };
+  }
+  return { line: 1, column: 1, endLine: 1, endColumn: 2 };
+}
+
 export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
   const diagnostics: CgmesDiagnostic[] = [];
   const topo = processTopology(model);
@@ -100,6 +137,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         rule: "missing-mrid",
         severity: "error",
         message: "TopologicalNode has empty or missing mRID.",
+        ...resolveCgmesLoc(model, id),
       });
     }
   }
@@ -121,6 +159,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "error",
         message: `Terminal '${term.name || term.mRID}' references non-existent ConductingEquipment '${term.conductingEquipmentId}'.`,
         mRID: term.mRID,
+        ...resolveCgmesLoc(model, term.mRID, "conductingequipment"),
       });
     }
   }
@@ -140,6 +179,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "warning",
         message: `TopologicalNode '${node.name || nodeId}' has no connected equipment terminals.`,
         mRID: nodeId,
+        ...resolveCgmesLoc(model, nodeId),
       });
     }
   }
@@ -153,6 +193,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "error",
         message: `VoltageLevel '${vl.name || vl.mRID}' has non-positive base voltage (${vl.baseVoltageKv} kV).`,
         mRID: vl.mRID,
+        ...resolveCgmesLoc(model, vl.mRID, "basevoltage"),
       });
     }
     if (
@@ -166,6 +207,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "error",
         message: `VoltageLevel '${vl.name || vl.mRID}' has low limit (${vl.lowVoltageLimit} kV) higher than high limit (${vl.highVoltageLimit} kV).`,
         mRID: vl.mRID,
+        ...resolveCgmesLoc(model, vl.mRID, "lowvoltagelimit"),
       });
     }
   }
@@ -186,6 +228,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "error",
         message: `PowerTransformer '${xf.name || xfId}' must have 2 or 3 ends, but found ${ends}.`,
         mRID: xfId,
+        ...resolveCgmesLoc(model, xfId),
       });
     }
   }
@@ -199,6 +242,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "error",
         message: `SynchronousMachine '${gen.name || gen.mRID}' minP (${gen.minPMw} MW) exceeds maxP (${gen.maxPMw} MW).`,
         mRID: gen.mRID,
+        ...resolveCgmesLoc(model, gen.mRID, "minp"),
       });
     }
     if (gen.minQMvar > gen.maxQMvar) {
@@ -208,6 +252,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "error",
         message: `SynchronousMachine '${gen.name || gen.mRID}' minQ (${gen.minQMvar} MVAr) exceeds maxQ (${gen.maxQMvar} MVAr).`,
         mRID: gen.mRID,
+        ...resolveCgmesLoc(model, gen.mRID, "minq"),
       });
     }
   }
@@ -221,6 +266,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "warning",
         message: `ACLineSegment '${line.name || line.mRID}' has zero or negative impedance (r=${line.r}, x=${line.x}).`,
         mRID: line.mRID,
+        ...resolveCgmesLoc(model, line.mRID, "r"),
       });
     }
   }
@@ -234,6 +280,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "info",
         message: `EnergyConsumer '${load.name || load.mRID}' has negative active power (${load.pMw} MW), behaving as net generation.`,
         mRID: load.mRID,
+        ...resolveCgmesLoc(model, load.mRID, "p"),
       });
     }
   }
@@ -257,6 +304,7 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         severity: "warning",
         message: `Substation '${sub.name || subId}' is isolated from the transmission network.`,
         mRID: subId,
+        ...resolveCgmesLoc(model, subId),
       });
     }
   }
@@ -269,6 +317,8 @@ export function lintCgmesModel(model: CgmesModel): CgmesDiagnostic[] {
         rule: "unbalanced-profile-data",
         severity: "error",
         message: `State variable SvVoltage '${svId}' references non-existent TopologicalNode '${sv.topologicalNodeId}'.`,
+        mRID: svId,
+        ...resolveCgmesLoc(model, svId, "topologicalnode"),
       });
     }
   }

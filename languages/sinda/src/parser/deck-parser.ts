@@ -12,6 +12,7 @@ import {
   type SindaOptions,
   type SindaParseError,
   type SindaSource,
+  type SindaSourceSpan,
 } from "../types.js";
 
 /**
@@ -89,11 +90,29 @@ export function parseSindaDeck(source: string): SindaModel {
   };
 
   const nodes = new Map<number, SindaNode>();
-  const duplicateNodes: Array<{ id: number; line: number }> = [];
+  const duplicateNodes: Array<{
+    id: number;
+    line: number;
+    column?: number;
+    endLine?: number;
+    endColumn?: number;
+    startOffset?: number;
+    endOffset?: number;
+  }> = [];
   const conductors = new Map<number, SindaConductor>();
-  const duplicateConductors: Array<{ id: number; line: number }> = [];
+  const duplicateConductors: Array<{
+    id: number;
+    line: number;
+    column?: number;
+    endLine?: number;
+    endColumn?: number;
+    startOffset?: number;
+    endOffset?: number;
+  }> = [];
   const sources: SindaSource[] = [];
   const constants: Record<string, number> = {};
+  const constantSpans: Record<string, SindaSourceSpan> = {};
+  let firstLineSpan: SindaSourceSpan | undefined;
   const arrays = new Map<number, SindaArray>();
   const execution: SindaExecutionCall[] = [];
   const variables1: string[] = [];
@@ -114,11 +133,35 @@ export function parseSindaDeck(source: string): SindaModel {
     const lineEndOffset = offset + rawLine.length;
     offset = lineEndOffset + 1; // +1 for newline
 
+    if (!firstLineSpan && rawLine.trim().length > 0) {
+      const s = Math.max(0, rawLine.search(/\S/));
+      const e = Math.max(s + 1, rawLine.trimEnd().length);
+      firstLineSpan = {
+        line: lineNum,
+        column: s + 1,
+        endLine: lineNum,
+        endColumn: e + 1,
+        startOffset: lineStartOffset + s,
+        endOffset: lineStartOffset + e,
+      };
+    }
+
     if (isCommentLine(rawLine)) continue;
 
     const { code, comment } = stripInlineComment(rawLine);
     const trimmed = code.trim();
     if (trimmed.length === 0) continue;
+
+    const firstNonWs = Math.max(0, code.search(/\S/));
+    const trimmedCodeEnd = Math.max(firstNonWs + 1, code.trimEnd().length);
+    const lineSpan: SindaSourceSpan = {
+      line: lineNum,
+      column: firstNonWs + 1,
+      endLine: lineNum,
+      endColumn: trimmedCodeEnd + 1,
+      startOffset: lineStartOffset + firstNonWs,
+      endOffset: lineStartOffset + trimmedCodeEnd,
+    };
 
     if (/^END\s+OF\s+DATA\b/i.test(trimmed)) {
       hasEndOfData = true;
@@ -149,8 +192,7 @@ export function parseSindaDeck(source: string): SindaModel {
     if (!currentBlock) {
       parseErrors.push({
         message: `Unexpected statement outside HEADER block: '${trimmed}'`,
-        line: lineNum,
-        column: 1,
+        ...lineSpan,
       });
       continue;
     }
@@ -239,7 +281,7 @@ export function parseSindaDeck(source: string): SindaModel {
       }
 
       if (nodes.has(canonicalId)) {
-        duplicateNodes.push({ id: canonicalId, line: lineNum });
+        duplicateNodes.push({ id: canonicalId, ...lineSpan });
       } else {
         nodes.set(canonicalId, {
           id: canonicalId,
@@ -249,10 +291,10 @@ export function parseSindaDeck(source: string): SindaModel {
           initialTemp: t0,
           capacitance: kind === "boundary" ? 0.0 : cap,
           label: comment,
-          line: lineNum,
-          column: 1,
-          startOffset: lineStartOffset,
-          endOffset: lineEndOffset,
+          line: lineSpan.line,
+          column: lineSpan.column,
+          startOffset: lineSpan.startOffset,
+          endOffset: lineSpan.endOffset,
         });
       }
       continue;
@@ -298,7 +340,7 @@ export function parseSindaDeck(source: string): SindaModel {
       const nodeJ = Math.abs(rawJ);
 
       if (conductors.has(canonicalId)) {
-        duplicateConductors.push({ id: canonicalId, line: lineNum });
+        duplicateConductors.push({ id: canonicalId, ...lineSpan });
       } else {
         conductors.set(canonicalId, {
           id: canonicalId,
@@ -308,10 +350,10 @@ export function parseSindaDeck(source: string): SindaModel {
           nodeI,
           nodeJ,
           conductance: g,
-          line: lineNum,
-          column: 1,
-          startOffset: lineStartOffset,
-          endOffset: lineEndOffset,
+          line: lineSpan.line,
+          column: lineSpan.column,
+          startOffset: lineSpan.startOffset,
+          endOffset: lineSpan.endOffset,
         });
       }
       continue;
@@ -397,6 +439,7 @@ export function parseSindaDeck(source: string): SindaModel {
           continue;
         }
         constants[key] = val;
+        constantSpans[key] = lineSpan;
         if (key === "ABSZRO") options.abszro = val;
         if (key === "SIGMA") options.sigma = val;
       }
@@ -480,6 +523,8 @@ export function parseSindaDeck(source: string): SindaModel {
     duplicateConductors,
     sources,
     constants,
+    constantSpans,
+    firstLineSpan,
     arrays,
     execution,
     variables1,

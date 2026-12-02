@@ -6,8 +6,19 @@
  * Implements OpenModelica-style diagnostic codes (M8501 - M8510) for autonomous driving scenarios.
  */
 
-import { type DiagnosticItem, OpenScenarioErrorCode } from "../errors.js";
-import type { OpenScenarioDocument, ScenarioObject } from "../types.js";
+import { type DiagnosticItem, type OpenScenarioRelatedLocation, OpenScenarioErrorCode } from "../errors.js";
+import type { OpenScenarioDocument, OpenScenarioRange, ScenarioAction, ScenarioObject } from "../types.js";
+
+function rangeToRelated(range: OpenScenarioRange, message: string): OpenScenarioRelatedLocation {
+  return {
+    message,
+    ...(range.endOffset > range.startOffset ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
 
 export function lintOpenScenario(doc: OpenScenarioDocument): DiagnosticItem[] {
   const diagnostics: DiagnosticItem[] = [];
@@ -108,7 +119,8 @@ export function lintOpenScenario(doc: OpenScenarioDocument): DiagnosticItem[] {
 
         for (const m of mg.maneuvers) {
           for (const ev of m.events) {
-            const longitudinalCountsByActor = new Map<string, number>();
+            const firstLongitudinalByActor = new Map<string, ScenarioAction>();
+            const reportedConflictActors = new Set<string>();
 
             // Check actions in event
             for (const a of ev.actions) {
@@ -168,15 +180,24 @@ export function lintOpenScenario(doc: OpenScenarioDocument): DiagnosticItem[] {
 
               // M8513: Conflicting longitudinal actions targeting same actor concurrently
               if ((a.kind === "speed" || a.kind === "longitudinalDistance") && a.entityRef) {
-                const prev = longitudinalCountsByActor.get(a.entityRef) ?? 0;
-                longitudinalCountsByActor.set(a.entityRef, prev + 1);
-                if (prev === 1) {
+                const prevAct = firstLongitudinalByActor.get(a.entityRef);
+                if (!prevAct) {
+                  firstLongitudinalByActor.set(a.entityRef, a);
+                } else if (!reportedConflictActors.has(a.entityRef)) {
+                  reportedConflictActors.add(a.entityRef);
                   diagnostics.push({
                     code: OpenScenarioErrorCode.CONFLICTING_LONGITUDINAL_ACTIONS.code,
                     rule: OpenScenarioErrorCode.CONFLICTING_LONGITUDINAL_ACTIONS.rule,
                     severity: OpenScenarioErrorCode.CONFLICTING_LONGITUDINAL_ACTIONS.severity,
                     message: OpenScenarioErrorCode.CONFLICTING_LONGITUDINAL_ACTIONS.message(a.entityRef),
                     range: a.range,
+                    ...(prevAct.range
+                      ? {
+                          relatedInformation: [
+                            rangeToRelated(prevAct.range, `Conflicting longitudinal action for '${a.entityRef}'.`),
+                          ],
+                        }
+                      : {}),
                   });
                 }
               }
@@ -297,6 +318,11 @@ export function lintOpenScenario(doc: OpenScenarioDocument): DiagnosticItem[] {
               severity: OpenScenarioErrorCode.CYCLIC_EVENT_TRIGGER.severity,
               message: OpenScenarioErrorCode.CYCLIC_EVENT_TRIGGER.message(evA, depB),
               range: infoA.range,
+              ...(infoB.range
+                ? {
+                    relatedInformation: [rangeToRelated(infoB.range, `Cyclic dependency target event '${depB}'.`)],
+                  }
+                : {}),
             });
           }
         }
@@ -319,6 +345,11 @@ export function lintOpenScenario(doc: OpenScenarioDocument): DiagnosticItem[] {
           severity: OpenScenarioErrorCode.IMMINENT_COLLISION_INITIAL_STATE.severity,
           message: OpenScenarioErrorCode.IMMINENT_COLLISION_INITIAL_STATE.message(eA.name, eB.name, dist),
           range: eA.range,
+          ...(eB.range
+            ? {
+                relatedInformation: [rangeToRelated(eB.range, `Colliding entity '${eB.name}' initial state.`)],
+              }
+            : {}),
         });
       }
     }

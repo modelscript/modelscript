@@ -1,6 +1,6 @@
 ---
 title: Linter Rules Reference
-description: Every diagnostic rule ModelScript ships — 2626 rules across 174 languages, with codes, severities and message templates generated from the source.
+description: Every diagnostic rule ModelScript ships — 2642 rules across 174 languages, with codes, severities and message templates generated from the source.
 outline: [2, 2]
 pageClass: lint-reference
 ---
@@ -9,7 +9,7 @@ pageClass: lint-reference
 
 # Linter Rules Reference
 
-ModelScript ships **2626 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **2642 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -30,8 +30,8 @@ The **CLI** column below shows which command reports each language's rules.
 
 | Language                                  | Package                     | Rules | CLI                     |
 | :---------------------------------------- | :-------------------------- | ----: | :---------------------- |
-| [Modelica](#modelica)                     | `@modelscript/modelica`     |   330 | `msx lint`              |
-| [AMPL](#ampl)                             | `@modelscript/ampl`         |    12 | `msx lint`              |
+| [Modelica](#modelica)                     | `@modelscript/modelica`     |   334 | `msx lint`              |
+| [AMPL](#ampl)                             | `@modelscript/ampl`         |    19 | `msx lint`              |
 | [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`       |   115 | `msx lint`              |
 | [ReqIF](#reqif)                           | `@modelscript/reqif`        |    13 | `msx reqif lint`        |
 | [MagicDraw / Cameo](#magicdraw)           | `@modelscript/magicdraw`    |    14 | `msx magicdraw lint`    |
@@ -46,7 +46,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`          |    12 | `msx lint`              |
 | [OpenUSD](#usd)                           | `@modelscript/usd`          |     7 | Language server / API   |
 | [CSV](#csv)                               | `@modelscript/csv`          |     7 | `msx lint`              |
-| [C](#c)                                   | `@modelscript/c`            |    33 | `msx lint`              |
+| [C](#c)                                   | `@modelscript/c`            |    34 | `msx lint`              |
 | [Fortran](#fortran)                       | `@modelscript/fortran`      |    34 | `msx lint`              |
 | [JSBSim](#jsbsim)                         | `@modelscript/jsbsim`       |    10 | `msx jsbsim lint`       |
 | [NASA ROCETS](#rocets)                    | `@modelscript/rocets`       |    14 | `msx lint`              |
@@ -66,7 +66,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [GENSYS](#gensys)                         | `@modelscript/gensys`       |    10 | `msx gensys lint`       |
 | [SIMPACK](#simpack)                       | `@modelscript/simpack`      |    10 | `msx simpack lint`      |
 | [PSCAD / EMTDC](#pscad)                   | `@modelscript/pscad`        |    55 | `msx lint`              |
-| [PSS/E](#psse)                            | `@modelscript/psse`         |    86 | `msx lint`              |
+| [PSS/E](#psse)                            | `@modelscript/psse`         |    90 | `msx lint`              |
 | [DIgSILENT PowerFactory](#powerfactory)   | `@modelscript/powerfactory` |     6 | `msx powerfactory`      |
 | [GE Vernova PSLF](#pslf)                  | `@modelscript/pslf`         |    10 | `msx pslf lint`         |
 | [CIM / CGMES](#cgmes)                     | `@modelscript/cgmes`        |    10 | `msx cgmes lint`        |
@@ -207,7 +207,7 @@ The **CLI** column below shows which command reports each language's rules.
 
 ## Modelica {#modelica}
 
-Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source: `languages/modelica/src/errors.ts` · [Language guide](../languages/modelica.md)
+Acausal multi-domain physics. **334 rules** · `@modelscript/modelica` · Source: `languages/modelica/src/errors.ts` · [Language guide](../languages/modelica.md)
 
 **`M1xxx` — Syntax & parse**
 
@@ -526,6 +526,8 @@ Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source
 | <span id="modelica-m7110"></span>`M7110` | `formal-under-determined-subsystem`          | <Badge type="danger" text="error" />    | DAE system '<code>&lt;modelName&gt;</code>' has an under-determined subsystem with unconstrained variable(s) '<code>&lt;unmatchedVars&gt;</code>'.                                                                                        |
 | <span id="modelica-m7111"></span>`M7111` | `formal-initialization-unbalanced`           | <Badge type="warning" text="warning" /> | Initialization system of '<code>&lt;modelName&gt;</code>' is unbalanced: <code>&lt;detail&gt;</code>.                                                                                                                                     |
 | <span id="modelica-m7112"></span>`M7112` | `formal-iteration-variable-no-start`         | <Badge type="warning" text="warning" /> | Tearing iteration variable '<code>&lt;varName&gt;</code>' has no explicit start attribute and defaults to 0.0.                                                                                                                            |
+| <span id="modelica-m7113"></span>`M7113` | `formal-initialization-conflict`             | <Badge type="danger" text="error" />    | Initialization system of '<code>&lt;modelName&gt;</code>' has an inconsistent constraint core: '<code>&lt;coreDesc&gt;</code>'.                                                                                                           |
+| <span id="modelica-m7114"></span>`M7114` | `formal-initialization-consistent`           | <Badge type="info" text="info" />       | Initialization system of '<code>&lt;modelName&gt;</code>' is certified consistent: '<code>&lt;detail&gt;</code>'.                                                                                                                         |
 | <span id="modelica-m7201"></span>`M7201` | `formal-possible-division-by-zero`           | <Badge type="danger" text="error" />    | Possible division by zero in '<code>&lt;expr&gt;</code>' (denominator interval '<code>&lt;intervalStr&gt;</code>' contains 0).                                                                                                            |
 | <span id="modelica-m7202"></span>`M7202` | `formal-sqrt-of-negative`                    | <Badge type="danger" text="error" />    | Domain error in '<code>&lt;expr&gt;</code>': argument to 'sqrt' reaches negative values ('<code>&lt;intervalStr&gt;</code>').                                                                                                             |
 | <span id="modelica-m7203"></span>`M7203` | `formal-log-of-nonpositive`                  | <Badge type="danger" text="error" />    | Domain error in '<code>&lt;expr&gt;</code>': argument to logarithm reaches non-positive values ('<code>&lt;intervalStr&gt;</code>').                                                                                                      |
@@ -556,6 +558,8 @@ Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source
 | <span id="modelica-m7503"></span>`M7503` | `formal-unreachable-state-machine-state`     | <Badge type="warning" text="warning" /> | State machine state '<code>&lt;stateName&gt;</code>' is provably unreachable from initial state '<code>&lt;initialState&gt;</code>' (IC3 inductive proof).                                                                                |
 | <span id="modelica-m7504"></span>`M7504` | `formal-function-postcondition-violation`    | <Badge type="danger" text="error" />    | Function '<code>&lt;fnName&gt;</code>' can violate postcondition '<code>&lt;ensuresClause&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                       |
 | <span id="modelica-m7505"></span>`M7505` | `formal-function-nondeterministic`           | <Badge type="danger" text="error" />    | Function '<code>&lt;fnName&gt;</code>' violates relational property '<code>&lt;propertyName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                     |
+| <span id="modelica-m7506"></span>`M7506` | `formal-clock-domain-crossing-unsafe`        | <Badge type="danger" text="error" />    | Unsafe synchronous clock-domain crossing or sample/hold freshness violation in '<code>&lt;modelName&gt;</code>': '<code>&lt;detail&gt;</code>'.                                                                                           |
+| <span id="modelica-m7507"></span>`M7507` | `formal-state-machine-livelock`              | <Badge type="warning" text="warning" /> | State machine livelock or non-progressing cycle detected in '<code>&lt;modelName&gt;</code>': '<code>&lt;detail&gt;</code>'.                                                                                                              |
 | <span id="modelica-m7601"></span>`M7601` | `formal-physical-bound-flowpipe`             | <Badge type="danger" text="error" />    | Validated continuous reachability tube proves physical bound breach for '<code>&lt;varName&gt;</code>': '<code>&lt;valueStr&gt;</code>' violates '<code>&lt;limitStr&gt;</code>' within t in '&#91;0, <code>&lt;timeStr&gt;</code>&#93;'. |
 | <span id="modelica-m7602"></span>`M7602` | `formal-barrier-certificate-not-found`       | <Badge type="info" text="info" />       | Heuristic quadratic SOS barrier certificate not found for '<code>&lt;modelName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                  |
 | <span id="modelica-m7603"></span>`M7603` | `formal-requirement-stl-violated`            | <Badge type="danger" text="error" />    | STL requirement '<code>&lt;formulaText&gt;</code>' violated for '<code>&lt;varName&gt;</code>' (robustness = <code>&lt;rhoStr&gt;</code> at t = <code>&lt;timeStr&gt;</code>s).                                                           |
@@ -576,22 +580,29 @@ Acausal multi-domain physics. **330 rules** · `@modelscript/modelica` · Source
 
 ## AMPL {#ampl}
 
-Mathematical programming & optimization (LP, MILP, NLP). **12 rules** · `@modelscript/ampl` · Source: `languages/ampl/src/errors.ts` · [Language guide](../languages/ampl.md)
+Mathematical programming & optimization (LP, MILP, NLP). **19 rules** · `@modelscript/ampl` · Source: `languages/ampl/src/errors.ts` · [Language guide](../languages/ampl.md)
 
-| Code                                 | Rule                           | Severity                                | Message                                                                                                                                                                  |
-| :----------------------------------- | :----------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span id="ampl-m9501"></span>`M9501` | `syntax-error`                 | <Badge type="danger" text="error" />    | Syntax error in AMPL source: <code>&lt;detail&gt;</code>.                                                                                                                |
-| <span id="ampl-m9502"></span>`M9502` | `undeclared-set`               | <Badge type="danger" text="error" />    | Reference to undeclared set '<code>&lt;setName&gt;</code>'.                                                                                                              |
-| <span id="ampl-m9503"></span>`M9503` | `undeclared-param`             | <Badge type="danger" text="error" />    | Reference to undeclared parameter '<code>&lt;paramName&gt;</code>'.                                                                                                      |
-| <span id="ampl-m9504"></span>`M9504` | `undeclared-var`               | <Badge type="danger" text="error" />    | Reference to undeclared variable '<code>&lt;varName&gt;</code>'.                                                                                                         |
-| <span id="ampl-m9505"></span>`M9505` | `dimension-mismatch`           | <Badge type="danger" text="error" />    | Dimension mismatch for '<code>&lt;name&gt;</code>': expected <code>&lt;expected&gt;</code> indices, but found <code>&lt;actual&gt;</code>.                               |
-| <span id="ampl-m9506"></span>`M9506` | `bounds-conflict`              | <Badge type="danger" text="error" />    | Variable or constraint '<code>&lt;name&gt;</code>' specifies conflicting bounds: lower bound (<code>&lt;lb&gt;</code>) exceeds upper bound (<code>&lt;ub&gt;</code>).    |
-| <span id="ampl-m9507"></span>`M9507` | `division-by-zero`             | <Badge type="danger" text="error" />    | Division by zero detected in expression '<code>&lt;context&gt;</code>'.                                                                                                  |
-| <span id="ampl-m9508"></span>`M9508` | `nonlinear-integer-constraint` | <Badge type="warning" text="warning" /> | Constraint '<code>&lt;conName&gt;</code>' contains nonlinear terms with integer/binary variable '<code>&lt;varName&gt;</code>'. Global solver (Couenne/Bonmin) required. |
-| <span id="ampl-m9509"></span>`M9509` | `empty-index-set`              | <Badge type="warning" text="warning" /> | Index set '<code>&lt;setName&gt;</code>' is empty during instantiation of '<code>&lt;context&gt;</code>'.                                                                |
-| <span id="ampl-m9510"></span>`M9510` | `duplicate-declaration`        | <Badge type="danger" text="error" />    | Duplicate declaration of <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>'.                                                                                          |
-| <span id="ampl-m9511"></span>`M9511` | `set-arity-mismatch`           | <Badge type="danger" text="error" />    | Set '<code>&lt;setName&gt;</code>' declared with dimen <code>&lt;expected&gt;</code> contains member tuple with arity <code>&lt;actual&gt;</code>.                       |
-| <span id="ampl-m9512"></span>`M9512` | `subset-relation-violation`    | <Badge type="danger" text="error" />    | Set '<code>&lt;setName&gt;</code>' member '<code>&lt;member&gt;</code>' is not in parent set '<code>&lt;parentSet&gt;</code>' required by 'within' clause.               |
+| Code                                 | Rule                                | Severity                                | Message                                                                                                                                                                  |
+| :----------------------------------- | :---------------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="ampl-m9501"></span>`M9501` | `syntax-error`                      | <Badge type="danger" text="error" />    | Syntax error in AMPL source: <code>&lt;detail&gt;</code>.                                                                                                                |
+| <span id="ampl-m9502"></span>`M9502` | `undeclared-set`                    | <Badge type="danger" text="error" />    | Reference to undeclared set '<code>&lt;setName&gt;</code>'.                                                                                                              |
+| <span id="ampl-m9503"></span>`M9503` | `undeclared-param`                  | <Badge type="danger" text="error" />    | Reference to undeclared parameter '<code>&lt;paramName&gt;</code>'.                                                                                                      |
+| <span id="ampl-m9504"></span>`M9504` | `undeclared-var`                    | <Badge type="danger" text="error" />    | Reference to undeclared variable '<code>&lt;varName&gt;</code>'.                                                                                                         |
+| <span id="ampl-m9505"></span>`M9505` | `dimension-mismatch`                | <Badge type="danger" text="error" />    | Dimension mismatch for '<code>&lt;name&gt;</code>': expected <code>&lt;expected&gt;</code> indices, but found <code>&lt;actual&gt;</code>.                               |
+| <span id="ampl-m9506"></span>`M9506` | `bounds-conflict`                   | <Badge type="danger" text="error" />    | Variable or constraint '<code>&lt;name&gt;</code>' specifies conflicting bounds: lower bound (<code>&lt;lb&gt;</code>) exceeds upper bound (<code>&lt;ub&gt;</code>).    |
+| <span id="ampl-m9507"></span>`M9507` | `division-by-zero`                  | <Badge type="danger" text="error" />    | Division by zero detected in expression '<code>&lt;context&gt;</code>'.                                                                                                  |
+| <span id="ampl-m9508"></span>`M9508` | `nonlinear-integer-constraint`      | <Badge type="warning" text="warning" /> | Constraint '<code>&lt;conName&gt;</code>' contains nonlinear terms with integer/binary variable '<code>&lt;varName&gt;</code>'. Global solver (Couenne/Bonmin) required. |
+| <span id="ampl-m9509"></span>`M9509` | `empty-index-set`                   | <Badge type="warning" text="warning" /> | Index set '<code>&lt;setName&gt;</code>' is empty during instantiation of '<code>&lt;context&gt;</code>'.                                                                |
+| <span id="ampl-m9510"></span>`M9510` | `duplicate-declaration`             | <Badge type="danger" text="error" />    | Duplicate declaration of <code>&lt;kind&gt;</code> '<code>&lt;name&gt;</code>'.                                                                                          |
+| <span id="ampl-m9511"></span>`M9511` | `set-arity-mismatch`                | <Badge type="danger" text="error" />    | Set '<code>&lt;setName&gt;</code>' declared with dimen <code>&lt;expected&gt;</code> contains member tuple with arity <code>&lt;actual&gt;</code>.                       |
+| <span id="ampl-m9512"></span>`M9512` | `subset-relation-violation`         | <Badge type="danger" text="error" />    | Set '<code>&lt;setName&gt;</code>' member '<code>&lt;member&gt;</code>' is not in parent set '<code>&lt;parentSet&gt;</code>' required by 'within' clause.               |
+| <span id="ampl-m9520"></span>`M9520` | `early-infeasibility`               | <Badge type="danger" text="error" />    | Model is provably infeasible prior to solver invocation: <code>&lt;detail&gt;</code>.                                                                                    |
+| <span id="ampl-m9521"></span>`M9521` | `unbounded-model`                   | <Badge type="danger" text="error" />    | Model appears unbounded (<code>&lt;direction&gt;</code>) along '<code>&lt;target&gt;</code>'.                                                                            |
+| <span id="ampl-m9522"></span>`M9522` | `weak-big-m`                        | <Badge type="warning" text="warning" /> | Big-M constant (<code>&lt;currentM&gt;</code>) in '<code>&lt;conName&gt;</code>' is overly weak; synthesized tight sound Big-M bound is <code>&lt;tightM&gt;</code>.     |
+| <span id="ampl-m9523"></span>`M9523` | `nonconvex-objective-or-constraint` | <Badge type="warning" text="warning" /> | Nonconvex expression in '<code>&lt;target&gt;</code>': <code>&lt;reason&gt;</code>. Global optimality cannot be certified without global branch-and-bound.               |
+| <span id="ampl-m9524"></span>`M9524` | `kkt-certificate-failed`            | <Badge type="danger" text="error" />    | Outward-rounded KKT/duality certificate failed: <code>&lt;reason&gt;</code>.                                                                                             |
+| <span id="ampl-m9525"></span>`M9525` | `robust-infeasibility`              | <Badge type="danger" text="error" />    | Constraint '<code>&lt;conName&gt;</code>' fails robust feasibility under parameter uncertainty: <code>&lt;reason&gt;</code>.                                             |
+| <span id="ampl-m9526"></span>`M9526` | `dimensional-mismatch`              | <Badge type="danger" text="error" />    | Dimensional mismatch in '<code>&lt;context&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                     |
 
 ## SysML v2 / KerML {#sysml2}
 
@@ -1004,7 +1015,7 @@ Time-series & sensor logs. **7 rules** · `@modelscript/csv` · Source: `languag
 
 ## C {#c}
 
-Numerical & embedded C integration. **33 rules** · `@modelscript/c` · Source: `languages/c/src/errors.ts` · [Language guide](../languages/c.md)
+Numerical & embedded C integration. **34 rules** · `@modelscript/c` · Source: `languages/c/src/errors.ts` · [Language guide](../languages/c.md)
 
 | Code                              | Rule                            | Severity                                | Message                                                                                                                                                               |
 | :-------------------------------- | :------------------------------ | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1041,6 +1052,7 @@ Numerical & embedded C integration. **33 rules** · `@modelscript/c` · Source: 
 | <span id="c-m8430"></span>`M8430` | `return-local-address`          | <Badge type="warning" text="warning" /> | Function returns address of local variable '<code>&lt;varName&gt;</code>'.                                                                                            |
 | <span id="c-m8431"></span>`M8431` | `duplicate-case-value`          | <Badge type="danger" text="error" />    | Duplicate case value '<code>&lt;detail&gt;</code>' in 'switch' statement.                                                                                             |
 | <span id="c-m8432"></span>`M8432` | `unused-static-function`        | <Badge type="warning" text="warning" /> | '<code>&lt;fnName&gt;</code>' defined but not used.                                                                                                                   |
+| <span id="c-m8433"></span>`M8433` | `hosted-header-in-freestanding` | <Badge type="danger" text="error" />    | Hosted or POSIX standard header '&lt;<code>&lt;headerName&gt;</code>&gt;' is not available in freestanding mode.                                                      |
 
 ## Fortran {#fortran}
 
@@ -1449,7 +1461,7 @@ Electromagnetic transients (EMT). **55 rules** · `@modelscript/pscad` · Source
 
 ## PSS/E {#psse}
 
-Transmission power flow & transient stability. **86 rules** · `@modelscript/psse` · Source: `languages/psse/src/errors.ts` · [Language guide](../languages/psse.md)
+Transmission power flow & transient stability. **90 rules** · `@modelscript/psse` · Source: `languages/psse/src/errors.ts` · [Language guide](../languages/psse.md)
 
 | Code                                 | Rule                                              | Severity                                | Message                                                                                                                                                                                                                                                       |
 | :----------------------------------- | :------------------------------------------------ | :-------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1539,6 +1551,10 @@ Transmission power flow & transient stability. **86 rules** · `@modelscript/pss
 | <span id="psse-p8017"></span>`P8017` | `nlsat-parametric-voltage-collapse`               | <Badge type="danger" text="error" />    | NLSAT parametric voltage-collapse proof found saddle-node bifurcation at bus <code>&lt;busId&gt;</code> at load factor <code>&lt;value&gt;</code>x (below required <code>&lt;value&gt;</code>x margin).                                                       |
 | <span id="psse-p8018"></span>`P8018` | `sos-multi-machine-cct-unsafe`                    | <Badge type="warning" text="warning" /> | SOS energy-barrier certificate indicates generator <code>&lt;busId&gt;</code>:<code>&lt;genId&gt;</code> has insufficient critical clearing margin (estimated CCT <code>&lt;value&gt;</code> ms &lt; target <code>&lt;value&gt;</code> ms).                   |
 | <span id="psse-p8019"></span>`P8019` | `formal-proof-manifest-summary`                   | <Badge type="info" text="info" />       | Formal verification proof manifest generated (<code>&lt;passed&gt;</code>/<code>&lt;total&gt;</code> obligations certified, digest=<code>&lt;digest&gt;</code>).                                                                                              |
+| <span id="psse-p8020"></span>`P8020` | `multibus-ac-solvability-certified`               | <Badge type="danger" text="error" />    | Multi-bus AC power-flow solvability certification failed across <code>&lt;busCount&gt;</code>-bus network at bus <code>&lt;busId&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                     |
+| <span id="psse-p8021"></span>`P8021` | `certified-contingency-pruning-violation`         | <Badge type="warning" text="warning" /> | Certified contingency pruner flagged '<code>&lt;contingencyId&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                                       |
+| <span id="psse-p8022"></span>`P8022` | `transient-dae-sos-cct-barrier`                   | <Badge type="warning" text="warning" /> | Lowered DAE SOS/Lyapunov energy barrier gives certified CCT lower bound <code>&lt;value&gt;</code> ms &lt; clearing time <code>&lt;value&gt;</code> ms for '<code>&lt;genKey&gt;</code>'.                                                                     |
+| <span id="psse-p8023"></span>`P8023` | `relay-coordination-ic3-stl-selectivity`          | <Badge type="danger" text="error" />    | Relay coordination IC3/STL selectivity proof failed for <code>&lt;relayDesc&gt;</code>: <code>&lt;detail&gt;</code>.                                                                                                                                          |
 
 ## DIgSILENT PowerFactory {#powerfactory}
 

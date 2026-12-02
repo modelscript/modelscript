@@ -111,6 +111,7 @@ export function parseHdf4Ddl(source: string): Hdf4Document {
     descriptors: [],
     ddhBlocks: [],
     parseErrors: [],
+    rawText: source,
   };
 
   let nextRef = 1;

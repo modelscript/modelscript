@@ -13,6 +13,9 @@ export interface CeaDiagnostic {
   message: string;
   line: number;
   column: number;
+  endLine?: number | undefined;
+  endColumn?: number | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }
 
 export const CeaErrorCode = {

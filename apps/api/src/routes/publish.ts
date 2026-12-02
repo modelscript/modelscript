@@ -70,7 +70,7 @@ function resolvePackageParams(req: Request): { name: string; version: string; ba
   return { name: nameParam || "", version, baseName: nameParam || "" };
 }
 
-const RESERVED_CORE_NAMES = ["modelica", "complex", "sysml", "kerml", "openmodelica", "modelscript", "modelscript"];
+const RESERVED_CORE_NAMES = ["modelica", "complex", "sysml", "kerml", "openmodelica", "modelscript"];
 
 function levenshteinDistance(a: string, b: string): number {
   const an = a.length;
@@ -275,7 +275,7 @@ export function publishRouter(
       }
 
       // 1.5 Scoped namespace check to prevent dependency confusion attacks
-      const isCoreReserved = /^(?:modelica|complex|modelscript|sysml|modelscript)/i.test(name);
+      const isCoreReserved = /^(?:modelica|complex|modelscript|sysml)/i.test(name);
       const isScoped = name.startsWith("@");
       const reqUser = req.user as { username?: string; account_type?: string; role?: string } | undefined;
       const isAdmin = req.user?.username === "admin" || reqUser?.account_type === "admin" || reqUser?.role === "admin";
@@ -731,9 +731,12 @@ export function publishRouter(
         if (
           !req.tokenScopes.includes("*") &&
           !req.tokenScopes.includes("admin") &&
-          !req.tokenScopes.includes("packages:manage")
+          !req.tokenScopes.includes("packages:manage") &&
+          !req.tokenScopes.includes("packages:yank")
         ) {
-          res.status(403).json({ error: "Insufficient permissions: token lacks 'packages:manage' scope" });
+          res.status(403).json({
+            error: "Insufficient permissions: token lacks 'packages:manage' or 'packages:yank' scope",
+          });
           return;
         }
       }

@@ -104,6 +104,7 @@ export const GerberErrorCode = {
     id: "GRB5005",
     rule: "dfm-legacy-rs274d-mode",
     severity: "info" as const,
+    tags: ["deprecated"] as GerberDiagnosticTag[],
     message: (feature: string) =>
       `Deprecated RS-274-D feature '${feature}' used; prefer RS-274X extended parameters ('%MO', '%FSLA').`,
   },
@@ -118,6 +119,18 @@ export const GerberErrorCode = {
 } as const;
 
 export type GerberErrorKey = keyof typeof GerberErrorCode;
+export type GerberDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface GerberRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface GerberDiagnostic {
   code: number;
@@ -130,4 +143,6 @@ export interface GerberDiagnostic {
   line?: number | undefined;
   column?: number | undefined;
   dCode?: number | undefined;
+  tags?: GerberDiagnosticTag[] | undefined;
+  relatedInformation?: GerberRelatedLocation[] | undefined;
 }

@@ -9,6 +9,7 @@ import { JWT_SECRET, optionalAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { SETUP_TIER_PRESETS, resolveTierPreset } from "../../util/tier-presets.js";
 import { setSessionCookie } from "../auth/auth-helpers.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -406,6 +407,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
                   cosimMqtt: { type: "boolean", required: true },
                   timescaleHistorian: { type: "boolean", required: true },
                   botAccounts: { type: "boolean", required: true },
+                  publicDbMode: { type: "boolean", required: true },
                 },
               },
             },
@@ -447,6 +449,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           cosimMqtt: featureFlagService ? featureFlagService.isEnabled("cosim_mqtt") : false,
           timescaleHistorian: featureFlagService ? featureFlagService.isEnabled("timescaledb_historian") : false,
           botAccounts: !airgapEnforced,
+          publicDbMode: isPublicDbModeEnabled(),
         };
 
         send(200, {

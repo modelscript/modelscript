@@ -70,6 +70,19 @@ export function lintStl(doc: StlMeshDocument, options?: StlLintOptions): StlDiag
         line: solid.endLine ?? solid.line ?? 1,
         column: 1,
         solidName: solid.name,
+        ...(solid.line !== undefined
+          ? {
+              relatedInformation: [
+                {
+                  message: `Opening 'solid ${solid.name}' header.`,
+                  line: solid.line,
+                  col: 1,
+                  endLine: solid.line,
+                  endCol: `solid ${solid.name}`.length + 1,
+                },
+              ],
+            }
+          : {}),
       });
     }
   }

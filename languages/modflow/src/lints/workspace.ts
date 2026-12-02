@@ -57,14 +57,29 @@ export function lintModflowWorkspace(workspace: WorkspaceDocumentInput, rootUri?
         const pkg = tokens[0]?.text.toUpperCase();
         if (!pkg || pkg === "BEGIN" || pkg === "END" || !MODFLOW_NAM_PACKAGES.has(pkg)) continue;
         const idx = tokens[1] && /^\d+$/.test(tokens[1].text) ? 2 : 1;
-        const ref = tokens[idx]?.text.replace(/^["']|["']$/g, "");
+        const refToken = tokens[idx] as
+          | {
+              text: string;
+              startPosition?: { row: number; column: number };
+              endPosition?: { row: number; column: number };
+            }
+          | undefined;
+        const ref = refToken?.text.replace(/^["']|["']$/g, "");
         if (ref && !resolveRelativeUri(uri, ref, docs)) {
+          const line = (refToken?.startPosition?.row ?? 0) + 1;
+          const column = (refToken?.startPosition?.column ?? 0) + 1;
+          const endLine = (refToken?.endPosition?.row ?? refToken?.startPosition?.row ?? 0) + 1;
+          const endColumn = (refToken?.endPosition?.column ?? column - 1 + (refToken?.text.length ?? ref.length)) + 1;
           diagnostics.push({
             uri,
             code: "MF3001",
             rule: "unresolved-modflow-package-file",
             severity: "error",
             message: `MODFLOW namefile references '${ref}', which was not found in the workspace.`,
+            line,
+            column,
+            endLine,
+            endColumn,
           });
         }
       }
@@ -73,10 +88,14 @@ export function lintModflowWorkspace(workspace: WorkspaceDocumentInput, rootUri?
       for (const d of lintModflow(model)) {
         diagnostics.push({
           uri,
-          code: String(d.code),
-          rule: "modflow-lint",
+          code: `MF${d.code}`,
+          rule: d.rule,
           severity: d.severity,
           message: d.message,
+          line: d.line,
+          column: d.col,
+          endLine: d.endLine,
+          endColumn: d.endCol,
         });
       }
     }

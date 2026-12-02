@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { ChargingProfile, ChargingSession, ChargingStation, Connector, Evse, OcppNetwork } from "../types.js";
+import type {
+  ChargingProfile,
+  ChargingSession,
+  ChargingStation,
+  Connector,
+  Evse,
+  OcppNetwork,
+  SourceSpan,
+} from "../types.js";
 
 export function parseOcpp(text: string): OcppNetwork {
   const trimmed = text.trim();
@@ -184,6 +192,18 @@ interface OcppToken {
   kind: "ident" | "string" | "number" | "punct";
   value: string;
   line: number;
+  col: number;
+  endLine: number;
+  endCol: number;
+}
+
+function spanBetween(startTok: OcppToken, endTok: OcppToken): SourceSpan {
+  return {
+    line: startTok.line,
+    col: startTok.col,
+    endLine: endTok.endLine,
+    endCol: endTok.endCol,
+  };
 }
 
 function isOcppIdentStart(code: number): boolean {
@@ -203,6 +223,7 @@ function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
   const len = text.length;
   let i = 0;
   let line = 1;
+  let lineStart = 0;
 
   while (i < len) {
     const ch = text.charCodeAt(i);
@@ -210,6 +231,7 @@ function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
     if (ch === 10) {
       line++;
       i++;
+      lineStart = i;
       continue;
     }
     if (ch <= 32) {
@@ -227,6 +249,7 @@ function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
     if (ch === 34 || ch === 39) {
       const quote = ch;
       const startLine = line;
+      const startCol = i - lineStart + 1;
       i++;
       let val = "";
       while (i < len) {
@@ -240,17 +263,28 @@ function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
           i++;
           break;
         }
-        if (c === 10) line++;
+        if (c === 10) {
+          line++;
+          lineStart = i + 1;
+        }
         val += text[i]!;
         i++;
       }
-      tokens.push({ kind: "string", value: val, line: startLine });
+      tokens.push({
+        kind: "string",
+        value: val,
+        line: startLine,
+        col: startCol,
+        endLine: line,
+        endCol: i - lineStart + 1,
+      });
       continue;
     }
 
     // Punctuation
     if (ch === 123 || ch === 125 || ch === 58 || ch === 61 || ch === 44 || ch === 59) {
-      tokens.push({ kind: "punct", value: text[i]!, line });
+      const col = i - lineStart + 1;
+      tokens.push({ kind: "punct", value: text[i]!, line, col, endLine: line, endCol: col + 1 });
       i++;
       continue;
     }
@@ -263,6 +297,7 @@ function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
         (isOcppDigit(text.charCodeAt(i + 1)) || text.charCodeAt(i + 1) === 46))
     ) {
       const start = i;
+      const startCol = start - lineStart + 1;
       if (ch === 45 || ch === 43) i++;
       while (i < len && isOcppDigit(text.charCodeAt(i))) i++;
       if (i < len && text.charCodeAt(i) === 46) {
@@ -277,16 +312,31 @@ function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
           while (i < len && isOcppDigit(text.charCodeAt(i))) i++;
         }
       }
-      tokens.push({ kind: "number", value: text.slice(start, i), line });
+      tokens.push({
+        kind: "number",
+        value: text.slice(start, i),
+        line,
+        col: startCol,
+        endLine: line,
+        endCol: i - lineStart + 1,
+      });
       continue;
     }
 
     // Identifiers
     if (isOcppIdentStart(ch)) {
       const start = i;
+      const startCol = start - lineStart + 1;
       i++;
       while (i < len && isOcppIdentPart(text.charCodeAt(i))) i++;
-      tokens.push({ kind: "ident", value: text.slice(start, i), line });
+      tokens.push({
+        kind: "ident",
+        value: text.slice(start, i),
+        line,
+        col: startCol,
+        endLine: line,
+        endCol: i - lineStart + 1,
+      });
       continue;
     }
 
@@ -321,12 +371,14 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
   };
 
   const parseSessionBlock = (connector: Connector): void => {
+    const fieldSpans: Record<string, SourceSpan> = {};
     const session: ChargingSession = {
       transactionId: `TX-${connector.id}`,
       evBatteryCapacityKWh: 80.0,
       currentSoC: 0.2,
       targetSoC: 0.8,
       departureMinutes: 60,
+      fieldSpans,
     };
     connector.currentSession = session;
     connector.status = "Charging";
@@ -341,26 +393,37 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
         const valTok = next();
         if (valTok) {
           const val = valTok.value;
+          const propSpan = spanBetween(keyTok, valTok);
           if (keyTok.value === "transactionId") session.transactionId = val;
           else if (keyTok.value === "evBatteryCapacityKWh") session.evBatteryCapacityKWh = Number.parseFloat(val);
-          else if (keyTok.value === "currentSoC") session.currentSoC = Number.parseFloat(val);
-          else if (keyTok.value === "targetSoC") session.targetSoC = Number.parseFloat(val);
-          else if (keyTok.value === "departureMinutes") session.departureMinutes = Number.parseFloat(val);
+          else if (keyTok.value === "currentSoC") {
+            session.currentSoC = Number.parseFloat(val);
+            fieldSpans["currentSoC"] = propSpan;
+          } else if (keyTok.value === "targetSoC") {
+            session.targetSoC = Number.parseFloat(val);
+            fieldSpans["targetSoC"] = propSpan;
+          } else if (keyTok.value === "departureMinutes") {
+            session.departureMinutes = Number.parseFloat(val);
+            fieldSpans["departureMinutes"] = propSpan;
+          }
         }
       }
       skipSeparators();
     }
   };
 
-  const parseConnectorBlock = (evse: Evse, startLine: number): void => {
+  const parseConnectorBlock = (evse: Evse, kwTok: OcppToken): void => {
     const idTok = peek();
-    const id = idTok && idTok.kind === "number" ? Number.parseInt(next()!.value, 10) : evse.connectors.length + 1;
+    const hasId = idTok && idTok.kind === "number";
+    const consumedIdTok = hasId ? next()! : undefined;
+    const id = consumedIdTok ? Number.parseInt(consumedIdTok.value, 10) : evse.connectors.length + 1;
     const connector: Connector = {
       id,
       type: "CCS2",
       maxPowerKW: 50.0,
       status: "Available",
-      line: startLine,
+      line: kwTok.line,
+      span: spanBetween(kwTok, consumedIdTok ?? kwTok),
     };
     evse.connectors.push(connector);
 
@@ -393,13 +456,16 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
     }
   };
 
-  const parseEvseBlock = (station: ChargingStation, startLine: number): void => {
+  const parseEvseBlock = (station: ChargingStation, kwTok: OcppToken): void => {
     const idTok = peek();
-    const id = idTok && idTok.kind === "number" ? Number.parseInt(next()!.value, 10) : station.evses.length + 1;
+    const hasId = idTok && idTok.kind === "number";
+    const consumedIdTok = hasId ? next()! : undefined;
+    const id = consumedIdTok ? Number.parseInt(consumedIdTok.value, 10) : station.evses.length + 1;
     const evse: Evse = {
       id,
       connectors: [],
-      line: startLine,
+      line: kwTok.line,
+      span: spanBetween(kwTok, consumedIdTok ?? kwTok),
     };
     station.evses.push(evse);
 
@@ -410,23 +476,25 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
       const tok = next();
       if (!tok) break;
       if (tok.kind === "ident" && tok.value === "connector") {
-        parseConnectorBlock(evse, tok.line);
+        parseConnectorBlock(evse, tok);
       }
       skipSeparators();
     }
   };
 
-  const parseStationBlock = (startLine: number): void => {
+  const parseStationBlock = (kwTok: OcppToken): void => {
     const nameTok = peek();
-    const id =
-      nameTok && (nameTok.kind === "string" || nameTok.kind === "ident")
-        ? next()!.value.trim()
-        : `Station_${stations.length + 1}`;
+    const hasName = nameTok && (nameTok.kind === "string" || nameTok.kind === "ident");
+    const consumedNameTok = hasName ? next()! : undefined;
+    const id = consumedNameTok ? consumedNameTok.value.trim() : `Station_${stations.length + 1}`;
+    const fieldSpans: Record<string, SourceSpan> = {};
     const station: ChargingStation = {
       id,
       gridLimitKW: 150.0,
       evses: [],
-      line: startLine,
+      line: kwTok.line,
+      span: spanBetween(kwTok, consumedNameTok ?? kwTok),
+      fieldSpans,
     };
     stations.push(station);
 
@@ -438,7 +506,7 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
       if (!tok) break;
 
       if (tok.kind === "ident" && tok.value === "evse") {
-        parseEvseBlock(station, tok.line);
+        parseEvseBlock(station, tok);
         continue;
       }
 
@@ -448,7 +516,10 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
           const val = valTok.value;
           if (tok.value === "model") station.model = val;
           else if (tok.value === "vendor") station.vendor = val;
-          else if (tok.value === "gridLimitKW") station.gridLimitKW = Number.parseFloat(val);
+          else if (tok.value === "gridLimitKW") {
+            station.gridLimitKW = Number.parseFloat(val);
+            fieldSpans["gridLimitKW"] = spanBetween(tok, valTok);
+          }
         }
       }
       skipSeparators();
@@ -460,7 +531,7 @@ function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {
     const tok = next();
     if (!tok) break;
     if (tok.kind === "ident" && tok.value === "station") {
-      parseStationBlock(tok.line);
+      parseStationBlock(tok);
     }
   }
 

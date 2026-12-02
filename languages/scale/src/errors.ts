@@ -7,6 +7,18 @@
 import type { ScaleRange } from "./types.js";
 
 export type DiagnosticSeverity = "error" | "warning" | "info";
+export type ScaleDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface ScaleRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
 
 export interface ScaleDiagnostic {
   code: string;
@@ -14,6 +26,8 @@ export interface ScaleDiagnostic {
   severity: DiagnosticSeverity;
   message: string;
   range?: ScaleRange | undefined;
+  tags?: ScaleDiagnosticTag[] | undefined;
+  relatedInformation?: ScaleRelatedLocation[] | undefined;
 }
 
 export const ScaleErrorCode = {

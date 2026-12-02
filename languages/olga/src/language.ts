@@ -305,7 +305,16 @@ export const olgaLanguage = language({
       }),
 
     KeyStatement: ($) =>
-      seq(semanticToken("keyword", $["IDENT"]!), optional(seq($["KeyParam"]!, repeat(seq(",", $["KeyParam"]!))))),
+      choice(
+        seq(
+          semanticToken("keyword", $["IDENT"]!),
+          choice(
+            seq($["STRING"]!, optional(seq(optional(","), $["KeyParam"]!, repeat(seq(",", $["KeyParam"]!))))),
+            seq($["KeyParam"]!, repeat(seq(",", $["KeyParam"]!))),
+          ),
+        ),
+        semanticToken("keyword", choice("END", "ENDCASE", "end", "endcase")),
+      ),
 
     KeyParam: ($) => seq(semanticToken("parameter", $["IDENT"]!), semanticToken("operator", "="), $["KeyValue"]!),
 

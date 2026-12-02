@@ -54,7 +54,7 @@ function isValidPrn(system: RinexSatelliteSystem, prnNumber: number): boolean {
  * Runs all RINEX v2 semantic, structural, and physical-bounds lint rules.
  */
 export function lintRinex(doc: RinexDocument): RinexDiagnostic[] {
-  const diags: RinexDiagnostic[] = [];
+  const diags: Array<Omit<RinexDiagnostic, "endLine" | "endColumn"> & { endLine?: number; endColumn?: number }> = [];
 
   // RNX1001: parser syntax issues
   for (const issue of doc.parseIssues) {
@@ -157,6 +157,8 @@ export function lintRinex(doc: RinexDocument): RinexDiagnostic[] {
         message: RinexErrorCode.FEWER_THAN_FOUR_SATELLITES.message(String(epoch.satellites.length), epochLabel),
         line: epoch.line,
         column: 30,
+        endLine: epoch.line,
+        endColumn: 33,
       });
     }
 
@@ -170,6 +172,8 @@ export function lintRinex(doc: RinexDocument): RinexDiagnostic[] {
           message: RinexErrorCode.INVALID_SATELLITE_PRN.message(sat.prn),
           line: epoch.line,
           column: 33,
+          endLine: epoch.line,
+          endColumn: 36,
           prn: sat.prn,
         });
       }
@@ -218,6 +222,8 @@ export function lintRinex(doc: RinexDocument): RinexDiagnostic[] {
         message: RinexErrorCode.INVALID_ECCENTRICITY.message(ephem.prn, String(ephem.e)),
         line: ephem.line + 2,
         column: 23,
+        endLine: ephem.line + 2,
+        endColumn: 42,
         prn: ephem.prn,
       });
     }
@@ -232,6 +238,8 @@ export function lintRinex(doc: RinexDocument): RinexDiagnostic[] {
         message: RinexErrorCode.INVALID_SEMI_MAJOR_AXIS.message(ephem.prn, String(ephem.sqrtA)),
         line: ephem.line + 2,
         column: 61,
+        endLine: ephem.line + 2,
+        endColumn: 80,
         prn: ephem.prn,
       });
     }
@@ -245,10 +253,26 @@ export function lintRinex(doc: RinexDocument): RinexDiagnostic[] {
         message: RinexErrorCode.UNHEALTHY_SATELLITE.message(ephem.prn, String(ephem.svHealth)),
         line: ephem.line + 6,
         column: 23,
+        endLine: ephem.line + 6,
+        endColumn: 42,
         prn: ephem.prn,
       });
     }
   }
 
-  return diags;
+  return diags.map((d) => {
+    const sp = doc.lineSpans?.[d.line];
+    const column = d.column > 1 ? d.column : (sp?.col ?? d.column);
+    const endLine = d.endLine ?? d.line;
+    const endColumn =
+      d.endColumn !== undefined
+        ? Math.min(Math.max(column + 1, d.endColumn), sp ? Math.max(column + 1, sp.endCol) : d.endColumn)
+        : Math.max(column + 1, sp?.endCol ?? column + 1);
+    return {
+      ...d,
+      column,
+      endLine,
+      endColumn,
+    };
+  });
 }

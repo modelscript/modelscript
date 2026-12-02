@@ -1345,6 +1345,45 @@ export class UnifiedVerifier {
   private static async runStateMachinesStage(ctx: VerificationInputContext): Promise<VerificationStageResult> {
     const t0 = Date.now();
     try {
+      let queryDB = ctx.queryDB;
+      if (queryDB?.allEntries) {
+        const entries = queryDB.allEntries();
+        const hasWorkflowOrState = entries.some(
+          (e) =>
+            e.ruleName === "ActionDefinition" ||
+            e.ruleName === "StateDefinition" ||
+            e.ruleName === "StateUsage" ||
+            e.ruleName === "ExhibitStateUsage",
+        );
+        if (!hasWorkflowOrState) {
+          return {
+            stage: "stateMachines",
+            name: "State Machine & Activity Soundness",
+            passed: true,
+            skipped: true,
+            durationMs: Date.now() - t0,
+            summary: "Not evaluated: no activity workflows or state machines found.",
+            violations: [],
+          };
+        }
+      } else {
+        const hasSysmlOrStateSyntax = Boolean(
+          ctx.sourceText &&
+          (/\.(sysml|kerml)$/i.test(ctx.uri ?? "") || /\b(state|transition|action|activity)\b/i.test(ctx.sourceText)),
+        );
+        if (!hasSysmlOrStateSyntax) {
+          return {
+            stage: "stateMachines",
+            name: "State Machine & Activity Soundness",
+            passed: true,
+            skipped: true,
+            durationMs: Date.now() - t0,
+            summary: "Not evaluated: no activity workflows or state machines found.",
+            violations: [],
+          };
+        }
+      }
+
       const sysmlModule = await importOptionalModule<Sysml2VerifierModule>("@modelscript/sysml2");
       if (!sysmlModule) {
         return {
@@ -1358,7 +1397,6 @@ export class UnifiedVerifier {
         };
       }
 
-      let queryDB = ctx.queryDB;
       if (!queryDB?.allEntries && ctx.sourceText && /\b(state|transition|action|activity)\b/i.test(ctx.sourceText)) {
         const parser = sysmlModule.getSysmlParser?.();
         if (parser && sysmlModule.createSysML2WorkspaceIndex && sysmlModule.createSysML2QueryEngine) {
@@ -2021,9 +2059,20 @@ export class UnifiedVerifier {
    */
   private static async runClearanceStage(ctx: VerificationInputContext): Promise<VerificationStageResult> {
     const t0 = Date.now();
+    if (!ctx.assembly) {
+      return {
+        stage: "clearance",
+        name: "3D CAD Clearance & Collision Verifier",
+        passed: true,
+        skipped: true,
+        durationMs: Date.now() - t0,
+        summary: "Not evaluated: no 3D CAD assembly geometry provided.",
+        violations: [],
+      };
+    }
     try {
       const cadModule = await importOptionalModule<CadVerifierModule>("@modelscript/cad");
-      if (cadModule?.verifyAssemblyClearance && ctx.assembly) {
+      if (cadModule?.verifyAssemblyClearance) {
         const report = cadModule.verifyAssemblyClearance(ctx.assembly);
         const violations: VerificationViolation[] = [];
 

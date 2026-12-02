@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -83,6 +85,99 @@ export const Nmea0183Panel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.doc]);
+
+  const sentences = computed.doc?.sentences ?? [];
+  const satellites = computed.doc?.satellites ?? [];
+
+  type SentenceRow = (typeof sentences)[number];
+  const sentenceColumns = useMemo<PanelDataGridColumn<SentenceRow>[]>(
+    () => [
+      {
+        key: "line",
+        label: "Line",
+        align: "right",
+        mono: true,
+        sortValue: (s) => s.line,
+        render: (s) => <span style={{ color: "var(--ms-text-2)" }}>{s.line}</span>,
+      },
+      {
+        key: "address",
+        label: "Address",
+        mono: true,
+        sortValue: (s) => `${s.delimiter}${s.address}`,
+        render: (s) => <strong>{`${s.delimiter}${s.address}`}</strong>,
+      },
+      {
+        key: "checksum",
+        label: "Checksum",
+        mono: true,
+        sortValue: (s) => (s.checksumProvided ? `*${s.checksumProvided}` : "missing"),
+        render: (s) => (
+          <span
+            style={{
+              color: s.checksumValid ? "var(--ms-status-pass-fg, #059669)" : "var(--ms-status-fail-fg, #e11d48)",
+            }}
+          >
+            {s.checksumProvided ? `*${s.checksumProvided}` : "missing"}
+          </span>
+        ),
+      },
+      {
+        key: "fields",
+        label: "Fields",
+        mono: true,
+        sortValue: (s) => s.fields.join(", "),
+        render: (s) => <span style={{ color: "var(--ms-text-2)" }}>{s.fields.join(", ")}</span>,
+      },
+    ],
+    [],
+  );
+
+  type SatelliteRow = (typeof satellites)[number];
+  const satelliteColumns = useMemo<PanelDataGridColumn<SatelliteRow>[]>(
+    () => [
+      {
+        key: "talker",
+        label: "Talker",
+        mono: true,
+        sortValue: (sat) => sat.talker,
+        render: (sat) => <strong>{sat.talker}</strong>,
+      },
+      {
+        key: "prn",
+        label: "PRN",
+        align: "right",
+        mono: true,
+        sortValue: (sat) => sat.prn,
+        render: (sat) => sat.prn,
+      },
+      {
+        key: "elevationDeg",
+        label: "Elevation (°)",
+        align: "right",
+        mono: true,
+        sortValue: (sat) => sat.elevationDeg ?? -1,
+        render: (sat) => sat.elevationDeg ?? "—",
+      },
+      {
+        key: "azimuthDeg",
+        label: "Azimuth (°)",
+        align: "right",
+        mono: true,
+        sortValue: (sat) => sat.azimuthDeg ?? -1,
+        render: (sat) => sat.azimuthDeg ?? "—",
+      },
+      {
+        key: "snrDbHz",
+        label: "SNR (dB-Hz)",
+        align: "right",
+        mono: true,
+        sortValue: (sat) => sat.snrDbHz ?? -1,
+        render: (sat) => sat.snrDbHz ?? "—",
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const fixCount = computed.track?.epochs.length ?? 0;
@@ -165,79 +260,32 @@ export const Nmea0183Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "sentences" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Line</th>
-                <th style={{ padding: "5px 6px" }}>Address</th>
-                <th style={{ padding: "5px 6px" }}>Checksum</th>
-                <th style={{ padding: "5px 6px" }}>Fields</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.sentences ?? []).map((s) => (
-                <tr
-                  key={`${s.line}-${s.index}`}
-                  onClick={() => host.onRevealLine?.(s.line)}
-                  style={{
-                    borderBottom: "1px solid var(--ms-divider)",
-                    fontFamily: "var(--ms-font-mono)",
-                    cursor: host.onRevealLine ? "pointer" : "default",
-                  }}
-                >
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{s.line}</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{`${s.delimiter}${s.address}`}</td>
-                  <td style={{ padding: "4px 6px", color: s.checksumValid ? "#22c55e" : "#ef4444" }}>
-                    {s.checksumProvided ? `*${s.checksumProvided}` : "missing"}
-                  </td>
-                  <td style={{ padding: "4px 6px", color: "var(--ms-text-2)" }}>{s.fields.join(", ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={sentences}
+          columns={sentenceColumns}
+          rowKey={(s) => `${s.line}-${s.index}`}
+          onRowClick={host.onRevealLine ? (s) => host.onRevealLine?.(s.line, s.address) : undefined}
+          searchPlaceholder="Filter NMEA sentences by address or fields…"
+          emptyMessage={computed.error ?? "No NMEA 0183 sentences parsed."}
+        />
       )}
 
       {activeTab === "satellites" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Talker</th>
-                <th style={{ padding: "5px 6px" }}>PRN</th>
-                <th style={{ padding: "5px 6px" }}>Elevation (°)</th>
-                <th style={{ padding: "5px 6px" }}>Azimuth (°)</th>
-                <th style={{ padding: "5px 6px" }}>SNR (dB-Hz)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.satellites ?? []).map((sat, idx) => (
-                <tr
-                  key={`${sat.talker}-${sat.prn}-${idx}`}
-                  onClick={() => host.onRevealLine?.(sat.line)}
-                  style={{
-                    borderBottom: "1px solid var(--ms-divider)",
-                    fontFamily: "var(--ms-font-mono)",
-                    cursor: host.onRevealLine ? "pointer" : "default",
-                  }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{sat.talker}</td>
-                  <td style={{ padding: "4px 6px" }}>{sat.prn}</td>
-                  <td style={{ padding: "4px 6px" }}>{sat.elevationDeg ?? "—"}</td>
-                  <td style={{ padding: "4px 6px" }}>{sat.azimuthDeg ?? "—"}</td>
-                  <td style={{ padding: "4px 6px" }}>{sat.snrDbHz ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={satellites}
+          columns={satelliteColumns}
+          rowKey={(sat, idx) => `${sat.talker}-${sat.prn}-${idx}`}
+          onRowClick={host.onRevealLine ? (sat) => host.onRevealLine?.(sat.line, String(sat.prn)) : undefined}
+          searchPlaceholder="Filter satellites by talker or PRN…"
+          emptyMessage={computed.error ?? "No GNSS satellites parsed."}
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",

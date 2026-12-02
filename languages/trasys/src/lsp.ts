@@ -58,8 +58,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: Array<"unnecessary" | "deprecated"> | undefined;
 }
 
 export interface LspHover {
@@ -118,17 +120,36 @@ export function validateTrasys(
   _uri: string = "model.tra",
   cstTree?: { rootNode?: unknown } | null,
 ): LspDiagnostic[] {
+  const rawLines = content.split(/\r?\n/);
+  const trimmedRawLineRange = (lineOneBased: number): LspRange => {
+    const ln = Math.max(0, Math.min(rawLines.length - 1, lineOneBased - 1));
+    const raw = rawLines[ln] ?? "";
+    const firstNonWs = raw.search(/\S/);
+    const sChar = firstNonWs >= 0 ? firstNonWs : 0;
+    const eChar = Math.max(sChar + 1, raw.trimEnd().length);
+    return { start: { line: ln, character: sChar }, end: { line: ln, character: eChar } };
+  };
+
   try {
     const deck = parseTrasysDeck(content);
     const diags = lintTrasys(deck);
     const lineMap = buildTrasysCstLineMap(content, cstTree);
 
     return diags.map((d) => {
-      const lineNum = d.line ? Math.max(0, d.line - 1) : 0;
+      const lineNum = d.line ? Math.max(0, Math.min(rawLines.length - 1, d.line - 1)) : 0;
+      const endLineNum = d.endLine ? Math.max(lineNum, Math.min(rawLines.length - 1, d.endLine - 1)) : lineNum;
       const lineEntry = lineMap.get(lineNum);
-      let startChar = d.column ? Math.max(0, d.column - 1) : (lineEntry?.startCol ?? 0);
-      let endChar = Math.max(startChar + 1, lineEntry?.endCol ?? startChar + 1);
-      if (!d.column && d.surfaceId && lineEntry) {
+      const rawLine = rawLines[lineNum] ?? "";
+      const rawFirstNonWs = Math.max(0, rawLine.search(/\S/));
+      const rawTrimmedEnd = Math.max(rawFirstNonWs + 1, rawLine.trimEnd().length);
+      let startChar = d.column ? Math.max(0, d.column - 1) : (lineEntry?.startCol ?? rawFirstNonWs);
+      let endChar =
+        endLineNum === lineNum
+          ? d.endColumn && d.endColumn > (d.column ?? 1)
+            ? Math.min(Math.max(startChar + 1, d.endColumn - 1), Math.max(startChar + 1, rawTrimmedEnd))
+            : Math.max(startChar + 1, lineEntry?.endCol ?? rawTrimmedEnd)
+          : Math.max(0, (d.endColumn ?? 1) - 1);
+      if (d.surfaceId && lineEntry) {
         const matchedTok = lineEntry.tokens.find((t) => (t.text ?? "") === d.surfaceId) as
           (CstNodeLike & { endPosition?: { column: number } }) | undefined;
         if (matchedTok) {
@@ -146,20 +167,26 @@ export function validateTrasys(
       return {
         range: {
           start: { line: lineNum, character: startChar },
-          end: { line: lineNum, character: Math.max(startChar + 1, endChar) },
+          end: { line: endLineNum, character: endLineNum === lineNum ? Math.max(startChar + 1, endChar) : endChar },
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.id,
+        rule: d.rule,
         source: "modelscript-trasys",
         message: d.message,
       };
     });
   } catch (err: unknown) {
+    const firstNonEmpty = Math.max(
+      0,
+      rawLines.findIndex((l) => l.trim().length > 0),
+    );
     return [
       {
-        range: DEFAULT_RANGE,
+        range: trimmedRawLineRange(firstNonEmpty + 1),
         severity: 1,
         code: "TRA1001",
+        rule: "syntax-error",
         source: "modelscript-trasys",
         message: `Failed to parse TRASYS deck: ${err instanceof Error ? err.message : String(err)}`,
       },

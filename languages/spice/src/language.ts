@@ -39,6 +39,8 @@ export const spiceLanguage = language({
     outline: ["SubcktDef", "Component", "Directive"],
   },
   rules: spiceNetlistGrammar.rules,
+  word: spiceNetlistGrammar.word,
+  extras: spiceNetlistGrammar.extras,
 
   ui: {
     panels: [

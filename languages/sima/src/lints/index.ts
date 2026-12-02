@@ -2,9 +2,9 @@
 
 import { solveCatenary } from "../solver/catenary-solver.js";
 import type { SimaModel } from "../types.js";
-import { SimaErrorCode, type SimaDiagnostic } from "./error-codes.js";
+import { SimaErrorCode, type SimaDiagnostic, type SimaDiagnosticTag, type SimaRelatedLocation } from "./error-codes.js";
 
-export { SimaErrorCode, type SimaDiagnostic };
+export { SimaErrorCode, type SimaDiagnostic, type SimaDiagnosticTag, type SimaRelatedLocation };
 
 /**
  * Pre-flight static marine linter for SIMO/RIFLEX and SIMA models.

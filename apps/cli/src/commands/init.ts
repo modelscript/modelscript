@@ -14,7 +14,30 @@ import { parsePackageMo } from "../util/package-mo.js";
 
 interface InitArgs {
   path?: string | undefined;
+  scope?: string | undefined;
   yes?: boolean | undefined;
+}
+
+function sanitizeScope(raw: string | undefined): string {
+  const cleaned = (raw || "")
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (!cleaned || cleaned === "modelscript" || cleaned === "openmodelica") {
+    return "myorg";
+  }
+  return cleaned;
+}
+
+function sanitizePackageSegment(raw: string): string {
+  const cleaned = raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "");
+  return cleaned || "package";
 }
 
 function prompt(question: string): Promise<string> {
@@ -34,6 +57,10 @@ export const Init: CommandModule<{}, InitArgs> = {
     return yargs
       .positional("path", {
         description: "Path to the project directory (defaults to cwd)",
+        type: "string",
+      })
+      .option("scope", {
+        description: "Package scope/namespace without or with leading '@' (e.g. '@acme')",
         type: "string",
       })
       .option("yes", {
@@ -73,15 +100,17 @@ export const Init: CommandModule<{}, InitArgs> = {
     let license: string;
     let modelicaVersion: string;
 
+    const defaultScope = sanitizeScope(args.scope || process.env["USER"] || process.env["USERNAME"]);
+    const baseName = sanitizePackageSegment(detectedName || path.basename(projectDir));
+    const defaultName = `@${defaultScope}/${baseName}`;
+
     if (args.yes) {
-      name = detectedName ? `@modelscript/${detectedName.toLowerCase()}` : path.basename(projectDir);
+      name = defaultName;
       version = detectedVersion || "0.1.0";
       description = detectedDescription || "";
       license = "MIT";
       modelicaVersion = "3.7";
     } else {
-      const defaultName = detectedName ? `@modelscript/${detectedName.toLowerCase()}` : path.basename(projectDir);
-
       name = (await prompt(`Package name (${defaultName}): `)) || defaultName;
       version = (await prompt(`Version (${detectedVersion || "0.1.0"}): `)) || detectedVersion || "0.1.0";
       description = (await prompt(`Description (${detectedDescription || ""}): `)) || detectedDescription || "";
@@ -116,7 +145,8 @@ export const Init: CommandModule<{}, InitArgs> = {
 
     console.log(`\n✅ Created ${manifestPath}`);
     console.log("\nNext steps:");
-    console.log(`  msx install @modelscript/msl`);
+    console.log(`  msx install <package>`);
+    console.log(`  msx publish`);
     console.log(`  msx remote add @reqs/safety oslc+https://elm.corp.com/rm/modules/MOD-42`);
     console.log(`  msx sync pull`);
   },

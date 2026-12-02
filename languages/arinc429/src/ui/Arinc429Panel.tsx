@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -110,6 +112,102 @@ export const Arinc429Panel: React.FC<LanguagePanelProps> = ({
     }
   }, [encLabel, encEncoding, encSdi, encSsm, encValue]);
 
+  const labels = computed.doc?.labels ?? [];
+  type LabelRow = (typeof labels)[number];
+
+  const labelColumns = useMemo<PanelDataGridColumn<LabelRow>[]>(
+    () => [
+      {
+        key: "labelOctal",
+        label: "Label",
+        mono: true,
+        sortValue: (l) => l.labelOctal,
+        render: (l) => <strong>{l.labelOctal}</strong>,
+      },
+      { key: "name", label: "Name", mono: true, sortValue: (l) => l.name, render: (l) => l.name },
+      { key: "encoding", label: "Encoding", mono: true, sortValue: (l) => l.encoding, render: (l) => l.encoding },
+      {
+        key: "range",
+        label: "Range",
+        align: "right",
+        mono: true,
+        sortValue: (l) => l.range ?? -Infinity,
+        render: (l) => l.range ?? "—",
+      },
+      { key: "units", label: "Units", mono: true, sortValue: (l) => l.units ?? "", render: (l) => l.units ?? "—" },
+      {
+        key: "rateHz",
+        label: "Rate (Hz)",
+        align: "right",
+        mono: true,
+        sortValue: (l) => l.rateHz ?? -Infinity,
+        render: (l) => l.rateHz ?? "—",
+      },
+    ],
+    [],
+  );
+
+  const frameRows = useMemo(
+    () =>
+      (computed.flight?.decodedFrames ?? []).map((f, idx) => ({
+        ...f,
+        idx,
+        line: computed.doc?.frames[idx]?.line,
+      })),
+    [computed.flight, computed.doc],
+  );
+  type FrameRow = (typeof frameRows)[number];
+
+  const frameColumns = useMemo<PanelDataGridColumn<FrameRow>[]>(
+    () => [
+      {
+        key: "timestampSec",
+        label: "t (s)",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.timestampSec,
+        render: (r) => r.timestampSec.toFixed(3),
+      },
+      {
+        key: "word",
+        label: "Word",
+        mono: true,
+        sortValue: (r) => r.word.rawHex,
+        render: (r) => <strong>{r.word.rawHex}</strong>,
+      },
+      {
+        key: "label",
+        label: "Label",
+        mono: true,
+        sortValue: (r) => `${r.word.labelOctal} ${r.word.labelName}`,
+        render: (r) => `${r.word.labelOctal} ${r.word.labelName}`,
+      },
+      {
+        key: "value",
+        label: "Value",
+        align: "right",
+        mono: true,
+        sortValue: (r) => r.word.engineeringValue,
+        render: (r) => `${r.word.engineeringValue.toFixed(3)} ${r.word.units}`,
+      },
+      {
+        key: "ssm",
+        label: "SSM",
+        mono: true,
+        sortValue: (r) => r.word.ssmMeaning,
+        render: (r) => r.word.ssmMeaning,
+      },
+      {
+        key: "parity",
+        label: "Parity",
+        mono: true,
+        sortValue: (r) => (r.word.parityValid ? "OK" : "ERR"),
+        render: (r) => (r.word.parityValid ? "OK" : "ERR"),
+      },
+    ],
+    [],
+  );
+
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const labelCount = computed.doc?.labels.length ?? 0;
     const frameCount = computed.doc?.frames.length ?? 0;
@@ -184,6 +282,7 @@ export const Arinc429Panel: React.FC<LanguagePanelProps> = ({
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -192,50 +291,98 @@ export const Arinc429Panel: React.FC<LanguagePanelProps> = ({
           }}
         >
           <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center", fontSize: "11px" }}>
-            <label>
-              Label (octal):{" "}
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              Label (octal):
               <input
                 value={encLabel}
                 onChange={(e) => setEncLabel(e.target.value)}
-                style={{ width: "54px", fontFamily: "var(--ms-font-mono)" }}
+                style={{
+                  width: "54px",
+                  padding: "3px 6px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt, var(--ms-bg))",
+                  color: "var(--ms-text-1)",
+                  fontFamily: "var(--ms-font-mono)",
+                  fontSize: "11px",
+                }}
               />
             </label>
-            <label>
-              Encoding:{" "}
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              Encoding:
               <select
                 value={encEncoding}
                 onChange={(e) => setEncEncoding(e.target.value as Arinc429Encoding)}
-                style={{ fontFamily: "var(--ms-font-mono)" }}
+                style={{
+                  padding: "3px 6px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt, var(--ms-bg))",
+                  color: "var(--ms-text-1)",
+                  fontFamily: "var(--ms-font-mono)",
+                  fontSize: "11px",
+                }}
               >
                 <option value="BNR">BNR</option>
                 <option value="BCD">BCD</option>
                 <option value="DISCRETE">DISCRETE</option>
               </select>
             </label>
-            <label>
-              SDI:{" "}
-              <select value={encSdi} onChange={(e) => setEncSdi(Number(e.target.value))}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              SDI:
+              <select
+                value={encSdi}
+                onChange={(e) => setEncSdi(Number(e.target.value))}
+                style={{
+                  padding: "3px 6px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt, var(--ms-bg))",
+                  color: "var(--ms-text-1)",
+                  fontSize: "11px",
+                }}
+              >
                 <option value={0}>00 (0)</option>
                 <option value={1}>01 (1)</option>
                 <option value={2}>10 (2)</option>
                 <option value={3}>11 (3)</option>
               </select>
             </label>
-            <label>
-              SSM:{" "}
-              <select value={encSsm} onChange={(e) => setEncSsm(Number(e.target.value) as Arinc429SsmCode)}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              SSM:
+              <select
+                value={encSsm}
+                onChange={(e) => setEncSsm(Number(e.target.value) as Arinc429SsmCode)}
+                style={{
+                  padding: "3px 6px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt, var(--ms-bg))",
+                  color: "var(--ms-text-1)",
+                  fontSize: "11px",
+                }}
+              >
                 <option value={3}>11</option>
                 <option value={0}>00</option>
                 <option value={1}>01 (NCD)</option>
                 <option value={2}>10 (FT)</option>
               </select>
             </label>
-            <label>
-              Value:{" "}
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+              Value:
               <input
                 value={encValue}
                 onChange={(e) => setEncValue(e.target.value)}
-                style={{ width: "90px", fontFamily: "var(--ms-font-mono)" }}
+                style={{
+                  width: "90px",
+                  padding: "3px 6px",
+                  borderRadius: "5px",
+                  border: "1px solid var(--ms-border)",
+                  background: "var(--ms-bg-alt, var(--ms-bg))",
+                  color: "var(--ms-text-1)",
+                  fontFamily: "var(--ms-font-mono)",
+                  fontSize: "11px",
+                }}
               />
             </label>
             <span style={{ fontFamily: "var(--ms-font-mono)", fontWeight: 700 }}>{interactiveWord.hex}</span>
@@ -249,83 +396,33 @@ export const Arinc429Panel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "labels" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Label</th>
-                <th style={{ padding: "5px 6px" }}>Name</th>
-                <th style={{ padding: "5px 6px" }}>Encoding</th>
-                <th style={{ padding: "5px 6px" }}>Range</th>
-                <th style={{ padding: "5px 6px" }}>Units</th>
-                <th style={{ padding: "5px 6px" }}>Rate (Hz)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.doc?.labels ?? []).map((l, idx) => (
-                <tr
-                  key={`${l.labelOctal}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{l.labelOctal}</td>
-                  <td style={{ padding: "4px 6px" }}>{l.name}</td>
-                  <td style={{ padding: "4px 6px" }}>{l.encoding}</td>
-                  <td style={{ padding: "4px 6px" }}>{l.range ?? "—"}</td>
-                  <td style={{ padding: "4px 6px" }}>{l.units ?? "—"}</td>
-                  <td style={{ padding: "4px 6px" }}>{l.rateHz ?? "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={labels}
+          columns={labelColumns}
+          rowKey={(l, idx) => `${l.labelOctal}-${idx}`}
+          onRowClick={host.onRevealLine ? (l) => l.line && host.onRevealLine?.(l.line, l.name) : undefined}
+          searchPlaceholder="Filter labels by octal, name, encoding, or units…"
+          emptyMessage="No ARINC 429 labels defined."
+        />
       )}
 
       {activeTab === "frames" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>t (s)</th>
-                <th style={{ padding: "5px 6px" }}>Word</th>
-                <th style={{ padding: "5px 6px" }}>Label</th>
-                <th style={{ padding: "5px 6px" }}>Value</th>
-                <th style={{ padding: "5px 6px" }}>SSM</th>
-                <th style={{ padding: "5px 6px" }}>Parity</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.flight?.decodedFrames ?? []).map((f, idx) => (
-                <tr
-                  key={idx}
-                  onClick={() => {
-                    setSelectedFrameIdx(idx);
-                    setActiveTab("pfd");
-                  }}
-                  style={{
-                    cursor: "pointer",
-                    borderBottom: "1px solid var(--ms-divider)",
-                    fontFamily: "var(--ms-font-mono)",
-                  }}
-                >
-                  <td style={{ padding: "4px 6px" }}>{f.timestampSec.toFixed(3)}</td>
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{f.word.rawHex}</td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {f.word.labelOctal} {f.word.labelName}
-                  </td>
-                  <td style={{ padding: "4px 6px" }}>
-                    {f.word.engineeringValue.toFixed(3)} {f.word.units}
-                  </td>
-                  <td style={{ padding: "4px 6px" }}>{f.word.ssmMeaning}</td>
-                  <td style={{ padding: "4px 6px" }}>{f.word.parityValid ? "OK" : "ERR"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={frameRows}
+          columns={frameColumns}
+          rowKey={(r) => `frame-${r.idx}`}
+          onRowClick={(r) => {
+            setSelectedFrameIdx(r.idx);
+            setActiveTab("pfd");
+            if (r.line) host.onRevealLine?.(r.line);
+          }}
+          searchPlaceholder="Filter trace frames by word, label, or SSM…"
+          emptyMessage="No ARINC 429 trace frames decoded."
+        />
       )}
 
       {activeTab === "lints" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 12px" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
             <thead>
               <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
@@ -336,14 +433,36 @@ export const Arinc429Panel: React.FC<LanguagePanelProps> = ({
               </tr>
             </thead>
             <tbody>
-              {computed.lints.map((d, idx) => (
-                <tr key={idx} style={{ borderBottom: "1px solid var(--ms-divider)" }}>
-                  <td style={{ padding: "4px 6px", fontFamily: "var(--ms-font-mono)", fontWeight: 600 }}>{d.code}</td>
-                  <td style={{ padding: "4px 6px" }}>{d.severity}</td>
-                  <td style={{ padding: "4px 6px", fontFamily: "var(--ms-font-mono)" }}>{d.line}</td>
-                  <td style={{ padding: "4px 6px" }}>{d.message}</td>
-                </tr>
-              ))}
+              {computed.lints.map((d, idx) => {
+                const clickable = Boolean(d.line && host.onRevealLine);
+                return (
+                  <tr
+                    key={`${d.code}-${d.line}-${idx}`}
+                    role={clickable ? "button" : undefined}
+                    tabIndex={clickable ? 0 : undefined}
+                    onClick={clickable ? () => host.onRevealLine?.(d.line) : undefined}
+                    onKeyDown={
+                      clickable
+                        ? (e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              host.onRevealLine?.(d.line);
+                            }
+                          }
+                        : undefined
+                    }
+                    style={{
+                      borderBottom: "1px solid var(--ms-divider)",
+                      cursor: clickable ? "pointer" : "default",
+                    }}
+                  >
+                    <td style={{ padding: "4px 6px", fontFamily: "var(--ms-font-mono)", fontWeight: 600 }}>{d.code}</td>
+                    <td style={{ padding: "4px 6px" }}>{d.severity}</td>
+                    <td style={{ padding: "4px 6px", fontFamily: "var(--ms-font-mono)" }}>{d.line}</td>
+                    <td style={{ padding: "4px 6px" }}>{d.message}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

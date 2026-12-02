@@ -152,6 +152,19 @@ export interface IhexSolveResult {
 
 export type IhexDiagnosticSeverity = "error" | "warning" | "info";
 
+export type IhexDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface IhexDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface IhexLintDiagnostic {
   code: string;
   rule: string;
@@ -160,4 +173,6 @@ export interface IhexLintDiagnostic {
   line: number;
   column: number;
   endColumn?: number | undefined;
+  tags?: IhexDiagnosticTag[] | undefined;
+  relatedInformation?: IhexDiagnosticRelatedInformation[] | undefined;
 }

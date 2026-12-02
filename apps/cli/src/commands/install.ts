@@ -364,7 +364,7 @@ export const Install: CommandModule<{}, InstallArgs> = {
       })
       .option("save", {
         alias: "s",
-        description: "Save installed package to package.json dependencies",
+        description: "Save installed package to modelscript.yaml dependencies",
         type: "boolean",
         default: true,
       })

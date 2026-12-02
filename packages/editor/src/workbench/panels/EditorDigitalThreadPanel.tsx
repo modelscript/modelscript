@@ -411,9 +411,18 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
 
   const cardBg = isDark ? "rgba(22, 27, 34, 0.72)" : "#ffffff";
   const subtleBg = isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(15, 23, 42, 0.03)";
+  const selectBg = isDark ? "#161b22" : "#ffffff";
   const border = isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(15, 23, 42, 0.12)";
   const textPrimary = isDark ? "#f0f6fc" : "#0f172a";
   const textMuted = isDark ? "#8b949e" : "#475569";
+  const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
+  const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
+  const statusPassBg = isDark
+    ? "var(--ms-status-pass-bg, rgba(52, 211, 153, 0.16))"
+    : "var(--ms-status-pass-bg, rgba(5, 150, 105, 0.12))";
+  const statusFailBg = isDark
+    ? "var(--ms-status-fail-bg, rgba(251, 113, 133, 0.16))"
+    : "var(--ms-status-fail-bg, rgba(225, 29, 72, 0.12))";
 
   const polyglotThread = verifyReport?.polyglotDigitalThread;
   const variableLinks = polyglotThread?.variableLinks ?? [];
@@ -511,7 +520,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   padding: "5px 8px",
                   borderRadius: 6,
                   border: `1px solid ${border}`,
-                  background: subtleBg,
+                  background: selectBg,
                   color: textPrimary,
                   fontSize: 13,
                 }}
@@ -533,7 +542,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   padding: "5px 8px",
                   borderRadius: 6,
                   border: `1px solid ${border}`,
-                  background: subtleBg,
+                  background: selectBg,
                   color: textPrimary,
                   fontSize: 13,
                 }}
@@ -553,7 +562,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   padding: "5px 8px",
                   borderRadius: 6,
                   border: `1px solid ${border}`,
-                  background: subtleBg,
+                  background: selectBg,
                   color: textPrimary,
                   fontSize: 13,
                 }}
@@ -575,7 +584,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                   padding: "5px 8px",
                   borderRadius: 6,
                   border: `1px solid ${border}`,
-                  background: subtleBg,
+                  background: selectBg,
                   color: textPrimary,
                   fontSize: 13,
                 }}
@@ -708,7 +717,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     const x2 = p2.x === p1.x ? p1.x + 24 : p2.x;
                     const yBase = nodeY + nodeH;
                     const arcY = yBase + 28 + idx * 24;
-                    const stroke = link.status === "SAT" ? "#34d399" : "#fb7185";
+                    const stroke = link.status === "SAT" ? statusPassFg : statusFailFg;
                     const midX = (x1 + x2) / 2;
                     return (
                       <g key={`${link.symbol}:${idx}`}>
@@ -896,8 +905,8 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                 borderRadius: 999,
                 fontSize: 12,
                 fontWeight: 700,
-                backgroundColor: polyglotThread.isSat ? "rgba(52, 211, 153, 0.16)" : "rgba(251, 113, 133, 0.16)",
-                color: polyglotThread.isSat ? "#34d399" : "#fb7185",
+                backgroundColor: polyglotThread.isSat ? statusPassBg : statusFailBg,
+                color: polyglotThread.isSat ? statusPassFg : statusFailFg,
               }}
             >
               {polyglotThread.isSat ? <CheckCircleFillIcon size={12} /> : <AlertIcon size={12} />}
@@ -936,7 +945,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                       style={{
                         fontWeight: 700,
                         fontSize: 12,
-                        color: link.status === "SAT" ? "#34d399" : "#fb7185",
+                        color: link.status === "SAT" ? statusPassFg : statusFailFg,
                       }}
                     >
                       {link.status}
@@ -949,7 +958,7 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
 
           {conflicts.length > 0 && (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: "var(--ms-status-fail-fg, #fb7185)" }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: statusFailFg }}>
                 Detected Conflicts ({conflicts.length})
               </div>
               {conflicts.map((conflict, idx) => {
@@ -965,9 +974,9 @@ export const EditorDigitalThreadPanel: React.FC<EditorDigitalThreadPanelProps> =
                     style={{
                       padding: "6px 10px",
                       borderRadius: 6,
-                      backgroundColor: "var(--ms-status-fail-bg, rgba(251, 113, 133, 0.12))",
-                      border: "1px solid var(--ms-status-fail-border, rgba(251, 113, 133, 0.32))",
-                      color: "var(--ms-status-fail-fg, #fb7185)",
+                      backgroundColor: statusFailBg,
+                      border: "1px solid var(--ms-status-fail-border, rgba(225, 29, 72, 0.32))",
+                      color: statusFailFg,
                       fontSize: 12,
                     }}
                   >

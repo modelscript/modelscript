@@ -14,6 +14,7 @@
     "download-model": "bash scripts/download-model.sh",
     "download-vscode": "npx tsx src/download-vscode.ts",
     "lint": "eslint src scripts --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

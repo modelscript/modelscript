@@ -52,12 +52,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -150,8 +166,35 @@ function buildJedecCstIndex(source: string): JedecCstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
-function spanToRange(span?: JedecSourceSpan): LspRange {
+function computeLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToPosition(lineStarts: readonly number[], offset: number): LspPosition {
+  const clamped = Math.max(0, offset);
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= clamped) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, clamped - lineStarts[line]!) };
+}
+
+function spanToRange(span: JedecSourceSpan | undefined, lineStarts?: readonly number[], sourceLen?: number): LspRange {
   if (!span) return DEFAULT_RANGE;
+  if (lineStarts && sourceLen !== undefined && span.endOffset > span.startOffset && span.endOffset <= sourceLen) {
+    return {
+      start: offsetToPosition(lineStarts, span.startOffset),
+      end: offsetToPosition(lineStarts, span.endOffset),
+    };
+  }
   const line = Math.max(0, span.line - 1);
   const startChar = Math.max(0, span.column - 1);
   const len = Math.max(1, span.endOffset - span.startOffset);
@@ -167,19 +210,36 @@ function spanToRange(span?: JedecSourceSpan): LspRange {
 export function validateJedec(source: string, uri?: string, options?: JedecLintOptions): LspDiagnostic[] {
   const doc = parseJedec(source, uri);
   const lints = lintJedec(doc, options);
-  return lints.map((d) => ({
-    range: {
-      start: { line: Math.max(0, d.line - 1), character: Math.max(0, d.column - 1) },
-      end: {
-        line: Math.max(0, d.line - 1),
-        character: Math.max(0, d.column - 1) + Math.max(1, d.endOffset - d.startOffset),
-      },
-    },
-    severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-    code: d.code,
-    source: "jedec",
-    message: d.message,
-  }));
+  const lineStarts = computeLineStarts(source);
+  const lines = source.split(/\r?\n/);
+
+  return lints.map((d) => {
+    let range: LspRange;
+    if (d.endOffset > d.startOffset && d.endOffset <= source.length) {
+      range = {
+        start: offsetToPosition(lineStarts, d.startOffset),
+        end: offsetToPosition(lineStarts, d.endOffset),
+      };
+    } else {
+      const lineIdx = Math.max(0, d.line - 1);
+      const startChar = Math.max(0, d.column - 1);
+      const trimmedEnd = (lines[lineIdx] ?? "").trimEnd().length;
+      range = {
+        start: { line: lineIdx, character: startChar },
+        end: { line: lineIdx, character: Math.max(startChar + 1, trimmedEnd) },
+      };
+    }
+    return {
+      range,
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
+      source: "jedec",
+      message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
+    };
+  });
 }
 
 /**
@@ -188,10 +248,12 @@ export function validateJedec(source: string, uri?: string, options?: JedecLintO
 export function getJedecDocumentSymbols(source: string, uri?: string): LspDocumentSymbol[] {
   const doc = parseJedec(source, uri);
   const extraction = extractJedecEquations(doc);
+  const lineStarts = computeLineStarts(source);
+  const srcLen = source.length;
   const children: LspDocumentSymbol[] = [];
 
   if (doc.pinCount !== undefined) {
-    const r = spanToRange(doc.pinCountSpan);
+    const r = spanToRange(doc.pinCountSpan, lineStarts, srcLen);
     children.push({
       name: `QP${doc.pinCount}`,
       detail: `${doc.pinCount} pins`,
@@ -202,7 +264,7 @@ export function getJedecDocumentSymbols(source: string, uri?: string): LspDocume
   }
 
   if (doc.fuseCount !== undefined) {
-    const r = spanToRange(doc.fuseCountSpan);
+    const r = spanToRange(doc.fuseCountSpan, lineStarts, srcLen);
     children.push({
       name: `QF${doc.fuseCount}`,
       detail: `${doc.fuseCount} fuses`,
@@ -213,7 +275,7 @@ export function getJedecDocumentSymbols(source: string, uri?: string): LspDocume
   }
 
   for (const block of doc.fuseBlocks) {
-    const r = spanToRange(block.span);
+    const r = spanToRange(block.span, lineStarts, srcLen);
     children.push({
       name: `L${block.address}`,
       detail: `${block.bits.length} fuses`,
@@ -224,7 +286,7 @@ export function getJedecDocumentSymbols(source: string, uri?: string): LspDocume
   }
 
   for (const vec of doc.testVectors) {
-    const r = spanToRange(vec.span);
+    const r = spanToRange(vec.span, lineStarts, srcLen);
     children.push({
       name: `V${String(vec.number).padStart(4, "0")}`,
       detail: vec.pins,
@@ -235,7 +297,7 @@ export function getJedecDocumentSymbols(source: string, uri?: string): LspDocume
   }
 
   if (doc.declaredFuseChecksum !== undefined) {
-    const r = spanToRange(doc.declaredFuseChecksumSpan);
+    const r = spanToRange(doc.declaredFuseChecksumSpan, lineStarts, srcLen);
     children.push({
       name: `C${doc.declaredFuseChecksumHex ?? formatHex16(doc.declaredFuseChecksum)}`,
       detail: `computed 0x${formatHex16(doc.computedFuseChecksum)}`,
@@ -246,10 +308,17 @@ export function getJedecDocumentSymbols(source: string, uri?: string): LspDocume
   }
 
   const cstIndex = buildJedecCstIndex(source);
+  const firstEntry = cstIndex.byRow.get(0) ?? cstIndex.byRow.values().next().value;
   const fullRange: LspRange = {
     start: { line: 0, character: cstIndex.byRow.get(0)?.startCol ?? 0 },
     end: { line: cstIndex.lastRow, character: cstIndex.lastEndCol },
   };
+  const headerSelection: LspRange = firstEntry
+    ? {
+        start: { line: firstEntry.row, character: firstEntry.startCol },
+        end: { line: firstEntry.row, character: Math.max(firstEntry.startCol + 1, firstEntry.endCol) },
+      }
+    : DEFAULT_RANGE;
 
   return [
     {
@@ -257,7 +326,7 @@ export function getJedecDocumentSymbols(source: string, uri?: string): LspDocume
       detail: `${extraction.utilization.intactFuses}/${extraction.utilization.totalFuses} intact fuses`,
       kind: LspSymbolKind.Package,
       range: fullRange,
-      selectionRange: DEFAULT_RANGE,
+      selectionRange: headerSelection,
       children,
     },
   ];

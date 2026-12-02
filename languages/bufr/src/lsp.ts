@@ -14,6 +14,38 @@ import type { BufrDiagnostic } from "./errors.js";
 import { lintBufr } from "./lints/index.js";
 import { parseBufrText } from "./parser/text-parser.js";
 
+export interface LspPosition {
+  line: number;
+  character: number;
+}
+
+export interface LspRange {
+  start: LspPosition;
+  end: LspPosition;
+}
+
+export interface LspDiagnostic {
+  range: LspRange;
+  severity: 1 | 2 | 3 | 4;
+  code: string;
+  source: string;
+  message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
+}
+
 export interface BufrLspDocumentSymbol {
   name: string;
   detail?: string;
@@ -85,10 +117,49 @@ function buildBufrCstLineIndex(source: string): BufrCstLineIndex {
 }
 
 /**
- * Validates BUFR source text and returns LSP-compatible diagnostics.
+ * Validates BUFR source text and returns diagnostics with rule, tags, and relatedInformation.
  */
-export function validateBufr(source: string): BufrDiagnostic[] {
-  return lintBufr(source);
+export function validateBufr(source: string, uri = "message.bufr"): BufrDiagnostic[] {
+  return lintBufr(source).map((d) => {
+    const relatedInformation = d.relatedInformation?.map((rel) => ({
+      ...rel,
+      uri: rel.uri ?? uri,
+    }));
+    return {
+      ...d,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(relatedInformation ? { relatedInformation } : {}),
+    };
+  });
+}
+
+/**
+ * Validates BUFR source text and returns standard LSP diagnostic structures.
+ */
+export function validateBufrLsp(source: string, uri = "message.bufr"): LspDiagnostic[] {
+  const rawLines = source.split(/\r?\n/);
+  return validateBufr(source, uri).map((d) => {
+    const startLine = Math.max(0, d.line - 1);
+    const startChar = Math.max(0, d.column - 1);
+    const endLine = d.endLine !== undefined ? Math.max(startLine, d.endLine - 1) : startLine;
+    const rawEndLine = rawLines[endLine] ?? "";
+    const endChar =
+      d.endColumn !== undefined ? Math.max(0, d.endColumn - 1) : Math.max(startChar, rawEndLine.trimEnd().length);
+    return {
+      range: {
+        start: { line: startLine, character: startChar },
+        end: { line: endLine, character: endChar },
+      },
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.code,
+      source: "modelscript-bufr",
+      message: d.message,
+      ...(d.rule ? { rule: d.rule } : {}),
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
+    };
+  });
 }
 
 /**

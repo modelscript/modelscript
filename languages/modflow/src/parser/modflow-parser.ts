@@ -3,7 +3,7 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync } from "@modelscript/modflow/wasm-parser";
 import { cstLineText, groupAllCstTokensByLine } from "@modelscript/runtime";
-import type { ChdData, DiscretizationData, ModflowModel, NpfData, RiverData, WellData } from "../types.js";
+import type { ChdData, DiscretizationData, ModflowModel, NpfData, RiverData, SourceSpan, WellData } from "../types.js";
 
 export type ModflowPackageKind = "DIS" | "NPF" | "IC" | "WEL" | "RIV" | "CHD";
 
@@ -59,6 +59,23 @@ interface ParserState {
   rivers: RiverData[];
   chds: ChdData[];
   initialHeads: number[][][] | undefined;
+  disFieldSpans: Record<string, SourceSpan>;
+  npfFieldSpans: Record<string, SourceSpan>;
+}
+
+function makeLineSpan(rawLines: string[], rowZero: number): SourceSpan {
+  const raw = rawLines[rowZero] ?? "";
+  const code = raw.replace(/(#|!|\/\/).*$/, "");
+  const trimmedEnd = code.trimEnd().length;
+  const firstNonWs = code.search(/\S/);
+  const startChar = firstNonWs >= 0 ? firstNonWs : 0;
+  const endChar = Math.max(startChar + 1, trimmedEnd);
+  return {
+    line: rowZero + 1,
+    col: startChar + 1,
+    endLine: rowZero + 1,
+    endCol: endChar + 1,
+  };
 }
 
 function createInitialState(): ParserState {
@@ -82,6 +99,8 @@ function createInitialState(): ParserState {
     rivers: [],
     chds: [],
     initialHeads: undefined,
+    disFieldSpans: {},
+    npfFieldSpans: {},
   };
 }
 
@@ -197,10 +216,12 @@ function expectedArrayCount(state: ParserState, fieldName: string): number {
 function parseModflowIntoState(content: string, state: ParserState, packageHint?: ModflowPackageKind): void {
   const cstTree = getModflowWasmParser().parse(content);
   const cstLines = groupAllCstTokensByLine(cstTree?.rootNode);
+  const rawLines = content.split(/\r?\n/);
 
   let activePackage: ModflowPackageKind | null = packageHint ?? null;
   let currentBlock: string | null = null;
   let activeGridField: ActiveGridField | null = null;
+  let currentSpan: SourceSpan = makeLineSpan(rawLines, 0);
 
   function flushGridField() {
     if (activeGridField && activeGridField.readingInternal && activeGridField.values.length > 0) {
@@ -214,6 +235,7 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
     const lineWithoutComment = rawLine.replace(/(#|!|\/\/).*$/, "").trim();
     if (!lineWithoutComment) continue;
 
+    currentSpan = makeLineSpan(rawLines, i);
     const tokens = lineWithoutComment.split(/[\s,]+/).filter(Boolean);
     if (tokens.length === 0) continue;
     const upper0 = tokens[0]!.toUpperCase();
@@ -323,19 +345,24 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
           state.delc = [val];
         } else if (activeGridField.name === "TOP") {
           state.top = val;
+          state.disFieldSpans["top"] = currentSpan;
         } else if (activeGridField.name === "BOTM") {
           if (activeGridField.layerIdx === 0) state.botm = [];
           state.botm.push(val);
+          state.disFieldSpans[`botm:${activeGridField.layerIdx + 1}`] = currentSpan;
+          state.disFieldSpans["botm"] = currentSpan;
           activeGridField.layerIdx++;
         } else if (activeGridField.name === "K") {
           if (activeGridField.layerIdx === 0) state.kLayers = [];
           state.kLayers.push(val);
           state.k = state.kLayers[0]!;
+          if (activeGridField.layerIdx === 0) state.npfFieldSpans["k"] = currentSpan;
           activeGridField.layerIdx++;
         } else if (activeGridField.name === "K33") {
           if (activeGridField.layerIdx === 0) state.k33Layers = [];
           state.k33Layers.push(val);
           state.k33 = state.k33Layers[0]!;
+          if (activeGridField.layerIdx === 0) state.npfFieldSpans["k33"] = currentSpan;
           activeGridField.layerIdx++;
         } else if (activeGridField.name === "ICELLTYPE") {
           const itype = Math.trunc(val);
@@ -345,8 +372,10 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
           activeGridField.layerIdx++;
         } else if (activeGridField.name === "SS") {
           state.ss = val;
+          state.npfFieldSpans["ss"] = currentSpan;
         } else if (activeGridField.name === "SY") {
           state.sy = val;
+          state.npfFieldSpans["sy"] = currentSpan;
         } else if (activeGridField.name === "STRT") {
           const heads = ensureInitialHeads(state);
           if (activeGridField.layered) {
@@ -416,7 +445,10 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
     }
     if (key === "TOP") {
       const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
-      if (!Number.isNaN(val)) state.top = val;
+      if (!Number.isNaN(val)) {
+        state.top = val;
+        state.disFieldSpans["top"] = currentSpan;
+      }
       return !Number.isNaN(val);
     }
     if (key === "BOTM") {
@@ -424,34 +456,52 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
         const val = parseModflowNumber(args[1]);
         if (!Number.isNaN(val)) {
           state.botm = [val];
+          state.disFieldSpans["botm"] = currentSpan;
+          state.disFieldSpans["botm:1"] = currentSpan;
           return true;
         }
       } else {
         const nums = args.map(parseModflowNumber).filter((n) => !Number.isNaN(n));
         if (nums.length > 0) {
           state.botm = nums;
+          state.disFieldSpans["botm"] = currentSpan;
+          for (let li = 1; li <= nums.length; li++) {
+            state.disFieldSpans[`botm:${li}`] = currentSpan;
+          }
           return true;
         }
       }
     }
     if (key === "K") {
       const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
-      if (!Number.isNaN(val)) state.k = val;
+      if (!Number.isNaN(val)) {
+        state.k = val;
+        state.npfFieldSpans["k"] = currentSpan;
+      }
       return !Number.isNaN(val);
     }
     if (key === "K33") {
       const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
-      if (!Number.isNaN(val)) state.k33 = val;
+      if (!Number.isNaN(val)) {
+        state.k33 = val;
+        state.npfFieldSpans["k33"] = currentSpan;
+      }
       return !Number.isNaN(val);
     }
     if (key === "SS") {
       const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
-      if (!Number.isNaN(val)) state.ss = val;
+      if (!Number.isNaN(val)) {
+        state.ss = val;
+        state.npfFieldSpans["ss"] = currentSpan;
+      }
       return !Number.isNaN(val);
     }
     if (key === "SY") {
       const val = parseModflowNumber(args[args[0]!.toUpperCase() === "CONSTANT" ? 1 : 0] ?? "");
-      if (!Number.isNaN(val)) state.sy = val;
+      if (!Number.isNaN(val)) {
+        state.sy = val;
+        state.npfFieldSpans["sy"] = currentSpan;
+      }
       return !Number.isNaN(val);
     }
     if (key === "ICELLTYPE") {
@@ -494,13 +544,22 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
     } else if (key === "TOP" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
       const val = parseModflowNumber(tokens[idx] ?? "");
-      if (!Number.isNaN(val)) state.top = val;
+      if (!Number.isNaN(val)) {
+        state.top = val;
+        state.disFieldSpans["top"] = currentSpan;
+      }
     } else if (key === "BOTM") {
       const nums = tokens
         .slice(1)
         .map(parseModflowNumber)
         .filter((n) => !Number.isNaN(n));
-      if (nums.length > 0) state.botm = nums;
+      if (nums.length > 0) {
+        state.botm = nums;
+        state.disFieldSpans["botm"] = currentSpan;
+        for (let li = 1; li <= nums.length; li++) {
+          state.disFieldSpans[`botm:${li}`] = currentSpan;
+        }
+      }
     }
   }
 
@@ -509,19 +568,31 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
     if (key === "K" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
       const val = parseModflowNumber(tokens[idx] ?? "");
-      if (!Number.isNaN(val)) state.k = val;
+      if (!Number.isNaN(val)) {
+        state.k = val;
+        state.npfFieldSpans["k"] = currentSpan;
+      }
     } else if (key === "K33" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
       const val = parseModflowNumber(tokens[idx] ?? "");
-      if (!Number.isNaN(val)) state.k33 = val;
+      if (!Number.isNaN(val)) {
+        state.k33 = val;
+        state.npfFieldSpans["k33"] = currentSpan;
+      }
     } else if (key === "SS" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
       const val = parseModflowNumber(tokens[idx] ?? "");
-      if (!Number.isNaN(val)) state.ss = val;
+      if (!Number.isNaN(val)) {
+        state.ss = val;
+        state.npfFieldSpans["ss"] = currentSpan;
+      }
     } else if (key === "SY" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
       const val = parseModflowNumber(tokens[idx] ?? "");
-      if (!Number.isNaN(val)) state.sy = val;
+      if (!Number.isNaN(val)) {
+        state.sy = val;
+        state.npfFieldSpans["sy"] = currentSpan;
+      }
     } else if (key === "ICELLTYPE" && tokens[1]) {
       const idx = tokens[1].toUpperCase() === "CONSTANT" ? 2 : 1;
       const val = parseInt(tokens[idx] ?? "", 10);
@@ -546,6 +617,7 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
           q,
           name,
           line: lineNum,
+          span: currentSpan,
         });
       }
     }
@@ -577,6 +649,7 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
           cond,
           rbot,
           line: lineNum,
+          span: currentSpan,
         });
       }
     }
@@ -597,6 +670,7 @@ function parseModflowIntoState(content: string, state: ParserState, packageHint?
           cell: { layer: l, row: r, col: c },
           head,
           line: lineNum,
+          span: currentSpan,
         });
       }
     }
@@ -620,6 +694,7 @@ function finalizeState(state: ParserState, modelName: string): ModflowModel {
     delc: state.delc,
     top: state.top,
     botm: state.botm,
+    fieldSpans: state.disFieldSpans,
   };
 
   const npf: NpfData = {
@@ -631,6 +706,7 @@ function finalizeState(state: ParserState, modelName: string): ModflowModel {
     ...(state.kLayers.length > 0 ? { kLayers: state.kLayers } : {}),
     ...(state.k33Layers.length > 0 ? { k33Layers: state.k33Layers } : {}),
     ...(state.icelltypeLayers.length > 0 ? { icelltypeLayers: state.icelltypeLayers } : {}),
+    fieldSpans: state.npfFieldSpans,
   };
 
   return {

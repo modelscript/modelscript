@@ -1416,6 +1416,9 @@ function analyzeExpr(expr: CExpr, env: EssentialEnv): ExprAnalysis {
       const bothConst = Boolean(lt?.isConstant && rt?.isConstant);
       return { type: resType, isComposite: !bothConst, interval: mergedIv };
     }
+
+    default:
+      return { type: null, isComposite: false, interval: null };
   }
 }
 

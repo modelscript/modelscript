@@ -5,7 +5,16 @@
  */
 
 import { NetcdfErrorCode } from "../errors.js";
-import type { NetcdfDataset, NetcdfDataType, NetcdfDiagnostic, NetcdfDimension } from "../types.js";
+import type {
+  NetcdfAttribute,
+  NetcdfDataset,
+  NetcdfDataType,
+  NetcdfDiagnostic,
+  NetcdfDiagnosticRelatedInformation,
+  NetcdfDiagnosticTag,
+  NetcdfDimension,
+  NetcdfVariable,
+} from "../types.js";
 
 function typesCompatibleForFill(attrType: NetcdfDataType, varType: NetcdfDataType): boolean {
   if (attrType === varType) return true;
@@ -34,6 +43,12 @@ export function lintNetcdf(dataset: NetcdfDataset): NetcdfDiagnostic[] {
     line?: number,
     column?: number,
     symbolName?: string,
+    extra?: {
+      endLine?: number | undefined;
+      endColumn?: number | undefined;
+      tags?: NetcdfDiagnosticTag[] | undefined;
+      relatedInformation?: NetcdfDiagnosticRelatedInformation[] | undefined;
+    },
   ): void => {
     diagnostics.push({
       id: def.code,
@@ -44,6 +59,12 @@ export function lintNetcdf(dataset: NetcdfDataset): NetcdfDiagnostic[] {
       line,
       column,
       symbolName,
+      ...(extra?.endLine !== undefined ? { endLine: extra.endLine } : {}),
+      ...(extra?.endColumn !== undefined ? { endColumn: extra.endColumn } : {}),
+      ...(extra?.tags && extra.tags.length > 0 ? { tags: extra.tags } : {}),
+      ...(extra?.relatedInformation && extra.relatedInformation.length > 0
+        ? { relatedInformation: extra.relatedInformation }
+        : {}),
     });
   };
 
@@ -60,31 +81,59 @@ export function lintNetcdf(dataset: NetcdfDataset): NetcdfDiagnostic[] {
 
   // 2. Dimension checks (NC2001, NC3001, NC3002)
   const dimMap = new Map<string, NetcdfDimension>();
-  let unlimitedCount = 0;
+  let firstUnlimitedDim: NetcdfDimension | undefined;
 
   for (const dim of dataset.dimensions) {
-    if (dimMap.has(dim.name)) {
+    const existingDim = dimMap.get(dim.name);
+    if (existingDim) {
       push(
         NetcdfErrorCode.DUPLICATE_DIMENSION,
         NetcdfErrorCode.DUPLICATE_DIMENSION.message(dim.name),
         dim.line,
         dim.column,
         dim.name,
+        existingDim.line !== undefined
+          ? {
+              relatedInformation: [
+                {
+                  message: `First declaration of dimension '${dim.name}' at line ${existingDim.line}.`,
+                  line: existingDim.line,
+                  col: existingDim.column ?? 1,
+                  endLine: existingDim.line,
+                  endCol: (existingDim.column ?? 1) + dim.name.length,
+                },
+              ],
+            }
+          : undefined,
       );
     } else {
       dimMap.set(dim.name, dim);
     }
 
     if (dim.isUnlimited) {
-      unlimitedCount++;
-      if (unlimitedCount > 1) {
+      if (firstUnlimitedDim) {
         push(
           NetcdfErrorCode.MULTIPLE_UNLIMITED_DIMENSIONS,
           NetcdfErrorCode.MULTIPLE_UNLIMITED_DIMENSIONS.message(dim.name),
           dim.line,
           dim.column,
           dim.name,
+          firstUnlimitedDim.line !== undefined
+            ? {
+                relatedInformation: [
+                  {
+                    message: `First UNLIMITED dimension '${firstUnlimitedDim.name}' declared at line ${firstUnlimitedDim.line}.`,
+                    line: firstUnlimitedDim.line,
+                    col: firstUnlimitedDim.column ?? 1,
+                    endLine: firstUnlimitedDim.line,
+                    endCol: (firstUnlimitedDim.column ?? 1) + firstUnlimitedDim.name.length,
+                  },
+                ],
+              }
+            : undefined,
         );
+      } else {
+        firstUnlimitedDim = dim;
       }
     } else if (!Number.isInteger(dim.size) || dim.size <= 0) {
       push(
@@ -98,20 +147,34 @@ export function lintNetcdf(dataset: NetcdfDataset): NetcdfDiagnostic[] {
   }
 
   // 3. Global attributes checks (NC2003, NC5003)
-  const seenGlobalAttrs = new Set<string>();
+  const seenGlobalAttrs = new Map<string, NetcdfAttribute>();
   let hasConventions = false;
   for (const ga of dataset.globalAttributes) {
     if (ga.name === "Conventions") hasConventions = true;
-    if (seenGlobalAttrs.has(ga.name)) {
+    const prevGlobalAttr = seenGlobalAttrs.get(ga.name);
+    if (prevGlobalAttr) {
       push(
         NetcdfErrorCode.DUPLICATE_ATTRIBUTE,
         NetcdfErrorCode.DUPLICATE_ATTRIBUTE.message("global", ga.name),
         ga.line,
         ga.column,
         `:${ga.name}`,
+        prevGlobalAttr.line !== undefined
+          ? {
+              relatedInformation: [
+                {
+                  message: `First declaration of global attribute ':${ga.name}' at line ${prevGlobalAttr.line}.`,
+                  line: prevGlobalAttr.line,
+                  col: prevGlobalAttr.column ?? 1,
+                  endLine: prevGlobalAttr.line,
+                  endCol: (prevGlobalAttr.column ?? 1) + ga.name.length + 1,
+                },
+              ],
+            }
+          : undefined,
       );
     } else {
-      seenGlobalAttrs.add(ga.name);
+      seenGlobalAttrs.set(ga.name, ga);
     }
   }
 
@@ -126,19 +189,33 @@ export function lintNetcdf(dataset: NetcdfDataset): NetcdfDiagnostic[] {
   }
 
   // 4. Variable checks (NC2002, NC2003, NC2004, NC3003, NC4001, NC5001, NC5002, NC5004, NC5005, NC5006)
-  const seenVars = new Set<string>();
+  const seenVars = new Map<string, NetcdfVariable>();
 
   for (const v of dataset.variables) {
-    if (seenVars.has(v.name)) {
+    const prevVar = seenVars.get(v.name);
+    if (prevVar) {
       push(
         NetcdfErrorCode.DUPLICATE_VARIABLE,
         NetcdfErrorCode.DUPLICATE_VARIABLE.message(v.name),
         v.line,
         v.column,
         v.name,
+        prevVar.line !== undefined
+          ? {
+              relatedInformation: [
+                {
+                  message: `First declaration of variable '${v.name}' at line ${prevVar.line}.`,
+                  line: prevVar.line,
+                  col: prevVar.column ?? 1,
+                  endLine: prevVar.line,
+                  endCol: (prevVar.column ?? 1) + v.name.length,
+                },
+              ],
+            }
+          : undefined,
       );
     } else {
-      seenVars.add(v.name);
+      seenVars.set(v.name, v);
     }
 
     // Check referenced dimensions & compute expected element count
@@ -184,23 +261,37 @@ export function lintNetcdf(dataset: NetcdfDataset): NetcdfDiagnostic[] {
     expectedCount = hasUnlimitedDim ? unlimitedDimSize * fixedProduct : fixedProduct;
 
     // Duplicate variable attributes
-    const seenAttrs = new Set<string>();
+    const seenAttrs = new Map<string, NetcdfAttribute>();
     let hasUnits = false;
     let hasNameDesc = false;
     let fillValueAttr:
       { type: NetcdfDataType; value: unknown; line?: number | undefined; column?: number | undefined } | undefined;
 
     for (const a of v.attributes) {
-      if (seenAttrs.has(a.name)) {
+      const prevAttr = seenAttrs.get(a.name);
+      if (prevAttr) {
         push(
           NetcdfErrorCode.DUPLICATE_ATTRIBUTE,
           NetcdfErrorCode.DUPLICATE_ATTRIBUTE.message(v.name, a.name),
           a.line,
           a.column,
           `${v.name}:${a.name}`,
+          prevAttr.line !== undefined
+            ? {
+                relatedInformation: [
+                  {
+                    message: `First declaration of attribute '${v.name}:${a.name}' at line ${prevAttr.line}.`,
+                    line: prevAttr.line,
+                    col: prevAttr.column ?? 1,
+                    endLine: prevAttr.line,
+                    endCol: (prevAttr.column ?? 1) + `${v.name}:${a.name}`.length,
+                  },
+                ],
+              }
+            : undefined,
         );
       } else {
-        seenAttrs.add(a.name);
+        seenAttrs.set(a.name, a);
       }
 
       if (a.name === "units") hasUnits = true;

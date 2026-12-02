@@ -55,12 +55,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code?: string | number | undefined;
+  rule?: string | undefined;
   source?: string | undefined;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -111,34 +127,83 @@ function collectAllWasmErrors(rootNode: unknown) {
   ];
 }
 
+function getTrimmedLineBounds(lines: readonly string[], lineIdx: number): { start: number; end: number } {
+  const raw = lines[lineIdx] ?? "";
+  const trimmedEnd = raw.trimEnd().length;
+  if (trimmedEnd === 0) return { start: 0, end: 1 };
+  const firstNonWs = raw.search(/\S/);
+  const start = firstNonWs >= 0 ? firstNonWs : 0;
+  return { start, end: Math.max(start + 1, trimmedEnd) };
+}
+
+function findFirstNonEmptyLineRange(lines: readonly string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    if (raw.trim().length > 0) {
+      const { start, end } = getTrimmedLineBounds(lines, i);
+      return {
+        start: { line: i, character: start },
+        end: { line: i, character: end },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
 export function validateIbis(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getIbisWasmParser().parse(text);
-    const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => ({
-      range: {
-        start: { line: Math.max(0, err.startLine - 1), character: Math.max(0, err.startColumn - 1) },
-        end: { line: Math.max(0, err.endLine - 1), character: Math.max(0, err.endColumn - 1) },
-      },
-      severity: 1,
-      code: "M8300",
-      source: "modelscript-ibis",
-      message: `[M8300] ${err.message}`,
-    }));
+    const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => {
+      const startLine = Math.max(0, err.startLine - 1);
+      const endLine = Math.max(startLine, err.endLine - 1);
+      const startChar = Math.max(0, err.startColumn - 1);
+      const lineLen = (lines[endLine] ?? "").trimEnd().length;
+      const endChar =
+        endLine === startLine
+          ? Math.max(startChar + 1, Math.min(Math.max(startChar + 1, lineLen), err.endColumn - 1))
+          : Math.max(0, err.endColumn - 1);
+      return {
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        severity: 1,
+        code: "M8300",
+        rule: "syntax-error",
+        source: "modelscript-ibis",
+        message: `[M8300] ${err.message}`,
+      };
+    });
 
     const deck = parseIbis(text, undefined, cstTree);
     const diags = lintIbis(deck);
 
     const lintDiags: LspDiagnostic[] = diags.map((d) => {
       const severity = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+      const startLine = Math.max(0, d.range.startLine - 1);
+      const endLine = Math.max(startLine, d.range.endLine - 1);
+      const lineBounds = getTrimmedLineBounds(lines, startLine);
+      const startChar = Math.max(0, d.range.startCol - 1);
+      const rawEnd = Math.max(startChar + 1, d.range.endCol - 1);
+      const endChar =
+        endLine === startLine
+          ? Math.min(rawEnd, Math.max(startChar + 1, lineBounds.end))
+          : Math.max(0, d.range.endCol - 1);
       return {
         range: {
-          start: { line: Math.max(0, d.range.startLine - 1), character: Math.max(0, d.range.startCol - 1) },
-          end: { line: Math.max(0, d.range.endLine - 1), character: Math.max(0, d.range.endCol - 1) },
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
         },
         severity,
         code: `M${d.code}`,
+        ...(d.rule ? { rule: d.rule } : {}),
         source: "modelscript-ibis",
         message: `[M${d.code}] ${d.message}`,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
@@ -146,12 +211,10 @@ export function validateIbis(text: string): LspDiagnostic[] {
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: findFirstNonEmptyLineRange(lines),
         severity: 1,
         code: "M8300",
+        rule: "parse-error",
         source: "modelscript-ibis",
         message: `Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -162,6 +225,10 @@ export function validateIbis(text: string): LspDiagnostic[] {
 export function getIbisDocumentSymbols(text: string): LspDocumentSymbol[] {
   try {
     const deck = parseIbis(text);
+    const lines = text.split(/\r?\n/);
+    const lastLineIdx = Math.max(0, lines.length - 1);
+    const lastLineEnd = (lines[lastLineIdx] ?? "").trimEnd().length;
+    const firstSelection = findFirstNonEmptyLineRange(lines);
     const symbols: LspDocumentSymbol[] = [];
 
     const rootSymbol: LspDocumentSymbol = {
@@ -170,45 +237,62 @@ export function getIbisDocumentSymbols(text: string): LspDocumentSymbol[] {
       kind: LspSymbolKind.Package,
       range: {
         start: { line: 0, character: 0 },
-        end: { line: 100, character: 0 },
+        end: { line: lastLineIdx, character: lastLineEnd },
       },
-      selectionRange: {
-        start: { line: 0, character: 0 },
-        end: { line: 0, character: 15 },
-      },
+      selectionRange: firstSelection,
       children: [],
     };
 
     // Components
     for (const [compName, comp] of deck.components) {
+      const compLine = Math.max(0, comp.line - 1);
+      const compBounds = getTrimmedLineBounds(lines, compLine);
+      const compLineRaw = lines[compLine] ?? "";
+      const nameIdx = compLineRaw.indexOf(compName);
       const compSym: LspDocumentSymbol = {
         name: compName,
         detail: `Component (${comp.pins.size} pins)`,
         kind: LspSymbolKind.Class,
         range: {
-          start: { line: Math.max(0, comp.line - 1), character: 0 },
-          end: { line: Math.max(0, comp.line - 1), character: 30 },
+          start: { line: compLine, character: compBounds.start },
+          end: { line: compLine, character: compBounds.end },
         },
-        selectionRange: {
-          start: { line: Math.max(0, comp.line - 1), character: 0 },
-          end: { line: Math.max(0, comp.line - 1), character: compName.length },
-        },
+        selectionRange:
+          nameIdx >= 0
+            ? {
+                start: { line: compLine, character: nameIdx },
+                end: { line: compLine, character: nameIdx + compName.length },
+              }
+            : {
+                start: { line: compLine, character: compBounds.start },
+                end: { line: compLine, character: compBounds.end },
+              },
         children: [],
       };
 
       for (const [pinName, pin] of comp.pins) {
+        const pinLine = Math.max(0, pin.line - 1);
+        const pinBounds = getTrimmedLineBounds(lines, pinLine);
+        const pinLineRaw = lines[pinLine] ?? "";
+        const pinIdx = pinLineRaw.indexOf(pinName);
         compSym.children!.push({
           name: `${pinName} (${pin.signalName})`,
           detail: `Model: ${pin.modelName}`,
           kind: LspSymbolKind.Field,
           range: {
-            start: { line: Math.max(0, pin.line - 1), character: 0 },
-            end: { line: Math.max(0, pin.line - 1), character: 20 },
+            start: { line: pinLine, character: pinBounds.start },
+            end: { line: pinLine, character: pinBounds.end },
           },
-          selectionRange: {
-            start: { line: Math.max(0, pin.line - 1), character: 0 },
-            end: { line: Math.max(0, pin.line - 1), character: pinName.length },
-          },
+          selectionRange:
+            pinIdx >= 0
+              ? {
+                  start: { line: pinLine, character: pinIdx },
+                  end: { line: pinLine, character: pinIdx + pinName.length },
+                }
+              : {
+                  start: { line: pinLine, character: pinBounds.start },
+                  end: { line: pinLine, character: pinBounds.end },
+                },
         });
       }
 
@@ -217,18 +301,28 @@ export function getIbisDocumentSymbols(text: string): LspDocumentSymbol[] {
 
     // Models
     for (const [modName, mod] of deck.models) {
+      const modLine = Math.max(0, mod.line - 1);
+      const modBounds = getTrimmedLineBounds(lines, modLine);
+      const modLineRaw = lines[modLine] ?? "";
+      const modIdx = modLineRaw.indexOf(modName);
       rootSymbol.children!.push({
         name: modName,
         detail: `Model [${mod.modelType}] (Vcc=${mod.voltageRange.typ}V, Ccomp=${(mod.cComp.typ * 1e12).toFixed(1)}pF)`,
         kind: LspSymbolKind.Interface,
         range: {
-          start: { line: Math.max(0, mod.line - 1), character: 0 },
-          end: { line: Math.max(0, mod.line - 1), character: 30 },
+          start: { line: modLine, character: modBounds.start },
+          end: { line: modLine, character: modBounds.end },
         },
-        selectionRange: {
-          start: { line: Math.max(0, mod.line - 1), character: 0 },
-          end: { line: Math.max(0, mod.line - 1), character: modName.length },
-        },
+        selectionRange:
+          modIdx >= 0
+            ? {
+                start: { line: modLine, character: modIdx },
+                end: { line: modLine, character: modIdx + modName.length },
+              }
+            : {
+                start: { line: modLine, character: modBounds.start },
+                end: { line: modLine, character: modBounds.end },
+              },
       });
     }
 

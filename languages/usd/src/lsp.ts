@@ -8,7 +8,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync } from "@modelscript/usd/wasm-parser";
 import { lintUsdStage } from "./lints/index.js";
 import { parseUsd } from "./parser/index.js";
-import type { UsdPrim, UsdStage } from "./types.js";
+import type { UsdDiagnosticTag, UsdPrim, UsdRelatedLocation, UsdStage } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -112,8 +112,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code?: string | number | undefined;
+  rule?: string | undefined;
   source?: string | undefined;
   message: string;
+  tags?: UsdDiagnosticTag[] | undefined;
+  relatedInformation?: UsdRelatedLocation[] | undefined;
 }
 
 export interface LspCodeAction {
@@ -560,6 +563,7 @@ function scanLineDelimiters(line: string): { leadingCloses: number; opens: numbe
 export class UsdLspService {
   /** Validates an OpenUSD document and returns language server diagnostics. */
   public validate(content: string): LspDiagnostic[] {
+    const lines = content.split(/\r?\n/);
     const syntaxDiags: LspDiagnostic[] = [];
     try {
       const tree = getOrLoadLanguageWasmParser("usd", import.meta.url, createWasmParserSync).parse(content);
@@ -574,19 +578,21 @@ export class UsdLspService {
         const collectErrors = (node: SyntaxNodeLike | null | undefined) => {
           if (!node || syntaxDiags.length >= 20) return;
           if (node.type === "ERROR" || node.isMissing) {
+            const startLine = node.startPosition?.row ?? 0;
+            const startChar = node.startPosition?.column ?? 0;
+            const endLine = node.endPosition?.row ?? startLine;
+            let endChar = node.endPosition?.column ?? startChar + 1;
+            if (endLine === startLine && endChar <= startChar) {
+              endChar = Math.max(startChar + 1, (lines[startLine] ?? "").trimEnd().length);
+            }
             syntaxDiags.push({
               range: {
-                start: {
-                  line: node.startPosition?.row ?? 0,
-                  character: node.startPosition?.column ?? 0,
-                },
-                end: {
-                  line: node.endPosition?.row ?? node.startPosition?.row ?? 0,
-                  character: Math.max((node.startPosition?.column ?? 0) + 1, node.endPosition?.column ?? 1),
-                },
+                start: { line: startLine, character: startChar },
+                end: { line: endLine, character: endChar },
               },
               severity: 1,
               code: "USD1001",
+              rule: "usd-parse-error",
               source: "modelscript-usd",
               message: node.isMissing ? `Missing expected token '${node.type}'.` : "OpenUSD syntax error.",
             });
@@ -606,8 +612,11 @@ export class UsdLspService {
     const mapped: LspDiagnostic[] = diags.map((d) => {
       const line0 = Math.max(0, d.range.startLine - 1);
       const col0 = Math.max(0, d.range.startColumn - 1);
-      const endLine0 = Math.max(0, d.range.endLine - 1);
-      const endCol0 = Math.max(0, d.range.endColumn - 1);
+      const endLine0 = Math.max(line0, d.range.endLine - 1);
+      let endCol0 = Math.max(0, d.range.endColumn - 1);
+      if (endLine0 === line0 && endCol0 <= col0) {
+        endCol0 = Math.max(col0 + 1, (lines[line0] ?? "").trimEnd().length);
+      }
 
       return {
         range: {
@@ -616,8 +625,11 @@ export class UsdLspService {
         },
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         code: d.code,
+        ...(d.rule ? { rule: d.rule } : {}),
         source: "modelscript-usd",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
     const hasParserError = mapped.some((d) => d.code === "USD1001");

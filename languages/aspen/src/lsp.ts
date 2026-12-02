@@ -61,6 +61,20 @@ export interface LspDiagnostic {
   code?: string | number | undefined;
   source?: string | undefined;
   message: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -111,6 +125,21 @@ function collectAllWasmErrors(rootNode: unknown) {
   ];
 }
 
+function trimmedLineRange(text: string): LspRange {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const lead = raw.search(/\S/);
+    if (lead >= 0) {
+      return {
+        start: { line: i, character: lead },
+        end: { line: i, character: raw.trimEnd().length },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } };
+}
+
 export function validateAspen(text: string): LspDiagnostic[] {
   try {
     const cstTree = getAspenWasmParser().parse(text);
@@ -121,6 +150,7 @@ export function validateAspen(text: string): LspDiagnostic[] {
       },
       severity: 1,
       code: "M8100",
+      rule: "syntax-error",
       source: "modelscript-aspen",
       message: `[M8100] ${err.message}`,
     }));
@@ -139,6 +169,9 @@ export function validateAspen(text: string): LspDiagnostic[] {
         code: d.code,
         source: "modelscript-aspen",
         message: `[${d.code}] ${d.message}`,
+        ...(d.rule ? { rule: d.rule } : {}),
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
 
@@ -146,12 +179,10 @@ export function validateAspen(text: string): LspDiagnostic[] {
   } catch (err: unknown) {
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(text),
         severity: 1,
         code: "M8100",
+        rule: "parse-error",
         source: "modelscript-aspen",
         message: `Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -175,7 +206,7 @@ export function getAspenDocumentSymbols(text: string): LspDocumentSymbol[] {
       },
       selectionRange: {
         start: { line: 0, character: 0 },
-        end: { line: 0, character: 10 },
+        end: { line: 0, character: Math.max(0, (text.split(/\r?\n/)[0] ?? "").trimEnd().length) },
       },
       children: [],
     };

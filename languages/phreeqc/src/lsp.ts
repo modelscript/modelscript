@@ -64,8 +64,22 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export interface LspHover {
@@ -75,7 +89,40 @@ export interface LspHover {
   };
 }
 
+function trimmedLineRange(lines: string[], lineIdx: number): LspRange {
+  const safeLine = Math.max(0, Math.min(lineIdx, Math.max(0, lines.length - 1)));
+  const lt = lines[safeLine] ?? "";
+  let startChar = 0;
+  while (startChar < lt.length && (lt[startChar] === " " || lt[startChar] === "\t")) startChar++;
+  const endChar = lt.trimEnd().length;
+  return {
+    start: { line: safeLine, character: Math.min(startChar, endChar) },
+    end: { line: safeLine, character: Math.max(startChar + 1, endChar) },
+  };
+}
+
+function phreeqcSpanToLspRange(
+  range: { startLine: number; startColumn: number; endLine: number; endColumn: number } | undefined,
+  lines: string[],
+): LspRange {
+  if (!range) {
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
+    return trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0);
+  }
+  const startLine = Math.max(0, range.startLine - 1);
+  const startCol = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(startLine, range.endLine - 1);
+  const endLineLen = (lines[endLine] ?? "").trimEnd().length;
+  const rawEndCol = range.endColumn > 1 ? range.endColumn - 1 : endLineLen;
+  const endCol = endLine === startLine ? Math.max(startCol + 1, rawEndCol) : Math.max(0, rawEndCol);
+  return {
+    start: { line: startLine, character: startCol },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validatePhreeqc(text: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getPhreeqcWasmParser().parse(text);
     const syntaxDiags: LspDiagnostic[] = collectWasmSyntaxErrors(cstTree?.rootNode).map((err) => ({
@@ -85,18 +132,23 @@ export function validatePhreeqc(text: string): LspDiagnostic[] {
       },
       severity: 1,
       code: "M9550",
+      rule: "parse-error",
       source: "phreeqc-parser",
       message: err.message,
     }));
     if (syntaxDiags.length === 0 && cstTree?.rootNode?.hasError) {
       const ep = cstTree.rootNode.endPosition ?? { row: 0, column: 0 };
+      const errLine = Math.max(0, ep.row);
+      const errCol = Math.max(0, ep.column - 1);
+      const errLineLen = (lines[errLine] ?? "").trimEnd().length;
       syntaxDiags.push({
         range: {
-          start: { line: Math.max(0, ep.row), character: Math.max(0, ep.column - 1) },
-          end: { line: Math.max(0, ep.row), character: Math.max(1, ep.column) },
+          start: { line: errLine, character: Math.min(errCol, errLineLen) },
+          end: { line: errLine, character: Math.max(errCol + 1, errLineLen) },
         },
         severity: 1,
         code: "M9550",
+        rule: "parse-error",
         source: "phreeqc-parser",
         message: "Syntax error: incomplete or invalid PHREEQC construct.",
       });
@@ -106,38 +158,34 @@ export function validatePhreeqc(text: string): LspDiagnostic[] {
     const diags = lintPhreeqc(doc);
 
     const semanticDiags: LspDiagnostic[] = diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: phreeqcSpanToLspRange(d.range, lines),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "phreeqc-linter",
         message: d.message,
+        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+        ...(d.relatedInformation && d.relatedInformation.length > 0
+          ? { relatedInformation: d.relatedInformation }
+          : {}),
       };
     });
 
     return [...syntaxDiags, ...semanticDiags];
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : String(err);
+    const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: trimmedLineRange(lines, firstNonEmpty >= 0 ? firstNonEmpty : 0),
         severity: 1,
         code: "M9550",
+        rule: "parse-error",
         source: "phreeqc-parser",
         message: `PHREEQC parse error: ${errMsg}`,
       },
@@ -147,22 +195,20 @@ export function validatePhreeqc(text: string): LspDiagnostic[] {
 
 export function getPhreeqcDocumentSymbols(text: string): LspDocumentSymbol[] {
   const doc = parsePhreeqc(text);
+  const lines = text.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
+  const lastLineIdx = Math.max(0, lines.length - 1);
+  const lastLineLen = lines[lastLineIdx]?.trimEnd().length ?? 0;
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lastLineIdx, character: Math.max(1, lastLineLen) },
   };
 
   const children: LspDocumentSymbol[] = [];
 
   for (const [, sol] of doc.solutions) {
-    const startLine = sol.range ? Math.max(0, sol.range.startLine - 1) : 0;
-    const endLine = sol.range ? Math.max(0, sol.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = phreeqcSpanToLspRange(sol.range, lines);
     children.push({
       name: `SOLUTION ${sol.number}`,
       detail: `T=${sol.temp}°C, pH=${sol.pH}, pe=${sol.pe} (${sol.solutes.size} solutes)`,
@@ -173,12 +219,7 @@ export function getPhreeqcDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const ep of doc.equilibriumPhases) {
-    const startLine = ep.range ? Math.max(0, ep.range.startLine - 1) : 0;
-    const endLine = ep.range ? Math.max(0, ep.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = phreeqcSpanToLspRange(ep.range, lines);
     children.push({
       name: ep.name,
       detail: `EQUILIBRIUM_PHASES (SI=${ep.targetSI}, moles=${ep.initialMoles})`,
@@ -189,12 +230,7 @@ export function getPhreeqcDocumentSymbols(text: string): LspDocumentSymbol[] {
   }
 
   for (const kin of doc.kinetics) {
-    const startLine = kin.range ? Math.max(0, kin.range.startLine - 1) : 0;
-    const endLine = kin.range ? Math.max(0, kin.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = phreeqcSpanToLspRange(kin.range, lines);
     children.push({
       name: kin.name,
       detail: `KINETICS (m0=${kin.m0}, k=${kin.rateConstant})`,

@@ -185,6 +185,24 @@
       "minExpectedClasses": 40
     },
     {
+      "id": "c-libc-11.0.0",
+      "language": "c",
+      "packageName": "libc",
+      "version": "11.0.0",
+      "description": "ISO C11/C17 + POSIX.1-2017 Cleanroom Standard Library (libc)",
+      "license": "AGPL-3.0-or-later",
+      "tier": "tier1_core",
+      "domain": "systems-physics",
+      "pack": "core",
+      "filename": "libc-11.0.0.zip",
+      "localSourcePath": "languages/c/stdlib",
+      "upstream": {
+        "url": "https://modelscript.net/lsp/server/dist/libc-11.0.0.zip",
+        "archiveType": "zip"
+      },
+      "minExpectedClasses": 20
+    },
+    {
       "id": "spice-standard-1.0.0",
       "language": "spice",
       "packageName": "SPICE-Standard",

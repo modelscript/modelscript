@@ -320,58 +320,208 @@ export class Context {
   }
 
   /**
-   * Search configured MODELICAPATH directories for a package or file.
-   * Looks for `${dir}/${packageName}/package.mo` or `${dir}/${packageName}.mo`.
+   * Discover `.modelscript/packages` directories by walking up from `startDir` (or `process.cwd()`).
+   */
+  #discoverLocalWorkspacePackagesDirs(startDir?: string): string[] {
+    const baseDir =
+      startDir ?? (typeof process !== "undefined" && typeof process.cwd === "function" ? process.cwd() : "");
+    if (!baseDir) return [];
+
+    const dirs: string[] = [];
+    let current = this.#fs.resolve(baseDir);
+    for (let depth = 0; depth < 32; depth++) {
+      try {
+        const candidate = this.#fs.join(current, ".modelscript", "packages");
+        if (this.#fs.stat(candidate)?.isDirectory()) {
+          dirs.push(candidate);
+        }
+      } catch {
+        /* ignore */
+      }
+      const parent = this.#fs.resolve(current, "..");
+      if (!parent || parent === current) break;
+      current = parent;
+    }
+    return dirs;
+  }
+
+  /**
+   * Search a directory for a direct or scoped (`@scope/<pkg>`) Modelica package matching `packageName`.
+   */
+  #findPackageInDirectory(searchDir: string, packageName: string): string | null {
+    const pkgDir = this.#fs.join(searchDir, packageName);
+    const pkgMo = this.#fs.join(pkgDir, "package.mo");
+    try {
+      if (this.#fs.stat(pkgMo)?.isFile()) {
+        return pkgDir;
+      }
+    } catch {
+      /* ignore */
+    }
+
+    const singleMo = this.#fs.join(searchDir, `${packageName}.mo`);
+    try {
+      if (this.#fs.stat(singleMo)?.isFile()) {
+        return singleMo;
+      }
+    } catch {
+      /* ignore */
+    }
+
+    const targetLower = packageName.toLowerCase();
+    try {
+      for (const scopeEntry of this.#fs.readdir(searchDir)) {
+        if (!scopeEntry.isDirectory() || !scopeEntry.name.startsWith("@")) continue;
+        const scopeDir = this.#fs.join(searchDir, scopeEntry.name);
+        for (const pkgEntry of this.#fs.readdir(scopeDir)) {
+          if (!pkgEntry.isDirectory()) continue;
+          const scopedPkgDir = this.#fs.join(scopeDir, pkgEntry.name);
+          const scopedPkgMo = this.#fs.join(scopedPkgDir, "package.mo");
+          const scopedSingleMo = this.#fs.join(scopedPkgDir, `${packageName}.mo`);
+
+          if (pkgEntry.name.toLowerCase() === targetLower) {
+            if (this.#fs.stat(scopedPkgMo)?.isFile()) return scopedPkgDir;
+            if (this.#fs.stat(scopedSingleMo)?.isFile()) return scopedSingleMo;
+          }
+          if (this.#fs.stat(scopedSingleMo)?.isFile()) {
+            return scopedSingleMo;
+          }
+          if (this.#fs.stat(scopedPkgMo)?.isFile()) {
+            try {
+              const header = this.#fs.read(scopedPkgMo).slice(0, 4096);
+              const match =
+                /(?:^|\n)\s*(?:within\s+[^;]+;\s*)?(?:partial\s+)?(?:package|model|class|block|connector|record|function|type)\s+([A-Za-z_]\w*)\b/.exec(
+                  header,
+                );
+              if (match?.[1] === packageName) {
+                return scopedPkgDir;
+              }
+            } catch {
+              /* ignore unreadable package.mo */
+            }
+          }
+        }
+      }
+    } catch {
+      /* ignore unreadable directory */
+    }
+
+    return null;
+  }
+
+  /**
+   * Search configured MODELICAPATH directories and workspace `.modelscript/packages/`
+   * directories (including `@scope/<name>` layouts) for a package or file.
    *
    * @param packageName - Name of the package to search for.
    * @returns Path to the directory or file if found, otherwise null.
    */
-  findInModelicaPath(packageName: string): string | null {
+  findInModelicaPath(packageName: string, options?: { workspaceDir?: string | undefined }): string | null {
     const mp = this.modelicaPath;
-    if (!mp) return null;
     const searchDirs: string[] = [];
-    let segStart = 0;
-    for (let i = 0; i <= mp.length; i++) {
-      const ch = i < mp.length ? mp[i] : ";";
-      if (ch === ":" || ch === ";") {
-        const d = mp.slice(segStart, i).trim();
-        if (d) searchDirs.push(d);
-        segStart = i + 1;
+    const seenDirs = new Set<string>();
+    const addSearchDir = (dir: string) => {
+      if (dir && !seenDirs.has(dir)) {
+        seenDirs.add(dir);
+        searchDirs.push(dir);
+      }
+    };
+
+    if (mp) {
+      let segStart = 0;
+      for (let i = 0; i <= mp.length; i++) {
+        const ch = i < mp.length ? mp[i] : ";";
+        if (ch === ":" || ch === ";") {
+          addSearchDir(mp.slice(segStart, i).trim());
+          segStart = i + 1;
+        }
       }
     }
-    for (const searchDir of searchDirs) {
-      const pkgDir = this.#fs.join(searchDir, packageName);
-      const pkgMo = this.#fs.join(pkgDir, "package.mo");
-      try {
-        if (this.#fs.stat(pkgMo)?.isFile()) {
-          return pkgDir;
-        }
-      } catch {
-        /* ignore */
-      }
 
-      const singleMo = this.#fs.join(searchDir, `${packageName}.mo`);
-      try {
-        if (this.#fs.stat(singleMo)?.isFile()) {
-          return singleMo;
-        }
-      } catch {
-        /* ignore */
-      }
+    for (const localPkgDir of this.#discoverLocalWorkspacePackagesDirs(options?.workspaceDir)) {
+      addSearchDir(localPkgDir);
+    }
+
+    for (const searchDir of searchDirs) {
+      const found = this.#findPackageInDirectory(searchDir, packageName);
+      if (found) return found;
     }
     return null;
   }
 
   /**
-   * Automatically locate and load a package from MODELICAPATH if found.
+   * Automatically locate and load a package from MODELICAPATH or `.modelscript/packages/` if found.
    */
   async loadFromModelicaPath(
     packageName: string,
-    options?: { skipIndex?: boolean | undefined },
+    options?: { skipIndex?: boolean | undefined; workspaceDir?: string | undefined },
   ): Promise<ModelicaLibrary | null> {
-    const found = this.findInModelicaPath(packageName);
+    const found = this.findInModelicaPath(packageName, { workspaceDir: options?.workspaceDir });
     if (!found) return null;
     return this.addLibrary(found, options);
+  }
+
+  /**
+   * Auto-load Modelica packages installed under the nearest `.modelscript/packages/` directory.
+   */
+  async loadWorkspacePackages(options?: {
+    skipIndex?: boolean | undefined;
+    workspaceDir?: string | undefined;
+  }): Promise<ModelicaLibrary[]> {
+    const pkgDirs = this.#discoverLocalWorkspacePackagesDirs(options?.workspaceDir);
+    if (pkgDirs.length === 0) return [];
+
+    const loadedPaths = new Set(this.#libraries.map((lib) => this.#fs.resolve(lib.path)));
+    const loaded: ModelicaLibrary[] = [];
+    const loadCandidateDir = async (dirPath: string): Promise<void> => {
+      const resolved = this.#fs.resolve(dirPath);
+      if (loadedPaths.has(resolved)) return;
+      const pkgMo = this.#fs.join(dirPath, "package.mo");
+      try {
+        if (this.#fs.stat(pkgMo)?.isFile()) {
+          loadedPaths.add(resolved);
+          const lib = await this.addLibrary(dirPath, options);
+          if (lib) loaded.push(lib);
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+
+    const nearestPkgRoot = pkgDirs[0]!;
+    try {
+      for (const entry of this.#fs.readdir(nearestPkgRoot)) {
+        if (!entry.isDirectory()) {
+          if (entry.isFile() && entry.name.endsWith(".mo")) {
+            const filePath = this.#fs.join(nearestPkgRoot, entry.name);
+            const resolved = this.#fs.resolve(filePath);
+            if (!loadedPaths.has(resolved)) {
+              loadedPaths.add(resolved);
+              const lib = await this.addLibrary(filePath, options);
+              if (lib) loaded.push(lib);
+            }
+          }
+          continue;
+        }
+        const entryPath = this.#fs.join(nearestPkgRoot, entry.name);
+        if (entry.name.startsWith("@")) {
+          try {
+            for (const sub of this.#fs.readdir(entryPath)) {
+              if (sub.isDirectory()) {
+                await loadCandidateDir(this.#fs.join(entryPath, sub.name));
+              }
+            }
+          } catch {
+            /* ignore */
+          }
+        } else {
+          await loadCandidateDir(entryPath);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    return loaded;
   }
 
   /** Multi-file workspace symbol index owned by this context. */

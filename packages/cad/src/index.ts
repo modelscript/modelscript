@@ -325,6 +325,7 @@ export {
 // ASME Y14.5 GD&T 3D Feature Control Frame & STEP AP242 PMI Extraction
 export {
   GDT_CHAR_SYMBOLS,
+  extractQifGdtOverlay,
   extractStepGdtOverlay,
   formatFeatureControlFrameText,
   formatMaterialModifierGlyph,

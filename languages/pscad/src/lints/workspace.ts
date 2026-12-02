@@ -15,6 +15,19 @@ import { extractEmtNetlist } from "../netlist/emt-netlist.js";
 import { parsePscx } from "../parser/pscx-parser.js";
 import { lintPscx } from "./index.js";
 
+function pscadOffsetToLineCol(text: string, offset: number): { line: number; column: number } {
+  const clamped = Math.max(0, Math.min(text.length, offset));
+  let line = 1;
+  let lineStart = 0;
+  for (let i = 0; i < clamped; i++) {
+    if (text.charCodeAt(i) === 10) {
+      line++;
+      lineStart = i + 1;
+    }
+  }
+  return { line, column: clamped - lineStart + 1 };
+}
+
 /**
  * Performs multi-file PSCAD/EMTDC workspace linting across `.pscx` projects,
  * `.pslx` library definitions, and external Fortran/C companion sources.
@@ -62,6 +75,9 @@ export function lintPscadWorkspace(
         message: d.message,
         line: d.line,
         column: d.column,
+        endLine: d.endLine,
+        endColumn: d.endColumn,
+        ...(d.tags ? { tags: d.tags } : {}),
       });
     }
 
@@ -71,12 +87,18 @@ export function lintPscadWorkspace(
       if (tag !== "file" && tag !== "sourcefile" && tag !== "library") continue;
       const refPath = el.attrs["path"] ?? el.attrs["src"] ?? el.attrs["name"];
       if (refPath && /\.(?:f|f90|for|c|pslx)$/i.test(refPath) && !resolveRelativeUri(uri, refPath, docs)) {
+        const startPos = pscadOffsetToLineCol(xml, el.start);
+        const endPos = pscadOffsetToLineCol(xml, Math.max(el.start + 1, el.end));
         diagnostics.push({
           uri,
           code: "M6020",
           rule: "missing-pscad-external-file",
           severity: "warning",
           message: `PSCAD project references external file '${refPath}', which is not present in the workspace.`,
+          line: startPos.line,
+          column: startPos.column,
+          endLine: endPos.line,
+          endColumn: endPos.column,
         });
       }
     }
@@ -117,6 +139,12 @@ export function lintPscadWorkspace(
             rule: "unresolved-component-definition",
             severity: "warning",
             message: `Component '${cmp.instanceName || cmp.id}' references definition '${defName}', which is not found in the project or loaded .pslx libraries.`,
+            line: cmp.line,
+            column: cmp.column,
+            endLine: cmp.line,
+            endColumn:
+              cmp.endColumn ??
+              (cmp.column !== undefined ? cmp.column + Math.max(1, (cmp.instanceName || cmp.id).length) : undefined),
           });
         }
       }
@@ -162,13 +190,39 @@ export function lintPscadWorkspace(
         }
       }
       if (otherSources.length > 0) {
+        const primaryXml = docs.get(primaryUri);
+        const primaryCmps = new Map<string, { line?: number; column?: number; endColumn?: number }>();
+        if (primaryXml) {
+          try {
+            const pProj = parsePscx(primaryXml);
+            for (const m of [pProj.rootModule, ...pProj.subModules.values()]) {
+              for (const c of m.components) {
+                primaryCmps.set(c.id, {
+                  ...(c.line !== undefined ? { line: c.line } : {}),
+                  ...(c.column !== undefined ? { column: c.column } : {}),
+                  ...(c.endColumn !== undefined ? { endColumn: c.endColumn } : {}),
+                });
+              }
+            }
+          } catch {
+            // Ignore secondary parse failure here
+          }
+        }
         for (const d of verifyPscadPolyglotDrift(primaryNet, otherSources)) {
+          const loc = d.componentId ? primaryCmps.get(d.componentId) : undefined;
           diagnostics.push({
             uri: primaryUri,
             code: d.code,
             rule: d.rule,
             severity: d.severity,
             message: d.message,
+            line: d.line ?? loc?.line,
+            column: d.column ?? loc?.column,
+            endLine: d.endLine ?? loc?.line,
+            endColumn:
+              d.endColumn ??
+              loc?.endColumn ??
+              (loc?.column !== undefined ? loc.column + Math.max(1, d.componentId?.length ?? 1) : undefined),
           });
         }
       }

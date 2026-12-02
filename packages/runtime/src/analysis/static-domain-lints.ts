@@ -17,9 +17,20 @@ import { analyzeIdentifiability, type IdentifiabilityInput } from "./identifiabi
 export interface DomainLintDiagnostic {
   readonly code: string;
   readonly rule: string;
-  readonly severity: "error" | "warning" | "info";
+  readonly severity: "error" | "warning" | "info" | "hint";
   readonly message: string;
   readonly entity?: string | undefined;
+  readonly tags?: readonly ("unnecessary" | "deprecated")[] | undefined;
+  readonly relatedInformation?:
+    | readonly {
+        readonly message: string;
+        readonly uri?: string | undefined;
+        readonly line?: number | undefined;
+        readonly col?: number | undefined;
+        readonly endLine?: number | undefined;
+        readonly endCol?: number | undefined;
+      }[]
+    | undefined;
 }
 
 /** M5101: Pre-calibration structural identifiability lint. */

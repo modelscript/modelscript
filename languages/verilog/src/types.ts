@@ -341,6 +341,19 @@ export interface VerilogModule {
   span: SourceSpan;
 }
 
+export type VerilogDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface VerilogRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface VerilogDiagnostic {
   code: string;
   rule: string;
@@ -352,6 +365,8 @@ export interface VerilogDiagnostic {
   column: number;
   startOffset?: number | undefined;
   endOffset?: number | undefined;
+  tags?: VerilogDiagnosticTag[] | undefined;
+  relatedInformation?: VerilogRelatedLocation[] | undefined;
 }
 
 export interface VerilogDesign {

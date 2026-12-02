@@ -322,6 +322,292 @@ function renderBothThemesFromDiagramData(data: {
   };
 }
 
+const SYRIA_GRID_400KV_RAW = `0, 100.0, 35, 0, 1, 50.0 / Syrian 400/230 kV National Grid (Synthetic GeoJSON Topology)
+SYRIAN ARAB REPUBLIC 400/230 KV BACKBONE & CROSS-BORDER INTERCONNECTIONS
+APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
+101, 'DEIR_ALI_400', 400.000, 3, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
+102, 'DAMASCUS_400', 400.000, 1, 1, 1, 1, 1.01500, 0.0000, 1.05, 0.95, 1.10, 0.90
+103, 'ADRAA_400   ', 400.000, 2, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
+104, 'NASRIEH_400 ', 400.000, 2, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
+105, 'HOMS_400    ', 400.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
+106, 'HAMA_400    ', 400.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
+107, 'ZAYZOUN_400 ', 400.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+108, 'ALEPPO_400  ', 400.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+109, 'PALMYRA_400 ', 400.000, 1, 1, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
+110, 'DEIRZOR_400 ', 400.000, 1, 1, 1, 1, 0.99000, 0.0000, 1.05, 0.95, 1.10, 0.90
+201, 'DARAA_230   ', 230.000, 1, 1, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
+202, 'DAMASCUS_230', 230.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
+206, 'HAMA_230    ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+208, 'ALEPPO_230  ', 230.000, 1, 1, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
+210, 'DEIRZOR_230 ', 230.000, 1, 1, 1, 1, 0.98500, 0.0000, 1.05, 0.95, 1.10, 0.90
+211, 'BANIYAS_230 ', 230.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+212, 'TARTUS_230  ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+213, 'LATAKIA_230 ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
+214, 'THAWRA_230  ', 230.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+215, 'RAQQA_230   ', 230.000, 1, 1, 1, 1, 0.99000, 0.0000, 1.05, 0.95, 1.10, 0.90
+216, 'HASAKAH_230 ', 230.000, 1, 1, 1, 1, 0.96000, 0.0000, 1.05, 0.95, 1.10, 0.90
+217, 'QAMISHLI_230', 230.000, 1, 1, 1, 1, 0.94500, 0.0000, 1.05, 0.95, 1.10, 0.90
+218, 'SWEDIEH_230 ', 230.000, 2, 1, 1, 1, 0.98500, 0.0000, 1.05, 0.95, 1.10, 0.90
+301, 'AMMAN_N_400 ', 400.000, 2, 2, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+302, 'IRBID_230   ', 230.000, 1, 2, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
+401, 'BIRECIK_400 ', 400.000, 2, 3, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
+501, 'ZAHLE_400   ', 400.000, 1, 4, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
+502, 'TRIPOLI_230 ', 230.000, 1, 4, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
+0 / END OF BUS DATA, BEGIN LOAD DATA
+101, '1 ', 1, 1, 1, 40.000, 12.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+102, '1 ', 1, 1, 1, 240.000, 75.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+103, '1 ', 1, 1, 1, 55.000, 18.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+104, '1 ', 1, 1, 1, 30.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+105, '1 ', 1, 1, 1, 250.000, 80.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+106, '1 ', 1, 1, 1, 110.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+107, '1 ', 1, 1, 1, 35.000, 12.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+108, '1 ', 1, 1, 1, 310.000, 95.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+109, '1 ', 1, 1, 1, 65.000, 22.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+110, '1 ', 1, 1, 1, 90.000, 30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+201, '1 ', 1, 1, 1, 95.000, 30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+202, '1 ', 1, 1, 1, 210.000, 65.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+206, '1 ', 1, 1, 1, 130.000, 40.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+208, '1 ', 1, 1, 1, 210.000, 65.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+210, '1 ', 1, 1, 1, 110.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+211, '1 ', 1, 1, 1, 45.000, 15.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+212, '1 ', 1, 1, 1, 115.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+213, '1 ', 1, 1, 1, 155.000, 48.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+214, '1 ', 1, 1, 1, 30.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+215, '1 ', 1, 1, 1, 135.000, 45.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+216, '1 ', 1, 1, 1, 145.000, 50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+217, '1 ', 1, 1, 1, 155.000, 55.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+218, '1 ', 1, 1, 1, 40.000, 15.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+301, '1 ', 1, 2, 1, 180.000, 50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+302, '1 ', 1, 2, 1, 45.000, 14.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+401, '1 ', 1, 3, 1, 160.000, 45.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+501, '1 ', 1, 4, 1, 90.000, 28.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+502, '1 ', 1, 4, 1, 65.000, 20.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
+0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
+0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
+101, '1 ', 520.000, 0.000, 400.0, -250.0, 1.0250, 0, 0, 800.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 750.0, 100.0, 1, 1.0
+103, '1 ', 480.000, 0.000, 280.0, -180.0, 1.0250, 0, 0, 600.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 550.0, 80.0, 1, 1.0
+104, '1 ', 350.000, 0.000, 220.0, -140.0, 1.0250, 0, 0, 450.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 420.0, 60.0, 1, 1.0
+107, '1 ', 420.000, 0.000, 240.0, -150.0, 1.0200, 0, 0, 500.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 480.0, 60.0, 1, 1.0
+211, '1 ', 560.000, 0.000, 300.0, -180.0, 1.0200, 0, 0, 650.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 620.0, 80.0, 1, 1.0
+214, '1 ', 480.000, 0.000, 260.0, -150.0, 1.0200, 0, 0, 650.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 600.0, 50.0, 1, 1.0
+218, '1 ', 110.000, 0.000, 120.0, -40.0, 0.9950, 0, 0, 180.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 150.0, 20.0, 1, 1.0
+301, '1 ', 260.000, 0.000, 200.0, -120.0, 1.0200, 0, 0, 500.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 450.0, 50.0, 1, 1.0
+401, '1 ', 290.000, 0.000, 180.0, -100.0, 1.0200, 0, 0, 450.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 400.0, 40.0, 1, 1.0
+0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
+302, 201, '1 ', 0.00372, 0.01846, 0.04076, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.6, 1, 1.0
+302, 201, '2 ', 0.00372, 0.01846, 0.04076, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.6, 1, 1.0
+301, 101, '1 ', 0.00608, 0.03117, 0.92458, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 152.1, 1, 1.0
+301, 101, '2 ', 0.00608, 0.03117, 0.92458, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 152.1, 1, 1.0
+102, 101, '1 ', 0.00103, 0.00530, 0.15716, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.8, 1, 1.0
+202, 201, '1 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
+202, 201, '2 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
+101, 103, '1 ', 0.00165, 0.00847, 0.25117, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 41.3, 1, 1.0
+104, 103, '1 ', 0.00067, 0.00341, 0.10110, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 16.6, 1, 1.0
+104, 103, '2 ', 0.00067, 0.00341, 0.10110, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 16.6, 1, 1.0
+105, 103, '1 ', 0.00514, 0.02637, 0.78197, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 128.6, 1, 1.0
+105, 102, '1 ', 0.00573, 0.02937, 0.87116, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 143.3, 1, 1.0
+105, 109, '1 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
+110, 109, '1 ', 0.00765, 0.03919, 1.16221, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 191.2, 1, 1.0
+210, 215, '1 ', 0.01804, 0.08958, 0.19783, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.4, 1, 1.0
+214, 215, '1 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
+214, 215, '2 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
+210, 216, '1 ', 0.02039, 0.10124, 0.22357, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 140.6, 1, 1.0
+215, 216, '1 ', 0.02425, 0.12040, 0.26589, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 167.2, 1, 1.0
+218, 216, '1 ', 0.01968, 0.09770, 0.21576, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 135.7, 1, 1.0
+218, 217, '1 ', 0.01216, 0.06037, 0.13333, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 83.9, 1, 1.0
+216, 217, '1 ', 0.01080, 0.05364, 0.11846, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 74.5, 1, 1.0
+105, 106, '1 ', 0.00182, 0.00932, 0.27628, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 45.4, 1, 1.0
+105, 106, '2 ', 0.00182, 0.00932, 0.27628, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 45.4, 1, 1.0
+211, 206, '1 ', 0.01044, 0.05182, 0.11443, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 72.0, 1, 1.0
+211, 206, '2 ', 0.01044, 0.05182, 0.11443, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 72.0, 1, 1.0
+211, 212, '1 ', 0.00535, 0.02657, 0.05868, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 36.9, 1, 1.0
+211, 212, '2 ', 0.00535, 0.02657, 0.05868, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 36.9, 1, 1.0
+211, 213, '1 ', 0.00578, 0.02868, 0.06335, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 39.8, 1, 1.0
+211, 213, '2 ', 0.00578, 0.02868, 0.06335, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 39.8, 1, 1.0
+106, 107, '1 ', 0.00307, 0.01571, 0.46592, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 76.6, 1, 1.0
+106, 108, '1 ', 0.00496, 0.02543, 0.75432, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.1, 1, 1.0
+107, 108, '1 ', 0.00354, 0.01815, 0.53843, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 88.6, 1, 1.0
+214, 208, '1 ', 0.02101, 0.10431, 0.23034, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.9, 1, 1.0
+214, 208, '2 ', 0.02101, 0.10431, 0.23034, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.9, 1, 1.0
+401, 108, '1 ', 0.00476, 0.02438, 0.72301, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 118.9, 1, 1.0
+401, 108, '2 ', 0.00476, 0.02438, 0.72301, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 118.9, 1, 1.0
+212, 502, '1 ', 0.00892, 0.04429, 0.09781, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 61.5, 1, 1.0
+212, 502, '2 ', 0.00892, 0.04429, 0.09781, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 61.5, 1, 1.0
+102, 501, '1 ', 0.00212, 0.01089, 0.32289, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 53.1, 1, 1.0
+102, 501, '2 ', 0.00212, 0.01089, 0.32289, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 53.1, 1, 1.0
+0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
+102, 202, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DAMASCUS_400_230', 1, 1, 1.0
+0.00080, 0.01500, 100.0
+1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+102, 202, 0, '2 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DAMASCUS_400_230_B', 1, 1, 1.0
+0.00080, 0.01500, 100.0
+1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+106, 206, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_HAMA_400_230', 1, 1, 1.0
+0.00080, 0.01800, 100.0
+1.0000, 400.000, 0.0, 600.0, 660.0, 720.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+106, 206, 0, '2 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_HAMA_400_230_B', 1, 1, 1.0
+0.00080, 0.01800, 100.0
+1.0000, 400.000, 0.0, 600.0, 660.0, 720.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+108, 208, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_ALEPPO_400_230', 1, 1, 1.0
+0.00080, 0.01500, 100.0
+1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+110, 210, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DEIRZOR_400_230', 1, 1, 1.0
+0.00080, 0.02500, 100.0
+1.0000, 400.000, 0.0, 450.0, 495.0, 540.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
+1.0000, 230.000
+0 / END OF TRANSFORMER DATA, BEGIN AREA DATA
+1, 101, 0.0, 10.0, 'SYRIA_GRID'
+2, 301, 0.0, 10.0, 'JORDAN_NEPCO'
+3, 401, 0.0, 10.0, 'TURKEY_TEIAS'
+4, 501, 0.0, 10.0, 'LEBANON_EDL'
+0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA
+0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA
+0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION DATA
+0 / END OF IMPEDANCE CORRECTION DATA, BEGIN MULTI-TERMINAL DC DATA
+0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA
+0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA
+1, 'SYRIA_BACKBONE'
+0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA
+0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA
+1, 'PEET_SYRIA'
+0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA
+0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA
+109, 1, 2, 1, 1.030, 0.980, 0, 100.0, '', -60.0, 1, -30.0
+0 / END OF SWITCHED SHUNT DATA, BEGIN GNE DATA
+0 / END OF GNE DATA, BEGIN SUBSTATION DATA
+1, 'Daraa', 32.6237, 36.1096, 100.0000
+1, 'N_201', 201, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+2, 'Deir Ali', 33.2803, 36.3031, 100.0000
+1, 'N_101', 101, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+3, 'Damascus', 33.5127, 36.3104, 100.0000
+1, 'N_102', 102, 1
+2, 'N_202', 202, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+4, 'Adraa', 33.6072, 36.5148, 100.0000
+1, 'N_103', 103, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+5, 'Nasrieh', 33.7380, 36.6018, 100.0000
+1, 'N_104', 104, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+6, 'Homs', 34.7273, 36.7156, 100.0000
+1, 'N_105', 105, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+7, 'Palmyra', 34.5559, 38.2810, 100.0000
+1, 'N_109', 109, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+8, 'Deir Ez-Zor', 35.3302, 40.1534, 100.0000
+1, 'N_110', 110, 1
+2, 'N_210', 210, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+9, 'Raqqa', 35.9516, 39.0084, 100.0000
+1, 'N_215', 215, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+10, 'Thawra', 35.8573, 38.5594, 100.0000
+1, 'N_214', 214, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+11, 'Al-Hasakah', 36.5009, 40.7440, 100.0000
+1, 'N_216', 216, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+12, 'Swedieh', 36.9548, 42.1574, 100.0000
+1, 'N_218', 218, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+13, 'Qamishli', 37.0514, 41.2208, 100.0000
+1, 'N_217', 217, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+14, 'Hama', 35.1349, 36.7515, 100.0000
+1, 'N_106', 106, 1
+2, 'N_206', 206, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+15, 'Baniyas', 35.2213, 35.9667, 100.0000
+1, 'N_211', 211, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+16, 'Tartus', 34.8959, 35.8865, 100.0000
+1, 'N_212', 212, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+17, 'Latakia', 35.5169, 35.7867, 100.0000
+1, 'N_213', 213, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+18, 'Zayzoun', 35.7382, 36.3607, 100.0000
+1, 'N_107', 107, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+19, 'Aleppo', 36.1994, 37.1630, 100.0000
+1, 'N_108', 108, 1
+2, 'N_208', 208, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+20, 'Irbid', 32.5546, 35.8485, 100.0000
+1, 'N_302', 302, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+21, 'Amman', 31.9507, 35.9231, 100.0000
+1, 'N_301', 301, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+22, 'Birecik', 37.0282, 37.9791, 100.0000
+1, 'N_401', 401, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+23, 'Tripoli', 34.4454, 35.8227, 100.0000
+1, 'N_502', 502, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+24, 'Zahle', 33.8472, 35.9007, 100.0000
+1, 'N_501', 501, 1
+0 / END OF SUBSTATION NODE DATA
+0 / END OF SWITCHING DEVICE DATA
+0 / END OF SUBSTATION TERMINALS
+0 / END OF SUBSTATION DATA, BEGIN INDUCTION MACHINE DATA
+0 / END OF INDUCTION MACHINE DATA
+Q`;
+
 // ── Language Example Catalog (44 Languages) ────────────────────────────────
 
 export const EXAMPLE_SPECS: Record<string, Omit<LanguageExampleSpec, "slug">> = {
@@ -618,14 +904,12 @@ param:  demand  wind_avail :=
 
   sysml2: {
     filename: "ElectricPowertrain.sysml",
-    title: "800V EV Powertrain, Thermal Safety Contracts & 3D Packaging (SysML v2 Stdlib)",
+    title: "800V EV Powertrain Architecture, State Machine & Verified Thermal Contracts (SysML v2)",
     description:
-      "SysML v2 package importing OMG ScalarValues, ISQ, and SI standard libraries with conjugated power/coolant ports, HV contactor state machine, SMT-verified thermal requirements, and 3D spatial part geometry.",
-    viewLabel: "SysML v2 Architecture (BDD/IBD/STM/Req) & 3D Spatial Layout",
+      "SysML v2 package importing OMG ScalarValues with conjugated power/coolant ports, HV contactor state machine, continuous thermal/SoC ODE simulation, and formally verified safety requirements.",
+    viewLabel: "SysML v2 Architecture (IBD/BDD/STM/Req) & Thermal Simulation",
     code: `package ElectricPowertrain {
   private import ScalarValues::*;
-  private import ISQ::*;
-  private import SI::*;
 
   port def DcBusPort {
     attribute voltage : Real;
@@ -650,34 +934,43 @@ param:  demand  wind_avail :=
   }
 
   state def HvContactorMode {
-    entry; then Off;
-    state Off;
-    state Precharge;
-    state Drive;
-    state Derated;
-    state FaultLatch;
+    attribute contactorEnable : Boolean;
+    attribute cellTempK : Real;
+    entry; then off;
+    state off;
+    state precharge;
+    state drive;
+    state derated;
+    state faultLatch;
 
     transition off_to_precharge
-      first Off
-      then Precharge;
+      first off
+      if contactorEnable
+      then precharge;
     transition precharge_to_drive
-      first Precharge
-      then Drive;
+      first precharge
+      if contactorEnable
+      then drive;
     transition drive_to_derated
-      first Drive
-      then Derated;
-    transition derated_to_drive
-      first Derated
-      then Drive;
+      first drive
+      if cellTempK > 328.0
+      then derated;
     transition drive_to_off
-      first Drive
-      then Off;
+      first drive
+      if cellTempK <= 328.0
+      then off;
+    transition derated_to_drive
+      first derated
+      if cellTempK <= 328.0
+      then drive;
     transition derated_to_fault
-      first Derated
-      then FaultLatch;
+      first derated
+      if cellTempK > 328.0
+      then faultLatch;
     transition fault_to_off
-      first FaultLatch
-      then Off;
+      first faultLatch
+      if not contactorEnable
+      then off;
   }
 
   part def BatteryPack {
@@ -685,12 +978,6 @@ param:  demand  wind_avail :=
     attribute nominalVoltage : Real = 800.0;
     attribute peakCellTempK : Real = 324.5;
     attribute mass : Real = 465.0;
-    attribute length : Real = 1.95;
-    attribute width : Real = 1.42;
-    attribute height : Real = 0.16;
-    attribute x : Real = 0.0;
-    attribute y : Real = 0.0;
-    attribute z : Real = 0.22;
     port dcOut : DcBusPort;
     port coolantIn : ~CoolantPort;
   }
@@ -699,12 +986,6 @@ param:  demand  wind_avail :=
     attribute efficiency : Real = 0.986;
     attribute maxJunctionTempK : Real = 398.0;
     attribute mass : Real = 14.5;
-    attribute length : Real = 0.36;
-    attribute width : Real = 0.28;
-    attribute height : Real = 0.12;
-    attribute x : Real = 1.18;
-    attribute y : Real = 0.0;
-    attribute z : Real = 0.34;
     port dcIn : ~DcBusPort;
     port acOut : DcBusPort;
     port coolantIn : ~CoolantPort;
@@ -715,11 +996,6 @@ param:  demand  wind_avail :=
     attribute peakTorqueNm : Real = 480.0;
     attribute maxRpm : Real = 18000.0;
     attribute mass : Real = 68.0;
-    attribute radius : Real = 0.16;
-    attribute length : Real = 0.42;
-    attribute x : Real = 1.62;
-    attribute y : Real = 0.0;
-    attribute z : Real = 0.30;
     port acIn : ~DcBusPort;
     port coolantIn : ~CoolantPort;
   }
@@ -727,12 +1003,6 @@ param:  demand  wind_avail :=
   part def ThermalManagementUnit {
     attribute coolantCapacityKw : Real = 18.0;
     attribute mass : Real = 19.0;
-    attribute length : Real = 0.48;
-    attribute width : Real = 0.34;
-    attribute height : Real = 0.24;
-    attribute x : Real = -1.28;
-    attribute y : Real = 0.0;
-    attribute z : Real = 0.32;
     port coolantOut : CoolantPort;
     port canOut : CanCmdPort;
   }
@@ -750,7 +1020,13 @@ param:  demand  wind_avail :=
     connection cmdLink connect thermalUnit.canOut to inverter.canIn;
 
     attribute maxAllowedCellTempK : Real = 333.15;
-    attribute thermalMarginK : Real = maxAllowedCellTempK - pack.peakCellTempK;
+    attribute cellTempK : Real = 298.15;
+    attribute soc : Real = 0.90;
+    attribute thermalMarginK : Real;
+
+    assert constraint { der(cellTempK) == (328.0 - cellTempK) / 3.5 }
+    assert constraint { der(soc) == -0.012 }
+    assert constraint { thermalMarginK == maxAllowedCellTempK - cellTempK }
   }
 
   requirement def ThermalSafetyReq {
@@ -767,6 +1043,14 @@ param:  demand  wind_avail :=
 
   satisfy ThermalSafetyReq by BatteryPack;
   satisfy EnergyCapacityReq by BatteryPack;
+
+  verification def PowertrainQualificationTest {
+    objective powertrainSafetyObjective {
+      doc /* Verify HV powertrain thermal safety and usable energy capacity contracts. */
+    }
+    verify ThermalSafetyReq;
+    verify EnergyCapacityReq;
+  }
 }`,
   },
 
@@ -1733,446 +2017,984 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   },
 
   pscad: {
-    filename: "IbrTransmissionFault.pscx",
-    title: "PSCAD 150 MVA Grid-Forming IBR Plant & 230 kV IEEE 2800 Fault Ride-Through",
+    filename: "SyriaBadiaSolarIbr.pscx",
+    title: "PSCAD 50 Hz Syrian Badia 460 MVA Solar PV + GFM BESS & National 400/230 kV Reconstruction Grid",
     description:
-      "EMT power system using @modelscript/pscad-master-lib VSC inverter, LCL filter, dual step-up transformers, CSMF PLL/PI droop control loop, 80 km Bergeron corridor, and timed 3-phase fault.",
-    viewLabel: "PSCAD Master Library EMT Schematic & IEEE 2800 Compliance",
+      "50 Hz EMT post-war reconstruction study complementing SyriaGrid400kV: three 120 MVA GFL solar PV parks (360 MVA), 100 MVA GFM virtual-inertia BESS, LCL harmonic filters, parallel 33/400 kV MPTs, MOV surge arresters, 145 km Homs double-circuit to Aleppo 230 kV, 165 km Adraa/Deir Ali CCGT & Jordan 400 kV tie-line, 190 km Deir ez-Zor radial corridor with timed 3-phase fault, and dual CSMF LVRT/droop control loops.",
+    viewLabel: "PSCAD 50 Hz Syria IBR Reconstruction EMT Schematic & LVRT Control",
     code: `<?xml version="1.0" encoding="UTF-8"?>
-<project name="IbrTransmissionFault" version="5.0.0" type="normal">
-  <param name="time_step" value="25.0"/>
+<project name="SyriaBadiaSolarIbr" version="5.0.0" type="normal">
+  <param name="time_step" value="40.0"/>
   <param name="time_duration" value="0.40"/>
   <param name="start_type" value="0"/>
-  <param name="f_base" value="60.0"/>
+  <param name="f_base" value="50.0"/>
   <hierarchy>
     <call name="Main" link="10001"/>
   </hierarchy>
   <definitions>
     <definition name="Main" type="module">
       <schematic>
-        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC1" x="80" y="180" orient="0">
-          <param name="Name" value="IBR_VSC_150MVA"/>
-          <param name="Sbase" value="150.0"/>
+        <Sticky id="S_HDR1" x="30" y="20" w="570" h="36">SYRIAN BADIA 360 MVA SOLAR PV (GFL) + 100 MVA BESS (GFM)</Sticky>
+        <Sticky id="S_HDR2" x="620" y="20" w="420" h="36">PALMYRA 33/400 kV COLLECTOR &amp; N-1 SUBSTATION</Sticky>
+        <Sticky id="S_HDR3" x="1060" y="20" w="420" h="36">HOMS, ADRAA-JORDAN &amp; DEIR EZ-ZOR 400 kV CORRIDORS (50 Hz)</Sticky>
+        <Sticky id="S_HDR4" x="1500" y="20" w="440" h="36">RECOVERING 400/230 kV GRID, CCGT INERTIA &amp; CROSS-BORDER TIE</Sticky>
+        <Sticky id="S_HDR5" x="30" y="685" w="1910" h="36">CSMF DUAL CONTROL: 50 Hz SRF-PLL SOLAR LVRT + GFM VIRTUAL-INERTIA DROOP + EMT TELEMETRY</Sticky>
+
+        <!-- Feeder 1: Palmyra North Solar PV Park (120 MVA, GFL) -->
+        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_NORTH" x="90" y="130" orient="0">
+          <param name="Name" value="PV_North_120MVA"/>
+          <param name="V" value="1.5"/>
+          <param name="MVA" value="120.0"/>
+          <param name="f" value="50.0"/>
+          <param name="Gref" value="1000.0"/>
+          <param name="Tref" value="42.0"/>
+          <param name="R" value="0.015"/>
+          <param name="L" value="0.0002"/>
+          <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV1" x="195" y="130" orient="0">
+          <param name="Name" value="VSC_PV_North_GFL"/>
+          <param name="Sbase" value="120.0"/>
+          <param name="MVA" value="120.0"/>
           <param name="Vbase" value="0.69"/>
+          <param name="Vac" value="0.69"/>
           <param name="Vdc" value="1.5"/>
-          <param name="Fsw" value="2700.0"/>
-          <param name="Mode" value="GFM"/>
-          <port name="ac_out" pos="[20, 0]"/>
-          <port name="ctrl_in" pos="[0, 20]"/>
+          <param name="Fsw" value="2500.0"/>
+          <param name="fc" value="2500.0"/>
+          <param name="Mode" value="GFL"/>
+          <port name="ac_out" kind="electrical" dim="3" pos="[36, 0]"/>
+          <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
+          <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
         </User>
-        <Bus name="Inv_0p69kV" id="B_INV" x="130" y="180" length="40" vbase="0.69"/>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PAD" x="220" y="180" orient="0">
-          <param name="Name" value="PadMount_0p69_34p5kV"/>
-          <param name="Tmva" value="160.0"/>
+        <Bus name="PV1_0p69kV" id="B_PV1" x="255" y="130" length="50" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_F1" x="280" y="195" orient="0">
+          <param name="Name" value="LCL_Cap_PV1"/>
+          <param name="R" value="0.04"/>
+          <param name="C" value="0.0012"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:inductor" id="L_F1" x="345" y="130" orient="0">
+          <param name="Name" value="LCL_Choke_PV1"/>
+          <param name="R" value="0.002"/>
+          <param name="L" value="0.00022"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV1" x="435" y="130" orient="0">
+          <param name="Name" value="PadMount_PV1_33kV"/>
+          <param name="Tmva" value="135.0"/>
           <param name="V1" value="0.69"/>
-          <param name="V2" value="34.5"/>
+          <param name="V2" value="33.0"/>
           <param name="Xl" value="0.06"/>
-          <port name="p1" pos="[-20, 0]"/>
-          <port name="p2" pos="[20, 0]"/>
+          <param name="YD1" value="1"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <Bus name="Collector_34p5kV" id="B_COL" x="280" y="180" length="40" vbase="34.5"/>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT" x="370" y="180" orient="0">
-          <param name="Name" value="MainStepUp_34p5_230kV"/>
-          <param name="Tmva" value="180.0"/>
-          <param name="V1" value="34.5"/>
-          <param name="V2" value="230.0"/>
-          <param name="Xl" value="0.085"/>
-          <port name="p1" pos="[-20, 0]"/>
-          <port name="p2" pos="[20, 0]"/>
-        </User>
-        <Bus name="POI_230kV" id="B1" x="430" y="180" length="50" vbase="230.0"/>
-        <User classid="UserCmp" defn="master:breaker3" id="CB1" x="520" y="180" orient="0">
-          <param name="Name" value="POI_Breaker_230kV"/>
+        <User classid="UserCmp" defn="master:breaker3" id="CB_PV1" x="535" y="130" orient="0">
+          <param name="Name" value="CB_PV_North_33kV"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
-          <param name="Topen" value="0.220"/>
-          <port name="in" pos="[-20, 0]"/>
-          <port name="out" pos="[20, 0]"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL1" x="630" y="180" orient="0">
-          <param name="Name" value="Corridor_Line_80km"/>
-          <param name="Length" value="80.0"/>
-          <param name="R" value="0.032"/>
+
+        <!-- Feeder 2: Badia East Solar PV Park (120 MVA, GFL) -->
+        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_EAST" x="90" y="260" orient="0">
+          <param name="Name" value="PV_East_120MVA"/>
+          <param name="V" value="1.5"/>
+          <param name="MVA" value="120.0"/>
+          <param name="f" value="50.0"/>
+          <param name="Gref" value="1000.0"/>
+          <param name="Tref" value="42.0"/>
+          <param name="R" value="0.015"/>
+          <param name="L" value="0.0002"/>
+          <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV2" x="195" y="260" orient="0">
+          <param name="Name" value="VSC_PV_East_GFL"/>
+          <param name="Sbase" value="120.0"/>
+          <param name="MVA" value="120.0"/>
+          <param name="Vbase" value="0.69"/>
+          <param name="Vac" value="0.69"/>
+          <param name="Vdc" value="1.5"/>
+          <param name="Fsw" value="2500.0"/>
+          <param name="fc" value="2500.0"/>
+          <param name="Mode" value="GFL"/>
+          <port name="ac_out" kind="electrical" dim="3" pos="[36, 0]"/>
+          <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
+          <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
+        </User>
+        <Bus name="PV2_0p69kV" id="B_PV2" x="255" y="260" length="50" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_F2" x="280" y="325" orient="0">
+          <param name="Name" value="LCL_Cap_PV2"/>
+          <param name="R" value="0.04"/>
+          <param name="C" value="0.0012"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:inductor" id="L_F2" x="345" y="260" orient="0">
+          <param name="Name" value="LCL_Choke_PV2"/>
+          <param name="R" value="0.002"/>
+          <param name="L" value="0.00022"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV2" x="435" y="260" orient="0">
+          <param name="Name" value="PadMount_PV2_33kV"/>
+          <param name="Tmva" value="135.0"/>
+          <param name="V1" value="0.69"/>
+          <param name="V2" value="33.0"/>
+          <param name="Xl" value="0.06"/>
+          <param name="YD1" value="1"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:breaker3" id="CB_PV2" x="535" y="260" orient="0">
+          <param name="Name" value="CB_PV_East_33kV"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+
+        <!-- Feeder 3: Badia South Solar PV Park (120 MVA, GFL) -->
+        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_SOUTH" x="90" y="390" orient="0">
+          <param name="Name" value="PV_South_120MVA"/>
+          <param name="V" value="1.5"/>
+          <param name="MVA" value="120.0"/>
+          <param name="f" value="50.0"/>
+          <param name="Gref" value="1000.0"/>
+          <param name="Tref" value="42.0"/>
+          <param name="R" value="0.015"/>
+          <param name="L" value="0.0002"/>
+          <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV3" x="195" y="390" orient="0">
+          <param name="Name" value="VSC_PV_South_GFL"/>
+          <param name="Sbase" value="120.0"/>
+          <param name="MVA" value="120.0"/>
+          <param name="Vbase" value="0.69"/>
+          <param name="Vac" value="0.69"/>
+          <param name="Vdc" value="1.5"/>
+          <param name="Fsw" value="2500.0"/>
+          <param name="fc" value="2500.0"/>
+          <param name="Mode" value="GFL"/>
+          <port name="ac_out" kind="electrical" dim="3" pos="[36, 0]"/>
+          <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
+          <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
+        </User>
+        <Bus name="PV3_0p69kV" id="B_PV3" x="255" y="390" length="50" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_F3" x="280" y="455" orient="0">
+          <param name="Name" value="LCL_Cap_PV3"/>
+          <param name="R" value="0.04"/>
+          <param name="C" value="0.0012"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:inductor" id="L_F3" x="345" y="390" orient="0">
+          <param name="Name" value="LCL_Choke_PV3"/>
+          <param name="R" value="0.002"/>
+          <param name="L" value="0.00022"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV3" x="435" y="390" orient="0">
+          <param name="Name" value="PadMount_PV3_33kV"/>
+          <param name="Tmva" value="135.0"/>
+          <param name="V1" value="0.69"/>
+          <param name="V2" value="33.0"/>
+          <param name="Xl" value="0.06"/>
+          <param name="YD1" value="1"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:breaker3" id="CB_PV3" x="535" y="390" orient="0">
+          <param name="Name" value="CB_PV_South_33kV"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+
+        <!-- Feeder 4: Palmyra Grid-Forming BESS Stabilizer (100 MVA, GFM) -->
+        <User classid="UserCmp" defn="master:battery" id="BAT_BESS" x="90" y="520" orient="0">
+          <param name="Name" value="BESS_LiFePO4_100MVA"/>
+          <param name="Enom" value="1.5"/>
+          <param name="Qrated" value="68000.0"/>
+          <param name="SOCint" value="84.0"/>
+          <param name="loss" value="0.007"/>
+          <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_BESS" x="195" y="520" orient="0">
+          <param name="Name" value="VSC_BESS_100MVA_GFM"/>
+          <param name="Sbase" value="100.0"/>
+          <param name="MVA" value="100.0"/>
+          <param name="Vbase" value="0.69"/>
+          <param name="Vac" value="0.69"/>
+          <param name="Vdc" value="1.5"/>
+          <param name="Fsw" value="2500.0"/>
+          <param name="fc" value="2500.0"/>
+          <param name="Mode" value="GFM"/>
+          <port name="ac_out" kind="electrical" dim="3" pos="[36, 0]"/>
+          <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
+          <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
+        </User>
+        <Bus name="BESS_0p69kV" id="B_BESS" x="255" y="520" length="50" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_FBESS" x="280" y="585" orient="0">
+          <param name="Name" value="LCL_Cap_BESS"/>
+          <param name="R" value="0.05"/>
+          <param name="C" value="0.0010"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:inductor" id="L_FBESS" x="345" y="520" orient="0">
+          <param name="Name" value="LCL_Choke_BESS"/>
+          <param name="R" value="0.002"/>
+          <param name="L" value="0.00025"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_BESS" x="435" y="520" orient="0">
+          <param name="Name" value="PadMount_BESS_33kV"/>
+          <param name="Tmva" value="110.0"/>
+          <param name="V1" value="0.69"/>
+          <param name="V2" value="33.0"/>
+          <param name="Xl" value="0.055"/>
+          <param name="YD1" value="1"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:breaker3" id="CB_BESS" x="535" y="520" orient="0">
+          <param name="Name" value="CB_BESS_33kV"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+
+        <!-- Palmyra 33/400 kV Collector & N-1 Step-Up Substation -->
+        <Bus name="Palmyra_Collector_33kV" id="B_COL33" x="640" y="100" h="450" vbase="33.0"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_COL33" x="640" y="600" orient="0">
+          <param name="Name" value="ShuntCap_33kV_18MVAR"/>
+          <param name="R" value="0.5"/>
+          <param name="C" value="0.000052"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_AUX" x="710" y="600" orient="0">
+          <param name="Name" value="PlantAux_5p5MW"/>
+          <param name="PO" value="5.5"/>
+          <param name="QO" value="1.6"/>
+          <param name="VBO" value="33.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT1" x="770" y="200" orient="0">
+          <param name="Name" value="MPT1_33_400kV_260MVA"/>
+          <param name="Tmva" value="260.0"/>
+          <param name="V1" value="33.0"/>
+          <param name="V2" value="400.0"/>
+          <param name="Xl" value="0.105"/>
+          <param name="YD1" value="1"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT2" x="770" y="390" orient="0">
+          <param name="Name" value="MPT2_33_400kV_260MVA"/>
+          <param name="Tmva" value="260.0"/>
+          <param name="V1" value="33.0"/>
+          <param name="V2" value="400.0"/>
+          <param name="Xl" value="0.105"/>
+          <param name="YD1" value="1"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+
+        <Bus name="Palmyra_POI_400kV" id="B_PALMYRA" x="875" y="110" h="410" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:inductor" id="L_SHUNT_PAL" x="805" y="600" orient="0">
+          <param name="Name" value="ShuntReactor_400kV"/>
+          <param name="R" value="5.0"/>
+          <param name="L" value="2.2"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:voltmeter" id="VM_POI" x="855" y="600" orient="0">
+          <param name="Name" value="V_POI_400kV"/>
+          <port name="N1" kind="electrical" dim="3" pos="[0, -18]"/>
+          <port name="out" kind="signal" dim="1" pos="[0, 22]"/>
+        </User>
+        <User classid="UserCmp" defn="master:arrester" id="MOV_PAL" x="905" y="600" orient="0">
+          <param name="Name" value="MOV_Palmyra_400kV"/>
+          <param name="Vref" value="460.0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_PAL" x="965" y="600" orient="0">
+          <param name="Name" value="Palmyra_Town_35MW"/>
+          <param name="PO" value="35.0"/>
+          <param name="QO" value="10.0"/>
+          <param name="VBO" value="400.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:multimeter" id="MM_POI" x="955" y="310" orient="0">
+          <param name="Name" value="POI_Meter_400kV"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+          <port name="P" kind="signal" dim="1" pos="[0, -22]"/>
+          <port name="Q" kind="signal" dim="1" pos="[0, 22]"/>
+        </User>
+        <Bus name="Palmyra_Switchyard_400kV" id="B_PAL_OUT" x="1030" y="110" h="420" vbase="400.0"/>
+
+        <!-- 400 kV Corridors: Homs Double-Circuit (145 km), Adraa-Damascus (165 km), Deir ez-Zor (190 km) -->
+        <User classid="UserCmp" defn="master:breaker3" id="CB_HOMS1" x="1115" y="140" orient="0">
+          <param name="Name" value="CB_Homs_Ckt1"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_HOMS1" x="1280" y="140" orient="0">
+          <param name="Name" value="Palmyra_Homs_400kV_L1"/>
+          <param name="Length" value="145.0"/>
+          <param name="R" value="0.028"/>
+          <param name="L" value="0.00098"/>
+          <param name="C" value="1.22e-8"/>
+          <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
+          <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
+        </User>
+
+        <User classid="UserCmp" defn="master:breaker3" id="CB_HOMS2" x="1115" y="240" orient="0">
+          <param name="Name" value="CB_Homs_Ckt2"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_HOMS2" x="1280" y="240" orient="0">
+          <param name="Name" value="Palmyra_Homs_400kV_L2"/>
+          <param name="Length" value="145.0"/>
+          <param name="R" value="0.028"/>
+          <param name="L" value="0.00098"/>
+          <param name="C" value="1.22e-8"/>
+          <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
+          <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
+        </User>
+
+        <User classid="UserCmp" defn="master:breaker3" id="CB_ADRAA" x="1115" y="370" orient="0">
+          <param name="Name" value="CB_Adraa_Corridor"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_ADRAA" x="1280" y="370" orient="0">
+          <param name="Name" value="Palmyra_Adraa_400kV"/>
+          <param name="Length" value="165.0"/>
+          <param name="R" value="0.029"/>
+          <param name="L" value="0.00101"/>
+          <param name="C" value="1.19e-8"/>
+          <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
+          <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
+        </User>
+
+        <User classid="UserCmp" defn="master:breaker3" id="CB_DEZ" x="1115" y="510" orient="0">
+          <param name="Name" value="CB_DeirZor_Line"/>
+          <param name="Rclosed" value="0.002"/>
+          <param name="Ropen" value="1.0e6"/>
+          <param name="Topen" value="0.240"/>
+          <param name="Status" value="closed"/>
+          <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
+          <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_DEZ" x="1280" y="510" orient="0">
+          <param name="Name" value="Palmyra_DeirZor_400kV"/>
+          <param name="Length" value="190.0"/>
+          <param name="R" value="0.031"/>
           <param name="L" value="0.00105"/>
           <param name="C" value="1.15e-8"/>
-          <port name="in" pos="[-40, 0]"/>
-          <port name="out" pos="[40, 0]"/>
+          <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
+          <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
         </User>
-        <Bus name="Substation_B_230kV" id="B2" x="720" y="180" length="50" vbase="230.0"/>
-        <User classid="UserCmp" defn="master:tpflt" id="FLT1" x="745" y="265" orient="0">
-          <param name="Name" value="BusB_3Ph_Fault"/>
-          <param name="Rf" value="0.02"/>
-          <param name="Ton" value="0.10"/>
-          <param name="Duration" value="0.12"/>
-          <port name="in" pos="[0, -20]"/>
+
+        <!-- Recovering Homs-Hama-Aleppo 400/230 kV Axis & Baniyas Inertia -->
+        <Bus name="Homs_400kV" id="B_HOMS" x="1500" y="110" h="170" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:source_3" id="SRC_HOMS_W" x="1615" y="130" orient="0">
+          <param name="Name" value="Western_Syria_Grid"/>
+          <param name="V" value="400.0"/>
+          <param name="MVA" value="700.0"/>
+          <param name="f" value="50.0"/>
+          <param name="X_R" value="8.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD1" x="835" y="140" orient="0">
-          <param name="Name" value="BulkLoad_120MW"/>
-          <param name="P" value="120.0"/>
-          <param name="Q" value="35.0"/>
-          <param name="V" value="230.0"/>
-          <port name="in" pos="[-20, 0]"/>
+        <User classid="UserCmp" defn="master:sync_machine" id="GEN_BANIYAS" x="1615" y="195" orient="0">
+          <param name="Name" value="Baniyas_Thermal_220MVA"/>
+          <param name="V" value="400.0"/>
+          <param name="MVA" value="220.0"/>
+          <param name="f" value="50.0"/>
+          <param name="Xd" value="1.85"/>
+          <param name="Xq" value="1.75"/>
+          <param name="Xd_p" value="0.32"/>
+          <param name="Xq_p" value="0.58"/>
+          <param name="Xd_pp" value="0.21"/>
+          <param name="Xq_pp" value="0.26"/>
+          <param name="H" value="3.6"/>
+          <param name="D" value="2.0"/>
+          <param name="Pm" value="0.72"/>
+          <param name="Ef" value="1.12"/>
+          <port name="term" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:source_3" id="SRC3P" x="835" y="220" orient="0">
-          <param name="Name" value="Grid_230kV_Thevenin"/>
-          <param name="V" value="230.0"/>
-          <param name="MVA" value="900.0"/>
-          <param name="f" value="60.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_HOMS" x="1555" y="305" orient="0">
+          <param name="Name" value="Homs_Industrial_160MW"/>
+          <param name="PO" value="160.0"/>
+          <param name="QO" value="45.0"/>
+          <param name="VBO" value="400.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_HOMS_230" x="1635" y="255" orient="0">
+          <param name="Name" value="Homs_Auto_400_230kV"/>
+          <param name="Tmva" value="350.0"/>
+          <param name="V1" value="400.0"/>
+          <param name="V2" value="230.0"/>
+          <param name="Xl" value="0.08"/>
+          <param name="YD1" value="0"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <Bus name="Homs_230kV" id="B_HOMS230" x="1700" y="255" length="45" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_HAMA" x="1722" y="310" orient="0">
+          <param name="Name" value="Hama_Load_95MW"/>
+          <param name="PO" value="95.0"/>
+          <param name="QO" value="28.0"/>
+          <param name="VBO" value="230.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_ALEPPO" x="1815" y="255" orient="0">
+          <param name="Name" value="Hama_Aleppo_230kV"/>
+          <param name="Length" value="110.0"/>
+          <param name="R" value="0.036"/>
+          <param name="L" value="0.00110"/>
+          <param name="C" value="1.08e-8"/>
+          <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
+          <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
+        </User>
+        <Bus name="Aleppo_230kV" id="B_ALEPPO230" x="1880" y="255" length="45" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_ALEPPO" x="1902" y="310" orient="0">
+          <param name="Name" value="Aleppo_Urban_210MW"/>
+          <param name="PO" value="210.0"/>
+          <param name="QO" value="65.0"/>
+          <param name="VBO" value="230.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+
+        <!-- Adraa-Damascus Terminal, Deir Ali CCGT & Jordan 400 kV Cross-Border Tie-Line -->
+        <Bus name="Adraa_400kV" id="B_ADRAA" x="1500" y="335" h="100" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:sync_machine" id="GEN_DEIRALI" x="1615" y="355" orient="0">
+          <param name="Name" value="DeirAli_CCGT_320MVA"/>
+          <param name="V" value="400.0"/>
+          <param name="MVA" value="320.0"/>
+          <param name="f" value="50.0"/>
+          <param name="Xd" value="1.80"/>
+          <param name="Xq" value="1.70"/>
+          <param name="Xd_p" value="0.30"/>
+          <param name="Xq_p" value="0.55"/>
+          <param name="Xd_pp" value="0.20"/>
+          <param name="Xq_pp" value="0.25"/>
+          <param name="H" value="4.2"/>
+          <param name="D" value="2.2"/>
+          <param name="Pm" value="0.78"/>
+          <param name="Ef" value="1.15"/>
+          <port name="term" kind="electrical" dim="3" pos="[-36, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_DAMASCUS" x="1555" y="445" orient="0">
+          <param name="Name" value="Damascus_Adraa_240MW"/>
+          <param name="PO" value="240.0"/>
+          <param name="QO" value="75.0"/>
+          <param name="VBO" value="400.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_JORDAN" x="1705" y="395" orient="0">
+          <param name="Name" value="Amman_North_Tie_130km"/>
+          <param name="Length" value="130.0"/>
+          <param name="R" value="0.027"/>
+          <param name="L" value="0.00097"/>
+          <param name="C" value="1.23e-8"/>
+          <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
+          <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
+        </User>
+        <Bus name="Amman_North_400kV" id="B_AMMAN" x="1775" y="395" length="45" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:source_3" id="SRC_JORDAN" x="1895" y="395" orient="0">
+          <param name="Name" value="Jordan_NEPCO_400kV"/>
+          <param name="V" value="400.0"/>
+          <param name="MVA" value="600.0"/>
+          <param name="f" value="50.0"/>
           <param name="X_R" value="10.0"/>
-          <port name="out" pos="[-20, 0]"/>
+          <port name="N" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pll" id="PLL1" x="430" y="310" orient="0">
-          <param name="Name" value="SRF_PLL_POI"/>
-          <param name="F0" value="60.0"/>
-          <param name="Kp" value="18.0"/>
-          <param name="Ki" value="140.0"/>
-          <port name="v_in" pos="[0, -20]"/>
-          <port name="theta_out" pos="[-20, 0]"/>
+
+        <!-- Deir ez-Zor 400/230 kV Terminal & Timed 3-Phase Fault -->
+        <Bus name="DeirZor_400kV" id="B_DEZ" x="1500" y="475" h="110" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:tpflt" id="FLT_DEZ" x="1455" y="620" orient="0">
+          <param name="Name" value="DeirZor_3Ph_Fault"/>
+          <param name="RON" value="0.05"/>
+          <param name="TF" value="0.12"/>
+          <param name="DF" value="0.12"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_Q" x="280" y="310" orient="0">
-          <param name="Name" value="ReactiveDroop_PI"/>
-          <param name="Kp" value="2.5"/>
+        <User classid="UserCmp" defn="master:arrester" id="MOV_DEZ" x="1520" y="620" orient="0">
+          <param name="Name" value="MOV_DeirZor_400kV"/>
+          <param name="Vref" value="460.0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+        <User classid="UserCmp" defn="master:voltmeter" id="VM_DEZ" x="1585" y="620" orient="0">
+          <param name="Name" value="V_DeirZor_400kV"/>
+          <port name="N1" kind="electrical" dim="3" pos="[0, -18]"/>
+          <port name="out" kind="signal" dim="1" pos="[0, 22]"/>
+        </User>
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_DEZ_230" x="1635" y="520" orient="0">
+          <param name="Name" value="DeirZor_Auto_400_230kV"/>
+          <param name="Tmva" value="200.0"/>
+          <param name="V1" value="400.0"/>
+          <param name="V2" value="230.0"/>
+          <param name="Xl" value="0.09"/>
+          <param name="YD1" value="0"/>
+          <param name="YD2" value="0"/>
+          <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
+          <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
+        </User>
+        <Bus name="DeirZor_230kV" id="B_DEZ230" x="1700" y="520" length="45" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_DEZ" x="1795" y="555" orient="0">
+          <param name="Name" value="DeirZor_Euphrates_85MW"/>
+          <param name="PO" value="85.0"/>
+          <param name="QO" value="25.0"/>
+          <param name="VBO" value="230.0"/>
+          <param name="FR" value="50.0"/>
+          <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
+        </User>
+
+        <!-- CSMF Dual Control Loops: GFL Solar LVRT & GFM BESS Virtual-Inertia Droop -->
+        <User classid="UserCmp" defn="master:pll" id="PLL_POI" x="790" y="770" orient="0">
+          <param name="Name" value="SRF_PLL_50Hz"/>
+          <param name="F0" value="50.0"/>
+          <param name="Kp" value="16.0"/>
+          <param name="Ki" value="120.0"/>
+          <port name="v_in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="theta_out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_LVRT_Q" x="650" y="770" orient="0">
+          <param name="Name" value="Solar_LVRT_PI"/>
+          <param name="Kp" value="2.2"/>
           <param name="Ti" value="0.025"/>
           <param name="Ymax" value="1.15"/>
           <param name="Ymin" value="-1.15"/>
-          <port name="in" pos="[20, 0]"/>
-          <port name="out" pos="[-20, 0]"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:limit" id="LIM_I" x="150" y="310" orient="0">
-          <param name="Name" value="CurrentLimiter_1p1pu"/>
+        <User classid="UserCmp" defn="master:leadlag" id="LEADLAG_LVRT" x="510" y="770" orient="0">
+          <param name="Name" value="LVRT_PhaseLead"/>
+          <param name="G" value="1.0"/>
+          <param name="T1" value="0.06"/>
+          <param name="T2" value="0.02"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:gain" id="GAIN_LVRT" x="380" y="770" orient="0">
+          <param name="Name" value="LVRT_Kq_1p8"/>
+          <param name="G" value="1.8"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:limit" id="LIM_PV" x="250" y="770" orient="0">
+          <param name="Name" value="Solar_Imax_1p1pu"/>
           <param name="Max" value="1.10"/>
           <param name="Min" value="-1.10"/>
-          <port name="in" pos="[20, 0]"/>
-          <port name="out" pos="[-20, 0]"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <Wire><vertex x="100" y="180"/><vertex x="130" y="180"/></Wire>
-        <Wire><vertex x="170" y="180"/><vertex x="200" y="180"/></Wire>
-        <Wire><vertex x="240" y="180"/><vertex x="280" y="180"/></Wire>
-        <Wire><vertex x="320" y="180"/><vertex x="350" y="180"/></Wire>
-        <Wire><vertex x="390" y="180"/><vertex x="430" y="180"/></Wire>
-        <Wire><vertex x="480" y="180"/><vertex x="500" y="180"/></Wire>
-        <Wire><vertex x="540" y="180"/><vertex x="590" y="180"/></Wire>
-        <Wire><vertex x="670" y="180"/><vertex x="720" y="180"/></Wire>
-        <Wire><vertex x="745" y="180"/><vertex x="745" y="245"/></Wire>
-        <Wire><vertex x="770" y="180"/><vertex x="815" y="140"/></Wire>
-        <Wire><vertex x="770" y="180"/><vertex x="815" y="220"/></Wire>
-        <Wire><vertex x="430" y="180"/><vertex x="430" y="290"/></Wire>
-        <Wire><vertex x="410" y="310"/><vertex x="300" y="310"/></Wire>
-        <Wire><vertex x="260" y="310"/><vertex x="170" y="310"/></Wire>
-        <Wire><vertex x="130" y="310"/><vertex x="80" y="310"/><vertex x="80" y="200"/></Wire>
+
+        <User classid="UserCmp" defn="master:const" id="REF_DROOP" x="930" y="895" orient="0">
+          <param name="Name" value="Qref_Zero_pu"/>
+          <param name="Value" value="0.0"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:sumjct" id="SUM_DROOP" x="810" y="895" orient="0">
+          <param name="Name" value="GFM_Q_Err"/>
+          <port name="in1" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="in2" kind="signal" dim="1" pos="[0, -18]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:realpole" id="POLE_INERTIA" x="680" y="895" orient="0">
+          <param name="Name" value="VirtInertia_80ms"/>
+          <param name="G" value="1.0"/>
+          <param name="T" value="0.08"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_GFM_V" x="540" y="895" orient="0">
+          <param name="Name" value="GFM_Droop_PI"/>
+          <param name="Kp" value="1.8"/>
+          <param name="Ti" value="0.030"/>
+          <param name="Ymax" value="1.25"/>
+          <param name="Ymin" value="-1.25"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:ratelimit" id="RLIM_BESS" x="400" y="895" orient="0">
+          <param name="Name" value="BESS_Ramp_5pu_s"/>
+          <param name="IR" value="5.0"/>
+          <param name="DR" value="5.0"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:limit" id="LIM_BESS" x="260" y="895" orient="0">
+          <param name="Name" value="BESS_Imax_1p15pu"/>
+          <param name="Max" value="1.15"/>
+          <param name="Min" value="-1.15"/>
+          <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+
+        <!-- Frequency Estimator & EMT Output Plot Channels (PGB) -->
+        <User classid="UserCmp" defn="master:freq-meas" id="FREQ_POI" x="1090" y="795" orient="0">
+          <param name="Name" value="Freq_Palmyra_50Hz"/>
+          <param name="F0" value="50.0"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+          <port name="out" kind="signal" dim="1" pos="[18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pgb" id="PGB1" x="1260" y="745" orient="0">
+          <param name="Name" value="V_Palmyra_400kV_pu"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pgb" id="PGB2" x="1260" y="810" orient="0">
+          <param name="Name" value="Freq_Palmyra_Hz"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pgb" id="PGB3" x="1260" y="895" orient="0">
+          <param name="Name" value="P_Palmyra_Export_MW"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pgb" id="PGB4" x="1610" y="840" orient="0">
+          <param name="Name" value="I_Solar_LVRT_pu"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pgb" id="PGB5" x="1610" y="930" orient="0">
+          <param name="Name" value="Q_BESS_GFM_pu"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+        <User classid="UserCmp" defn="master:pgb" id="PGB6" x="1610" y="770" orient="0">
+          <param name="Name" value="V_DeirZor_Fault_pu"/>
+          <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
+        </User>
+
+        <!-- Electrical Wires: Feeder 1 (Palmyra North Solar PV) -->
+        <Wire><vertex x="126" y="130"/><vertex x="159" y="130"/></Wire>
+        <Wire><vertex x="231" y="130"/><vertex x="255" y="130"/></Wire>
+        <Wire><vertex x="280" y="130"/><vertex x="280" y="177"/></Wire>
+        <Wire><vertex x="305" y="130"/><vertex x="327" y="130"/></Wire>
+        <Wire><vertex x="363" y="130"/><vertex x="381" y="130"/></Wire>
+        <Wire><vertex x="471" y="130"/><vertex x="517" y="130"/></Wire>
+        <Wire><vertex x="553" y="130"/><vertex x="640" y="130"/></Wire>
+
+        <!-- Electrical Wires: Feeder 2 (Badia East Solar PV) -->
+        <Wire><vertex x="126" y="260"/><vertex x="159" y="260"/></Wire>
+        <Wire><vertex x="231" y="260"/><vertex x="255" y="260"/></Wire>
+        <Wire><vertex x="280" y="260"/><vertex x="280" y="307"/></Wire>
+        <Wire><vertex x="305" y="260"/><vertex x="327" y="260"/></Wire>
+        <Wire><vertex x="363" y="260"/><vertex x="381" y="260"/></Wire>
+        <Wire><vertex x="471" y="260"/><vertex x="517" y="260"/></Wire>
+        <Wire><vertex x="553" y="260"/><vertex x="640" y="260"/></Wire>
+
+        <!-- Electrical Wires: Feeder 3 (Badia South Solar PV) -->
+        <Wire><vertex x="126" y="390"/><vertex x="159" y="390"/></Wire>
+        <Wire><vertex x="231" y="390"/><vertex x="255" y="390"/></Wire>
+        <Wire><vertex x="280" y="390"/><vertex x="280" y="437"/></Wire>
+        <Wire><vertex x="305" y="390"/><vertex x="327" y="390"/></Wire>
+        <Wire><vertex x="363" y="390"/><vertex x="381" y="390"/></Wire>
+        <Wire><vertex x="471" y="390"/><vertex x="517" y="390"/></Wire>
+        <Wire><vertex x="553" y="390"/><vertex x="640" y="390"/></Wire>
+
+        <!-- Electrical Wires: Feeder 4 (Palmyra GFM BESS) -->
+        <Wire><vertex x="126" y="520"/><vertex x="159" y="520"/></Wire>
+        <Wire><vertex x="231" y="520"/><vertex x="255" y="520"/></Wire>
+        <Wire><vertex x="280" y="520"/><vertex x="280" y="567"/></Wire>
+        <Wire><vertex x="305" y="520"/><vertex x="327" y="520"/></Wire>
+        <Wire><vertex x="363" y="520"/><vertex x="381" y="520"/></Wire>
+        <Wire><vertex x="471" y="520"/><vertex x="517" y="520"/></Wire>
+        <Wire><vertex x="553" y="520"/><vertex x="640" y="520"/></Wire>
+
+        <!-- Electrical Wires: Palmyra 33/400 kV Substation -->
+        <Wire><vertex x="640" y="550"/><vertex x="640" y="582"/></Wire>
+        <Wire><vertex x="640" y="535"/><vertex x="710" y="535"/><vertex x="710" y="582"/></Wire>
+        <Wire><vertex x="640" y="200"/><vertex x="716" y="200"/></Wire>
+        <Wire><vertex x="806" y="200"/><vertex x="875" y="200"/></Wire>
+        <Wire><vertex x="640" y="390"/><vertex x="716" y="390"/></Wire>
+        <Wire><vertex x="806" y="390"/><vertex x="875" y="390"/></Wire>
+        <Wire><vertex x="875" y="505"/><vertex x="805" y="505"/><vertex x="805" y="582"/></Wire>
+        <Wire><vertex x="875" y="510"/><vertex x="855" y="510"/><vertex x="855" y="582"/></Wire>
+        <Wire><vertex x="875" y="520"/><vertex x="905" y="520"/><vertex x="905" y="582"/></Wire>
+        <Wire><vertex x="875" y="505"/><vertex x="965" y="505"/><vertex x="965" y="582"/></Wire>
+        <Wire><vertex x="875" y="310"/><vertex x="937" y="310"/></Wire>
+        <Wire><vertex x="973" y="310"/><vertex x="1030" y="310"/></Wire>
+
+        <!-- Electrical Wires: 400 kV Corridors -->
+        <Wire><vertex x="1030" y="140"/><vertex x="1097" y="140"/></Wire>
+        <Wire><vertex x="1133" y="140"/><vertex x="1240" y="140"/></Wire>
+        <Wire><vertex x="1320" y="140"/><vertex x="1500" y="140"/></Wire>
+        <Wire><vertex x="1030" y="240"/><vertex x="1097" y="240"/></Wire>
+        <Wire><vertex x="1133" y="240"/><vertex x="1240" y="240"/></Wire>
+        <Wire><vertex x="1320" y="240"/><vertex x="1500" y="240"/></Wire>
+        <Wire><vertex x="1030" y="370"/><vertex x="1097" y="370"/></Wire>
+        <Wire><vertex x="1133" y="370"/><vertex x="1240" y="370"/></Wire>
+        <Wire><vertex x="1320" y="370"/><vertex x="1500" y="370"/></Wire>
+        <Wire><vertex x="1030" y="510"/><vertex x="1097" y="510"/></Wire>
+        <Wire><vertex x="1133" y="510"/><vertex x="1240" y="510"/></Wire>
+        <Wire><vertex x="1320" y="510"/><vertex x="1500" y="510"/></Wire>
+
+        <!-- Electrical Wires: Homs-Hama-Aleppo Axis -->
+        <Wire><vertex x="1500" y="130"/><vertex x="1579" y="130"/></Wire>
+        <Wire><vertex x="1500" y="195"/><vertex x="1579" y="195"/></Wire>
+        <Wire><vertex x="1500" y="275"/><vertex x="1555" y="275"/><vertex x="1555" y="287"/></Wire>
+        <Wire><vertex x="1500" y="255"/><vertex x="1581" y="255"/></Wire>
+        <Wire><vertex x="1671" y="255"/><vertex x="1700" y="255"/></Wire>
+        <Wire><vertex x="1722" y="255"/><vertex x="1722" y="292"/></Wire>
+        <Wire><vertex x="1745" y="255"/><vertex x="1775" y="255"/></Wire>
+        <Wire><vertex x="1855" y="255"/><vertex x="1880" y="255"/></Wire>
+        <Wire><vertex x="1902" y="255"/><vertex x="1902" y="292"/></Wire>
+
+        <!-- Electrical Wires: Adraa-Deir Ali-Jordan Tie -->
+        <Wire><vertex x="1500" y="355"/><vertex x="1579" y="355"/></Wire>
+        <Wire><vertex x="1500" y="420"/><vertex x="1555" y="420"/><vertex x="1555" y="427"/></Wire>
+        <Wire><vertex x="1500" y="395"/><vertex x="1665" y="395"/></Wire>
+        <Wire><vertex x="1745" y="395"/><vertex x="1775" y="395"/></Wire>
+        <Wire><vertex x="1820" y="395"/><vertex x="1859" y="395"/></Wire>
+
+        <!-- Electrical Wires: Deir ez-Zor & Fault -->
+        <Wire><vertex x="1500" y="575"/><vertex x="1455" y="575"/><vertex x="1455" y="602"/></Wire>
+        <Wire><vertex x="1500" y="575"/><vertex x="1520" y="575"/><vertex x="1520" y="602"/></Wire>
+        <Wire><vertex x="1500" y="565"/><vertex x="1585" y="565"/><vertex x="1585" y="602"/></Wire>
+        <Wire><vertex x="1500" y="520"/><vertex x="1581" y="520"/></Wire>
+        <Wire><vertex x="1671" y="520"/><vertex x="1700" y="520"/></Wire>
+        <Wire><vertex x="1745" y="520"/><vertex x="1795" y="520"/><vertex x="1795" y="537"/></Wire>
+
+        <!-- Control Wires: GFL Solar LVRT Loop -->
+        <Wire><vertex x="855" y="622"/><vertex x="855" y="770"/><vertex x="808" y="770"/></Wire>
+        <Wire><vertex x="772" y="770"/><vertex x="668" y="770"/></Wire>
+        <Wire><vertex x="632" y="770"/><vertex x="528" y="770"/></Wire>
+        <Wire><vertex x="492" y="770"/><vertex x="398" y="770"/></Wire>
+        <Wire><vertex x="362" y="770"/><vertex x="268" y="770"/></Wire>
+        <Wire><vertex x="232" y="770"/><vertex x="42" y="770"/><vertex x="42" y="160"/><vertex x="195" y="160"/></Wire>
+        <Wire><vertex x="42" y="290"/><vertex x="195" y="290"/></Wire>
+        <Wire><vertex x="42" y="420"/><vertex x="195" y="420"/></Wire>
+
+        <!-- Control Wires: GFM BESS Virtual-Inertia Droop Loop -->
+        <Wire><vertex x="912" y="895"/><vertex x="828" y="895"/></Wire>
+        <Wire><vertex x="955" y="332"/><vertex x="1000" y="332"/><vertex x="1000" y="845"/><vertex x="810" y="845"/><vertex x="810" y="877"/></Wire>
+        <Wire><vertex x="792" y="895"/><vertex x="698" y="895"/></Wire>
+        <Wire><vertex x="662" y="895"/><vertex x="558" y="895"/></Wire>
+        <Wire><vertex x="522" y="895"/><vertex x="418" y="895"/></Wire>
+        <Wire><vertex x="382" y="895"/><vertex x="278" y="895"/></Wire>
+        <Wire><vertex x="242" y="895"/><vertex x="195" y="895"/><vertex x="195" y="550"/></Wire>
+
+        <!-- Control Wires: Frequency Estimator & EMT Telemetry (PGB1..PGB6) -->
+        <Wire><vertex x="855" y="770"/><vertex x="1035" y="770"/><vertex x="1035" y="795"/><vertex x="1072" y="795"/></Wire>
+        <Wire><vertex x="1035" y="770"/><vertex x="1035" y="745"/><vertex x="1242" y="745"/></Wire>
+        <Wire><vertex x="1108" y="795"/><vertex x="1140" y="795"/><vertex x="1140" y="810"/><vertex x="1242" y="810"/></Wire>
+        <Wire><vertex x="955" y="288"/><vertex x="1015" y="288"/><vertex x="1015" y="895"/><vertex x="1242" y="895"/></Wire>
+        <Wire><vertex x="362" y="770"/><vertex x="362" y="840"/><vertex x="1592" y="840"/></Wire>
+        <Wire><vertex x="242" y="895"/><vertex x="242" y="930"/><vertex x="1592" y="930"/></Wire>
+        <Wire><vertex x="1585" y="642"/><vertex x="1585" y="770"/><vertex x="1592" y="770"/></Wire>
       </schematic>
     </definition>
   </definitions>
 </project>`,
+    companionFiles: [
+      {
+        filename: "SyriaGrid400kV.raw",
+        langSlug: "psse",
+        code: SYRIA_GRID_400KV_RAW,
+      },
+      {
+        filename: "SyriaReconstructionStudy.sysml",
+        langSlug: "sysml2",
+        code: `package SyriaReconstructionStudy {
+  private import ScalarValues::*;
+
+  part def PalmyraSolarBessPlant {
+    attribute nominalFreqHz : Real = 50.0;
+    attribute solarPvMva : Real = 360.0;
+    attribute gfmBessMva : Real = 100.0;
+    attribute totalIbrMva : Real = 460.0;
+    attribute poiVoltageKv : Real = 400.0;
+    attribute movVrefKv : Real = 460.0;
+    attribute minScrRatio : Real = 2.0;
+    attribute maxThdPercent : Real = 2.5;
+    attribute faultClearingSec : Real = 0.12;
+  }
+
+  part def SyriaBackboneGrid {
+    attribute nominalFreqHz : Real = 50.0;
+    attribute vMinLimitPu : Real = 0.90;
+    attribute vMaxLimitPu : Real = 1.10;
+    attribute deirAliInertiaSec : Real = 4.2;
+    attribute baniyasInertiaSec : Real = 3.6;
+  }
+
+  requirement def VoltageBoundsReq {
+    doc /* National 400/230 kV backbone steady-state bus voltages shall remain within 0.90 to 1.10 pu. */
+    subject grid : SyriaBackboneGrid;
+    require constraint { grid.vMinLimitPu >= 0.90 }
+    require constraint { grid.vMaxLimitPu <= 1.10 }
+  }
+
+  requirement def WeakGridScrReq {
+    doc /* Palmyra 400 kV POI shall maintain SCR >= 1.5 with 100 MVA GFM BESS virtual inertia support. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.minScrRatio >= 1.5 }
+    require constraint { plant.gfmBessMva >= 80.0 }
+  }
+
+  requirement def SurgeProtectionBilReq {
+    doc /* 400 kV MOV surge arresters shall be rated >= 460 kV for fault-clearing TOV coordination. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.movVrefKv >= 460.0 }
+  }
+
+  requirement def HarmonicQualityReq {
+    doc /* IEEE 519 total harmonic distortion at the 400 kV POI shall stay <= 2.5% via LCL filters. */
+    subject plant : PalmyraSolarBessPlant;
+    require constraint { plant.maxThdPercent <= 2.5 }
+  }
+
+  satisfy VoltageBoundsReq by SyriaBackboneGrid;
+  satisfy WeakGridScrReq by PalmyraSolarBessPlant;
+  satisfy SurgeProtectionBilReq by PalmyraSolarBessPlant;
+  satisfy HarmonicQualityReq by PalmyraSolarBessPlant;
+
+  verification def SyriaIbrInterconnectionStudy {
+    objective interconnectionComplianceObjective {
+      doc /* Verify 50 Hz Syrian Badia 460 MVA Solar+BESS integration against weak-grid EMT and steady-state contracts. */
+    }
+    verify VoltageBoundsReq;
+    verify WeakGridScrReq;
+    verify SurgeProtectionBilReq;
+    verify HarmonicQualityReq;
+  }
+}`,
+      },
+      {
+        filename: "ReconstructionReport.md",
+        langSlug: "markdown",
+        code: `# Syrian National Grid Reconstruction — IBR Interconnection Study Report
+
+**System:** Palmyra / Syrian Badia Hybrid Solar PV + Grid-Forming BESS (**{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} MVA** total @ **{{ SyriaReconstructionStudy.PalmyraSolarBessPlant.nominalFreqHz }} Hz**)  
+**Corridors:** Palmyra 400 kV POI → Homs–Hama–Aleppo (145 km D/C + 110 km 230 kV) · Adraa–Damascus–Amman Tie (165 km + 130 km) · Deir ez-Zor (190 km)
+
+---
+
+## 1. Plant & Grid Design Parameters (from SysML v2 Specification)
+
+| Parameter | Value | Units |
+| :--- | :--- | :--- |
+| Solar PV Generation (3 × 120 MVA GFL) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.solarPvMva }} | MVA |
+| Grid-Forming BESS Stabilizer (GFM) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.gfmBessMva }} | MVA |
+| Total IBR Plant Capacity | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.totalIbrMva }} | MVA |
+| Point of Interconnection (POI) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.poiVoltageKv }} | kV |
+| 400 kV MOV Arrester Reference Voltage | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.movVrefKv }} | kV |
+| Target Minimum Short-Circuit Ratio (SCR) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.minScrRatio }} | — |
+| POI Harmonic THD Limit (IEEE 519) | {{ SyriaReconstructionStudy.PalmyraSolarBessPlant.maxThdPercent }} | % |
+
+---
+
+## 2. National 400/230 kV Steady-State Power Flow (PSS/E Solver)
+
+| Metric | Live Solver Result |
+| :--- | :--- |
+| Solution Status | **{{ psse.converged }}** ({{ psse.iterations }} iterations) |
+| Modeled Buses / Branches / Generators | {{ psse.buses }} buses · {{ psse.branches }} branches · {{ psse.generators }} generators |
+| Total Generation / Load | {{ psse.totalGenMw }} MW / {{ psse.totalLoadMw }} MW |
+| Transmission Active Losses | {{ psse.totalLossMw }} MW |
+| Voltage Envelope (Min / Max) | {{ psse.vMinPu }} pu ({{ psse.vMinBus }}) / {{ psse.vMaxPu }} pu |
+| Peak Branch Thermal Loading | {{ psse.maxLoadingPct }} % |
+| N-1 Contingency Screening | **{{ psse.n1Status }}** ({{ psse.n1Violations }} violations across {{ psse.n1Total }} contingencies) |
+
+::diagram{model="SyriaGrid400kV.raw"}
+
+---
+
+## 3. Microsecond EMT Fault Ride-Through & Compliance (PSCAD Solver)
+
+| Metric | Live Solver Result |
+| :--- | :--- |
+| Schematic Scale | {{ pscad.components }} components · {{ pscad.buses }} buses · {{ pscad.wires }} wires |
+| Simulation Configuration | {{ pscad.nominalHz }} Hz · Δt = {{ pscad.timeStepUs }} µs · T = {{ pscad.durationSec }} s |
+| Pre-Flight Linter Gate | {{ pscad.lintErrors }} errors · {{ pscad.lintWarnings }} warnings |
+| EMT Run Status | **{{ pscad.simStatus }}** ({{ pscad.simSteps }} steps in {{ pscad.simMs }} ms) |
+| IEEE 2800 Fault Ride-Through | **{{ pscad.ieee2800Status }}** ({{ pscad.ieee2800Summary }}) |
+| IEEE 519 POI Harmonic Distortion | {{ pscad.thdPercent }} % THD (limit ≤ {{ pscad.ieee519LimitPct }} % — **{{ pscad.ieee519Status }}**) |
+| MOV Surge Arrester Energy Dissipation | {{ pscad.movEnergyKj }} kJ |
+| Non-Finite Signal Count | {{ pscad.nonFiniteSignals }} |
+
+::diagram{model="SyriaBadiaSolarIbr.pscx"}
+
+---
+
+## 4. Grid-Code & Contract Verification Matrix
+
+::requirements{target="SyriaReconstructionStudy"}
+`,
+      },
+    ],
   },
 
   psse: {
     filename: "SyriaGrid400kV.raw",
     title: "PSS/E v35 Syrian 400/230 kV National Grid + Cross-Border Interconnections (Synthetic)",
     description:
-      "Approximate synthetic 50 Hz 400/230 kV national transmission backbone derived from GeoJSON substation coordinates, featuring Jordan/Turkey/Lebanon cross-border tie-lines, 400/230 kV autotransformers, N-1 contingency bottlenecks (Homs–Palmyra–Deir Ez-Zor), and companion @modelscript/psse-std-lib 50 Hz dynamic models.",
+      "Approximate synthetic 50 Hz 400/230 kV national transmission backbone derived from GeoJSON substation coordinates, featuring N-1 redundant Jordan/Turkey/Lebanon cross-border tie-lines, parallel 400/230 kV autotransformers, and companion @modelscript/psse-std-lib 50 Hz dynamic models.",
     viewLabel: "PSS/E Geographic Single-Line Power Flow Diagram, Heatmap & Transient Stability",
-    code: `0, 100.0, 35, 0, 1, 50.0 / Syrian 400/230 kV National Grid (Synthetic GeoJSON Topology)
-SYRIAN ARAB REPUBLIC 400/230 KV BACKBONE & CROSS-BORDER INTERCONNECTIONS
-APPROXIMATE SYNTHETIC MODEL FROM GEOJSON COORDINATES - NOT OPERATIONAL DATA
-101, 'DEIR_ALI_400', 400.000, 3, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
-102, 'DAMASCUS_400', 400.000, 1, 1, 1, 1, 1.01500, 0.0000, 1.05, 0.95, 1.10, 0.90
-103, 'ADRAA_400   ', 400.000, 2, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
-104, 'NASRIEH_400 ', 400.000, 2, 1, 1, 1, 1.02500, 0.0000, 1.05, 0.95, 1.10, 0.90
-105, 'HOMS_400    ', 400.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
-106, 'HAMA_400    ', 400.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
-107, 'ZAYZOUN_400 ', 400.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
-108, 'ALEPPO_400  ', 400.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
-109, 'PALMYRA_400 ', 400.000, 1, 1, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
-110, 'DEIRZOR_400 ', 400.000, 1, 1, 1, 1, 0.99000, 0.0000, 1.05, 0.95, 1.10, 0.90
-201, 'DARAA_230   ', 230.000, 1, 1, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
-202, 'DAMASCUS_230', 230.000, 1, 1, 1, 1, 1.01000, 0.0000, 1.05, 0.95, 1.10, 0.90
-206, 'HAMA_230    ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
-208, 'ALEPPO_230  ', 230.000, 1, 1, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
-210, 'DEIRZOR_230 ', 230.000, 1, 1, 1, 1, 0.98500, 0.0000, 1.05, 0.95, 1.10, 0.90
-211, 'BANIYAS_230 ', 230.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
-212, 'TARTUS_230  ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
-213, 'LATAKIA_230 ', 230.000, 1, 1, 1, 1, 1.00500, 0.0000, 1.05, 0.95, 1.10, 0.90
-214, 'THAWRA_230  ', 230.000, 2, 1, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
-215, 'RAQQA_230   ', 230.000, 1, 1, 1, 1, 0.99000, 0.0000, 1.05, 0.95, 1.10, 0.90
-216, 'HASAKAH_230 ', 230.000, 1, 1, 1, 1, 0.96000, 0.0000, 1.05, 0.95, 1.10, 0.90
-217, 'QAMISHLI_230', 230.000, 1, 1, 1, 1, 0.94500, 0.0000, 1.05, 0.95, 1.10, 0.90
-218, 'SWEDIEH_230 ', 230.000, 2, 1, 1, 1, 0.98500, 0.0000, 1.05, 0.95, 1.10, 0.90
-301, 'AMMAN_N_400 ', 400.000, 2, 2, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
-302, 'IRBID_230   ', 230.000, 1, 2, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
-401, 'BIRECIK_400 ', 400.000, 2, 3, 1, 1, 1.02000, 0.0000, 1.05, 0.95, 1.10, 0.90
-501, 'ZAHLE_400   ', 400.000, 1, 4, 1, 1, 1.00000, 0.0000, 1.05, 0.95, 1.10, 0.90
-502, 'TRIPOLI_230 ', 230.000, 1, 4, 1, 1, 0.99500, 0.0000, 1.05, 0.95, 1.10, 0.90
-0 / END OF BUS DATA, BEGIN LOAD DATA
-101, '1 ', 1, 1, 1, 40.000, 12.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-102, '1 ', 1, 1, 1, 240.000, 75.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-103, '1 ', 1, 1, 1, 55.000, 18.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-104, '1 ', 1, 1, 1, 30.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-105, '1 ', 1, 1, 1, 250.000, 80.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-106, '1 ', 1, 1, 1, 110.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-107, '1 ', 1, 1, 1, 35.000, 12.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-108, '1 ', 1, 1, 1, 310.000, 95.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-109, '1 ', 1, 1, 1, 65.000, 22.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-110, '1 ', 1, 1, 1, 90.000, 30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-201, '1 ', 1, 1, 1, 95.000, 30.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-202, '1 ', 1, 1, 1, 210.000, 65.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-206, '1 ', 1, 1, 1, 130.000, 40.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-208, '1 ', 1, 1, 1, 210.000, 65.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-210, '1 ', 1, 1, 1, 110.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-211, '1 ', 1, 1, 1, 45.000, 15.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-212, '1 ', 1, 1, 1, 115.000, 35.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-213, '1 ', 1, 1, 1, 155.000, 48.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-214, '1 ', 1, 1, 1, 30.000, 10.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-215, '1 ', 1, 1, 1, 135.000, 45.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-216, '1 ', 1, 1, 1, 145.000, 50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-217, '1 ', 1, 1, 1, 155.000, 55.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-218, '1 ', 1, 1, 1, 40.000, 15.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-301, '1 ', 1, 2, 1, 180.000, 50.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-302, '1 ', 1, 2, 1, 45.000, 14.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-401, '1 ', 1, 3, 1, 160.000, 45.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-501, '1 ', 1, 4, 1, 90.000, 28.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-502, '1 ', 1, 4, 1, 65.000, 20.000, 0.0, 0.0, 0.0, 0.0, 1, 1, 0
-0 / END OF LOAD DATA, BEGIN FIXED SHUNT DATA
-0 / END OF FIXED SHUNT DATA, BEGIN GENERATOR DATA
-101, '1 ', 520.000, 0.000, 400.0, -250.0, 1.0250, 0, 0, 800.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 750.0, 100.0, 1, 1.0
-103, '1 ', 480.000, 0.000, 280.0, -180.0, 1.0250, 0, 0, 600.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 550.0, 80.0, 1, 1.0
-104, '1 ', 350.000, 0.000, 220.0, -140.0, 1.0250, 0, 0, 450.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 420.0, 60.0, 1, 1.0
-107, '1 ', 420.000, 0.000, 240.0, -150.0, 1.0200, 0, 0, 500.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 480.0, 60.0, 1, 1.0
-211, '1 ', 560.000, 0.000, 300.0, -180.0, 1.0200, 0, 0, 650.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 620.0, 80.0, 1, 1.0
-214, '1 ', 480.000, 0.000, 260.0, -150.0, 1.0200, 0, 0, 650.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 600.0, 50.0, 1, 1.0
-218, '1 ', 110.000, 0.000, 120.0, -40.0, 0.9950, 0, 0, 180.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 150.0, 20.0, 1, 1.0
-301, '1 ', 260.000, 0.000, 200.0, -120.0, 1.0200, 0, 0, 500.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 450.0, 50.0, 1, 1.0
-401, '1 ', 290.000, 0.000, 180.0, -100.0, 1.0200, 0, 0, 450.0, 0.0, 0.2000, 0.0, 0.0, 1.0, 1, 100.0, 400.0, 40.0, 1, 1.0
-0 / END OF GENERATOR DATA, BEGIN BRANCH DATA
-302, 201, '1 ', 0.00372, 0.01846, 0.04076, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.6, 1, 1.0
-301, 101, '1 ', 0.00608, 0.03117, 0.92458, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 152.1, 1, 1.0
-102, 101, '1 ', 0.00103, 0.00530, 0.15716, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 25.8, 1, 1.0
-202, 201, '1 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
-202, 201, '2 ', 0.01459, 0.07244, 0.15997, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 100.6, 1, 1.0
-101, 103, '1 ', 0.00165, 0.00847, 0.25117, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 41.3, 1, 1.0
-104, 103, '1 ', 0.00067, 0.00341, 0.10110, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 16.6, 1, 1.0
-105, 103, '1 ', 0.00514, 0.02637, 0.78197, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 128.6, 1, 1.0
-105, 102, '1 ', 0.00573, 0.02937, 0.87116, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 143.3, 1, 1.0
-105, 109, '1 ', 0.00578, 0.02962, 0.87835, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.5, 1, 1.0
-110, 109, '1 ', 0.00765, 0.03919, 1.16221, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 191.2, 1, 1.0
-210, 215, '1 ', 0.01804, 0.08958, 0.19783, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.4, 1, 1.0
-214, 215, '1 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
-214, 215, '2 ', 0.00630, 0.03130, 0.06913, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 43.5, 1, 1.0
-210, 216, '1 ', 0.02039, 0.10124, 0.22357, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 140.6, 1, 1.0
-215, 216, '1 ', 0.02425, 0.12040, 0.26589, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 167.2, 1, 1.0
-218, 216, '1 ', 0.01968, 0.09770, 0.21576, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 135.7, 1, 1.0
-218, 217, '1 ', 0.01216, 0.06037, 0.13333, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 83.9, 1, 1.0
-216, 217, '1 ', 0.01080, 0.05364, 0.11846, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 74.5, 1, 1.0
-105, 106, '1 ', 0.00182, 0.00932, 0.27628, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 45.4, 1, 1.0
-105, 106, '2 ', 0.00182, 0.00932, 0.27628, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 45.4, 1, 1.0
-211, 206, '1 ', 0.01044, 0.05182, 0.11443, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 72.0, 1, 1.0
-211, 206, '2 ', 0.01044, 0.05182, 0.11443, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 72.0, 1, 1.0
-211, 212, '1 ', 0.00535, 0.02657, 0.05868, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 36.9, 1, 1.0
-211, 212, '2 ', 0.00535, 0.02657, 0.05868, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 36.9, 1, 1.0
-211, 213, '1 ', 0.00578, 0.02868, 0.06335, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 39.8, 1, 1.0
-211, 213, '2 ', 0.00578, 0.02868, 0.06335, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 39.8, 1, 1.0
-106, 107, '1 ', 0.00307, 0.01571, 0.46592, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 76.6, 1, 1.0
-106, 108, '1 ', 0.00496, 0.02543, 0.75432, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 124.1, 1, 1.0
-107, 108, '1 ', 0.00354, 0.01815, 0.53843, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 88.6, 1, 1.0
-214, 208, '1 ', 0.02101, 0.10431, 0.23034, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.9, 1, 1.0
-214, 208, '2 ', 0.02101, 0.10431, 0.23034, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 144.9, 1, 1.0
-401, 108, '1 ', 0.00476, 0.02438, 0.72301, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 118.9, 1, 1.0
-212, 502, '1 ', 0.00892, 0.04429, 0.09781, 320.0, 350.0, 385.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 61.5, 1, 1.0
-102, 501, '1 ', 0.00212, 0.01089, 0.32289, 900.0, 990.0, 1080.0, 0.0, 0.0, 0.0, 0.0, 1, 1, 53.1, 1, 1.0
-0 / END OF BRANCH DATA, BEGIN TRANSFORMER DATA
-102, 202, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DAMASCUS_400_230', 1, 1, 1.0
-0.00080, 0.01500, 100.0
-1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.0000, 230.000
-106, 206, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_HAMA_400_230', 1, 1, 1.0
-0.00080, 0.01800, 100.0
-1.0000, 400.000, 0.0, 600.0, 660.0, 720.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.0000, 230.000
-108, 208, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_ALEPPO_400_230', 1, 1, 1.0
-0.00080, 0.01500, 100.0
-1.0000, 400.000, 0.0, 750.0, 825.0, 900.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.0000, 230.000
-110, 210, 0, '1 ', 1, 1, 1, 0.0, 0.0, 2, 'TX_DEIRZOR_400_230', 1, 1, 1.0
-0.00080, 0.02500, 100.0
-1.0000, 400.000, 0.0, 450.0, 495.0, 540.0, 0, 0, 1.1, 0.9, 1.1, 0.9, 33, 0, 0.0, 0.0
-1.0000, 230.000
-0 / END OF TRANSFORMER DATA, BEGIN AREA DATA
-1, 101, 0.0, 10.0, 'SYRIA_GRID'
-2, 301, 0.0, 10.0, 'JORDAN_NEPCO'
-3, 401, 0.0, 10.0, 'TURKEY_TEIAS'
-4, 501, 0.0, 10.0, 'LEBANON_EDL'
-0 / END OF AREA DATA, BEGIN TWO-TERMINAL DC DATA
-0 / END OF TWO-TERMINAL DC DATA, BEGIN VSC DC LINE DATA
-0 / END OF VSC DC LINE DATA, BEGIN IMPEDANCE CORRECTION DATA
-0 / END OF IMPEDANCE CORRECTION DATA, BEGIN MULTI-TERMINAL DC DATA
-0 / END OF MULTI-TERMINAL DC DATA, BEGIN MULTI-SECTION LINE DATA
-0 / END OF MULTI-SECTION LINE DATA, BEGIN ZONE DATA
-1, 'SYRIA_BACKBONE'
-0 / END OF ZONE DATA, BEGIN INTER-AREA TRANSFER DATA
-0 / END OF INTER-AREA TRANSFER DATA, BEGIN OWNER DATA
-1, 'PEET_SYRIA'
-0 / END OF OWNER DATA, BEGIN FACTS DEVICE DATA
-0 / END OF FACTS DEVICE DATA, BEGIN SWITCHED SHUNT DATA
-109, 1, 2, 1, 1.030, 0.980, 0, 100.0, '', -60.0, 1, -30.0
-0 / END OF SWITCHED SHUNT DATA, BEGIN GNE DATA
-0 / END OF GNE DATA, BEGIN SUBSTATION DATA
-1, 'Daraa', 32.6237, 36.1096, 100.0000
-1, 'N_201', 201, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-2, 'Deir Ali', 33.2803, 36.3031, 100.0000
-1, 'N_101', 101, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-3, 'Damascus', 33.5127, 36.3104, 100.0000
-1, 'N_102', 102, 1
-2, 'N_202', 202, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-4, 'Adraa', 33.6072, 36.5148, 100.0000
-1, 'N_103', 103, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-5, 'Nasrieh', 33.7380, 36.6018, 100.0000
-1, 'N_104', 104, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-6, 'Homs', 34.7273, 36.7156, 100.0000
-1, 'N_105', 105, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-7, 'Palmyra', 34.5559, 38.2810, 100.0000
-1, 'N_109', 109, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-8, 'Deir Ez-Zor', 35.3302, 40.1534, 100.0000
-1, 'N_110', 110, 1
-2, 'N_210', 210, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-9, 'Raqqa', 35.9516, 39.0084, 100.0000
-1, 'N_215', 215, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-10, 'Thawra', 35.8573, 38.5594, 100.0000
-1, 'N_214', 214, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-11, 'Al-Hasakah', 36.5009, 40.7440, 100.0000
-1, 'N_216', 216, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-12, 'Swedieh', 36.9548, 42.1574, 100.0000
-1, 'N_218', 218, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-13, 'Qamishli', 37.0514, 41.2208, 100.0000
-1, 'N_217', 217, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-14, 'Hama', 35.1349, 36.7515, 100.0000
-1, 'N_106', 106, 1
-2, 'N_206', 206, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-15, 'Baniyas', 35.2213, 35.9667, 100.0000
-1, 'N_211', 211, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-16, 'Tartus', 34.8959, 35.8865, 100.0000
-1, 'N_212', 212, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-17, 'Latakia', 35.5169, 35.7867, 100.0000
-1, 'N_213', 213, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-18, 'Zayzoun', 35.7382, 36.3607, 100.0000
-1, 'N_107', 107, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-19, 'Aleppo', 36.1994, 37.1630, 100.0000
-1, 'N_108', 108, 1
-2, 'N_208', 208, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-20, 'Irbid', 32.5546, 35.8485, 100.0000
-1, 'N_302', 302, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-21, 'Amman', 31.9507, 35.9231, 100.0000
-1, 'N_301', 301, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-22, 'Birecik', 37.0282, 37.9791, 100.0000
-1, 'N_401', 401, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-23, 'Tripoli', 34.4454, 35.8227, 100.0000
-1, 'N_502', 502, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-24, 'Zahle', 33.8472, 35.9007, 100.0000
-1, 'N_501', 501, 1
-0 / END OF SUBSTATION NODE DATA
-0 / END OF SWITCHING DEVICE DATA
-0 / END OF SUBSTATION TERMINALS
-0 / END OF SUBSTATION DATA, BEGIN INDUCTION MACHINE DATA
-0 / END OF INDUCTION MACHINE DATA
-Q`,
+    code: SYRIA_GRID_400KV_RAW,
     companionFiles: [
       {
         filename: "SyriaGrid400kV.dyr",
         langSlug: "psse",
         code: `// @modelscript/psse-std-lib IEEE 50 Hz Dynamic Models for SyriaGrid400kV.raw
-101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 2.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
+101 'GENROU' 1  6.80 0.035 0.60 0.055 5.20 10.0 1.85 1.75 0.25 0.45 0.18 0.12 0.10 0.35 /
 101 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 101 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+103 'GENROU' 1  6.20 0.035 0.55 0.050 4.80 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 103 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 103 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+104 'GENROU' 1  6.00 0.035 0.55 0.050 4.50 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 104 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 104 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 2.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
+107 'GENROU' 1  6.10 0.035 0.55 0.050 4.60 10.0 1.80 1.70 0.26 0.46 0.19 0.13 0.10 0.32 /
 107 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 107 'TGOV1'  1  0.05 0.48 1.05 0.10 1.0 2.8 0.0 /
-211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 2.0 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
+211 'GENROU' 1  6.40 0.035 0.58 0.052 5.00 10.0 1.82 1.72 0.25 0.45 0.18 0.12 0.10 0.34 /
 211 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 211 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 2.0 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
+214 'GENROU' 1  5.50 0.040 0.50 0.050 3.80 10.0 1.40 1.20 0.30 0.55 0.22 0.15 0.12 0.30 /
 214 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 214 'TGOV1'  1  0.06 0.55 1.05 0.12 1.0 3.2 0.0 /
-218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 2.0 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
+218 'GENROU' 1  5.20 0.040 0.50 0.050 3.20 10.0 1.75 1.65 0.28 0.48 0.19 0.13 0.10 0.30 /
 218 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 218 'TGOV1'  1  0.05 0.45 1.05 0.10 1.0 2.6 0.0 /
-301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 2.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+301 'GENROU' 1  6.50 0.035 0.60 0.055 6.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
 301 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 301 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /
-401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 2.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
+401 'GENROU' 1  7.00 0.035 0.60 0.055 8.00 10.0 1.80 1.70 0.25 0.45 0.18 0.12 0.10 0.35 /
 401 'ESST4B' 1  0.02 10.0 10.0 4.5 -3.5 0.02 1.0 0.0 4.5 -3.5 0.0 5.0 0.0 8.0 0.10 0.0 0.0 /
 401 'TGOV1'  1  0.05 0.50 1.05 0.10 1.0 3.0 0.0 /`,
       },
@@ -10070,11 +10892,15 @@ const SHIKI_LANG_OVERRIDES: Record<string, string> = {
   plcopen: "pascal",
 };
 
+const MAX_HIGHLIGHTED_LINES = 300;
+
 function renderHighlightedLines(highlighter: Highlighter, slug: string, code: string): string[] {
+  const lines = code.split("\n");
+  const cappedCode = lines.length > MAX_HIGHLIGHTED_LINES ? lines.slice(0, MAX_HIGHLIGHTED_LINES).join("\n") : code;
   const targetLang = SHIKI_LANG_OVERRIDES[slug] ?? slug;
   const loaded = highlighter.getLoadedLanguages();
   const lang = loaded.includes(targetLang) ? targetLang : "text";
-  const { tokens } = highlighter.codeToTokens(code, {
+  const { tokens } = highlighter.codeToTokens(cappedCode, {
     lang: lang as any,
     themes: { light: "github-light", dark: "github-dark" },
   });

@@ -11,8 +11,21 @@ import type {
   VerilogDiagnostic,
   VerilogExpr,
   VerilogModule,
+  VerilogRelatedLocation,
   VerilogStmt,
 } from "../types.js";
+
+function spanToRelated(message: string, span?: SourceSpan): VerilogRelatedLocation | undefined {
+  if (!span) return undefined;
+  return {
+    message,
+    ...(span.endOffset > span.startOffset ? { startOffset: span.startOffset, endOffset: span.endOffset } : {}),
+    line: span.line,
+    col: span.column,
+    endLine: span.line,
+    endCol: span.column + Math.max(1, span.endOffset - span.startOffset),
+  };
+}
 
 export { VerilogErrorCode };
 
@@ -219,6 +232,13 @@ export function lintVerilog(design: VerilogDesign): VerilogDiagnostic[] {
   for (const mod of design.modules) {
     // 1. Duplicate ports/nets/parameters (VLOG2001 / VLOG2002)
     for (const dup of mod.duplicateDecls) {
+      const origSpan =
+        dup.kind === "port"
+          ? mod.ports.get(dup.name)?.span
+          : dup.kind === "parameter"
+            ? mod.parameters.get(dup.name)?.span
+            : mod.nets.get(dup.name)?.span;
+      const prevRel = spanToRelated(`Previous declaration of '${dup.name}'.`, origSpan);
       if (dup.kind === "port") {
         diagnostics.push({
           code: VerilogErrorCode.DUPLICATE_PORT.code,
@@ -231,6 +251,7 @@ export function lintVerilog(design: VerilogDesign): VerilogDiagnostic[] {
           column: dup.span.column,
           startOffset: dup.span.startOffset,
           endOffset: dup.span.endOffset,
+          ...(prevRel ? { relatedInformation: [prevRel] } : {}),
         });
       } else {
         diagnostics.push({
@@ -244,6 +265,7 @@ export function lintVerilog(design: VerilogDesign): VerilogDiagnostic[] {
           column: dup.span.column,
           startOffset: dup.span.startOffset,
           endOffset: dup.span.endOffset,
+          ...(prevRel ? { relatedInformation: [prevRel] } : {}),
         });
       }
     }
@@ -300,14 +322,14 @@ export function lintVerilog(design: VerilogDesign): VerilogDiagnostic[] {
     };
 
     // Track drivers per net/reg for VLOG4002
-    const driverCounts = new Map<string, { count: number; span: SourceSpan }>();
+    const driverCounts = new Map<string, { count: number; span: SourceSpan; firstSpan: SourceSpan }>();
     const recordDriver = (name: string, span: SourceSpan): void => {
       const prev = driverCounts.get(name);
       if (prev) {
         prev.count += 1;
         prev.span = span;
       } else {
-        driverCounts.set(name, { count: 1, span });
+        driverCounts.set(name, { count: 1, span, firstSpan: span });
       }
     };
 
@@ -457,6 +479,7 @@ export function lintVerilog(design: VerilogDesign): VerilogDiagnostic[] {
     // VLOG4002: Multiple drivers on non-tri net
     for (const [netName, info] of driverCounts) {
       if (info.count > 1 && !isTriNet(netName, mod)) {
+        const firstRel = spanToRelated(`First driver of net '${netName}'.`, info.firstSpan);
         diagnostics.push({
           code: VerilogErrorCode.MULTIPLE_DRIVERS.code,
           rule: VerilogErrorCode.MULTIPLE_DRIVERS.rule,
@@ -468,6 +491,7 @@ export function lintVerilog(design: VerilogDesign): VerilogDiagnostic[] {
           column: info.span.column,
           startOffset: info.span.startOffset,
           endOffset: info.span.endOffset,
+          ...(firstRel ? { relatedInformation: [firstRel] } : {}),
         });
       }
     }

@@ -11,6 +11,76 @@
 import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync, type SyntaxNode } from "../src-gen/bindings.js";
 
+export interface CFieldDef {
+  type: string;
+  name: string;
+  isAnonymous?: boolean | undefined;
+  isPointer?: boolean | undefined;
+  pointerDepth?: number | undefined;
+  arraySize?: number | undefined;
+  arrayDims?: number[] | undefined;
+  bitWidth?: number | undefined;
+  isFunctionPointer?: boolean | undefined;
+  alignOverride?: number | undefined;
+  alignOverrideType?: string | undefined;
+}
+
+export interface CInitItem {
+  field?: string | undefined;
+  index?: number | undefined;
+  expr?: CExpr | undefined;
+  nested?: CInitItem[] | undefined;
+}
+
+export interface CStructDef {
+  isUnion: boolean;
+  name: string;
+  fields: CFieldDef[];
+}
+
+export interface CTypedefDef {
+  alias: string;
+  targetType: string;
+  isPointer?: boolean | undefined;
+  pointerDepth?: number | undefined;
+  isFunctionPointer?: boolean | undefined;
+}
+
+export interface CProgramTypeMetadata {
+  structs: Map<string, CStructDef>;
+  typedefs: Map<string, CTypedefDef>;
+  enums: Map<string, number>;
+}
+
+const programTypeMetadataMap = new WeakMap<CStmt[], CProgramTypeMetadata>();
+
+/**
+ * Returns struct/union, typedef, and enum definitions collected when parsing `stmts`.
+ */
+export function getCProgramTypeMetadata(stmts: CStmt[]): CProgramTypeMetadata | undefined {
+  return programTypeMetadataMap.get(stmts);
+}
+
+/**
+ * Merges struct/union, typedef, and enum metadata from multiple translation-unit
+ * AST arrays onto a combined AST array (used by multi-file workspace linking).
+ */
+export function mergeCProgramTypeMetadata(targetAst: CStmt[], sourceAsts: readonly CStmt[][]): void {
+  const merged: CProgramTypeMetadata = {
+    structs: new Map(),
+    typedefs: new Map(),
+    enums: new Map(),
+  };
+  for (const src of sourceAsts) {
+    const meta = programTypeMetadataMap.get(src);
+    if (!meta) continue;
+    for (const [k, v] of meta.structs) merged.structs.set(k, v);
+    for (const [k, v] of meta.typedefs) merged.typedefs.set(k, v);
+    for (const [k, v] of meta.enums) merged.enums.set(k, v);
+  }
+  programTypeMetadataMap.set(targetAst, merged);
+}
+
 export interface CSwitchCase {
   values: CExpr[];
   isDefault?: boolean | undefined;
@@ -27,7 +97,10 @@ export type CStmt =
         | { type: "var"; name: string }
         | { type: "subscript"; arrayName: string; indexExpr: CExpr }
         | { type: "port"; portName: string }
-        | { type: "deref"; pointerName: string };
+        | { type: "deref"; pointerName: string }
+        | { type: "member"; object: CExpr; field: string; isArrow: boolean }
+        | { type: "derefExpr"; expr: CExpr }
+        | { type: "subscriptExpr"; base: CExpr; indexExpr: CExpr };
       op: "=" | "+=" | "-=" | "*=" | "/=";
       expr: CExpr;
       line?: number | undefined;
@@ -39,9 +112,16 @@ export type CStmt =
       name: string;
       isPointer?: boolean | undefined;
       pointerDepth?: number | undefined;
+      isFunctionPointer?: boolean | undefined;
+      isExtern?: boolean | undefined;
       arraySize?: number | undefined;
+      arrayDims?: number[] | undefined;
+      vlaSizeExpr?: CExpr | undefined;
+      alignOverride?: number | undefined;
+      alignOverrideType?: string | undefined;
       init?: CExpr | undefined;
       initElements?: CExpr[] | undefined;
+      initItems?: CInitItem[] | undefined;
       line?: number | undefined;
       col?: number | undefined;
     }
@@ -57,11 +137,19 @@ export type CStmt =
       kind: "switch";
       expr: CExpr;
       cases: CSwitchCase[];
+      nestedCases?: { label: string; values: CExpr[]; isDefault: boolean }[] | undefined;
       line?: number | undefined;
       col?: number | undefined;
     }
   | {
       kind: "while";
+      condition: CExpr;
+      body: CStmt[];
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "doWhile";
       condition: CExpr;
       body: CStmt[];
       line?: number | undefined;
@@ -84,6 +172,12 @@ export type CStmt =
       col?: number | undefined;
     }
   | {
+      kind: "expr";
+      expr: CExpr;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
       kind: "return";
       expr?: CExpr | undefined;
       line?: number | undefined;
@@ -100,17 +194,69 @@ export type CStmt =
       col?: number | undefined;
     }
   | {
+      kind: "label";
+      name: string;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "goto";
+      target: string;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
       kind: "block";
       body: CStmt[];
       line: number;
       col?: number | undefined;
     }
   | {
+      kind: "structDef";
+      isUnion: boolean;
+      name: string;
+      fields: CFieldDef[];
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "enumDef";
+      name?: string | undefined;
+      values: { name: string; value?: number | CExpr | undefined }[];
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "typedef";
+      alias: string;
+      targetType: string;
+      isPointer?: boolean | undefined;
+      pointerDepth?: number | undefined;
+      isFunctionPointer?: boolean | undefined;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
       kind: "func";
       returnType: string;
       name: string;
-      params: { type: string; name: string; isPointer?: boolean | undefined; pointerDepth?: number | undefined }[];
+      params: {
+        type: string;
+        name: string;
+        isPointer?: boolean | undefined;
+        pointerDepth?: number | undefined;
+        isFunctionPointer?: boolean | undefined;
+      }[];
+      isVariadic?: boolean | undefined;
+      returnsFnPtr?: boolean | undefined;
       body: CStmt[];
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "staticAssert";
+      condition: CExpr;
+      message?: string | undefined;
       line?: number | undefined;
       col?: number | undefined;
     };
@@ -128,7 +274,14 @@ export type CExpr =
   | { kind: "var"; name: string; line?: number | undefined; col?: number | undefined }
   | { kind: "port"; portName: string; line?: number | undefined; col?: number | undefined }
   | { kind: "special"; name: "TIME" | "DT" | "FIRST_STEP"; line?: number | undefined; col?: number | undefined }
-  | { kind: "subscript"; arrayName: string; indexExpr: CExpr; line?: number | undefined; col?: number | undefined }
+  | {
+      kind: "subscript";
+      arrayName: string;
+      baseExpr?: CExpr | undefined;
+      indexExpr: CExpr;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
   | {
       kind: "binary";
       op:
@@ -157,6 +310,14 @@ export type CExpr =
     }
   | { kind: "unary"; op: "!" | "-" | "~" | "+"; expr: CExpr; line?: number | undefined; col?: number | undefined }
   | {
+      kind: "update";
+      op: "++" | "--";
+      prefix: boolean;
+      target: CExpr;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
       kind: "ternary";
       cond: CExpr;
       thenExpr: CExpr;
@@ -168,6 +329,14 @@ export type CExpr =
       kind: "cast";
       targetType: string;
       expr: CExpr;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "sizeof";
+      targetType?: string | undefined;
+      targetExpr?: CExpr | undefined;
+      fallbackSize?: number | undefined;
       line?: number | undefined;
       col?: number | undefined;
     }
@@ -193,7 +362,43 @@ export type CExpr =
       col?: number | undefined;
     }
   | { kind: "call"; callee: string; args: CExpr[]; line?: number | undefined; col?: number | undefined }
-  | { kind: "math"; func: string; args: CExpr[]; line?: number | undefined; col?: number | undefined };
+  | { kind: "indirectCall"; calleeExpr: CExpr; args: CExpr[]; line?: number | undefined; col?: number | undefined }
+  | { kind: "math"; func: string; args: CExpr[]; line?: number | undefined; col?: number | undefined }
+  | {
+      kind: "compoundLiteral";
+      targetType: string;
+      initItems: CInitItem[];
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "assignExpr";
+      target: CExpr;
+      op: "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "<<=" | ">>=";
+      value: CExpr;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "comma";
+      exprs: CExpr[];
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "alignof";
+      targetType?: string | undefined;
+      targetExpr?: CExpr | undefined;
+      line?: number | undefined;
+      col?: number | undefined;
+    }
+  | {
+      kind: "generic";
+      controlExpr: CExpr;
+      associations: { typeName?: string | undefined; isDefault?: boolean | undefined; expr: CExpr }[];
+      line?: number | undefined;
+      col?: number | undefined;
+    };
 
 // =============================================================================
 // Tokenizer
@@ -233,6 +438,7 @@ const C_KEYWORDS = new Set([
   "while",
   "do",
   "for",
+  "goto",
   "return",
   "break",
   "continue",
@@ -262,9 +468,13 @@ const C_TYPES = new Set([
   "uint8_t",
   "uint16_t",
   "uint32_t",
+  "uint64_t",
   "int8_t",
   "int16_t",
   "int32_t",
+  "int64_t",
+  "float32_t",
+  "float64_t",
   "real_T",
   "time_T",
 ]);
@@ -1659,9 +1869,87 @@ function estimateSizeofType(typeStr: string): number {
   return 4;
 }
 
+function evalStaticIntExpr(expr: CExpr, enums: ReadonlyMap<string, number>): number | undefined {
+  switch (expr.kind) {
+    case "number":
+      return Math.trunc(expr.value);
+    case "boolean":
+      return expr.value ? 1 : 0;
+    case "var":
+      return enums.get(expr.name);
+    case "unary": {
+      const inner = evalStaticIntExpr(expr.expr, enums);
+      if (inner === undefined) return undefined;
+      if (expr.op === "-") return -inner;
+      if (expr.op === "+") return +inner;
+      if (expr.op === "~") return ~inner;
+      if (expr.op === "!") return inner === 0 ? 1 : 0;
+      return inner;
+    }
+    case "binary": {
+      const l = evalStaticIntExpr(expr.left, enums);
+      const r = evalStaticIntExpr(expr.right, enums);
+      if (l === undefined || r === undefined) return undefined;
+      switch (expr.op) {
+        case "+":
+          return l + r;
+        case "-":
+          return l - r;
+        case "*":
+          return l * r;
+        case "/":
+          return r !== 0 ? Math.trunc(l / r) : undefined;
+        case "%":
+          return r !== 0 ? l % r : undefined;
+        case "<<":
+          return l << r;
+        case ">>":
+          return l >> r;
+        case "&":
+          return l & r;
+        case "|":
+          return l | r;
+        case "^":
+          return l ^ r;
+        case "==":
+          return l === r ? 1 : 0;
+        case "!=":
+          return l !== r ? 1 : 0;
+        case "<":
+          return l < r ? 1 : 0;
+        case "<=":
+          return l <= r ? 1 : 0;
+        case ">":
+          return l > r ? 1 : 0;
+        case ">=":
+          return l >= r ? 1 : 0;
+        case "&&":
+          return l !== 0 && r !== 0 ? 1 : 0;
+        case "||":
+          return l !== 0 || r !== 0 ? 1 : 0;
+      }
+      break;
+    }
+    default:
+      return undefined;
+  }
+}
+
 class CCstLowerer {
   private readonly knownTypedefs = new Set<string>(DEFAULT_KNOWN_TYPEDEFS);
   private readonly fakeCastNodes = new WeakSet<CExpr>();
+  private readonly metadata: CProgramTypeMetadata = {
+    structs: new Map<string, CStructDef>(),
+    typedefs: new Map<string, CTypedefDef>(),
+    enums: new Map<string, number>(),
+  };
+  private anonStructCounter = 0;
+  private switchCounter = 0;
+  private readonly switchCaseStack: {
+    switchId: number;
+    seq: number;
+    entries: { label: string; values: CExpr[]; isDefault: boolean }[];
+  }[] = [];
 
   public lowerRoot(root: SyntaxNode): CStmt[] {
     const out: CStmt[] = [];
@@ -1674,7 +1962,123 @@ class CCstLowerer {
         out.push(...this.lowerStatementOrDecl(child));
       }
     }
+    programTypeMetadataMap.set(out, this.metadata);
     return out;
+  }
+
+  private extractAlignasOverride(node: SyntaxNode): { alignOverride?: number; alignOverrideType?: string } {
+    const spec = node.namedChildren.find((c) => c.type === "AlignasSpecifier");
+    if (!spec) return {};
+    const arg = spec.childForFieldName("alignment") ?? spec.namedChildren[0] ?? null;
+    if (!arg) return {};
+    if (arg.type === "TypeName") {
+      return { alignOverrideType: this.extractTypeNameInfo(arg).typeText };
+    }
+    const val = evalStaticIntExpr(this.lowerExpr(arg), this.metadata.enums);
+    return val !== undefined && val > 0 ? { alignOverride: val } : {};
+  }
+
+  private lowerStaticAssert(node: SyntaxNode): CStmt {
+    const { line, col } = cstPos(node);
+    const condNode = node.childForFieldName("condition") ?? node.namedChildren[0] ?? null;
+    const msgNode =
+      node.childForFieldName("message") ?? node.namedChildren.find((c) => c.type === "STRING_LITERAL") ?? null;
+    const rawMsg = msgNode?.text.trim();
+    const message = rawMsg && rawMsg.length >= 2 ? rawMsg.slice(1, -1) : undefined;
+    return {
+      kind: "staticAssert",
+      condition: condNode ? this.lowerExpr(condNode) : { kind: "number", value: 1, line, col },
+      ...(message !== undefined ? { message } : {}),
+      line,
+      col,
+    };
+  }
+
+  private registerStructOrUnionFromSpec(specNode: SyntaxNode): string | undefined {
+    const isUnion = specNode.type === "UnionSpecifier";
+    const nameNode = specNode.childForFieldName("name");
+    const rawName = nameNode?.text.trim();
+    const bodyNode = specNode.childForFieldName("body") ?? null;
+    const prefix = isUnion ? "union" : "struct";
+    const tag = rawName ? `${prefix} ${rawName}` : `${prefix} __anon_${++this.anonStructCounter}`;
+
+    if (bodyNode) {
+      const fields: CFieldDef[] = [];
+      for (const fieldDecl of bodyNode.namedChildren) {
+        if (fieldDecl.type !== "StructFieldDeclaration") continue;
+        const fieldTypeSpec =
+          fieldDecl.childForFieldName("type") ??
+          fieldDecl.namedChildren.find((c) => c.type === "TypeSpecifier") ??
+          null;
+        const fieldBaseType = this.extractTypeSpecifierText(fieldTypeSpec);
+        const fieldAlign = this.extractAlignasOverride(fieldDecl);
+        const declList =
+          fieldDecl.childForFieldName("declarators") ??
+          fieldDecl.namedChildren.find((c) => c.type === "StructDeclaratorList") ??
+          null;
+        if (!declList) {
+          if (fieldBaseType.startsWith("struct ") || fieldBaseType.startsWith("union ")) {
+            fields.push({ type: fieldBaseType, name: "", isAnonymous: true });
+          }
+          continue;
+        }
+        for (const sDecl of declList.namedChildren) {
+          if (sDecl.type !== "StructDeclarator") continue;
+          const dNode = sDecl.namedChildren.find((c) => c.type === "Declarator") ?? null;
+          const colonIdx = sDecl.children.findIndex((c) => !c.isNamed && c.text.trim() === ":");
+          const bitWidthNode =
+            colonIdx >= 0 ? (sDecl.children.slice(colonIdx + 1).find((c) => c.isNamed) ?? null) : null;
+          const bitWidth = bitWidthNode
+            ? evalStaticIntExpr(this.lowerExpr(bitWidthNode), this.metadata.enums)
+            : undefined;
+          if (!dNode) {
+            if (bitWidth !== undefined) {
+              fields.push({ type: fieldBaseType, name: "", bitWidth });
+            }
+            continue;
+          }
+          const info = this.unwrapDeclarator(dNode);
+          const fieldDims: number[] = [];
+          const slots = info.arrayDimSlots.length > 0 ? info.arrayDimSlots : info.arrayDimExprNodes;
+          for (const szNode of slots) {
+            const val = szNode ? evalStaticIntExpr(this.lowerExpr(szNode), this.metadata.enums) : 0;
+            fieldDims.push(val !== undefined ? Math.max(0, val) : 0);
+          }
+          fields.push({
+            type: fieldBaseType,
+            name: info.name,
+            ...(info.pointerDepth > 0 ? { isPointer: true, pointerDepth: info.pointerDepth } : {}),
+            ...(info.isFunctionPointer ? { isFunctionPointer: true } : {}),
+            ...(fieldDims.length > 0 ? { arraySize: fieldDims[0], arrayDims: fieldDims } : {}),
+            ...(bitWidth !== undefined ? { bitWidth } : {}),
+            ...(fieldAlign.alignOverride !== undefined ? { alignOverride: fieldAlign.alignOverride } : {}),
+            ...(fieldAlign.alignOverrideType !== undefined ? { alignOverrideType: fieldAlign.alignOverrideType } : {}),
+          });
+        }
+      }
+      this.metadata.structs.set(tag, { isUnion, name: tag, fields });
+    }
+
+    return tag;
+  }
+
+  private registerEnumFromSpec(specNode: SyntaxNode): void {
+    const bodyNode = specNode.childForFieldName("body") ?? null;
+    if (!bodyNode) return;
+    let nextVal = 0;
+    for (const item of bodyNode.namedChildren) {
+      if (item.type !== "Enumerator") continue;
+      const nameNode = item.childForFieldName("name") ?? item.namedChildren[0] ?? null;
+      const name = nameNode?.text.trim();
+      if (!name) continue;
+      const valNode = item.childForFieldName("value") ?? null;
+      if (valNode) {
+        const evaluated = evalStaticIntExpr(this.lowerExpr(valNode), this.metadata.enums);
+        if (evaluated !== undefined) nextVal = evaluated;
+      }
+      this.metadata.enums.set(name, nextVal);
+      nextVal++;
+    }
   }
 
   private extractTypeSpecifierText(specNode: SyntaxNode | null): string {
@@ -1689,14 +2093,25 @@ class CCstLowerer {
         return this.extractTypeNameInfo(typeNameNode).typeText;
       }
       case "StructSpecifier": {
+        const body = inner.childForFieldName("body");
+        if (body) {
+          return this.registerStructOrUnionFromSpec(inner) ?? "struct";
+        }
         const nameNode = inner.childForFieldName("name");
         return nameNode ? `struct ${nameNode.text.trim()}` : "struct";
       }
       case "UnionSpecifier": {
+        const body = inner.childForFieldName("body");
+        if (body) {
+          return this.registerStructOrUnionFromSpec(inner) ?? "union";
+        }
         const nameNode = inner.childForFieldName("name");
         return nameNode ? `union ${nameNode.text.trim()}` : "union";
       }
       case "EnumSpecifier": {
+        if (inner.childForFieldName("body")) {
+          this.registerEnumFromSpec(inner);
+        }
         const nameNode = inner.childForFieldName("name");
         return nameNode ? `enum ${nameNode.text.trim()}` : "enum";
       }
@@ -1713,7 +2128,7 @@ class CCstLowerer {
     for (const child of node.children) {
       if (!child.isNamed && child.text === "*") {
         count++;
-      } else if (child.type === "FunctionPointerDeclarator") {
+      } else if (child.type === "FunctionPointerDeclarator" || child.type === "ArrayPointerDeclarator") {
         for (const sub of child.children) {
           if (!sub.isNamed && sub.text === "*") count++;
         }
@@ -1740,7 +2155,14 @@ class CCstLowerer {
 
     const baseType = this.extractTypeSpecifierText(ts);
     const ptrCount = this.countPointerStars(absDecl);
-    const typeText = ptrCount > 0 ? `${baseType} ${"*".repeat(ptrCount)}` : baseType;
+    let typeText = ptrCount > 0 ? `${baseType} ${"*".repeat(ptrCount)}` : baseType;
+    if (absDecl && absDecl.text.includes("[")) {
+      const bracketStart = absDecl.text.indexOf("[");
+      const arrSuffix = absDecl.text.slice(bracketStart).replace(/\s+/g, "");
+      if (arrSuffix.startsWith("[")) {
+        typeText = `${typeText}${arrSuffix}`;
+      }
+    }
 
     const innerTs = ts?.type === "TypeSpecifier" ? (ts.namedChildren[0] ?? ts) : ts;
     const isBareTypedefName = !hasQual && !absDecl && innerTs?.type === "TypedefName";
@@ -1754,10 +2176,26 @@ class CCstLowerer {
     nameNode: SyntaxNode | null;
     pointerDepth: number;
     isFunction: boolean;
+    isFunctionPointer: boolean;
+    isArrayPointer: boolean;
+    isArray: boolean;
     arraySizeExprNode: SyntaxNode | null;
+    arrayDimExprNodes: SyntaxNode[];
+    arrayDimSlots: (SyntaxNode | null)[];
   } {
     if (!declNode) {
-      return { name: "var", nameNode: null, pointerDepth: 0, isFunction: false, arraySizeExprNode: null };
+      return {
+        name: "var",
+        nameNode: null,
+        pointerDepth: 0,
+        isFunction: false,
+        isFunctionPointer: false,
+        isArrayPointer: false,
+        isArray: false,
+        arraySizeExprNode: null,
+        arrayDimExprNodes: [],
+        arrayDimSlots: [],
+      };
     }
     const pointerDepth = this.countPointerStars(declNode);
     const inner =
@@ -1765,6 +2203,7 @@ class CCstLowerer {
         (c) =>
           c.type === "VariableDeclarator" ||
           c.type === "ArrayDeclarator" ||
+          c.type === "ArrayPointerDeclarator" ||
           c.type === "FunctionDeclarator" ||
           c.type === "FunctionPointerDeclarator",
       ) ?? declNode;
@@ -1773,24 +2212,66 @@ class CCstLowerer {
       inner.childForFieldName("name") ?? inner.namedChildren.find((c) => c.type === "IDENTIFIER") ?? null;
     const name = nameNode?.text.trim() ?? "var";
     const isFunction = inner.type === "FunctionDeclarator";
-    const arraySizeExprNode =
-      inner.type === "ArrayDeclarator"
-        ? (inner.childForFieldName("size") ?? inner.namedChildren.find((c) => c.type === "Expression") ?? null)
-        : null;
+    const isFunctionPointer = inner.type === "FunctionPointerDeclarator";
+    const isArrayPointer = inner.type === "ArrayPointerDeclarator";
 
-    return { name, nameNode, pointerDepth, isFunction, arraySizeExprNode };
+    const arrayDimSlots: (SyntaxNode | null)[] = [];
+    if (inner.type === "ArrayDeclarator" || isArrayPointer || isFunctionPointer) {
+      let inBrackets = false;
+      let curExpr: SyntaxNode | null = null;
+      for (const ch of inner.children) {
+        if (!ch.isNamed && ch.text.trim() === "[") {
+          inBrackets = true;
+          curExpr = null;
+        } else if (!ch.isNamed && ch.text.trim() === "]") {
+          if (inBrackets) {
+            arrayDimSlots.push(curExpr);
+            inBrackets = false;
+            curExpr = null;
+          }
+        } else if (inBrackets && ch !== nameNode && ch.type === "Expression") {
+          curExpr = ch;
+        }
+      }
+    }
+    const isArray =
+      inner.type === "ArrayDeclarator" || isArrayPointer || (isFunctionPointer && arrayDimSlots.length > 0);
+    const arrayDimExprNodes = arrayDimSlots.filter((x): x is SyntaxNode => x !== null);
+    const arraySizeExprNode = arrayDimExprNodes[0] ?? null;
+
+    return {
+      name,
+      nameNode,
+      pointerDepth,
+      isFunction,
+      isFunctionPointer,
+      isArrayPointer,
+      isArray,
+      arraySizeExprNode,
+      arrayDimExprNodes,
+      arrayDimSlots,
+    };
   }
 
   private lowerFunctionDefinition(fnNode: SyntaxNode): CStmt | null {
     const { line, col } = cstPos(fnNode);
     const retSpec =
       fnNode.childForFieldName("returnType") ?? fnNode.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
-    const returnType = this.extractTypeSpecifierText(retSpec);
-
+    const baseReturnType = this.extractTypeSpecifierText(retSpec);
     const fnDecl =
       fnNode.childForFieldName("declarator") ??
-      fnNode.namedChildren.find((c) => c.type === "FunctionDeclarator") ??
+      fnNode.namedChildren.find(
+        (c) => c.type === "FunctionDeclarator" || c.type === "FuncReturningFuncPtrDeclarator",
+      ) ??
       null;
+    const returnsFnPtr = fnDecl?.type === "FuncReturningFuncPtrDeclarator";
+    let retPtrCount = 0;
+    for (const child of fnNode.children) {
+      if (child === fnDecl) break;
+      if (!child.isNamed && child.text === "*") retPtrCount++;
+    }
+    const returnType = retPtrCount > 0 ? `${baseReturnType} ${"*".repeat(retPtrCount)}` : baseReturnType;
+
     const nameNode =
       fnDecl?.childForFieldName("name") ?? fnDecl?.namedChildren.find((c) => c.type === "IDENTIFIER") ?? null;
     let name = nameNode?.text.trim() ?? "fn";
@@ -1798,12 +2279,19 @@ class CCstLowerer {
       name = `ISR(${name.slice(MS_ISR_PREFIX.length)})`;
     }
 
-    const params: { type: string; name: string; isPointer?: boolean | undefined; pointerDepth?: number | undefined }[] =
-      [];
+    const params: {
+      type: string;
+      name: string;
+      isPointer?: boolean | undefined;
+      pointerDepth?: number | undefined;
+      isFunctionPointer?: boolean | undefined;
+    }[] = [];
     const paramList =
       fnDecl?.childForFieldName("parameters") ?? fnDecl?.namedChildren.find((c) => c.type === "ParameterList") ?? null;
 
+    let isVariadic = false;
     if (paramList) {
+      isVariadic = paramList.children.some((c) => !c.isNamed && c.text === "...");
       for (const pDecl of paramList.namedChildren) {
         if (pDecl.type !== "ParameterDeclaration") continue;
         if (pDecl.text.trim() === "void") continue;
@@ -1815,10 +2303,36 @@ class CCstLowerer {
         if (!declNode) continue;
         const info = this.unwrapDeclarator(declNode);
         if (!info.nameNode) continue;
+        let effectiveType = pType;
+        let effectivePtrDepth = info.pointerDepth;
+        if (info.isArrayPointer) {
+          const slots = info.arrayDimSlots.length > 0 ? info.arrayDimSlots : info.arrayDimExprNodes;
+          const targetDims: number[] = [];
+          for (const slotNode of slots) {
+            const val = slotNode ? evalStaticIntExpr(this.lowerExpr(slotNode), this.metadata.enums) : undefined;
+            targetDims.push(val !== undefined ? Math.max(0, val) : 0);
+          }
+          if (targetDims.length > 0) {
+            effectiveType = `${effectiveType}${targetDims.map((d) => `[${d}]`).join("")}`;
+          }
+        } else if (info.isArray && !info.isFunctionPointer) {
+          const slots = info.arrayDimSlots.length > 0 ? info.arrayDimSlots : info.arrayDimExprNodes;
+          const tailDims: number[] = [];
+          for (let di = 1; di < slots.length; di++) {
+            const slotNode = slots[di];
+            const val = slotNode ? evalStaticIntExpr(this.lowerExpr(slotNode), this.metadata.enums) : undefined;
+            tailDims.push(val !== undefined ? Math.max(0, val) : 0);
+          }
+          if (tailDims.length > 0) {
+            effectiveType = `${effectiveType}${tailDims.map((d) => `[${d}]`).join("")}`;
+          }
+          effectivePtrDepth += 1;
+        }
         params.push({
-          type: pType,
+          type: effectiveType,
           name: info.name,
-          ...(info.pointerDepth > 0 ? { isPointer: true, pointerDepth: info.pointerDepth } : {}),
+          ...(effectivePtrDepth > 0 ? { isPointer: true, pointerDepth: effectivePtrDepth } : {}),
+          ...(info.isFunctionPointer ? { isFunctionPointer: true } : {}),
         });
       }
     }
@@ -1832,10 +2346,45 @@ class CCstLowerer {
       returnType,
       name,
       params,
+      ...(isVariadic ? { isVariadic: true } : {}),
+      ...(returnsFnPtr ? { returnsFnPtr: true } : {}),
       body,
       line,
       col,
     };
+  }
+
+  private collectInitializerItems(initListNode: SyntaxNode): CInitItem[] {
+    const items: CInitItem[] = [];
+    for (const child of initListNode.namedChildren) {
+      if (child.type === "InitializerList") {
+        items.push({ nested: this.collectInitializerItems(child) });
+      } else if (child.type === "DesignatedInitializer") {
+        const designators = child.namedChildren.filter((c) => c.type === "Designator");
+        const lastDes = designators[designators.length - 1];
+        const fieldNode = lastDes?.childForFieldName("field") ?? null;
+        const indexNode = lastDes?.childForFieldName("index") ?? null;
+        const fieldName = fieldNode?.text.trim();
+        const indexVal = indexNode ? evalStaticIntExpr(this.lowerExpr(indexNode), this.metadata.enums) : undefined;
+        const valNode = child.childForFieldName("value") ?? child.namedChildren[child.namedChildren.length - 1] ?? null;
+        if (valNode?.type === "InitializerList") {
+          items.push({
+            ...(fieldName ? { field: fieldName } : {}),
+            ...(indexVal !== undefined ? { index: indexVal } : {}),
+            nested: this.collectInitializerItems(valNode),
+          });
+        } else if (valNode) {
+          items.push({
+            ...(fieldName ? { field: fieldName } : {}),
+            ...(indexVal !== undefined ? { index: indexVal } : {}),
+            expr: this.lowerExpr(valNode),
+          });
+        }
+      } else if (child.type === "Expression") {
+        items.push({ expr: this.lowerExpr(child) });
+      }
+    }
+    return items;
   }
 
   private collectInitializerElements(initListNode: SyntaxNode, out: CExpr[]): void {
@@ -1859,9 +2408,13 @@ class CCstLowerer {
     const isTypedef = declNode.namedChildren.some(
       (c) => c.type === "StorageClassSpecifier" && c.text.trim() === "typedef",
     );
+    const isExtern = declNode.namedChildren.some(
+      (c) => c.type === "StorageClassSpecifier" && c.text.trim() === "extern",
+    );
     const typeSpec =
       declNode.childForFieldName("type") ?? declNode.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
     const varType = this.extractTypeSpecifierText(typeSpec);
+    const declAlign = this.extractAlignasOverride(declNode);
     const initList =
       declNode.childForFieldName("declarators") ??
       declNode.namedChildren.find((c) => c.type === "InitDeclaratorList") ??
@@ -1879,6 +2432,12 @@ class CCstLowerer {
         const info = this.unwrapDeclarator(dNode);
         if (info.nameNode) {
           this.knownTypedefs.add(info.name);
+          this.metadata.typedefs.set(info.name, {
+            alias: info.name,
+            targetType: varType,
+            ...(info.pointerDepth > 0 ? { isPointer: true, pointerDepth: info.pointerDepth } : {}),
+            ...(info.isFunctionPointer ? { isFunctionPointer: true } : {}),
+          });
         }
       }
       return [];
@@ -1893,23 +2452,37 @@ class CCstLowerer {
       if (info.isFunction) continue; // Skip function prototypes
 
       const loc = cstPos(info.nameNode ?? initDecl);
-      let arraySize: number | undefined;
-      if (info.arraySizeExprNode) {
-        const szExpr = this.lowerExpr(info.arraySizeExprNode);
-        if (szExpr.kind === "number") {
-          arraySize = Math.max(0, Math.trunc(szExpr.value));
+      const dims: number[] = [];
+      let vlaSizeExpr: CExpr | undefined;
+      for (let dIdx = 0; dIdx < info.arrayDimExprNodes.length; dIdx++) {
+        const szExpr = this.lowerExpr(info.arrayDimExprNodes[dIdx]!);
+        const constDim = evalStaticIntExpr(szExpr, this.metadata.enums);
+        if (constDim !== undefined) {
+          dims.push(Math.max(0, constDim));
+        } else if (dIdx === 0 && info.arrayDimExprNodes.length === 1) {
+          vlaSizeExpr = szExpr;
         }
+      }
+      let arraySize: number | undefined = info.isArrayPointer ? undefined : dims[0];
+      let declVarType = varType;
+      let declDims = dims;
+      if (info.isArrayPointer && dims.length > 0) {
+        declVarType = `${varType}${dims.map((d) => `[${d}]`).join("")}`;
+        declDims = [];
       }
 
       let init: CExpr | undefined;
       let initElements: CExpr[] | undefined;
+      let initItems: CInitItem[] | undefined;
       const initNode = initDecl.childForFieldName("initializer") ?? null;
       if (initNode) {
         if (initNode.type === "InitializerList") {
           initElements = [];
           this.collectInitializerElements(initNode, initElements);
-          if (arraySize === undefined) {
+          initItems = this.collectInitializerItems(initNode);
+          if (info.isArray && !info.isArrayPointer && arraySize === undefined && !vlaSizeExpr) {
             arraySize = initElements.length;
+            declDims.push(arraySize);
           }
         } else {
           init = this.lowerExpr(initNode);
@@ -1918,12 +2491,19 @@ class CCstLowerer {
 
       stmts.push({
         kind: "decl",
-        varType,
+        varType: declVarType,
         name: info.name,
         ...(info.pointerDepth > 0 ? { isPointer: true, pointerDepth: info.pointerDepth } : {}),
+        ...(info.isFunctionPointer ? { isFunctionPointer: true } : {}),
+        ...(isExtern ? { isExtern: true } : {}),
         ...(arraySize !== undefined ? { arraySize } : {}),
+        ...(declDims.length > 0 ? { arrayDims: declDims } : {}),
+        ...(vlaSizeExpr !== undefined ? { vlaSizeExpr } : {}),
+        ...(declAlign.alignOverride !== undefined ? { alignOverride: declAlign.alignOverride } : {}),
+        ...(declAlign.alignOverrideType !== undefined ? { alignOverrideType: declAlign.alignOverrideType } : {}),
         init,
         ...(initElements !== undefined ? { initElements } : {}),
+        ...(initItems !== undefined ? { initItems } : {}),
         line: loc.line,
         col: loc.col,
       });
@@ -1951,19 +2531,6 @@ class CCstLowerer {
     return this.lowerStatementOrDecl(inner);
   }
 
-  private containsBreakOrContinue(stmts: readonly CStmt[]): boolean {
-    for (const s of stmts) {
-      if (s.kind === "break" || s.kind === "continue") return true;
-      if (s.kind === "if") {
-        if (this.containsBreakOrContinue(s.thenBody)) return true;
-        if (s.elseBody && this.containsBreakOrContinue(s.elseBody)) return true;
-      } else if (s.kind === "block") {
-        if (this.containsBreakOrContinue(s.body)) return true;
-      }
-    }
-    return false;
-  }
-
   private lowerStatementOrDecl(node: SyntaxNode): CStmt[] {
     const inner = node.type === "Statement" ? (node.namedChildren[0] ?? null) : node;
     if (!inner || inner.type === "ERROR" || inner.isMissing) return [];
@@ -1973,6 +2540,9 @@ class CCstLowerer {
     switch (inner.type) {
       case "Declaration":
         return this.lowerDeclaration(inner);
+
+      case "StaticAssertDeclaration":
+        return [this.lowerStaticAssert(inner)];
 
       case "CompoundStatement":
         return [{ kind: "block", body: this.lowerCompoundBody(inner), line, col }];
@@ -2019,16 +2589,7 @@ class CCstLowerer {
         const condNode = inner.childForFieldName("condition") ?? null;
         const bodyStmts = this.lowerBlockOrSingle(bodyNode);
         const condition = condNode ? this.lowerExpr(condNode) : { kind: "number" as const, value: 0, line, col };
-        if (this.containsBreakOrContinue(bodyStmts)) {
-          return [{ kind: "while", condition, body: bodyStmts, line, col }];
-        }
-        if (condition.kind === "number" && condition.value === 0) {
-          return [{ kind: "block", body: bodyStmts, line, col }];
-        }
-        return [
-          { kind: "block", body: bodyStmts, line, col },
-          { kind: "while", condition, body: bodyStmts, line, col },
-        ];
+        return [{ kind: "doWhile", condition, body: bodyStmts, line, col }];
       }
 
       case "ForStatement": {
@@ -2062,9 +2623,32 @@ class CCstLowerer {
       case "ContinueStatement":
         return [{ kind: "continue", line, col }];
 
-      case "GotoStatement":
-      case "LabeledStatement":
-        return [];
+      case "GotoStatement": {
+        const targetNode = inner.childForFieldName("label") ?? inner.namedChildren[0] ?? null;
+        const target = targetNode?.text.trim() ?? "";
+        return target ? [{ kind: "goto", target, line, col }] : [];
+      }
+
+      case "LabeledStatement": {
+        const labelNode = inner.childForFieldName("label") ?? inner.namedChildren[0] ?? null;
+        const name = labelNode?.text.trim() ?? "";
+        return name ? [{ kind: "label", name, line, col }] : [];
+      }
+
+      case "CaseClause":
+      case "DefaultClause": {
+        const collector = this.switchCaseStack[this.switchCaseStack.length - 1];
+        if (!collector) return [];
+        const label = `__ms_sw_${collector.switchId}_c_${collector.seq++}`;
+        const isDefault = inner.type === "DefaultClause";
+        const values: CExpr[] = [];
+        if (!isDefault) {
+          const valNode = inner.childForFieldName("value") ?? inner.namedChildren[0] ?? null;
+          if (valNode) values.push(this.lowerExpr(valNode));
+        }
+        collector.entries.push({ label, values, isDefault });
+        return [{ kind: "label", name: label, line, col }];
+      }
 
       default:
         return [];
@@ -2078,63 +2662,81 @@ class CCstLowerer {
     const bodyOuter = swNode.childForFieldName("body") ?? null;
     const bodyInner = bodyOuter?.type === "Statement" ? (bodyOuter.namedChildren[0] ?? null) : bodyOuter;
 
+    const collector = {
+      switchId: ++this.switchCounter,
+      seq: 0,
+      entries: [] as { label: string; values: CExpr[]; isDefault: boolean }[],
+    };
+    this.switchCaseStack.push(collector);
+
     const cases: CSwitchCase[] = [];
-    if (bodyInner && bodyInner.type === "CompoundStatement") {
-      const items = bodyInner.namedChildren;
-      let idx = 0;
-      while (idx < items.length) {
-        const cur = items[idx]!;
-        const innerCur = cur.type === "Statement" ? (cur.namedChildren[0] ?? cur) : cur;
-        if (innerCur.type !== "CaseClause" && innerCur.type !== "DefaultClause") {
-          idx++;
-          continue;
-        }
-
-        const casePos = cstPos(innerCur);
-        const values: CExpr[] = [];
-        let isDefault = false;
+    try {
+      if (bodyInner && bodyInner.type === "CompoundStatement") {
+        const items = bodyInner.namedChildren;
+        let idx = 0;
         while (idx < items.length) {
-          const item = items[idx]!;
-          const labelNode = item.type === "Statement" ? (item.namedChildren[0] ?? item) : item;
-          if (labelNode.type === "CaseClause") {
-            const valNode = labelNode.childForFieldName("value") ?? labelNode.namedChildren[0] ?? null;
-            if (valNode) values.push(this.lowerExpr(valNode));
+          const cur = items[idx]!;
+          const innerCur = cur.type === "Statement" ? (cur.namedChildren[0] ?? cur) : cur;
+          if (innerCur.type !== "CaseClause" && innerCur.type !== "DefaultClause") {
             idx++;
-          } else if (labelNode.type === "DefaultClause") {
-            isDefault = true;
+            continue;
+          }
+
+          const casePos = cstPos(innerCur);
+          const values: CExpr[] = [];
+          let isDefault = false;
+          while (idx < items.length) {
+            const item = items[idx]!;
+            const labelNode = item.type === "Statement" ? (item.namedChildren[0] ?? item) : item;
+            if (labelNode.type === "CaseClause") {
+              const valNode = labelNode.childForFieldName("value") ?? labelNode.namedChildren[0] ?? null;
+              if (valNode) values.push(this.lowerExpr(valNode));
+              idx++;
+            } else if (labelNode.type === "DefaultClause") {
+              isDefault = true;
+              idx++;
+            } else {
+              break;
+            }
+          }
+
+          const body: CStmt[] = [];
+          let hasBreak = false;
+          while (idx < items.length) {
+            const item = items[idx]!;
+            const stmtNode = item.type === "Statement" ? (item.namedChildren[0] ?? item) : item;
+            if (stmtNode.type === "CaseClause" || stmtNode.type === "DefaultClause") {
+              break;
+            }
+            for (const s of this.lowerStatementOrDecl(stmtNode)) {
+              if (s.kind === "break") hasBreak = true;
+              body.push(s);
+            }
             idx++;
-          } else {
-            break;
           }
-        }
 
-        const body: CStmt[] = [];
-        let hasBreak = false;
-        while (idx < items.length) {
-          const item = items[idx]!;
-          const stmtNode = item.type === "Statement" ? (item.namedChildren[0] ?? item) : item;
-          if (stmtNode.type === "CaseClause" || stmtNode.type === "DefaultClause") {
-            break;
-          }
-          for (const s of this.lowerStatementOrDecl(stmtNode)) {
-            if (s.kind === "break") hasBreak = true;
-            body.push(s);
-          }
-          idx++;
+          cases.push({
+            values,
+            isDefault,
+            body,
+            hasBreak,
+            line: casePos.line,
+            col: casePos.col,
+          });
         }
-
-        cases.push({
-          values,
-          isDefault,
-          body,
-          hasBreak,
-          line: casePos.line,
-          col: casePos.col,
-        });
       }
+    } finally {
+      this.switchCaseStack.pop();
     }
 
-    return { kind: "switch", expr, cases, line, col };
+    return {
+      kind: "switch",
+      expr,
+      cases,
+      ...(collector.entries.length > 0 ? { nestedCases: collector.entries } : {}),
+      line,
+      col,
+    };
   }
 
   private unwrapExprWrapper(node: SyntaxNode | null): SyntaxNode | null {
@@ -2193,12 +2795,27 @@ class CCstLowerer {
       if (arrExpr?.kind === "port") {
         return { type: "subscript", arrayName: `$${arrExpr.portName}`, indexExpr };
       }
+      if (arrExpr) {
+        return { type: "subscriptExpr", base: arrExpr, indexExpr };
+      }
+    }
+
+    if (inner.type === "MemberExpression" || inner.type === "PointerMemberExpression") {
+      const targetNode = inner.childForFieldName("target") ?? inner.namedChildren[0] ?? null;
+      const fieldNode = inner.childForFieldName("field") ?? inner.namedChildren[1] ?? null;
+      const isArrow = inner.type === "PointerMemberExpression";
+      const objExpr = this.lowerExpr(targetNode);
+      const fieldName = fieldNode?.text.trim() ?? "";
+      if (fieldName) {
+        return { type: "member", object: objExpr, field: fieldName, isArrow };
+      }
     }
 
     if (inner.type === "UnaryExpression") {
       const opTok = inner.children.find((c) => !c.isNamed)?.text.trim();
       if (opTok === "*") {
-        const opTarget = this.unwrapExprWrapper(inner.childForFieldName("operand") ?? null);
+        const operandNode = inner.childForFieldName("operand") ?? null;
+        const opTarget = this.unwrapExprWrapper(operandNode);
         if (opTarget?.type === "PrimaryExpression") {
           const idNode = opTarget.childForFieldName("name") ?? null;
           if (idNode) {
@@ -2206,6 +2823,9 @@ class CCstLowerer {
           }
         } else if (opTarget?.type === "IDENTIFIER") {
           return { type: "deref", pointerName: opTarget.text.trim() };
+        }
+        if (operandNode) {
+          return { type: "derefExpr", expr: this.lowerExpr(operandNode) };
         }
       }
     }
@@ -2297,9 +2917,10 @@ class CCstLowerer {
       if (callExpr.kind === "math") {
         return { kind: "call", callee: callExpr.func, args: callExpr.args, line, col };
       }
+      return { kind: "expr", expr: callExpr, line, col };
     }
 
-    return null;
+    return { kind: "expr", expr: this.lowerExpr(inner), line, col };
   }
 
   private lowerCallExpression(callNode: SyntaxNode): CExpr {
@@ -2315,12 +2936,12 @@ class CCstLowerer {
       }
     }
 
-    let calleeName = calleeNode?.text.trim() ?? "fn";
     const calleeExpr = calleeNode ? this.lowerExpr(calleeNode) : null;
-    if (calleeExpr?.kind === "var") {
-      calleeName = calleeExpr.name;
+    if (calleeExpr && calleeExpr.kind !== "var") {
+      return { kind: "indirectCall", calleeExpr, args, line, col };
     }
 
+    const calleeName = calleeExpr?.kind === "var" ? calleeExpr.name : (calleeNode?.text.trim() ?? "fn");
     if (C_MATH_FUNCS.has(calleeName.toLowerCase())) {
       return { kind: "math", func: calleeName.toLowerCase(), args, line, col };
     }
@@ -2336,7 +2957,32 @@ class CCstLowerer {
       case "PostfixExpression":
         return this.lowerExpr(node.namedChildren[0] ?? null);
 
+      case "CommaExpression": {
+        const exprs = node.namedChildren.filter((c) => c.type === "Expression").map((c) => this.lowerExpr(c));
+        if (exprs.length === 1) return exprs[0]!;
+        return { kind: "comma", exprs, line, col };
+      }
+
+      case "GenericSelection": {
+        const ctrlNode = node.childForFieldName("controlling") ?? node.namedChildren[0] ?? null;
+        const associations: { typeName?: string | undefined; isDefault?: boolean | undefined; expr: CExpr }[] = [];
+        for (const ch of node.namedChildren) {
+          if (ch.type !== "GenericAssociation") continue;
+          const typeNode = ch.childForFieldName("type") ?? ch.namedChildren.find((c) => c.type === "TypeName") ?? null;
+          const valNode = ch.childForFieldName("value") ?? ch.namedChildren[ch.namedChildren.length - 1] ?? null;
+          const expr = this.lowerExpr(valNode);
+          if (typeNode) {
+            associations.push({ typeName: this.extractTypeNameInfo(typeNode).typeText, expr });
+          } else {
+            associations.push({ isDefault: true, expr });
+          }
+        }
+        return { kind: "generic", controlExpr: this.lowerExpr(ctrlNode), associations, line, col };
+      }
+
       case "PrimaryExpression": {
+        const genericNode = node.namedChildren.find((c) => c.type === "GenericSelection");
+        if (genericNode) return this.lowerExpr(genericNode);
         const nameNode = node.childForFieldName("name");
         if (nameNode) {
           const text = nameNode.text.trim();
@@ -2482,11 +3128,52 @@ class CCstLowerer {
 
       case "UnaryExpression": {
         const opTok = node.children.find((c) => !c.isNamed)?.text.trim();
-        if (opTok === "sizeof") {
-          const typeArg = node.childForFieldName("type") ?? null;
+        if (opTok === "_Alignof" || opTok === "alignof") {
+          const typeArg = node.childForFieldName("type") ?? node.namedChildren[0] ?? null;
           if (typeArg?.type === "TypeName") {
             const info = this.extractTypeNameInfo(typeArg);
+            return { kind: "alignof", targetType: info.typeText, line, col };
+          }
+          return { kind: "alignof", ...(typeArg ? { targetExpr: this.lowerExpr(typeArg) } : {}), line, col };
+        }
+        if (opTok === "sizeof") {
+          const typeArg = node.childForFieldName("type") ?? node.childForFieldName("operand") ?? null;
+          if (typeArg?.type === "TypeName") {
+            const info = this.extractTypeNameInfo(typeArg);
+            if (
+              info.isBareTypedefName &&
+              !this.metadata.typedefs.has(info.bareName) &&
+              !this.metadata.structs.has(info.bareName) &&
+              !this.metadata.enums.has(info.bareName)
+            ) {
+              return {
+                kind: "sizeof",
+                targetExpr: { kind: "var", name: info.bareName, line, col },
+                fallbackSize: 4,
+                line,
+                col,
+              };
+            }
+            const cleanType = info.typeText.trim();
+            if (
+              !cleanType.endsWith("*") &&
+              (cleanType.startsWith("struct ") ||
+                cleanType.startsWith("union ") ||
+                this.metadata.structs.has(cleanType) ||
+                this.metadata.typedefs.has(cleanType))
+            ) {
+              return {
+                kind: "sizeof",
+                targetType: info.typeText,
+                fallbackSize: estimateSizeofType(info.typeText),
+                line,
+                col,
+              };
+            }
             return { kind: "number", value: estimateSizeofType(info.typeText), raw: node.text, line, col };
+          }
+          if (typeArg) {
+            return { kind: "sizeof", targetExpr: this.lowerExpr(typeArg), fallbackSize: 4, line, col };
           }
           return { kind: "number", value: 4, raw: node.text, line, col };
         }
@@ -2509,10 +3196,10 @@ class CCstLowerer {
         }
         if (opTok === "++" || opTok === "--") {
           return {
-            kind: "binary",
-            op: opTok === "++" ? "+" : "-",
-            left: this.lowerExpr(operand),
-            right: { kind: "number", value: 1, line, col },
+            kind: "update",
+            op: opTok,
+            prefix: true,
+            target: this.lowerExpr(operand),
             line,
             col,
           };
@@ -2529,14 +3216,25 @@ class CCstLowerer {
         const arrExpr = this.lowerExpr(arrNode);
         const indexExpr = this.lowerExpr(idxNode);
         let arrayName = "";
+        let needsBaseExpr = false;
         if (arrExpr.kind === "var") arrayName = arrExpr.name;
         else if (arrExpr.kind === "port") arrayName = `$${arrExpr.portName}`;
-        else if (arrExpr.kind === "subscript") arrayName = arrExpr.arrayName;
-        else if (arrExpr.kind === "member") {
-          const base = arrExpr.object.kind === "var" ? arrExpr.object.name : "";
-          arrayName = base ? `${base}${arrExpr.isArrow ? "->" : "."}${arrExpr.field}` : arrExpr.field;
+        else {
+          needsBaseExpr = true;
+          if (arrExpr.kind === "subscript") arrayName = arrExpr.arrayName;
+          else if (arrExpr.kind === "member") {
+            const base = arrExpr.object.kind === "var" ? arrExpr.object.name : "";
+            arrayName = base ? `${base}${arrExpr.isArrow ? "->" : "."}${arrExpr.field}` : arrExpr.field;
+          }
         }
-        return { kind: "subscript", arrayName, indexExpr, line, col };
+        return {
+          kind: "subscript",
+          arrayName,
+          ...(needsBaseExpr ? { baseExpr: arrExpr } : {}),
+          indexExpr,
+          line,
+          col,
+        };
       }
 
       case "MemberExpression":
@@ -2554,14 +3252,46 @@ class CCstLowerer {
         };
       }
 
-      case "PostfixIncrement":
-        return this.lowerExpr(node.childForFieldName("operand") ?? node.namedChildren[0] ?? null);
+      case "PostfixIncrement": {
+        const operand = node.childForFieldName("operand") ?? node.namedChildren[0] ?? null;
+        const opTok = node.children.find((c) => !c.isNamed)?.text.trim();
+        return {
+          kind: "update",
+          op: opTok === "--" ? "--" : "++",
+          prefix: false,
+          target: this.lowerExpr(operand),
+          line,
+          col,
+        };
+      }
 
-      case "AssignmentExpression":
-        return this.lowerExpr(node.childForFieldName("right") ?? null);
+      case "AssignmentExpression": {
+        const leftNode = node.childForFieldName("left") ?? null;
+        const opText = (node.childForFieldName("operator")?.text.trim() ?? "=") as Extract<
+          CExpr,
+          { kind: "assignExpr" }
+        >["op"];
+        const rightNode = node.childForFieldName("right") ?? null;
+        if (leftNode && rightNode) {
+          return {
+            kind: "assignExpr",
+            target: this.lowerExpr(leftNode),
+            op: opText,
+            value: this.lowerExpr(rightNode),
+            line,
+            col,
+          };
+        }
+        return this.lowerExpr(rightNode);
+      }
 
-      case "CompoundLiteral":
-        return { kind: "number", value: 0, raw: node.text, line, col };
+      case "CompoundLiteral": {
+        const typeNode = node.childForFieldName("type") ?? null;
+        const initListNode = node.childForFieldName("initializer") ?? null;
+        const typeInfo = this.extractTypeNameInfo(typeNode);
+        const initItems = initListNode ? this.collectInitializerItems(initListNode) : [];
+        return { kind: "compoundLiteral", targetType: typeInfo.typeText, initItems, line, col };
+      }
 
       default:
         return { kind: "number", value: 0, line, col };

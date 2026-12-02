@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+/**
+ * Shared Memory Map, Argument Tags, and Opcode Constants for the
+ * WebAssembly Linear-Memory C11 Virtual Machine (`assembly/c-vm.ts`).
+ */
+
+export const VM_MEM = {
+  NULL_GUARD_END: 0x010000,
+  FUNC_TABLE_BASE: 0x010000,
+  FUNC_TABLE_STRIDE: 16,
+  FUNC_TABLE_MAX: 256,
+
+  F64_POOL_BASE: 0x011000,
+  F64_POOL_MAX: 1024,
+  I64_POOL_BASE: 0x013000,
+  I64_POOL_MAX: 1024,
+
+  HOST_ARGS_BASE: 0x015000,
+  HOST_ARG_STRIDE: 16,
+  HOST_ARGS_MAX: 32,
+  HOST_RET_ADDR: 0x015200,
+  HOST_EXIT_FLAG_ADDR: 0x015208,
+
+  OP_STACK_BASE: 0x016000,
+  OP_STACK_MAX: 3072,
+  CALL_STACK_BASE: 0x01c000,
+  CALL_STACK_MAX: 512,
+
+  CODE_BASE: 0x020000,
+  CODE_MAX_INSNS: 32768,
+
+  RODATA_BASE: 0x060000,
+  RODATA_MAX: 0x010000,
+
+  DATA_BASE: 0x070000,
+  DATA_MAX: 0x020000,
+
+  STACK_LIMIT: 0x090000,
+  STACK_TOP: 0x11fff0,
+
+  HEAP_BASE: 0x120000,
+  HEAP_END: 0x200000,
+} as const;
+
+export const VM_ARG_TAG = {
+  I32: 0,
+  U32: 1,
+  I64: 2,
+  U64: 3,
+  F64: 4,
+  PTR: 5,
+} as const;
+
+export const VM_TRAP = {
+  NONE: 0,
+  NULL_DEREF: 1,
+  STACK_OVERFLOW: 2,
+  OP_STACK_UNDERFLOW: 3,
+  CALL_DEPTH: 4,
+  BAD_OPCODE: 5,
+  STEP_LIMIT: 6,
+  DIV_ZERO: 7,
+  HOST_EXIT: 8,
+  BAD_FUNC: 9,
+} as const;
+
+export const VM_OP = {
+  NOP: 0,
+  HALT: 1,
+
+  // Constants & Stack
+  PUSH_I32: 2,
+  PUSH_I64_POOL: 3,
+  PUSH_F64_POOL: 4,
+  DUP: 5,
+  DROP: 6,
+  SWAP: 7,
+
+  // Addressing
+  LOCAL_ADDR: 8,
+  GLOBAL_ADDR: 9,
+  RODATA_ADDR: 10,
+
+  // Memory Load/Store
+  LOAD_I8: 11,
+  LOAD_U8: 12,
+  LOAD_I16: 13,
+  LOAD_U16: 14,
+  LOAD_I32: 15,
+  LOAD_U32: 16,
+  LOAD_I64: 17,
+  LOAD_F32: 18,
+  LOAD_F64: 19,
+  STORE_I8: 20,
+  STORE_I16: 21,
+  STORE_I32: 22,
+  STORE_I64: 23,
+  STORE_F32: 24,
+  STORE_F64: 25,
+  MEMCPY_IMM: 26,
+
+  // i32 arithmetic / logic / comparison
+  I32_ADD: 30,
+  I32_SUB: 31,
+  I32_MUL: 32,
+  I32_DIV_S: 33,
+  I32_DIV_U: 34,
+  I32_REM_S: 35,
+  I32_REM_U: 36,
+  I32_AND: 37,
+  I32_OR: 38,
+  I32_XOR: 39,
+  I32_SHL: 40,
+  I32_SHR_S: 41,
+  I32_SHR_U: 42,
+  I32_NEG: 43,
+  I32_NOT: 44,
+  I32_EQ: 45,
+  I32_NE: 46,
+  I32_LT_S: 47,
+  I32_LT_U: 48,
+  I32_LE_S: 49,
+  I32_LE_U: 50,
+  I32_GT_S: 51,
+  I32_GT_U: 52,
+  I32_GE_S: 53,
+  I32_GE_U: 54,
+
+  // i64 arithmetic / logic / comparison
+  I64_ADD: 60,
+  I64_SUB: 61,
+  I64_MUL: 62,
+  I64_DIV_S: 63,
+  I64_DIV_U: 64,
+  I64_REM_S: 65,
+  I64_REM_U: 66,
+  I64_AND: 67,
+  I64_OR: 68,
+  I64_XOR: 69,
+  I64_SHL: 70,
+  I64_SHR_S: 71,
+  I64_SHR_U: 72,
+  I64_NEG: 73,
+  I64_NOT: 74,
+  I64_EQ: 75,
+  I64_NE: 76,
+  I64_LT_S: 77,
+  I64_LT_U: 78,
+  I64_LE_S: 79,
+  I64_LE_U: 80,
+  I64_GT_S: 81,
+  I64_GT_U: 82,
+  I64_GE_S: 83,
+  I64_GE_U: 84,
+
+  // f64 arithmetic / comparison
+  F64_ADD: 90,
+  F64_SUB: 91,
+  F64_MUL: 92,
+  F64_DIV: 93,
+  F64_NEG: 94,
+  F64_EQ: 95,
+  F64_NE: 96,
+  F64_LT: 97,
+  F64_LE: 98,
+  F64_GT: 99,
+  F64_GE: 100,
+
+  // Conversions
+  I32_TO_I8: 110,
+  I32_TO_U8: 111,
+  I32_TO_I16: 112,
+  I32_TO_U16: 113,
+  I32_TO_I64_S: 114,
+  I32_TO_I64_U: 115,
+  I64_TO_I32: 116,
+  I32_TO_F64_S: 117,
+  I32_TO_F64_U: 118,
+  I64_TO_F64_S: 119,
+  I64_TO_F64_U: 120,
+  F64_TO_I32_S: 121,
+  F64_TO_I32_U: 122,
+  F64_TO_I64_S: 123,
+  F64_TO_I64_U: 124,
+  F64_TO_F32: 125,
+  TO_BOOL: 126,
+  BOOL_NOT: 127,
+
+  // Control flow
+  JMP: 130,
+  JMP_IF_ZERO: 131,
+  JMP_IF_NOT_ZERO: 132,
+  CALL: 133,
+  CALL_INDIRECT: 134,
+  RET: 135,
+  RET_VOID: 136,
+  ALLOCA: 137,
+  CALL_VARARG: 138,
+  VA_START: 139,
+
+  // In-WASM libc memory & string intrinsics
+  BUILTIN_MALLOC: 140,
+  BUILTIN_CALLOC: 141,
+  BUILTIN_REALLOC: 142,
+  BUILTIN_FREE: 143,
+  BUILTIN_MEMCPY: 144,
+  BUILTIN_MEMMOVE: 145,
+  BUILTIN_MEMSET: 146,
+  BUILTIN_MEMCMP: 147,
+  BUILTIN_STRLEN: 148,
+  BUILTIN_STRCMP: 149,
+  BUILTIN_STRNCMP: 150,
+  BUILTIN_STRCPY: 151,
+  BUILTIN_STRNCPY: 152,
+  BUILTIN_STRCAT: 153,
+
+  // Simulation & Host calls
+  READ_PORT: 160,
+  WRITE_PORT: 161,
+  READ_SPECIAL: 162,
+  READ_STATE_REAL: 163,
+  WRITE_STATE_REAL: 164,
+  READ_STATE_INT: 165,
+  WRITE_STATE_INT: 166,
+  ON_STMT: 167,
+  HOST_CALL_ARG: 168,
+  HOST_STDLIB_CALL: 169,
+  SETJMP: 170,
+  LONGJMP: 171,
+} as const;

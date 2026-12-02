@@ -584,6 +584,33 @@ await yargs(rawArgs)
   )
   .command(
     lazy(
+      "remove <package>",
+      "Remove an installed package from .modelscript/packages/, modelscript.yaml, and modelscript.lock",
+      () => import("./commands/remove.js"),
+      "Remove",
+      ["uninstall", "rm"],
+    ),
+  )
+  .command(
+    lazy(
+      "update [package]",
+      "Update one or all workspace dependencies in modelscript.yaml to their latest registry versions",
+      () => import("./commands/update.js"),
+      "Update",
+      ["upgrade", "up"],
+    ),
+  )
+  .command(
+    lazy(
+      "info <package>",
+      "Show package metadata and available versions from the ModelScript Package Registry",
+      () => import("./commands/info.js"),
+      "Info",
+      ["view", "show"],
+    ),
+  )
+  .command(
+    lazy(
       "remote <subcommand>",
       "Manage protocol/API ALM remotes (DOORS Next, Jama, Codebeamer, Polarion, Jira) in modelscript.yaml",
       () => import("./commands/remote.js"),
@@ -600,7 +627,7 @@ await yargs(rawArgs)
   )
   .command(
     lazy(
-      "publish <path>",
+      "publish [path]",
       "Publish a library directory or single Modelica file to the ModelScript Package Registry",
       () => import("./commands/publish.js"),
       "Publish",

@@ -35,6 +35,8 @@ export const jedecLanguage = language({
 
   errorCodes: JedecErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     JedecFile: ($) =>
       seq(

@@ -42,8 +42,10 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
 }
 
 export interface LspHover {
@@ -141,19 +143,25 @@ export function validateIeeeCdf(content: string, _uri = "network.cdf"): LspDiagn
 
   return diags.map((d) => {
     const lineIdx = d.line ? Math.max(0, d.line - 1) : 0;
+    const endLineIdx = d.endLine ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
     const entry = cstIndex.byRow.get(lineIdx);
     const startChar = d.column ? Math.max(0, d.column - 1) : (entry?.startCol ?? 0);
-    const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
+    const fallbackEnd = entry?.endCol ?? startChar + 1;
+    const endChar = d.endColumn
+      ? Math.max(endLineIdx === lineIdx ? startChar + 1 : 0, d.endColumn - 1)
+      : Math.max(startChar + 1, fallbackEnd);
 
     return {
       range: {
         start: { line: lineIdx, character: startChar },
-        end: { line: lineIdx, character: endChar },
+        end: { line: endLineIdx, character: endChar },
       },
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "modelscript-ieee-cdf",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
     };
   });
 }

@@ -1460,37 +1460,45 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Circuit = 34,
-  Component = 35,
-  TwoTerminalComponent = 36,
-  SourceComponent = 37,
-  BjtComponent = 38,
-  MosfetComponent = 39,
-  SubcircuitCall = 40,
-  Directive = 41,
-  TranDirective = 42,
-  AcDirective = 43,
-  DcDirective = 44,
-  ModelDirective = 45,
-  ParamAssignment = 46,
-  ParamDirective = 47,
-  SubcktDef = 48,
-  BraceExpr = 49,
-  Node = 50,
-  Value = 51,
-  CommentLine = 52,
-  START = 53,
-  _START = 53,
-  OpDirective = 63,
-  TwoTerminalId = 71,
-  SourceId = 72,
-  BjtId = 73,
-  MosfetId = 74,
-  SubcktCallId = 75,
-  EngineeringNumber = 76,
-  NumberNode = 77,
-  Number = 77,
-  Identifier = 78,
+  Circuit = 33,
+  Component = 34,
+  TwoTerminalComponent = 35,
+  SourceComponent = 36,
+  SourceDcSpec = 37,
+  SourceAcSpec = 38,
+  SourceWaveform = 39,
+  BjtComponent = 40,
+  MosfetComponent = 41,
+  SubcircuitCall = 42,
+  Directive = 43,
+  TranDirective = 44,
+  AcDirective = 45,
+  DcDirective = 46,
+  IncludeDirective = 47,
+  ModelDirective = 48,
+  ParamAssignment = 49,
+  ParamDirective = 50,
+  SubcktDef = 51,
+  AnyName = 52,
+  Node = 53,
+  Value = 54,
+  CommentLine = 55,
+  START = 56,
+  _START = 56,
+  OpDirective = 78,
+  EndDirective = 79,
+  BraceExpr = 88,
+  TwoTerminalId = 91,
+  SourceId = 92,
+  BjtId = 93,
+  MosfetId = 94,
+  SubcktCallId = 95,
+  EngineeringNumber = 96,
+  NumberNode = 97,
+  Number = 97,
+  StringLiteral = 98,
+  FilePath = 99,
+  Identifier = 100,
   EOF = 1023,
 }
 
@@ -1503,58 +1511,52 @@ export declare enum FieldId {
   negativeNode = 3,
   Value = 4,
   value = 4,
-  Type = 5,
-  type = 5,
-  CollectorNode = 6,
-  collectorNode = 6,
-  BaseNode = 7,
-  baseNode = 7,
-  EmitterNode = 8,
-  emitterNode = 8,
-  Model = 9,
-  model = 9,
-  DrainNode = 10,
-  drainNode = 10,
-  GateNode = 11,
-  gateNode = 11,
-  SourceNode = 12,
-  sourceNode = 12,
-  SubstrateNode = 13,
-  substrateNode = 13,
-  Node = 14,
-  node = 14,
-  SubcircuitName = 15,
-  subcircuitName = 15,
-  Step = 16,
-  step = 16,
-  Stop = 17,
-  stop = 17,
-  SweepType = 18,
-  sweepType = 18,
-  Points = 19,
-  points = 19,
-  StartFreq = 20,
-  startFreq = 20,
-  StopFreq = 21,
-  stopFreq = 21,
-  Source = 22,
-  source = 22,
-  Start = 23,
-  start = 23,
-  Kind = 24,
-  kind = 24,
-  Param = 25,
-  param = 25,
-  Val = 26,
-  val = 26,
-  Expr = 27,
-  expr = 27,
-  Port = 28,
-  port = 28,
-  EndName = 29,
-  endName = 29,
-  Inner = 30,
-  inner = 30,
+  CollectorNode = 5,
+  collectorNode = 5,
+  BaseNode = 6,
+  baseNode = 6,
+  EmitterNode = 7,
+  emitterNode = 7,
+  Model = 8,
+  model = 8,
+  DrainNode = 9,
+  drainNode = 9,
+  GateNode = 10,
+  gateNode = 10,
+  SourceNode = 11,
+  sourceNode = 11,
+  SubstrateNode = 12,
+  substrateNode = 12,
+  Arg = 13,
+  arg = 13,
+  Step = 14,
+  step = 14,
+  Stop = 15,
+  stop = 15,
+  SweepType = 16,
+  sweepType = 16,
+  Points = 17,
+  points = 17,
+  StartFreq = 18,
+  startFreq = 18,
+  StopFreq = 19,
+  stopFreq = 19,
+  Source = 20,
+  source = 20,
+  Start = 21,
+  start = 21,
+  Kind = 22,
+  kind = 22,
+  Param = 23,
+  param = 23,
+  Val = 24,
+  val = 24,
+  Expr = 25,
+  expr = 25,
+  Port = 26,
+  port = 26,
+  EndName = 27,
+  endName = 27,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1578,6 +1580,18 @@ export interface SourceComponentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SourceComponent;
 }
 export declare function isSourceComponent(node: SyntaxNode | null | undefined): node is SourceComponentNode;
+export interface SourceDcSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SourceDcSpec;
+}
+export declare function isSourceDcSpec(node: SyntaxNode | null | undefined): node is SourceDcSpecNode;
+export interface SourceAcSpecNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SourceAcSpec;
+}
+export declare function isSourceAcSpec(node: SyntaxNode | null | undefined): node is SourceAcSpecNode;
+export interface SourceWaveformNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SourceWaveform;
+}
+export declare function isSourceWaveform(node: SyntaxNode | null | undefined): node is SourceWaveformNode;
 export interface BjtComponentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.BjtComponent;
 }
@@ -1606,6 +1620,10 @@ export interface DcDirectiveNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DcDirective;
 }
 export declare function isDcDirective(node: SyntaxNode | null | undefined): node is DcDirectiveNode;
+export interface IncludeDirectiveNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IncludeDirective;
+}
+export declare function isIncludeDirective(node: SyntaxNode | null | undefined): node is IncludeDirectiveNode;
 export interface ModelDirectiveNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ModelDirective;
 }
@@ -1622,10 +1640,10 @@ export interface SubcktDefNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SubcktDef;
 }
 export declare function isSubcktDef(node: SyntaxNode | null | undefined): node is SubcktDefNode;
-export interface BraceExprNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.BraceExpr;
+export interface AnyNameNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AnyName;
 }
-export declare function isBraceExpr(node: SyntaxNode | null | undefined): node is BraceExprNode;
+export declare function isAnyName(node: SyntaxNode | null | undefined): node is AnyNameNode;
 export interface NodeNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Node;
 }
@@ -1642,6 +1660,14 @@ export interface OpDirectiveNode extends SyntaxNode {
   readonly typeId: SyntaxKind.OpDirective;
 }
 export declare function isOpDirective(node: SyntaxNode | null | undefined): node is OpDirectiveNode;
+export interface EndDirectiveNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EndDirective;
+}
+export declare function isEndDirective(node: SyntaxNode | null | undefined): node is EndDirectiveNode;
+export interface BraceExprNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.BraceExpr;
+}
+export declare function isBraceExpr(node: SyntaxNode | null | undefined): node is BraceExprNode;
 export interface TwoTerminalIdNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TwoTerminalId;
 }
@@ -1670,6 +1696,14 @@ export interface NumberNodeNode extends SyntaxNode {
   readonly typeId: SyntaxKind.NumberNode;
 }
 export declare function isNumberNode(node: SyntaxNode | null | undefined): node is NumberNodeNode;
+export interface StringLiteralNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StringLiteral;
+}
+export declare function isStringLiteral(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+export interface FilePathNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FilePath;
+}
+export declare function isFilePath(node: SyntaxNode | null | undefined): node is FilePathNode;
 export interface IdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Identifier;
 }
@@ -1710,10 +1744,21 @@ export declare namespace Cst {
     positiveNodeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     negativeNode(node: SyntaxNode | null | undefined): SyntaxNode | null;
     negativeNodeList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    typeField(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    typeList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const SourceDcSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SourceDcSpecNode;
+  };
+  export const SourceAcSpec: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SourceAcSpecNode;
+  };
+  export const SourceWaveform: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SourceWaveformNode;
   };
   export const BjtComponent: {
     readonly typeId: number;
@@ -1753,10 +1798,8 @@ export declare namespace Cst {
     is(node: SyntaxNode | null | undefined): node is SubcircuitCallNode;
     name(node: SyntaxNode | null | undefined): SyntaxNode | null;
     nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    subcircuitName(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    subcircuitNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    node(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    nodeList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    arg(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    argList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const Directive: {
     readonly typeId: number;
@@ -1798,6 +1841,11 @@ export declare namespace Cst {
     step(node: SyntaxNode | null | undefined): SyntaxNode | null;
     stepList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const IncludeDirective: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IncludeDirectiveNode;
+  };
   export const ModelDirective: {
     readonly typeId: number;
     readonly type: string;
@@ -1836,12 +1884,10 @@ export declare namespace Cst {
     endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
-  export const BraceExpr: {
+  export const AnyName: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is BraceExprNode;
-    inner(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    innerList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    is(node: SyntaxNode | null | undefined): node is AnyNameNode;
   };
   export const Node: {
     readonly typeId: number;
@@ -1862,6 +1908,16 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is OpDirectiveNode;
+  };
+  export const EndDirective: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EndDirectiveNode;
+  };
+  export const BraceExpr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is BraceExprNode;
   };
   export const TwoTerminalId: {
     readonly typeId: number;
@@ -1897,6 +1953,16 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is NumberNodeNode;
+  };
+  export const StringLiteral: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StringLiteralNode;
+  };
+  export const FilePath: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FilePathNode;
   };
   export const Identifier: {
     readonly typeId: number;

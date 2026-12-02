@@ -11,18 +11,33 @@ const DEFAULT_RANGE: SourceRange = {
 };
 
 function checkDuplicateShortNames(pkg: AutosarPackage, diags: AutosarDiagnostic[]): void {
-  const seen = new Set<string>();
+  const seen = new Map<string, SourceRange | undefined>();
   for (const [name, el] of pkg.elements) {
     if (seen.has(name)) {
+      const prevRange = seen.get(name);
       diags.push({
         code: AutosarErrorCode.DUPLICATE_SHORT_NAME.code,
+        rule: AutosarErrorCode.DUPLICATE_SHORT_NAME.rule,
         severity: AutosarErrorCode.DUPLICATE_SHORT_NAME.severity,
         message: AutosarErrorCode.DUPLICATE_SHORT_NAME.message(name, pkg.shortName),
         range: el.range ?? pkg.range ?? DEFAULT_RANGE,
         elementName: name,
+        ...(prevRange
+          ? {
+              relatedInformation: [
+                {
+                  message: `Previous SHORT-NAME '${name}' declared here.`,
+                  line: prevRange.startLine,
+                  col: prevRange.startColumn,
+                  endLine: prevRange.endLine,
+                  endCol: prevRange.endColumn,
+                },
+              ],
+            }
+          : {}),
       });
     } else {
-      seen.add(name);
+      seen.set(name, el.range);
     }
   }
 
@@ -63,6 +78,7 @@ function checkCompositionConnectors(swc: AutosarSwComponent, diags: AutosarDiagn
             if (pIfName !== rIfName) {
               diags.push({
                 code: AutosarErrorCode.INTERFACE_MISMATCH.code,
+                rule: AutosarErrorCode.INTERFACE_MISMATCH.rule,
                 severity: AutosarErrorCode.INTERFACE_MISMATCH.severity,
                 message: AutosarErrorCode.INTERFACE_MISMATCH.message(
                   conn.shortName,
@@ -83,6 +99,7 @@ function checkCompositionConnectors(swc: AutosarSwComponent, diags: AutosarDiagn
                   if (!de.typeRef) {
                     diags.push({
                       code: AutosarErrorCode.DATA_ELEMENT_TYPE_MISMATCH.code,
+                      rule: AutosarErrorCode.DATA_ELEMENT_TYPE_MISMATCH.rule,
                       severity: AutosarErrorCode.DATA_ELEMENT_TYPE_MISMATCH.severity,
                       message: AutosarErrorCode.DATA_ELEMENT_TYPE_MISMATCH.message(de.shortName, iface.shortName),
                       range: de.range ?? conn.range ?? DEFAULT_RANGE,
@@ -114,6 +131,7 @@ function checkCompositionConnectors(swc: AutosarSwComponent, diags: AutosarDiagn
         if (!connectedRPorts.has(key)) {
           diags.push({
             code: AutosarErrorCode.UNCONNECTED_MANDATORY_PORT.code,
+            rule: AutosarErrorCode.UNCONNECTED_MANDATORY_PORT.rule,
             severity: AutosarErrorCode.UNCONNECTED_MANDATORY_PORT.severity,
             message: AutosarErrorCode.UNCONNECTED_MANDATORY_PORT.message(portName, subName, typeName, swc.shortName),
             range: subProto.range ?? swc.range ?? DEFAULT_RANGE,
@@ -153,6 +171,7 @@ function checkCircularCompositionDependencies(model: AutosarModel, diags: Autosa
           const cyclePath = [...path, targetName].join(" -> ");
           diags.push({
             code: AutosarErrorCode.CIRCULAR_COMPOSITION_DEPENDENCY.code,
+            rule: AutosarErrorCode.CIRCULAR_COMPOSITION_DEPENDENCY.rule,
             severity: AutosarErrorCode.CIRCULAR_COMPOSITION_DEPENDENCY.severity,
             message: AutosarErrorCode.CIRCULAR_COMPOSITION_DEPENDENCY.message(cyclePath),
             range: subProto.range ?? swc.range ?? DEFAULT_RANGE,
@@ -179,6 +198,7 @@ function checkPortDirections(swc: AutosarSwComponent, diags: AutosarDiagnostic[]
     if (port.interfaceTrefKind && port.interfaceTrefKind !== port.direction) {
       diags.push({
         code: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.code,
+        rule: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.rule,
         severity: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.severity,
         message: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.message(
           port.shortName,
@@ -197,6 +217,7 @@ function checkPortDirections(swc: AutosarSwComponent, diags: AutosarDiagnostic[]
         if (port && port.direction === "required") {
           diags.push({
             code: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.code,
+            rule: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.rule,
             severity: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.severity,
             message: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.message(
               port.shortName,
@@ -212,6 +233,7 @@ function checkPortDirections(swc: AutosarSwComponent, diags: AutosarDiagnostic[]
         if (port && port.direction === "provided") {
           diags.push({
             code: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.code,
+            rule: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.rule,
             severity: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.severity,
             message: AutosarErrorCode.INCOMPATIBLE_PORT_INTERFACE_DIRECTION.message(
               port.shortName,
@@ -231,6 +253,7 @@ function checkInternalBehavior(swc: AutosarSwComponent, diags: AutosarDiagnostic
   if (swc.kind !== "COMPOSITION-SW-COMPONENT-TYPE" && swc.ports.size > 0 && !swc.internalBehavior) {
     diags.push({
       code: AutosarErrorCode.MISSING_INTERNAL_BEHAVIOR.code,
+      rule: AutosarErrorCode.MISSING_INTERNAL_BEHAVIOR.rule,
       severity: AutosarErrorCode.MISSING_INTERNAL_BEHAVIOR.severity,
       message: AutosarErrorCode.MISSING_INTERNAL_BEHAVIOR.message(swc.shortName),
       range: swc.range ?? DEFAULT_RANGE,
@@ -252,6 +275,7 @@ function checkInternalBehavior(swc: AutosarSwComponent, diags: AutosarDiagnostic
       if (ev.period <= 0) {
         diags.push({
           code: AutosarErrorCode.INVALID_RUNNABLE_PERIOD.code,
+          rule: AutosarErrorCode.INVALID_RUNNABLE_PERIOD.rule,
           severity: AutosarErrorCode.INVALID_RUNNABLE_PERIOD.severity,
           message: AutosarErrorCode.INVALID_RUNNABLE_PERIOD.message(ev.startOnEventRef, ev.period),
           range: ev.range ?? ib.range ?? DEFAULT_RANGE,
@@ -262,6 +286,7 @@ function checkInternalBehavior(swc: AutosarSwComponent, diags: AutosarDiagnostic
         if (runnable?.executionTimeWcet !== undefined && runnable.executionTimeWcet > ev.period) {
           diags.push({
             code: AutosarErrorCode.WCET_BUDGET_OVERFLOW.code,
+            rule: AutosarErrorCode.WCET_BUDGET_OVERFLOW.rule,
             severity: AutosarErrorCode.WCET_BUDGET_OVERFLOW.severity,
             message: AutosarErrorCode.WCET_BUDGET_OVERFLOW.message(
               runnable.shortName,
@@ -281,10 +306,12 @@ function checkInternalBehavior(swc: AutosarSwComponent, diags: AutosarDiagnostic
     if (!triggeredRunnables.has(rName)) {
       diags.push({
         code: AutosarErrorCode.UNTRIGGERED_RUNNABLE.code,
+        rule: AutosarErrorCode.UNTRIGGERED_RUNNABLE.rule,
         severity: AutosarErrorCode.UNTRIGGERED_RUNNABLE.severity,
         message: AutosarErrorCode.UNTRIGGERED_RUNNABLE.message(rName, swc.shortName),
         range: runnable.range ?? ib.range ?? DEFAULT_RANGE,
         elementName: rName,
+        tags: ["unnecessary"],
       });
     }
   }
@@ -327,6 +354,7 @@ function checkInternalBehavior(swc: AutosarSwComponent, diags: AutosarDiagnostic
         const cycle = [...path, next];
         diags.push({
           code: AutosarErrorCode.CYCLIC_RUNNABLE_DEPENDENCY.code,
+          rule: AutosarErrorCode.CYCLIC_RUNNABLE_DEPENDENCY.rule,
           severity: AutosarErrorCode.CYCLIC_RUNNABLE_DEPENDENCY.severity,
           message: AutosarErrorCode.CYCLIC_RUNNABLE_DEPENDENCY.message(cycle),
           range: ib.runnables.get(curr)?.range ?? ib.range ?? DEFAULT_RANGE,
@@ -355,6 +383,7 @@ function checkInterfacesAndDataTypes(model: AutosarModel, diags: AutosarDiagnost
       if (de.swDataDefProps !== undefined && !de.swDataDefProps.swAddrMethodRef) {
         diags.push({
           code: AutosarErrorCode.MISSING_SW_ADDR_METHOD.code,
+          rule: AutosarErrorCode.MISSING_SW_ADDR_METHOD.rule,
           severity: AutosarErrorCode.MISSING_SW_ADDR_METHOD.severity,
           message: AutosarErrorCode.MISSING_SW_ADDR_METHOD.message(de.shortName),
           range: de.range ?? iface.range ?? DEFAULT_RANGE,
@@ -372,6 +401,7 @@ function checkInterfacesAndDataTypes(model: AutosarModel, diags: AutosarDiagnost
       if (!map.applicationDataTypeRef || !map.implementationDataTypeRef) {
         diags.push({
           code: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.code,
+          rule: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.rule,
           severity: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.severity,
           message: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.message(
             appName,
@@ -385,6 +415,7 @@ function checkInterfacesAndDataTypes(model: AutosarModel, diags: AutosarDiagnost
       } else if (map.applicationDataTypeRef === map.implementationDataTypeRef) {
         diags.push({
           code: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.code,
+          rule: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.rule,
           severity: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.severity,
           message: AutosarErrorCode.INVALID_DATA_TYPE_MAPPING.message(
             appName,
@@ -401,22 +432,36 @@ function checkInterfacesAndDataTypes(model: AutosarModel, diags: AutosarDiagnost
 function checkPduAndFrames(model: AutosarModel, diags: AutosarDiagnostic[]): void {
   // M7406: Overlapping PDU bits (supporting both Intel little-endian and Motorola big-endian sawtooth bit ordering)
   for (const [pduName, pdu] of model.pdus) {
-    const occupiedBits = new Map<number, string>(); // bitIdx -> signalName
+    const occupiedBits = new Map<number, { name: string; range?: SourceRange | undefined }>(); // bitIdx -> signal
     for (const sig of pdu.signals) {
       let bitIdx = sig.startBit;
       for (let b = 0; b < sig.length; b++) {
         const existingSig = occupiedBits.get(bitIdx);
-        if (existingSig && existingSig !== sig.shortName) {
+        if (existingSig && existingSig.name !== sig.shortName) {
           diags.push({
             code: AutosarErrorCode.OVERLAPPING_PDU_BITS.code,
+            rule: AutosarErrorCode.OVERLAPPING_PDU_BITS.rule,
             severity: AutosarErrorCode.OVERLAPPING_PDU_BITS.severity,
-            message: AutosarErrorCode.OVERLAPPING_PDU_BITS.message(existingSig, sig.shortName, bitIdx, pduName),
+            message: AutosarErrorCode.OVERLAPPING_PDU_BITS.message(existingSig.name, sig.shortName, bitIdx, pduName),
             range: sig.range ?? pdu.range ?? DEFAULT_RANGE,
             elementName: sig.shortName,
+            ...(existingSig.range
+              ? {
+                  relatedInformation: [
+                    {
+                      message: `Signal '${existingSig.name}' also occupies bit ${bitIdx}.`,
+                      line: existingSig.range.startLine,
+                      col: existingSig.range.startColumn,
+                      endLine: existingSig.range.endLine,
+                      endCol: existingSig.range.endColumn,
+                    },
+                  ],
+                }
+              : {}),
           });
           break;
         }
-        occupiedBits.set(bitIdx, sig.shortName);
+        occupiedBits.set(bitIdx, { name: sig.shortName, range: sig.range });
         if (sig.byteOrder === "MOST-SIGNIFICANT-BYTE-FIRST") {
           bitIdx = bitIdx % 8 === 0 ? bitIdx + 15 : bitIdx - 1;
         } else {
@@ -433,6 +478,7 @@ function checkPduAndFrames(model: AutosarModel, diags: AutosarDiagnostic[]): voi
       if (pdu && pdu.byteLength > frame.length) {
         diags.push({
           code: AutosarErrorCode.PDU_EXCEEDS_FRAME_CAPACITY.code,
+          rule: AutosarErrorCode.PDU_EXCEEDS_FRAME_CAPACITY.rule,
           severity: AutosarErrorCode.PDU_EXCEEDS_FRAME_CAPACITY.severity,
           message: AutosarErrorCode.PDU_EXCEEDS_FRAME_CAPACITY.message(
             pdu.shortName,

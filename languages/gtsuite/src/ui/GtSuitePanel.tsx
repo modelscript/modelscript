@@ -2,12 +2,14 @@
 
 import {
   PanelButton,
+  PanelDataGrid,
   PanelKpiStrip,
   PanelShell,
   PanelSvgStage,
   PanelTabBar,
   PanelToolbar,
   type LanguagePanelProps,
+  type PanelDataGridColumn,
   type PanelKpiItem,
 } from "@modelscript/design-tokens/panel";
 import React, { useMemo, useState } from "react";
@@ -54,6 +56,40 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
       return "";
     }
   }, [computed.model]);
+
+  const components = computed.model?.components ?? [];
+  type ComponentRow = (typeof components)[number];
+
+  const componentColumns = useMemo<PanelDataGridColumn<ComponentRow>[]>(
+    () => [
+      { key: "id", label: "Component", mono: true, sortValue: (p) => p.id, render: (p) => <strong>{p.id}</strong> },
+      { key: "kind", label: "Template", mono: true, sortValue: (p) => p.kind, render: (p) => p.kind },
+    ],
+    [],
+  );
+
+  const connections = computed.model?.connections ?? [];
+  type ConnectionRow = (typeof connections)[number];
+
+  const connectionColumns = useMemo<PanelDataGridColumn<ConnectionRow>[]>(
+    () => [
+      {
+        key: "from",
+        label: "From",
+        mono: true,
+        sortValue: (cn) => `${cn.fromComponent}.${cn.fromPort}`,
+        render: (cn) => `${cn.fromComponent}.${cn.fromPort}`,
+      },
+      {
+        key: "to",
+        label: "To",
+        mono: true,
+        sortValue: (cn) => `${cn.toComponent}.${cn.toPort}`,
+        render: (cn) => `${cn.toComponent}.${cn.toPort}`,
+      },
+    ],
+    [],
+  );
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const parts = computed.model?.components?.length ?? 0;
@@ -115,53 +151,30 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
       )}
 
       {activeTab === "parts" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
-            <thead>
-              <tr style={{ textAlign: "left", borderBottom: "1px solid var(--ms-border)", color: "var(--ms-text-2)" }}>
-                <th style={{ padding: "5px 6px" }}>Component</th>
-                <th style={{ padding: "5px 6px" }}>Template</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(computed.model?.components ?? []).map((p, idx) => (
-                <tr
-                  key={`${p.id}-${idx}`}
-                  style={{ borderBottom: "1px solid var(--ms-divider)", fontFamily: "var(--ms-font-mono)" }}
-                >
-                  <td style={{ padding: "4px 6px", fontWeight: 600 }}>{p.id}</td>
-                  <td style={{ padding: "4px 6px" }}>{p.kind}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <PanelDataGrid
+          rows={components}
+          columns={componentColumns}
+          rowKey={(p, idx) => `${p.id}-${idx}`}
+          searchPlaceholder="Filter components by ID or template…"
+          emptyMessage="No GT-SUITE components parsed."
+        />
       )}
 
       {activeTab === "connections" && (
-        <div style={{ flex: 1, overflow: "auto", padding: "10px 12px" }}>
-          {(computed.model?.connections ?? []).map((cn, idx) => (
-            <div
-              key={idx}
-              style={{
-                padding: "6px 10px",
-                marginBottom: "5px",
-                borderRadius: "6px",
-                background: "var(--ms-bg-alt)",
-                border: "1px solid var(--ms-border)",
-                fontFamily: "var(--ms-font-mono)",
-              }}
-            >
-              {cn.fromComponent}.{cn.fromPort} → {cn.toComponent}.{cn.toPort}
-            </div>
-          ))}
-        </div>
+        <PanelDataGrid
+          rows={connections}
+          columns={connectionColumns}
+          rowKey={(cn, idx) => `${cn.fromComponent}.${cn.fromPort}->${cn.toComponent}.${cn.toPort}-${idx}`}
+          searchPlaceholder="Filter connections by component or port…"
+          emptyMessage="No GT-SUITE connections parsed."
+        />
       )}
 
       {activeTab === "lints" && (
         <div
           style={{
             flex: 1,
+            minHeight: 0,
             overflow: "auto",
             padding: "10px 12px",
             display: "flex",
@@ -172,22 +185,39 @@ export const GtSuitePanel: React.FC<LanguagePanelProps> = ({
           {computed.lints.length === 0 ? (
             <div style={{ color: "var(--ms-text-2)" }}>No GT-SUITE lint diagnostics.</div>
           ) : (
-            computed.lints.map((d, idx) => (
-              <div
-                key={`${d.code}-${idx}`}
-                style={{
-                  padding: "7px 10px",
-                  borderRadius: "6px",
-                  background: "var(--ms-bg-alt)",
-                  border: "1px solid var(--ms-border)",
-                }}
-              >
-                <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
-                  [{d.code}]
-                </span>
-                <span>{d.message}</span>
-              </div>
-            ))
+            computed.lints.map((d, idx) => {
+              const clickable = Boolean(d.line && host.onRevealLine);
+              return (
+                <div
+                  key={`${d.code}-${idx}`}
+                  role={clickable ? "button" : undefined}
+                  tabIndex={clickable ? 0 : undefined}
+                  onClick={clickable ? () => host.onRevealLine?.(d.line!) : undefined}
+                  onKeyDown={
+                    clickable
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            host.onRevealLine?.(d.line!);
+                          }
+                        }
+                      : undefined
+                  }
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: "6px",
+                    background: "var(--ms-bg-alt)",
+                    border: "1px solid var(--ms-border)",
+                    cursor: clickable ? "pointer" : "default",
+                  }}
+                >
+                  <span style={{ fontWeight: 600, fontFamily: "var(--ms-font-mono)", marginRight: "6px" }}>
+                    [{d.code}]
+                  </span>
+                  <span>{d.message}</span>
+                </div>
+              );
+            })
           )}
         </div>
       )}

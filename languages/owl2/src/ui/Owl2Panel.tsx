@@ -65,7 +65,7 @@ function EntityDot({ kind, unsatisfiable }: { kind: Owl2EntityKind; unsatisfiabl
           height: 14,
           borderRadius: "50%",
           background: "rgba(239, 68, 68, 0.18)",
-          color: "#ef4444",
+          color: "var(--ms-status-fail-fg, #e11d48)",
           fontSize: 10,
           fontWeight: 800,
           flexShrink: 0,
@@ -129,7 +129,7 @@ function InferredBadge() {
         padding: "1px 5px",
         borderRadius: 4,
         background: "rgba(245, 158, 11, 0.16)",
-        color: "#d97706",
+        color: "var(--ms-status-warn-fg, #d97706)",
         border: "1px solid rgba(245, 158, 11, 0.35)",
         flexShrink: 0,
       }}
@@ -192,7 +192,7 @@ function renderOwl2TaxonomySvg(model: Owl2WorkbenchModel, showInferred: boolean,
   }
 
   const edgeAsserted = isDark ? "#38bdf8" : "#0284c7";
-  const edgeInferred = isDark ? "#f59e0b" : "#d97706";
+  const edgeInferred = isDark ? "#f59e0b" : "var(--ms-status-warn-fg, #d97706)";
   const nodeFillNormal = isDark ? "#1e293b" : "#ffffff";
   const nodeFillUnsat = isDark ? "#3b1219" : "#fef2f2";
   const nodeTextColor = isDark ? "#e2e8f0" : "#0f172a";
@@ -231,7 +231,7 @@ function renderOwl2TaxonomySvg(model: Owl2WorkbenchModel, showInferred: boolean,
     .map(([iri, pos]) => {
       const name = pos.cls.label;
       const label = name.length > 18 ? `${name.slice(0, 17)}…` : name;
-      const stroke = pos.cls.unsatisfiable ? "#ef4444" : "#0891b2";
+      const stroke = pos.cls.unsatisfiable ? "var(--ms-status-fail-fg, #e11d48)" : "#0891b2";
       const fill = pos.cls.unsatisfiable ? nodeFillUnsat : nodeFillNormal;
       const badge = pos.cls.unsatisfiable ? "⊥ " : "";
       return `<g data-line="${pos.cls.line}" data-id="${iri}" style="cursor:pointer;">
@@ -325,7 +325,7 @@ const HierarchyTreeView: React.FC<HierarchyTreeViewProps> = ({
                 ? "rgba(245, 158, 11, 0.07)"
                 : "transparent",
             border: isSelected ? "1px solid rgba(56, 189, 248, 0.45)" : "1px solid transparent",
-            color: node.unsatisfiable ? "#ef4444" : "var(--ms-text)",
+            color: node.unsatisfiable ? "var(--ms-status-fail-fg, #e11d48)" : "var(--ms-text)",
           }}
         >
           <span
@@ -458,7 +458,7 @@ function SectionCard({
             fontWeight: 700,
             textTransform: "uppercase",
             letterSpacing: "0.05em",
-            color: inferred ? "#d97706" : "var(--ms-text-2)",
+            color: inferred ? "var(--ms-status-warn-fg, #d97706)" : "var(--ms-text-2)",
           }}
         >
           {title}
@@ -900,7 +900,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
                         style={{
                           fontSize: 14,
                           fontWeight: 700,
-                          color: selectedClass.unsatisfiable ? "#ef4444" : "var(--ms-text)",
+                          color: selectedClass.unsatisfiable ? "var(--ms-status-fail-fg, #e11d48)" : "var(--ms-text)",
                         }}
                       >
                         {selectedClass.label}
@@ -937,7 +937,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
                       borderRadius: 6,
                       background: "rgba(239, 68, 68, 0.12)",
                       border: "1px solid rgba(239, 68, 68, 0.4)",
-                      color: "#ef4444",
+                      color: "var(--ms-status-fail-fg, #e11d48)",
                       fontSize: 12,
                       fontWeight: 600,
                     }}
@@ -1138,7 +1138,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
                               key={i}
                               style={{
                                 fontFamily: "var(--ms-font-mono)",
-                                color: "#d97706",
+                                color: "var(--ms-status-warn-fg, #d97706)",
                               }}
                             >
                               → {shortOwlLabel(r.property)}({shortOwlLabel(r.target)}) [inferred]
@@ -1404,7 +1404,11 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
             >
               <span
                 style={{
-                  color: !model.consistent ? "#ef4444" : model.unsatisfiableClasses.length > 0 ? "#d97706" : "#16a34a",
+                  color: !model.consistent
+                    ? "var(--ms-status-fail-fg, #e11d48)"
+                    : model.unsatisfiableClasses.length > 0
+                      ? "var(--ms-status-warn-fg, #d97706)"
+                      : "var(--ms-status-pass-fg, #16a34a)",
                 }}
               >
                 {!model.consistent
@@ -1425,7 +1429,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
                     style={{
                       fontSize: 11,
                       fontFamily: "var(--ms-font-mono)",
-                      color: "#ef4444",
+                      color: "var(--ms-status-fail-fg, #e11d48)",
                       padding: "4px 8px",
                       borderRadius: 4,
                       background: "rgba(239, 68, 68, 0.08)",
@@ -1521,7 +1525,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
                           fontFamily: "var(--ms-font-mono)",
                           fontSize: 12,
                           fontWeight: 700,
-                          color: isUnsat ? "#ef4444" : "var(--ms-text)",
+                          color: isUnsat ? "var(--ms-status-fail-fg, #e11d48)" : "var(--ms-text)",
                         }}
                       >
                         {fact.displayText}
@@ -2072,7 +2076,7 @@ export const Owl2Panel: React.FC<LanguagePanelProps> = ({
                       borderRadius: 6,
                       background: "rgba(239, 68, 68, 0.1)",
                       border: "1px solid rgba(239, 68, 68, 0.4)",
-                      color: "#ef4444",
+                      color: "var(--ms-status-fail-fg, #e11d48)",
                       fontSize: 11,
                       fontFamily: "var(--ms-font-mono)",
                     }}

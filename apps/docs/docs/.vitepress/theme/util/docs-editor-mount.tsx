@@ -42,7 +42,8 @@ export interface DocsEditorMountProps {
   activeFileName?: string | undefined;
   projectFiles?: Record<string, string> | undefined;
   isDark: boolean;
-  initialView?: "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm" | undefined;
+  initialView?:
+    "split" | "code" | "diagram" | "3d" | "simulation" | "inspector" | "rlvr" | "slm" | "preview" | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   showLeftSidebar?: boolean | undefined;
   onLeftSidebarVisibleChange?: ((visible: boolean) => void) | undefined;
@@ -74,6 +75,12 @@ const LazyRlvrSandboxPanel = React.lazy(() =>
 const LazyWebGpuSlmStudioSection = React.lazy(() =>
   import("@modelscript/editor/workbench/panels/WebGpuSlmStudioSection").then((m) => ({
     default: m.WebGpuSlmStudioSection,
+  })),
+);
+
+const LazyMarkdownReportPanel = React.lazy(() =>
+  import("@modelscript/editor/workbench/panels/MarkdownReportPanel").then((m) => ({
+    default: m.MarkdownReportPanel,
   })),
 );
 
@@ -198,7 +205,7 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
   const host = React.useMemo(() => buildDocsHost(props.isDark, lspBasePath), [props.isDark, lspBasePath]);
 
   const requestedView = props.initialView ?? "split";
-  const isSpecialOverlayView = requestedView === "rlvr" || requestedView === "slm";
+  const isSpecialOverlayView = requestedView === "rlvr" || requestedView === "slm" || requestedView === "preview";
   const isSplitMode = requestedView === "split";
   const mappedInitialView = isSplitMode || isSpecialOverlayView ? undefined : requestedView;
 
@@ -288,6 +295,20 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
                     colorMode={colorMode}
                     onModelRegistered={props.onModelRegistered}
                     onLoadSource={props.onLoadGeneratedSource}
+                  />
+                </React.Suspense>
+              </div>
+            ) : requestedView === "preview" ? (
+              <div
+                style={{ width: "100%", height: "100%", overflow: "hidden" }}
+                data-testid="docs-markdown-preview-panel"
+              >
+                <React.Suspense fallback={fallbackLoading}>
+                  <LazyMarkdownReportPanel
+                    content={props.code}
+                    activeFileName={props.activeFileName}
+                    projectFiles={props.projectFiles}
+                    colorMode={colorMode}
                   />
                 </React.Suspense>
               </div>

@@ -10,6 +10,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { getSdlSchemasFromLibraries, lookupSdlModelSchema } from "./catalog/library-package-adapter.js";
+import type { SdlDiagnosticTag, SdlRelatedLocation } from "./errors.js";
 import { lintSdl } from "./lints/index.js";
 import { parseSdl } from "./parser/sdl-parser.js";
 import { analyzeSdlReachability } from "./solver/reachability.js";
@@ -66,8 +67,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SdlDiagnosticTag[] | undefined;
+  relatedInformation?: SdlRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -122,19 +126,52 @@ function spanToRange(line: number | undefined, column: number | undefined, lengt
   };
 }
 
+function buildLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToPos(lineStarts: number[], offset: number): LspPosition {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= offset) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, offset - lineStarts[line]!) };
+}
+
 /**
  * Validates an SDL-88 document and returns LSP diagnostics.
  */
 export function validateSdl(content: string, _uri = "system.sdl"): LspDiagnostic[] {
   const model = parseSdl(content);
   const diags = lintSdl(model);
-  return diags.map((d) => ({
-    range: spanToRange(d.line, d.column, d.symbolName?.length ?? 1),
-    severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-    code: d.id,
-    source: "modelscript-sdl",
-    message: d.message,
-  }));
+  const lineStarts = buildLineStarts(content);
+  return diags.map((d) => {
+    const range =
+      d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset
+        ? {
+            start: offsetToPos(lineStarts, d.startOffset),
+            end: offsetToPos(lineStarts, d.endOffset),
+          }
+        : spanToRange(d.line, d.column, d.symbolName?.length ?? 1);
+    return {
+      range,
+      severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
+      code: d.id,
+      rule: d.rule,
+      source: "modelscript-sdl",
+      message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
+    };
+  });
 }
 
 /**

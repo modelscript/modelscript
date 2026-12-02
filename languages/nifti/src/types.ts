@@ -18,12 +18,27 @@ export interface NiftiSourceRange {
 
 export type NiftiDiagnosticSeverity = "error" | "warning" | "info";
 
+export type NiftiDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface NiftiDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface NiftiDiagnostic {
   code: string;
   rule: string;
   severity: NiftiDiagnosticSeverity;
   message: string;
   range: NiftiSourceRange;
+  tags?: NiftiDiagnosticTag[] | undefined;
+  relatedInformation?: NiftiDiagnosticRelatedInformation[] | undefined;
 }
 
 export type NiftiFormat = "nifti1" | "nifti2" | "nrrd" | "nhdr" | "xml" | "json" | "dsl";

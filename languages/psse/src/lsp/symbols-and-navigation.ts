@@ -352,11 +352,14 @@ export function getPsseDefinition(
           companionDyr?.dyr.generatorsByBusId.get(`${gen.i}_${genIdClean}`) ??
           companionDyr?.dyr.generatorsByBusId.get(String(gen.i));
         if (companionDyr && dyrRec?.span) {
+          const lineIdx = Math.max(0, dyrRec.span.line - 1);
+          const startCol = Math.max(0, dyrRec.span.column - 1);
+          const spanLen = Math.max(1, dyrRec.span.endOffset - dyrRec.span.startOffset);
           return {
             uri: companionDyr.uri,
             range: {
-              start: { line: Math.max(0, dyrRec.span.line - 1), character: 0 },
-              end: { line: Math.max(0, dyrRec.span.line - 1), character: 60 },
+              start: { line: lineIdx, character: startCol },
+              end: { line: lineIdx, character: startCol + spanLen },
             },
           };
         }
@@ -419,9 +422,14 @@ export function getPsseReferences(
         const cBus = companionRaw.psseCase.buses.get(busNum);
         if (cBus?.span) {
           const lineIdx = Math.max(0, cBus.span.line - 1);
+          const startCol = Math.max(0, cBus.span.column - 1);
+          const spanLen = Math.max(1, cBus.span.endOffset - cBus.span.startOffset);
           locations.unshift({
             uri: companionRaw.uri,
-            range: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 60 } },
+            range: {
+              start: { line: lineIdx, character: startCol },
+              end: { line: lineIdx, character: startCol + spanLen },
+            },
           });
         }
       }
@@ -482,9 +490,14 @@ export function getPsseReferences(
       for (const r of companionDyr.dyr.records) {
         if (r.ibus === busNum && r.span) {
           const lineIdx = Math.max(0, r.span.line - 1);
+          const startCol = Math.max(0, r.span.column - 1);
+          const spanLen = Math.max(1, r.span.endOffset - r.span.startOffset);
           locations.push({
             uri: companionDyr.uri,
-            range: { start: { line: lineIdx, character: 0 }, end: { line: lineIdx, character: 60 } },
+            range: {
+              start: { line: lineIdx, character: startCol },
+              end: { line: lineIdx, character: startCol + spanLen },
+            },
           });
         }
       }

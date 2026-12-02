@@ -551,7 +551,7 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
       </div>
 
       {/* Active Card Content */}
-      <div style={{ flex: 1, overflow: "auto", padding: 12 }}>
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 12 }}>
         {/* 1. Optimization Card */}
         {activeTab === "optimization" && (
           <section
@@ -572,7 +572,14 @@ export const EditorOptimizationUqPanel: React.FC<EditorOptimizationUqPanelProps>
               </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 120px auto", gap: 8, alignItems: "end" }}>
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+                gap: 8,
+                alignItems: "end",
+              }}
+            >
               <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, color: tokens.fgMuted }}>
                 Objective
                 <input

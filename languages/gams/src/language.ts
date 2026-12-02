@@ -22,6 +22,8 @@ export const gamsLanguage = language({
   },
   errorCodes: GamsErrorCode,
 
+  extras: () => [/\s+/],
+
   rules: {
     Program: ($) =>
       repeat(

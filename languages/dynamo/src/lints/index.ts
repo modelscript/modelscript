@@ -21,6 +21,19 @@ export interface DynamoDiagnostic {
   startOffset: number;
   endOffset: number;
   symbol?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 const BUILTIN_SYMBOLS = new Set<string>(["TIME", "DT", "LENGTH", "PRTPER", "PLTPER"]);
@@ -99,6 +112,10 @@ function makeDiag(
   message: string,
   span: DynamoSourceSpan,
   symbol?: string,
+  extra?: {
+    tags?: DynamoDiagnostic["tags"];
+    relatedInformation?: DynamoDiagnostic["relatedInformation"];
+  },
 ): DynamoDiagnostic {
   const resolved = ensureNonEmptySpan(span);
   return {
@@ -112,6 +129,8 @@ function makeDiag(
     startOffset: resolved.startOffset,
     endOffset: resolved.endOffset,
     symbol,
+    ...(extra?.tags !== undefined ? { tags: extra.tags } : {}),
+    ...(extra?.relatedInformation !== undefined ? { relatedInformation: extra.relatedInformation } : {}),
   };
 }
 
@@ -140,26 +159,56 @@ export function lintDynamo(model: DynamoModel): DynamoDiagnostic[] {
     definedSymbols.add(eq.name);
 
     if (eq.kind === "N") {
-      if (initialDefs.has(eq.name)) {
+      const priorInit = initialDefs.get(eq.name);
+      if (priorInit) {
+        const priorSpan = ensureNonEmptySpan(priorInit.span);
         diagnostics.push(
           makeDiag(
             DynamoErrorCode.DUPLICATE_EQUATION,
             DynamoErrorCode.DUPLICATE_EQUATION.message(eq.name, eq.kind),
             eq.span,
             eq.name,
+            {
+              relatedInformation: [
+                {
+                  message: `Previous initial ('N') equation for '${eq.name}' declared here.`,
+                  startOffset: priorSpan.startOffset,
+                  endOffset: priorSpan.endOffset,
+                  line: priorSpan.line,
+                  col: priorSpan.column,
+                  endLine: priorSpan.line,
+                  endCol: priorSpan.column + Math.max(1, priorSpan.endOffset - priorSpan.startOffset),
+                },
+              ],
+            },
           ),
         );
       } else {
         initialDefs.set(eq.name, eq);
       }
     } else {
-      if (nonInitialDefs.has(eq.name)) {
+      const priorDef = nonInitialDefs.get(eq.name);
+      if (priorDef) {
+        const priorSpan = ensureNonEmptySpan(priorDef.span);
         diagnostics.push(
           makeDiag(
             DynamoErrorCode.DUPLICATE_EQUATION,
             DynamoErrorCode.DUPLICATE_EQUATION.message(eq.name, eq.kind),
             eq.span,
             eq.name,
+            {
+              relatedInformation: [
+                {
+                  message: `Previous equation for '${eq.name}' (kind '${priorDef.kind}') declared here.`,
+                  startOffset: priorSpan.startOffset,
+                  endOffset: priorSpan.endOffset,
+                  line: priorSpan.line,
+                  col: priorSpan.column,
+                  endLine: priorSpan.line,
+                  endCol: priorSpan.column + Math.max(1, priorSpan.endOffset - priorSpan.startOffset),
+                },
+              ],
+            },
           ),
         );
       } else {

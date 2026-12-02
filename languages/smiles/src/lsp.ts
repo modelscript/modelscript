@@ -2,10 +2,12 @@
 
 import { collectWasmSyntaxErrors } from "@modelscript/dsl";
 import { lowerSmilesToDae, type SmilesDaeOptions } from "./dae/smiles-to-dae.js";
+import type { SmilesDiagnosticTag, SmilesRelatedLocation } from "./errors.js";
 import { lintSmiles } from "./lints/index.js";
 import { getSmilesWasmParser, parseSmilesDocument } from "./parser/smiles-parser.js";
 import { smilesToAspenDeck, smilesToModelica } from "./projections/smiles-to-modelica.js";
 import { estimateThermophysicalProperties, solveMolecularProperties } from "./solvers/property-estimator.js";
+import type { SmilesRange } from "./types.js";
 
 export interface LspPosition {
   line: number;
@@ -59,8 +61,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: number | string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SmilesDiagnosticTag[] | undefined;
+  relatedInformation?: SmilesRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -118,42 +123,80 @@ function collectAllWasmErrors(rootNode: unknown) {
   ];
 }
 
+function firstNonEmptySmilesRange(lines: string[]): LspRange {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+}
+
+function toSmilesLspRange(lines: string[], range?: SmilesRange): LspRange {
+  if (!range) return firstNonEmptySmilesRange(lines);
+  const line = Math.max(0, range.startLine - 1);
+  const col = Math.max(0, range.startColumn - 1);
+  const endLine = Math.max(line, range.endLine - 1);
+  let endCol = Math.max(0, range.endColumn - 1);
+  if (endLine === line && endCol <= col) {
+    const lineLen = (lines[line] ?? "").trimEnd().length;
+    endCol = Math.max(col + 1, lineLen);
+  }
+  return {
+    start: { line, character: col },
+    end: { line: endLine, character: endCol },
+  };
+}
+
 export function validateSmiles(text: string, sourceFile?: string): LspDiagnostic[] {
+  const lines = text.split(/\r?\n/);
   try {
     const cstTree = getSmilesWasmParser().parse(text);
-    const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => ({
-      range: {
-        start: { line: Math.max(0, err.startLine - 1), character: Math.max(0, err.startColumn - 1) },
-        end: { line: Math.max(0, err.endLine - 1), character: Math.max(0, err.endColumn - 1) },
-      },
-      severity: 1,
-      code: "M9300",
-      source: "smiles-parser",
-      message: err.message,
-    }));
+    const syntaxDiags: LspDiagnostic[] = collectAllWasmErrors(cstTree?.rootNode).map((err) => {
+      const startLine = Math.max(0, err.startLine - 1);
+      const startChar = Math.max(0, err.startColumn - 1);
+      const endLine = Math.max(startLine, err.endLine - 1);
+      let endChar = Math.max(0, err.endColumn - 1);
+      if (endLine === startLine && endChar <= startChar) {
+        const lineLen = (lines[startLine] ?? "").trimEnd().length;
+        endChar = Math.max(startChar + 1, lineLen);
+      }
+      return {
+        range: {
+          start: { line: startLine, character: startChar },
+          end: { line: endLine, character: endChar },
+        },
+        severity: 1,
+        code: "M9300",
+        rule: "syntax-error",
+        source: "smiles-parser",
+        message: err.message,
+      };
+    });
 
     const doc = parseSmilesDocument(text, sourceFile, cstTree);
     const diags = lintSmiles(doc).filter((d) => !(syntaxDiags.length > 0 && d.code === 9310));
 
     const lintDiags: LspDiagnostic[] = diags.map((d) => {
-      const line = d.range ? Math.max(0, d.range.startLine - 1) : 0;
-      const col = d.range ? Math.max(0, d.range.startColumn - 1) : 0;
-      const endLine = d.range ? Math.max(0, d.range.endLine - 1) : line;
-      const endCol = d.range ? Math.max(0, d.range.endColumn - 1) : col + 10;
-
       let sev: 1 | 2 | 3 = 1;
       if (d.severity === "warning") sev = 2;
       if (d.severity === "info") sev = 3;
 
       return {
-        range: {
-          start: { line, character: col },
-          end: { line: endLine, character: endCol },
-        },
+        range: toSmilesLspRange(lines, d.range),
         severity: sev,
         code: `M${d.code}`,
+        rule: d.rule,
         source: "smiles-linter",
         message: d.message,
+        ...(d.tags ? { tags: d.tags } : {}),
+        ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
       };
     });
 
@@ -162,12 +205,10 @@ export function validateSmiles(text: string, sourceFile?: string): LspDiagnostic
     const errMsg = err instanceof Error ? err.message : String(err);
     return [
       {
-        range: {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        },
+        range: firstNonEmptySmilesRange(lines),
         severity: 1,
         code: "M9300",
+        rule: "parse-error",
         source: "smiles-parser",
         message: `SMILES parse error: ${errMsg}`,
       },
@@ -177,22 +218,18 @@ export function validateSmiles(text: string, sourceFile?: string): LspDiagnostic
 
 export function getSmilesDocumentSymbols(text: string, sourceFile?: string): LspDocumentSymbol[] {
   const doc = parseSmilesDocument(text, sourceFile);
+  const lines = text.split(/\r?\n/);
   const symbols: LspDocumentSymbol[] = [];
 
   const rootRange: LspRange = {
     start: { line: 0, character: 0 },
-    end: { line: text.split("\n").length, character: 0 },
+    end: { line: lines.length, character: 0 },
   };
 
   const children: LspDocumentSymbol[] = [];
 
   for (const mol of doc.molecules) {
-    const startLine = mol.range ? Math.max(0, mol.range.startLine - 1) : 0;
-    const endLine = mol.range ? Math.max(0, mol.range.endLine - 1) : startLine;
-    const r: LspRange = {
-      start: { line: startLine, character: 0 },
-      end: { line: endLine, character: 40 },
-    };
+    const r = toSmilesLspRange(lines, mol.range);
     const est = estimateThermophysicalProperties(mol);
     children.push({
       name: mol.name || mol.id,

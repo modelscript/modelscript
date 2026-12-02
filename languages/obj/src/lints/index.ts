@@ -21,6 +21,23 @@ import type { MtlDocument, MtlMaterial, ObjDocument } from "../types.js";
 
 const DEGENERATE_AREA_EPS = 1e-12;
 
+function resolveObjLineSpan(
+  rawLines: readonly string[],
+  lineOneBased: number,
+  explicitColumn?: number,
+): { column: number; endLine: number; endColumn: number } {
+  const raw = rawLines[lineOneBased - 1] ?? "";
+  const code = raw.replace(/#.*$/, "");
+  const firstNonWs = code.search(/\S/);
+  const sCol = explicitColumn && explicitColumn > 1 ? explicitColumn - 1 : firstNonWs >= 0 ? firstNonWs : 0;
+  const eCol = Math.max(sCol + 1, code.trimEnd().length);
+  return {
+    column: sCol + 1,
+    endLine: lineOneBased,
+    endColumn: eCol + 1,
+  };
+}
+
 /**
  * Lint a Wavefront MTL document for syntax errors and out-of-range color components.
  */
@@ -35,7 +52,7 @@ export function lintMtl(mtl: MtlDocument): ObjDiagnostic[] {
       severity: ObjErrorCode.SYNTAX_ERROR.severity,
       message: ObjErrorCode.SYNTAX_ERROR.message(err.message),
       line: err.line,
-      column: err.column,
+      ...resolveObjLineSpan(mtl.rawLines, err.line, err.column),
     });
   }
 
@@ -54,6 +71,7 @@ export function lintMtl(mtl: MtlDocument): ObjDiagnostic[] {
             severity: ObjErrorCode.MTL_COLOR_OUT_OF_RANGE.severity,
             message: ObjErrorCode.MTL_COLOR_OUT_OF_RANGE.message(mat.name, prop, comp),
             line: propLine,
+            ...resolveObjLineSpan(mtl.rawLines, propLine),
           });
         }
       }
@@ -321,7 +339,13 @@ export function lintObj(doc: ObjDocument, mtl?: MtlDocument | Map<string, MtlMat
     }
   }
 
-  return diags;
+  return diags.map((d) => {
+    if (d.endColumn !== undefined && d.endLine !== undefined && d.column !== undefined) return d;
+    return {
+      ...d,
+      ...resolveObjLineSpan(doc.rawLines, d.line, d.column),
+    };
+  });
 }
 
 export { ObjErrorCode, type ObjDiagnostic, type ObjSeverity } from "../errors.js";

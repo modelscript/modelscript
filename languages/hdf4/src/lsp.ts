@@ -45,6 +45,8 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
   source: string;
   message: string;
 }
@@ -140,11 +142,24 @@ export function validateHdf4(content: string, _uri: string = "dataset.hdf4"): Ls
 
   return diags.map((d) => {
     const lineIdx = d.line ? Math.max(0, d.line - 1) : 0;
+    const endLineIdx = d.endLine ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
     const severity: 1 | 2 | 3 = d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3;
+    const range: LspRange =
+      d.column !== undefined && d.endColumn !== undefined
+        ? {
+            start: { line: lineIdx, character: Math.max(0, d.column - 1) },
+            end: {
+              line: endLineIdx,
+              character: Math.max(endLineIdx === lineIdx ? Math.max(0, d.column - 1) + 1 : 0, d.endColumn - 1),
+            },
+          }
+        : lineRange(cstIndex, lineIdx);
     return {
-      range: lineRange(cstIndex, lineIdx),
+      range,
       severity,
       code: d.code,
+      rule: d.rule,
+      ...(d.tags ? { tags: d.tags } : {}),
       source: "hdf4",
       message: d.message,
     };

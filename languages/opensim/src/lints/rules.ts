@@ -16,7 +16,7 @@
  * - M9110 (opensim-duplicate-component-name): Duplicate body, joint, coordinate, or muscle name.
  */
 
-import type { OpenSimDiagnostic, OpenSimDocument } from "../types.js";
+import type { OpenSimDiagnostic, OpenSimDocument, OpenSimSourceRange } from "../types.js";
 
 export const OpenSimErrorCode = {
   UNRESOLVED_BODY_FRAME: {
@@ -95,69 +95,91 @@ function canonicalBodyFrame(raw: string): string {
   return trimmed.replace(/^\/?bodyset\//i, "").replace(/^\//, "");
 }
 
+function toRelatedLocation(
+  message: string,
+  range: OpenSimSourceRange,
+): NonNullable<OpenSimDiagnostic["relatedInformation"]>[number] {
+  return {
+    message,
+    ...(range.endOffset > range.startOffset ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  };
+}
+
 export function lintOpenSimDocument(doc: OpenSimDocument): OpenSimDiagnostic[] {
   const diagnostics: OpenSimDiagnostic[] = [];
 
   // ───────────────────────────────────────────────────────────────────────────
   // 1. M9110: Duplicate component names (Body, Joint, Coordinate, Muscle)
   // ───────────────────────────────────────────────────────────────────────────
-  const seenBodies = new Set<string>();
+  const seenBodies = new Map<string, OpenSimSourceRange>();
   for (const b of doc.bodies) {
-    if (seenBodies.has(b.name)) {
+    const prior = seenBodies.get(b.name);
+    if (prior) {
       diagnostics.push({
         code: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.code,
         rule: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.rule,
         severity: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.severity,
         message: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.message("body", b.name),
         range: b.range,
+        relatedInformation: [toRelatedLocation(`First declaration of body '${b.name}'.`, prior)],
       });
     } else {
-      seenBodies.add(b.name);
+      seenBodies.set(b.name, b.range);
     }
   }
 
-  const seenJoints = new Set<string>();
-  const seenCoords = new Set<string>();
+  const seenJoints = new Map<string, OpenSimSourceRange>();
+  const seenCoords = new Map<string, OpenSimSourceRange>();
   for (const j of doc.joints) {
-    if (seenJoints.has(j.name)) {
+    const priorJoint = seenJoints.get(j.name);
+    if (priorJoint) {
       diagnostics.push({
         code: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.code,
         rule: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.rule,
         severity: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.severity,
         message: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.message("joint", j.name),
         range: j.range,
+        relatedInformation: [toRelatedLocation(`First declaration of joint '${j.name}'.`, priorJoint)],
       });
     } else {
-      seenJoints.add(j.name);
+      seenJoints.set(j.name, j.range);
     }
 
     for (const c of j.coordinates) {
-      if (seenCoords.has(c.name)) {
+      const priorCoord = seenCoords.get(c.name);
+      if (priorCoord) {
         diagnostics.push({
           code: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.code,
           rule: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.rule,
           severity: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.severity,
           message: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.message("coordinate", c.name),
           range: c.range,
+          relatedInformation: [toRelatedLocation(`First declaration of coordinate '${c.name}'.`, priorCoord)],
         });
       } else {
-        seenCoords.add(c.name);
+        seenCoords.set(c.name, c.range);
       }
     }
   }
 
-  const seenMuscles = new Set<string>();
+  const seenMuscles = new Map<string, OpenSimSourceRange>();
   for (const m of doc.muscles) {
-    if (seenMuscles.has(m.name)) {
+    const priorMuscle = seenMuscles.get(m.name);
+    if (priorMuscle) {
       diagnostics.push({
         code: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.code,
         rule: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.rule,
         severity: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.severity,
         message: OpenSimErrorCode.DUPLICATE_COMPONENT_NAME.message("muscle", m.name),
         range: m.range,
+        relatedInformation: [toRelatedLocation(`First declaration of muscle '${m.name}'.`, priorMuscle)],
       });
     } else {
-      seenMuscles.add(m.name);
+      seenMuscles.set(m.name, m.range);
     }
   }
 
@@ -211,7 +233,7 @@ export function lintOpenSimDocument(doc: OpenSimDocument): OpenSimDiagnostic[] {
     if (c.body2) constrainedBodies.add(canonicalBodyFrame(c.body2));
   }
 
-  const parentByChild = new Map<string, { parent: string; jointName: string }>();
+  const parentByChild = new Map<string, { parent: string; jointName: string; range: OpenSimSourceRange }>();
   const adj = new Map<string, Array<{ child: string; jointIndex: number }>>();
 
   for (let jIdx = 0; jIdx < doc.joints.length; jIdx++) {
@@ -288,9 +310,12 @@ export function lintOpenSimDocument(doc: OpenSimDocument): OpenSimDiagnostic[] {
               `child body '${cCanon}' already has parent joint '${existingParent.jointName}' without a ConstraintSet entry`,
             ),
             range: j.range,
+            relatedInformation: [
+              toRelatedLocation(`Existing parent joint '${existingParent.jointName}'.`, existingParent.range),
+            ],
           });
         } else {
-          parentByChild.set(cCanon, { parent: pCanon, jointName: j.name });
+          parentByChild.set(cCanon, { parent: pCanon, jointName: j.name, range: j.range });
         }
 
         // Check if adding pCanon -> cCanon creates a directed cycle

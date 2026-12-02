@@ -122,7 +122,12 @@ describe("SysML v2 Comprehensive Activity Control & Data Flow Analysis (CFA/DFA)
     const res = checkActivitySoundness(sysml);
     assert.strictEqual(res.isSound, false);
     assert.ok(res.deadlockNodes.includes("jSync"));
-    assert.ok(res.diagnostics.some((d) => d.rule === "join-decide-deadlock"));
+    const deadlockDiag = res.diagnostics.find((d) => d.rule === "join-decide-deadlock");
+    assert.ok(deadlockDiag);
+    assert.ok(
+      Array.isArray(deadlockDiag.relatedInformation) && deadlockDiag.relatedInformation.length === 1,
+      "Expected relatedInformation pointing to decision node dRoute",
+    );
   });
 
   it("should detect unreachable actions disconnected from control flow", () => {
@@ -137,7 +142,9 @@ describe("SysML v2 Comprehensive Activity Control & Data Flow Analysis (CFA/DFA)
 
     const res = checkActivitySoundness(sysml);
     assert.ok(res.unreachableActions.includes("OrphanTask"));
-    assert.ok(res.diagnostics.some((d) => d.rule === "unreachable-action"));
+    const unreachDiag = res.diagnostics.find((d) => d.rule === "unreachable-action");
+    assert.ok(unreachDiag);
+    assert.deepStrictEqual(unreachDiag.tags, ["unnecessary"]);
   });
 
   it("should evaluate activity soundness directly on QueryDB symbol entries", () => {

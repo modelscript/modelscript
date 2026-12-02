@@ -47,12 +47,28 @@ export interface LspDocumentSymbol {
   children?: LspDocumentSymbol[] | undefined;
 }
 
+export type LspDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface LspDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4;
   code: string;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: LspDiagnosticTag[] | undefined;
+  relatedInformation?: LspDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface LspHover {
@@ -241,6 +257,27 @@ function buildNec2CstIndex(content: string): Nec2CstIndex {
   return { byRow, lastRow, lastEndCol };
 }
 
+function computeLineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  return starts;
+}
+
+function offsetToPosition(lineStarts: readonly number[], offset: number): LspPosition {
+  const clamped = Math.max(0, offset);
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lineStarts[mid]! <= clamped) lo = mid + 1;
+    else hi = mid - 1;
+  }
+  const line = Math.max(0, hi);
+  return { line, character: Math.max(0, clamped - lineStarts[line]!) };
+}
+
 /**
  * Validates a NEC-2 wire antenna deck and returns LSP diagnostics.
  */
@@ -248,22 +285,38 @@ export function validateNec2(content: string, _uri: string = "antenna.nec"): Lsp
   const deck = parseNec2Deck(content);
   const diags = lintNec2(deck);
   const cstIndex = buildNec2CstIndex(content);
+  const lines = content.split(/\r?\n/);
+  const lineStarts = computeLineStarts(content);
 
   return diags.map((d) => {
-    const lineIdx = Math.max(0, d.line - 1);
-    const entry = cstIndex.byRow.get(lineIdx);
-    const startChar = Math.max(0, d.column - 1);
-    const endChar = Math.max(startChar + 1, entry?.endCol ?? startChar + 1);
-
-    return {
-      range: {
+    let range: LspRange;
+    if (d.endOffset > d.startOffset && d.endOffset <= content.length) {
+      range = {
+        start: offsetToPosition(lineStarts, d.startOffset),
+        end: offsetToPosition(lineStarts, d.endOffset),
+      };
+    } else {
+      const lineIdx = Math.max(0, d.line - 1);
+      const entry = cstIndex.byRow.get(lineIdx);
+      const raw = lines[lineIdx] ?? "";
+      const trimmedEnd = raw.trimEnd().length;
+      const startChar = Math.max(0, d.column - 1);
+      const endChar = Math.max(startChar + 1, entry?.endCol ?? trimmedEnd);
+      range = {
         start: { line: lineIdx, character: startChar },
         end: { line: lineIdx, character: endChar },
-      },
+      };
+    }
+
+    return {
+      range,
       severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
       code: d.id,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "modelscript-nec2",
       message: d.message,
+      ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+      ...(d.relatedInformation && d.relatedInformation.length > 0 ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

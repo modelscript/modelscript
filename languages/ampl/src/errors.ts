@@ -3,7 +3,7 @@
 /**
  * @modelscript/ampl — Pre-flight Diagnostic Error Definitions.
  *
- * Diagnostic codes M9501 - M9510 for AMPL models and datasets.
+ * Diagnostic codes M9501 - M9526 for AMPL models, datasets, and formal verification.
  */
 
 import type { SourceRange } from "./types.js";
@@ -16,6 +16,19 @@ export interface DiagnosticItem {
   severity: DiagnosticSeverity;
   message: string;
   range?: SourceRange | undefined;
+  tags?: ("unnecessary" | "deprecated")[] | undefined;
+  relatedInformation?:
+    | Array<{
+        message: string;
+        uri?: string | undefined;
+        startOffset?: number | undefined;
+        endOffset?: number | undefined;
+        line?: number | undefined;
+        col?: number | undefined;
+        endLine?: number | undefined;
+        endCol?: number | undefined;
+      }>
+    | undefined;
 }
 
 export const AmplErrorCode = {
@@ -81,8 +94,7 @@ export const AmplErrorCode = {
     code: 9510,
     rule: "duplicate-declaration",
     severity: "error" as DiagnosticSeverity,
-    message: (kind: string, name: string) =>
-      `Duplicate declaration of ${kind} '${name}'.`,
+    message: (kind: string, name: string) => `Duplicate declaration of ${kind} '${name}'.`,
   },
   SET_ARITY_MISMATCH: {
     code: 9511,
@@ -97,5 +109,50 @@ export const AmplErrorCode = {
     severity: "error" as DiagnosticSeverity,
     message: (setName: string, parentSet: string, member: string) =>
       `Set '${setName}' member '${member}' is not in parent set '${parentSet}' required by 'within' clause.`,
+  },
+  EARLY_INFEASIBILITY: {
+    code: 9520,
+    rule: "early-infeasibility",
+    severity: "error" as DiagnosticSeverity,
+    message: (detail: string) => `Model is provably infeasible prior to solver invocation: ${detail}.`,
+  },
+  UNBOUNDED_MODEL: {
+    code: 9521,
+    rule: "unbounded-model",
+    severity: "error" as DiagnosticSeverity,
+    message: (target: string, direction: string) => `Model appears unbounded (${direction}) along '${target}'.`,
+  },
+  WEAK_BIG_M: {
+    code: 9522,
+    rule: "weak-big-m",
+    severity: "warning" as DiagnosticSeverity,
+    message: (conName: string, currentM: number, tightM: number) =>
+      `Big-M constant (${currentM}) in '${conName}' is overly weak; synthesized tight sound Big-M bound is ${tightM}.`,
+  },
+  NONCONVEX_OBJECTIVE_OR_CONSTRAINT: {
+    code: 9523,
+    rule: "nonconvex-objective-or-constraint",
+    severity: "warning" as DiagnosticSeverity,
+    message: (target: string, reason: string) =>
+      `Nonconvex expression in '${target}': ${reason}. Global optimality cannot be certified without global branch-and-bound.`,
+  },
+  KKT_CERTIFICATE_FAILED: {
+    code: 9524,
+    rule: "kkt-certificate-failed",
+    severity: "error" as DiagnosticSeverity,
+    message: (reason: string) => `Outward-rounded KKT/duality certificate failed: ${reason}.`,
+  },
+  ROBUST_INFEASIBILITY: {
+    code: 9525,
+    rule: "robust-infeasibility",
+    severity: "error" as DiagnosticSeverity,
+    message: (conName: string, reason: string) =>
+      `Constraint '${conName}' fails robust feasibility under parameter uncertainty: ${reason}.`,
+  },
+  DIMENSIONAL_MISMATCH: {
+    code: 9526,
+    rule: "dimensional-mismatch",
+    severity: "error" as DiagnosticSeverity,
+    message: (context: string, detail: string) => `Dimensional mismatch in '${context}': ${detail}.`,
   },
 };

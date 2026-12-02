@@ -15,6 +15,7 @@ import type {
   LsDynaPart,
   LsDynaSection,
   LsDynaSectionKind,
+  LsDynaSourceLoc,
 } from "../types.js";
 
 /**
@@ -94,6 +95,20 @@ interface RawLine {
   offset: number;
 }
 
+function makeRawLineLoc(cl: RawLine): LsDynaSourceLoc {
+  const firstNonWs = cl.text.search(/\S/);
+  const sCol = firstNonWs >= 0 ? firstNonWs : 0;
+  const eCol = Math.max(sCol + 1, cl.text.trimEnd().length);
+  return {
+    line: cl.line,
+    column: sCol + 1,
+    endLine: cl.line,
+    endColumn: eCol + 1,
+    startOffset: cl.offset + sCol,
+    endOffset: cl.offset + eCol,
+  };
+}
+
 function normalizeKeyword(line: string): string {
   // Strip leading '*', trim, uppercase, strip trailing comments/whitespace
   const body = line.trim().slice(1).trim();
@@ -153,6 +168,9 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
     }
     offset += text.length + 1;
   }
+  if (lines[0]) {
+    deck.firstLineSpan = makeRawLineLoc(lines[0]);
+  }
 
   let idx = 0;
   while (idx < lines.length) {
@@ -160,17 +178,21 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
     const trimmed = current.text.trim();
 
     if (!trimmed.startsWith("*")) {
+      const loc = makeRawLineLoc(current);
       deck.parseErrors.push({
         message: `Unexpected data card outside keyword section: '${trimmed.slice(0, 40)}'`,
-        line: current.line,
-        column: 1,
+        line: loc.line,
+        column: loc.column,
+        endLine: loc.endLine,
+        endColumn: loc.endColumn,
+        startOffset: loc.startOffset,
+        endOffset: loc.endOffset,
       });
       idx++;
       continue;
     }
 
     const kw = normalizeKeyword(trimmed);
-    const kwLine = current.line;
     const kwOffset = current.offset;
     deck.keywordsFound.push(kw);
     idx++;
@@ -211,16 +233,17 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         const rc = parseLsDynaInt(f[5], 0);
 
         if (!Number.isFinite(nid) || Number.isNaN(x) || Number.isNaN(y) || Number.isNaN(z)) {
+          const loc = makeRawLineLoc(cl);
           deck.parseErrors.push({
             message: `Invalid *NODE card: '${cl.text.trim()}'`,
-            line: cl.line,
-            column: 1,
+            ...loc,
             keyword: kw,
           });
           continue;
         }
+        const loc = makeRawLineLoc(cl);
         if (deck.nodes.has(nid)) {
-          deck.duplicates.push({ kind: "node", id: nid, line: cl.line });
+          deck.duplicates.push({ kind: "node", id: nid, ...loc });
         }
         deck.nodes.set(nid, {
           nid,
@@ -229,7 +252,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
           z,
           tc: Number.isFinite(tc) ? tc : 0,
           rc: Number.isFinite(rc) ? rc : 0,
-          loc: { line: cl.line, column: 1, startOffset: cl.offset, endOffset: cl.offset + cl.text.length },
+          loc,
         });
       }
       continue;
@@ -243,10 +266,10 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         const eid = parseLsDynaInt(f[0], Number.NaN);
         const pid = parseLsDynaInt(f[1], Number.NaN);
         if (!Number.isFinite(eid) || !Number.isFinite(pid)) {
+          const loc = makeRawLineLoc(cl);
           deck.parseErrors.push({
             message: `Invalid *${kw} card: '${cl.text.trim()}'`,
-            line: cl.line,
-            column: 1,
+            ...loc,
             keyword: kw,
           });
           continue;
@@ -261,15 +284,16 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
             }
           }
         }
+        const loc = makeRawLineLoc(cl);
         if (deck.elements.has(eid)) {
-          deck.duplicates.push({ kind: "element", id: eid, line: cl.line });
+          deck.duplicates.push({ kind: "element", id: eid, ...loc });
         }
         deck.elements.set(eid, {
           eid,
           pid,
           kind,
           nodes,
-          loc: { line: cl.line, column: 1, startOffset: cl.offset, endOffset: cl.offset + cl.text.length },
+          loc,
         });
       }
       continue;
@@ -285,16 +309,17 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         const secid = parseLsDynaInt(f[1], 0);
         const mid = parseLsDynaInt(f[2], 0);
         if (!Number.isFinite(pid)) {
+          const errLoc = makeRawLineLoc(dataLine);
           deck.parseErrors.push({
             message: `Invalid *PART data card: '${dataLine.text.trim()}'`,
-            line: dataLine.line,
-            column: 1,
+            ...errLoc,
             keyword: kw,
           });
           continue;
         }
+        const dataLoc = makeRawLineLoc(dataLine);
         if (deck.parts.has(pid)) {
-          deck.duplicates.push({ kind: "part", id: pid, line: dataLine.line });
+          deck.duplicates.push({ kind: "part", id: pid, ...dataLoc });
         }
         deck.parts.set(pid, {
           pid,
@@ -306,12 +331,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
           grav: parseLsDynaInt(f[5], 0),
           adpopt: parseLsDynaInt(f[6], 0),
           tmid: parseLsDynaInt(f[7], 0),
-          loc: {
-            line: titleLine.line,
-            column: 1,
-            startOffset: titleLine.offset,
-            endOffset: dataLine.offset + dataLine.text.length,
-          },
+          loc: dataLoc,
         });
       }
       continue;
@@ -320,10 +340,10 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
     if (kw === "SECTION_SOLID" || kw === "SECTION_SHELL" || kw === "SECTION_BEAM") {
       const kind: LsDynaSectionKind = kw === "SECTION_SOLID" ? "SOLID" : kw === "SECTION_SHELL" ? "SHELL" : "BEAM";
       if (cardLines.length === 0) {
+        const kwLoc = makeRawLineLoc(current);
         deck.parseErrors.push({
           message: `Empty *${kw} block`,
-          line: kwLine,
-          column: 1,
+          ...kwLoc,
           keyword: kw,
         });
         continue;
@@ -332,24 +352,20 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
       const secid = parseLsDynaInt(c1[0], Number.NaN);
       const elform = parseLsDynaInt(c1[1], 1);
       if (!Number.isFinite(secid)) {
+        const errLoc = makeRawLineLoc(cardLines[0]!);
         deck.parseErrors.push({
           message: `Invalid *${kw} section ID: '${cardLines[0]!.text.trim()}'`,
-          line: cardLines[0]!.line,
-          column: 1,
+          ...errLoc,
           keyword: kw,
         });
         continue;
       }
+      const secLoc = makeRawLineLoc(cardLines[0]!);
       const sec: LsDynaSection = {
         secid,
         kind,
         elform,
-        loc: {
-          line: cardLines[0]!.line,
-          column: 1,
-          startOffset: kwOffset,
-          endOffset: cardLines[cardLines.length - 1]!.offset + cardLines[cardLines.length - 1]!.text.length,
-        },
+        loc: secLoc,
       };
       if (kind === "SHELL") {
         sec.shrf = parseLsDynaNumber(c1[2], 1.0);
@@ -377,7 +393,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         }
       }
       if (deck.sections.has(secid)) {
-        deck.duplicates.push({ kind: "section", id: secid, line: cardLines[0]!.line });
+        deck.duplicates.push({ kind: "section", id: secid, ...secLoc });
       }
       deck.sections.set(secid, sec);
       continue;
@@ -388,24 +404,25 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
       const hasTitleCard = kw.endsWith("_TITLE");
       const dataIdx = hasTitleCard ? 1 : 0;
       if (cardLines.length <= dataIdx) {
+        const kwLoc = makeRawLineLoc(current);
         deck.parseErrors.push({
           message: `Missing data card in *${kw}`,
-          line: kwLine,
-          column: 1,
+          ...kwLoc,
           keyword: kw,
         });
         continue;
       }
-      const c1 = splitLsDynaCard(cardLines[dataIdx]!.text);
+      const dataLine = cardLines[dataIdx]!;
+      const c1 = splitLsDynaCard(dataLine.text);
       const mid = parseLsDynaInt(c1[0], Number.NaN);
       const ro = parseLsDynaNumber(c1[1], Number.NaN);
       const e = parseLsDynaNumber(c1[2], Number.NaN);
       const pr = parseLsDynaNumber(c1[3], Number.NaN);
+      const matLoc = makeRawLineLoc(dataLine);
       if (!Number.isFinite(mid)) {
         deck.parseErrors.push({
-          message: `Invalid material ID in *${kw}: '${cardLines[dataIdx]!.text.trim()}'`,
-          line: cardLines[dataIdx]!.line,
-          column: 1,
+          message: `Invalid material ID in *${kw}: '${dataLine.text.trim()}'`,
+          ...matLoc,
           keyword: kw,
         });
         continue;
@@ -416,12 +433,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         ro: Number.isNaN(ro) ? 0 : ro,
         e: Number.isNaN(e) ? 0 : e,
         pr: Number.isNaN(pr) ? 0 : pr,
-        loc: {
-          line: cardLines[dataIdx]!.line,
-          column: 1,
-          startOffset: kwOffset,
-          endOffset: cardLines[cardLines.length - 1]!.offset + cardLines[cardLines.length - 1]!.text.length,
-        },
+        loc: matLoc,
       };
       if (matType === "MAT_PLASTIC_KINEMATIC" || matType === "MAT_PIECEWISE_LINEAR_PLASTICITY") {
         mat.sigy = parseLsDynaNumber(c1[4], 0);
@@ -442,7 +454,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         }
       }
       if (deck.materials.has(mid)) {
-        deck.duplicates.push({ kind: "material", id: mid, line: cardLines[dataIdx]!.line });
+        deck.duplicates.push({ kind: "material", id: mid, ...matLoc });
       }
       deck.materials.set(mid, mat);
       continue;
@@ -453,11 +465,11 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
       for (const cl of cardLines) {
         const f = splitLsDynaCard(cl.text);
         const targetId = parseLsDynaInt(f[0], Number.NaN);
+        const spcLoc = makeRawLineLoc(cl);
         if (!Number.isFinite(targetId)) {
           deck.parseErrors.push({
             message: `Invalid *${kw} card: '${cl.text.trim()}'`,
-            line: cl.line,
-            column: 1,
+            ...spcLoc,
             keyword: kw,
           });
           continue;
@@ -472,7 +484,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
           dofrx: parseLsDynaInt(f[5], 0) !== 0,
           dofry: parseLsDynaInt(f[6], 0) !== 0,
           dofrz: parseLsDynaInt(f[7], 0) !== 0,
-          loc: { line: cl.line, column: 1, startOffset: cl.offset, endOffset: cl.offset + cl.text.length },
+          loc: spcLoc,
         };
         deck.boundaries.push(spc);
       }
@@ -514,11 +526,11 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
         const dof = parseLsDynaInt(f[1], 1);
         const lcid = parseLsDynaInt(f[2], 0);
         const sf = parseLsDynaNumber(f[3], 1.0);
+        const loadLoc = makeRawLineLoc(cl);
         if (!Number.isFinite(nid)) {
           deck.parseErrors.push({
             message: `Invalid *LOAD_NODE_POINT card: '${cl.text.trim()}'`,
-            line: cl.line,
-            column: 1,
+            ...loadLoc,
             keyword: kw,
           });
           continue;
@@ -532,7 +544,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
           m1: parseLsDynaInt(f[5], 0),
           m2: parseLsDynaInt(f[6], 0),
           m3: parseLsDynaInt(f[7], 0),
-          loc: { line: cl.line, column: 1, startOffset: cl.offset, endOffset: cl.offset + cl.text.length },
+          loc: loadLoc,
         };
         deck.loads.push(load);
       }
@@ -617,7 +629,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
           dtmin: parseLsDynaNumber(f[2], 0),
           endeng: parseLsDynaNumber(f[3], 0),
           endmas: parseLsDynaNumber(f[4], 0),
-          loc: { line: cardLines[0]!.line, column: 1, startOffset: kwOffset },
+          loc: makeRawLineLoc(cardLines[0]!),
         };
       }
       continue;
@@ -635,7 +647,7 @@ export function parseLsDynaDeck(source: string): LsDynaDeck {
           lctm: parseLsDynaInt(f[5], 0),
           erode: parseLsDynaInt(f[6], 0),
           ms1st: parseLsDynaInt(f[7], 0),
-          loc: { line: cardLines[0]!.line, column: 1, startOffset: kwOffset },
+          loc: makeRawLineLoc(cardLines[0]!),
         };
       }
       continue;

@@ -177,6 +177,7 @@ export function lintEclipse(deck: EclipseDeck): DiagnosticItem[] {
           well.productionControl.controlMode,
           well.productionControl.oilRate,
         ),
+        ...(well.range ? { range: well.range } : {}),
       });
     }
   }

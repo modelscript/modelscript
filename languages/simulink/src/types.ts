@@ -99,12 +99,28 @@ export interface SimulinkQuickFix {
   };
 }
 
+export type SimulinkDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface SimulinkRelatedLocation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
 export interface SimulinkDiagnostic {
   code: string;
+  rule?: string | undefined;
   severity: "error" | "warning" | "info";
   message: string;
   range: SourceRange;
   blockName?: string | undefined;
+  tags?: SimulinkDiagnosticTag[] | undefined;
+  relatedInformation?: SimulinkRelatedLocation[] | undefined;
   quickFix?: SimulinkQuickFix | undefined;
 }
 

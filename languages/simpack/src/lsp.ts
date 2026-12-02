@@ -4,7 +4,7 @@ import { getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { cstLineText, groupAllCstTokensByLine, type CstNodeLike } from "@modelscript/runtime";
 import { createWasmParserSync } from "../src-gen/bindings.js";
 import { analyzeMobility } from "./kinematics/mobility.js";
-import { lintSimpackModel } from "./lints/index.js";
+import { lintSimpackModel, type SimpackDiagnosticTag, type SimpackRelatedLocation } from "./lints/index.js";
 import { parseSimDeck, parseSpckXml } from "./parser/index.js";
 import type { SimpackModel } from "./types.js";
 
@@ -60,8 +60,11 @@ export interface LspDiagnostic {
   range: LspRange;
   severity: 1 | 2 | 3 | 4; // 1 = Error, 2 = Warning, 3 = Info, 4 = Hint
   code: string | number;
+  rule?: string | undefined;
   source: string;
   message: string;
+  tags?: SimpackDiagnosticTag[] | undefined;
+  relatedInformation?: SimpackRelatedLocation[] | undefined;
 }
 
 export interface LspHover {
@@ -122,17 +125,52 @@ function buildSimpackCstIndex(text: string): SimpackCstIndex {
   return { entries };
 }
 
+function firstNonEmptySimpackRange(content: string): LspRange {
+  const lines = content.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i] ?? "";
+    const trimmedEnd = raw.trimEnd();
+    if (trimmedEnd.trim().length > 0) {
+      const startCol = Math.max(0, raw.search(/\S/));
+      return {
+        start: { line: i, character: startCol },
+        end: { line: i, character: Math.max(startCol + 1, trimmedEnd.length) },
+      };
+    }
+  }
+  return {
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: 1 },
+  };
+}
+
 function findLineAndCol(cstIndex: SimpackCstIndex, searchPattern: string | RegExp): LspRange {
   for (const entry of cstIndex.entries) {
     const line = entry.colLine;
-    const match = typeof searchPattern === "string" ? line.indexOf(searchPattern) : line.search(searchPattern);
-    if (match >= 0) {
-      const len = typeof searchPattern === "string" ? searchPattern.length : 10;
-      return {
-        start: { line: entry.row, character: match },
-        end: { line: entry.row, character: match + len },
-      };
+    if (typeof searchPattern === "string") {
+      const match = line.indexOf(searchPattern);
+      if (match >= 0) {
+        return {
+          start: { line: entry.row, character: match },
+          end: { line: entry.row, character: match + Math.max(1, searchPattern.length) },
+        };
+      }
+    } else {
+      const m = line.match(searchPattern);
+      if (m && m.index !== undefined) {
+        return {
+          start: { line: entry.row, character: m.index },
+          end: { line: entry.row, character: m.index + Math.max(1, m[0].length) },
+        };
+      }
     }
+  }
+  const first = cstIndex.entries[0];
+  if (first) {
+    return {
+      start: { line: first.row, character: first.startCol },
+      end: { line: first.row, character: Math.max(first.startCol + 1, first.endCol) },
+    };
   }
   return {
     start: { line: 0, character: 0 },
@@ -343,9 +381,10 @@ export function validateSimpack(content: string): LspDiagnostic[] {
   } catch (err: unknown) {
     return [
       {
-        range: { start: { line: 0, character: 0 }, end: { line: 0, character: 10 } },
+        range: firstNonEmptySimpackRange(content),
         severity: 1,
         code: "M1001",
+        rule: "parse-error",
         source: "simpack",
         message: `SIMPACK Parse Error: ${err instanceof Error ? err.message : String(err)}`,
       },
@@ -353,22 +392,27 @@ export function validateSimpack(content: string): LspDiagnostic[] {
   }
 
   const cstIndex = buildSimpackCstIndex(content);
+  const first = cstIndex.entries[0];
+  const fallbackRange: LspRange = first
+    ? {
+        start: { line: first.row, character: first.startCol },
+        end: { line: first.row, character: Math.max(first.startCol + 1, first.endCol) },
+      }
+    : firstNonEmptySimpackRange(content);
   const diags = lintSimpackModel(model);
   return diags.map((d) => {
     const match = d.message.match(/'([^']+)'/);
     const identifier = match ? match[1]! : "";
-    const range = identifier
-      ? findLineAndCol(cstIndex, identifier)
-      : {
-          start: { line: 0, character: 0 },
-          end: { line: 0, character: 1 },
-        };
+    const range = identifier ? findLineAndCol(cstIndex, identifier) : fallbackRange;
     return {
       range,
       severity: d.severity === "error" ? 1 : 2,
       code: d.code,
+      ...(d.rule ? { rule: d.rule } : {}),
       source: "simpack",
       message: d.message,
+      ...(d.tags ? { tags: d.tags } : {}),
+      ...(d.relatedInformation ? { relatedInformation: d.relatedInformation } : {}),
     };
   });
 }

@@ -12,6 +12,7 @@ import {
 } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { collectUniversalDiagnosticCodeActions } from "../services/validation/universal-code-actions.js";
 import { resolveCstNameSpan } from "../services/workspace-manager.js";
 import { findCstNodesByType, type CstNodeLike, type CstTreeLike } from "../utils/ast-utils.js";
 import {
@@ -2422,6 +2423,17 @@ export function registerWorkspaceFeaturesProvider(
         },
       });
     }
+
+    // ── Universal CompilerLint.fixes, dead/unused quick fixes, inline disable & SourceFixAll ──
+    actions.push(
+      ...collectUniversalDiagnosticCodeActions({
+        document,
+        diagnostics: params.context.diagnostics,
+        plugin: actionPlugin,
+        tree: documentTrees.get(docUri)?.tree as Parameters<typeof collectUniversalDiagnosticCodeActions>[0]["tree"],
+        isKindAllowed,
+      }),
+    );
 
     return actions.filter((a) => isKindAllowed(a.kind));
   });

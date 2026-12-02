@@ -474,5 +474,6 @@ export function parseHec2Deck(text: string): Hec2Deck {
     hasEndJob,
     hasEndRun,
     parseErrors,
+    rawText: text,
   };
 }

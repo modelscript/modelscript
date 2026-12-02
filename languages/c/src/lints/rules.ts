@@ -10,6 +10,7 @@
 import { collectWasmSyntaxErrors, getOrLoadLanguageWasmParser } from "@modelscript/dsl";
 import { createWasmParserSync, type SyntaxNode } from "../../src-gen/bindings.js";
 import { CErrorCode } from "../errors.js";
+import { C_STD_LIB_HEADERS, C_STD_LIB_PROFILES } from "../stdlib/c-std-lib-data.js";
 import {
   type CFuncMacroDef,
   evalMacroStringExpr,
@@ -22,13 +23,42 @@ import {
   splitWhitespace,
 } from "./preprocess.js";
 
+export type CDiagnosticTag = "unnecessary" | "deprecated";
+
+export interface CDiagnosticRelatedInformation {
+  message: string;
+  uri?: string | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  line?: number | undefined;
+  col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+}
+
+export interface CEmitOptions {
+  endNode?: SyntaxNode | null | undefined;
+  tags?: CDiagnosticTag[] | undefined;
+  relatedInformation?: CDiagnosticRelatedInformation[] | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
 export interface CDiagnostic {
   code: number;
   rule: string;
-  severity: "error" | "warning" | "info";
+  severity: "error" | "warning" | "info" | "hint";
   message: string;
   line?: number | undefined;
   col?: number | undefined;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+  tags?: CDiagnosticTag[] | undefined;
+  relatedInformation?: CDiagnosticRelatedInformation[] | undefined;
 }
 
 export interface CExternalTypes {
@@ -63,6 +93,7 @@ export interface CLintOptions {
   externalMacros?: Map<string, string> | Record<string, string> | undefined;
   externalFuncMacros?: Map<string, CFuncMacroDef> | Record<string, CFuncMacroDef> | undefined;
   includedStdHeaders?: Set<string> | string[] | undefined;
+  freestanding?: boolean | undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -156,6 +187,10 @@ export interface VarSymbol {
   pointsToLocal?: string | null | undefined;
   line: number;
   col: number;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 export interface FuncSig {
@@ -171,6 +206,10 @@ export interface FuncSig {
   isStdlib?: boolean | undefined;
   line: number;
   col: number;
+  endLine?: number | undefined;
+  endCol?: number | undefined;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
 }
 
 function makeUnknownType(): CTypeInfo {
@@ -455,6 +494,7 @@ function extractDeclaratorInfo(declNode: SyntaxNode | null): {
   arraySizeNode: SyntaxNode | null;
   isFunction: boolean;
   isFunctionPointer: boolean;
+  returnsFnPtr: boolean;
   paramsNode: SyntaxNode | null;
 } {
   let pointerDepth = 0;
@@ -463,6 +503,7 @@ function extractDeclaratorInfo(declNode: SyntaxNode | null): {
   let arraySizeNode: SyntaxNode | null = null;
   let isFunction = false;
   let isFunctionPointer = false;
+  let returnsFnPtr = false;
   let paramsNode: SyntaxNode | null = null;
   let name = "";
   let nameNode: SyntaxNode | null = null;
@@ -500,8 +541,11 @@ function extractDeclaratorInfo(declNode: SyntaxNode | null): {
       arraySizeNode = n.childForFieldName("size") ?? null;
       return;
     }
-    if (n.type === "FunctionDeclarator") {
+    if (n.type === "FunctionDeclarator" || n.type === "FuncReturningFuncPtrDeclarator") {
       isFunction = true;
+      if (n.type === "FuncReturningFuncPtrDeclarator") {
+        returnsFnPtr = true;
+      }
       const id = n.childForFieldName("name") ?? n.namedChildren.find((c) => c.type === "IDENTIFIER") ?? null;
       if (id) {
         name = id.text.trim();
@@ -548,6 +592,7 @@ function extractDeclaratorInfo(declNode: SyntaxNode | null): {
     arraySizeNode,
     isFunction,
     isFunctionPointer,
+    returnsFnPtr,
     paramsNode,
   };
 }
@@ -596,6 +641,92 @@ class CSourceLinter {
     this.suppressDiags = suppressDiags;
     this.seedStdlibHeaders(includedStdHeaders);
     this.seedExternalSymbols(options);
+    if (options.freestanding && !suppressDiags) {
+      for (const headerName of includedStdHeaders) {
+        const profile = C_STD_LIB_PROFILES[headerName];
+        if (profile && profile !== "freestanding") {
+          this.emit(
+            CErrorCode.HOSTED_HEADER_IN_FREESTANDING,
+            CErrorCode.HOSTED_HEADER_IN_FREESTANDING.message(headerName),
+            null,
+            1,
+            1,
+          );
+        }
+      }
+    }
+  }
+
+  private mergeStdHeaderSymbols(syms: CHeaderSymbols, visited: Set<string>): void {
+    const topScope = this.scopes[0]!;
+    for (const [k, v] of syms.externalTypes.typedefs.entries()) {
+      if (!this.typedefs.has(k)) {
+        this.typedefs.set(k, { ...v });
+      }
+    }
+    for (const [sName, fMap] of syms.externalTypes.structs.entries()) {
+      let existing = this.structs.get(sName);
+      if (!existing) {
+        existing = new Map<string, CTypeInfo>();
+        this.structs.set(sName, existing);
+      }
+      for (const [fn, ft] of fMap.entries()) {
+        if (!existing.has(fn)) {
+          existing.set(fn, { ...ft });
+        }
+      }
+    }
+    for (const [eName, members] of syms.externalTypes.enumDefs.entries()) {
+      let existing = this.enumDefs.get(eName);
+      if (!existing) {
+        existing = new Set<string>();
+        this.enumDefs.set(eName, existing);
+      }
+      for (const m of members) {
+        existing.add(m);
+        this.enums.add(m);
+      }
+    }
+    for (const [cName, cVal] of syms.externalTypes.enumConstants.entries()) {
+      if (!this.enumConstants.has(cName)) {
+        this.enumConstants.set(cName, cVal);
+      }
+      this.enums.add(cName);
+    }
+    for (const [fnName, sig] of syms.externalFunctions.entries()) {
+      if (!this.functions.has(fnName)) {
+        this.functions.set(fnName, {
+          ...sig,
+          returnType: { ...sig.returnType },
+          params: sig.params.map((p) => ({ ...p })),
+          isStdlib: true,
+        });
+      }
+    }
+    for (const [gName, sym] of syms.externalGlobals.entries()) {
+      if (!topScope.has(gName)) {
+        topScope.set(gName, {
+          ...sym,
+          type: { ...sym.type },
+          initialized: true,
+          isLocal: false,
+          isParam: false,
+          isExternal: true,
+          isStdlib: true,
+          allocActive: false,
+          allocAliasOf: null,
+        });
+      }
+    }
+    if (syms.includedStdHeaders) {
+      for (const depHeader of syms.includedStdHeaders) {
+        if (!visited.has(depHeader) && !stdHeaderSymbolBuilding.has(depHeader)) {
+          visited.add(depHeader);
+          const depSyms = getStdCHeaderSymbols(depHeader);
+          if (depSyms) this.mergeStdHeaderSymbols(depSyms, visited);
+        }
+      }
+    }
   }
 
   private seedStdlibHeaders(headers: Set<string>): void {
@@ -604,9 +735,7 @@ class CSourceLinter {
 
     const voidType = makeVoidType();
     const intType = makeIntType(false, 32, "int");
-    const longType = makeIntType(false, 64, "long");
     const sizeType = makeIntType(true, 64, "size_t");
-    const ptrdiffType = makeIntType(false, 64, "ptrdiff_t");
     const floatType = makeFloatType(32);
     const doubleType = makeFloatType(64);
     const boolType: CTypeInfo = {
@@ -620,50 +749,7 @@ class CSourceLinter {
       isConst: false,
       pointeeConst: false,
     };
-    const charPtr: CTypeInfo = {
-      base: "char",
-      name: "char",
-      isUnsigned: false,
-      isSigned: false,
-      bits: 8,
-      pointerDepth: 1,
-      isArray: false,
-      isConst: false,
-      pointeeConst: false,
-    };
-    const constCharPtr: CTypeInfo = { ...charPtr, pointeeConst: true };
-    const charPtrPtr: CTypeInfo = { ...charPtr, pointerDepth: 2 };
     const voidPtr: CTypeInfo = { ...voidType, pointerDepth: 1 };
-    const constVoidPtr: CTypeInfo = { ...voidType, pointerDepth: 1, pointeeConst: true };
-    const fileType: CTypeInfo = {
-      base: "struct",
-      name: "struct _IO_FILE",
-      displayName: "FILE",
-      isUnsigned: false,
-      isSigned: false,
-      bits: 64,
-      pointerDepth: 0,
-      isArray: false,
-      isConst: false,
-      pointeeConst: false,
-    };
-    const filePtr: CTypeInfo = { ...fileType, pointerDepth: 1 };
-
-    const addFn = (name: string, returnType: CTypeInfo, params: CTypeInfo[], isVariadic = false): void => {
-      if (!this.functions.has(name)) {
-        this.functions.set(name, {
-          name,
-          returnType,
-          params,
-          isVariadic,
-          hasDefinition: false,
-          hasPrototype: true,
-          isStdlib: true,
-          line: 1,
-          col: 1,
-        });
-      }
-    };
 
     const addGlobal = (name: string, type: CTypeInfo, constValue: number | null = null, isNullPtr = false): void => {
       if (!topScope.has(name)) {
@@ -691,9 +777,26 @@ class CSourceLinter {
       }
     };
 
-    if (headers.has("stddef.h")) {
+    // Merge cleanroom header CST symbols first
+    const visited = new Set<string>();
+    for (const h of headers) {
+      if (visited.has(h) || stdHeaderSymbolBuilding.has(h)) continue;
+      visited.add(h);
+      const syms = getStdCHeaderSymbols(h);
+      if (syms) {
+        this.mergeStdHeaderSymbols(syms, visited);
+      }
+    }
+
+    // Seed built-in primitive typedefs & compile-time constant semantics
+    if (
+      headers.has("stddef.h") ||
+      headers.has("stdio.h") ||
+      headers.has("stdlib.h") ||
+      headers.has("string.h") ||
+      headers.has("unistd.h")
+    ) {
       addTypedef("size_t", sizeType);
-      addTypedef("ptrdiff_t", ptrdiffType);
       addGlobal("NULL", voidPtr, 0, true);
     }
 
@@ -703,7 +806,7 @@ class CSourceLinter {
       addGlobal("false", { ...boolType, isConst: true }, 0, false);
     }
 
-    if (headers.has("stdint.h")) {
+    if (headers.has("stdint.h") || headers.has("inttypes.h")) {
       addTypedef("int8_t", makeIntType(false, 8, "int8_t"));
       addTypedef("int16_t", makeIntType(false, 16, "int16_t"));
       addTypedef("int32_t", makeIntType(false, 32, "int32_t"));
@@ -712,8 +815,6 @@ class CSourceLinter {
       addTypedef("uint16_t", makeIntType(true, 16, "uint16_t"));
       addTypedef("uint32_t", makeIntType(true, 32, "uint32_t"));
       addTypedef("uint64_t", makeIntType(true, 64, "uint64_t"));
-      addTypedef("intptr_t", makeIntType(false, 64, "intptr_t"));
-      addTypedef("uintptr_t", makeIntType(true, 64, "uintptr_t"));
       addTypedef("size_t", sizeType);
 
       const intConst = { ...intType, isConst: true };
@@ -735,116 +836,22 @@ class CSourceLinter {
     }
 
     if (headers.has("stdio.h")) {
-      addTypedef("size_t", sizeType);
-      addTypedef("FILE", fileType);
-      if (!this.structs.has("struct _IO_FILE")) {
-        this.structs.set("struct _IO_FILE", new Map());
-      }
-      addGlobal("NULL", voidPtr, 0, true);
-      addGlobal("stdin", filePtr);
-      addGlobal("stdout", filePtr);
-      addGlobal("stderr", filePtr);
       addGlobal("EOF", { ...intType, isConst: true }, -1);
       addGlobal("BUFSIZ", { ...intType, isConst: true }, 8192);
       addGlobal("SEEK_SET", { ...intType, isConst: true }, 0);
       addGlobal("SEEK_CUR", { ...intType, isConst: true }, 1);
       addGlobal("SEEK_END", { ...intType, isConst: true }, 2);
-
-      addFn("printf", intType, [constCharPtr], true);
-      addFn("fprintf", intType, [filePtr, constCharPtr], true);
-      addFn("sprintf", intType, [charPtr, constCharPtr], true);
-      addFn("snprintf", intType, [charPtr, sizeType, constCharPtr], true);
-      addFn("vprintf", intType, [constCharPtr], true);
-      addFn("vfprintf", intType, [filePtr, constCharPtr], true);
-      addFn("scanf", intType, [constCharPtr], true);
-      addFn("fscanf", intType, [filePtr, constCharPtr], true);
-      addFn("sscanf", intType, [constCharPtr, constCharPtr], true);
-      addFn("puts", intType, [constCharPtr]);
-      addFn("fputs", intType, [constCharPtr, filePtr]);
-      addFn("putchar", intType, [intType]);
-      addFn("getchar", intType, []);
-      addFn("fgets", charPtr, [charPtr, intType, filePtr]);
-      addFn("fopen", filePtr, [constCharPtr, constCharPtr]);
-      addFn("fclose", intType, [filePtr]);
-      addFn("fread", sizeType, [voidPtr, sizeType, sizeType, filePtr]);
-      addFn("fwrite", sizeType, [constVoidPtr, sizeType, sizeType, filePtr]);
-      addFn("fflush", intType, [filePtr]);
-      addFn("fseek", intType, [filePtr, longType, intType]);
-      addFn("ftell", longType, [filePtr]);
-      addFn("feof", intType, [filePtr]);
-      addFn("ferror", intType, [filePtr]);
     }
 
     if (headers.has("stdlib.h")) {
-      addTypedef("size_t", sizeType);
-      addGlobal("NULL", voidPtr, 0, true);
       addGlobal("EXIT_SUCCESS", { ...intType, isConst: true }, 0);
       addGlobal("EXIT_FAILURE", { ...intType, isConst: true }, 1);
-
-      addFn("malloc", voidPtr, [sizeType]);
-      addFn("calloc", voidPtr, [sizeType, sizeType]);
-      addFn("realloc", voidPtr, [voidPtr, sizeType]);
-      addFn("free", voidType, [voidPtr]);
-      addFn("atoi", intType, [constCharPtr]);
-      addFn("atol", longType, [constCharPtr]);
-      addFn("atof", doubleType, [constCharPtr]);
-      addFn("strtol", longType, [constCharPtr, charPtrPtr, intType]);
-      addFn("strtod", doubleType, [constCharPtr, charPtrPtr]);
-      addFn("abs", intType, [intType]);
-      addFn("labs", longType, [longType]);
-      addFn("exit", voidType, [intType]);
-      addFn("abort", voidType, []);
-    }
-
-    if (headers.has("string.h")) {
-      addTypedef("size_t", sizeType);
-      addGlobal("NULL", voidPtr, 0, true);
-
-      addFn("strcpy", charPtr, [charPtr, constCharPtr]);
-      addFn("strncpy", charPtr, [charPtr, constCharPtr, sizeType]);
-      addFn("strcat", charPtr, [charPtr, constCharPtr]);
-      addFn("strncat", charPtr, [charPtr, constCharPtr, sizeType]);
-      addFn("memcpy", voidPtr, [voidPtr, constVoidPtr, sizeType]);
-      addFn("memmove", voidPtr, [voidPtr, constVoidPtr, sizeType]);
-      addFn("memset", voidPtr, [voidPtr, intType, sizeType]);
-      addFn("memcmp", intType, [constVoidPtr, constVoidPtr, sizeType]);
-      addFn("strlen", sizeType, [constCharPtr]);
-      addFn("strcmp", intType, [constCharPtr, constCharPtr]);
-      addFn("strncmp", intType, [constCharPtr, constCharPtr, sizeType]);
-      addFn("strchr", charPtr, [constCharPtr, intType]);
-      addFn("strstr", charPtr, [constCharPtr, constCharPtr]);
     }
 
     if (headers.has("math.h")) {
       addGlobal("M_PI", { ...doubleType, isConst: true }, Math.PI);
       addGlobal("INFINITY", { ...floatType, isConst: true }, Number.POSITIVE_INFINITY);
       addGlobal("NAN", { ...floatType, isConst: true }, Number.NaN);
-
-      for (const fn1 of [
-        "sqrt",
-        "sin",
-        "cos",
-        "tan",
-        "asin",
-        "acos",
-        "atan",
-        "sinh",
-        "cosh",
-        "tanh",
-        "exp",
-        "log",
-        "log10",
-        "fabs",
-        "floor",
-        "ceil",
-        "round",
-      ]) {
-        addFn(fn1, doubleType, [doubleType]);
-      }
-      for (const fn2 of ["atan2", "pow", "fmin", "fmax"]) {
-        addFn(fn2, doubleType, [doubleType, doubleType]);
-      }
-      addFn("fabsf", floatType, [floatType]);
     }
   }
 
@@ -998,15 +1005,26 @@ class CSourceLinter {
   }
 
   private emit(
-    entry: { code: number; rule: string; severity: "error" | "warning" | "info" },
+    entry: { code: number; rule: string; severity: "error" | "warning" | "info" | "hint" },
     message: string,
     node?: SyntaxNode | null,
-    explicitLine?: number,
+    explicitLineOrOptions?: number | CEmitOptions,
     explicitCol?: number,
+    options?: CEmitOptions,
   ): void {
     if (this.suppressDiags) return;
+    const opts =
+      typeof explicitLineOrOptions === "object" && explicitLineOrOptions !== null ? explicitLineOrOptions : options;
+    const explicitLine = typeof explicitLineOrOptions === "number" ? explicitLineOrOptions : undefined;
+    const endTarget = opts?.endNode ?? node ?? null;
+
     const line = explicitLine ?? (node ? node.startPosition.row + 1 : undefined);
     const col = explicitCol ?? (node ? node.startPosition.column + 1 : undefined);
+    const endLine = opts?.endLine ?? (endTarget ? endTarget.endPosition.row + 1 : undefined);
+    const endCol = opts?.endCol ?? (endTarget ? endTarget.endPosition.column + 1 : undefined);
+    const startOffset = opts?.startOffset ?? (node ? node.startIndex : undefined);
+    const endOffset = opts?.endOffset ?? (endTarget ? endTarget.endIndex : undefined);
+
     const key = `${entry.code}:${line ?? 0}:${message}`;
     if (this.reportedDiagnostics.has(key)) return;
     this.reportedDiagnostics.add(key);
@@ -1017,6 +1035,14 @@ class CSourceLinter {
       message,
       ...(line !== undefined ? { line } : {}),
       ...(col !== undefined ? { col } : {}),
+      ...(endLine !== undefined ? { endLine } : {}),
+      ...(endCol !== undefined ? { endCol } : {}),
+      ...(startOffset !== undefined ? { startOffset } : {}),
+      ...(endOffset !== undefined ? { endOffset } : {}),
+      ...(opts?.tags !== undefined && opts.tags.length > 0 ? { tags: opts.tags } : {}),
+      ...(opts?.relatedInformation !== undefined && opts.relatedInformation.length > 0
+        ? { relatedInformation: opts.relatedInformation }
+        : {}),
     });
   }
 
@@ -1033,7 +1059,13 @@ class CSourceLinter {
     if (!popped) return;
     for (const sym of popped.values()) {
       if (sym.isLocal && !sym.isParam && sym.readCount === 0) {
-        this.emit(CErrorCode.UNUSED_VARIABLE, CErrorCode.UNUSED_VARIABLE.message(sym.name), null, sym.line, sym.col);
+        this.emit(CErrorCode.UNUSED_VARIABLE, CErrorCode.UNUSED_VARIABLE.message(sym.name), null, sym.line, sym.col, {
+          tags: ["unnecessary"],
+          ...(sym.endLine !== undefined ? { endLine: sym.endLine } : {}),
+          ...(sym.endCol !== undefined ? { endCol: sym.endCol } : {}),
+          ...(sym.startOffset !== undefined ? { startOffset: sym.startOffset } : {}),
+          ...(sym.endOffset !== undefined ? { endOffset: sym.endOffset } : {}),
+        });
       }
       if (sym.isLocal && !sym.isParam && sym.allocActive) {
         this.emit(
@@ -1071,6 +1103,12 @@ class CSourceLinter {
         null,
         sym.line,
         sym.col,
+        {
+          ...(sym.endLine !== undefined ? { endLine: sym.endLine } : {}),
+          ...(sym.endCol !== undefined ? { endCol: sym.endCol } : {}),
+          ...(sym.startOffset !== undefined ? { startOffset: sym.startOffset } : {}),
+          ...(sym.endOffset !== undefined ? { endOffset: sym.endOffset } : {}),
+        },
       );
       return;
     }
@@ -1083,6 +1121,12 @@ class CSourceLinter {
             null,
             sym.line,
             sym.col,
+            {
+              ...(sym.endLine !== undefined ? { endLine: sym.endLine } : {}),
+              ...(sym.endCol !== undefined ? { endCol: sym.endCol } : {}),
+              ...(sym.startOffset !== undefined ? { startOffset: sym.startOffset } : {}),
+              ...(sym.endOffset !== undefined ? { endOffset: sym.endOffset } : {}),
+            },
           );
           break;
         }
@@ -1509,13 +1553,15 @@ class CSourceLinter {
       fnNode.childForFieldName("returnType") ?? fnNode.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
     const decl =
       fnNode.childForFieldName("declarator") ??
-      fnNode.namedChildren.find((c) => c.type === "FunctionDeclarator") ??
+      fnNode.namedChildren.find(
+        (c) => c.type === "FunctionDeclarator" || c.type === "FuncReturningFuncPtrDeclarator",
+      ) ??
       null;
     const declInfo = extractDeclaratorInfo(decl);
     const fnName = declInfo.name;
     if (!fnName) return;
 
-    let retPtrDepth = 0;
+    let retPtrDepth = declInfo.returnsFnPtr ? 1 : 0;
     let passedReturnType = false;
     for (const ch of fnNode.children) {
       if (ch === retSpec) {
@@ -1560,6 +1606,10 @@ class CSourceLinter {
         null,
         err.startLine,
         err.startColumn,
+        {
+          endLine: err.endLine,
+          endCol: err.endColumn,
+        },
       );
     }
     if (syntaxErrors.length === 0 && root.hasError) {
@@ -1596,6 +1646,13 @@ class CSourceLinter {
           null,
           sig.line,
           sig.col,
+          {
+            tags: ["unnecessary"],
+            ...(sig.endLine !== undefined ? { endLine: sig.endLine } : {}),
+            ...(sig.endCol !== undefined ? { endCol: sig.endCol } : {}),
+            ...(sig.startOffset !== undefined ? { startOffset: sig.startOffset } : {}),
+            ...(sig.endOffset !== undefined ? { endOffset: sig.endOffset } : {}),
+          },
         );
       }
     }
@@ -1612,10 +1669,28 @@ class CSourceLinter {
   }
 
   private extractParameters(paramsNode: SyntaxNode | null): {
-    params: { name: string; type: CTypeInfo; line: number; col: number }[];
+    params: {
+      name: string;
+      type: CTypeInfo;
+      line: number;
+      col: number;
+      endLine: number;
+      endCol: number;
+      startOffset: number;
+      endOffset: number;
+    }[];
     isVariadic: boolean;
   } {
-    const params: { name: string; type: CTypeInfo; line: number; col: number }[] = [];
+    const params: {
+      name: string;
+      type: CTypeInfo;
+      line: number;
+      col: number;
+      endLine: number;
+      endCol: number;
+      startOffset: number;
+      endOffset: number;
+    }[] = [];
     if (!paramsNode) return { params, isVariadic: false };
     const isVariadic = paramsNode.children.some((c) => !c.isNamed && c.text === "...");
     const paramDecls = paramsNode.namedChildren.filter((c) => c.type === "ParameterDeclaration");
@@ -1633,11 +1708,16 @@ class CSourceLinter {
       const decl = p.childForFieldName("declarator") ?? p.childForFieldName("abstractDeclarator") ?? null;
       const declInfo = extractDeclaratorInfo(decl);
       const pType = this.parseTypeFromParts(typeSpec, quals, decl);
+      const pNode = declInfo.nameNode ?? p;
       params.push({
         name: declInfo.name,
         type: pType,
-        line: (declInfo.nameNode ?? p).startPosition.row + 1,
-        col: (declInfo.nameNode ?? p).startPosition.column + 1,
+        line: pNode.startPosition.row + 1,
+        col: pNode.startPosition.column + 1,
+        endLine: pNode.endPosition.row + 1,
+        endCol: pNode.endPosition.column + 1,
+        startOffset: pNode.startIndex,
+        endOffset: pNode.endIndex,
       });
     }
     return { params, isVariadic };
@@ -1685,13 +1765,15 @@ class CSourceLinter {
       fnNode.childForFieldName("returnType") ?? fnNode.namedChildren.find((c) => c.type === "TypeSpecifier") ?? null;
     const decl =
       fnNode.childForFieldName("declarator") ??
-      fnNode.namedChildren.find((c) => c.type === "FunctionDeclarator") ??
+      fnNode.namedChildren.find(
+        (c) => c.type === "FunctionDeclarator" || c.type === "FuncReturningFuncPtrDeclarator",
+      ) ??
       null;
     const declInfo = extractDeclaratorInfo(decl);
     const fnName = declInfo.name;
 
     // Count return pointer asterisks directly on FunctionDefinition
-    let retPtrDepth = 0;
+    let retPtrDepth = declInfo.returnsFnPtr ? 1 : 0;
     let passedReturnType = false;
     for (const ch of fnNode.children) {
       if (ch === retSpec) {
@@ -1712,6 +1794,7 @@ class CSourceLinter {
     }
 
     const { params, isVariadic } = this.extractParameters(declInfo.paramsNode);
+    const fnTargetNode = declInfo.nameNode ?? fnNode;
     const sig: FuncSig = {
       name: fnName,
       returnType: retType,
@@ -1722,8 +1805,12 @@ class CSourceLinter {
       isStatic,
       isInline,
       referenced: false,
-      line: fnNode.startPosition.row + 1,
-      col: fnNode.startPosition.column + 1,
+      line: fnTargetNode.startPosition.row + 1,
+      col: fnTargetNode.startPosition.column + 1,
+      endLine: fnTargetNode.endPosition.row + 1,
+      endCol: fnTargetNode.endPosition.column + 1,
+      startOffset: fnTargetNode.startIndex,
+      endOffset: fnTargetNode.endIndex,
     };
 
     if (fnName) {
@@ -1738,6 +1825,10 @@ class CSourceLinter {
           existing.isInline = Boolean(existing.isInline || isInline);
           existing.line = sig.line;
           existing.col = sig.col;
+          existing.endLine = sig.endLine;
+          existing.endCol = sig.endCol;
+          existing.startOffset = sig.startOffset;
+          existing.endOffset = sig.endOffset;
         }
       } else {
         this.functions.set(fnName, sig);
@@ -1770,6 +1861,10 @@ class CSourceLinter {
           isStatic: false,
           line: p.line,
           col: p.col,
+          endLine: p.endLine,
+          endCol: p.endCol,
+          startOffset: p.startOffset,
+          endOffset: p.endOffset,
         });
       }
     }
@@ -1959,6 +2054,10 @@ class CSourceLinter {
         ...(pointsToLocal ? { pointsToLocal } : {}),
         line: targetNode.startPosition.row + 1,
         col: targetNode.startPosition.column + 1,
+        endLine: targetNode.endPosition.row + 1,
+        endCol: targetNode.endPosition.column + 1,
+        startOffset: targetNode.startIndex,
+        endOffset: targetNode.endIndex,
       });
     }
   }
@@ -2016,15 +2115,43 @@ class CSourceLinter {
     if (createNewScope) this.pushScope();
 
     let terminated = false;
-    let reportedUnreachable = false;
+    let terminatorNode: SyntaxNode | null = null;
+    let firstDead: SyntaxNode | null = null;
+    let lastDead: SyntaxNode | null = null;
+
+    const flushDeadSegment = (): void => {
+      if (firstDead && lastDead) {
+        const relatedInformation: CDiagnosticRelatedInformation[] | undefined = terminatorNode
+          ? [
+              {
+                message: "Control flow terminated here.",
+                line: terminatorNode.startPosition.row + 1,
+                col: terminatorNode.startPosition.column + 1,
+                endLine: terminatorNode.endPosition.row + 1,
+                endCol: terminatorNode.endPosition.column + 1,
+                startOffset: terminatorNode.startIndex,
+                endOffset: terminatorNode.endIndex,
+              },
+            ]
+          : undefined;
+        this.emit(CErrorCode.UNREACHABLE_CODE, CErrorCode.UNREACHABLE_CODE.message(), firstDead, {
+          endNode: lastDead,
+          tags: ["unnecessary"],
+          ...(relatedInformation ? { relatedInformation } : {}),
+        });
+      }
+      firstDead = null;
+      lastDead = null;
+    };
 
     for (const child of block.namedChildren) {
       const inner = child.type === "Statement" ? (child.namedChildren[0] ?? child) : child;
 
       // Labels and switch cases reopen reachability
       if (inner.type === "CaseClause" || inner.type === "DefaultClause" || inner.type === "LabeledStatement") {
+        flushDeadSegment();
         terminated = false;
-        reportedUnreachable = false;
+        terminatorNode = null;
         this.visitStatement(inner, depGraph);
         continue;
       }
@@ -2033,10 +2160,10 @@ class CSourceLinter {
       const isEmptyStmt =
         inner.type === "ExpressionStatement" && !inner.childForFieldName("expr") && inner.namedChildren.length === 0;
       if (terminated && !isEmptyStmt) {
-        if (!reportedUnreachable) {
-          this.emit(CErrorCode.UNREACHABLE_CODE, CErrorCode.UNREACHABLE_CODE.message(), inner);
-          reportedUnreachable = true;
+        if (!firstDead) {
+          firstDead = inner;
         }
+        lastDead = inner;
       }
 
       if (child.type === "Declaration") {
@@ -2045,10 +2172,13 @@ class CSourceLinter {
         this.visitStatement(inner, depGraph);
       }
 
-      if (this.statementAlwaysTerminates(inner)) {
+      if (!terminated && this.statementAlwaysTerminates(inner)) {
         terminated = true;
+        terminatorNode = inner;
       }
     }
+
+    flushDeadSegment();
 
     if (createNewScope) this.popScope();
   }
@@ -2711,6 +2841,19 @@ class CSourceLinter {
         if (macroRes.valid) {
           if (macroRes.isFloat) return makeFloatType(64);
           return makeIntType(macroRes.isUnsigned, macroRes.isLong ? 64 : 32);
+        }
+        if (id === "__func__") {
+          return {
+            base: "char",
+            name: "char",
+            isUnsigned: false,
+            isSigned: false,
+            bits: 8,
+            pointerDepth: 1,
+            isArray: true,
+            isConst: true,
+            pointeeConst: true,
+          };
         }
         const rawMacro = this.macroValues.get(id);
         if (rawMacro && rawMacro.length >= 2 && rawMacro.charCodeAt(0) === 34) {
@@ -4265,6 +4408,30 @@ function normalizeStdHeaders(includedStdHeaders?: Set<string> | string[]): Set<s
  * and `extern`/prototype/inline function declarations from a C header using the
  * WASM GLR parser (zero regex).
  */
+const stdHeaderSymbolCache = new Map<string, CHeaderSymbols>();
+const stdHeaderSymbolBuilding = new Set<string>();
+
+/**
+ * Extracts and caches symbols declared by a built-in cleanroom `libc` header.
+ */
+export function getStdCHeaderSymbols(headerName: string): CHeaderSymbols | undefined {
+  const cached = stdHeaderSymbolCache.get(headerName);
+  if (cached) return cached;
+  const headerSource = C_STD_LIB_HEADERS[headerName];
+  if (headerSource === undefined || stdHeaderSymbolBuilding.has(headerName)) return undefined;
+
+  stdHeaderSymbolBuilding.add(headerName);
+  try {
+    const syms = extractCHeaderSymbols(headerSource, {
+      externalMacros: { __MODELSCRIPT__: "1" },
+    });
+    stdHeaderSymbolCache.set(headerName, syms);
+    return syms;
+  } finally {
+    stdHeaderSymbolBuilding.delete(headerName);
+  }
+}
+
 export function extractCHeaderSymbols(source: string, options: CLintOptions = {}): CHeaderSymbols {
   const initialMacros = normalizeExternalMacros(options.externalMacros);
   const initialFuncMacros = normalizeExternalFuncMacros(options.externalFuncMacros);

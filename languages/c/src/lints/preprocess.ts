@@ -13,6 +13,8 @@
  * CRITICAL: Zero regex literals and zero RegExp in this file.
  */
 
+import { C_STD_LIB_HEADERS } from "../stdlib/c-std-lib-data.js";
+
 export interface CFuncMacroDef {
   params: string[];
   isVariadic: boolean;
@@ -35,15 +37,7 @@ export interface PreprocessResult {
   includedStdHeaders: Set<string>;
 }
 
-export const STANDARD_C_HEADERS = new Set<string>([
-  "stdio.h",
-  "stdlib.h",
-  "string.h",
-  "math.h",
-  "stdint.h",
-  "stdbool.h",
-  "stddef.h",
-]);
+export const STANDARD_C_HEADERS = new Set<string>(Object.keys(C_STD_LIB_HEADERS));
 
 // ---------------------------------------------------------------------------
 // Pure char-code helpers (zero regex)
@@ -1254,61 +1248,89 @@ function expandMacroString(
 // Standard Header Macro Registration
 // ---------------------------------------------------------------------------
 
-function registerStdHeaderMacros(headerName: string, macros: Set<string>, macroValues: Map<string, string>): void {
-  if (headerName === "stdio.h") {
-    macros.add("EOF");
-    macroValues.set("EOF", "-1");
-    macros.add("BUFSIZ");
-    macroValues.set("BUFSIZ", "8192");
-    macros.add("SEEK_SET");
-    macroValues.set("SEEK_SET", "0");
-    macros.add("SEEK_CUR");
-    macroValues.set("SEEK_CUR", "1");
-    macros.add("SEEK_END");
-    macroValues.set("SEEK_END", "2");
-    macros.add("NULL");
-    macros.add("stdin");
-    macros.add("stdout");
-    macros.add("stderr");
-  } else if (headerName === "stdlib.h") {
-    macros.add("NULL");
-    macros.add("EXIT_SUCCESS");
-    macroValues.set("EXIT_SUCCESS", "0");
-    macros.add("EXIT_FAILURE");
-    macroValues.set("EXIT_FAILURE", "1");
-  } else if (headerName === "string.h" || headerName === "stddef.h") {
-    macros.add("NULL");
-  } else if (headerName === "stdbool.h") {
-    macros.add("bool");
-    macros.add("true");
-    macroValues.set("true", "1");
-    macros.add("false");
-    macroValues.set("false", "0");
-    macros.add("__bool_true_false_are_defined");
-    macroValues.set("__bool_true_false_are_defined", "1");
-  } else if (headerName === "math.h") {
-    macros.add("M_PI");
-    macroValues.set("M_PI", "3.14159265358979323846");
-    macros.add("INFINITY");
-    macros.add("NAN");
-  } else if (headerName === "stdint.h") {
-    const stdintLimits: [string, string][] = [
-      ["INT8_MIN", "-128"],
-      ["INT8_MAX", "127"],
-      ["UINT8_MAX", "255"],
-      ["INT16_MIN", "-32768"],
-      ["INT16_MAX", "32767"],
-      ["UINT16_MAX", "65535"],
-      ["INT32_MIN", "-2147483648"],
-      ["INT32_MAX", "2147483647"],
-      ["UINT32_MAX", "4294967295"],
-      ["INT64_MIN", "-9223372036854775808"],
-      ["INT64_MAX", "9223372036854775807"],
-      ["UINT64_MAX", "18446744073709551615"],
-    ];
-    for (const [k, v] of stdintLimits) {
-      macros.add(k);
+interface CachedStdHeaderMacros {
+  macros: Set<string>;
+  macroValues: Map<string, string>;
+  funcMacros: Map<string, CFuncMacroDef>;
+}
+
+const stdHeaderMacroCache = new Map<string, CachedStdHeaderMacros>();
+const stdHeaderBuilding = new Set<string>();
+
+function getStdHeaderMacroData(headerName: string): CachedStdHeaderMacros | undefined {
+  const cached = stdHeaderMacroCache.get(headerName);
+  if (cached) return cached;
+  const headerSource = C_STD_LIB_HEADERS[headerName];
+  if (headerSource === undefined || stdHeaderBuilding.has(headerName)) return undefined;
+
+  stdHeaderBuilding.add(headerName);
+  try {
+    const initial = new Map<string, string>([["__MODELSCRIPT__", "1"]]);
+    const res = preprocessCSource(headerSource, initial);
+    const filteredMacros = new Set<string>();
+    const filteredValues = new Map<string, string>();
+    const filteredFuncs = new Map<string, CFuncMacroDef>();
+
+    for (const m of res.macros) {
+      if (m === "__MODELSCRIPT__" || m.startsWith("_MODELSCRIPT_")) continue;
+      filteredMacros.add(m);
+      const val = res.macroValues.get(m);
+      if (val !== undefined) filteredValues.set(m, val);
+    }
+    for (const [k, def] of res.funcMacros.entries()) {
+      if (k === "assert") {
+        filteredFuncs.set(k, { ...def, params: [...def.params] });
+      }
+    }
+    if (headerName === "stdio.h") {
+      filteredMacros.add("stdin");
+      filteredMacros.add("stdout");
+      filteredMacros.add("stderr");
+    }
+
+    const entry: CachedStdHeaderMacros = {
+      macros: filteredMacros,
+      macroValues: filteredValues,
+      funcMacros: filteredFuncs,
+    };
+    stdHeaderMacroCache.set(headerName, entry);
+    return entry;
+  } finally {
+    stdHeaderBuilding.delete(headerName);
+  }
+}
+
+function registerStdHeaderMacros(
+  headerName: string,
+  macros: Set<string>,
+  macroValues: Map<string, string>,
+  funcMacros?: Map<string, CFuncMacroDef>,
+): void {
+  const data = getStdHeaderMacroData(headerName);
+  if (!data) return;
+
+  for (const m of data.macros) {
+    macros.add(m);
+  }
+  for (const [k, v] of data.macroValues.entries()) {
+    if (!macroValues.has(k)) {
       macroValues.set(k, v);
+    }
+  }
+  if (funcMacros) {
+    if (headerName === "assert.h") {
+      if (macros.has("NDEBUG")) {
+        funcMacros.set("assert", { params: ["expr"], isVariadic: false, body: "((void)0)" });
+      } else {
+        const assertDef = data.funcMacros.get("assert");
+        if (assertDef) funcMacros.set("assert", { ...assertDef, params: [...assertDef.params] });
+      }
+    } else {
+      for (const [k, def] of data.funcMacros.entries()) {
+        if (!funcMacros.has(k)) {
+          funcMacros.set(k, { ...def, params: [...def.params] });
+        }
+      }
     }
   }
 }
@@ -1336,7 +1358,12 @@ export function preprocessCSource(
   const includedStdHeaders = new Set<string>(initialStdHeaders ?? []);
 
   for (const h of includedStdHeaders) {
-    registerStdHeaderMacros(h, macros, macroValues);
+    registerStdHeaderMacros(h, macros, macroValues, funcMacros);
+    if (h === "complex.h") {
+      objectMacros.set("complex", "_Complex");
+      objectMacros.set("_Complex_I", "1.0");
+      objectMacros.set("I", "1.0");
+    }
   }
 
   if (initialMacros) {
@@ -1429,14 +1456,22 @@ export function preprocessCSource(
     if (!isActive()) return;
 
     if (kw === "include") {
-      const trimmedRest = rest.trim();
+      let trimmedRest = rest.trim();
+      if (!trimmedRest.startsWith("<") && !trimmedRest.startsWith('"')) {
+        trimmedRest = expandMacroString(trimmedRest, objectMacros, funcMacros, new Set<string>(), 0).trim();
+      }
       if (trimmedRest.startsWith("<")) {
         const closeIdx = trimmedRest.indexOf(">", 1);
         if (closeIdx > 1) {
           const headerName = trimmedRest.slice(1, closeIdx).trim();
           if (STANDARD_C_HEADERS.has(headerName)) {
             includedStdHeaders.add(headerName);
-            registerStdHeaderMacros(headerName, macros, macroValues);
+            registerStdHeaderMacros(headerName, macros, macroValues, funcMacros);
+            if (headerName === "complex.h") {
+              objectMacros.set("complex", "_Complex");
+              objectMacros.set("_Complex_I", "1.0");
+              objectMacros.set("I", "1.0");
+            }
           }
         }
       }
@@ -1633,6 +1668,16 @@ export function preprocessCSource(
       i++;
       while (i < len && isIdentPart(source.charCodeAt(i))) i++;
       const ident = source.slice(start, i);
+
+      if (ident === "_Pragma") {
+        const inv = scanMacroInvocationArgs(source, i, true);
+        if (inv) {
+          out.push(" ");
+          for (let nl = 0; nl < inv.newlinesConsumed; nl++) out.push("\n");
+          i = inv.endPos;
+          continue;
+        }
+      }
 
       const fMacro = funcMacros.get(ident);
       if (fMacro) {

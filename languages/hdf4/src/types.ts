@@ -289,4 +289,5 @@ export interface Hdf4Document {
   descriptors: Hdf4DataDescriptor[];
   ddhBlocks: Hdf4DdhBlock[];
   parseErrors: Hdf4ParseError[];
+  rawText?: string | undefined;
 }

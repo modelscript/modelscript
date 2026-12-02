@@ -10,12 +10,16 @@
  *            + `ConstrainedZonotope` converter saturation reachability.
  * - `M6093`: `RelationalVerifier` + `TvpiDomain` 2-safety Lipschitz & CT/VT sensor noise robustness for CSMF loops.
  * - `M6094`: `PolyglotDriftChecker` cross-language parameter drift between PSCAD and PSS/E / Modelica models.
+ * - `M6095`: `PassivityTheoryOracle` frequency-domain IBR impedance passivity over bounded SCR & X/R boxes.
+ * - `M6096`: `HybridFlowpipeSolver` + `HjiLevelSetSolver` dq-frame IEEE 2800-2022 LVRT/HVRT ride-through
+ *            + `exportPscadPlantReachabilityEnvelope`.
+ * - `M6097`: Formal `Δt` vs Bergeron/ULM travel-time & trapezoidal-rule numerical chatter check
+ *            + unified CSMF/UDM `ReducedProductDomain` propagation pass.
  * - `generatePscadProofManifest`: `PowerGridTheoryOracle` + `ProofManifestGenerator` for IEEE 2800-2022 audits.
  */
 
 import {
   ConstrainedZonotope,
-  DAEBuilder,
   HjiLevelSetSolver,
   HybridModeConsistencyVerifier,
   IC3Engine,
@@ -27,106 +31,82 @@ import {
   type NonlinearConstraint,
   type PolyglotModelSource,
   type ProofManifestItem,
-  type TransitionSystem,
 } from "@modelscript/runtime";
-import type { EmtControlBlock, EmtNetlist, PscadDiagnostic } from "../types.js";
+import type { EmtBranch, EmtControlBlock, EmtNetlist, EmtProtectionRelay, PscadDiagnostic } from "../types.js";
 import type { Ieee2800ComplianceReport } from "../verification/ieee2800.js";
+import { lowerEmtNetlistToDae, lowerProtectionLockoutToTransitionSystem } from "./emt-dae-lowerer.js";
+export { lowerEmtNetlistToDae, lowerProtectionLockoutToTransitionSystem } from "./emt-dae-lowerer.js";
+export {
+  exportPscadPlantReachabilityEnvelope,
+  verifyIbrDqRideThrough,
+  verifyIbrImpedancePassivity,
+} from "./ibr-passivity-ridethrough.js";
+export { propagateUnifiedControlAndUdm, verifyTimestepAndChatterSoundness } from "./timestep-soundness.js";
 
 /**
- * `M6084`: Checks PSCAD switching elements (`tbreakn`, switch branches, comparators) for
- * Zeno chattering and impulsive state discontinuities using `HybridModeConsistencyVerifier`.
+ * `M6090`: Checks PSCAD switching elements (`tbreakn`, switch branches, comparators) for
+ * Zeno chattering and impulsive state discontinuities by lowering the full `EmtNetlist` +
+ * `EmtControlBlock[]` into `@modelscript/runtime`'s `DAEBuilder` and running `HybridModeConsistencyVerifier`.
  */
 export function verifySwitchingHybridConsistency(
   netlist: EmtNetlist,
   blocks: readonly EmtControlBlock[] = [],
 ): PscadDiagnostic[] {
   const diagnostics: PscadDiagnostic[] = [];
+  const seen = new Set<string>();
+  const pushUnique = (d: PscadDiagnostic) => {
+    const key = `${d.code}:${d.componentId ?? ""}:${d.message}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      diagnostics.push(d);
+    }
+  };
 
-  // 1. Check breaker/switch branches for zero-dwell reclose chattering
-  for (const br of netlist.branches ?? []) {
-    if (
-      br.openTimeSec !== undefined &&
-      br.closeTimeSec !== undefined &&
-      br.openTimeSec > 0 &&
-      br.closeTimeSec > 0 &&
-      Math.abs(br.closeTimeSec - br.openTimeSec) < 1e-4
-    ) {
-      diagnostics.push({
+  // Lower actual EmtNetlist + EmtControlBlock[] + switching logic into DAEBuilder
+  const lowered = lowerEmtNetlistToDae(netlist, blocks);
+  try {
+    const verifier = new HybridModeConsistencyVerifier(lowered.arena, {
+      stateVars: lowered.stateVars,
+      variableBounds: lowered.variableBounds,
+    });
+    const res = verifier.verify();
+    for (const issue of res.issues) {
+      const mappedCompId = lowered.whenComponentMap.get(issue.whenEqIdx) ?? issue.varName ?? "emt_dae";
+      pushUnique({
         code: "M6090",
         rule: "emt-hybrid-zeno-chattering",
-        severity: "error",
-        componentId: br.id,
-        message: `Breaker '${br.id}' has near-zero dwell time between open (${br.openTimeSec} s) and close (${br.closeTimeSec} s), causing Zeno chattering.`,
+        severity: issue.severity === "definite" ? "error" : "warning",
+        componentId: mappedCompId,
+        message: `Hybrid mode verifier (${mappedCompId}): ${issue.message}`,
         rigor: "rigorous",
       });
     }
-  }
-
-  // 2. Check comparator hysteresis / deadband inversion
-  for (const b of blocks) {
-    if (b.kind === "compar") {
-      const lo = Number(b.params["lo"] ?? b.params["LO"] ?? NaN);
-      const hi = Number(b.params["hi"] ?? b.params["HI"] ?? NaN);
-      if (Number.isFinite(lo) && Number.isFinite(hi) && lo >= hi) {
-        diagnostics.push({
-          code: "M6090",
-          rule: "emt-hybrid-zeno-chattering",
-          severity: "error",
-          componentId: b.componentId ?? b.id,
-          message: `Switching comparator '${b.id}' has inverted hysteresis thresholds (lo=${lo} >= hi=${hi}), creating a Zeno chattering cycle.`,
-          rigor: "rigorous",
-        });
-      }
-    }
-  }
-
-  // 3. Run HybridModeConsistencyVerifier on a lowered DAE representation of continuous electrical states
-  const arena = new DAEBuilder();
-  const verifier = new HybridModeConsistencyVerifier(arena);
-  const res = verifier.verify();
-  for (const issue of res.issues) {
-    diagnostics.push({
-      code: "M6090",
-      rule: "emt-hybrid-zeno-chattering",
-      severity: issue.severity === "definite" ? "error" : "warning",
-      componentId: issue.varName ?? "emt_dae",
-      message: `Hybrid mode verifier: ${issue.message}`,
-      rigor: "rigorous",
-    });
+  } finally {
+    lowered.arena.free?.();
   }
 
   return diagnostics;
 }
 
 /**
- * `M6085`: Unbounded-time IC3/PDR safety verification for breaker reclose/lockout protection logic.
- * Proves whether a breaker can ever reclose after entering lockout across arbitrary fault sequences.
+ * `M6091`: Unbounded-time IC3/PDR safety verification for breaker reclose/lockout protection logic.
+ * Lowers the breaker/relay/CSMF protection network into a multi-variable CNF `TransitionSystem`
+ * and proves whether a breaker can ever reclose after entering lockout across arbitrary fault sequences.
  */
-export function verifyProtectionLockoutIc3(spec: { breakerId: string; enforceLockoutInterlock: boolean }): {
+export function verifyProtectionLockoutIc3(spec: {
+  breakerId: string;
+  enforceLockoutInterlock?: boolean | undefined;
+  blocks?: readonly EmtControlBlock[] | undefined;
+  relays?: readonly EmtProtectionRelay[] | undefined;
+  branches?: readonly EmtBranch[] | undefined;
+}): {
   isProvenSafe: boolean;
   depthReached: number;
   summary: string;
   diagnostics: PscadDiagnostic[];
 } {
-  // State vars: 1 = locked_out, 2 = reclose_cmd; Next vars: 3 = locked_out', 4 = reclose_cmd'
-  const transClauses: number[][] = [];
-  if (spec.enforceLockoutInterlock) {
-    transClauses.push([-1, -4]);
-    transClauses.push([-3, -4]);
-  } else {
-    transClauses.push([1, 2, 3]);
-    transClauses.push([1, 2, 4]);
-  }
-
-  const ts: TransitionSystem = {
-    stateVars: [1, 2],
-    nextStateVars: [3, 4],
-    initClauses: [[-1], [-2]],
-    transClauses,
-    propClauses: [[-1, -2]],
-  };
-
-  const ic3 = new IC3Engine(ts);
+  const lowered = lowerProtectionLockoutToTransitionSystem(spec);
+  const ic3 = new IC3Engine(lowered.transitionSystem);
   const res = ic3.verify(15);
   const diagnostics: PscadDiagnostic[] = [];
 
@@ -150,15 +130,17 @@ export function verifyProtectionLockoutIc3(spec: { breakerId: string; enforceLoc
 }
 
 /**
- * Automatically extracts an IC3/PDR `TransitionSystem` from CSMF control blocks driving shared
- * breaker actuators (`open`/`trip` vs `close`/`reclose`) to prove unbounded-time lockout safety.
+ * Automatically lowers CSMF control blocks and protection relays driving shared breaker actuators
+ * (`open`/`trip` vs `close`/`reclose`) into `TransitionSystem`s and runs `IC3Engine` for
+ * unbounded-time lockout safety.
  */
-export function verifyControlBlocksLockoutIc3(blocks: readonly EmtControlBlock[]): PscadDiagnostic[] {
+export function verifyControlBlocksLockoutIc3(
+  blocks: readonly EmtControlBlock[],
+  netlist?: EmtNetlist,
+): PscadDiagnostic[] {
   const diagnostics: PscadDiagnostic[] = [];
   const byTarget = new Map<string, EmtControlBlock[]>();
-  const byId = new Map<string, EmtControlBlock>();
   for (const b of blocks) {
-    byId.set(b.id, b);
     if (b.actuator?.targetId) {
       const list = byTarget.get(b.actuator.targetId) ?? [];
       list.push(b);
@@ -166,29 +148,22 @@ export function verifyControlBlocksLockoutIc3(blocks: readonly EmtControlBlock[]
     }
   }
 
-  for (const [targetId, drivers] of byTarget) {
-    if (drivers.length < 2) continue;
-    // Detect if two drivers are complementary via an upstream NOT gate on a shared signal
-    let hasInterlock = false;
-    for (let i = 0; i < drivers.length && !hasInterlock; i++) {
-      for (let j = i + 1; j < drivers.length && !hasInterlock; j++) {
-        const dA = drivers[i]!;
-        const dB = drivers[j]!;
-        const inA = dA.inputs[0];
-        const inB = dB.inputs[0];
-        const blkA = inA ? byId.get(inA) : undefined;
-        const blkB = inB ? byId.get(inB) : undefined;
-        const isNot = (b?: EmtControlBlock) =>
-          b !== undefined && String(b.params["op"] ?? b.params["gate"] ?? "").toLowerCase() === "not";
-        if ((isNot(blkA) && blkA?.inputs[0] === inB) || (isNot(blkB) && blkB?.inputs[0] === inA)) {
-          hasInterlock = true;
-        }
-      }
-    }
+  const relayTargets = new Set<string>();
+  for (const r of netlist?.protectionRelays ?? []) {
+    if (r.tripBreakerId) relayTargets.add(r.tripBreakerId);
+  }
+
+  const allTargets = new Set<string>([...byTarget.keys(), ...relayTargets]);
+  for (const targetId of allTargets) {
+    const drivers = byTarget.get(targetId) ?? [];
+    const hasRelay = relayTargets.has(targetId);
+    if (drivers.length < 2 && !(hasRelay && drivers.length >= 1)) continue;
 
     const res = verifyProtectionLockoutIc3({
       breakerId: targetId,
-      enforceLockoutInterlock: hasInterlock,
+      blocks,
+      relays: netlist?.protectionRelays,
+      branches: netlist?.branches,
     });
     diagnostics.push(...res.diagnostics);
   }

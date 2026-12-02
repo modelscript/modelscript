@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CadComponent } from "@modelscript/cad-viewer";
-import { extractStepGdtOverlay, type GdtOverlayPayload } from "@modelscript/cad/gdt-overlay";
+import { extractQifGdtOverlay, extractStepGdtOverlay, type GdtOverlayPayload } from "@modelscript/cad/gdt-overlay";
 import {
   normalizePosixPath,
   parseScadSpoolDirectives,
@@ -59,6 +59,17 @@ export function buildEditorEffectiveFileMap(
   return { files, activePath };
 }
 
+function convertZUpCoordsToYUp(src: ArrayLike<number>): number[] {
+  const len = src.length;
+  const out = new Array<number>(len);
+  for (let i = 0; i + 2 < len; i += 3) {
+    out[i] = src[i]!;
+    out[i + 1] = src[i + 2]!;
+    out[i + 2] = -src[i + 1]!;
+  }
+  return out;
+}
+
 export function stepMeshesToCadComponents(
   meshes: readonly StepMeshEditorResult[],
   uriPrefix = "step://compiled",
@@ -66,10 +77,13 @@ export function stepMeshesToCadComponents(
   const out: CadComponent[] = [];
   for (let idx = 0; idx < meshes.length; idx++) {
     const m = meshes[idx]!;
-    const vertices = Array.isArray(m.vertices) ? m.vertices : Array.from(m.vertices);
-    const normals = Array.isArray(m.normals) ? m.normals : Array.from(m.normals);
+    const rawVertices = m.vertices;
+    const rawNormals = m.normals;
     const indices = Array.isArray(m.indices) ? m.indices : Array.from(m.indices);
-    if (vertices.length < 9 || indices.length < 3) continue;
+    if (rawVertices.length < 9 || indices.length < 3) continue;
+    // STEP geometry is Z-up; Three.js / CadViewer is Y-up: (x, y, z)_Zup -> (x, z, -y)_Yup
+    const vertices = convertZUpCoordsToYUp(rawVertices);
+    const normals = convertZUpCoordsToYUp(rawNormals);
     const partName = m.name || `step_solid_${m.id ?? idx + 1}`;
     const color =
       Array.isArray(m.color) && m.color.length >= 3
@@ -224,7 +238,13 @@ export async function compileEditorOptionAAssembly(
     const stepText = files[activePath] ?? "";
     const meta = parseStepProvenanceMeta(stepText);
     const qifText = pairing?.qifPath ? files[pairing.qifPath] : undefined;
-    const rawOverlay = extractStepGdtOverlay(stepText, qifText);
+    const stepOverlay = extractStepGdtOverlay(stepText, qifText);
+    const rawOverlay =
+      stepOverlay.callouts.length > 0 || stepOverlay.datums.length > 0
+        ? stepOverlay
+        : qifText
+          ? extractQifGdtOverlay(qifText)
+          : stepOverlay;
     const gdtOverlay = rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null;
     const spools = (pairing?.spools?.length ? pairing.spools : meta?.spools) ?? [];
     const meshes = await getStepMeshes(deriveEditorUri(activePath, documentUri), stepText);
@@ -245,6 +265,43 @@ export async function compileEditorOptionAAssembly(
   const shouldRunOptionA =
     Boolean(scadPath) && (dialect === "scad" || dialect === "qif" || Boolean(scadPath && pairing?.qifPath));
   if (!shouldRunOptionA || !scadPath) {
+    if (dialect === "qif") {
+      const qifText = files[activePath] ?? "";
+      const pairedStepPath = pairing?.stepPath && files[pairing.stepPath] ? pairing.stepPath : undefined;
+      if (pairedStepPath) {
+        const stepText = files[pairedStepPath] ?? "";
+        const stepOverlay = extractStepGdtOverlay(stepText, qifText);
+        const rawOverlay =
+          stepOverlay.callouts.length > 0 || stepOverlay.datums.length > 0
+            ? stepOverlay
+            : extractQifGdtOverlay(qifText);
+        const gdtOverlay = rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null;
+        const meshes = await getStepMeshes(deriveEditorUri(pairedStepPath, documentUri), stepText);
+        const components = stepMeshesToCadComponents(meshes, "step://viewer");
+        return {
+          pairing,
+          components,
+          gdtOverlay,
+          spools: pairing?.spools ?? [],
+          telemetry,
+          stepPath: pairedStepPath,
+          stepText,
+          updatedStepArtifact: false,
+        };
+      }
+      const rawOverlay = extractQifGdtOverlay(qifText, { scale: 0.01 });
+      const gdtOverlay = rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null;
+      if (gdtOverlay) {
+        return {
+          pairing,
+          components: [],
+          gdtOverlay,
+          spools: [],
+          telemetry,
+          updatedStepArtifact: false,
+        };
+      }
+    }
     return null;
   }
 

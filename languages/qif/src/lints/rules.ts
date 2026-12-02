@@ -23,6 +23,7 @@ import type {
   QifFeature,
   QifFeatureType,
   QifGdtType,
+  QifSourceRange,
 } from "../types.js";
 
 export const MATHEMATICAL_MIN_POINTS: Record<QifFeatureType, number> = {
@@ -253,8 +254,20 @@ export function lintQifDocument(doc: QifDocument): QifDiagnostic[] {
   // ───────────────────────────────────────────────────────────────────────────
   // 1. M8102: Duplicate ID or QPId UUID Detection
   // ───────────────────────────────────────────────────────────────────────────
-  const seenIds = new Set<string>();
-  const seenQpIds = new Set<string>();
+  const seenIds = new Map<string, QifSourceRange>();
+  const seenQpIds = new Map<string, QifSourceRange>();
+
+  const toRelatedLocation = (
+    message: string,
+    range: QifSourceRange,
+  ): NonNullable<QifDiagnostic["relatedInformation"]>[number] => ({
+    message,
+    ...(range.endOffset > range.startOffset ? { startOffset: range.startOffset, endOffset: range.endOffset } : {}),
+    line: range.startLine,
+    col: range.startColumn,
+    endLine: range.endLine,
+    endCol: range.endColumn,
+  });
 
   const registerIdentity = (
     id: string,
@@ -263,29 +276,33 @@ export function lintQifDocument(doc: QifDocument): QifDiagnostic[] {
     range: QifDiagnostic["range"],
   ) => {
     if (id) {
-      if (seenIds.has(id)) {
+      const priorId = seenIds.get(id);
+      if (priorId) {
         diagnostics.push({
           code: QifErrorCode.DUPLICATE_QPID.code,
           rule: QifErrorCode.DUPLICATE_QPID.rule,
           severity: QifErrorCode.DUPLICATE_QPID.severity,
           message: QifErrorCode.DUPLICATE_QPID.message(id, displayName),
           range,
+          relatedInformation: [toRelatedLocation(`First declaration of identifier '${id}'.`, priorId)],
         });
       } else {
-        seenIds.add(id);
+        seenIds.set(id, range);
       }
     }
     if (qpId && qpId !== `qpid-${id}`) {
-      if (seenQpIds.has(qpId) || seenIds.has(qpId)) {
+      const priorQpId = seenQpIds.get(qpId) ?? seenIds.get(qpId);
+      if (priorQpId) {
         diagnostics.push({
           code: QifErrorCode.DUPLICATE_QPID.code,
           rule: QifErrorCode.DUPLICATE_QPID.rule,
           severity: QifErrorCode.DUPLICATE_QPID.severity,
           message: QifErrorCode.DUPLICATE_QPID.message(qpId, displayName),
           range,
+          relatedInformation: [toRelatedLocation(`First declaration of QPId '${qpId}'.`, priorQpId)],
         });
       } else {
-        seenQpIds.add(qpId);
+        seenQpIds.set(qpId, range);
       }
     }
   };

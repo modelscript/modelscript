@@ -149,4 +149,15 @@ describe("Self-Contained STEP Provenance & Cross-Folder Pairing", () => {
     assert.strictEqual(fromMo.modelicaPath, "sim/dynamics.mo");
     assert.strictEqual(fromMo.stepPath, "build/rotor.step");
   });
+
+  it("pairs same-directory QIF and STEP files even when their filename stems differ", () => {
+    const workspace: Record<string, string> = {
+      "TurbineBladeInspection.qif": "<QIFDocument/>",
+      "TurbineDiskNominal.step": "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;",
+    };
+    const pairing = resolveStepPairingFromFileMap(workspace, "TurbineBladeInspection.qif");
+    assert.ok(pairing);
+    assert.strictEqual(pairing.qifPath, "TurbineBladeInspection.qif");
+    assert.strictEqual(pairing.stepPath, "TurbineDiskNominal.step");
+  });
 });

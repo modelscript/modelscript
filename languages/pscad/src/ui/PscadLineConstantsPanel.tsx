@@ -11,10 +11,10 @@ export interface PscadLineConstantsPanelProps {
 
 export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = ({ colorMode, code, onCodeChange }) => {
   const isDark = colorMode === "dark";
-  const borderColor = isDark ? "#30363d" : "#d0d7de";
-  const bg = isDark ? "#121214" : "#f6f8fa";
-  const cardBg = isDark ? "#1b1d22" : "#ffffff";
-  const muted = isDark ? "#8b949e" : "#57606a";
+  const borderColor = `var(--ms-border, ${isDark ? "#30363d" : "#d0d7de"})`;
+  const bg = `var(--ms-bg-alt, ${isDark ? "#121214" : "#f6f8fa"})`;
+  const cardBg = `var(--ms-bg-elv, ${isDark ? "#1b1d22" : "#ffffff"})`;
+  const muted = `var(--ms-text-2, ${isDark ? "#8b949e" : "#57606a"})`;
 
   const parsedLines = useMemo(() => {
     if (!code) return [];
@@ -289,7 +289,7 @@ export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = (
                 fontWeight: mode === "tower" ? 600 : 400,
                 border: "none",
                 background: mode === "tower" ? "var(--ms-brand, #2f81f7)" : cardBg,
-                color: mode === "tower" ? "#ffffff" : "inherit",
+                color: mode === "tower" ? "var(--ms-brand-contrast, #ffffff)" : "inherit",
                 cursor: "pointer",
               }}
             >
@@ -304,7 +304,7 @@ export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = (
                 fontWeight: mode === "cable" ? 600 : 400,
                 border: "none",
                 background: mode === "cable" ? "var(--ms-brand, #2f81f7)" : cardBg,
-                color: mode === "cable" ? "#ffffff" : "inherit",
+                color: mode === "cable" ? "var(--ms-brand-contrast, #ffffff)" : "inherit",
                 cursor: "pointer",
               }}
             >
@@ -366,7 +366,7 @@ export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = (
                 fontWeight: 600,
                 border: "none",
                 background: "var(--ms-brand, #2f81f7)",
-                color: "#ffffff",
+                color: "var(--ms-brand-contrast, #ffffff)",
                 cursor: "pointer",
               }}
             >
@@ -402,7 +402,7 @@ export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = (
                     y={-c.yMeters - 1.6}
                     textAnchor="middle"
                     fontSize={2.4}
-                    fill={isDark ? "#e6edf3" : "#1f2328"}
+                    fill={`var(--ms-text-1, ${isDark ? "#e6edf3" : "#1f2328"})`}
                   >
                     {c.id}
                   </text>
