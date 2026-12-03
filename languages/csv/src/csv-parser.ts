@@ -10,6 +10,8 @@
  *   - Quoted fields with embedded commas/newlines
  */
 
+import { parseCsvTableViaWasm } from "./wasm-loader.js";
+
 // ── Public interface ──
 
 /**
@@ -153,20 +155,17 @@ export interface CsvParseOptions {
  * @throws Error if the time column is not found or if the CSV is malformed.
  */
 export function parseCsvMeasurements(csvText: string, options?: CsvParseOptions): CsvData {
-  const lines = splitCsvLines(csvText).filter((l) => !l.trim().startsWith("#"));
-  while (lines.length > 0 && (lines[0] ?? "").trim() === "") {
-    lines.shift();
-  }
-  if (lines.length < 2) {
+  const { rows } = parseCsvTableViaWasm(csvText, {
+    delimiter: options?.delimiter,
+    skipComments: true,
+    trim: true,
+  });
+  if (rows.length < 2) {
     throw new Error("CSV must contain at least a header row and one data row.");
   }
 
-  const firstLine = lines[0] ?? "";
-  // Detect delimiter
-  const delimiter = options?.delimiter ?? detectDelimiter(firstLine);
-
-  // Parse header and extract unit/type annotations
-  const rawHeaders = parseCsvRow(firstLine, delimiter);
+  // Extract header names and unit/type annotations
+  const rawHeaders = (rows[0]?.cells ?? []).map((c) => c.text);
   if (rawHeaders.length === 0) {
     throw new Error("CSV header row contains no columns.");
   }
@@ -226,11 +225,10 @@ export function parseCsvMeasurements(csvText: string, options?: CsvParseOptions)
     }
   }
 
-  for (let rowIdx = 1; rowIdx < lines.length; rowIdx++) {
-    const line = lines[rowIdx] ?? "";
-    if (line.trim() === "" || line.trim().startsWith("#")) continue; // skip blank and comment lines
-
-    const fields = parseCsvRow(line, delimiter);
+  for (let rowIdx = 1; rowIdx < rows.length; rowIdx++) {
+    const row = rows[rowIdx];
+    if (!row) continue;
+    const fields = row.cells.map((c) => c.text);
     if (fields.length < headers.length) {
       // Pad short rows with NaN
       while (fields.length < headers.length) fields.push("");
@@ -359,18 +357,14 @@ export interface CsvRecordParseOptions {
  */
 export function parseCsvRows(csvText: string, options?: CsvRecordParseOptions): string[][] {
   if (!csvText || csvText.trim() === "") return [];
-  const lines = splitCsvLines(csvText);
   const skipComments = options?.skipComments ?? true;
-  const filtered = skipComments ? lines.filter((l) => !l.trim().startsWith("#")) : lines;
-  const delimiter = options?.delimiter ?? (filtered.length > 0 ? detectDelimiter(filtered[0] ?? "") : ",");
   const trim = options?.trim ?? false;
-
-  const rows: string[][] = [];
-  for (const line of filtered) {
-    if (line.trim() === "") continue;
-    rows.push(parseCsvRow(line, delimiter, trim));
-  }
-  return rows;
+  const { rows } = parseCsvTableViaWasm(csvText, {
+    delimiter: options?.delimiter,
+    skipComments,
+    trim,
+  });
+  return rows.map((row) => row.cells.map((cell) => cell.text));
 }
 
 /**
@@ -398,101 +392,6 @@ export function parseCsvRecords(csvText: string, options?: CsvRecordParseOptions
 }
 
 // ── Internal helpers ──
-
-/**
- * Split CSV text into lines, handling quoted fields that may contain newlines or escaped quotes.
- */
-function splitCsvLines(text: string): string[] {
-  const lines: string[] = [];
-  let current = "";
-  let inQuote = false;
-
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i] ?? "";
-    if (ch === '"') {
-      if (inQuote && text[i + 1] === '"') {
-        current += '""';
-        i++;
-      } else {
-        inQuote = !inQuote;
-        current += ch;
-      }
-    } else if ((ch === "\n" || ch === "\r") && !inQuote) {
-      if (ch === "\r" && text[i + 1] === "\n") i++; // CRLF
-      lines.push(current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  if (current.trim() !== "") {
-    lines.push(current);
-  }
-  return lines;
-}
-
-/**
- * Detect the delimiter from the first line of a CSV.
- * Checks for tab, semicolon, then falls back to comma.
- */
-function detectDelimiter(headerLine: string): string {
-  // Count occurrences of candidate delimiters outside quotes
-  const candidates = ["\t", ";", ","];
-  let maxCount = 0;
-  let best = ",";
-
-  for (const delim of candidates) {
-    let count = 0;
-    let inQuote = false;
-    for (let i = 0; i < headerLine.length; i++) {
-      const ch = headerLine[i];
-      if (!ch) continue;
-      if (ch === '"') {
-        if (inQuote && headerLine[i + 1] === '"') {
-          i++;
-        } else {
-          inQuote = !inQuote;
-        }
-      } else if (ch === delim && !inQuote) {
-        count++;
-      }
-    }
-    if (count > maxCount) {
-      maxCount = count;
-      best = delim;
-    }
-  }
-  return best;
-}
-
-/**
- * Parse a single CSV row into fields, respecting quoted strings.
- */
-function parseCsvRow(line: string, delimiter: string, trim = true): string[] {
-  const fields: string[] = [];
-  let current = "";
-  let inQuote = false;
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i] ?? "";
-    if (ch === '"') {
-      if (inQuote && line[i + 1] === '"') {
-        // Escaped quote
-        current += '"';
-        i++;
-      } else {
-        inQuote = !inQuote;
-      }
-    } else if (ch === delimiter && !inQuote) {
-      fields.push(trim ? current.trim() : current);
-      current = "";
-    } else {
-      current += ch;
-    }
-  }
-  fields.push(trim ? current.trim() : current);
-  return fields;
-}
 
 /**
  * Auto-detect the time column name from headers.
@@ -527,17 +426,14 @@ function sanitizeModelicaIdentifier(raw: string, fallback: string): string {
  */
 export function parseCsvToModelica(csvText: string, modelName: string): string {
   const safePkgName = sanitizeModelicaIdentifier(modelName, "CsvDataPackage");
-  const lines = splitCsvLines(csvText).filter((l) => l.trim().length > 0 && !l.trim().startsWith("#"));
-  if (lines.length < 2) {
+  const { rows } = parseCsvTableViaWasm(csvText, { skipComments: true, trim: true });
+  if (rows.length < 2) {
     return `package ${safePkgName}\nend ${safePkgName};`;
   }
 
-  // Detect delimiter from first line (comma, semicolon, tab) using quote-aware helper
-  const headerLine = lines[0] as string;
-  const delimiter = detectDelimiter(headerLine);
   const usedNames = new Set<string>(["numRows", "numCols", "values"]);
-  const headers = parseCsvRow(headerLine, delimiter).map((h, idx) => {
-    let candidate = sanitizeModelicaIdentifier(h, `col${idx}`);
+  const headers = (rows[0]?.cells ?? []).map((cell, idx) => {
+    let candidate = sanitizeModelicaIdentifier(cell.text, `col${idx}`);
     if (usedNames.has(candidate)) {
       let suffix = 2;
       while (usedNames.has(`${candidate}_${suffix}`)) suffix++;
@@ -549,10 +445,11 @@ export function parseCsvToModelica(csvText: string, modelName: string): string {
   const numCols = headers.length;
 
   const data: number[][] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const parts = parseCsvRow(lines[i] as string, delimiter);
-    const row = parts.map((p) => {
-      const t = p.trim();
+  for (let i = 1; i < rows.length; i++) {
+    const currentRow = rows[i];
+    if (!currentRow) continue;
+    const row = currentRow.cells.map((c) => {
+      const t = c.text.trim();
       if (t.toLowerCase() === "true") return 1;
       if (t.toLowerCase() === "false") return 0;
       return parseFloat(t);
@@ -613,45 +510,23 @@ export interface CsvDiagnostic {
 }
 
 /**
- * Tokenized CSV cell with trimmed text and source byte offsets.
- */
-interface LocatedCsvCell {
-  text: string;
-  rawText: string;
-  startOffset: number;
-  endOffset: number;
-  unclosedQuote?: boolean | undefined;
-}
-
-/**
- * Tokenized CSV row containing its constituent cells and source byte span.
- */
-interface LocatedCsvRow {
-  rowIndex: number;
-  startOffset: number;
-  endOffset: number;
-  cells: LocatedCsvCell[];
-}
-
-/**
  * Binary-search line/column locator over raw CSV source text.
  */
 class CsvLineLocator {
-  private lineStarts: number[] = [0];
+  private lineStarts: number[];
 
-  constructor(private source: string) {
-    for (let i = 0; i < source.length; i++) {
-      if (source.charCodeAt(i) === 10) {
-        this.lineStarts.push(i + 1);
-      }
-    }
+  constructor(
+    private sourceLength: number,
+    lineStarts: number[],
+  ) {
+    this.lineStarts = lineStarts.length > 0 ? lineStarts : [0];
   }
 
   /**
    * Convert a 0-indexed character offset into a 1-indexed `{ line, column }` position.
    */
   offsetToPos(offset: number): { line: number; column: number } {
-    const clamped = Math.max(0, Math.min(offset, this.source.length));
+    const clamped = Math.max(0, Math.min(offset, this.sourceLength));
     let low = 0;
     let high = this.lineStarts.length - 1;
     while (low <= high) {
@@ -671,123 +546,6 @@ class CsvLineLocator {
 }
 
 /**
- * Tokenize a CSV string into rows and cells while tracking exact byte spans and unclosed quotes.
- */
-function tokenizeCsvWithRanges(text: string): { rows: LocatedCsvRow[]; delimiter: string } {
-  // Detect delimiter from first non-empty, non-comment line
-  const firstNonCommentLine = splitCsvLines(text).find((l) => l.trim().length > 0 && !l.trim().startsWith("#")) ?? "";
-  const delimiter = detectDelimiter(firstNonCommentLine);
-
-  const rows: LocatedCsvRow[] = [];
-  let i = 0;
-  const len = text.length;
-  let rowIndex = 0;
-
-  while (i < len) {
-    // Skip blank lines outside quotes
-    if (text[i] === "\r" || text[i] === "\n") {
-      if (text[i] === "\r" && text[i + 1] === "\n") i += 2;
-      else i++;
-      continue;
-    }
-
-    // Skip # comment lines while preserving byte offsets
-    let peekIdx = i;
-    while (peekIdx < len && (text[peekIdx] === " " || text[peekIdx] === "\t")) {
-      peekIdx++;
-    }
-    if (peekIdx < len && text[peekIdx] === "#") {
-      while (i < len && text[i] !== "\n" && text[i] !== "\r") {
-        i++;
-      }
-      continue;
-    }
-
-    const rowStart = i;
-    const cells: LocatedCsvCell[] = [];
-    let cellStart = i;
-    let currentVal = "";
-    let inQuote = false;
-    let unclosedQuote = false;
-
-    while (i < len) {
-      const ch = text[i] ?? "";
-      if (ch === '"') {
-        if (inQuote && text[i + 1] === '"') {
-          currentVal += '"';
-          i += 2;
-          continue;
-        }
-        inQuote = !inQuote;
-        i++;
-        continue;
-      }
-
-      if (!inQuote && ch === delimiter) {
-        const rawSlice = text.slice(cellStart, i);
-        const leadWs = rawSlice.length - rawSlice.trimStart().length;
-        const trailWs = rawSlice.length - rawSlice.trimEnd().length;
-        const trimmedStart = rawSlice.trim().length > 0 ? cellStart + leadWs : cellStart;
-        const trimmedEnd = rawSlice.trim().length > 0 ? i - trailWs : Math.min(len, cellStart + 1);
-        cells.push({
-          text: currentVal.trim(),
-          rawText: rawSlice,
-          startOffset: trimmedStart,
-          endOffset: trimmedEnd,
-        });
-        currentVal = "";
-        i++;
-        cellStart = i;
-        continue;
-      }
-
-      if (!inQuote && (ch === "\n" || ch === "\r")) {
-        break;
-      }
-
-      currentVal += ch;
-      i++;
-    }
-
-    if (inQuote) {
-      unclosedQuote = true;
-    }
-
-    const rowEnd = i;
-    const rawSlice = text.slice(cellStart, rowEnd);
-    const leadWs = rawSlice.length - rawSlice.trimStart().length;
-    const trailWs = rawSlice.length - rawSlice.trimEnd().length;
-    const trimmedStart = rawSlice.trim().length > 0 ? cellStart + leadWs : Math.max(rowStart, cellStart - 1);
-    const trimmedEnd =
-      rawSlice.trim().length > 0 ? rowEnd - trailWs : Math.min(len, Math.max(trimmedStart + 1, rowEnd));
-    cells.push({
-      text: currentVal.trim(),
-      rawText: rawSlice,
-      startOffset: trimmedStart,
-      endOffset: trimmedEnd,
-      unclosedQuote,
-    });
-
-    if (i < len && (text[i] === "\r" || text[i] === "\n")) {
-      if (text[i] === "\r" && text[i + 1] === "\n") i += 2;
-      else i++;
-    }
-
-    // Ignore pure whitespace lines
-    if (text.slice(rowStart, rowEnd).trim().length > 0) {
-      rows.push({
-        rowIndex: rowIndex++,
-        startOffset: rowStart,
-        endOffset: rowEnd,
-        cells,
-      });
-    }
-  }
-
-  return { rows, delimiter };
-}
-
-/**
  * Return `true` if `str` is a strictly formatted finite decimal or scientific-notation number.
  */
 function isStrictFiniteNumber(str: string): boolean {
@@ -800,7 +558,11 @@ function isStrictFiniteNumber(str: string): boolean {
  */
 export function lintCsv(csvText: string, baseStartByte = 0): CsvDiagnostic[] {
   const diagnostics: CsvDiagnostic[] = [];
-  const locator = new CsvLineLocator(csvText);
+  const { rows, delimiter, lineStarts } = parseCsvTableViaWasm(csvText, {
+    skipComments: true,
+    trim: true,
+  });
+  const locator = new CsvLineLocator(csvText.length, lineStarts);
 
   const emit = (
     startOffset: number,
@@ -826,7 +588,6 @@ export function lintCsv(csvText: string, baseStartByte = 0): CsvDiagnostic[] {
     });
   };
 
-  const { rows, delimiter } = tokenizeCsvWithRanges(csvText);
   if (rows.length === 0) return diagnostics;
 
   const headerRow = rows[0];

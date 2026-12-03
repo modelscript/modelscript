@@ -138,6 +138,11 @@ export const baselineMigration: Migration = {
         is_yanked          INTEGER DEFAULT 0,
         yank_reason        TEXT,
         yanked_at          TEXT,
+        oidc_issuer        TEXT DEFAULT NULL,
+        oidc_subject       TEXT DEFAULT NULL,
+        oidc_repository    TEXT DEFAULT NULL,
+        oidc_workflow_ref  TEXT DEFAULT NULL,
+        oidc_run_id        TEXT DEFAULT NULL,
         UNIQUE(library_name, library_version)
       );
 
@@ -210,6 +215,7 @@ export const baselineMigration: Migration = {
         token_hash      TEXT NOT NULL UNIQUE,
         scopes          TEXT NOT NULL,
         package_pattern TEXT DEFAULT '*',
+        ip_allowlist    TEXT DEFAULT NULL,
         expires_at      TEXT,
         last_used_at    TEXT,
         last_used_ip    TEXT,
@@ -957,6 +963,11 @@ export const baselineMigration: Migration = {
         labels_json          TEXT NOT NULL DEFAULT '[]',
         linked_pr_number     INTEGER,
         closed_at            TEXT,
+        external_source      TEXT DEFAULT NULL,
+        external_key         TEXT DEFAULT NULL,
+        external_url         TEXT DEFAULT NULL,
+        external_updated_at  TEXT DEFAULT NULL,
+        sync_status          TEXT DEFAULT 'synced',
         created_at           TEXT DEFAULT (datetime('now')),
         updated_at           TEXT DEFAULT (datetime('now')),
         CONSTRAINT uq_space_issue_num UNIQUE(space_id, issue_number)
@@ -1071,6 +1082,7 @@ export const baselineMigration: Migration = {
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         job_id        INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+        org_id        INTEGER REFERENCES organizations(id) ON DELETE SET NULL,
         amount        REAL NOT NULL,
         balance_after REAL NOT NULL,
         type          TEXT NOT NULL,
@@ -1085,6 +1097,7 @@ export const baselineMigration: Migration = {
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         job_id      INTEGER REFERENCES jobs(id) ON DELETE SET NULL,
+        org_id      INTEGER REFERENCES organizations(id) ON DELETE SET NULL,
         amount      REAL NOT NULL,
         status      TEXT DEFAULT 'held',
         description TEXT NOT NULL,
@@ -1566,6 +1579,594 @@ export const baselineMigration: Migration = {
       CREATE INDEX IF NOT EXISTS idx_content_reports_target_user ON content_reports(target_user_id);
       CREATE INDEX IF NOT EXISTS idx_users_lower_username ON users(LOWER(username));
       CREATE INDEX IF NOT EXISTS idx_users_lower_email ON users(LOWER(email));
+      CREATE INDEX IF NOT EXISTS idx_users_username_lower ON users(LOWER(username));
+      CREATE INDEX IF NOT EXISTS idx_users_email_lower ON users(LOWER(email));
+
+      -- ── SysML v2 Project Ownership ──────────────────────────────
+      CREATE TABLE IF NOT EXISTS sysml2_project_owners (
+        project_id TEXT PRIMARY KEY,
+        owner_id   INTEGER NOT NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      );
+
+      -- ── Scholarly Reference Collections & Library Items ─────────
+      CREATE TABLE IF NOT EXISTS reference_collections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        description TEXT,
+        color TEXT NOT NULL DEFAULT '#1d9bf0',
+        icon TEXT NOT NULL DEFAULT 'folder',
+        is_public INTEGER NOT NULL DEFAULT 0,
+        parent_id INTEGER REFERENCES reference_collections(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(user_id, slug)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reference_collections_user ON reference_collections(user_id);
+
+      CREATE TABLE IF NOT EXISTS reference_library_items (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        work_id INTEGER NOT NULL,
+        collection_id INTEGER REFERENCES reference_collections(id) ON DELETE SET NULL,
+        reading_status TEXT NOT NULL DEFAULT 'to_read',
+        rating INTEGER,
+        is_favorite INTEGER NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        custom_citation_key TEXT,
+        local_pdf_url TEXT,
+        added_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(user_id, work_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_reference_library_user ON reference_library_items(user_id);
+
+      -- ── RLHF Arena, Campaigns, Candidates & Consensus ───────────
+      CREATE TABLE IF NOT EXISTS rlhf_campaigns (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        slug TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        dialect TEXT NOT NULL DEFAULT 'polyglot',
+        challenge_type TEXT NOT NULL DEFAULT 'pairwise_arena'
+          CHECK (challenge_type IN ('pairwise_arena', 'fix_it_bounty', 'tolerance_labeling', 'mixed')),
+        target_annotations INTEGER NOT NULL DEFAULT 50,
+        completed_annotations INTEGER NOT NULL DEFAULT 0,
+        consensus_min_votes INTEGER NOT NULL DEFAULT 3,
+        consensus_agreement_threshold REAL NOT NULL DEFAULT 0.75,
+        bounty_points INTEGER NOT NULL DEFAULT 10,
+        status TEXT NOT NULL DEFAULT 'active'
+          CHECK (status IN ('draft', 'active', 'paused', 'completed', 'archived')),
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlhf_campaigns_status ON rlhf_campaigns(status, dialect);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_campaigns_slug ON rlhf_campaigns(slug);
+
+      CREATE TABLE IF NOT EXISTS rlhf_challenges (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        post_id INTEGER REFERENCES posts(id) ON DELETE SET NULL,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        challenge_type TEXT NOT NULL CHECK (challenge_type IN ('pairwise_arena', 'fix_it_bounty', 'tolerance_labeling')),
+        dialect TEXT NOT NULL DEFAULT 'modelica',
+        title TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        source_code TEXT,
+        delta_t_trigger REAL,
+        is_honeypot INTEGER NOT NULL DEFAULT 0,
+        gold_answer_json TEXT,
+        ai_governance_json TEXT NOT NULL DEFAULT '{"allowRag":true,"allowPretrain":false,"allowPosttrain":true,"tenantScope":"public"}',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved', 'archived')),
+        campaign_id INTEGER REFERENCES rlhf_campaigns(id) ON DELETE SET NULL,
+        priority_score REAL NOT NULL DEFAULT 0.0,
+        consensus_status TEXT NOT NULL DEFAULT 'pending',
+        winning_candidate_id INTEGER,
+        adjudicated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        adjudication_notes TEXT DEFAULT NULL,
+        skip_count INTEGER NOT NULL DEFAULT 0,
+        flag_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenges_dialect ON rlhf_challenges(dialect, status);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenges_post ON rlhf_challenges(post_id);
+
+      CREATE TABLE IF NOT EXISTS rlhf_candidates (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        challenge_id INTEGER NOT NULL REFERENCES rlhf_challenges(id) ON DELETE CASCADE,
+        label TEXT NOT NULL,
+        code TEXT NOT NULL,
+        dialect TEXT NOT NULL,
+        artifact_id TEXT,
+        formal_cert_json TEXT NOT NULL,
+        m_init INTEGER NOT NULL DEFAULT 0,
+        token_count INTEGER NOT NULL DEFAULT 0,
+        hypergraph_groups_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlhf_candidates_challenge ON rlhf_candidates(challenge_id);
+
+      CREATE TABLE IF NOT EXISTS rlhf_annotations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        challenge_id INTEGER NOT NULL REFERENCES rlhf_challenges(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        preferred_candidate_id INTEGER REFERENCES rlhf_candidates(id) ON DELETE SET NULL,
+        preference_outcome TEXT NOT NULL DEFAULT 'candidate' CHECK (preference_outcome IN ('candidate', 'tie', 'both_bad')),
+        rationale_tags_json TEXT NOT NULL DEFAULT '[]',
+        notes TEXT NOT NULL DEFAULT '',
+        fixed_code TEXT,
+        fixed_formal_cert_json TEXT,
+        hypergraph_overrides_json TEXT,
+        weight REAL NOT NULL DEFAULT 1.0,
+        honeypot_passed INTEGER,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(challenge_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlhf_annotations_challenge ON rlhf_annotations(challenge_id);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_annotations_user ON rlhf_annotations(user_id);
+
+      CREATE TABLE IF NOT EXISTS rlhf_annotator_reputation (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        domain TEXT NOT NULL DEFAULT 'general',
+        trust_score REAL NOT NULL DEFAULT 1.0,
+        total_annotations INTEGER NOT NULL DEFAULT 0,
+        honeypot_hits INTEGER NOT NULL DEFAULT 0,
+        honeypot_misses INTEGER NOT NULL DEFAULT 0,
+        verified_fixes INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, domain)
+      );
+
+      CREATE TABLE IF NOT EXISTS rlhf_challenge_skips (
+        challenge_id INTEGER NOT NULL REFERENCES rlhf_challenges(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        reason TEXT NOT NULL DEFAULT '',
+        is_flag INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (challenge_id, user_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenge_skips_user ON rlhf_challenge_skips(user_id);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenge_skips_flag ON rlhf_challenge_skips(challenge_id, is_flag);
+
+      -- ── DiskANN Memory, Datasets, Overlays & Federation ─────────
+      CREATE TABLE IF NOT EXISTS memory_chunks (
+        chunk_id TEXT PRIMARY KEY,
+        source_kind TEXT NOT NULL CHECK (source_kind IN ('package-doc', 'package-symbol', 'owl2-axiom', 'social-post', 'rlhf-verified-fix')),
+        source_uri TEXT NOT NULL,
+        package_name TEXT,
+        package_version TEXT,
+        git_sha TEXT,
+        dialect TEXT NOT NULL DEFAULT 'markdown',
+        tenant_scope TEXT NOT NULL DEFAULT 'public' CHECK (tenant_scope IN ('public', 'org', 'project-private')),
+        org_id INTEGER,
+        formal_verified INTEGER NOT NULL DEFAULT 0,
+        symbol_tags_json TEXT NOT NULL DEFAULT '[]',
+        content TEXT NOT NULL,
+        vector_dim INTEGER NOT NULL DEFAULT 256,
+        vector_slot INTEGER NOT NULL,
+        int8_quant_blob BLOB NOT NULL,
+        quant_scale REAL NOT NULL DEFAULT 1.0,
+        embedding_model_id TEXT NOT NULL DEFAULT 'deterministic-fnv1a-256',
+        content_sha256 TEXT DEFAULT NULL,
+        is_quarantined INTEGER NOT NULL DEFAULT 0,
+        tombstoned_at TEXT DEFAULT NULL,
+        author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        qudv_units_json TEXT NOT NULL DEFAULT '[]',
+        modality_kind TEXT NOT NULL DEFAULT 'code',
+        geom_descriptor_blob BLOB DEFAULT NULL,
+        independent_reproductions INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_pkg ON memory_chunks(package_name, package_version);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_scope ON memory_chunks(tenant_scope, org_id, dialect);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_uri ON memory_chunks(source_uri);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_kind ON memory_chunks(source_kind, formal_verified);
+
+      CREATE TABLE IF NOT EXISTS compiled_dataset_shards (
+        shard_id TEXT PRIMARY KEY,
+        recipe_name TEXT NOT NULL,
+        recipe_version TEXT NOT NULL DEFAULT '0.1.0',
+        dataset_kind TEXT NOT NULL CHECK (dataset_kind IN ('dataset-pretrain', 'dataset-posttrain', 'training-recipe')),
+        dialect TEXT NOT NULL DEFAULT 'polyglot',
+        m_min INTEGER NOT NULL DEFAULT 0,
+        m_max INTEGER NOT NULL DEFAULT 0,
+        example_count INTEGER NOT NULL DEFAULT 0,
+        storage_path TEXT NOT NULL,
+        byte_size INTEGER NOT NULL DEFAULT 0,
+        tenant_scope TEXT NOT NULL DEFAULT 'public' CHECK (tenant_scope IN ('public', 'org', 'project-private')),
+        provenance_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_compiled_shards_recipe ON compiled_dataset_shards(recipe_name, recipe_version);
+      CREATE INDEX IF NOT EXISTS idx_compiled_shards_m ON compiled_dataset_shards(m_min, m_max);
+
+      CREATE TABLE IF NOT EXISTS dataset_overlay_patches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipe_name TEXT NOT NULL,
+        example_id TEXT NOT NULL,
+        action TEXT NOT NULL CHECK (action IN ('quarantine', 'patch_source', 'hypergraph_override')),
+        reason TEXT NOT NULL DEFAULT '',
+        patched_source TEXT,
+        overrides_json TEXT,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_dataset_overlay_patches_recipe_example ON dataset_overlay_patches(recipe_name, example_id);
+      CREATE INDEX IF NOT EXISTS idx_dataset_overlay_patches_example ON dataset_overlay_patches(example_id);
+
+      -- ── Model Registry, Training Runs & Telemetry ───────────────
+      CREATE TABLE IF NOT EXISTS model_registry_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('model-core', 'lora-adapter', 'projection-head')),
+        base_model_ref TEXT,
+        recipe_name TEXT,
+        recipe_version TEXT,
+        promotion_stage TEXT NOT NULL DEFAULT 'draft' CHECK (promotion_stage IN ('draft', 'staging', 'production', 'deprecated')),
+        parameter_scale TEXT,
+        lora_rank INTEGER,
+        projection_layer_index INTEGER,
+        retriever_embedding_dim INTEGER,
+        memory_contract_json TEXT,
+        eval_report_json TEXT,
+        zonotope_cert_json TEXT,
+        ed25519_proof_json TEXT,
+        weight_sha256 TEXT,
+        weight_bytes INTEGER NOT NULL DEFAULT 0,
+        storage_key TEXT,
+        artifact_exports_json TEXT NOT NULL DEFAULT '{}',
+        shadow_traffic_pct REAL NOT NULL DEFAULT 0.0,
+        revocation_status TEXT NOT NULL DEFAULT 'active',
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(name, version)
+      );
+      CREATE INDEX IF NOT EXISTS idx_model_registry_name_stage ON model_registry_entries(name, promotion_stage);
+      CREATE INDEX IF NOT EXISTS idx_model_registry_kind_stage ON model_registry_entries(kind, promotion_stage);
+      CREATE INDEX IF NOT EXISTS idx_model_registry_base_ref ON model_registry_entries(base_model_ref);
+
+      CREATE TABLE IF NOT EXISTS training_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_uid TEXT NOT NULL UNIQUE,
+        recipe_name TEXT NOT NULL,
+        recipe_version TEXT NOT NULL DEFAULT '0.1.0',
+        model_name TEXT,
+        backend TEXT NOT NULL CHECK (backend IN ('webgpu', 'pytorch', 'slurm')),
+        status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'paused', 'completed', 'failed', 'cancelled')),
+        hyperparams_json TEXT NOT NULL DEFAULT '{}',
+        shard_ids_json TEXT NOT NULL DEFAULT '[]',
+        slurm_job_id TEXT,
+        latest_checkpoint_key TEXT,
+        eval_report_json TEXT,
+        started_at TEXT,
+        finished_at TEXT,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_training_runs_status ON training_runs(status, created_at);
+      CREATE INDEX IF NOT EXISTS idx_training_runs_recipe ON training_runs(recipe_name, recipe_version);
+      CREATE INDEX IF NOT EXISTS idx_training_runs_backend ON training_runs(backend);
+
+      CREATE TABLE IF NOT EXISTS training_run_metrics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id INTEGER NOT NULL REFERENCES training_runs(id) ON DELETE CASCADE,
+        step INTEGER NOT NULL,
+        epoch REAL,
+        center_loss REAL,
+        worst_case_loss REAL,
+        m_active INTEGER,
+        max_spread_delta_t REAL,
+        pruned_count INTEGER NOT NULL DEFAULT 0,
+        merged_count INTEGER NOT NULL DEFAULT 0,
+        expanded_count INTEGER NOT NULL DEFAULT 0,
+        girard_cap_count INTEGER NOT NULL DEFAULT 0,
+        gate1_to_4_pass_rate REAL,
+        ece REAL,
+        wq_recall_at_k REAL,
+        extra_json TEXT NOT NULL DEFAULT '{}',
+        recorded_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_training_run_metrics_run_step ON training_run_metrics(run_id, step, id);
+
+      CREATE TABLE IF NOT EXISTS memory_shard_manifests (
+        shard_id TEXT PRIMARY KEY,
+        recipe_name TEXT NOT NULL,
+        recipe_version TEXT NOT NULL DEFAULT '0.1.0',
+        dataset_kind TEXT NOT NULL DEFAULT 'memory-shard',
+        dialect TEXT NOT NULL DEFAULT 'polyglot',
+        origin_node TEXT NOT NULL DEFAULT 'local',
+        signer_pubkey TEXT NOT NULL DEFAULT '',
+        memory_contract_json TEXT NOT NULL,
+        ai_governance_json TEXT NOT NULL,
+        example_count INTEGER NOT NULL DEFAULT 0,
+        byte_size INTEGER NOT NULL DEFAULT 0,
+        tenant_scope TEXT NOT NULL DEFAULT 'public',
+        provenance_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_memory_shard_manifests_name ON memory_shard_manifests(recipe_name, recipe_version);
+
+      CREATE TABLE IF NOT EXISTS federated_verification_attestations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        target_release_id TEXT NOT NULL,
+        manifest_cid TEXT NOT NULL,
+        verifier_node TEXT NOT NULL,
+        verifier_pubkey TEXT NOT NULL,
+        gate1 INTEGER NOT NULL DEFAULT 0,
+        gate2 INTEGER NOT NULL DEFAULT 0,
+        gate3 INTEGER NOT NULL DEFAULT 0,
+        gate4 INTEGER NOT NULL DEFAULT 0,
+        all_gates_passed INTEGER NOT NULL DEFAULT 0,
+        verified_at_iso TEXT NOT NULL,
+        proof_json TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(target_release_id, verifier_node, verifier_pubkey)
+      );
+      CREATE INDEX IF NOT EXISTS idx_fed_attest_release ON federated_verification_attestations(target_release_id);
+      CREATE INDEX IF NOT EXISTS idx_fed_attest_cid ON federated_verification_attestations(manifest_cid);
+
+      CREATE TABLE IF NOT EXISTS federated_memory_peers (
+        peer_url TEXT PRIMARY KEY,
+        label TEXT NOT NULL DEFAULT '',
+        public_key_multibase TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        added_at TEXT NOT NULL DEFAULT (datetime('now')),
+        last_seen_at TEXT,
+        last_latency_ms REAL
+      );
+
+      CREATE TABLE IF NOT EXISTS persistent_signing_keys (
+        key_purpose TEXT PRIMARY KEY,
+        algorithm TEXT NOT NULL DEFAULT 'ed25519',
+        private_key_pem TEXT NOT NULL,
+        public_key_pem TEXT NOT NULL,
+        public_key_multibase TEXT NOT NULL,
+        fingerprint_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        rotated_at TEXT
+      );
+
+      -- ── AI Interaction Traces, Receipts & Provenance DAG ────────
+      CREATE TABLE IF NOT EXISTS ai_interaction_traces (
+        trace_id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL DEFAULT '',
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        org_id INTEGER DEFAULT NULL,
+        tenant_scope TEXT NOT NULL DEFAULT 'public'
+          CHECK (tenant_scope IN ('public', 'org', 'project-private')),
+        dialect TEXT NOT NULL DEFAULT 'modelica',
+        compute_dial TEXT NOT NULL DEFAULT 'auto-escalate',
+        model_ref TEXT NOT NULL DEFAULT '',
+        adapter_ref TEXT DEFAULT NULL,
+        prompt_hash TEXT NOT NULL,
+        redacted_prompt TEXT NOT NULL DEFAULT '',
+        response_text TEXT NOT NULL DEFAULT '',
+        delta_t_before REAL DEFAULT NULL,
+        delta_t_after REAL DEFAULT NULL,
+        gate1_to_4_initial_json TEXT DEFAULT NULL,
+        gate1_to_4_final_json TEXT DEFAULT NULL,
+        edit_outcome TEXT NOT NULL DEFAULT 'none'
+          CHECK (edit_outcome IN ('none', 'accepted', 'reverted', 'manual_fixed')),
+        user_fixed_code TEXT DEFAULT NULL,
+        user_rating TEXT DEFAULT NULL
+          CHECK (user_rating IS NULL OR user_rating IN ('up', 'down')),
+        failure_tags_json TEXT NOT NULL DEFAULT '[]',
+        escalated_challenge_id INTEGER REFERENCES rlhf_challenges(id) ON DELETE SET NULL,
+        harvested_shard_id TEXT DEFAULT NULL,
+        allow_training_opt_in INTEGER NOT NULL DEFAULT 0,
+        credits_charged REAL NOT NULL DEFAULT 0.0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_ai_traces_user ON ai_interaction_traces(user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_ai_traces_dialect ON ai_interaction_traces(dialect, tenant_scope, allow_training_opt_in);
+      CREATE INDEX IF NOT EXISTS idx_ai_traces_harvest ON ai_interaction_traces(edit_outcome, harvested_shard_id);
+      CREATE INDEX IF NOT EXISTS idx_ai_traces_escalated ON ai_interaction_traces(escalated_challenge_id);
+
+      CREATE TABLE IF NOT EXISTS ai_retrieval_receipts (
+        receipt_id TEXT PRIMARY KEY,
+        trace_id TEXT NOT NULL REFERENCES ai_interaction_traces(trace_id) ON DELETE CASCADE,
+        chunk_id TEXT NOT NULL,
+        author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        package_name TEXT DEFAULT NULL,
+        source_uri TEXT NOT NULL DEFAULT '',
+        similarity_score REAL NOT NULL DEFAULT 0.0,
+        delta_t_reduction REAL NOT NULL DEFAULT 0.0,
+        receipt_sig TEXT NOT NULL DEFAULT '',
+        settled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_ai_receipts_trace ON ai_retrieval_receipts(trace_id);
+      CREATE INDEX IF NOT EXISTS idx_ai_receipts_author ON ai_retrieval_receipts(author_user_id, settled);
+      CREATE INDEX IF NOT EXISTS idx_ai_receipts_chunk ON ai_retrieval_receipts(chunk_id);
+
+      CREATE TABLE IF NOT EXISTS provenance_nodes (
+        cid TEXT PRIMARY KEY,
+        node_kind TEXT NOT NULL
+          CHECK (node_kind IN (
+            'source-commit', 'package-release', 'social-post', 'verified-fix',
+            'rlhf-annotation', 'overlay-patch', 'dataset-shard', 'memory-shard',
+            'training-run', 'model-weights', 'eval-attestation', 'wam-fmu'
+          )),
+        ref_id TEXT NOT NULL,
+        parent_cids_json TEXT NOT NULL DEFAULT '[]',
+        author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        org_id INTEGER DEFAULT NULL,
+        governance_json TEXT NOT NULL DEFAULT '{}',
+        ed25519_sig TEXT NOT NULL DEFAULT '',
+        signer_pubkey TEXT NOT NULL DEFAULT '',
+        revoked_at TEXT DEFAULT NULL,
+        revocation_reason TEXT DEFAULT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_prov_nodes_kind_ref ON provenance_nodes(node_kind, ref_id);
+      CREATE INDEX IF NOT EXISTS idx_prov_nodes_author ON provenance_nodes(author_user_id);
+      CREATE INDEX IF NOT EXISTS idx_prov_nodes_revoked ON provenance_nodes(revoked_at);
+
+      CREATE TABLE IF NOT EXISTS attribution_weights (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        artifact_cid TEXT NOT NULL REFERENCES provenance_nodes(cid) ON DELETE CASCADE,
+        contributor_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        source_cid TEXT DEFAULT NULL,
+        method TEXT NOT NULL DEFAULT 'structural'
+          CHECK (method IN ('structural', 'retrieval_delta', 'lora_datainf', 'rlhf_trust')),
+        weight REAL NOT NULL DEFAULT 0.0,
+        computed_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(artifact_cid, contributor_user_id, source_cid, method)
+      );
+      CREATE INDEX IF NOT EXISTS idx_attr_weights_artifact ON attribution_weights(artifact_cid);
+      CREATE INDEX IF NOT EXISTS idx_attr_weights_contributor ON attribution_weights(contributor_user_id);
+
+      CREATE TABLE IF NOT EXISTS attribution_royalty_ledger (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        source_credit_tx_id INTEGER DEFAULT NULL,
+        recipient_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        artifact_cid TEXT DEFAULT NULL,
+        reason TEXT NOT NULL
+          CHECK (reason IN (
+            'retrieval_receipt', 'shard_royalty', 'campaign_bounty',
+            'fix_it_bounty', 'recipe_royalty', 'model_royalty'
+          )),
+        amount_credits REAL NOT NULL DEFAULT 0.0,
+        metadata_json TEXT NOT NULL DEFAULT '{}',
+        settled_tx_id INTEGER DEFAULT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_royalty_recipient ON attribution_royalty_ledger(recipient_user_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_royalty_artifact ON attribution_royalty_ledger(artifact_cid);
+      CREATE INDEX IF NOT EXISTS idx_royalty_settled ON attribution_royalty_ledger(settled_tx_id);
+
+      -- ── Living Recipe Triggers, Steward RBAC, BTX & RLVR Hub ────
+      CREATE TABLE IF NOT EXISTS living_recipe_triggers (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        recipe_name TEXT NOT NULL,
+        dialect TEXT NOT NULL DEFAULT 'polyglot',
+        trigger_kind TEXT NOT NULL DEFAULT 'verified_pair_threshold'
+          CHECK (trigger_kind IN ('campaign_complete', 'verified_pair_threshold', 'manual')),
+        threshold_count INTEGER NOT NULL DEFAULT 25,
+        target_base_model TEXT NOT NULL DEFAULT 'Qwen/Qwen2.5-Coder-1.5B',
+        target_backend TEXT NOT NULL DEFAULT 'pytorch'
+          CHECK (target_backend IN ('webgpu', 'pytorch', 'slurm')),
+        auto_promote_staging INTEGER NOT NULL DEFAULT 1,
+        last_run_uid TEXT DEFAULT NULL,
+        last_triggered_at TEXT DEFAULT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(recipe_name, dialect, trigger_kind)
+      );
+      CREATE INDEX IF NOT EXISTS idx_living_triggers_enabled ON living_recipe_triggers(enabled, dialect);
+
+      CREATE TABLE IF NOT EXISTS domain_steward_roles (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        domain TEXT NOT NULL DEFAULT '*',
+        role TEXT NOT NULL
+          CHECK (role IN ('reviewer', 'steward', 'release_manager')),
+        granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (user_id, domain, role)
+      );
+      CREATE INDEX IF NOT EXISTS idx_steward_roles_domain ON domain_steward_roles(domain, role);
+
+      CREATE TABLE IF NOT EXISTS btx_derivations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        derivation_key TEXT NOT NULL UNIQUE,
+        package_name TEXT NOT NULL,
+        package_version TEXT NOT NULL,
+        btx_kind TEXT NOT NULL CHECK (btx_kind IN ('btx-expert', 'btx-composite', 'btx-model')),
+        is_runnable INTEGER NOT NULL DEFAULT 0,
+        base_seed_package TEXT NOT NULL,
+        base_seed_cid TEXT NOT NULL,
+        quant_profile TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued'
+          CHECK (status IN ('queued', 'running', 'ready', 'failed', 'quota_blocked')),
+        trigger_mode TEXT NOT NULL DEFAULT 'publish_auto'
+          CHECK (trigger_mode IN ('publish_auto', 'lazy_on_demand', 'manual')),
+        training_run_uid TEXT DEFAULT NULL,
+        immutable_payload_sha256 TEXT DEFAULT NULL,
+        overlay_sha256 TEXT DEFAULT NULL,
+        storage_key TEXT DEFAULT NULL,
+        router_utilization_json TEXT NOT NULL DEFAULT '{}',
+        metrics_json TEXT NOT NULL DEFAULT '{}',
+        error_message TEXT DEFAULT NULL,
+        requested_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_btx_derivations_pkg_ver ON btx_derivations(package_name, package_version);
+      CREATE INDEX IF NOT EXISTS idx_btx_derivations_seed_quant ON btx_derivations(base_seed_cid, quant_profile, status);
+      CREATE INDEX IF NOT EXISTS idx_btx_derivations_status ON btx_derivations(status, created_at);
+
+      CREATE TABLE IF NOT EXISTS btx_quota_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scope_type TEXT NOT NULL CHECK (scope_type IN ('user', 'org')),
+        scope_id INTEGER NOT NULL,
+        billing_month TEXT NOT NULL,
+        tier TEXT NOT NULL DEFAULT 'free',
+        public_expert_builds INTEGER NOT NULL DEFAULT 0,
+        public_model_builds INTEGER NOT NULL DEFAULT 0,
+        private_credit_builds INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(scope_type, scope_id, billing_month)
+      );
+      CREATE INDEX IF NOT EXISTS idx_btx_quota_scope_month ON btx_quota_usage(scope_type, scope_id, billing_month);
+
+      CREATE TABLE IF NOT EXISTS rlvr_leaderboard_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entry_key TEXT UNIQUE,
+        env_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        seed INTEGER NOT NULL,
+        turns INTEGER NOT NULL DEFAULT 1,
+        reward REAL NOT NULL,
+        hard_pass INTEGER NOT NULL,
+        certified INTEGER NOT NULL DEFAULT 1,
+        certificate_id TEXT NOT NULL,
+        certificate_json TEXT NOT NULL DEFAULT '{}',
+        timestamp_ms INTEGER NOT NULL DEFAULT 0,
+        stl_margin REAL DEFAULT NULL,
+        verdict_sha256 TEXT NOT NULL DEFAULT '',
+        manifest_sha256 TEXT NOT NULL DEFAULT '',
+        signature_ed25519 TEXT NOT NULL DEFAULT '',
+        public_key_pem TEXT NOT NULL DEFAULT '',
+        created_at_ms INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlvr_lb_env_reward ON rlvr_leaderboard_entries(env_id, reward DESC, timestamp_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS rlvr_certificates (
+        certificate_id TEXT PRIMARY KEY,
+        env_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        seed INTEGER NOT NULL,
+        reward REAL NOT NULL,
+        hard_pass INTEGER NOT NULL,
+        certificate_json TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        timestamp_ms INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlvr_certs_env ON rlvr_certificates(env_id, timestamp_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS rlvr_eval_jobs (
+        job_id TEXT PRIMARY KEY,
+        env_id TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        seed INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL,
+        updated_at_ms INTEGER NOT NULL,
+        result_json TEXT,
+        error_message TEXT
+      );
+      CREATE INDEX IF NOT EXISTS idx_rlvr_jobs_status ON rlvr_eval_jobs(status, created_at_ms DESC);
     `);
 
     // Seed feature flag defaults
@@ -1706,6 +2307,39 @@ export const baselineMigration: Migration = {
       "ALTER TABLE thread_proposals ADD COLUMN space_id TEXT REFERENCES spaces(id) ON DELETE SET NULL",
       "ALTER TABLE notifications ADD COLUMN archived INTEGER DEFAULT 0",
       "ALTER TABLE notifications ADD COLUMN starred INTEGER DEFAULT 0",
+      "ALTER TABLE space_issues ADD COLUMN external_source TEXT DEFAULT NULL",
+      "ALTER TABLE space_issues ADD COLUMN external_key TEXT DEFAULT NULL",
+      "ALTER TABLE space_issues ADD COLUMN external_url TEXT DEFAULT NULL",
+      "ALTER TABLE space_issues ADD COLUMN external_updated_at TEXT DEFAULT NULL",
+      "ALTER TABLE space_issues ADD COLUMN sync_status TEXT DEFAULT 'synced'",
+      "ALTER TABLE library_releases ADD COLUMN oidc_issuer TEXT DEFAULT NULL",
+      "ALTER TABLE library_releases ADD COLUMN oidc_subject TEXT DEFAULT NULL",
+      "ALTER TABLE library_releases ADD COLUMN oidc_repository TEXT DEFAULT NULL",
+      "ALTER TABLE library_releases ADD COLUMN oidc_workflow_ref TEXT DEFAULT NULL",
+      "ALTER TABLE library_releases ADD COLUMN oidc_run_id TEXT DEFAULT NULL",
+      "ALTER TABLE api_tokens ADD COLUMN ip_allowlist TEXT DEFAULT NULL",
+      "ALTER TABLE rlhf_challenges ADD COLUMN campaign_id INTEGER REFERENCES rlhf_campaigns(id) ON DELETE SET NULL",
+      "ALTER TABLE rlhf_challenges ADD COLUMN priority_score REAL NOT NULL DEFAULT 0.0",
+      "ALTER TABLE rlhf_challenges ADD COLUMN consensus_status TEXT NOT NULL DEFAULT 'pending'",
+      "ALTER TABLE rlhf_challenges ADD COLUMN winning_candidate_id INTEGER REFERENCES rlhf_candidates(id) ON DELETE SET NULL",
+      "ALTER TABLE rlhf_challenges ADD COLUMN adjudicated_by INTEGER REFERENCES users(id) ON DELETE SET NULL",
+      "ALTER TABLE rlhf_challenges ADD COLUMN adjudication_notes TEXT DEFAULT NULL",
+      "ALTER TABLE rlhf_challenges ADD COLUMN skip_count INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE rlhf_challenges ADD COLUMN flag_count INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE memory_chunks ADD COLUMN embedding_model_id TEXT NOT NULL DEFAULT 'deterministic-fnv1a-256'",
+      "ALTER TABLE memory_chunks ADD COLUMN content_sha256 TEXT DEFAULT NULL",
+      "ALTER TABLE memory_chunks ADD COLUMN is_quarantined INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE memory_chunks ADD COLUMN tombstoned_at TEXT DEFAULT NULL",
+      "ALTER TABLE memory_chunks ADD COLUMN author_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL",
+      "ALTER TABLE memory_chunks ADD COLUMN qudv_units_json TEXT NOT NULL DEFAULT '[]'",
+      "ALTER TABLE memory_chunks ADD COLUMN modality_kind TEXT NOT NULL DEFAULT 'code'",
+      "ALTER TABLE memory_chunks ADD COLUMN geom_descriptor_blob BLOB DEFAULT NULL",
+      "ALTER TABLE memory_chunks ADD COLUMN independent_reproductions INTEGER NOT NULL DEFAULT 0",
+      "ALTER TABLE model_registry_entries ADD COLUMN artifact_exports_json TEXT NOT NULL DEFAULT '{}'",
+      "ALTER TABLE model_registry_entries ADD COLUMN shadow_traffic_pct REAL NOT NULL DEFAULT 0.0",
+      "ALTER TABLE model_registry_entries ADD COLUMN revocation_status TEXT NOT NULL DEFAULT 'active'",
+      "ALTER TABLE credit_transactions ADD COLUMN org_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
+      "ALTER TABLE credit_escrow_holds ADD COLUMN org_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL",
     ];
 
     for (const stmt of alterStatements) {
@@ -1714,6 +2348,47 @@ export const baselineMigration: Migration = {
       } catch {
         // Column already exists
       }
+    }
+
+    ctx.execute(`
+      CREATE INDEX IF NOT EXISTS idx_library_releases_oidc_repo ON library_releases(oidc_repository);
+      CREATE INDEX IF NOT EXISTS idx_space_issues_external ON space_issues(space_id, external_source, external_key);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenges_priority ON rlhf_challenges(status, consensus_status, priority_score DESC);
+      CREATE INDEX IF NOT EXISTS idx_rlhf_challenges_campaign ON rlhf_challenges(campaign_id, status);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_embedding_model ON memory_chunks(embedding_model_id);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_quarantine ON memory_chunks(is_quarantined, tombstoned_at);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_content_sha256 ON memory_chunks(content_sha256);
+      CREATE INDEX IF NOT EXISTS idx_memory_chunks_modality ON memory_chunks(modality_kind, dialect);
+      CREATE INDEX IF NOT EXISTS idx_credit_transactions_org_id ON credit_transactions(org_id, id DESC);
+      CREATE INDEX IF NOT EXISTS idx_credit_transactions_user_personal ON credit_transactions(user_id, org_id, id DESC);
+      CREATE INDEX IF NOT EXISTS idx_credit_escrow_holds_org_status ON credit_escrow_holds(org_id, job_id, status);
+    `);
+
+    try {
+      ctx.execute(`
+        UPDATE credit_transactions
+        SET org_id = CAST(json_extract(metadata, '$.orgId') AS INTEGER)
+        WHERE org_id IS NULL
+          AND json_valid(metadata)
+          AND json_extract(metadata, '$.orgId') IS NOT NULL;
+        UPDATE credit_escrow_holds
+        SET org_id = CAST(json_extract(metadata, '$.orgId') AS INTEGER)
+        WHERE org_id IS NULL
+          AND json_valid(metadata)
+          AND json_extract(metadata, '$.orgId') IS NOT NULL;
+      `);
+    } catch {
+      // Ignore if metadata org_id backfill is not applicable
+    }
+
+    try {
+      ctx.execute(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_escrow_holds_active_unique
+        ON credit_escrow_holds(job_id, COALESCE(org_id, 0), user_id)
+        WHERE status = 'held' AND job_id IS NOT NULL;
+      `);
+    } catch {
+      // Skip unique active-hold index if legacy duplicate held rows exist
     }
 
     try {

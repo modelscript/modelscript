@@ -97,13 +97,14 @@ export const rtdsLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [/[ \t\r\n]+/, $["DeckComment"]!],
   rules: {
     ...cardDeckRules,
     DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
     DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
     DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
     DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    DeckComment: () => semanticToken("comment", /(?:\/\/|!|#)[^\r\n]*/),
   },
 });
 

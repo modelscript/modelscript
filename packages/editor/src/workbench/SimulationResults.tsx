@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Ieee2800ComplianceReport } from "@modelscript/pscad";
-import type { CursorState, ViewportRange } from "@modelscript/simulate/charts";
+import type { CursorState, EnsembleDisplayMode, ViewportRange } from "@modelscript/simulate/charts";
 import Papa from "papaparse";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorHost, useEditorTheme as useTheme } from "../host";
@@ -57,6 +57,10 @@ export function SimulationResults({
   jobId,
   localData,
   sweepResults,
+  ensembleResult,
+  syncedTime,
+  onSelectTime,
+  onApplyWorstParams,
   simulationVariables,
   error: externalError,
   selectedVariables: propSelectedVariables,
@@ -93,6 +97,7 @@ export function SimulationResults({
   const [isMultiTrack, setIsMultiTrack] = useState(false);
   const [isDualY, setIsDualY] = useState(false);
   const [preferCanvas, setPreferCanvas] = useState(false);
+  const [ensembleDisplayMode, setEnsembleDisplayMode] = useState<EnsembleDisplayMode>("bands");
   const [sharedViewport, setSharedViewport] = useState<ViewportRange>({});
   const [showPlayback, setShowPlayback] = useState(false);
   const [rtpPlaying, setRtpPlaying] = useState(false);
@@ -1230,6 +1235,11 @@ export function SimulationResults({
         onExportSnapshot={pscadExports?.snapshot ? handleExportSnapshot : undefined}
         onCopyClipboard={handleCopyClipboard}
         copied={copied}
+        ensembleResult={ensembleResult}
+        ensembleDisplayMode={ensembleDisplayMode}
+        onEnsembleDisplayModeChange={setEnsembleDisplayMode}
+        onSelectTime={onSelectTime}
+        onApplyWorstParams={onApplyWorstParams}
       />
 
       {hasPreviousResult && (
@@ -1496,6 +1506,10 @@ export function SimulationResults({
                         activeVariables={curves}
                         selectedVariables={selectedVariables.length > 0 ? selectedVariables : curves}
                         sweepResults={sweepResults}
+                        ensembleResult={ensembleResult}
+                        ensembleDisplayMode={ensembleDisplayMode}
+                        syncedTime={syncedTime}
+                        onSelectTime={onSelectTime}
                         baselineData={baselineData}
                         pinnedRunLabels={effectivePinnedRunLabels}
                         colors={SIMULATION_COLORS}
@@ -1541,6 +1555,10 @@ export function SimulationResults({
                       activeVariables={singleVarArray}
                       selectedVariables={singleVarArray}
                       sweepResults={sweepResults}
+                      ensembleResult={ensembleResult}
+                      ensembleDisplayMode={ensembleDisplayMode}
+                      syncedTime={syncedTime}
+                      onSelectTime={onSelectTime}
                       baselineData={baselineData}
                       pinnedRunLabels={effectivePinnedRunLabels}
                       colors={singleColorArray}
@@ -1572,6 +1590,10 @@ export function SimulationResults({
               activeVariables={activeVariables}
               selectedVariables={selectedVariables}
               sweepResults={sweepResults}
+              ensembleResult={ensembleResult}
+              ensembleDisplayMode={ensembleDisplayMode}
+              syncedTime={syncedTime}
+              onSelectTime={onSelectTime}
               baselineData={baselineData}
               pinnedRunLabels={effectivePinnedRunLabels}
               colors={SIMULATION_COLORS}

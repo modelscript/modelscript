@@ -19,6 +19,7 @@ import {
   type DiagramPort,
 } from "@modelscript/diagram/protocol";
 import { scanModelicaStructure } from "@modelscript/modelica/structure-scanner";
+import type { EnsembleConfig, EnsembleResult } from "@modelscript/simulate";
 import { inflateRaw } from "pako";
 import type { DocumentSymbol, TextEdit } from "vscode-languageserver-protocol";
 import { ALL_EDITOR_LANGUAGES } from "../constants";
@@ -214,6 +215,7 @@ export interface SimulateParams {
   format?: string | undefined;
   parameterOverrides?: Record<string, number> | undefined;
   sweepConfig?: { parameterName: string; start: number; end: number; steps: number } | undefined;
+  ensembleConfig?: EnsembleConfig | undefined;
   flattenerBackend?: "hybrid" | "wasm" | "ts" | "diff" | undefined;
   initialSnapshot?: string | Record<string, unknown> | undefined;
   skipValidation?: boolean | undefined;
@@ -249,6 +251,7 @@ export interface SimulateResult {
     | undefined;
   error?: string | undefined;
   sweepResults?: { value: number; y: number[][] }[] | undefined;
+  ensembleResult?: EnsembleResult | undefined;
   complianceReport?: unknown | undefined;
   simulationReport?: unknown | undefined;
   pscadExports?:
@@ -1025,6 +1028,42 @@ export async function registerFmu(name: string, data: string): Promise<{ ok: boo
   const conn = await lsp();
   try {
     return await conn.sendRequest<{ ok: boolean; error?: string }>("modelscript/registerFmu", { name, data });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: msg };
+  }
+}
+
+export interface ImportFmuResult {
+  ok: boolean;
+  source?: string | undefined;
+  uri?: string | undefined;
+  modelName?: string | undefined;
+  className?: string | undefined;
+  classKind?: "model" | "block" | undefined;
+  backend?: string | undefined;
+  inputCount?: number | undefined;
+  outputCount?: number | undefined;
+  error?: string | undefined;
+}
+
+/**
+ * Import an `.fmu` archive (base64-encoded), store its binary archive in the LSP
+ * simulation registry, and generate/inject its Modelica wrapper class.
+ */
+export async function importFmuArchive(
+  name: string,
+  data: string,
+  opts?: { targetUri?: string | undefined; packageName?: string | undefined },
+): Promise<ImportFmuResult> {
+  const conn = await lsp();
+  try {
+    return await conn.sendRequest<ImportFmuResult>("modelscript/importFmu", {
+      name,
+      data,
+      ...(opts?.targetUri ? { targetUri: opts.targetUri } : {}),
+      ...(opts?.packageName ? { packageName: opts.packageName } : {}),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { ok: false, error: msg };

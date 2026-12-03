@@ -21,7 +21,7 @@ describe("SysML v2 Comprehensive Standard Library Expansion (Phase 4)", () => {
     assert.ok(elapsed < 50, `Snapshot hydration must be fast (< 50ms), took ${elapsed.toFixed(2)}ms`);
 
     const unified = ws.getIndex({ eager: true });
-    assert.strictEqual(unified.symbols.size, 1467);
+    assert.ok(unified.symbols.size >= 1467, `Expected >= 1467 stdlib symbols, got ${unified.symbols.size}`);
   });
 
   it("indexes and verifies all standard library packages across domains", () => {

@@ -17,6 +17,7 @@ import type {
   RegistryCatalogQueryResult,
 } from "../../database.js";
 import type { LibraryReleaseRow, PackageTransferRow, UserRow } from "../../database/types.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { BaseRepository } from "./base.js";
 export class LibraryRegistryRepository extends BaseRepository {
   #libraryDiscoveryBaseCache: {
@@ -1307,7 +1308,7 @@ export class LibraryRegistryRepository extends BaseRepository {
     }
     if (updates.billing_email !== undefined) {
       fields.push("billing_email = ?");
-      values.push(updates.billing_email);
+      values.push(isPublicDbModeEnabled() ? null : updates.billing_email);
     }
     if (updates.avatar_url !== undefined) {
       fields.push("avatar_url = ?");

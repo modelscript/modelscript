@@ -7,7 +7,9 @@
  * ETAP, SKM Power*Tools, EasyPower, and academic cases into PowerWorldAuxModel.
  */
 
+import { linearLineToText, linearLineToWords } from "@modelscript/dsl";
 import type { AuxBranch, AuxBus, AuxGen, AuxLoad, AuxSourceSpan, PowerWorldAuxModel } from "../types.js";
+import { parsePowerWorldLinearLines } from "./wasm-loader.js";
 
 const DEFAULT_SPAN: AuxSourceSpan = {
   line: 1,
@@ -29,11 +31,11 @@ export function parseIeeeCdf(source: string): PowerWorldAuxModel {
   const branches: AuxBranch[] = [];
 
   let mode: "header" | "bus" | "branch" | "done" = "header";
-  const lines = source.split(/\r?\n/);
+  const lines = parsePowerWorldLinearLines(source);
 
   for (let idx = 0; idx < lines.length; idx++) {
-    const raw = lines[idx]!;
-    const trimmed = raw.trim();
+    const lineObj = lines[idx]!;
+    const trimmed = linearLineToText(lineObj);
     if (!trimmed) continue;
 
     const upper = trimmed.toUpperCase();
@@ -54,19 +56,21 @@ export function parseIeeeCdf(source: string): PowerWorldAuxModel {
       break;
     }
 
+    const firstTok = lineObj.tokens[0]!;
+    const lastTok = lineObj.tokens[lineObj.tokens.length - 1]!;
     const span: AuxSourceSpan = {
-      line: idx + 1,
+      line: lineObj.row + 1,
       column: 1,
-      endLine: idx + 1,
-      endColumn: raw.length + 1,
-      startOffset: 0,
-      endOffset: 0,
+      endLine: lineObj.row + 1,
+      endColumn: Math.max(2, lastTok.endOffset - firstTok.startOffset + 1),
+      startOffset: firstTok.startOffset,
+      endOffset: lastTok.endOffset,
     };
 
     if (mode === "bus") {
       // IEEE CDF Bus card (supports space-delimited or standard column layout):
       // BusNum Name ... Area Zone Type V_pu Angle_deg LoadMW LoadMVAR GenMW GenMVAR BaseKV DesiredV ...
-      const cols = trimmed.split(/\s+/);
+      const cols = linearLineToWords(lineObj);
       const busNum = Number(cols[0]);
       if (!Number.isFinite(busNum)) continue;
 
@@ -125,7 +129,7 @@ export function parseIeeeCdf(source: string): PowerWorldAuxModel {
     } else if (mode === "branch") {
       // IEEE CDF Branch card:
       // TapBus ZBus Area Zone Ckt Type R X B RateA RateB RateC ... Tap Phase
-      const cols = trimmed.split(/\s+/).map(Number);
+      const cols = linearLineToWords(lineObj).map(Number);
       if (cols.length < 8 || !Number.isFinite(cols[0]) || !Number.isFinite(cols[1])) continue;
       const fromBus = cols[0]!;
       const toBus = cols[1]!;

@@ -5,7 +5,7 @@
  * [L: Length, M: Mass, T: Time, I: Current, Theta: Temperature, N: Amount, J: Intensity]
  */
 
-import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
+import { type QueryDB, Rational, type SymbolEntry } from "@modelscript/runtime";
 import {
   collectCstLeaves,
   isSysmlIdentLeaf,
@@ -74,7 +74,10 @@ export const KNOWN_DIMENSIONS: Record<string, DimensionVector> = {
   Length: LENGTH,
   Mass: MASS,
   Time: TIME,
+  TimeInstant: TIME,
   Duration: TIME,
+  TimeOf: TIME,
+  DurationOf: TIME,
   ElectricCurrent: CURRENT,
   ThermodynamicTemperature: TEMPERATURE,
   Temperature: TEMPERATURE,
@@ -580,6 +583,158 @@ function inferTransparentWrapper(db: QueryDB, node: SysmlCstNode, scopeId: numbe
   return { dimension: DIMENSIONLESS };
 }
 
+function tightenScopeToNode(db: QueryDB, scopeId: number | null, node: SysmlCstNode): number | null {
+  if (scopeId === null) return null;
+  const nodeStart = node.startIndex ?? node.startOffset;
+  const nodeEnd = node.endIndex ?? node.endOffset;
+  if (typeof nodeStart !== "number" || typeof nodeEnd !== "number" || nodeEnd < nodeStart) {
+    return scopeId;
+  }
+  let curId = scopeId;
+  for (let depth = 0; depth < 16; depth++) {
+    const curSym = db.symbol(curId);
+    if (!curSym || nodeStart < curSym.startOffset || nodeEnd > curSym.endOffset) {
+      break;
+    }
+    let deeper: SymbolEntry | null = null;
+    for (const ch of db.childrenOf(curId)) {
+      if (ch.kind === "Import" || ch.kind === "Reference" || ch.kind === "Specialization") continue;
+      if (nodeStart >= ch.startOffset && nodeEnd <= ch.endOffset) {
+        if (!deeper || ch.endOffset - ch.startOffset < deeper.endOffset - deeper.startOffset) {
+          deeper = ch;
+        }
+      }
+    }
+    if (!deeper) break;
+    curId = deeper.id;
+  }
+  return curId;
+}
+
+function combineArithmeticDim(
+  left: DimensionInferenceResult,
+  op: string,
+  right: DimensionInferenceResult,
+  node: SysmlCstNode,
+): DimensionInferenceResult {
+  if (op === "+" || op === "-") {
+    if (left.isZeroLiteral && right.isZeroLiteral) return { dimension: undefined, isZeroLiteral: true };
+    if (left.isZeroLiteral) return { dimension: right.dimension || DIMENSIONLESS };
+    if (right.isZeroLiteral) return { dimension: left.dimension || DIMENSIONLESS };
+    const lDim = left.dimension || DIMENSIONLESS;
+    const rDim = right.dimension || DIMENSIONLESS;
+    if (!areDimensionsEqual(lDim, rDim)) {
+      return {
+        error: {
+          message: `Dimensional mismatch: cannot perform '${op}' on incompatible physical dimensions '${getDimensionLabel(lDim)}' and '${getDimensionLabel(rDim)}'.`,
+          startOffset: node.startIndex ?? node.startOffset,
+          endOffset: node.endIndex ?? node.endOffset,
+        },
+      };
+    }
+    return { dimension: lDim };
+  }
+  if (op === "*") {
+    const dim = addDimensions(left.dimension || DIMENSIONLESS, right.dimension || DIMENSIONLESS);
+    return left.isZeroLiteral || right.isZeroLiteral
+      ? isDimensionless(dim)
+        ? { dimension: undefined, isZeroLiteral: true }
+        : { dimension: dim }
+      : { dimension: dim };
+  }
+  if (op === "/") {
+    const dim = subtractDimensions(left.dimension || DIMENSIONLESS, right.dimension || DIMENSIONLESS);
+    return left.isZeroLiteral && isDimensionless(dim)
+      ? { dimension: undefined, isZeroLiteral: true }
+      : { dimension: dim };
+  }
+  if (op === "%") {
+    const lDim = left.dimension || DIMENSIONLESS;
+    const rDim = right.dimension || DIMENSIONLESS;
+    if (!left.isZeroLiteral && !right.isZeroLiteral && !areDimensionsEqual(lDim, rDim)) {
+      return {
+        error: {
+          message: `Dimensional mismatch: cannot perform '%' on incompatible physical dimensions '${getDimensionLabel(lDim)}' and '${getDimensionLabel(rDim)}'.`,
+          startOffset: node.startIndex ?? node.startOffset,
+          endOffset: node.endIndex ?? node.endOffset,
+        },
+      };
+    }
+    return { dimension: lDim };
+  }
+  return { dimension: DIMENSIONLESS };
+}
+
+function inferArithmeticOperandSequence(
+  db: QueryDB,
+  operands: SysmlCstNode[],
+  operators: string[],
+  scopeId: number | null,
+): DimensionInferenceResult {
+  if (operands.length === 0) return { dimension: DIMENSIONLESS };
+  let cur = inferExpressionDimension(db, operands[0], scopeId);
+  if (cur.error) return cur;
+  for (let i = 0; i < operators.length && i + 1 < operands.length; i++) {
+    const next = inferExpressionDimension(db, operands[i + 1], scopeId);
+    if (next.error) return next;
+    cur = combineArithmeticDim(cur, operators[i]!, next, operands[i + 1]!);
+    if (cur.error) return cur;
+  }
+  return cur;
+}
+
+function inferInlinedComparisonDimension(
+  db: QueryDB,
+  prefixRes: DimensionInferenceResult,
+  op: string,
+  cmpNode: SysmlCstNode,
+  scopeId: number | null,
+): DimensionInferenceResult {
+  const ops: SysmlCstNode[] = cmpNode.childrenForFieldName ? cmpNode.childrenForFieldName("operand") : [];
+  const children =
+    ops.length >= 2
+      ? ops
+      : (cmpNode.children || []).filter(
+          (c) =>
+            c.type !== "EqualityOperator" &&
+            c.type !== "RelationalOperator" &&
+            !["==", "!=", "===", "!==", "<", "<=", ">", ">=", "(", ")", " ", "", ";"].includes(c.type),
+        );
+  if (children.length < 2) return { dimension: DIMENSIONLESS };
+  const firstRes = inferExpressionDimension(db, children[0], scopeId);
+  if (firstRes.error) return firstRes;
+  const combinedLhs = combineArithmeticDim(prefixRes, op, firstRes, cmpNode);
+  if (combinedLhs.error) return combinedLhs;
+
+  let prev = combinedLhs;
+  for (let i = 1; i < children.length; i++) {
+    const nextRes = inferExpressionDimension(db, children[i], scopeId);
+    if (nextRes.error) return nextRes;
+    if (!prev.isZeroLiteral && !nextRes.isZeroLiteral) {
+      const lDim = prev.dimension || DIMENSIONLESS;
+      const rDim = nextRes.dimension || DIMENSIONLESS;
+      if (
+        cmpNode.type === "EqualityExpression"
+          ? !isDimensionless(lDim) && !isDimensionless(rDim) && !areDimensionsEqual(lDim, rDim)
+          : !areDimensionsEqual(lDim, rDim)
+      ) {
+        return {
+          error: {
+            message:
+              cmpNode.type === "EqualityExpression"
+                ? `Dimensional mismatch: cannot test equality between incompatible physical dimensions '${getDimensionLabel(lDim)}' and '${getDimensionLabel(rDim)}'.`
+                : `Dimensional mismatch: cannot compare incompatible physical dimensions '${getDimensionLabel(lDim)}' and '${getDimensionLabel(rDim)}'.`,
+            startOffset: cmpNode.startIndex ?? cmpNode.startOffset,
+            endOffset: cmpNode.endIndex ?? cmpNode.endOffset,
+          },
+        };
+      }
+    }
+    prev = nextRes;
+  }
+  return { dimension: DIMENSIONLESS };
+}
+
 /**
  * Infers the physical dimension of an expression CST node and checks for dimensional consistency.
  */
@@ -589,6 +744,7 @@ export function inferExpressionDimension(
   scopeId: number | null,
 ): DimensionInferenceResult {
   if (!node) return { dimension: DIMENSIONLESS };
+  scopeId = tightenScopeToNode(db, scopeId, node);
 
   switch (node.type) {
     case "LiteralInteger":
@@ -643,14 +799,19 @@ export function inferExpressionDimension(
         return { dimension: DIMENSIONLESS };
       }
 
-      // abs(x), sign(x)
-      if (fnName === "abs" || fnName === "sign") {
+      // abs(x), sign(x), sum(x)
+      if (fnName === "abs" || fnName === "sign" || fnName === "sum") {
         const argNode =
           findFirstDescendant(node, "Argument") || findFirstDescendant(node, "FeatureReferenceExpression");
         if (argNode) {
           return inferExpressionDimension(db, argNode, scopeId);
         }
         return { dimension: DIMENSIONLESS };
+      }
+
+      // TimeOf(...), DurationOf(...)
+      if (fnName === "TimeOf" || fnName === "DurationOf") {
+        return { dimension: TIME };
       }
 
       // min(a, b), max(a, b)
@@ -773,44 +934,14 @@ export function inferExpressionDimension(
         : [];
       if (operands.length < 2) return { dimension: DIMENSIONLESS };
 
-      const first = inferExpressionDimension(db, operands[0], scopeId);
-      if (first.error) return first;
-      let curIsZero = Boolean(first.isZeroLiteral);
-      let curDim = first.dimension || DIMENSIONLESS;
-
-      for (let i = 0; i < operators.length && i + 1 < operands.length; i++) {
-        const next = inferExpressionDimension(db, operands[i + 1], scopeId);
-        if (next.error) return next;
-        const nextIsZero = Boolean(next.isZeroLiteral);
-        const nextDim = next.dimension || DIMENSIONLESS;
-
-        if (curIsZero && nextIsZero) {
-          continue;
-        }
-        if (curIsZero) {
-          curDim = nextDim;
-          curIsZero = false;
-          continue;
-        }
-        if (nextIsZero) {
-          continue;
-        }
-
-        if (!areDimensionsEqual(curDim, nextDim)) {
-          return {
-            error: {
-              message: `Dimensional mismatch: cannot perform '${operators[i]}' on incompatible physical dimensions '${getDimensionLabel(curDim)}' and '${getDimensionLabel(nextDim)}'.`,
-              startOffset: node.startIndex ?? node.startOffset,
-              endOffset: node.endIndex ?? node.endOffset,
-            },
-          };
-        }
-        curDim = nextDim;
+      const lastOp = operands[operands.length - 1];
+      if (lastOp && (lastOp.type === "EqualityExpression" || lastOp.type === "RelationalExpression")) {
+        const prefixDim = inferArithmeticOperandSequence(db, operands.slice(0, -1), operators.slice(0, -1), scopeId);
+        if (prefixDim.error) return prefixDim;
+        return inferInlinedComparisonDimension(db, prefixDim, operators[operands.length - 2] || "+", lastOp, scopeId);
       }
-      if (curIsZero) {
-        return { dimension: undefined, isZeroLiteral: true };
-      }
-      return { dimension: curDim };
+
+      return inferArithmeticOperandSequence(db, operands, operators, scopeId);
     }
 
     case "MultiplicativeExpression": {
@@ -820,47 +951,14 @@ export function inferExpressionDimension(
         : [];
       if (operands.length < 2) return { dimension: DIMENSIONLESS };
 
-      const first = inferExpressionDimension(db, operands[0], scopeId);
-      if (first.error) return first;
-      let curIsZero = Boolean(first.isZeroLiteral);
-      let curDim = first.dimension || DIMENSIONLESS;
-
-      for (let i = 0; i < operators.length && i + 1 < operands.length; i++) {
-        const next = inferExpressionDimension(db, operands[i + 1], scopeId);
-        if (next.error) return next;
-        const nextIsZero = Boolean(next.isZeroLiteral);
-        const nextDim = next.dimension || DIMENSIONLESS;
-        const op = operators[i];
-
-        if (op === "*") {
-          if (curIsZero || nextIsZero) {
-            curIsZero = true;
-            curDim = addDimensions(curDim, nextDim);
-          } else {
-            curDim = addDimensions(curDim, nextDim);
-          }
-        } else if (op === "/") {
-          if (curIsZero) {
-            curDim = subtractDimensions(curDim, nextDim);
-          } else {
-            curDim = subtractDimensions(curDim, nextDim);
-          }
-        } else if (op === "%") {
-          if (!curIsZero && !nextIsZero && !areDimensionsEqual(curDim, nextDim)) {
-            return {
-              error: {
-                message: `Dimensional mismatch: cannot perform '%' on incompatible physical dimensions '${getDimensionLabel(curDim)}' and '${getDimensionLabel(nextDim)}'.`,
-                startOffset: node.startIndex ?? node.startOffset,
-                endOffset: node.endIndex ?? node.endOffset,
-              },
-            };
-          }
-        }
+      const lastOp = operands[operands.length - 1];
+      if (lastOp && (lastOp.type === "EqualityExpression" || lastOp.type === "RelationalExpression")) {
+        const prefixDim = inferArithmeticOperandSequence(db, operands.slice(0, -1), operators.slice(0, -1), scopeId);
+        if (prefixDim.error) return prefixDim;
+        return inferInlinedComparisonDimension(db, prefixDim, operators[operands.length - 2] || "*", lastOp, scopeId);
       }
-      if (curIsZero && isDimensionless(curDim)) {
-        return { dimension: undefined, isZeroLiteral: true };
-      }
-      return { dimension: curDim };
+
+      return inferArithmeticOperandSequence(db, operands, operators, scopeId);
     }
 
     case "ExponentiationExpression": {
@@ -1134,14 +1232,29 @@ function getDirectSuperNames(db: QueryDB, entry: SymbolEntry): string[] {
   return out;
 }
 
+function lookupDimByNameUnquoted(db: QueryDB, name: string): SymbolEntry[] {
+  const clean = stripSurroundingQuotes(name.trim());
+  const out: SymbolEntry[] = [];
+  const seen = new Set<number>();
+  for (const s of [...(db.byName(name) || []), ...(db.byName(clean) || []), ...(db.byName(`'${clean}'`) || [])]) {
+    if (!seen.has(s.id)) {
+      seen.add(s.id);
+      out.push(s);
+    }
+  }
+  return out;
+}
+
 function findMemberInSymbolOrSupertypes(
   db: QueryDB,
   owner: SymbolEntry,
   memberName: string,
   visited = new Set<number>(),
+  visitedImpIds = new Set<number>(),
 ): SymbolEntry | null {
   if (visited.has(owner.id)) return null;
   visited.add(owner.id);
+  const cleanTarget = stripSurroundingQuotes(memberName.trim());
 
   // 1. Direct non-import / non-specialization children
   for (const child of db.childrenOf(owner.id)) {
@@ -1149,9 +1262,36 @@ function findMemberInSymbolOrSupertypes(
       child.kind !== "Import" &&
       child.kind !== "Specialization" &&
       child.kind !== "Reference" &&
-      stripSurroundingQuotes(child.name) === memberName
+      stripSurroundingQuotes(child.name.trim()) === cleanTarget
     ) {
       return child;
+    }
+  }
+
+  // 1b. Namespace / Package imports (e.g. `ISQ` importing `ISQMechanics::*`, `SI` importing `SIBaseUnits::*`)
+  for (const child of db.childrenOf(owner.id)) {
+    if (child.kind !== "Import" || visitedImpIds.has(child.id)) continue;
+    visitedImpIds.add(child.id);
+    const rawImp = (
+      child.name ||
+      db.childrenOf(child.id).find((c) => c.kind === "Reference" && c.name)?.name ||
+      ""
+    ).trim();
+    if (!rawImp) continue;
+    const cleanImp = rawImp.replace(/::\*+$/, "").trim();
+    const isWildcard = child.ruleName === "NamespaceImport" || rawImp.endsWith("::*") || rawImp.endsWith("::**");
+    if (isWildcard) {
+      const targetPkg = resolveSimpleOrQualifiedType(db, owner.id, cleanImp, visitedImpIds);
+      if (targetPkg) {
+        const hit = findMemberInSymbolOrSupertypes(db, targetPkg, cleanTarget, visited, visitedImpIds);
+        if (hit) return hit;
+      }
+    } else {
+      const tail = stripSurroundingQuotes(cleanImp.split("::").pop()?.trim() ?? "");
+      if (tail === cleanTarget) {
+        const memSym = resolveSimpleOrQualifiedType(db, owner.id, cleanImp, visitedImpIds);
+        if (memSym) return memSym;
+      }
     }
   }
 
@@ -1159,9 +1299,9 @@ function findMemberInSymbolOrSupertypes(
   for (const rawSup of getDirectSuperNames(db, owner)) {
     const cleanSup = rawSup.startsWith("~") ? rawSup.slice(1).trim() : rawSup.trim();
     if (!cleanSup) continue;
-    const supEntry = resolveSimpleOrQualifiedType(db, owner.parentId, cleanSup);
+    const supEntry = resolveSimpleOrQualifiedType(db, owner.parentId, cleanSup, visitedImpIds);
     if (supEntry) {
-      const found = findMemberInSymbolOrSupertypes(db, supEntry, memberName, visited);
+      const found = findMemberInSymbolOrSupertypes(db, supEntry, cleanTarget, visited, visitedImpIds);
       if (found) return found;
     }
   }
@@ -1169,7 +1309,54 @@ function findMemberInSymbolOrSupertypes(
   return null;
 }
 
-function resolveSimpleOrQualifiedType(db: QueryDB, scopeId: number | null, typePath: string): SymbolEntry | null {
+function resolveDirectImportPkgForDim(db: QueryDB, scopeId: number | null, impPath: string): SymbolEntry | null {
+  const segs = impPath
+    .split("::")
+    .map((s) => stripSurroundingQuotes(s.trim()))
+    .filter(Boolean);
+  if (segs.length === 0) return null;
+  let cur: SymbolEntry | null = null;
+  let curScopeId = scopeId;
+  let guard = 0;
+  while (curScopeId !== null && guard++ < 64 && !cur) {
+    const scopeSym = db.symbol(curScopeId);
+    if (!scopeSym) break;
+    for (const ch of db.childrenOf(scopeSym.id)) {
+      if (
+        (ch.kind === "Definition" || ch.kind === "Package" || ch.kind === "Alias") &&
+        stripSurroundingQuotes(ch.name) === segs[0]
+      ) {
+        cur = ch;
+        break;
+      }
+    }
+    curScopeId = scopeSym.parentId;
+  }
+  if (!cur) {
+    const globals = lookupDimByNameUnquoted(db, segs[0]!).filter((c) => !isStdlibShortUnitEntry(db, c));
+    cur =
+      globals.find(
+        (c) => (c.kind === "Package" || c.kind === "Definition") && !c.resourceId?.startsWith("sysml2://stdlib/"),
+      ) ??
+      globals.find(
+        (c) => (c.kind === "Package" || c.kind === "Definition") && c.resourceId?.startsWith("sysml2://stdlib/omg/"),
+      ) ??
+      globals.find((c) => c.kind === "Package" || c.kind === "Definition") ??
+      globals[0] ??
+      null;
+  }
+  for (let i = 1; i < segs.length && cur; i++) {
+    cur = findMemberInSymbolOrSupertypes(db, cur, segs[i]!);
+  }
+  return cur;
+}
+
+function resolveSimpleOrQualifiedType(
+  db: QueryDB,
+  scopeId: number | null,
+  typePath: string,
+  visitedImpIds = new Set<number>(),
+): SymbolEntry | null {
   const qSegs = typePath
     .split("::")
     .map((s) => stripSurroundingQuotes(s.trim()))
@@ -1177,33 +1364,76 @@ function resolveSimpleOrQualifiedType(db: QueryDB, scopeId: number | null, typeP
   if (qSegs.length === 0) return null;
 
   if (qSegs.length > 1) {
-    const roots = db.byName(qSegs[0]!) || [];
+    const roots = lookupDimByNameUnquoted(db, qSegs[0]!);
     for (const root of roots) {
       let cur: SymbolEntry | null = root;
       for (let i = 1; i < qSegs.length && cur; i++) {
-        cur = findMemberInSymbolOrSupertypes(db, cur, qSegs[i]!);
+        cur = findMemberInSymbolOrSupertypes(db, cur, qSegs[i]!, new Set<number>(), visitedImpIds);
       }
       if (cur) return cur;
     }
   }
 
   const leafName = qSegs[qSegs.length - 1]!;
-  // Walk enclosing scopes for local/sibling definitions first
+  // Walk enclosing scopes for local/sibling definitions/packages and imported members first
   let curScopeId = scopeId;
   let guard = 0;
-  while (curScopeId !== null && guard++ < 64) {
+  const visitedScopes = new Set<number>();
+  while (curScopeId !== null && guard++ < 64 && !visitedScopes.has(curScopeId)) {
+    visitedScopes.add(curScopeId);
     const scopeSym = db.symbol(curScopeId);
     if (!scopeSym) break;
-    for (const ch of db.childrenOf(scopeSym.id)) {
-      if (ch.kind === "Definition" && stripSurroundingQuotes(ch.name) === leafName) {
+    const children = db.childrenOf(scopeSym.id);
+    for (const ch of children) {
+      if (
+        (ch.kind === "Definition" || ch.kind === "Package" || ch.kind === "Alias") &&
+        stripSurroundingQuotes(ch.name) === leafName
+      ) {
         return ch;
       }
     }
+    let stdlibHit: SymbolEntry | null = null;
+    for (const ch of children) {
+      if (ch.kind !== "Import" || visitedImpIds.has(ch.id)) continue;
+      visitedImpIds.add(ch.id);
+      const rawImp = (ch.name || db.childrenOf(ch.id).find((c) => c.kind === "Reference" && c.name)?.name || "").trim();
+      if (!rawImp) continue;
+      const cleanImp = rawImp.replace(/::\*+$/, "").trim();
+      const isWildcard = ch.ruleName === "NamespaceImport" || rawImp.endsWith("::*") || rawImp.endsWith("::**");
+      let hit: SymbolEntry | null = null;
+      if (isWildcard) {
+        const targetPkg =
+          resolveDirectImportPkgForDim(db, scopeSym.id, cleanImp) ??
+          resolveSimpleOrQualifiedType(db, scopeSym.id, cleanImp, visitedImpIds);
+        if (targetPkg) {
+          const found = findMemberInSymbolOrSupertypes(db, targetPkg, leafName, new Set<number>(), visitedImpIds);
+          if (found && !isStdlibShortUnitEntry(db, found)) hit = found;
+        }
+      } else {
+        const tail = stripSurroundingQuotes(cleanImp.split("::").pop()?.trim() ?? "");
+        if (tail === leafName) {
+          const memSym =
+            resolveDirectImportPkgForDim(db, scopeSym.id, cleanImp) ??
+            resolveSimpleOrQualifiedType(db, scopeSym.id, cleanImp, visitedImpIds);
+          if (memSym) hit = memSym;
+        }
+      }
+      if (hit) {
+        if (!hit.resourceId?.startsWith("sysml2://stdlib/")) return hit;
+        if (!stdlibHit) stdlibHit = hit;
+      }
+    }
+    if (stdlibHit) return stdlibHit;
     curScopeId = scopeSym.parentId;
   }
 
-  const all = (db.byName(leafName) || []).filter((c) => !isStdlibShortUnitEntry(db, c));
-  return all.find((c) => c.kind === "Definition") ?? all[0] ?? null;
+  const all = lookupDimByNameUnquoted(db, leafName).filter((c) => !isStdlibShortUnitEntry(db, c));
+  return (
+    all.find((c) => c.kind === "Definition" && !c.resourceId?.startsWith("sysml2://stdlib/")) ??
+    all.find((c) => c.kind === "Definition") ??
+    all[0] ??
+    null
+  );
 }
 
 /**
@@ -1241,7 +1471,7 @@ function resolveFeatureChainInScope(db: QueryDB, scopeId: number | null, chainPa
         }
         curScope = s.parentId;
       }
-      for (const c of db.byName(qSegs[0]!) || []) {
+      for (const c of lookupDimByNameUnquoted(db, qSegs[0]!)) {
         if (!rootCandidates.some((r) => r.id === c.id)) rootCandidates.push(c);
       }
       for (const root of rootCandidates) {
@@ -1271,7 +1501,7 @@ function resolveFeatureChainInScope(db: QueryDB, scopeId: number | null, chainPa
         if (ch.kind === "Import" && ch.name) {
           const imp = ch.name.replace(/::\*+$/, "");
           const pkgName = imp.split("::").pop() || imp;
-          for (const pkg of db.byName(pkgName) || []) {
+          for (const pkg of lookupDimByNameUnquoted(db, pkgName)) {
             const member = findMemberInSymbolOrSupertypes(db, pkg, rootName);
             if (member && !isStdlibShortUnitEntry(db, member)) {
               current = member;
@@ -1286,7 +1516,7 @@ function resolveFeatureChainInScope(db: QueryDB, scopeId: number | null, chainPa
 
     // 2. Fallback to workspace index (filtering out stdlib short unit symbols & preferring non-stdlib usages/defs)
     if (!current) {
-      const candidates = (db.byName(rootName) || []).filter(
+      const candidates = lookupDimByNameUnquoted(db, rootName).filter(
         (c) =>
           !isStdlibShortUnitEntry(db, c) &&
           c.kind !== "Import" &&
@@ -1309,6 +1539,19 @@ function resolveFeatureChainInScope(db: QueryDB, scopeId: number | null, chainPa
   return current;
 }
 
+function isReturnParamChild(db: QueryDB, owner: SymbolEntry, child: SymbolEntry): boolean {
+  if (
+    child.name === "return" ||
+    child.ruleName === "ReturnParameterMember" ||
+    child.metadata?.["direction"] === "out" ||
+    child.metadata?.["direction"] === "return"
+  ) {
+    return true;
+  }
+  const before = db.cstText(Math.max(owner.startOffset, child.startOffset - 16), child.startOffset, owner);
+  return Boolean(before && /\breturn\s*$/.test(before));
+}
+
 function resolveSymbolResultDimension(
   db: QueryDB,
   entry: SymbolEntry,
@@ -1320,13 +1563,15 @@ function resolveSymbolResultDimension(
   // 1. Direct OwnedFeatureTyping, ConjugatedPortTyping, or metadata.typeSpecifier
   for (const child of db.childrenOf(entry.id)) {
     if ((child.ruleName === "OwnedFeatureTyping" || child.ruleName === "ConjugatedPortTyping") && child.name) {
+      const before = db.cstText(Math.max(entry.startOffset, child.startOffset - 24), child.startOffset, entry);
+      if (before && /\bfeatured\s+by\s*$/.test(before)) continue;
       const cleanTypeName = stripLeadingChars(child.name.trim(), "~").trim();
       if (!cleanTypeName) continue;
       const dim = resolveTypeDimension(db, cleanTypeName);
       if (dim) return dim;
       const typeSym = resolveSimpleOrQualifiedType(db, entry.parentId, cleanTypeName);
       if (typeSym) {
-        const symDim = resolveTypeDimension(db, typeSym);
+        const symDim = resolveTypeDimension(db, typeSym) ?? resolveSymbolResultDimension(db, typeSym, visited);
         if (symDim) return symDim;
       }
     }
@@ -1336,12 +1581,35 @@ function resolveSymbolResultDimension(
     const dim = resolveTypeDimension(db, spec);
     if (dim) return dim;
   }
+  if (entry.resourceId?.startsWith("sysml2://stdlib/")) {
+    const rawOrdered = entry.metadata?.["isOrdered"];
+    if (
+      typeof rawOrdered === "string" &&
+      rawOrdered !== "ordered" &&
+      rawOrdered !== "nonunique" &&
+      /^[A-Za-z_][A-Za-z0-9_:]*$/.test(rawOrdered.trim())
+    ) {
+      const dim = resolveTypeDimension(db, rawOrdered.trim());
+      if (dim) return dim;
+    }
+  }
 
-  // 2. If CalculationDefinition / CalculationUsage, check return parameter (`out` / `return`)
+  // 2. If CalculationDefinition / CalculationUsage, check return parameter (`out` / `return` / ReturnParameterMember)
   for (const child of db.childrenOf(entry.id)) {
-    if (child.name === "return" || child.metadata?.["direction"] === "out") {
+    if (isReturnParamChild(db, entry, child)) {
       const retDim = resolveSymbolResultDimension(db, child, visited);
       if (retDim) return retDim;
+    }
+  }
+
+  // 2b. If entry itself is an untyped return parameter of a CalculationUsage (e.g. `calc vel : Velocity { ... return v; }`)
+  if (entry.parentId !== null) {
+    const parentSym = db.symbol(entry.parentId);
+    if (parentSym && (parentSym.ruleName === "CalculationUsage" || parentSym.ruleName === "KermlCalculationUsage")) {
+      if (isReturnParamChild(db, parentSym, entry)) {
+        const parentDim = resolveSymbolResultDimension(db, parentSym, visited);
+        if (parentDim) return parentDim;
+      }
     }
   }
 
@@ -1423,9 +1691,16 @@ export function inferUnitDimension(
 
     case "FeatureReferenceExpression":
     default: {
-      const cleanedRaw = stripLeadingChars(node.text?.trim(), ":.");
-      const rawText =
-        (cleanedRaw.includes("::") ? cleanedRaw.split("::").pop()! : cleanedRaw).split(".")[0]?.trim() ?? "";
+      const cleanedRaw = stripSurroundingQuotes(stripLeadingChars(node.text?.trim(), ":."));
+      if (/[*/^()]/.test(cleanedRaw)) {
+        const parsed = evalExactUnitText(cleanedRaw, db);
+        if (parsed) {
+          return { dimension: parsed.dimension };
+        }
+      }
+      const rawText = stripSurroundingQuotes(
+        (cleanedRaw.includes("::") ? cleanedRaw.split("::").pop()! : cleanedRaw).split(".")[0]?.trim() ?? "",
+      );
       // Handle superscripts directly (e.g. m², m³)
       if (rawText.endsWith("²") || rawText.endsWith("\u00B2")) {
         const baseName = rawText.slice(0, -1);
@@ -1661,4 +1936,236 @@ export function computeUnitScaleFactor(node: SysmlCstNode | null | undefined): n
       return null;
     }
   }
+}
+
+/**
+ * Exact rational multiplier mapping unit symbols/names to coherent SI base units
+ * (`m`, `kg`, `s`, `A`, `K`, `mol`, `cd`).
+ */
+export const UNIT_EXACT_SI_SCALE: Record<string, Rational> = (() => {
+  const out: Record<string, Rational> = {};
+  for (const [k, v] of Object.entries(UNIT_SI_SCALE_FACTORS)) {
+    out[k] = Rational.fromNumber(v);
+  }
+  out["d"] = new Rational(86400n, 1n, true);
+  out["day"] = new Rational(86400n, 1n, true);
+  out["hr"] = new Rational(3600n, 1n, true);
+  out["h"] = new Rational(3600n, 1n, true);
+  out["min"] = new Rational(60n, 1n, true);
+  return out;
+})();
+
+export interface ExactUnitInfo {
+  dimension: DimensionVector;
+  scale: Rational;
+  display: string;
+}
+
+const EXACT_UNIT_DIM_ALIASES: Record<string, DimensionVector> = {
+  d: TIME,
+  day: TIME,
+  hr: TIME,
+  yd: LENGTH,
+  mi: LENGTH,
+  µm: LENGTH,
+  µg: MASS,
+  µs: TIME,
+  GJ: ENERGY,
+  mbar: PRESSURE,
+};
+
+function lookupExactBaseUnit(rawSym: string, db?: QueryDB): { dimension: DimensionVector; scale: Rational } | null {
+  const sym = stripSurroundingQuotes(stripLeadingChars(rawSym.trim(), ":."));
+  const shortSym = (sym.includes("::") ? sym.split("::").pop()! : sym).split(".")[0]?.trim() ?? "";
+  if (!shortSym) return null;
+
+  if (shortSym.endsWith("²") || shortSym.endsWith("\u00B2")) {
+    const base = lookupExactBaseUnit(shortSym.slice(0, -1), db);
+    if (base) return { dimension: multiplyDimension(base.dimension, 2), scale: base.scale.pow(2) };
+  }
+  if (shortSym.endsWith("³") || shortSym.endsWith("\u00B3")) {
+    const base = lookupExactBaseUnit(shortSym.slice(0, -1), db);
+    if (base) return { dimension: multiplyDimension(base.dimension, 3), scale: base.scale.pow(3) };
+  }
+
+  const dim = KNOWN_DIMENSIONS[shortSym] ?? EXACT_UNIT_DIM_ALIASES[shortSym];
+  const scale = Object.prototype.hasOwnProperty.call(UNIT_EXACT_SI_SCALE, shortSym)
+    ? UNIT_EXACT_SI_SCALE[shortSym]!
+    : undefined;
+  if (dim && scale) {
+    return { dimension: dim, scale };
+  }
+
+  // Fallback: inspect stdlib `unitConversion` / `ConversionByConvention` / `MeasurementReferences` in QueryDB
+  if (db) {
+    const matches = db.byName(shortSym);
+    for (const m of matches) {
+      const text = db.cstText(m.startOffset, m.endOffset, m) ?? "";
+      const convMatch = text.match(
+        /unitConversion\s*(?:\(|=)\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)/,
+      );
+      if (convMatch) {
+        const factor = Rational.fromDecimalString(convMatch[1]!);
+        const refUnit = lookupExactBaseUnit(convMatch[2]!, undefined);
+        if (refUnit) {
+          return { dimension: refUnit.dimension, scale: factor.mul(refUnit.scale) };
+        }
+      }
+      // Support `ConversionByConvention` (`attribute :>> referenceUnit = ...; attribute :>> conversionFactor = ...;`)
+      let refUnitName: string | null = null;
+      let convFactorText: string | null = null;
+      for (const child of db.childrenOf(m.id)) {
+        const cText = db.cstText(child.startOffset, child.endOffset, child) ?? "";
+        const refM = cText.match(/referenceUnit\s*=\s*([A-Za-z_][A-Za-z0-9_:]*)/);
+        if (refM) refUnitName = refM[1]!;
+        const facM = cText.match(/conversionFactor\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/);
+        if (facM) convFactorText = facM[1]!;
+      }
+      if (!refUnitName || !convFactorText) {
+        const inlineRef = text.match(/referenceUnit\s*=\s*([A-Za-z_][A-Za-z0-9_:]*)/);
+        const inlineFac = text.match(/conversionFactor\s*=\s*([+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/);
+        if (inlineRef) refUnitName = inlineRef[1]!;
+        if (inlineFac) convFactorText = inlineFac[1]!;
+      }
+      if (refUnitName && convFactorText) {
+        const factor = Rational.fromDecimalString(convFactorText);
+        const refUnit = lookupExactBaseUnit(refUnitName, undefined);
+        if (refUnit) {
+          return { dimension: refUnit.dimension, scale: factor.mul(refUnit.scale) };
+        }
+      }
+      const resolvedDim = resolveTypeDimension(db, m);
+      if (resolvedDim && scale) {
+        return { dimension: resolvedDim, scale };
+      }
+    }
+  }
+  return null;
+}
+
+function evalExactUnitText(unitText: string, db?: QueryDB): { dimension: DimensionVector; scale: Rational } | null {
+  const s = unitText.trim();
+  if (!s) return null;
+
+  // Tokenize unit expression supporting `*`, `/`, `^`, `**`, `(`, `)`, integers, and unit symbols
+  const toks: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i]!;
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (s.startsWith("**", i)) {
+      toks.push("**");
+      i += 2;
+      continue;
+    }
+    if ("*/^()+-".includes(ch)) {
+      toks.push(ch);
+      i++;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const q = ch;
+      let j = i + 1;
+      while (j < s.length && s[j] !== q) j++;
+      toks.push(s.slice(i, j + 1));
+      i = j + 1;
+      continue;
+    }
+    let j = i;
+    while (j < s.length && !/[\s*/^()+-]/.test(s[j]!)) j++;
+    toks.push(s.slice(i, j));
+    i = j;
+  }
+
+  let pos = 0;
+  const peek = (): string | undefined => toks[pos];
+  const next = (): string | undefined => toks[pos++];
+
+  function parseMulDiv(): { dimension: DimensionVector; scale: Rational } | null {
+    let left = parsePow();
+    if (!left) return null;
+    while (peek() === "*" || peek() === "/") {
+      const op = next()!;
+      const right = parsePow();
+      if (!right) return null;
+      if (op === "*") {
+        left = {
+          dimension: addDimensions(left.dimension, right.dimension),
+          scale: left.scale.mul(right.scale),
+        };
+      } else {
+        if (right.scale.isZero()) return null;
+        left = {
+          dimension: subtractDimensions(left.dimension, right.dimension),
+          scale: left.scale.div(right.scale),
+        };
+      }
+    }
+    return left;
+  }
+
+  function parsePow(): { dimension: DimensionVector; scale: Rational } | null {
+    const base = parseAtom();
+    if (!base) return null;
+    if (peek() === "^" || peek() === "**") {
+      next();
+      let sign = 1;
+      if (peek() === "-") {
+        next();
+        sign = -1;
+      } else if (peek() === "+") {
+        next();
+      }
+      const expTok = next();
+      if (!expTok || !/^\d+$/.test(expTok)) return null;
+      const exp = sign * parseInt(expTok, 10);
+      return {
+        dimension: multiplyDimension(base.dimension, exp),
+        scale: base.scale.pow(exp),
+      };
+    }
+    return base;
+  }
+
+  function parseAtom(): { dimension: DimensionVector; scale: Rational } | null {
+    const t = peek();
+    if (!t) return null;
+    if (t === "(") {
+      next();
+      const inner = parseMulDiv();
+      if (peek() === ")") next();
+      return inner;
+    }
+    next();
+    if (/^\d+$/.test(t)) {
+      return { dimension: DIMENSIONLESS, scale: Rational.fromDecimalString(t) };
+    }
+    return lookupExactBaseUnit(t, db);
+  }
+
+  const res = parseMulDiv();
+  if (!res || pos < toks.length) return null;
+  return res;
+}
+
+/**
+ * Computes exact SI dimension vector and exact Rational scale factor from a unit CST node or unit text.
+ */
+export function computeExactUnitScale(
+  nodeOrText: SysmlCstNode | string | null | undefined,
+  db?: QueryDB,
+): ExactUnitInfo | null {
+  if (!nodeOrText) return null;
+  if (typeof nodeOrText === "string") {
+    const display = nodeOrText.trim();
+    const res = evalExactUnitText(display, db);
+    return res ? { ...res, display } : null;
+  }
+  const display = nodeOrText.text?.trim() ?? "";
+  if (!display) return null;
+  const res = evalExactUnitText(display, db);
+  return res ? { ...res, display } : null;
 }

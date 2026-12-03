@@ -89,6 +89,15 @@ export * from "./formal/event_grammar.js";
 export * from "./formal/hc4_contractor.js";
 export * from "./formal/ic3_engine.js";
 export * from "./formal/inductive_prover.js";
+export {
+  ExactLraSimplexSolver,
+  LraSimplexSolver,
+  type ExactLraCheckResult,
+  type ExactLraConstraint,
+  type LinearOp,
+  type LraCheckResult,
+  type LraConstraint,
+} from "./formal/lra_simplex.js";
 export * from "./formal/multidomain_coordinator.js";
 export * from "./formal/nlsat_solver.js";
 export * from "./formal/oracles/index.js";
@@ -96,6 +105,7 @@ export * from "./formal/polyglot_drift_checker.js";
 export * from "./formal/polyglot_higher_verifier.js";
 export * from "./formal/proof_cache.js";
 export * from "./formal/proof_manifest.js";
+export * from "./formal/rational.js";
 export * from "./formal/region_decomposer.js";
 export * from "./formal/relational_verifier.js";
 export * from "./formal/reliability/bdd_fault_tree.js";

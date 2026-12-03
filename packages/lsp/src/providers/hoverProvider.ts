@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Tree } from "@modelscript/dsl/utils";
-import { getSymbolDomain, LanguageDomainId } from "@modelscript/runtime";
+import { getSymbolDomain, LanguageDomainId, type QueryDB } from "@modelscript/runtime";
+import { formatSysML2Value, SysML2ModelEvaluator } from "@modelscript/sysml2";
 import { Connection, Hover, Range, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { resolveFeatureFlags, type LspContext } from "../lsp-context.js";
@@ -40,6 +41,7 @@ interface HoverQueryEngineLike {
   resolveEntry(id: number): HoverSymbolLike | null | undefined;
   resolvePolyglotSymbol?(name: string): number | null | undefined;
   physicalQuantityParity?(a: number, b: number): HoverParityReport | null | undefined;
+  toQueryDB?(): QueryDB;
 }
 
 interface HoverThreadElemLike {
@@ -796,6 +798,61 @@ export function registerHoverProvider(
               break;
             }
           }
+        }
+      }
+    }
+
+    // Enhance SysML v2 / KerML hover with exact-rational & SI-unit feature evaluation
+    if (document.uri.endsWith(".sysml") || document.uri.endsWith(".kerml") || plugin?.id === "sysml2") {
+      const sysmlQe =
+        validationService?.workspaceManager?.getQueryEngine?.("sysml2") ??
+        (plugin?.id === "sysml2" ? (plugin.queryEngine as HoverQueryEngineLike | undefined) : undefined);
+      if (sysmlQe && typeof sysmlQe.toQueryDB === "function") {
+        try {
+          const qdb = sysmlQe.toQueryDB();
+          const evaluator = new SysML2ModelEvaluator(qdb);
+          let targetSym: import("@modelscript/runtime").SymbolEntry | undefined;
+          let bestSpan = Number.POSITIVE_INFINITY;
+          for (const sym of qdb.allEntries()) {
+            if (sym.resourceId !== document.uri && sym.resourceId !== effectiveHoverUri) continue;
+            if (sym.kind !== "Usage") continue;
+            if (offset >= sym.startOffset && offset <= sym.endOffset) {
+              const span = sym.endOffset - sym.startOffset;
+              if (span < bestSpan) {
+                bestSpan = span;
+                targetSym = sym;
+              }
+            }
+          }
+          if (!targetSym) {
+            const qTok = extractQualifiedTokenAtOffset(text, offset);
+            const { token } = extractWordAtOffset(text, offset);
+            const resolved =
+              (qTok.token ? evaluator.resolveQualified(qTok.token) : null) ??
+              (token ? evaluator.resolveQualified(token) : null);
+            if (resolved && resolved.kind === "Usage") targetSym = resolved;
+          }
+          if (targetSym) {
+            const parentSym = targetSym.parentId !== null ? qdb.symbol(targetSym.parentId) : undefined;
+            const stack =
+              parentSym && parentSym.ruleName !== "Package" && parentSym.ruleName !== "LibraryPackage"
+                ? [parentSym]
+                : [];
+            const report = evaluator.evaluateFeatureReport(targetSym, evaluator.createContext(stack));
+            if (report.value.kind !== "undecided") {
+              if (!hoverRange) {
+                const { start: tokenStart, end: tokenEnd } = extractWordAtOffset(text, offset);
+                hoverRange = {
+                  start: document.positionAt(tokenStart),
+                  end: document.positionAt(tokenEnd),
+                };
+              }
+              const formattedVal = formatSysML2Value(report.value);
+              hoverContent += `\n\n---\n**Evaluated Value (Exact Rational / SI):** \`${formattedVal}\``;
+            }
+          }
+        } catch {
+          // Best-effort evaluation enrichment; keep base hover output on error.
         }
       }
     }

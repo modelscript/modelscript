@@ -4,7 +4,7 @@
  * ModelScript IEEE 1815 / DNP3 Language Definition.
  */
 
-import { cardDeckRules, choice, language, semanticToken } from "@modelscript/dsl";
+import { choice, jsonRules, language, optional, repeat, semanticToken, seq, xmlRules } from "@modelscript/dsl";
 import { processTelemetryStream } from "./analysis/telemetry-processor.js";
 import { lowerDnp3ToDae } from "./dae/dnp3-to-dae.js";
 import { canIndexDnp3, indexDnp3Document } from "./indexing.js";
@@ -12,6 +12,9 @@ import { lintDnp3Profile } from "./lints/index.js";
 import { parseDnp3 } from "./parser/dnp3-parser.js";
 import { writeDnp3Xml } from "./parser/dnp3-writer.js";
 import { dnp3PolyglotConfig } from "./tgg/index.js";
+
+const { Document: _xmlDoc, ...dnp3XmlRules } = xmlRules;
+const { Document: _jsonDoc, ...dnp3JsonRules } = jsonRules;
 
 export const dnp3Language = language({
   polyglot: dnp3PolyglotConfig,
@@ -156,38 +159,41 @@ export const dnp3Language = language({
       },
     },
   ],
-  extras: ($) => [/[ \t\r\n]+/, $["DeckComment"]!],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+  ],
   rules: {
-    ...cardDeckRules,
-    DeckToken: ($) =>
-      choice($["DeckKeyword"]!, $["DeckNumber"]!, $["DeckString"]!, $["DeckIdentifier"]!, $["DeckPunct"]!),
-    DeckKeyword: () =>
-      semanticToken(
-        "keyword",
-        choice(
-          "OUTSTATION",
-          "MASTER",
-          "ADDRESS",
-          "MASTER_ADDRESS",
-          "POINT",
-          "BI",
-          "BO",
-          "AI",
-          "AO",
-          "CI",
-          "CLASS",
-          "SCALE",
-          "OFFSET",
-          "DEADBAND",
-          "UNIT",
-          "VARIATION",
-        ),
+    Document: ($) => optional(choice(seq($["Element"]!, repeat($["Element"]!)), $["JsonValue"]!)),
+    ...dnp3XmlRules,
+    ...dnp3JsonRules,
+    SingleQuotedAttr: () => semanticToken("string", /'[^'<]*'/),
+    XmlName: () => /[A-Za-z_][A-Za-z0-9_.:-]*/,
+    AttrValue: ($) => choice($["JsonString"]!, $["SingleQuotedAttr"]!),
+    TextChunk: () => /[^<>"'=/\s{}[\]:,]+/,
+    Text: ($) =>
+      choice(
+        $["TextChunk"]!,
+        $["XmlName"]!,
+        $["JsonString"]!,
+        $["SingleQuotedAttr"]!,
+        $["JsonNumber"]!,
+        $["JsonBoolean"]!,
+        $["JsonNull"]!,
+        "=",
+        ">",
+        "/>",
+        "/",
+        '"',
+        "'",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
       ),
-    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
-    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
-    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
-    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
-    DeckComment: () => semanticToken("comment", /(?:\/\/|#)[^\r\n]*/),
   },
 });
 

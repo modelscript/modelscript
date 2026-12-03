@@ -2814,7 +2814,7 @@ export interface ApiPaths {
     get: {
       responses: {
         200: {
-          edition: "ce" | "ee";
+          edition: "ce" | "ee" | "fe";
           counts: {
             pendingReports: number;
             pendingDmca: number;
@@ -2853,7 +2853,7 @@ export interface ApiPaths {
     get: {
       responses: {
         200: {
-          edition: "ce" | "ee";
+          edition: "ce" | "ee" | "fe";
           uptimeSeconds: number;
           nodeVersion: string;
           memoryUsage: {
@@ -7308,7 +7308,7 @@ export interface ApiPaths {
       responses: {
         200: {
           tier: string;
-          edition: "ce" | "ee";
+          edition: "ce" | "ee" | "fe";
           airgapEnforced: boolean;
           capabilities: {
             userInvites: boolean;
@@ -13339,6 +13339,72 @@ export interface ApiPaths {
       };
     };
   };
+  "/api/v1/public-db/latest.db.gz": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/latest.db.gz.sha256": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/snapshots": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/snapshots/{fileName}": {
+    get: {
+      params: {
+        fileName: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/sponsors/quota": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/sponsors/webhook": {
+    post: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/api/v1/public-db/status": {
+    get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/api/v1/push/subscription": {
     delete: {
       responses: {
@@ -16595,7 +16661,7 @@ export interface ApiPaths {
           userCount: number;
           settings: Record<string, unknown>;
           preflight: Record<string, unknown>;
-          edition: "ce" | "ee";
+          edition: "ce" | "ee" | "fe";
           airgapEnforced: boolean;
           presets: Record<
             string,
@@ -16635,7 +16701,7 @@ export interface ApiPaths {
           userCount: number;
           settings: Record<string, unknown>;
           preflight: Record<string, unknown>;
-          edition: "ce" | "ee";
+          edition: "ce" | "ee" | "fe";
           airgapEnforced: boolean;
           presets: Record<
             string,

@@ -578,8 +578,8 @@ export class NativeRuntime {
   }
 }
 export const SYNTAX_NAMES =
-  typeof ["ERROR","/\\s/","\"<\"","\">\"","\";\"","\"{\"","\"}\"","\"public\"","\"private\"","\"protected\"","\"from\"","\"dependency\"","\",\"","\"to\"","\"comment\"","\"about\"","\"locale\"","\"doc\"","\"rep\"","\"language\"","\"#\"","\":\"","\"defined\"","\"by\"","\"metadata\"","\"@\"","\"ref\"","\":>>\"","\"redefines\"","\"def\"","\"package\"","\"standard\"","\"library\"","\"filter\"","\"alias\"","\"for\"","\"import\"","\"all\"","\"::\"","\"**\"","\"*\"","\"[\"","\"]\"","\":>\"","\"specializes\"","\"ordered\"","\"nonunique\"","\"subsets\"","\"subset\"","\"::>\"","\"references\"","\"reference\"","\"=>\"","\"crosses\"","\"redefine\"","\"..\"","\"variant\"","\"end\"","\"in\"","\"out\"","\"inout\"","\"derived\"","\"abstract\"","\"variation\"","\"constant\"","\"individual\"","\"snapshot\"","\"timeslice\"","\"=\"","\":=\"","\"default\"","\"attribute\"","\"enum\"","\"occurrence\"","\"item\"","\"part\"","\"port\"","\"~\"","\"connection\"","\"connect\"","\"(\"","\")\"","\"binding\"","\"bind\"","\"succession\"","\"first\"","\"then\"","\"if\"","\"interface\"","\"allocation\"","\"allocate\"","\"flow\"","\"of\"","\".\"","\"action\"","\"else\"","\"while\"","\"loop\"","\"until\"","\"merge\"","\"decide\"","\"join\"","\"fork\"","\"accept\"","\"via\"","\"send\"","\"assign\"","\"=:\"","\"perform\"","\"calc\"","\"return\"","\"constraint\"","\"assert\"","\"not\"","\"requirement\"","\"subject\"","\"assume\"","\"require\"","\"actor\"","\"stakeholder\"","\"satisfy\"","\"concern\"","\"case\"","\"analysis\"","\"verification\"","\"verify\"","\"objective\"","\"use\"","\"include\"","\"state\"","\"parallel\"","\"entry\"","\"do\"","\"exit\"","\"exhibit\"","\"transition\"","\"view\"","\"viewpoint\"","\"rendering\"","\"?\"","\"??\"","\"implies\"","\"|\"","\"or\"","\"xor\"","\"&\"","\"and\"","\"==\"","\"!=\"","\"===\"","\"!==\"","\"hastype\"","\"istype\"","\"@@\"","\"as\"","\"meta\"","\"<=\"","\">=\"","\"+\"","\"-\"","\"/\"","\"%\"","\"^\"","\"->\"","\".?\"","\"new\"","\"null\"","\"true\"","\"false\"","\"$\"","/[0-9]+/","/[0-9]+[eE][+-]?[0-9]+/","/[a-zA-Z_][a-zA-Z_0-9\\u00B2\\u00B3\\u00B9\\u2070-\\u2079]*/","/'(?:[^'\\\\]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\/\\*[^*]*\\*+([^/*][^*]*\\*+)*\\//","/\\/\\/[^\\r\\n]*/","RootNamespace","_PackageBodyElement","_Identification","_RelationshipBody","VisibilityIndicator","_OptVisibility","_OptEmptySuccession","_OptPrefixMetadataMembers","_OptUsageModifiers","_OptFrom","Dependency","Annotation","OwnedAnnotation","AnnotatingMember","_AnnotatingElement","Comment","Documentation","TextualRepresentation","_OptShortName","PrefixMetadataAnnotation","PrefixMetadataMember","PrefixMetadataUsage","_OptMetadataDecl","MetadataUsage","MetadataTyping","_MetadataBody","MetadataBodyUsageMember","_OptRef","MetadataBodyUsage","MetadataDefinition","Package","LibraryPackage","_PackageBody","PackageMember","ElementFilterMember","AliasMember","_ImportPrefix","Import","MembershipImport","_ImportedMembership","NamespaceImport","_ImportedNamespace","FilterPackage","FilterPackageImport","FilterPackageMembershipImport","FilterPackageNamespaceImport","FilterPackageMember","_DefinitionElement","_UsageElement","_NonOccurrenceUsageElement","_OccurrenceUsageElement","_StructureUsageElement","_BehaviorUsageElement","_SubclassificationPart","OwnedSubclassification","_FeatureDeclaration","_FeatureSpecializationPart","_MultiplicityPart","_FeatureSpecialization","_Typings","_Subsettings","_References","_Crosses","_Redefinitions","FeatureTyping","OwnedFeatureTyping","OwnedSubsetting","OwnedReferenceSubsetting","OwnedCrossSubsetting","OwnedRedefinition","OwnedMultiplicity","MultiplicityRange","MultiplicityExpressionMember","_Definition","_DefinitionBody","_DefinitionBodyItem","DefinitionMember","VariantUsageMember","NonOccurrenceUsageMember","OccurrenceUsageMember","_usage_modifier","_UsageDeclaration","_UsageCompletion","_Usage","_ValuePart","FeatureValue","DefaultReferenceUsage","ReferenceUsage","AttributeDefinition","AttributeUsage","EnumerationDefinition","_EnumerationBody","EnumerationUsageMember","EnumeratedValue","EnumerationUsage","OccurrenceDefinition","OccurrenceUsage","ItemDefinition","ItemUsage","PartDefinition","PartUsage","PortDefinition","PortUsage","ConjugatedPortTyping","ConnectorEndMember","_OptConnectorEndName","ConnectorEnd","ConnectionDefinition","ConnectionUsage","_ConnectorPart","_BinaryConnectorPart","_NaryConnectorPart","BindingConnectorAsUsage","_OptSuccessionDecl","SuccessionAsUsage","InterfaceDefinition","InterfaceUsage","AllocationDefinition","AllocationUsage","FlowDefinition","FlowUsage","SuccessionFlowUsage","PayloadFeatureMember","PayloadFeature","FlowEndMember","_OptRefSubDot","FlowEnd","FlowFeatureMember","FlowFeature","ActionDefinition","_ActionBody","_ActionBodyItem","EmptySuccessionMember","MultiplicitySourceEnd","ActionNodeMember","_OptActionPrefix","_ActionNode","IfNode","ActionBodyParameter","WhileLoopNode","ForLoopNode","ForVariableDeclaration","ControlNode","MergeNode","DecisionNode","JoinNode","ForkNode","ActionUsage","AcceptActionNode","SendActionNode","AssignActionNode","PerformActionUsage","CalculationDefinition","_CalculationBody","_ParameterList","ParameterMember","ReturnParameterMember","ResultExpressionMember","CalculationUsage","ConstraintDefinition","ConstraintUsage","AssertConstraintUsage","RequirementDefinition","_RequirementBody","_RequirementBodyItem","SubjectMember","SubjectUsage","RequirementConstraintMember","RequirementConstraintUsage","ActorMember","ActorUsage","StakeholderMember","StakeholderUsage","RequirementUsage","SatisfyRequirementUsage","ConcernDefinition","ConcernUsage","CaseDefinition","_CaseBody","CaseUsage","AnalysisCaseDefinition","AnalysisCaseUsage","VerificationCaseDefinition","VerificationCaseUsage","_VerificationBody","_VerificationBodyItem","VerifyRequirementUsageMember","VerifyRequirementUsage","ObjectiveMember","ObjectiveRequirementUsage","UseCaseDefinition","UseCaseUsage","IncludeUseCaseUsage","StateDefinition","_StateBodyItem","EntryActionMember","DoActionMember","ExitActionMember","StateActionUsage","StateUsage","ExhibitStateUsage","TransitionUsageMember","TransitionUsage","ViewDefinition","ViewUsage","ViewpointDefinition","ViewpointUsage","RenderingDefinition","RenderingUsage","OwnedExpressionMember","OwnedExpression","_Expression","OwnedExpressionReference","ConditionalExpression","_NullCoalescingTail","NullCoalescingExpression","ImpliesExpressionReference","ImpliesExpressionMember","_ImpliesTail","ImpliesExpression","OrExpressionReference","OrExpressionMember","_OrTail","OrExpression","XorExpressionReference","XorExpressionMember","_XorTail","XorExpression","_AndTail","AndExpression","EqualityExpressionReference","EqualityExpressionMember","EqualityExpression","EqualityOperator","ClassificationExpression","ClassificationTestOperator","MetadataReference","TypeReferenceMember","TypeResultMember","TypeReference","ReferenceTyping","RelationalExpression","RelationalOperator","RangeExpression","AdditiveExpression","AdditiveOperator","MultiplicativeExpression","MultiplicativeOperator","ExponentiationExpression","ExponentiationOperator","UnaryExpression","UnaryOperator","ExtentExpression","_postfix_operation","_LitOrRef","MeasurementExpression","_UnitExpression","UnitBinaryExpression","UnitExponentExpression","_UnitPrimaryExpression","PrimaryExpression","FunctionReferenceExpression","FunctionReferenceMember","FunctionReference","FeatureChainMember","OwnedFeatureChain","_BaseExpression","BodyExpression","ExpressionBodyMember","ExpressionBody","SequenceExpression","FeatureReferenceExpression","FeatureReferenceMember","ElementReferenceMember","InvocationExpression","ConstructorExpression","ConstructorResultMember","ConstructorResult","InstantiatedTypeMember","_FeatureChain","OwnedFeatureChaining","_ArgumentList","_PositionalArgumentList","ArgumentMember","Argument","_NamedArgumentList","NamedArgumentMember","NamedArgument","ParameterRedefinition","ArgumentValue","NullExpression","_LiteralExpression","LiteralBoolean","BooleanValue","LiteralString","LiteralInteger","LiteralReal","RealValue","Name","GlobalQualification","Qualification","QualifiedName","_START","__PackageBodyElement*","_(PackageMember | ElementFilterMember | A_27a8ae4e","_Name?","_((\"<\" Name \">\" Name?) | Name)","_(\";\" | (\"{\" OwnedAnnotation* \"}\"))","_OwnedAnnotation*","_(\"public\" | \"private\" | \"protected\")","_VisibilityIndicator?","_EmptySuccessionMember?","_PrefixMetadataMember*","__usage_modifier*","__Identification?","_(_Identification? \"from\")?","_PrefixMetadataAnnotation*","_(\",\" QualifiedName)*","_(\",\" QualifiedName)*_1","_(Comment | Documentation | TextualRepres_0a13afbf","_(\",\" Annotation)*","_(\"about\" Annotation (\",\" Annotation)*)?","_(\"locale\" STRING_VALUE)?","_(REGULAR_COMMENT | STRING_VALUE)","_(REGULAR_COMMENT | STRING_VALUE)?","_((\"comment\" _Identification? (\"about\" An_29799de2","_\";\"?","_((\"doc\" _Identification? (\"locale\" STRIN_c29d9466","_(\"rep\" _Identification?)?","_(\"<\" Name \">\")?","_(\":\" | (\"defined\" \"by\"))","_(\":\" | (\"defined\" \"by\"))?","_((_Identification (\":\" | (\"defined\" \"by\"_5e5a2fb7","_((_Identification (\":\" | (\"defined\" \"by\"_0ff8d318","_(\"metadata\" | \"@\")","_(\";\" | (\"{\" (DefinitionMember | Metadata_7f7dd01b","_(DefinitionMember | MetadataBodyUsageMem_97d954d0","_(DefinitionMember | MetadataBodyUsageMem_0520c58e","_\"ref\"?","_(\":>>\" | \"redefines\")","_(\":>>\" | \"redefines\")?","__FeatureSpecializationPart?","__ValuePart?","__Identification?_1","_\"standard\"?","_(\";\" | (\"{\" _PackageBodyElement* \"}\"))","_(_DefinitionElement | _UsageElement)","_(\"<\" Name \">\")?_1","_Name?_1","_\"all\"?","_(MembershipImport | NamespaceImport)","_(\"::\" \"**\")?","_(_ImportedNamespace | FilterPackage)","_FilterPackageMember+","_(FilterPackageMembershipImport | FilterP_7a609cbd","_(Package | LibraryPackage | Dependency |_0bf8855f","_(_NonOccurrenceUsageElement | _Occurrenc_3e4805f1","_(DefaultReferenceUsage | ReferenceUsage _2ddc0e91","_(_StructureUsageElement | _BehaviorUsageElement)","_(OccurrenceUsage | ItemUsage | PartUsage_df5681fe","_(ActionUsage | CalculationUsage | StateU_dbc84088","_(\":>\" | \"specializes\")","_(\",\" OwnedSubclassification)*","_((_Identification _FeatureSpecialization_a80ec404","_(_FeatureSpecialization | _MultiplicityPart)","_(_FeatureSpecialization | _MultiplicityPart)+","_(OwnedMultiplicity | (OwnedMultiplicity?_ab087de1","_OwnedMultiplicity?","_\"nonunique\"?","_((\"ordered\" \"nonunique\"?) | (\"nonunique\"_5c5f5bb0","_\"ordered\"?","_(_Typings | _Subsettings | _References |_3376d6eb","_(\",\" FeatureTyping)*","_(\":>\" | \"subsets\" | \"subset\")","_(\",\" OwnedSubsetting)*","_(\"::>\" | \"references\" | \"reference\")","_(\"=>\" | \"crosses\")","_(\":>>\" | \"redefines\" | \"redefine\")","_(\",\" OwnedRedefinition)*","_(OwnedFeatureTyping | ConjugatedPortTyping)","_(QualifiedName | OwnedFeatureChain)","_(QualifiedName | OwnedFeatureChain)_1","_(QualifiedName | OwnedFeatureChain)_2","_(QualifiedName | OwnedFeatureChain)_3","_(QualifiedName | OwnedFeatureChain)_4","_(\"..\" MultiplicityExpressionMember)?","_(_LiteralExpression | FeatureReferenceEx_26767539","__Identification?_2","__SubclassificationPart?","_(\";\" | (\"{\" _DefinitionBodyItem* \"}\"))","__DefinitionBodyItem*","_(DefinitionMember | VariantUsageMember |_d0ec56c3","_(\"end\" | \"in\" | \"out\" | \"inout\" | \"deriv_ad4ac787","__UsageDeclaration?","_(\"=\" | \":=\" | (\"default\" (\"=\" | \":=\")?))","_(\"=\" | \":=\")","_(\"=\" | \":=\")?","_(\";\" | (\"{\" (AnnotatingMember | Enumerat_4425a5a8","_(AnnotatingMember | EnumerationUsageMember)","_(AnnotatingMember | EnumerationUsageMember)*","_\"enum\"?","_(\"::>\" | \"references\")","_(Name (\"::>\" | \"references\"))?","_OwnedMultiplicity?_1","_(\"connect\" _ConnectorPart)?","_((\"connection\" _UsageDeclaration? _Value_c51089d9","_(_BinaryConnectorPart | _NaryConnectorPart)","_(\",\" ConnectorEndMember)*","_(\"binding\" _UsageDeclaration?)?","_(\"succession\" _UsageDeclaration?)?","_\"first\"?","_(\"if\" OwnedExpression)?","_(\"allocate\" _ConnectorPart)?","_((\"allocation\" _UsageDeclaration? (\"allo_cab94563","_((FlowEndMember \"to\" FlowEndMember) | (__8b5d55f4","_(\"of\" PayloadFeatureMember)?","_(\"from\" FlowEndMember \"to\" FlowEndMember)?","_((_Identification? _FeatureSpecializatio_7bdfda61","_(OwnedReferenceSubsetting \".\")?","__ParameterList?","_(\";\" | (\"{\" _ActionBodyItem* \"}\"))","__ActionBodyItem*","_(Import | AliasMember | DefinitionMember_93b548b3","_(\"action\" _UsageDeclaration?)?","_(IfNode | WhileLoopNode | ForLoopNode | _92d978d7","_(ActionBodyParameter | IfNode)","_(\"else\" (ActionBodyParameter | IfNode))?","_((\"while\" OwnedExpression) | \"loop\")","_(\"until\" OwnedExpression \";\")?","_(MergeNode | DecisionNode | JoinNode | ForkNode)","_(\"via\" OwnedReferenceSubsetting)?","_(\"to\" OwnedExpression)?","_((OwnedExpression \":=\" OwnedExpression) _14b03b06","_((OwnedReferenceSubsetting _FeatureSpeci_940e4e3b","_(\";\" | (\"{\" (_ActionBodyItem | ReturnPar_9e0b235a","_(_ActionBodyItem | ReturnParameterMember)","_(_ActionBodyItem | ReturnParameterMember)*","_ResultExpressionMember?","_(\",\" ParameterMember)*","_(ParameterMember (\",\" ParameterMember)*)?","_\"not\"?","_((OwnedReferenceSubsetting _FeatureSpeci_2cacb0f2","_(\";\" | (\"{\" _RequirementBodyItem* \"}\"))","__RequirementBodyItem*","_(_DefinitionBodyItem | SubjectMember | R_648ae186","_(\"assume\" | \"require\")","__FeatureSpecialization*","_((OwnedReferenceSubsetting _FeatureSpeci_58611926","_\"constraint\"?","_\"assert\"?","_((OwnedReferenceSubsetting _FeatureSpeci_c3f6ebaa","_(\"by\" OwnedReferenceSubsetting)?","_(\";\" | (\"{\" (_ActionBodyItem | SubjectMe_f085546f","_(_ActionBodyItem | SubjectMember | Actor_54ecea9a","_(_ActionBodyItem | SubjectMember | Actor_60f57310","_(\";\" | (\"{\" _VerificationBodyItem* Resul_d56fdc5b","__VerificationBodyItem*","_(_ActionBodyItem | VerifyRequirementUsag_d99fdf43","_((OwnedReferenceSubsetting _FeatureSpeci_2a5debe0","_(\";\" | (\"parallel\"? \"{\" _StateBodyItem* \"}\"))","_\"parallel\"?","__StateBodyItem*","_(Import | AliasMember | DefinitionMember_dc0d4857","_(\"then\" ConnectorEndMember \";\")?","_(\";\" | (_UsageDeclaration? _ValuePart? __e06b7bd6","_((OwnedReferenceSubsetting _FeatureSpeci_a886f140","_(_UsageDeclaration? \"first\")?","_(\"accept\" PayloadFeatureMember)?","_(\"do\" StateActionUsage)?","_(\";\" | (\"{\" (_DefinitionBodyItem | Eleme_72e83fa8","_(_DefinitionBodyItem | ElementFilterMember)","_(_DefinitionBodyItem | ElementFilterMember)*","_(ConditionalExpression | NullCoalescingE_8bca3c8f","_\"??\"","_(\"??\" ImpliesExpressionReference)+","_\"implies\"","_(\"implies\" ImpliesExpressionReference)+","_\"|\"","_((\"|\" _Expression) | (\"or\" XorExpression_48dd5c1c","_\"or\"","_((\"|\" _Expression) | (\"or\" XorExpression_eb782a95","_\"xor\"","_(\"xor\" _Expression)+","_\"&\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_2f3f9807","_\"and\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_8d1c8d44","_(EqualityOperator _Expression)+","_(\"==\" | \"!=\" | \"===\" | \"!==\")","_((ClassificationTestOperator TypeReferen_9d16b665","_((_Expression ((ClassificationTestOperat_4bc10124","_(\"hastype\" | \"istype\" | \"@\")","MetaClassificationTestOperator","CastOperator","MetaCastOperator","_(RelationalOperator _Expression)+","_(\"<\" | \">\" | \"<=\" | \">=\")","_(AdditiveOperator _Expression)+","_(\"+\" | \"-\")","_(MultiplicativeOperator _Expression)+","_(\"*\" | \"/\" | \"%\")","_(\"**\" | \"^\")","_(\"+\" | \"-\" | \"~\" | \"not\")","_((\"#\" \"(\" SequenceExpression \")\") | (\"[\"_a1e4855a","_(BodyExpression | FunctionReferenceExpre_c9930080","_(_LiteralExpression | FeatureReferenceEx_26767539_1","_(UnitBinaryExpression | UnitExponentExpr_28b453a1","_(\"*\" | \"/\")","_(\"^\" | \"**\")","_(LiteralInteger | (\"-\" LiteralInteger))","_(FeatureReferenceExpression | (\"(\" _Unit_49c7d010","__postfix_operation*","_((_BaseExpression (\".\" FeatureChainMembe_a1182a25","__postfix_operation+","_(NullExpression | _LiteralExpression | F_f15de4f3","_(\",\" | (\",\" SequenceExpression))","_(\",\" | (\",\" SequenceExpression))?","_(QualifiedName | OwnedFeatureChain)_5","_(\".\" OwnedFeatureChaining)+","_(_PositionalArgumentList | _NamedArgumentList)","_(_PositionalArgumentList | _NamedArgumentList)?","_(\",\" ArgumentMember)*","_(\",\" NamedArgumentMember)*","_(\"null\" | (\"(\" \")\"))","_(LiteralBoolean | LiteralString | Litera_de1646ae","_(\"true\" | \"false\")","_DECIMAL_VALUE?","_(DECIMAL_VALUE | EXP_VALUE)","_((DECIMAL_VALUE? \".\" (DECIMAL_VALUE | EX_9be90db7","LiteralInfinity","_(ID | UNRESTRICTED_NAME)","_GlobalQualification?","_((GlobalQualification? Name) | (Qualifie_ddc789f7","DECIMAL_VALUE","EXP_VALUE","ID","UNRESTRICTED_NAME","STRING_VALUE","REGULAR_COMMENT","ML_NOTE","SL_NOTE","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
-    ? ["ERROR","/\\s/","\"<\"","\">\"","\";\"","\"{\"","\"}\"","\"public\"","\"private\"","\"protected\"","\"from\"","\"dependency\"","\",\"","\"to\"","\"comment\"","\"about\"","\"locale\"","\"doc\"","\"rep\"","\"language\"","\"#\"","\":\"","\"defined\"","\"by\"","\"metadata\"","\"@\"","\"ref\"","\":>>\"","\"redefines\"","\"def\"","\"package\"","\"standard\"","\"library\"","\"filter\"","\"alias\"","\"for\"","\"import\"","\"all\"","\"::\"","\"**\"","\"*\"","\"[\"","\"]\"","\":>\"","\"specializes\"","\"ordered\"","\"nonunique\"","\"subsets\"","\"subset\"","\"::>\"","\"references\"","\"reference\"","\"=>\"","\"crosses\"","\"redefine\"","\"..\"","\"variant\"","\"end\"","\"in\"","\"out\"","\"inout\"","\"derived\"","\"abstract\"","\"variation\"","\"constant\"","\"individual\"","\"snapshot\"","\"timeslice\"","\"=\"","\":=\"","\"default\"","\"attribute\"","\"enum\"","\"occurrence\"","\"item\"","\"part\"","\"port\"","\"~\"","\"connection\"","\"connect\"","\"(\"","\")\"","\"binding\"","\"bind\"","\"succession\"","\"first\"","\"then\"","\"if\"","\"interface\"","\"allocation\"","\"allocate\"","\"flow\"","\"of\"","\".\"","\"action\"","\"else\"","\"while\"","\"loop\"","\"until\"","\"merge\"","\"decide\"","\"join\"","\"fork\"","\"accept\"","\"via\"","\"send\"","\"assign\"","\"=:\"","\"perform\"","\"calc\"","\"return\"","\"constraint\"","\"assert\"","\"not\"","\"requirement\"","\"subject\"","\"assume\"","\"require\"","\"actor\"","\"stakeholder\"","\"satisfy\"","\"concern\"","\"case\"","\"analysis\"","\"verification\"","\"verify\"","\"objective\"","\"use\"","\"include\"","\"state\"","\"parallel\"","\"entry\"","\"do\"","\"exit\"","\"exhibit\"","\"transition\"","\"view\"","\"viewpoint\"","\"rendering\"","\"?\"","\"??\"","\"implies\"","\"|\"","\"or\"","\"xor\"","\"&\"","\"and\"","\"==\"","\"!=\"","\"===\"","\"!==\"","\"hastype\"","\"istype\"","\"@@\"","\"as\"","\"meta\"","\"<=\"","\">=\"","\"+\"","\"-\"","\"/\"","\"%\"","\"^\"","\"->\"","\".?\"","\"new\"","\"null\"","\"true\"","\"false\"","\"$\"","/[0-9]+/","/[0-9]+[eE][+-]?[0-9]+/","/[a-zA-Z_][a-zA-Z_0-9\\u00B2\\u00B3\\u00B9\\u2070-\\u2079]*/","/'(?:[^'\\\\]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\/\\*[^*]*\\*+([^/*][^*]*\\*+)*\\//","/\\/\\/[^\\r\\n]*/","RootNamespace","_PackageBodyElement","_Identification","_RelationshipBody","VisibilityIndicator","_OptVisibility","_OptEmptySuccession","_OptPrefixMetadataMembers","_OptUsageModifiers","_OptFrom","Dependency","Annotation","OwnedAnnotation","AnnotatingMember","_AnnotatingElement","Comment","Documentation","TextualRepresentation","_OptShortName","PrefixMetadataAnnotation","PrefixMetadataMember","PrefixMetadataUsage","_OptMetadataDecl","MetadataUsage","MetadataTyping","_MetadataBody","MetadataBodyUsageMember","_OptRef","MetadataBodyUsage","MetadataDefinition","Package","LibraryPackage","_PackageBody","PackageMember","ElementFilterMember","AliasMember","_ImportPrefix","Import","MembershipImport","_ImportedMembership","NamespaceImport","_ImportedNamespace","FilterPackage","FilterPackageImport","FilterPackageMembershipImport","FilterPackageNamespaceImport","FilterPackageMember","_DefinitionElement","_UsageElement","_NonOccurrenceUsageElement","_OccurrenceUsageElement","_StructureUsageElement","_BehaviorUsageElement","_SubclassificationPart","OwnedSubclassification","_FeatureDeclaration","_FeatureSpecializationPart","_MultiplicityPart","_FeatureSpecialization","_Typings","_Subsettings","_References","_Crosses","_Redefinitions","FeatureTyping","OwnedFeatureTyping","OwnedSubsetting","OwnedReferenceSubsetting","OwnedCrossSubsetting","OwnedRedefinition","OwnedMultiplicity","MultiplicityRange","MultiplicityExpressionMember","_Definition","_DefinitionBody","_DefinitionBodyItem","DefinitionMember","VariantUsageMember","NonOccurrenceUsageMember","OccurrenceUsageMember","_usage_modifier","_UsageDeclaration","_UsageCompletion","_Usage","_ValuePart","FeatureValue","DefaultReferenceUsage","ReferenceUsage","AttributeDefinition","AttributeUsage","EnumerationDefinition","_EnumerationBody","EnumerationUsageMember","EnumeratedValue","EnumerationUsage","OccurrenceDefinition","OccurrenceUsage","ItemDefinition","ItemUsage","PartDefinition","PartUsage","PortDefinition","PortUsage","ConjugatedPortTyping","ConnectorEndMember","_OptConnectorEndName","ConnectorEnd","ConnectionDefinition","ConnectionUsage","_ConnectorPart","_BinaryConnectorPart","_NaryConnectorPart","BindingConnectorAsUsage","_OptSuccessionDecl","SuccessionAsUsage","InterfaceDefinition","InterfaceUsage","AllocationDefinition","AllocationUsage","FlowDefinition","FlowUsage","SuccessionFlowUsage","PayloadFeatureMember","PayloadFeature","FlowEndMember","_OptRefSubDot","FlowEnd","FlowFeatureMember","FlowFeature","ActionDefinition","_ActionBody","_ActionBodyItem","EmptySuccessionMember","MultiplicitySourceEnd","ActionNodeMember","_OptActionPrefix","_ActionNode","IfNode","ActionBodyParameter","WhileLoopNode","ForLoopNode","ForVariableDeclaration","ControlNode","MergeNode","DecisionNode","JoinNode","ForkNode","ActionUsage","AcceptActionNode","SendActionNode","AssignActionNode","PerformActionUsage","CalculationDefinition","_CalculationBody","_ParameterList","ParameterMember","ReturnParameterMember","ResultExpressionMember","CalculationUsage","ConstraintDefinition","ConstraintUsage","AssertConstraintUsage","RequirementDefinition","_RequirementBody","_RequirementBodyItem","SubjectMember","SubjectUsage","RequirementConstraintMember","RequirementConstraintUsage","ActorMember","ActorUsage","StakeholderMember","StakeholderUsage","RequirementUsage","SatisfyRequirementUsage","ConcernDefinition","ConcernUsage","CaseDefinition","_CaseBody","CaseUsage","AnalysisCaseDefinition","AnalysisCaseUsage","VerificationCaseDefinition","VerificationCaseUsage","_VerificationBody","_VerificationBodyItem","VerifyRequirementUsageMember","VerifyRequirementUsage","ObjectiveMember","ObjectiveRequirementUsage","UseCaseDefinition","UseCaseUsage","IncludeUseCaseUsage","StateDefinition","_StateBodyItem","EntryActionMember","DoActionMember","ExitActionMember","StateActionUsage","StateUsage","ExhibitStateUsage","TransitionUsageMember","TransitionUsage","ViewDefinition","ViewUsage","ViewpointDefinition","ViewpointUsage","RenderingDefinition","RenderingUsage","OwnedExpressionMember","OwnedExpression","_Expression","OwnedExpressionReference","ConditionalExpression","_NullCoalescingTail","NullCoalescingExpression","ImpliesExpressionReference","ImpliesExpressionMember","_ImpliesTail","ImpliesExpression","OrExpressionReference","OrExpressionMember","_OrTail","OrExpression","XorExpressionReference","XorExpressionMember","_XorTail","XorExpression","_AndTail","AndExpression","EqualityExpressionReference","EqualityExpressionMember","EqualityExpression","EqualityOperator","ClassificationExpression","ClassificationTestOperator","MetadataReference","TypeReferenceMember","TypeResultMember","TypeReference","ReferenceTyping","RelationalExpression","RelationalOperator","RangeExpression","AdditiveExpression","AdditiveOperator","MultiplicativeExpression","MultiplicativeOperator","ExponentiationExpression","ExponentiationOperator","UnaryExpression","UnaryOperator","ExtentExpression","_postfix_operation","_LitOrRef","MeasurementExpression","_UnitExpression","UnitBinaryExpression","UnitExponentExpression","_UnitPrimaryExpression","PrimaryExpression","FunctionReferenceExpression","FunctionReferenceMember","FunctionReference","FeatureChainMember","OwnedFeatureChain","_BaseExpression","BodyExpression","ExpressionBodyMember","ExpressionBody","SequenceExpression","FeatureReferenceExpression","FeatureReferenceMember","ElementReferenceMember","InvocationExpression","ConstructorExpression","ConstructorResultMember","ConstructorResult","InstantiatedTypeMember","_FeatureChain","OwnedFeatureChaining","_ArgumentList","_PositionalArgumentList","ArgumentMember","Argument","_NamedArgumentList","NamedArgumentMember","NamedArgument","ParameterRedefinition","ArgumentValue","NullExpression","_LiteralExpression","LiteralBoolean","BooleanValue","LiteralString","LiteralInteger","LiteralReal","RealValue","Name","GlobalQualification","Qualification","QualifiedName","_START","__PackageBodyElement*","_(PackageMember | ElementFilterMember | A_27a8ae4e","_Name?","_((\"<\" Name \">\" Name?) | Name)","_(\";\" | (\"{\" OwnedAnnotation* \"}\"))","_OwnedAnnotation*","_(\"public\" | \"private\" | \"protected\")","_VisibilityIndicator?","_EmptySuccessionMember?","_PrefixMetadataMember*","__usage_modifier*","__Identification?","_(_Identification? \"from\")?","_PrefixMetadataAnnotation*","_(\",\" QualifiedName)*","_(\",\" QualifiedName)*_1","_(Comment | Documentation | TextualRepres_0a13afbf","_(\",\" Annotation)*","_(\"about\" Annotation (\",\" Annotation)*)?","_(\"locale\" STRING_VALUE)?","_(REGULAR_COMMENT | STRING_VALUE)","_(REGULAR_COMMENT | STRING_VALUE)?","_((\"comment\" _Identification? (\"about\" An_29799de2","_\";\"?","_((\"doc\" _Identification? (\"locale\" STRIN_c29d9466","_(\"rep\" _Identification?)?","_(\"<\" Name \">\")?","_(\":\" | (\"defined\" \"by\"))","_(\":\" | (\"defined\" \"by\"))?","_((_Identification (\":\" | (\"defined\" \"by\"_5e5a2fb7","_((_Identification (\":\" | (\"defined\" \"by\"_0ff8d318","_(\"metadata\" | \"@\")","_(\";\" | (\"{\" (DefinitionMember | Metadata_7f7dd01b","_(DefinitionMember | MetadataBodyUsageMem_97d954d0","_(DefinitionMember | MetadataBodyUsageMem_0520c58e","_\"ref\"?","_(\":>>\" | \"redefines\")","_(\":>>\" | \"redefines\")?","__FeatureSpecializationPart?","__ValuePart?","__Identification?_1","_\"standard\"?","_(\";\" | (\"{\" _PackageBodyElement* \"}\"))","_(_DefinitionElement | _UsageElement)","_(\"<\" Name \">\")?_1","_Name?_1","_\"all\"?","_(MembershipImport | NamespaceImport)","_(\"::\" \"**\")?","_(_ImportedNamespace | FilterPackage)","_FilterPackageMember+","_(FilterPackageMembershipImport | FilterP_7a609cbd","_(Package | LibraryPackage | Dependency |_0bf8855f","_(_NonOccurrenceUsageElement | _Occurrenc_3e4805f1","_(DefaultReferenceUsage | ReferenceUsage _2ddc0e91","_(_StructureUsageElement | _BehaviorUsageElement)","_(OccurrenceUsage | ItemUsage | PartUsage_df5681fe","_(ActionUsage | CalculationUsage | StateU_dbc84088","_(\":>\" | \"specializes\")","_(\",\" OwnedSubclassification)*","_((_Identification _FeatureSpecialization_a80ec404","_(_FeatureSpecialization | _MultiplicityPart)","_(_FeatureSpecialization | _MultiplicityPart)+","_(OwnedMultiplicity | (OwnedMultiplicity?_ab087de1","_OwnedMultiplicity?","_\"nonunique\"?","_((\"ordered\" \"nonunique\"?) | (\"nonunique\"_5c5f5bb0","_\"ordered\"?","_(_Typings | _Subsettings | _References |_3376d6eb","_(\",\" FeatureTyping)*","_(\":>\" | \"subsets\" | \"subset\")","_(\",\" OwnedSubsetting)*","_(\"::>\" | \"references\" | \"reference\")","_(\"=>\" | \"crosses\")","_(\":>>\" | \"redefines\" | \"redefine\")","_(\",\" OwnedRedefinition)*","_(OwnedFeatureTyping | ConjugatedPortTyping)","_(QualifiedName | OwnedFeatureChain)","_(QualifiedName | OwnedFeatureChain)_1","_(QualifiedName | OwnedFeatureChain)_2","_(QualifiedName | OwnedFeatureChain)_3","_(QualifiedName | OwnedFeatureChain)_4","_(\"..\" MultiplicityExpressionMember)?","_(_LiteralExpression | FeatureReferenceEx_26767539","__Identification?_2","__SubclassificationPart?","_(\";\" | (\"{\" _DefinitionBodyItem* \"}\"))","__DefinitionBodyItem*","_(DefinitionMember | VariantUsageMember |_d0ec56c3","_(\"end\" | \"in\" | \"out\" | \"inout\" | \"deriv_ad4ac787","__UsageDeclaration?","_(\"=\" | \":=\" | (\"default\" (\"=\" | \":=\")?))","_(\"=\" | \":=\")","_(\"=\" | \":=\")?","_(\";\" | (\"{\" (AnnotatingMember | Enumerat_4425a5a8","_(AnnotatingMember | EnumerationUsageMember)","_(AnnotatingMember | EnumerationUsageMember)*","_\"enum\"?","_(\"::>\" | \"references\")","_(Name (\"::>\" | \"references\"))?","_OwnedMultiplicity?_1","_(\"connect\" _ConnectorPart)?","_((\"connection\" _UsageDeclaration? _Value_c51089d9","_(_BinaryConnectorPart | _NaryConnectorPart)","_(\",\" ConnectorEndMember)*","_(\"binding\" _UsageDeclaration?)?","_(\"succession\" _UsageDeclaration?)?","_\"first\"?","_(\"if\" OwnedExpression)?","_(\"allocate\" _ConnectorPart)?","_((\"allocation\" _UsageDeclaration? (\"allo_cab94563","_((FlowEndMember \"to\" FlowEndMember) | (__8b5d55f4","_(\"of\" PayloadFeatureMember)?","_(\"from\" FlowEndMember \"to\" FlowEndMember)?","_((_Identification? _FeatureSpecializatio_7bdfda61","_(OwnedReferenceSubsetting \".\")?","__ParameterList?","_(\";\" | (\"{\" _ActionBodyItem* \"}\"))","__ActionBodyItem*","_(Import | AliasMember | DefinitionMember_93b548b3","_(\"action\" _UsageDeclaration?)?","_(IfNode | WhileLoopNode | ForLoopNode | _92d978d7","_(ActionBodyParameter | IfNode)","_(\"else\" (ActionBodyParameter | IfNode))?","_((\"while\" OwnedExpression) | \"loop\")","_(\"until\" OwnedExpression \";\")?","_(MergeNode | DecisionNode | JoinNode | ForkNode)","_(\"via\" OwnedReferenceSubsetting)?","_(\"to\" OwnedExpression)?","_((OwnedExpression \":=\" OwnedExpression) _14b03b06","_((OwnedReferenceSubsetting _FeatureSpeci_940e4e3b","_(\";\" | (\"{\" (_ActionBodyItem | ReturnPar_9e0b235a","_(_ActionBodyItem | ReturnParameterMember)","_(_ActionBodyItem | ReturnParameterMember)*","_ResultExpressionMember?","_(\",\" ParameterMember)*","_(ParameterMember (\",\" ParameterMember)*)?","_\"not\"?","_((OwnedReferenceSubsetting _FeatureSpeci_2cacb0f2","_(\";\" | (\"{\" _RequirementBodyItem* \"}\"))","__RequirementBodyItem*","_(_DefinitionBodyItem | SubjectMember | R_648ae186","_(\"assume\" | \"require\")","__FeatureSpecialization*","_((OwnedReferenceSubsetting _FeatureSpeci_58611926","_\"constraint\"?","_\"assert\"?","_((OwnedReferenceSubsetting _FeatureSpeci_c3f6ebaa","_(\"by\" OwnedReferenceSubsetting)?","_(\";\" | (\"{\" (_ActionBodyItem | SubjectMe_f085546f","_(_ActionBodyItem | SubjectMember | Actor_54ecea9a","_(_ActionBodyItem | SubjectMember | Actor_60f57310","_(\";\" | (\"{\" _VerificationBodyItem* Resul_d56fdc5b","__VerificationBodyItem*","_(_ActionBodyItem | VerifyRequirementUsag_d99fdf43","_((OwnedReferenceSubsetting _FeatureSpeci_2a5debe0","_(\";\" | (\"parallel\"? \"{\" _StateBodyItem* \"}\"))","_\"parallel\"?","__StateBodyItem*","_(Import | AliasMember | DefinitionMember_dc0d4857","_(\"then\" ConnectorEndMember \";\")?","_(\";\" | (_UsageDeclaration? _ValuePart? __e06b7bd6","_((OwnedReferenceSubsetting _FeatureSpeci_a886f140","_(_UsageDeclaration? \"first\")?","_(\"accept\" PayloadFeatureMember)?","_(\"do\" StateActionUsage)?","_(\";\" | (\"{\" (_DefinitionBodyItem | Eleme_72e83fa8","_(_DefinitionBodyItem | ElementFilterMember)","_(_DefinitionBodyItem | ElementFilterMember)*","_(ConditionalExpression | NullCoalescingE_8bca3c8f","_\"??\"","_(\"??\" ImpliesExpressionReference)+","_\"implies\"","_(\"implies\" ImpliesExpressionReference)+","_\"|\"","_((\"|\" _Expression) | (\"or\" XorExpression_48dd5c1c","_\"or\"","_((\"|\" _Expression) | (\"or\" XorExpression_eb782a95","_\"xor\"","_(\"xor\" _Expression)+","_\"&\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_2f3f9807","_\"and\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_8d1c8d44","_(EqualityOperator _Expression)+","_(\"==\" | \"!=\" | \"===\" | \"!==\")","_((ClassificationTestOperator TypeReferen_9d16b665","_((_Expression ((ClassificationTestOperat_4bc10124","_(\"hastype\" | \"istype\" | \"@\")","MetaClassificationTestOperator","CastOperator","MetaCastOperator","_(RelationalOperator _Expression)+","_(\"<\" | \">\" | \"<=\" | \">=\")","_(AdditiveOperator _Expression)+","_(\"+\" | \"-\")","_(MultiplicativeOperator _Expression)+","_(\"*\" | \"/\" | \"%\")","_(\"**\" | \"^\")","_(\"+\" | \"-\" | \"~\" | \"not\")","_((\"#\" \"(\" SequenceExpression \")\") | (\"[\"_a1e4855a","_(BodyExpression | FunctionReferenceExpre_c9930080","_(_LiteralExpression | FeatureReferenceEx_26767539_1","_(UnitBinaryExpression | UnitExponentExpr_28b453a1","_(\"*\" | \"/\")","_(\"^\" | \"**\")","_(LiteralInteger | (\"-\" LiteralInteger))","_(FeatureReferenceExpression | (\"(\" _Unit_49c7d010","__postfix_operation*","_((_BaseExpression (\".\" FeatureChainMembe_a1182a25","__postfix_operation+","_(NullExpression | _LiteralExpression | F_f15de4f3","_(\",\" | (\",\" SequenceExpression))","_(\",\" | (\",\" SequenceExpression))?","_(QualifiedName | OwnedFeatureChain)_5","_(\".\" OwnedFeatureChaining)+","_(_PositionalArgumentList | _NamedArgumentList)","_(_PositionalArgumentList | _NamedArgumentList)?","_(\",\" ArgumentMember)*","_(\",\" NamedArgumentMember)*","_(\"null\" | (\"(\" \")\"))","_(LiteralBoolean | LiteralString | Litera_de1646ae","_(\"true\" | \"false\")","_DECIMAL_VALUE?","_(DECIMAL_VALUE | EXP_VALUE)","_((DECIMAL_VALUE? \".\" (DECIMAL_VALUE | EX_9be90db7","LiteralInfinity","_(ID | UNRESTRICTED_NAME)","_GlobalQualification?","_((GlobalQualification? Name) | (Qualifie_ddc789f7","DECIMAL_VALUE","EXP_VALUE","ID","UNRESTRICTED_NAME","STRING_VALUE","REGULAR_COMMENT","ML_NOTE","SL_NOTE","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
+  typeof ["ERROR","/\\s/","\"<\"","\">\"","\";\"","\"{\"","\"}\"","\"public\"","\"private\"","\"protected\"","\"from\"","\"dependency\"","\",\"","\"to\"","\"comment\"","\"about\"","\"locale\"","\"doc\"","\"rep\"","\"language\"","\"#\"","\":\"","\"defined\"","\"by\"","\"metadata\"","\"@\"","\"ref\"","\":>>\"","\"redefines\"","\"def\"","\"package\"","\"standard\"","\"library\"","\"filter\"","\"alias\"","\"for\"","\"import\"","\"all\"","\"::\"","\"**\"","\"*\"","\"[\"","\"]\"","\":>\"","\"specializes\"","\"ordered\"","\"nonunique\"","\"chains\"","\"inverse\"","\"of\"","\"featured\"","\"conjugates\"","\"~\"","\"unions\"","\"intersects\"","\"differences\"","\"disjoint\"","\"typed\"","\"subsets\"","\"subset\"","\"::>\"","\"references\"","\"=>\"","\"crosses\"","\"redefine\"","\"..\"","\"variant\"","\"end\"","\"in\"","\"out\"","\"inout\"","\"derived\"","\"abstract\"","\"variation\"","\"constant\"","\"const\"","\"readonly\"","\"var\"","\"composite\"","\"portion\"","\"member\"","\"individual\"","\"snapshot\"","\"timeslice\"","\"=\"","\":=\"","\"default\"","\"attribute\"","\"enum\"","\"occurrence\"","\"event\"","\"classifier\"","\"type\"","\"datatype\"","\"class\"","\"struct\"","\"assoc\"","\"interaction\"","\"behavior\"","\"function\"","\"predicate\"","\"metaclass\"","\"multiplicity\"","\"feature\"","\"connector\"","\"connect\"","\"disjoining\"","\"specialization\"","\"subtype\"","\"subclassifier\"","\"typing\"","\"redefinition\"","\"conjugation\"","\"conjugate\"","\"inverting\"","\"featuring\"","\"step\"","\"expr\"","\"bool\"","\"inv\"","\"item\"","\"part\"","\"port\"","\"do\"","\"accept\"","\".\"","\"connection\"","\"(\"","\")\"","\"binding\"","\"bind\"","\"succession\"","\"first\"","\"if\"","\"then\"","\"interface\"","\"allocation\"","\"allocate\"","\"flow\"","\"message\"","\"action\"","\"else\"","\"while\"","\"loop\"","\"until\"","\"merge\"","\"decide\"","\"join\"","\"fork\"","\"at\"","\"after\"","\"when\"","\"via\"","\"send\"","\"assign\"","\"=:\"","\"terminate\"","\"perform\"","\"calc\"","\"return\"","\"constraint\"","\"assert\"","\"not\"","\"requirement\"","\"frame\"","\"concern\"","\"subject\"","\"assume\"","\"require\"","\"actor\"","\"stakeholder\"","\"satisfy\"","\"case\"","\"analysis\"","\"verification\"","\"verify\"","\"objective\"","\"use\"","\"include\"","\"state\"","\"parallel\"","\"entry\"","\"exit\"","\"exhibit\"","\"transition\"","\"expose\"","\"render\"","\"rendering\"","\"view\"","\"viewpoint\"","\"?\"","\"??\"","\"implies\"","\"|\"","\"or\"","\"xor\"","\"&\"","\"and\"","\"==\"","\"!=\"","\"===\"","\"!==\"","\"hastype\"","\"istype\"","\"@@\"","\"as\"","\"meta\"","\"<=\"","\">=\"","\"+\"","\"-\"","\"/\"","\"%\"","\"^\"","\"->\"","\".?\"","\"new\"","\"null\"","\"true\"","\"false\"","\"$\"","/[0-9]+/","/[0-9]+[eE][+-]?[0-9]+/","/[a-zA-Z_][a-zA-Z_0-9\\u00B2\\u00B3\\u00B9\\u2070-\\u2079]*/","/'(?:[^'\\\\]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\/\\*[^*]*\\*+([^/*][^*]*\\*+)*\\//","/\\/\\/\\*[^*]*\\*+([^/*][^*]*\\*+)*\\//","/\\/\\/(?:[^*\\r\\n][^\\r\\n]*)?/","RootNamespace","_PackageBodyElement","_Identification","_RelationshipBody","_KermlRelationshipBody","VisibilityIndicator","_OptVisibility","_OptEmptySuccession","_OptPrefixMetadataMembers","_OptUsageModifiers","_OptFrom","Dependency","Annotation","OwnedAnnotation","AnnotatingMember","_AnnotatingElement","Comment","Documentation","TextualRepresentation","_OptShortName","PrefixMetadataAnnotation","PrefixMetadataMember","PrefixMetadataUsage","_OptMetadataDecl","MetadataUsage","MetadataTyping","_MetadataBody","MetadataBodyUsageMember","_OptRef","MetadataBodyUsage","MetadataDefinition","Package","LibraryPackage","_PackageBody","PackageMember","ElementFilterMember","AliasMember","_ImportPrefix","Import","MembershipImport","_ImportedMembership","NamespaceImport","_ImportedNamespace","FilterPackage","FilterPackageImport","FilterPackageMembershipImport","FilterPackageNamespaceImport","FilterPackageMember","_DefinitionElement","_UsageElement","_NonOccurrenceUsageElement","_OccurrenceUsageElement","_StructureUsageElement","_BehaviorUsageElement","_SubclassificationPart","OwnedSubclassification","_FeatureDeclaration","_FeatureSpecializationPart","_MultiplicityPart","_FeatureSpecialization","_Chains","_Inverting","_Featuring","_FeatureConjugation","_FeatureTypeRelationships","_Typings","_Subsettings","_References","_Crosses","_Redefinitions","FeatureTyping","OwnedFeatureTyping","OwnedSubsetting","OwnedReferenceSubsetting","OwnedCrossSubsetting","OwnedRedefinition","OwnedMultiplicity","MultiplicityRange","MultiplicityExpressionMember","_Definition","_DefinitionBody","_DefinitionBodyItem","DefinitionMember","VariantUsageMember","NonOccurrenceUsageMember","OccurrenceUsageMember","_usage_modifier","_UsageDeclaration","_UsageCompletion","_Usage","_ValuePart","FeatureValue","DefaultReferenceUsage","ReferenceUsage","AttributeDefinition","AttributeUsage","EnumerationDefinition","_EnumerationBody","EnumerationUsageMember","EnumeratedValue","EnumerationUsage","OccurrenceDefinition","IndividualDefinition","UserDefinedDefinition","OccurrenceUsage","EventOccurrenceUsage","_KermlTypeRelationship","_KermlDefinitionHeader","KermlClassifierDefinition","KermlTypeDefinition","KermlDataTypeDefinition","KermlClassDefinition","KermlStructureDefinition","KermlAssociationDefinition","KermlInteractionDefinition","KermlBehaviorDefinition","KermlFunctionDefinition","KermlPredicateDefinition","KermlMetaclassDefinition","KermlMultiplicityDefinition","KermlFeatureUsage","KermlConnectorUsage","KermlDisjoining","KermlSpecialization","KermlConjugation","KermlFeatureInverting","KermlTypeFeaturing","KermlStepUsage","KermlExprUsage","ItemDefinition","ItemUsage","PartDefinition","PartUsage","PortDefinition","PortUsage","ConjugatedPortTyping","ConnectorEndMember","_OptConnectorEndName","ConnectorEnd","ConnectionDefinition","ConnectionUsage","_ConnectorPart","_BinaryConnectorPart","_NaryConnectorPart","BindingConnectorAsUsage","_OptSuccessionDecl","SuccessionAsUsage","InterfaceDefinition","InterfaceUsage","AllocationDefinition","AllocationUsage","FlowDefinition","FlowUsage","SuccessionFlowUsage","PayloadFeatureMember","PayloadFeature","FlowEndMember","_OptRefSubDot","FlowEnd","FlowFeatureMember","FlowFeature","ActionDefinition","_ActionBody","_ActionBodyItem","TargetSuccessionMember","EmptySuccessionMember","MultiplicitySourceEnd","ActionNodeMember","_OptActionPrefix","_ActionNode","IfNode","ActionBodyParameter","WhileLoopNode","ForLoopNode","ForVariableDeclaration","ControlNode","MergeNode","DecisionNode","JoinNode","ForkNode","ActionUsage","_AcceptParameterPart","AcceptActionNode","SendActionNode","AssignActionNode","TerminateActionNode","PerformActionUsage","CalculationDefinition","_CalculationBody","_ParameterList","ParameterMember","ReturnParameterMember","ResultExpressionMember","CalculationUsage","ConstraintDefinition","ConstraintUsage","AssertConstraintUsage","RequirementDefinition","_RequirementBody","_RequirementBodyItem","FramedConcernMember","SubjectMember","SubjectUsage","RequirementConstraintMember","RequirementConstraintUsage","ActorMember","ActorUsage","StakeholderMember","StakeholderUsage","RequirementUsage","SatisfyRequirementUsage","ConcernDefinition","ConcernUsage","CaseDefinition","_CaseBody","CaseUsage","AnalysisCaseDefinition","AnalysisCaseUsage","VerificationCaseDefinition","VerificationCaseUsage","_VerificationBody","_VerificationBodyItem","VerifyRequirementUsageMember","VerifyRequirementUsage","ObjectiveMember","ObjectiveRequirementUsage","UseCaseDefinition","UseCaseUsage","IncludeUseCaseUsage","StateDefinition","_StateBodyItem","EntryActionMember","DoActionMember","ExitActionMember","StateActionUsage","StateUsage","ExhibitStateUsage","_TransitionEffectAction","TransitionUsageMember","TargetTransitionUsageMember","TargetTransitionUsage","TransitionUsage","ExposeMember","ViewRenderingMember","ViewDefinition","ViewUsage","ViewpointDefinition","ViewpointUsage","RenderingDefinition","RenderingUsage","OwnedExpressionMember","OwnedExpression","_Expression","OwnedExpressionReference","ConditionalExpression","_NullCoalescingTail","NullCoalescingExpression","ImpliesExpressionReference","ImpliesExpressionMember","_ImpliesTail","ImpliesExpression","OrExpressionReference","OrExpressionMember","_OrTail","OrExpression","XorExpressionReference","XorExpressionMember","_XorTail","XorExpression","_AndTail","AndExpression","EqualityExpressionReference","EqualityExpressionMember","EqualityExpression","EqualityOperator","ClassificationExpression","ClassificationTestOperator","MetadataReference","TypeReferenceMember","TypeResultMember","TypeReference","ReferenceTyping","RelationalExpression","RelationalOperator","RangeExpression","AdditiveExpression","AdditiveOperator","MultiplicativeExpression","MultiplicativeOperator","ExponentiationExpression","ExponentiationOperator","UnaryExpression","UnaryOperator","ExtentExpression","_postfix_operation","_LitOrRef","MeasurementExpression","_UnitExpression","UnitBinaryExpression","UnitExponentExpression","_UnitPrimaryExpression","PrimaryExpression","FunctionReferenceExpression","FunctionReferenceMember","FunctionReference","FeatureChainMember","OwnedFeatureChain","_BaseExpression","BodyExpression","ExpressionBodyMember","ExpressionBody","SequenceExpression","FeatureReferenceExpression","FeatureReferenceMember","ElementReferenceMember","InvocationExpression","ConstructorExpression","ConstructorResultMember","ConstructorResult","InstantiatedTypeMember","_FeatureChain","OwnedFeatureChaining","_ArgumentList","_PositionalArgumentList","ArgumentMember","Argument","_NamedArgumentList","NamedArgumentMember","NamedArgument","ParameterRedefinition","ArgumentValue","NullExpression","_LiteralExpression","LiteralBoolean","BooleanValue","LiteralString","LiteralInteger","LiteralReal","RealValue","Name","GlobalQualification","Qualification","QualifiedName","_START","__PackageBodyElement*","_(PackageMember | ElementFilterMember | A_cee93ac2","_Name?","_((\"<\" Name \">\" Name?) | Name)","_(\";\" | (\"{\" OwnedAnnotation* \"}\"))","_OwnedAnnotation*","_(\";\" | (\"{\" (OwnedAnnotation | PackageMe_41d05935","_(OwnedAnnotation | PackageMember)","_(OwnedAnnotation | PackageMember)*","_(\"public\" | \"private\" | \"protected\")","_VisibilityIndicator?","_EmptySuccessionMember?","_PrefixMetadataMember*","__usage_modifier*","__Identification?","_(_Identification? \"from\")?","_PrefixMetadataAnnotation*","_(\",\" QualifiedName)*","_(\",\" QualifiedName)*_1","_(Comment | Documentation | TextualRepres_0a13afbf","_(\",\" Annotation)*","_(\"about\" Annotation (\",\" Annotation)*)?","_(\"locale\" STRING_VALUE)?","_(REGULAR_COMMENT | STRING_VALUE)","_(REGULAR_COMMENT | STRING_VALUE)?","_((\"comment\" _Identification? (\"about\" An_9e33b198","_\";\"?","_((\"doc\" _Identification? (\"locale\" STRIN_3b030c11","_(\"rep\" _Identification?)?","_(\"<\" Name \">\")?","_(\":\" | (\"defined\" \"by\"))","_(\":\" | (\"defined\" \"by\"))?","_((_Identification (\":\" | (\"defined\" \"by\"_5e5a2fb7","_((_Identification (\":\" | (\"defined\" \"by\"_0ff8d318","_(\"metadata\" | \"@\")","_(\";\" | (\"{\" (DefinitionMember | Metadata_7f7dd01b","_(DefinitionMember | MetadataBodyUsageMem_97d954d0","_(DefinitionMember | MetadataBodyUsageMem_0520c58e","_\"ref\"?","_(\":>>\" | \"redefines\")","_(\":>>\" | \"redefines\")?","__FeatureSpecializationPart?","__ValuePart?","__Identification?_1","_\"standard\"?","_(\";\" | (\"{\" _PackageBodyElement* \"}\"))","_(_DefinitionElement | _UsageElement)","_(\"<\" Name \">\")?_1","_Name?_1","_\"all\"?","_(MembershipImport | NamespaceImport)","_(\"::\" \"**\")?","_(_ImportedNamespace | FilterPackage)","_FilterPackageMember+","_(FilterPackageMembershipImport | FilterP_7a609cbd","_(Package | LibraryPackage | Dependency |_813efaa6","_(_NonOccurrenceUsageElement | _Occurrenc_3e4805f1","_(DefaultReferenceUsage | ReferenceUsage _5950d4a5","_(_StructureUsageElement | _BehaviorUsageElement)","_(OccurrenceUsage | EventOccurrenceUsage _172271a8","_(ActionUsage | CalculationUsage | StateU_dbc84088","_(\":>\" | \"specializes\")","_(\",\" OwnedSubclassification)*","_((_Identification _FeatureSpecialization_a80ec404","_(_FeatureSpecialization | _MultiplicityPart)","_(_FeatureSpecialization | _MultiplicityPart)+","_(OwnedMultiplicity | (OwnedMultiplicity?_ab087de1","_OwnedMultiplicity?","_\"nonunique\"?","_((\"ordered\" \"nonunique\"?) | (\"nonunique\"_5c5f5bb0","_\"ordered\"?","_(_Typings | _Subsettings | _References |_8f5206a3","_(\",\" OwnedSubsetting)*","_(\",\" FeatureTyping)*","_(\"conjugates\" | \"~\")","_(\"unions\" | \"intersects\" | \"differences\"_fcab271b","_(\":\" | (\"defined\" \"by\") | (\"typed\" \"by\"))","_(\":>\" | \"subsets\" | \"subset\")","_(\"::>\" | \"references\")","_(\"=>\" | \"crosses\")","_(\":>>\" | \"redefines\" | \"redefine\")","_(\",\" OwnedRedefinition)*","_(OwnedFeatureTyping | ConjugatedPortTyping)","_(QualifiedName | OwnedFeatureChain)","_(QualifiedName | OwnedFeatureChain)_1","_(QualifiedName | OwnedFeatureChain)_2","_(QualifiedName | OwnedFeatureChain)_3","_(QualifiedName | OwnedFeatureChain)_4","_(\"..\" MultiplicityExpressionMember)?","_(_LiteralExpression | FeatureReferenceEx_26767539","__Identification?_2","__SubclassificationPart?","_(\";\" | (\"{\" _DefinitionBodyItem* \"}\"))","__DefinitionBodyItem*","_(DefinitionMember | VariantUsageMember |_8279dc4b","_Name?_2","_(Name? _FeatureSpecializationPart)?","_((\"end\" (Name? _FeatureSpecializationPar_3988d7e1","__UsageDeclaration?","_(\"=\" | \":=\" | (\"default\" (\"=\" | \":=\")?))","_(\"=\" | \":=\")","_(\"=\" | \":=\")?","__ParameterList?","_((_ValuePart _ParameterList?) | (_Parame_0dddd6ca","_((_ValuePart _ParameterList?) | (_Parame_c93963af","_(\";\" | (\"{\" (AnnotatingMember | Enumerat_4425a5a8","_(AnnotatingMember | EnumerationUsageMember)","_(AnnotatingMember | EnumerationUsageMember)*","_\"enum\"?","_(\"occurrence\" | \"timeslice\" | \"snapshot\")","_((\"occurrence\" _UsageDeclaration?) | (Ow_0d149c16","_(_SubclassificationPart | (\"disjoint\" \"f_f4da01fa","_\"all\"?_1","__KermlTypeRelationship*","_\"struct\"?","_(\"from\" | \"connect\")","_(\"from\" | \"connect\")?","_((\"from\" | \"connect\")? _ConnectorPart)?","_(\"disjoining\" _Identification?)?","_(\"specialization\" _Identification?)?","_(\"subtype\" | \"subclassifier\")","_(((\"subtype\" | \"subclassifier\") OwnedSub_8e70be97","_(\":\" | (\"typed\" \"by\"))","_(\":>\" | \"subsets\")","_(\"conjugation\" _Identification?)?","_(\"inverting\" _Identification?)?","_(_Identification? \"of\")?","_(\"expr\" | \"bool\" | \"inv\")","_(Name (\"::>\" | \"references\"))?","_OwnedMultiplicity?_1","_(OwnedReferenceSubsetting | ((\"do\" | \"ac_5a74183c","_(\"do\" | \"accept\")","_(\".\" OwnedFeatureChaining)*","_(\"connect\" _ConnectorPart)?","_((\"connection\" _UsageDeclaration? _Value_c51089d9","_(_BinaryConnectorPart | _NaryConnectorPart)","_(\",\" ConnectorEndMember)*","_(\"of\" | \"bind\")","_(\"of\" | \"bind\")?","_((\"of\" | \"bind\")? ConnectorEndMember \"=\"_327d8fc8","_((\"binding\" \"all\"? _UsageDeclaration? ((_f57b45f8","_(\"succession\" \"all\"? _UsageDeclaration?)?","_\"first\"?","_(\"if\" OwnedExpression)?","_(\"first\"? ConnectorEndMember (\"if\" Owned_781a1ed9","_((\"succession\" \"all\"? _UsageDeclaration?_b6d7e3bd","_\"connect\"?","_(\"connect\"? _ConnectorPart)?","_(\"allocate\" _ConnectorPart)?","_((\"allocation\" _UsageDeclaration? (\"allo_cab94563","_(\"flow\" | \"message\")","_((FlowEndMember \"to\" FlowEndMember) | (__8b5d55f4","_(\"of\" PayloadFeatureMember)?","_(\"from\" FlowEndMember \"to\" FlowEndMember)?","_((_Identification? _FeatureSpecializatio_7bdfda61","_(OwnedReferenceSubsetting \".\")?","_(\";\" | (\"{\" _ActionBodyItem* \"}\"))","__ActionBodyItem*","_(Import | AliasMember | DefinitionMember_32b371a7","_((\"first\" ConnectorEndMember \";\") | (\"th_80752963","_MultiplicitySourceEnd?","_(\"action\" _UsageDeclaration?)?","_(IfNode | WhileLoopNode | ForLoopNode | _45a42e5c","_(ActionBodyParameter | IfNode)","_(\"else\" (ActionBodyParameter | IfNode))?","_((\"while\" OwnedExpression) | \"loop\")","_(\"until\" OwnedExpression \";\")?","_(MergeNode | DecisionNode | JoinNode | ForkNode)","_((Name? \"at\" OwnedExpression) | (Name? \"_d8b3ac30","_(\"via\" OwnedReferenceSubsetting)?","_(\"to\" OwnedExpression)?","_((OwnedExpression (\"via\" OwnedReferenceS_00a24994","_((OwnedExpression (\"via\" OwnedReferenceS_aa79f831","_((OwnedExpression \":=\" OwnedExpression) _14b03b06","_OwnedExpression?","_((OwnedReferenceSubsetting _FeatureSpeci_940e4e3b","_(\";\" | (\"{\" (_ActionBodyItem | ReturnPar_9e0b235a","_(_ActionBodyItem | ReturnParameterMember)","_(_ActionBodyItem | ReturnParameterMember)*","_ResultExpressionMember?","_(\",\" ParameterMember)*","_(ParameterMember (\",\" ParameterMember)*)?","_\"not\"?","_((OwnedReferenceSubsetting _FeatureSpeci_2cacb0f2","_(\";\" | (\"{\" _RequirementBodyItem* \"}\"))","__RequirementBodyItem*","_(_DefinitionBodyItem | SubjectMember | R_9bcfa1ae","_((OwnedReferenceSubsetting _FeatureSpeci_0a7a78ad","_(\"assume\" | \"require\")","__FeatureSpecialization*","_((OwnedReferenceSubsetting _FeatureSpeci_58611926","_\"constraint\"?","_\"assert\"?","_((OwnedReferenceSubsetting _FeatureSpeci_c3f6ebaa","_(\"by\" OwnedReferenceSubsetting)?","_(\";\" | (\"{\" (_ActionBodyItem | SubjectMe_f085546f","_(_ActionBodyItem | SubjectMember | Actor_54ecea9a","_(_ActionBodyItem | SubjectMember | Actor_60f57310","_(\";\" | (\"{\" _VerificationBodyItem* Resul_d56fdc5b","__VerificationBodyItem*","_(_ActionBodyItem | VerifyRequirementUsag_3faf6548","_((OwnedReferenceSubsetting _FeatureSpeci_2a5debe0","_(\";\" | (\"parallel\"? \"{\" _StateBodyItem* \"}\"))","_\"parallel\"?","__StateBodyItem*","_(Import | AliasMember | DefinitionMember_697138c5","_(\"then\" ConnectorEndMember \";\")?","_(\";\" | SendActionNode | AcceptActionNode_bf4e62f8","_((OwnedReferenceSubsetting _FeatureSpeci_a886f140","_((\"send\" OwnedExpression (\"via\" OwnedRef_2962a174","_(\"{\" _ActionBodyItem* \"}\")?","_\"transition\"?","_(\"do\" _TransitionEffectAction)?","_((\"accept\" _AcceptParameterPart (\"if\" Ow_e7bb6b97","_(_UsageDeclaration? \"first\")?","_(QualifiedName | OwnedFeatureChain)_5","_(\"accept\" _AcceptParameterPart)?","_(_ImportedNamespace | _ImportedMembershi_e49a9a9a","_((\"rendering\" _UsageDeclaration?) | (Own_1a40410f","_(\";\" | (\"{\" (_DefinitionBodyItem | Eleme_2bc40c8b","_(_DefinitionBodyItem | ElementFilterMemb_f067405c","_(_DefinitionBodyItem | ElementFilterMemb_e88a79c2","_(ConditionalExpression | NullCoalescingE_8bca3c8f","_\"??\"","_(\"??\" ImpliesExpressionReference)+","_\"implies\"","_(\"implies\" ImpliesExpressionReference)+","_\"|\"","_((\"|\" _Expression) | (\"or\" XorExpression_48dd5c1c","_\"or\"","_((\"|\" _Expression) | (\"or\" XorExpression_eb782a95","_\"xor\"","_(\"xor\" _Expression)+","_\"&\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_2f3f9807","_\"and\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_8d1c8d44","_(EqualityOperator _Expression)+","_(\"==\" | \"!=\" | \"===\" | \"!==\")","_((ClassificationTestOperator TypeReferen_9d16b665","_((_Expression ((ClassificationTestOperat_4bc10124","_(\"hastype\" | \"istype\" | \"@\")","MetaClassificationTestOperator","CastOperator","MetaCastOperator","_(RelationalOperator _Expression)+","_(\"<\" | \">\" | \"<=\" | \">=\")","_(AdditiveOperator _Expression)+","_(\"+\" | \"-\")","_(MultiplicativeOperator _Expression)+","_(\"*\" | \"/\" | \"%\")","_(\"**\" | \"^\")","_(\"+\" | \"-\" | \"~\" | \"not\")","_((\".\" FeatureChainMember) | (\"#\" \"(\" Seq_146c972c","_(BodyExpression | FunctionReferenceExpre_c9930080","_(_LiteralExpression | FeatureReferenceEx_26767539_1","_(UnitBinaryExpression | UnitExponentExpr_28b453a1","_(\"*\" | \"/\")","_(\"^\" | \"**\")","_(LiteralInteger | (\"-\" LiteralInteger))","_(FeatureReferenceExpression | (\"(\" _Unit_49c7d010","__postfix_operation+","_(NullExpression | _LiteralExpression | F_f15de4f3","_(\",\" | (\",\" SequenceExpression))","_(\",\" | (\",\" SequenceExpression))?","_(QualifiedName | OwnedFeatureChain)_6","_(\".\" OwnedFeatureChaining)+","_(_PositionalArgumentList | _NamedArgumentList)","_(_PositionalArgumentList | _NamedArgumentList)?","_(\",\" ArgumentMember)*","_(\",\" NamedArgumentMember)*","_(\"null\" | (\"(\" \")\"))","_(LiteralBoolean | LiteralString | Litera_de1646ae","_(\"true\" | \"false\")","_DECIMAL_VALUE?","_(DECIMAL_VALUE | EXP_VALUE)","_((DECIMAL_VALUE? \".\" (DECIMAL_VALUE | EX_9be90db7","LiteralInfinity","_(ID | UNRESTRICTED_NAME)","_GlobalQualification?","_((GlobalQualification? Name) | (Qualifie_ddc789f7","DECIMAL_VALUE","EXP_VALUE","ID","UNRESTRICTED_NAME","STRING_VALUE","REGULAR_COMMENT","ML_NOTE","SL_NOTE","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"] !== "undefined"
+    ? ["ERROR","/\\s/","\"<\"","\">\"","\";\"","\"{\"","\"}\"","\"public\"","\"private\"","\"protected\"","\"from\"","\"dependency\"","\",\"","\"to\"","\"comment\"","\"about\"","\"locale\"","\"doc\"","\"rep\"","\"language\"","\"#\"","\":\"","\"defined\"","\"by\"","\"metadata\"","\"@\"","\"ref\"","\":>>\"","\"redefines\"","\"def\"","\"package\"","\"standard\"","\"library\"","\"filter\"","\"alias\"","\"for\"","\"import\"","\"all\"","\"::\"","\"**\"","\"*\"","\"[\"","\"]\"","\":>\"","\"specializes\"","\"ordered\"","\"nonunique\"","\"chains\"","\"inverse\"","\"of\"","\"featured\"","\"conjugates\"","\"~\"","\"unions\"","\"intersects\"","\"differences\"","\"disjoint\"","\"typed\"","\"subsets\"","\"subset\"","\"::>\"","\"references\"","\"=>\"","\"crosses\"","\"redefine\"","\"..\"","\"variant\"","\"end\"","\"in\"","\"out\"","\"inout\"","\"derived\"","\"abstract\"","\"variation\"","\"constant\"","\"const\"","\"readonly\"","\"var\"","\"composite\"","\"portion\"","\"member\"","\"individual\"","\"snapshot\"","\"timeslice\"","\"=\"","\":=\"","\"default\"","\"attribute\"","\"enum\"","\"occurrence\"","\"event\"","\"classifier\"","\"type\"","\"datatype\"","\"class\"","\"struct\"","\"assoc\"","\"interaction\"","\"behavior\"","\"function\"","\"predicate\"","\"metaclass\"","\"multiplicity\"","\"feature\"","\"connector\"","\"connect\"","\"disjoining\"","\"specialization\"","\"subtype\"","\"subclassifier\"","\"typing\"","\"redefinition\"","\"conjugation\"","\"conjugate\"","\"inverting\"","\"featuring\"","\"step\"","\"expr\"","\"bool\"","\"inv\"","\"item\"","\"part\"","\"port\"","\"do\"","\"accept\"","\".\"","\"connection\"","\"(\"","\")\"","\"binding\"","\"bind\"","\"succession\"","\"first\"","\"if\"","\"then\"","\"interface\"","\"allocation\"","\"allocate\"","\"flow\"","\"message\"","\"action\"","\"else\"","\"while\"","\"loop\"","\"until\"","\"merge\"","\"decide\"","\"join\"","\"fork\"","\"at\"","\"after\"","\"when\"","\"via\"","\"send\"","\"assign\"","\"=:\"","\"terminate\"","\"perform\"","\"calc\"","\"return\"","\"constraint\"","\"assert\"","\"not\"","\"requirement\"","\"frame\"","\"concern\"","\"subject\"","\"assume\"","\"require\"","\"actor\"","\"stakeholder\"","\"satisfy\"","\"case\"","\"analysis\"","\"verification\"","\"verify\"","\"objective\"","\"use\"","\"include\"","\"state\"","\"parallel\"","\"entry\"","\"exit\"","\"exhibit\"","\"transition\"","\"expose\"","\"render\"","\"rendering\"","\"view\"","\"viewpoint\"","\"?\"","\"??\"","\"implies\"","\"|\"","\"or\"","\"xor\"","\"&\"","\"and\"","\"==\"","\"!=\"","\"===\"","\"!==\"","\"hastype\"","\"istype\"","\"@@\"","\"as\"","\"meta\"","\"<=\"","\">=\"","\"+\"","\"-\"","\"/\"","\"%\"","\"^\"","\"->\"","\".?\"","\"new\"","\"null\"","\"true\"","\"false\"","\"$\"","/[0-9]+/","/[0-9]+[eE][+-]?[0-9]+/","/[a-zA-Z_][a-zA-Z_0-9\\u00B2\\u00B3\\u00B9\\u2070-\\u2079]*/","/'(?:[^'\\\\]|\\\\.)*'/","/\"(?:[^\"\\\\]|\\\\.)*\"/","/\\/\\*[^*]*\\*+([^/*][^*]*\\*+)*\\//","/\\/\\/\\*[^*]*\\*+([^/*][^*]*\\*+)*\\//","/\\/\\/(?:[^*\\r\\n][^\\r\\n]*)?/","RootNamespace","_PackageBodyElement","_Identification","_RelationshipBody","_KermlRelationshipBody","VisibilityIndicator","_OptVisibility","_OptEmptySuccession","_OptPrefixMetadataMembers","_OptUsageModifiers","_OptFrom","Dependency","Annotation","OwnedAnnotation","AnnotatingMember","_AnnotatingElement","Comment","Documentation","TextualRepresentation","_OptShortName","PrefixMetadataAnnotation","PrefixMetadataMember","PrefixMetadataUsage","_OptMetadataDecl","MetadataUsage","MetadataTyping","_MetadataBody","MetadataBodyUsageMember","_OptRef","MetadataBodyUsage","MetadataDefinition","Package","LibraryPackage","_PackageBody","PackageMember","ElementFilterMember","AliasMember","_ImportPrefix","Import","MembershipImport","_ImportedMembership","NamespaceImport","_ImportedNamespace","FilterPackage","FilterPackageImport","FilterPackageMembershipImport","FilterPackageNamespaceImport","FilterPackageMember","_DefinitionElement","_UsageElement","_NonOccurrenceUsageElement","_OccurrenceUsageElement","_StructureUsageElement","_BehaviorUsageElement","_SubclassificationPart","OwnedSubclassification","_FeatureDeclaration","_FeatureSpecializationPart","_MultiplicityPart","_FeatureSpecialization","_Chains","_Inverting","_Featuring","_FeatureConjugation","_FeatureTypeRelationships","_Typings","_Subsettings","_References","_Crosses","_Redefinitions","FeatureTyping","OwnedFeatureTyping","OwnedSubsetting","OwnedReferenceSubsetting","OwnedCrossSubsetting","OwnedRedefinition","OwnedMultiplicity","MultiplicityRange","MultiplicityExpressionMember","_Definition","_DefinitionBody","_DefinitionBodyItem","DefinitionMember","VariantUsageMember","NonOccurrenceUsageMember","OccurrenceUsageMember","_usage_modifier","_UsageDeclaration","_UsageCompletion","_Usage","_ValuePart","FeatureValue","DefaultReferenceUsage","ReferenceUsage","AttributeDefinition","AttributeUsage","EnumerationDefinition","_EnumerationBody","EnumerationUsageMember","EnumeratedValue","EnumerationUsage","OccurrenceDefinition","IndividualDefinition","UserDefinedDefinition","OccurrenceUsage","EventOccurrenceUsage","_KermlTypeRelationship","_KermlDefinitionHeader","KermlClassifierDefinition","KermlTypeDefinition","KermlDataTypeDefinition","KermlClassDefinition","KermlStructureDefinition","KermlAssociationDefinition","KermlInteractionDefinition","KermlBehaviorDefinition","KermlFunctionDefinition","KermlPredicateDefinition","KermlMetaclassDefinition","KermlMultiplicityDefinition","KermlFeatureUsage","KermlConnectorUsage","KermlDisjoining","KermlSpecialization","KermlConjugation","KermlFeatureInverting","KermlTypeFeaturing","KermlStepUsage","KermlExprUsage","ItemDefinition","ItemUsage","PartDefinition","PartUsage","PortDefinition","PortUsage","ConjugatedPortTyping","ConnectorEndMember","_OptConnectorEndName","ConnectorEnd","ConnectionDefinition","ConnectionUsage","_ConnectorPart","_BinaryConnectorPart","_NaryConnectorPart","BindingConnectorAsUsage","_OptSuccessionDecl","SuccessionAsUsage","InterfaceDefinition","InterfaceUsage","AllocationDefinition","AllocationUsage","FlowDefinition","FlowUsage","SuccessionFlowUsage","PayloadFeatureMember","PayloadFeature","FlowEndMember","_OptRefSubDot","FlowEnd","FlowFeatureMember","FlowFeature","ActionDefinition","_ActionBody","_ActionBodyItem","TargetSuccessionMember","EmptySuccessionMember","MultiplicitySourceEnd","ActionNodeMember","_OptActionPrefix","_ActionNode","IfNode","ActionBodyParameter","WhileLoopNode","ForLoopNode","ForVariableDeclaration","ControlNode","MergeNode","DecisionNode","JoinNode","ForkNode","ActionUsage","_AcceptParameterPart","AcceptActionNode","SendActionNode","AssignActionNode","TerminateActionNode","PerformActionUsage","CalculationDefinition","_CalculationBody","_ParameterList","ParameterMember","ReturnParameterMember","ResultExpressionMember","CalculationUsage","ConstraintDefinition","ConstraintUsage","AssertConstraintUsage","RequirementDefinition","_RequirementBody","_RequirementBodyItem","FramedConcernMember","SubjectMember","SubjectUsage","RequirementConstraintMember","RequirementConstraintUsage","ActorMember","ActorUsage","StakeholderMember","StakeholderUsage","RequirementUsage","SatisfyRequirementUsage","ConcernDefinition","ConcernUsage","CaseDefinition","_CaseBody","CaseUsage","AnalysisCaseDefinition","AnalysisCaseUsage","VerificationCaseDefinition","VerificationCaseUsage","_VerificationBody","_VerificationBodyItem","VerifyRequirementUsageMember","VerifyRequirementUsage","ObjectiveMember","ObjectiveRequirementUsage","UseCaseDefinition","UseCaseUsage","IncludeUseCaseUsage","StateDefinition","_StateBodyItem","EntryActionMember","DoActionMember","ExitActionMember","StateActionUsage","StateUsage","ExhibitStateUsage","_TransitionEffectAction","TransitionUsageMember","TargetTransitionUsageMember","TargetTransitionUsage","TransitionUsage","ExposeMember","ViewRenderingMember","ViewDefinition","ViewUsage","ViewpointDefinition","ViewpointUsage","RenderingDefinition","RenderingUsage","OwnedExpressionMember","OwnedExpression","_Expression","OwnedExpressionReference","ConditionalExpression","_NullCoalescingTail","NullCoalescingExpression","ImpliesExpressionReference","ImpliesExpressionMember","_ImpliesTail","ImpliesExpression","OrExpressionReference","OrExpressionMember","_OrTail","OrExpression","XorExpressionReference","XorExpressionMember","_XorTail","XorExpression","_AndTail","AndExpression","EqualityExpressionReference","EqualityExpressionMember","EqualityExpression","EqualityOperator","ClassificationExpression","ClassificationTestOperator","MetadataReference","TypeReferenceMember","TypeResultMember","TypeReference","ReferenceTyping","RelationalExpression","RelationalOperator","RangeExpression","AdditiveExpression","AdditiveOperator","MultiplicativeExpression","MultiplicativeOperator","ExponentiationExpression","ExponentiationOperator","UnaryExpression","UnaryOperator","ExtentExpression","_postfix_operation","_LitOrRef","MeasurementExpression","_UnitExpression","UnitBinaryExpression","UnitExponentExpression","_UnitPrimaryExpression","PrimaryExpression","FunctionReferenceExpression","FunctionReferenceMember","FunctionReference","FeatureChainMember","OwnedFeatureChain","_BaseExpression","BodyExpression","ExpressionBodyMember","ExpressionBody","SequenceExpression","FeatureReferenceExpression","FeatureReferenceMember","ElementReferenceMember","InvocationExpression","ConstructorExpression","ConstructorResultMember","ConstructorResult","InstantiatedTypeMember","_FeatureChain","OwnedFeatureChaining","_ArgumentList","_PositionalArgumentList","ArgumentMember","Argument","_NamedArgumentList","NamedArgumentMember","NamedArgument","ParameterRedefinition","ArgumentValue","NullExpression","_LiteralExpression","LiteralBoolean","BooleanValue","LiteralString","LiteralInteger","LiteralReal","RealValue","Name","GlobalQualification","Qualification","QualifiedName","_START","__PackageBodyElement*","_(PackageMember | ElementFilterMember | A_cee93ac2","_Name?","_((\"<\" Name \">\" Name?) | Name)","_(\";\" | (\"{\" OwnedAnnotation* \"}\"))","_OwnedAnnotation*","_(\";\" | (\"{\" (OwnedAnnotation | PackageMe_41d05935","_(OwnedAnnotation | PackageMember)","_(OwnedAnnotation | PackageMember)*","_(\"public\" | \"private\" | \"protected\")","_VisibilityIndicator?","_EmptySuccessionMember?","_PrefixMetadataMember*","__usage_modifier*","__Identification?","_(_Identification? \"from\")?","_PrefixMetadataAnnotation*","_(\",\" QualifiedName)*","_(\",\" QualifiedName)*_1","_(Comment | Documentation | TextualRepres_0a13afbf","_(\",\" Annotation)*","_(\"about\" Annotation (\",\" Annotation)*)?","_(\"locale\" STRING_VALUE)?","_(REGULAR_COMMENT | STRING_VALUE)","_(REGULAR_COMMENT | STRING_VALUE)?","_((\"comment\" _Identification? (\"about\" An_9e33b198","_\";\"?","_((\"doc\" _Identification? (\"locale\" STRIN_3b030c11","_(\"rep\" _Identification?)?","_(\"<\" Name \">\")?","_(\":\" | (\"defined\" \"by\"))","_(\":\" | (\"defined\" \"by\"))?","_((_Identification (\":\" | (\"defined\" \"by\"_5e5a2fb7","_((_Identification (\":\" | (\"defined\" \"by\"_0ff8d318","_(\"metadata\" | \"@\")","_(\";\" | (\"{\" (DefinitionMember | Metadata_7f7dd01b","_(DefinitionMember | MetadataBodyUsageMem_97d954d0","_(DefinitionMember | MetadataBodyUsageMem_0520c58e","_\"ref\"?","_(\":>>\" | \"redefines\")","_(\":>>\" | \"redefines\")?","__FeatureSpecializationPart?","__ValuePart?","__Identification?_1","_\"standard\"?","_(\";\" | (\"{\" _PackageBodyElement* \"}\"))","_(_DefinitionElement | _UsageElement)","_(\"<\" Name \">\")?_1","_Name?_1","_\"all\"?","_(MembershipImport | NamespaceImport)","_(\"::\" \"**\")?","_(_ImportedNamespace | FilterPackage)","_FilterPackageMember+","_(FilterPackageMembershipImport | FilterP_7a609cbd","_(Package | LibraryPackage | Dependency |_813efaa6","_(_NonOccurrenceUsageElement | _Occurrenc_3e4805f1","_(DefaultReferenceUsage | ReferenceUsage _5950d4a5","_(_StructureUsageElement | _BehaviorUsageElement)","_(OccurrenceUsage | EventOccurrenceUsage _172271a8","_(ActionUsage | CalculationUsage | StateU_dbc84088","_(\":>\" | \"specializes\")","_(\",\" OwnedSubclassification)*","_((_Identification _FeatureSpecialization_a80ec404","_(_FeatureSpecialization | _MultiplicityPart)","_(_FeatureSpecialization | _MultiplicityPart)+","_(OwnedMultiplicity | (OwnedMultiplicity?_ab087de1","_OwnedMultiplicity?","_\"nonunique\"?","_((\"ordered\" \"nonunique\"?) | (\"nonunique\"_5c5f5bb0","_\"ordered\"?","_(_Typings | _Subsettings | _References |_8f5206a3","_(\",\" OwnedSubsetting)*","_(\",\" FeatureTyping)*","_(\"conjugates\" | \"~\")","_(\"unions\" | \"intersects\" | \"differences\"_fcab271b","_(\":\" | (\"defined\" \"by\") | (\"typed\" \"by\"))","_(\":>\" | \"subsets\" | \"subset\")","_(\"::>\" | \"references\")","_(\"=>\" | \"crosses\")","_(\":>>\" | \"redefines\" | \"redefine\")","_(\",\" OwnedRedefinition)*","_(OwnedFeatureTyping | ConjugatedPortTyping)","_(QualifiedName | OwnedFeatureChain)","_(QualifiedName | OwnedFeatureChain)_1","_(QualifiedName | OwnedFeatureChain)_2","_(QualifiedName | OwnedFeatureChain)_3","_(QualifiedName | OwnedFeatureChain)_4","_(\"..\" MultiplicityExpressionMember)?","_(_LiteralExpression | FeatureReferenceEx_26767539","__Identification?_2","__SubclassificationPart?","_(\";\" | (\"{\" _DefinitionBodyItem* \"}\"))","__DefinitionBodyItem*","_(DefinitionMember | VariantUsageMember |_8279dc4b","_Name?_2","_(Name? _FeatureSpecializationPart)?","_((\"end\" (Name? _FeatureSpecializationPar_3988d7e1","__UsageDeclaration?","_(\"=\" | \":=\" | (\"default\" (\"=\" | \":=\")?))","_(\"=\" | \":=\")","_(\"=\" | \":=\")?","__ParameterList?","_((_ValuePart _ParameterList?) | (_Parame_0dddd6ca","_((_ValuePart _ParameterList?) | (_Parame_c93963af","_(\";\" | (\"{\" (AnnotatingMember | Enumerat_4425a5a8","_(AnnotatingMember | EnumerationUsageMember)","_(AnnotatingMember | EnumerationUsageMember)*","_\"enum\"?","_(\"occurrence\" | \"timeslice\" | \"snapshot\")","_((\"occurrence\" _UsageDeclaration?) | (Ow_0d149c16","_(_SubclassificationPart | (\"disjoint\" \"f_f4da01fa","_\"all\"?_1","__KermlTypeRelationship*","_\"struct\"?","_(\"from\" | \"connect\")","_(\"from\" | \"connect\")?","_((\"from\" | \"connect\")? _ConnectorPart)?","_(\"disjoining\" _Identification?)?","_(\"specialization\" _Identification?)?","_(\"subtype\" | \"subclassifier\")","_(((\"subtype\" | \"subclassifier\") OwnedSub_8e70be97","_(\":\" | (\"typed\" \"by\"))","_(\":>\" | \"subsets\")","_(\"conjugation\" _Identification?)?","_(\"inverting\" _Identification?)?","_(_Identification? \"of\")?","_(\"expr\" | \"bool\" | \"inv\")","_(Name (\"::>\" | \"references\"))?","_OwnedMultiplicity?_1","_(OwnedReferenceSubsetting | ((\"do\" | \"ac_5a74183c","_(\"do\" | \"accept\")","_(\".\" OwnedFeatureChaining)*","_(\"connect\" _ConnectorPart)?","_((\"connection\" _UsageDeclaration? _Value_c51089d9","_(_BinaryConnectorPart | _NaryConnectorPart)","_(\",\" ConnectorEndMember)*","_(\"of\" | \"bind\")","_(\"of\" | \"bind\")?","_((\"of\" | \"bind\")? ConnectorEndMember \"=\"_327d8fc8","_((\"binding\" \"all\"? _UsageDeclaration? ((_f57b45f8","_(\"succession\" \"all\"? _UsageDeclaration?)?","_\"first\"?","_(\"if\" OwnedExpression)?","_(\"first\"? ConnectorEndMember (\"if\" Owned_781a1ed9","_((\"succession\" \"all\"? _UsageDeclaration?_b6d7e3bd","_\"connect\"?","_(\"connect\"? _ConnectorPart)?","_(\"allocate\" _ConnectorPart)?","_((\"allocation\" _UsageDeclaration? (\"allo_cab94563","_(\"flow\" | \"message\")","_((FlowEndMember \"to\" FlowEndMember) | (__8b5d55f4","_(\"of\" PayloadFeatureMember)?","_(\"from\" FlowEndMember \"to\" FlowEndMember)?","_((_Identification? _FeatureSpecializatio_7bdfda61","_(OwnedReferenceSubsetting \".\")?","_(\";\" | (\"{\" _ActionBodyItem* \"}\"))","__ActionBodyItem*","_(Import | AliasMember | DefinitionMember_32b371a7","_((\"first\" ConnectorEndMember \";\") | (\"th_80752963","_MultiplicitySourceEnd?","_(\"action\" _UsageDeclaration?)?","_(IfNode | WhileLoopNode | ForLoopNode | _45a42e5c","_(ActionBodyParameter | IfNode)","_(\"else\" (ActionBodyParameter | IfNode))?","_((\"while\" OwnedExpression) | \"loop\")","_(\"until\" OwnedExpression \";\")?","_(MergeNode | DecisionNode | JoinNode | ForkNode)","_((Name? \"at\" OwnedExpression) | (Name? \"_d8b3ac30","_(\"via\" OwnedReferenceSubsetting)?","_(\"to\" OwnedExpression)?","_((OwnedExpression (\"via\" OwnedReferenceS_00a24994","_((OwnedExpression (\"via\" OwnedReferenceS_aa79f831","_((OwnedExpression \":=\" OwnedExpression) _14b03b06","_OwnedExpression?","_((OwnedReferenceSubsetting _FeatureSpeci_940e4e3b","_(\";\" | (\"{\" (_ActionBodyItem | ReturnPar_9e0b235a","_(_ActionBodyItem | ReturnParameterMember)","_(_ActionBodyItem | ReturnParameterMember)*","_ResultExpressionMember?","_(\",\" ParameterMember)*","_(ParameterMember (\",\" ParameterMember)*)?","_\"not\"?","_((OwnedReferenceSubsetting _FeatureSpeci_2cacb0f2","_(\";\" | (\"{\" _RequirementBodyItem* \"}\"))","__RequirementBodyItem*","_(_DefinitionBodyItem | SubjectMember | R_9bcfa1ae","_((OwnedReferenceSubsetting _FeatureSpeci_0a7a78ad","_(\"assume\" | \"require\")","__FeatureSpecialization*","_((OwnedReferenceSubsetting _FeatureSpeci_58611926","_\"constraint\"?","_\"assert\"?","_((OwnedReferenceSubsetting _FeatureSpeci_c3f6ebaa","_(\"by\" OwnedReferenceSubsetting)?","_(\";\" | (\"{\" (_ActionBodyItem | SubjectMe_f085546f","_(_ActionBodyItem | SubjectMember | Actor_54ecea9a","_(_ActionBodyItem | SubjectMember | Actor_60f57310","_(\";\" | (\"{\" _VerificationBodyItem* Resul_d56fdc5b","__VerificationBodyItem*","_(_ActionBodyItem | VerifyRequirementUsag_3faf6548","_((OwnedReferenceSubsetting _FeatureSpeci_2a5debe0","_(\";\" | (\"parallel\"? \"{\" _StateBodyItem* \"}\"))","_\"parallel\"?","__StateBodyItem*","_(Import | AliasMember | DefinitionMember_697138c5","_(\"then\" ConnectorEndMember \";\")?","_(\";\" | SendActionNode | AcceptActionNode_bf4e62f8","_((OwnedReferenceSubsetting _FeatureSpeci_a886f140","_((\"send\" OwnedExpression (\"via\" OwnedRef_2962a174","_(\"{\" _ActionBodyItem* \"}\")?","_\"transition\"?","_(\"do\" _TransitionEffectAction)?","_((\"accept\" _AcceptParameterPart (\"if\" Ow_e7bb6b97","_(_UsageDeclaration? \"first\")?","_(QualifiedName | OwnedFeatureChain)_5","_(\"accept\" _AcceptParameterPart)?","_(_ImportedNamespace | _ImportedMembershi_e49a9a9a","_((\"rendering\" _UsageDeclaration?) | (Own_1a40410f","_(\";\" | (\"{\" (_DefinitionBodyItem | Eleme_2bc40c8b","_(_DefinitionBodyItem | ElementFilterMemb_f067405c","_(_DefinitionBodyItem | ElementFilterMemb_e88a79c2","_(ConditionalExpression | NullCoalescingE_8bca3c8f","_\"??\"","_(\"??\" ImpliesExpressionReference)+","_\"implies\"","_(\"implies\" ImpliesExpressionReference)+","_\"|\"","_((\"|\" _Expression) | (\"or\" XorExpression_48dd5c1c","_\"or\"","_((\"|\" _Expression) | (\"or\" XorExpression_eb782a95","_\"xor\"","_(\"xor\" _Expression)+","_\"&\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_2f3f9807","_\"and\"","_((\"&\" _Expression) | (\"and\" EqualityExpr_8d1c8d44","_(EqualityOperator _Expression)+","_(\"==\" | \"!=\" | \"===\" | \"!==\")","_((ClassificationTestOperator TypeReferen_9d16b665","_((_Expression ((ClassificationTestOperat_4bc10124","_(\"hastype\" | \"istype\" | \"@\")","MetaClassificationTestOperator","CastOperator","MetaCastOperator","_(RelationalOperator _Expression)+","_(\"<\" | \">\" | \"<=\" | \">=\")","_(AdditiveOperator _Expression)+","_(\"+\" | \"-\")","_(MultiplicativeOperator _Expression)+","_(\"*\" | \"/\" | \"%\")","_(\"**\" | \"^\")","_(\"+\" | \"-\" | \"~\" | \"not\")","_((\".\" FeatureChainMember) | (\"#\" \"(\" Seq_146c972c","_(BodyExpression | FunctionReferenceExpre_c9930080","_(_LiteralExpression | FeatureReferenceEx_26767539_1","_(UnitBinaryExpression | UnitExponentExpr_28b453a1","_(\"*\" | \"/\")","_(\"^\" | \"**\")","_(LiteralInteger | (\"-\" LiteralInteger))","_(FeatureReferenceExpression | (\"(\" _Unit_49c7d010","__postfix_operation+","_(NullExpression | _LiteralExpression | F_f15de4f3","_(\",\" | (\",\" SequenceExpression))","_(\",\" | (\",\" SequenceExpression))?","_(QualifiedName | OwnedFeatureChain)_6","_(\".\" OwnedFeatureChaining)+","_(_PositionalArgumentList | _NamedArgumentList)","_(_PositionalArgumentList | _NamedArgumentList)?","_(\",\" ArgumentMember)*","_(\",\" NamedArgumentMember)*","_(\"null\" | (\"(\" \")\"))","_(LiteralBoolean | LiteralString | Litera_de1646ae","_(\"true\" | \"false\")","_DECIMAL_VALUE?","_(DECIMAL_VALUE | EXP_VALUE)","_((DECIMAL_VALUE? \".\" (DECIMAL_VALUE | EX_9be90db7","LiteralInfinity","_(ID | UNRESTRICTED_NAME)","_GlobalQualification?","_((GlobalQualification? Name) | (Qualifie_ddc789f7","DECIMAL_VALUE","EXP_VALUE","ID","UNRESTRICTED_NAME","STRING_VALUE","REGULAR_COMMENT","ML_NOTE","SL_NOTE","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","UNKNOWN","EOF"]
     : [];
 export const LINT_MESSAGES =
   typeof {"1003": target=>`Definition '${target.text}' should start with an uppercase letter (PascalCase).`,"1004": target=>`Usage '${target.text}' should start with a lowercase letter (camelCase).`,"1005": target=>`Package '${target.text}' should start with an uppercase letter (PascalCase).`,"4014": ()=>`A 'variant' member is only permitted inside an 'enum' or a definition/usage declared as 'variation'.`,"4016": target=>{const name=target.field("declaredName");const label=name&&name.length>0?name:"parallel state";return`Parallel state '${label}' cannot directly own transitions or successions between concurrent regions.`},"4020": (_target,kindArg,ownerArg)=>{const k=kindArg?kindArg.asNumber():0;const memberKind=k===1?"entry":k===2?"do":k===3?"exit":k===4?"subject":k===5?"objective":"return";const ownerName=ownerArg?ownerArg.field("declaredName"):"";const label=ownerName&&ownerName.length>0?ownerName:"element";return`Duplicate '${memberKind}' member in '${label}': at most one '${memberKind}' member is allowed.`}} !== "undefined"
@@ -593,7 +593,7 @@ export const LINT_CODES =
   typeof {"1003": 1003,"1004": 1004,"1005": 1005,"4014": 4014,"4016": 4016,"4020": 4020} !== "undefined" ? {"1003": 1003,"1004": 1004,"1005": 1005,"4014": 4014,"4016": 4016,"4020": 4020} : {};
 export const EXTRAS_PATTERN = "\\s";
 export const FIELD_NAMES =
-  typeof {"declaredShortName":1,"declaredName":2,"client":3,"supplier":4,"annotatedElement":5,"ownedRelatedElement":6,"locale":7,"body":8,"language":9,"ownedRelationship":10,"type":11,"isStandard":12,"memberShortName":13,"memberName":14,"memberElement":15,"isImportAll":16,"importedMembership":17,"isRecursive":18,"importedNamespace":19,"superclassifier":20,"isOrdered":21,"isNonunique":22,"subsettedFeature":23,"referencedFeature":24,"crossedFeature":25,"redefinedFeature":26,"lowerBound":27,"upperBound":28,"isEnd":29,"direction":30,"isDerived":31,"isAbstract":32,"isVariation":33,"isConstant":34,"isRef":35,"isRedefine":36,"isSubsetting":37,"isInitial":38,"isDefault":39,"conjugatedPortDefinition":40,"guard":41,"condition":42,"thenBody":43,"elseBody":44,"untilCondition":45,"variable":46,"range":47,"sentItem":48,"receiver":49,"targetFeature":50,"assignedValue":51,"isNegated":52,"constraintKind":53,"satisfyingFeature":54,"isParallel":55,"entryTarget":56,"source":57,"trigger":58,"effect":59,"operator":60,"operand":61,"thenOperand":62,"elseOperand":63,"typeReference":64,"typeResult":65,"base":66,"exponent":67,"indexOperand":68,"filterOperand":69,"invocationType":70,"functionRef":71,"collect":72,"select":73,"value":74,"unit":75,"left":76,"right":77,"featureChain":78,"result":79,"chaining":80,"chainingFeature":81,"argument":82,"namedArgument":83,"parameterRedefinition":84,"name":85} !== "undefined" ? {"declaredShortName":1,"declaredName":2,"client":3,"supplier":4,"annotatedElement":5,"ownedRelatedElement":6,"locale":7,"body":8,"language":9,"ownedRelationship":10,"type":11,"isStandard":12,"memberShortName":13,"memberName":14,"memberElement":15,"isImportAll":16,"importedMembership":17,"isRecursive":18,"importedNamespace":19,"superclassifier":20,"isOrdered":21,"isNonunique":22,"subsettedFeature":23,"referencedFeature":24,"crossedFeature":25,"redefinedFeature":26,"lowerBound":27,"upperBound":28,"isEnd":29,"direction":30,"isDerived":31,"isAbstract":32,"isVariation":33,"isConstant":34,"isRef":35,"isRedefine":36,"isSubsetting":37,"isInitial":38,"isDefault":39,"conjugatedPortDefinition":40,"guard":41,"condition":42,"thenBody":43,"elseBody":44,"untilCondition":45,"variable":46,"range":47,"sentItem":48,"receiver":49,"targetFeature":50,"assignedValue":51,"isNegated":52,"constraintKind":53,"satisfyingFeature":54,"isParallel":55,"entryTarget":56,"source":57,"trigger":58,"effect":59,"operator":60,"operand":61,"thenOperand":62,"elseOperand":63,"typeReference":64,"typeResult":65,"base":66,"exponent":67,"indexOperand":68,"filterOperand":69,"invocationType":70,"functionRef":71,"collect":72,"select":73,"value":74,"unit":75,"left":76,"right":77,"featureChain":78,"result":79,"chaining":80,"chainingFeature":81,"argument":82,"namedArgument":83,"parameterRedefinition":84,"name":85} : {};
+  typeof {"declaredShortName":1,"declaredName":2,"client":3,"supplier":4,"annotatedElement":5,"ownedRelatedElement":6,"locale":7,"body":8,"language":9,"ownedRelationship":10,"type":11,"isStandard":12,"memberShortName":13,"memberName":14,"memberElement":15,"isImportAll":16,"importedMembership":17,"isRecursive":18,"importedNamespace":19,"superclassifier":20,"isOrdered":21,"isNonunique":22,"subsettedFeature":23,"referencedFeature":24,"crossedFeature":25,"redefinedFeature":26,"lowerBound":27,"upperBound":28,"isEnd":29,"direction":30,"isDerived":31,"isAbstract":32,"isVariation":33,"isConstant":34,"isRef":35,"isRedefine":36,"isSubsetting":37,"isInitial":38,"isDefault":39,"isSufficient":40,"conjugatedPortDefinition":41,"guard":42,"condition":43,"thenBody":44,"elseBody":45,"untilCondition":46,"variable":47,"range":48,"timeInstant":49,"timeDelay":50,"changeCondition":51,"sentItem":52,"receiver":53,"targetFeature":54,"assignedValue":55,"terminatedOccurrence":56,"isNegated":57,"constraintKind":58,"satisfyingFeature":59,"isParallel":60,"entryTarget":61,"trigger":62,"effect":63,"source":64,"operator":65,"operand":66,"thenOperand":67,"elseOperand":68,"typeReference":69,"typeResult":70,"base":71,"exponent":72,"featureChain":73,"indexOperand":74,"filterOperand":75,"invocationType":76,"functionRef":77,"collect":78,"select":79,"value":80,"unit":81,"left":82,"right":83,"result":84,"chaining":85,"chainingFeature":86,"argument":87,"namedArgument":88,"parameterRedefinition":89,"name":90} !== "undefined" ? {"declaredShortName":1,"declaredName":2,"client":3,"supplier":4,"annotatedElement":5,"ownedRelatedElement":6,"locale":7,"body":8,"language":9,"ownedRelationship":10,"type":11,"isStandard":12,"memberShortName":13,"memberName":14,"memberElement":15,"isImportAll":16,"importedMembership":17,"isRecursive":18,"importedNamespace":19,"superclassifier":20,"isOrdered":21,"isNonunique":22,"subsettedFeature":23,"referencedFeature":24,"crossedFeature":25,"redefinedFeature":26,"lowerBound":27,"upperBound":28,"isEnd":29,"direction":30,"isDerived":31,"isAbstract":32,"isVariation":33,"isConstant":34,"isRef":35,"isRedefine":36,"isSubsetting":37,"isInitial":38,"isDefault":39,"isSufficient":40,"conjugatedPortDefinition":41,"guard":42,"condition":43,"thenBody":44,"elseBody":45,"untilCondition":46,"variable":47,"range":48,"timeInstant":49,"timeDelay":50,"changeCondition":51,"sentItem":52,"receiver":53,"targetFeature":54,"assignedValue":55,"terminatedOccurrence":56,"isNegated":57,"constraintKind":58,"satisfyingFeature":59,"isParallel":60,"entryTarget":61,"trigger":62,"effect":63,"source":64,"operator":65,"operand":66,"thenOperand":67,"elseOperand":68,"typeReference":69,"typeResult":70,"base":71,"exponent":72,"featureChain":73,"indexOperand":74,"filterOperand":75,"invocationType":76,"functionRef":77,"collect":78,"select":79,"value":80,"unit":81,"left":82,"right":83,"result":84,"chaining":85,"chainingFeature":86,"argument":87,"namedArgument":88,"parameterRedefinition":89,"name":90} : {};
 let ID_TO_FIELD_NAME = null;
 export function getFieldNameById(id) {
   if (ID_TO_FIELD_NAME === null) {
@@ -7194,405 +7194,456 @@ export const semanticLegend = { tokenTypes: ["keyword","type","class","variable"
 
 export const SyntaxKind = {
   ERROR: 0,
-  RootNamespace: 177,
-  PackageBodyElement: 178,
-  _PackageBodyElement: 178,
-  Identification: 179,
-  _Identification: 179,
-  RelationshipBody: 180,
-  _RelationshipBody: 180,
-  VisibilityIndicator: 181,
-  OptVisibility: 182,
-  _OptVisibility: 182,
-  OptEmptySuccession: 183,
-  _OptEmptySuccession: 183,
-  OptPrefixMetadataMembers: 184,
-  _OptPrefixMetadataMembers: 184,
-  OptUsageModifiers: 185,
-  _OptUsageModifiers: 185,
-  OptFrom: 186,
-  _OptFrom: 186,
-  Dependency: 187,
-  Annotation: 188,
-  OwnedAnnotation: 189,
-  AnnotatingMember: 190,
-  AnnotatingElement: 191,
-  _AnnotatingElement: 191,
-  Comment: 192,
-  Documentation: 193,
-  TextualRepresentation: 194,
-  OptShortName: 195,
-  _OptShortName: 195,
-  PrefixMetadataAnnotation: 196,
-  PrefixMetadataMember: 197,
-  PrefixMetadataUsage: 198,
-  OptMetadataDecl: 199,
-  _OptMetadataDecl: 199,
-  MetadataUsage: 200,
-  MetadataTyping: 201,
-  MetadataBody: 202,
-  _MetadataBody: 202,
-  MetadataBodyUsageMember: 203,
-  OptRef: 204,
-  _OptRef: 204,
-  MetadataBodyUsage: 205,
-  MetadataDefinition: 206,
-  Package: 207,
-  LibraryPackage: 208,
-  PackageBody: 209,
-  _PackageBody: 209,
-  PackageMember: 210,
-  ElementFilterMember: 211,
-  AliasMember: 212,
-  ImportPrefix: 213,
-  _ImportPrefix: 213,
-  Import: 214,
-  MembershipImport: 215,
-  ImportedMembership: 216,
-  _ImportedMembership: 216,
-  NamespaceImport: 217,
-  ImportedNamespace: 218,
-  _ImportedNamespace: 218,
-  FilterPackage: 219,
-  FilterPackageImport: 220,
-  FilterPackageMembershipImport: 221,
-  FilterPackageNamespaceImport: 222,
-  FilterPackageMember: 223,
-  DefinitionElement: 224,
-  _DefinitionElement: 224,
-  UsageElement: 225,
-  _UsageElement: 225,
-  NonOccurrenceUsageElement: 226,
-  _NonOccurrenceUsageElement: 226,
-  OccurrenceUsageElement: 227,
-  _OccurrenceUsageElement: 227,
-  StructureUsageElement: 228,
-  _StructureUsageElement: 228,
-  BehaviorUsageElement: 229,
-  _BehaviorUsageElement: 229,
-  SubclassificationPart: 230,
-  _SubclassificationPart: 230,
-  OwnedSubclassification: 231,
-  FeatureDeclaration: 232,
-  _FeatureDeclaration: 232,
-  FeatureSpecializationPart: 233,
-  _FeatureSpecializationPart: 233,
-  MultiplicityPart: 234,
-  _MultiplicityPart: 234,
-  FeatureSpecialization: 235,
-  _FeatureSpecialization: 235,
-  Typings: 236,
-  _Typings: 236,
-  Subsettings: 237,
-  _Subsettings: 237,
-  References: 238,
-  _References: 238,
-  Crosses: 239,
-  _Crosses: 239,
-  Redefinitions: 240,
-  _Redefinitions: 240,
-  FeatureTyping: 241,
-  OwnedFeatureTyping: 242,
-  OwnedSubsetting: 243,
-  OwnedReferenceSubsetting: 244,
-  OwnedCrossSubsetting: 245,
-  OwnedRedefinition: 246,
-  OwnedMultiplicity: 247,
-  MultiplicityRange: 248,
-  MultiplicityExpressionMember: 249,
-  Definition: 250,
-  _Definition: 250,
-  DefinitionBody: 251,
-  _DefinitionBody: 251,
-  DefinitionBodyItem: 252,
-  _DefinitionBodyItem: 252,
-  DefinitionMember: 253,
-  VariantUsageMember: 254,
-  NonOccurrenceUsageMember: 255,
-  OccurrenceUsageMember: 256,
-  UsageModifier: 257,
-  _usage_modifier: 257,
-  UsageDeclaration: 258,
-  _UsageDeclaration: 258,
-  UsageCompletion: 259,
-  _UsageCompletion: 259,
-  Usage: 260,
-  _Usage: 260,
-  ValuePart: 261,
-  _ValuePart: 261,
-  FeatureValue: 262,
-  DefaultReferenceUsage: 263,
-  ReferenceUsage: 264,
-  AttributeDefinition: 265,
-  AttributeUsage: 266,
-  EnumerationDefinition: 267,
-  EnumerationBody: 268,
-  _EnumerationBody: 268,
-  EnumerationUsageMember: 269,
-  EnumeratedValue: 270,
-  EnumerationUsage: 271,
-  OccurrenceDefinition: 272,
-  OccurrenceUsage: 273,
-  ItemDefinition: 274,
-  ItemUsage: 275,
-  PartDefinition: 276,
-  PartUsage: 277,
-  PortDefinition: 278,
-  PortUsage: 279,
-  ConjugatedPortTyping: 280,
-  ConnectorEndMember: 281,
-  OptConnectorEndName: 282,
-  _OptConnectorEndName: 282,
-  ConnectorEnd: 283,
-  ConnectionDefinition: 284,
-  ConnectionUsage: 285,
-  ConnectorPart: 286,
-  _ConnectorPart: 286,
-  BinaryConnectorPart: 287,
-  _BinaryConnectorPart: 287,
-  NaryConnectorPart: 288,
-  _NaryConnectorPart: 288,
-  BindingConnectorAsUsage: 289,
-  OptSuccessionDecl: 290,
-  _OptSuccessionDecl: 290,
-  SuccessionAsUsage: 291,
-  InterfaceDefinition: 292,
-  InterfaceUsage: 293,
-  AllocationDefinition: 294,
-  AllocationUsage: 295,
-  FlowDefinition: 296,
-  FlowUsage: 297,
-  SuccessionFlowUsage: 298,
-  PayloadFeatureMember: 299,
-  PayloadFeature: 300,
-  FlowEndMember: 301,
-  OptRefSubDot: 302,
-  _OptRefSubDot: 302,
-  FlowEnd: 303,
-  FlowFeatureMember: 304,
-  FlowFeature: 305,
-  ActionDefinition: 306,
-  ActionBody: 307,
-  _ActionBody: 307,
-  ActionBodyItem: 308,
-  _ActionBodyItem: 308,
-  EmptySuccessionMember: 309,
-  MultiplicitySourceEnd: 310,
-  ActionNodeMember: 311,
-  OptActionPrefix: 312,
-  _OptActionPrefix: 312,
-  ActionNode: 313,
-  _ActionNode: 313,
-  IfNode: 314,
-  ActionBodyParameter: 315,
-  WhileLoopNode: 316,
-  ForLoopNode: 317,
-  ForVariableDeclaration: 318,
-  ControlNode: 319,
-  MergeNode: 320,
-  DecisionNode: 321,
-  JoinNode: 322,
-  ForkNode: 323,
-  ActionUsage: 324,
-  AcceptActionNode: 325,
-  SendActionNode: 326,
-  AssignActionNode: 327,
-  PerformActionUsage: 328,
-  CalculationDefinition: 329,
-  CalculationBody: 330,
-  _CalculationBody: 330,
-  ParameterList: 331,
-  _ParameterList: 331,
-  ParameterMember: 332,
-  ReturnParameterMember: 333,
-  ResultExpressionMember: 334,
-  CalculationUsage: 335,
-  ConstraintDefinition: 336,
-  ConstraintUsage: 337,
-  AssertConstraintUsage: 338,
-  RequirementDefinition: 339,
-  RequirementBody: 340,
-  _RequirementBody: 340,
-  RequirementBodyItem: 341,
-  _RequirementBodyItem: 341,
-  SubjectMember: 342,
-  SubjectUsage: 343,
-  RequirementConstraintMember: 344,
-  RequirementConstraintUsage: 345,
-  ActorMember: 346,
-  ActorUsage: 347,
-  StakeholderMember: 348,
-  StakeholderUsage: 349,
-  RequirementUsage: 350,
-  SatisfyRequirementUsage: 351,
-  ConcernDefinition: 352,
-  ConcernUsage: 353,
-  CaseDefinition: 354,
-  CaseBody: 355,
-  _CaseBody: 355,
-  CaseUsage: 356,
-  AnalysisCaseDefinition: 357,
-  AnalysisCaseUsage: 358,
-  VerificationCaseDefinition: 359,
-  VerificationCaseUsage: 360,
-  VerificationBody: 361,
-  _VerificationBody: 361,
-  VerificationBodyItem: 362,
-  _VerificationBodyItem: 362,
-  VerifyRequirementUsageMember: 363,
-  VerifyRequirementUsage: 364,
-  ObjectiveMember: 365,
-  ObjectiveRequirementUsage: 366,
-  UseCaseDefinition: 367,
-  UseCaseUsage: 368,
-  IncludeUseCaseUsage: 369,
-  StateDefinition: 370,
-  StateBodyItem: 371,
-  _StateBodyItem: 371,
-  EntryActionMember: 372,
-  DoActionMember: 373,
-  ExitActionMember: 374,
-  StateActionUsage: 375,
-  StateUsage: 376,
-  ExhibitStateUsage: 377,
-  TransitionUsageMember: 378,
-  TransitionUsage: 379,
-  ViewDefinition: 380,
-  ViewUsage: 381,
-  ViewpointDefinition: 382,
-  ViewpointUsage: 383,
-  RenderingDefinition: 384,
-  RenderingUsage: 385,
-  OwnedExpressionMember: 386,
-  OwnedExpression: 387,
-  Expression: 388,
-  _Expression: 388,
-  OwnedExpressionReference: 389,
-  ConditionalExpression: 390,
-  NullCoalescingTail: 391,
-  _NullCoalescingTail: 391,
-  NullCoalescingExpression: 392,
-  ImpliesExpressionReference: 393,
-  ImpliesExpressionMember: 394,
-  ImpliesTail: 395,
-  _ImpliesTail: 395,
-  ImpliesExpression: 396,
-  OrExpressionReference: 397,
-  OrExpressionMember: 398,
-  OrTail: 399,
-  _OrTail: 399,
-  OrExpression: 400,
-  XorExpressionReference: 401,
-  XorExpressionMember: 402,
-  XorTail: 403,
-  _XorTail: 403,
-  XorExpression: 404,
-  AndTail: 405,
-  _AndTail: 405,
-  AndExpression: 406,
-  EqualityExpressionReference: 407,
-  EqualityExpressionMember: 408,
-  EqualityExpression: 409,
-  EqualityOperator: 410,
-  ClassificationExpression: 411,
-  ClassificationTestOperator: 412,
-  MetadataReference: 413,
-  TypeReferenceMember: 414,
-  TypeResultMember: 415,
-  TypeReference: 416,
-  ReferenceTyping: 417,
-  RelationalExpression: 418,
-  RelationalOperator: 419,
-  RangeExpression: 420,
-  AdditiveExpression: 421,
-  AdditiveOperator: 422,
-  MultiplicativeExpression: 423,
-  MultiplicativeOperator: 424,
-  ExponentiationExpression: 425,
-  ExponentiationOperator: 426,
-  UnaryExpression: 427,
-  UnaryOperator: 428,
-  ExtentExpression: 429,
-  PostfixOperation: 430,
-  _postfix_operation: 430,
-  LitOrRef: 431,
-  _LitOrRef: 431,
-  MeasurementExpression: 432,
-  UnitExpression: 433,
-  _UnitExpression: 433,
-  UnitBinaryExpression: 434,
-  UnitExponentExpression: 435,
-  UnitPrimaryExpression: 436,
-  _UnitPrimaryExpression: 436,
-  PrimaryExpression: 437,
-  FunctionReferenceExpression: 438,
-  FunctionReferenceMember: 439,
-  FunctionReference: 440,
-  FeatureChainMember: 441,
-  OwnedFeatureChain: 442,
-  BaseExpression: 443,
-  _BaseExpression: 443,
-  BodyExpression: 444,
-  ExpressionBodyMember: 445,
-  ExpressionBody: 446,
-  SequenceExpression: 447,
-  FeatureReferenceExpression: 448,
-  FeatureReferenceMember: 449,
-  ElementReferenceMember: 450,
-  InvocationExpression: 451,
-  ConstructorExpression: 452,
-  ConstructorResultMember: 453,
-  ConstructorResult: 454,
-  InstantiatedTypeMember: 455,
-  FeatureChain: 456,
-  _FeatureChain: 456,
-  OwnedFeatureChaining: 457,
-  ArgumentList: 458,
-  _ArgumentList: 458,
-  PositionalArgumentList: 459,
-  _PositionalArgumentList: 459,
-  ArgumentMember: 460,
-  Argument: 461,
-  NamedArgumentList: 462,
-  _NamedArgumentList: 462,
-  NamedArgumentMember: 463,
-  NamedArgument: 464,
-  ParameterRedefinition: 465,
-  ArgumentValue: 466,
-  NullExpression: 467,
-  LiteralExpression: 468,
-  _LiteralExpression: 468,
-  LiteralBoolean: 469,
-  BooleanValue: 470,
-  LiteralString: 471,
-  LiteralInteger: 472,
-  LiteralReal: 473,
-  RealValue: 474,
-  Name: 475,
-  GlobalQualification: 476,
-  Qualification: 477,
-  QualifiedName: 478,
-  START: 479,
-  _START: 479,
-  MetaClassificationTestOperator: 669,
-  CastOperator: 670,
-  MetaCastOperator: 671,
-  LiteralInfinity: 706,
-  DECIMALVALUE: 710,
-  DECIMAL_VALUE: 710,
-  EXPVALUE: 711,
-  EXP_VALUE: 711,
-  ID: 712,
-  UNRESTRICTEDNAME: 713,
-  UNRESTRICTED_NAME: 713,
-  STRINGVALUE: 714,
-  STRING_VALUE: 714,
-  REGULARCOMMENT: 715,
-  REGULAR_COMMENT: 715,
-  MLNOTE: 716,
-  ML_NOTE: 716,
-  SLNOTE: 717,
-  SL_NOTE: 717,
+  RootNamespace: 229,
+  PackageBodyElement: 230,
+  _PackageBodyElement: 230,
+  Identification: 231,
+  _Identification: 231,
+  RelationshipBody: 232,
+  _RelationshipBody: 232,
+  KermlRelationshipBody: 233,
+  _KermlRelationshipBody: 233,
+  VisibilityIndicator: 234,
+  OptVisibility: 235,
+  _OptVisibility: 235,
+  OptEmptySuccession: 236,
+  _OptEmptySuccession: 236,
+  OptPrefixMetadataMembers: 237,
+  _OptPrefixMetadataMembers: 237,
+  OptUsageModifiers: 238,
+  _OptUsageModifiers: 238,
+  OptFrom: 239,
+  _OptFrom: 239,
+  Dependency: 240,
+  Annotation: 241,
+  OwnedAnnotation: 242,
+  AnnotatingMember: 243,
+  AnnotatingElement: 244,
+  _AnnotatingElement: 244,
+  Comment: 245,
+  Documentation: 246,
+  TextualRepresentation: 247,
+  OptShortName: 248,
+  _OptShortName: 248,
+  PrefixMetadataAnnotation: 249,
+  PrefixMetadataMember: 250,
+  PrefixMetadataUsage: 251,
+  OptMetadataDecl: 252,
+  _OptMetadataDecl: 252,
+  MetadataUsage: 253,
+  MetadataTyping: 254,
+  MetadataBody: 255,
+  _MetadataBody: 255,
+  MetadataBodyUsageMember: 256,
+  OptRef: 257,
+  _OptRef: 257,
+  MetadataBodyUsage: 258,
+  MetadataDefinition: 259,
+  Package: 260,
+  LibraryPackage: 261,
+  PackageBody: 262,
+  _PackageBody: 262,
+  PackageMember: 263,
+  ElementFilterMember: 264,
+  AliasMember: 265,
+  ImportPrefix: 266,
+  _ImportPrefix: 266,
+  Import: 267,
+  MembershipImport: 268,
+  ImportedMembership: 269,
+  _ImportedMembership: 269,
+  NamespaceImport: 270,
+  ImportedNamespace: 271,
+  _ImportedNamespace: 271,
+  FilterPackage: 272,
+  FilterPackageImport: 273,
+  FilterPackageMembershipImport: 274,
+  FilterPackageNamespaceImport: 275,
+  FilterPackageMember: 276,
+  DefinitionElement: 277,
+  _DefinitionElement: 277,
+  UsageElement: 278,
+  _UsageElement: 278,
+  NonOccurrenceUsageElement: 279,
+  _NonOccurrenceUsageElement: 279,
+  OccurrenceUsageElement: 280,
+  _OccurrenceUsageElement: 280,
+  StructureUsageElement: 281,
+  _StructureUsageElement: 281,
+  BehaviorUsageElement: 282,
+  _BehaviorUsageElement: 282,
+  SubclassificationPart: 283,
+  _SubclassificationPart: 283,
+  OwnedSubclassification: 284,
+  FeatureDeclaration: 285,
+  _FeatureDeclaration: 285,
+  FeatureSpecializationPart: 286,
+  _FeatureSpecializationPart: 286,
+  MultiplicityPart: 287,
+  _MultiplicityPart: 287,
+  FeatureSpecialization: 288,
+  _FeatureSpecialization: 288,
+  Chains: 289,
+  _Chains: 289,
+  Inverting: 290,
+  _Inverting: 290,
+  Featuring: 291,
+  _Featuring: 291,
+  FeatureConjugation: 292,
+  _FeatureConjugation: 292,
+  FeatureTypeRelationships: 293,
+  _FeatureTypeRelationships: 293,
+  Typings: 294,
+  _Typings: 294,
+  Subsettings: 295,
+  _Subsettings: 295,
+  References: 296,
+  _References: 296,
+  Crosses: 297,
+  _Crosses: 297,
+  Redefinitions: 298,
+  _Redefinitions: 298,
+  FeatureTyping: 299,
+  OwnedFeatureTyping: 300,
+  OwnedSubsetting: 301,
+  OwnedReferenceSubsetting: 302,
+  OwnedCrossSubsetting: 303,
+  OwnedRedefinition: 304,
+  OwnedMultiplicity: 305,
+  MultiplicityRange: 306,
+  MultiplicityExpressionMember: 307,
+  Definition: 308,
+  _Definition: 308,
+  DefinitionBody: 309,
+  _DefinitionBody: 309,
+  DefinitionBodyItem: 310,
+  _DefinitionBodyItem: 310,
+  DefinitionMember: 311,
+  VariantUsageMember: 312,
+  NonOccurrenceUsageMember: 313,
+  OccurrenceUsageMember: 314,
+  UsageModifier: 315,
+  _usage_modifier: 315,
+  UsageDeclaration: 316,
+  _UsageDeclaration: 316,
+  UsageCompletion: 317,
+  _UsageCompletion: 317,
+  Usage: 318,
+  _Usage: 318,
+  ValuePart: 319,
+  _ValuePart: 319,
+  FeatureValue: 320,
+  DefaultReferenceUsage: 321,
+  ReferenceUsage: 322,
+  AttributeDefinition: 323,
+  AttributeUsage: 324,
+  EnumerationDefinition: 325,
+  EnumerationBody: 326,
+  _EnumerationBody: 326,
+  EnumerationUsageMember: 327,
+  EnumeratedValue: 328,
+  EnumerationUsage: 329,
+  OccurrenceDefinition: 330,
+  IndividualDefinition: 331,
+  UserDefinedDefinition: 332,
+  OccurrenceUsage: 333,
+  EventOccurrenceUsage: 334,
+  KermlTypeRelationship: 335,
+  _KermlTypeRelationship: 335,
+  KermlDefinitionHeader: 336,
+  _KermlDefinitionHeader: 336,
+  KermlClassifierDefinition: 337,
+  KermlTypeDefinition: 338,
+  KermlDataTypeDefinition: 339,
+  KermlClassDefinition: 340,
+  KermlStructureDefinition: 341,
+  KermlAssociationDefinition: 342,
+  KermlInteractionDefinition: 343,
+  KermlBehaviorDefinition: 344,
+  KermlFunctionDefinition: 345,
+  KermlPredicateDefinition: 346,
+  KermlMetaclassDefinition: 347,
+  KermlMultiplicityDefinition: 348,
+  KermlFeatureUsage: 349,
+  KermlConnectorUsage: 350,
+  KermlDisjoining: 351,
+  KermlSpecialization: 352,
+  KermlConjugation: 353,
+  KermlFeatureInverting: 354,
+  KermlTypeFeaturing: 355,
+  KermlStepUsage: 356,
+  KermlExprUsage: 357,
+  ItemDefinition: 358,
+  ItemUsage: 359,
+  PartDefinition: 360,
+  PartUsage: 361,
+  PortDefinition: 362,
+  PortUsage: 363,
+  ConjugatedPortTyping: 364,
+  ConnectorEndMember: 365,
+  OptConnectorEndName: 366,
+  _OptConnectorEndName: 366,
+  ConnectorEnd: 367,
+  ConnectionDefinition: 368,
+  ConnectionUsage: 369,
+  ConnectorPart: 370,
+  _ConnectorPart: 370,
+  BinaryConnectorPart: 371,
+  _BinaryConnectorPart: 371,
+  NaryConnectorPart: 372,
+  _NaryConnectorPart: 372,
+  BindingConnectorAsUsage: 373,
+  OptSuccessionDecl: 374,
+  _OptSuccessionDecl: 374,
+  SuccessionAsUsage: 375,
+  InterfaceDefinition: 376,
+  InterfaceUsage: 377,
+  AllocationDefinition: 378,
+  AllocationUsage: 379,
+  FlowDefinition: 380,
+  FlowUsage: 381,
+  SuccessionFlowUsage: 382,
+  PayloadFeatureMember: 383,
+  PayloadFeature: 384,
+  FlowEndMember: 385,
+  OptRefSubDot: 386,
+  _OptRefSubDot: 386,
+  FlowEnd: 387,
+  FlowFeatureMember: 388,
+  FlowFeature: 389,
+  ActionDefinition: 390,
+  ActionBody: 391,
+  _ActionBody: 391,
+  ActionBodyItem: 392,
+  _ActionBodyItem: 392,
+  TargetSuccessionMember: 393,
+  EmptySuccessionMember: 394,
+  MultiplicitySourceEnd: 395,
+  ActionNodeMember: 396,
+  OptActionPrefix: 397,
+  _OptActionPrefix: 397,
+  ActionNode: 398,
+  _ActionNode: 398,
+  IfNode: 399,
+  ActionBodyParameter: 400,
+  WhileLoopNode: 401,
+  ForLoopNode: 402,
+  ForVariableDeclaration: 403,
+  ControlNode: 404,
+  MergeNode: 405,
+  DecisionNode: 406,
+  JoinNode: 407,
+  ForkNode: 408,
+  ActionUsage: 409,
+  AcceptParameterPart: 410,
+  _AcceptParameterPart: 410,
+  AcceptActionNode: 411,
+  SendActionNode: 412,
+  AssignActionNode: 413,
+  TerminateActionNode: 414,
+  PerformActionUsage: 415,
+  CalculationDefinition: 416,
+  CalculationBody: 417,
+  _CalculationBody: 417,
+  ParameterList: 418,
+  _ParameterList: 418,
+  ParameterMember: 419,
+  ReturnParameterMember: 420,
+  ResultExpressionMember: 421,
+  CalculationUsage: 422,
+  ConstraintDefinition: 423,
+  ConstraintUsage: 424,
+  AssertConstraintUsage: 425,
+  RequirementDefinition: 426,
+  RequirementBody: 427,
+  _RequirementBody: 427,
+  RequirementBodyItem: 428,
+  _RequirementBodyItem: 428,
+  FramedConcernMember: 429,
+  SubjectMember: 430,
+  SubjectUsage: 431,
+  RequirementConstraintMember: 432,
+  RequirementConstraintUsage: 433,
+  ActorMember: 434,
+  ActorUsage: 435,
+  StakeholderMember: 436,
+  StakeholderUsage: 437,
+  RequirementUsage: 438,
+  SatisfyRequirementUsage: 439,
+  ConcernDefinition: 440,
+  ConcernUsage: 441,
+  CaseDefinition: 442,
+  CaseBody: 443,
+  _CaseBody: 443,
+  CaseUsage: 444,
+  AnalysisCaseDefinition: 445,
+  AnalysisCaseUsage: 446,
+  VerificationCaseDefinition: 447,
+  VerificationCaseUsage: 448,
+  VerificationBody: 449,
+  _VerificationBody: 449,
+  VerificationBodyItem: 450,
+  _VerificationBodyItem: 450,
+  VerifyRequirementUsageMember: 451,
+  VerifyRequirementUsage: 452,
+  ObjectiveMember: 453,
+  ObjectiveRequirementUsage: 454,
+  UseCaseDefinition: 455,
+  UseCaseUsage: 456,
+  IncludeUseCaseUsage: 457,
+  StateDefinition: 458,
+  StateBodyItem: 459,
+  _StateBodyItem: 459,
+  EntryActionMember: 460,
+  DoActionMember: 461,
+  ExitActionMember: 462,
+  StateActionUsage: 463,
+  StateUsage: 464,
+  ExhibitStateUsage: 465,
+  TransitionEffectAction: 466,
+  _TransitionEffectAction: 466,
+  TransitionUsageMember: 467,
+  TargetTransitionUsageMember: 468,
+  TargetTransitionUsage: 469,
+  TransitionUsage: 470,
+  ExposeMember: 471,
+  ViewRenderingMember: 472,
+  ViewDefinition: 473,
+  ViewUsage: 474,
+  ViewpointDefinition: 475,
+  ViewpointUsage: 476,
+  RenderingDefinition: 477,
+  RenderingUsage: 478,
+  OwnedExpressionMember: 479,
+  OwnedExpression: 480,
+  Expression: 481,
+  _Expression: 481,
+  OwnedExpressionReference: 482,
+  ConditionalExpression: 483,
+  NullCoalescingTail: 484,
+  _NullCoalescingTail: 484,
+  NullCoalescingExpression: 485,
+  ImpliesExpressionReference: 486,
+  ImpliesExpressionMember: 487,
+  ImpliesTail: 488,
+  _ImpliesTail: 488,
+  ImpliesExpression: 489,
+  OrExpressionReference: 490,
+  OrExpressionMember: 491,
+  OrTail: 492,
+  _OrTail: 492,
+  OrExpression: 493,
+  XorExpressionReference: 494,
+  XorExpressionMember: 495,
+  XorTail: 496,
+  _XorTail: 496,
+  XorExpression: 497,
+  AndTail: 498,
+  _AndTail: 498,
+  AndExpression: 499,
+  EqualityExpressionReference: 500,
+  EqualityExpressionMember: 501,
+  EqualityExpression: 502,
+  EqualityOperator: 503,
+  ClassificationExpression: 504,
+  ClassificationTestOperator: 505,
+  MetadataReference: 506,
+  TypeReferenceMember: 507,
+  TypeResultMember: 508,
+  TypeReference: 509,
+  ReferenceTyping: 510,
+  RelationalExpression: 511,
+  RelationalOperator: 512,
+  RangeExpression: 513,
+  AdditiveExpression: 514,
+  AdditiveOperator: 515,
+  MultiplicativeExpression: 516,
+  MultiplicativeOperator: 517,
+  ExponentiationExpression: 518,
+  ExponentiationOperator: 519,
+  UnaryExpression: 520,
+  UnaryOperator: 521,
+  ExtentExpression: 522,
+  PostfixOperation: 523,
+  _postfix_operation: 523,
+  LitOrRef: 524,
+  _LitOrRef: 524,
+  MeasurementExpression: 525,
+  UnitExpression: 526,
+  _UnitExpression: 526,
+  UnitBinaryExpression: 527,
+  UnitExponentExpression: 528,
+  UnitPrimaryExpression: 529,
+  _UnitPrimaryExpression: 529,
+  PrimaryExpression: 530,
+  FunctionReferenceExpression: 531,
+  FunctionReferenceMember: 532,
+  FunctionReference: 533,
+  FeatureChainMember: 534,
+  OwnedFeatureChain: 535,
+  BaseExpression: 536,
+  _BaseExpression: 536,
+  BodyExpression: 537,
+  ExpressionBodyMember: 538,
+  ExpressionBody: 539,
+  SequenceExpression: 540,
+  FeatureReferenceExpression: 541,
+  FeatureReferenceMember: 542,
+  ElementReferenceMember: 543,
+  InvocationExpression: 544,
+  ConstructorExpression: 545,
+  ConstructorResultMember: 546,
+  ConstructorResult: 547,
+  InstantiatedTypeMember: 548,
+  FeatureChain: 549,
+  _FeatureChain: 549,
+  OwnedFeatureChaining: 550,
+  ArgumentList: 551,
+  _ArgumentList: 551,
+  PositionalArgumentList: 552,
+  _PositionalArgumentList: 552,
+  ArgumentMember: 553,
+  Argument: 554,
+  NamedArgumentList: 555,
+  _NamedArgumentList: 555,
+  NamedArgumentMember: 556,
+  NamedArgument: 557,
+  ParameterRedefinition: 558,
+  ArgumentValue: 559,
+  NullExpression: 560,
+  LiteralExpression: 561,
+  _LiteralExpression: 561,
+  LiteralBoolean: 562,
+  BooleanValue: 563,
+  LiteralString: 564,
+  LiteralInteger: 565,
+  LiteralReal: 566,
+  RealValue: 567,
+  Name: 568,
+  GlobalQualification: 569,
+  Qualification: 570,
+  QualifiedName: 571,
+  START: 572,
+  _START: 572,
+  MetaClassificationTestOperator: 815,
+  CastOperator: 816,
+  MetaCastOperator: 817,
+  LiteralInfinity: 850,
+  DECIMALVALUE: 854,
+  DECIMAL_VALUE: 854,
+  EXPVALUE: 855,
+  EXP_VALUE: 855,
+  ID: 856,
+  UNRESTRICTEDNAME: 857,
+  UNRESTRICTED_NAME: 857,
+  STRINGVALUE: 858,
+  STRING_VALUE: 858,
+  REGULARCOMMENT: 859,
+  REGULAR_COMMENT: 859,
+  MLNOTE: 860,
+  ML_NOTE: 860,
+  SLNOTE: 861,
+  SL_NOTE: 861,
   EOF: 1023,
 };
 
@@ -7675,98 +7726,108 @@ export const FieldId = {
   isInitial: 38,
   IsDefault: 39,
   isDefault: 39,
-  ConjugatedPortDefinition: 40,
-  conjugatedPortDefinition: 40,
-  Guard: 41,
-  guard: 41,
-  Condition: 42,
-  condition: 42,
-  ThenBody: 43,
-  thenBody: 43,
-  ElseBody: 44,
-  elseBody: 44,
-  UntilCondition: 45,
-  untilCondition: 45,
-  Variable: 46,
-  variable: 46,
-  Range: 47,
-  range: 47,
-  SentItem: 48,
-  sentItem: 48,
-  Receiver: 49,
-  receiver: 49,
-  TargetFeature: 50,
-  targetFeature: 50,
-  AssignedValue: 51,
-  assignedValue: 51,
-  IsNegated: 52,
-  isNegated: 52,
-  ConstraintKind: 53,
-  constraintKind: 53,
-  SatisfyingFeature: 54,
-  satisfyingFeature: 54,
-  IsParallel: 55,
-  isParallel: 55,
-  EntryTarget: 56,
-  entryTarget: 56,
-  Source: 57,
-  source: 57,
-  Trigger: 58,
-  trigger: 58,
-  Effect: 59,
-  effect: 59,
-  Operator: 60,
-  operator: 60,
-  Operand: 61,
-  operand: 61,
-  ThenOperand: 62,
-  thenOperand: 62,
-  ElseOperand: 63,
-  elseOperand: 63,
-  TypeReference: 64,
-  typeReference: 64,
-  TypeResult: 65,
-  typeResult: 65,
-  Base: 66,
-  base: 66,
-  Exponent: 67,
-  exponent: 67,
-  IndexOperand: 68,
-  indexOperand: 68,
-  FilterOperand: 69,
-  filterOperand: 69,
-  InvocationType: 70,
-  invocationType: 70,
-  FunctionRef: 71,
-  functionRef: 71,
-  Collect: 72,
-  collect: 72,
-  Select: 73,
-  select: 73,
-  Value: 74,
-  value: 74,
-  Unit: 75,
-  unit: 75,
-  Left: 76,
-  left: 76,
-  Right: 77,
-  right: 77,
-  FeatureChain: 78,
-  featureChain: 78,
-  Result: 79,
-  result: 79,
-  Chaining: 80,
-  chaining: 80,
-  ChainingFeature: 81,
-  chainingFeature: 81,
-  Argument: 82,
-  argument: 82,
-  NamedArgument: 83,
-  namedArgument: 83,
-  ParameterRedefinition: 84,
-  parameterRedefinition: 84,
-  Name: 85,
-  name: 85,
+  IsSufficient: 40,
+  isSufficient: 40,
+  ConjugatedPortDefinition: 41,
+  conjugatedPortDefinition: 41,
+  Guard: 42,
+  guard: 42,
+  Condition: 43,
+  condition: 43,
+  ThenBody: 44,
+  thenBody: 44,
+  ElseBody: 45,
+  elseBody: 45,
+  UntilCondition: 46,
+  untilCondition: 46,
+  Variable: 47,
+  variable: 47,
+  Range: 48,
+  range: 48,
+  TimeInstant: 49,
+  timeInstant: 49,
+  TimeDelay: 50,
+  timeDelay: 50,
+  ChangeCondition: 51,
+  changeCondition: 51,
+  SentItem: 52,
+  sentItem: 52,
+  Receiver: 53,
+  receiver: 53,
+  TargetFeature: 54,
+  targetFeature: 54,
+  AssignedValue: 55,
+  assignedValue: 55,
+  TerminatedOccurrence: 56,
+  terminatedOccurrence: 56,
+  IsNegated: 57,
+  isNegated: 57,
+  ConstraintKind: 58,
+  constraintKind: 58,
+  SatisfyingFeature: 59,
+  satisfyingFeature: 59,
+  IsParallel: 60,
+  isParallel: 60,
+  EntryTarget: 61,
+  entryTarget: 61,
+  Trigger: 62,
+  trigger: 62,
+  Effect: 63,
+  effect: 63,
+  Source: 64,
+  source: 64,
+  Operator: 65,
+  operator: 65,
+  Operand: 66,
+  operand: 66,
+  ThenOperand: 67,
+  thenOperand: 67,
+  ElseOperand: 68,
+  elseOperand: 68,
+  TypeReference: 69,
+  typeReference: 69,
+  TypeResult: 70,
+  typeResult: 70,
+  Base: 71,
+  base: 71,
+  Exponent: 72,
+  exponent: 72,
+  FeatureChain: 73,
+  featureChain: 73,
+  IndexOperand: 74,
+  indexOperand: 74,
+  FilterOperand: 75,
+  filterOperand: 75,
+  InvocationType: 76,
+  invocationType: 76,
+  FunctionRef: 77,
+  functionRef: 77,
+  Collect: 78,
+  collect: 78,
+  Select: 79,
+  select: 79,
+  Value: 80,
+  value: 80,
+  Unit: 81,
+  unit: 81,
+  Left: 82,
+  left: 82,
+  Right: 83,
+  right: 83,
+  Result: 84,
+  result: 84,
+  Chaining: 85,
+  chaining: 85,
+  ChainingFeature: 86,
+  chainingFeature: 86,
+  Argument: 87,
+  argument: 87,
+  NamedArgument: 88,
+  namedArgument: 88,
+  ParameterRedefinition: 89,
+  parameterRedefinition: 89,
+  Name: 90,
+  name: 90,
 };
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -7782,736 +7843,829 @@ export function cstKind(node) {
   return node ? normalizeToken(node.type) : "";
 }
 export function isRootNamespace(node) {
-  return node != null && node.typeId === 177;
+  return node != null && node.typeId === 229;
 }
 export function isVisibilityIndicator(node) {
-  return node != null && node.typeId === 181;
+  return node != null && node.typeId === 234;
 }
 export function isDependency(node) {
-  return node != null && node.typeId === 187;
+  return node != null && node.typeId === 240;
 }
 export function isAnnotation(node) {
-  return node != null && node.typeId === 188;
-}
-export function isOwnedAnnotation(node) {
-  return node != null && node.typeId === 189;
-}
-export function isAnnotatingMember(node) {
-  return node != null && node.typeId === 190;
-}
-export function isComment(node) {
-  return node != null && node.typeId === 192;
-}
-export function isDocumentation(node) {
-  return node != null && node.typeId === 193;
-}
-export function isTextualRepresentation(node) {
-  return node != null && node.typeId === 194;
-}
-export function isPrefixMetadataAnnotation(node) {
-  return node != null && node.typeId === 196;
-}
-export function isPrefixMetadataMember(node) {
-  return node != null && node.typeId === 197;
-}
-export function isPrefixMetadataUsage(node) {
-  return node != null && node.typeId === 198;
-}
-export function isMetadataUsage(node) {
-  return node != null && node.typeId === 200;
-}
-export function isMetadataTyping(node) {
-  return node != null && node.typeId === 201;
-}
-export function isMetadataBodyUsageMember(node) {
-  return node != null && node.typeId === 203;
-}
-export function isMetadataBodyUsage(node) {
-  return node != null && node.typeId === 205;
-}
-export function isMetadataDefinition(node) {
-  return node != null && node.typeId === 206;
-}
-export function isPackage(node) {
-  return node != null && node.typeId === 207;
-}
-export function isLibraryPackage(node) {
-  return node != null && node.typeId === 208;
-}
-export function isPackageMember(node) {
-  return node != null && node.typeId === 210;
-}
-export function isElementFilterMember(node) {
-  return node != null && node.typeId === 211;
-}
-export function isAliasMember(node) {
-  return node != null && node.typeId === 212;
-}
-export function isImport(node) {
-  return node != null && node.typeId === 214;
-}
-export function isMembershipImport(node) {
-  return node != null && node.typeId === 215;
-}
-export function isNamespaceImport(node) {
-  return node != null && node.typeId === 217;
-}
-export function isFilterPackage(node) {
-  return node != null && node.typeId === 219;
-}
-export function isFilterPackageImport(node) {
-  return node != null && node.typeId === 220;
-}
-export function isFilterPackageMembershipImport(node) {
-  return node != null && node.typeId === 221;
-}
-export function isFilterPackageNamespaceImport(node) {
-  return node != null && node.typeId === 222;
-}
-export function isFilterPackageMember(node) {
-  return node != null && node.typeId === 223;
-}
-export function isOwnedSubclassification(node) {
-  return node != null && node.typeId === 231;
-}
-export function isFeatureTyping(node) {
   return node != null && node.typeId === 241;
 }
-export function isOwnedFeatureTyping(node) {
+export function isOwnedAnnotation(node) {
   return node != null && node.typeId === 242;
 }
-export function isOwnedSubsetting(node) {
+export function isAnnotatingMember(node) {
   return node != null && node.typeId === 243;
 }
-export function isOwnedReferenceSubsetting(node) {
-  return node != null && node.typeId === 244;
-}
-export function isOwnedCrossSubsetting(node) {
+export function isComment(node) {
   return node != null && node.typeId === 245;
 }
-export function isOwnedRedefinition(node) {
+export function isDocumentation(node) {
   return node != null && node.typeId === 246;
 }
-export function isOwnedMultiplicity(node) {
+export function isTextualRepresentation(node) {
   return node != null && node.typeId === 247;
 }
-export function isMultiplicityRange(node) {
-  return node != null && node.typeId === 248;
-}
-export function isMultiplicityExpressionMember(node) {
+export function isPrefixMetadataAnnotation(node) {
   return node != null && node.typeId === 249;
 }
-export function isDefinitionMember(node) {
+export function isPrefixMetadataMember(node) {
+  return node != null && node.typeId === 250;
+}
+export function isPrefixMetadataUsage(node) {
+  return node != null && node.typeId === 251;
+}
+export function isMetadataUsage(node) {
   return node != null && node.typeId === 253;
 }
-export function isVariantUsageMember(node) {
+export function isMetadataTyping(node) {
   return node != null && node.typeId === 254;
 }
-export function isNonOccurrenceUsageMember(node) {
-  return node != null && node.typeId === 255;
-}
-export function isOccurrenceUsageMember(node) {
+export function isMetadataBodyUsageMember(node) {
   return node != null && node.typeId === 256;
 }
-export function isFeatureValue(node) {
-  return node != null && node.typeId === 262;
+export function isMetadataBodyUsage(node) {
+  return node != null && node.typeId === 258;
 }
-export function isDefaultReferenceUsage(node) {
+export function isMetadataDefinition(node) {
+  return node != null && node.typeId === 259;
+}
+export function isPackage(node) {
+  return node != null && node.typeId === 260;
+}
+export function isLibraryPackage(node) {
+  return node != null && node.typeId === 261;
+}
+export function isPackageMember(node) {
   return node != null && node.typeId === 263;
 }
-export function isReferenceUsage(node) {
+export function isElementFilterMember(node) {
   return node != null && node.typeId === 264;
 }
-export function isAttributeDefinition(node) {
+export function isAliasMember(node) {
   return node != null && node.typeId === 265;
 }
-export function isAttributeUsage(node) {
-  return node != null && node.typeId === 266;
-}
-export function isEnumerationDefinition(node) {
+export function isImport(node) {
   return node != null && node.typeId === 267;
 }
-export function isEnumerationUsageMember(node) {
-  return node != null && node.typeId === 269;
+export function isMembershipImport(node) {
+  return node != null && node.typeId === 268;
 }
-export function isEnumeratedValue(node) {
+export function isNamespaceImport(node) {
   return node != null && node.typeId === 270;
 }
-export function isEnumerationUsage(node) {
-  return node != null && node.typeId === 271;
-}
-export function isOccurrenceDefinition(node) {
+export function isFilterPackage(node) {
   return node != null && node.typeId === 272;
 }
-export function isOccurrenceUsage(node) {
+export function isFilterPackageImport(node) {
   return node != null && node.typeId === 273;
 }
-export function isItemDefinition(node) {
+export function isFilterPackageMembershipImport(node) {
   return node != null && node.typeId === 274;
 }
-export function isItemUsage(node) {
+export function isFilterPackageNamespaceImport(node) {
   return node != null && node.typeId === 275;
 }
-export function isPartDefinition(node) {
+export function isFilterPackageMember(node) {
   return node != null && node.typeId === 276;
 }
-export function isPartUsage(node) {
-  return node != null && node.typeId === 277;
-}
-export function isPortDefinition(node) {
-  return node != null && node.typeId === 278;
-}
-export function isPortUsage(node) {
-  return node != null && node.typeId === 279;
-}
-export function isConjugatedPortTyping(node) {
-  return node != null && node.typeId === 280;
-}
-export function isConnectorEndMember(node) {
-  return node != null && node.typeId === 281;
-}
-export function isConnectorEnd(node) {
-  return node != null && node.typeId === 283;
-}
-export function isConnectionDefinition(node) {
+export function isOwnedSubclassification(node) {
   return node != null && node.typeId === 284;
 }
-export function isConnectionUsage(node) {
-  return node != null && node.typeId === 285;
-}
-export function isBindingConnectorAsUsage(node) {
-  return node != null && node.typeId === 289;
-}
-export function isSuccessionAsUsage(node) {
-  return node != null && node.typeId === 291;
-}
-export function isInterfaceDefinition(node) {
-  return node != null && node.typeId === 292;
-}
-export function isInterfaceUsage(node) {
-  return node != null && node.typeId === 293;
-}
-export function isAllocationDefinition(node) {
-  return node != null && node.typeId === 294;
-}
-export function isAllocationUsage(node) {
-  return node != null && node.typeId === 295;
-}
-export function isFlowDefinition(node) {
-  return node != null && node.typeId === 296;
-}
-export function isFlowUsage(node) {
-  return node != null && node.typeId === 297;
-}
-export function isSuccessionFlowUsage(node) {
-  return node != null && node.typeId === 298;
-}
-export function isPayloadFeatureMember(node) {
+export function isFeatureTyping(node) {
   return node != null && node.typeId === 299;
 }
-export function isPayloadFeature(node) {
+export function isOwnedFeatureTyping(node) {
   return node != null && node.typeId === 300;
 }
-export function isFlowEndMember(node) {
+export function isOwnedSubsetting(node) {
   return node != null && node.typeId === 301;
 }
-export function isFlowEnd(node) {
+export function isOwnedReferenceSubsetting(node) {
+  return node != null && node.typeId === 302;
+}
+export function isOwnedCrossSubsetting(node) {
   return node != null && node.typeId === 303;
 }
-export function isFlowFeatureMember(node) {
+export function isOwnedRedefinition(node) {
   return node != null && node.typeId === 304;
 }
-export function isFlowFeature(node) {
+export function isOwnedMultiplicity(node) {
   return node != null && node.typeId === 305;
 }
-export function isActionDefinition(node) {
+export function isMultiplicityRange(node) {
   return node != null && node.typeId === 306;
 }
-export function isEmptySuccessionMember(node) {
-  return node != null && node.typeId === 309;
+export function isMultiplicityExpressionMember(node) {
+  return node != null && node.typeId === 307;
 }
-export function isMultiplicitySourceEnd(node) {
-  return node != null && node.typeId === 310;
-}
-export function isActionNodeMember(node) {
+export function isDefinitionMember(node) {
   return node != null && node.typeId === 311;
 }
-export function isIfNode(node) {
+export function isVariantUsageMember(node) {
+  return node != null && node.typeId === 312;
+}
+export function isNonOccurrenceUsageMember(node) {
+  return node != null && node.typeId === 313;
+}
+export function isOccurrenceUsageMember(node) {
   return node != null && node.typeId === 314;
 }
-export function isActionBodyParameter(node) {
-  return node != null && node.typeId === 315;
-}
-export function isWhileLoopNode(node) {
-  return node != null && node.typeId === 316;
-}
-export function isForLoopNode(node) {
-  return node != null && node.typeId === 317;
-}
-export function isForVariableDeclaration(node) {
-  return node != null && node.typeId === 318;
-}
-export function isControlNode(node) {
-  return node != null && node.typeId === 319;
-}
-export function isMergeNode(node) {
+export function isFeatureValue(node) {
   return node != null && node.typeId === 320;
 }
-export function isDecisionNode(node) {
+export function isDefaultReferenceUsage(node) {
   return node != null && node.typeId === 321;
 }
-export function isJoinNode(node) {
+export function isReferenceUsage(node) {
   return node != null && node.typeId === 322;
 }
-export function isForkNode(node) {
+export function isAttributeDefinition(node) {
   return node != null && node.typeId === 323;
 }
-export function isActionUsage(node) {
+export function isAttributeUsage(node) {
   return node != null && node.typeId === 324;
 }
-export function isAcceptActionNode(node) {
+export function isEnumerationDefinition(node) {
   return node != null && node.typeId === 325;
 }
-export function isSendActionNode(node) {
-  return node != null && node.typeId === 326;
-}
-export function isAssignActionNode(node) {
+export function isEnumerationUsageMember(node) {
   return node != null && node.typeId === 327;
 }
-export function isPerformActionUsage(node) {
+export function isEnumeratedValue(node) {
   return node != null && node.typeId === 328;
 }
-export function isCalculationDefinition(node) {
+export function isEnumerationUsage(node) {
   return node != null && node.typeId === 329;
 }
-export function isParameterMember(node) {
+export function isOccurrenceDefinition(node) {
+  return node != null && node.typeId === 330;
+}
+export function isIndividualDefinition(node) {
+  return node != null && node.typeId === 331;
+}
+export function isUserDefinedDefinition(node) {
   return node != null && node.typeId === 332;
 }
-export function isReturnParameterMember(node) {
+export function isOccurrenceUsage(node) {
   return node != null && node.typeId === 333;
 }
-export function isResultExpressionMember(node) {
+export function isEventOccurrenceUsage(node) {
   return node != null && node.typeId === 334;
 }
-export function isCalculationUsage(node) {
-  return node != null && node.typeId === 335;
-}
-export function isConstraintDefinition(node) {
-  return node != null && node.typeId === 336;
-}
-export function isConstraintUsage(node) {
+export function isKermlClassifierDefinition(node) {
   return node != null && node.typeId === 337;
 }
-export function isAssertConstraintUsage(node) {
+export function isKermlTypeDefinition(node) {
   return node != null && node.typeId === 338;
 }
-export function isRequirementDefinition(node) {
+export function isKermlDataTypeDefinition(node) {
   return node != null && node.typeId === 339;
 }
-export function isSubjectMember(node) {
+export function isKermlClassDefinition(node) {
+  return node != null && node.typeId === 340;
+}
+export function isKermlStructureDefinition(node) {
+  return node != null && node.typeId === 341;
+}
+export function isKermlAssociationDefinition(node) {
   return node != null && node.typeId === 342;
 }
-export function isSubjectUsage(node) {
+export function isKermlInteractionDefinition(node) {
   return node != null && node.typeId === 343;
 }
-export function isRequirementConstraintMember(node) {
+export function isKermlBehaviorDefinition(node) {
   return node != null && node.typeId === 344;
 }
-export function isRequirementConstraintUsage(node) {
+export function isKermlFunctionDefinition(node) {
   return node != null && node.typeId === 345;
 }
-export function isActorMember(node) {
+export function isKermlPredicateDefinition(node) {
   return node != null && node.typeId === 346;
 }
-export function isActorUsage(node) {
+export function isKermlMetaclassDefinition(node) {
   return node != null && node.typeId === 347;
 }
-export function isStakeholderMember(node) {
+export function isKermlMultiplicityDefinition(node) {
   return node != null && node.typeId === 348;
 }
-export function isStakeholderUsage(node) {
+export function isKermlFeatureUsage(node) {
   return node != null && node.typeId === 349;
 }
-export function isRequirementUsage(node) {
+export function isKermlConnectorUsage(node) {
   return node != null && node.typeId === 350;
 }
-export function isSatisfyRequirementUsage(node) {
+export function isKermlDisjoining(node) {
   return node != null && node.typeId === 351;
 }
-export function isConcernDefinition(node) {
+export function isKermlSpecialization(node) {
   return node != null && node.typeId === 352;
 }
-export function isConcernUsage(node) {
+export function isKermlConjugation(node) {
   return node != null && node.typeId === 353;
 }
-export function isCaseDefinition(node) {
+export function isKermlFeatureInverting(node) {
   return node != null && node.typeId === 354;
 }
-export function isCaseUsage(node) {
+export function isKermlTypeFeaturing(node) {
+  return node != null && node.typeId === 355;
+}
+export function isKermlStepUsage(node) {
   return node != null && node.typeId === 356;
 }
-export function isAnalysisCaseDefinition(node) {
+export function isKermlExprUsage(node) {
   return node != null && node.typeId === 357;
 }
-export function isAnalysisCaseUsage(node) {
+export function isItemDefinition(node) {
   return node != null && node.typeId === 358;
 }
-export function isVerificationCaseDefinition(node) {
+export function isItemUsage(node) {
   return node != null && node.typeId === 359;
 }
-export function isVerificationCaseUsage(node) {
+export function isPartDefinition(node) {
   return node != null && node.typeId === 360;
 }
-export function isVerifyRequirementUsageMember(node) {
+export function isPartUsage(node) {
+  return node != null && node.typeId === 361;
+}
+export function isPortDefinition(node) {
+  return node != null && node.typeId === 362;
+}
+export function isPortUsage(node) {
   return node != null && node.typeId === 363;
 }
-export function isVerifyRequirementUsage(node) {
+export function isConjugatedPortTyping(node) {
   return node != null && node.typeId === 364;
 }
-export function isObjectiveMember(node) {
+export function isConnectorEndMember(node) {
   return node != null && node.typeId === 365;
 }
-export function isObjectiveRequirementUsage(node) {
-  return node != null && node.typeId === 366;
-}
-export function isUseCaseDefinition(node) {
+export function isConnectorEnd(node) {
   return node != null && node.typeId === 367;
 }
-export function isUseCaseUsage(node) {
+export function isConnectionDefinition(node) {
   return node != null && node.typeId === 368;
 }
-export function isIncludeUseCaseUsage(node) {
+export function isConnectionUsage(node) {
   return node != null && node.typeId === 369;
 }
-export function isStateDefinition(node) {
-  return node != null && node.typeId === 370;
-}
-export function isEntryActionMember(node) {
-  return node != null && node.typeId === 372;
-}
-export function isDoActionMember(node) {
+export function isBindingConnectorAsUsage(node) {
   return node != null && node.typeId === 373;
 }
-export function isExitActionMember(node) {
-  return node != null && node.typeId === 374;
-}
-export function isStateActionUsage(node) {
+export function isSuccessionAsUsage(node) {
   return node != null && node.typeId === 375;
 }
-export function isStateUsage(node) {
+export function isInterfaceDefinition(node) {
   return node != null && node.typeId === 376;
 }
-export function isExhibitStateUsage(node) {
+export function isInterfaceUsage(node) {
   return node != null && node.typeId === 377;
 }
-export function isTransitionUsageMember(node) {
+export function isAllocationDefinition(node) {
   return node != null && node.typeId === 378;
 }
-export function isTransitionUsage(node) {
+export function isAllocationUsage(node) {
   return node != null && node.typeId === 379;
 }
-export function isViewDefinition(node) {
+export function isFlowDefinition(node) {
   return node != null && node.typeId === 380;
 }
-export function isViewUsage(node) {
+export function isFlowUsage(node) {
   return node != null && node.typeId === 381;
 }
-export function isViewpointDefinition(node) {
+export function isSuccessionFlowUsage(node) {
   return node != null && node.typeId === 382;
 }
-export function isViewpointUsage(node) {
+export function isPayloadFeatureMember(node) {
   return node != null && node.typeId === 383;
 }
-export function isRenderingDefinition(node) {
+export function isPayloadFeature(node) {
   return node != null && node.typeId === 384;
 }
-export function isRenderingUsage(node) {
+export function isFlowEndMember(node) {
   return node != null && node.typeId === 385;
 }
-export function isOwnedExpressionMember(node) {
-  return node != null && node.typeId === 386;
-}
-export function isOwnedExpression(node) {
+export function isFlowEnd(node) {
   return node != null && node.typeId === 387;
 }
-export function isOwnedExpressionReference(node) {
+export function isFlowFeatureMember(node) {
+  return node != null && node.typeId === 388;
+}
+export function isFlowFeature(node) {
   return node != null && node.typeId === 389;
 }
-export function isConditionalExpression(node) {
+export function isActionDefinition(node) {
   return node != null && node.typeId === 390;
 }
-export function isNullCoalescingExpression(node) {
-  return node != null && node.typeId === 392;
-}
-export function isImpliesExpressionReference(node) {
+export function isTargetSuccessionMember(node) {
   return node != null && node.typeId === 393;
 }
-export function isImpliesExpressionMember(node) {
+export function isEmptySuccessionMember(node) {
   return node != null && node.typeId === 394;
 }
-export function isImpliesExpression(node) {
+export function isMultiplicitySourceEnd(node) {
+  return node != null && node.typeId === 395;
+}
+export function isActionNodeMember(node) {
   return node != null && node.typeId === 396;
 }
-export function isOrExpressionReference(node) {
-  return node != null && node.typeId === 397;
+export function isIfNode(node) {
+  return node != null && node.typeId === 399;
 }
-export function isOrExpressionMember(node) {
-  return node != null && node.typeId === 398;
-}
-export function isOrExpression(node) {
+export function isActionBodyParameter(node) {
   return node != null && node.typeId === 400;
 }
-export function isXorExpressionReference(node) {
+export function isWhileLoopNode(node) {
   return node != null && node.typeId === 401;
 }
-export function isXorExpressionMember(node) {
+export function isForLoopNode(node) {
   return node != null && node.typeId === 402;
 }
-export function isXorExpression(node) {
+export function isForVariableDeclaration(node) {
+  return node != null && node.typeId === 403;
+}
+export function isControlNode(node) {
   return node != null && node.typeId === 404;
 }
-export function isAndExpression(node) {
+export function isMergeNode(node) {
+  return node != null && node.typeId === 405;
+}
+export function isDecisionNode(node) {
   return node != null && node.typeId === 406;
 }
-export function isEqualityExpressionReference(node) {
+export function isJoinNode(node) {
   return node != null && node.typeId === 407;
 }
-export function isEqualityExpressionMember(node) {
+export function isForkNode(node) {
   return node != null && node.typeId === 408;
 }
-export function isEqualityExpression(node) {
+export function isActionUsage(node) {
   return node != null && node.typeId === 409;
 }
-export function isEqualityOperator(node) {
-  return node != null && node.typeId === 410;
-}
-export function isClassificationExpression(node) {
+export function isAcceptActionNode(node) {
   return node != null && node.typeId === 411;
 }
-export function isClassificationTestOperator(node) {
+export function isSendActionNode(node) {
   return node != null && node.typeId === 412;
 }
-export function isMetadataReference(node) {
+export function isAssignActionNode(node) {
   return node != null && node.typeId === 413;
 }
-export function isTypeReferenceMember(node) {
+export function isTerminateActionNode(node) {
   return node != null && node.typeId === 414;
 }
-export function isTypeResultMember(node) {
+export function isPerformActionUsage(node) {
   return node != null && node.typeId === 415;
 }
-export function isTypeReference(node) {
+export function isCalculationDefinition(node) {
   return node != null && node.typeId === 416;
 }
-export function isReferenceTyping(node) {
-  return node != null && node.typeId === 417;
-}
-export function isRelationalExpression(node) {
-  return node != null && node.typeId === 418;
-}
-export function isRelationalOperator(node) {
+export function isParameterMember(node) {
   return node != null && node.typeId === 419;
 }
-export function isRangeExpression(node) {
+export function isReturnParameterMember(node) {
   return node != null && node.typeId === 420;
 }
-export function isAdditiveExpression(node) {
+export function isResultExpressionMember(node) {
   return node != null && node.typeId === 421;
 }
-export function isAdditiveOperator(node) {
+export function isCalculationUsage(node) {
   return node != null && node.typeId === 422;
 }
-export function isMultiplicativeExpression(node) {
+export function isConstraintDefinition(node) {
   return node != null && node.typeId === 423;
 }
-export function isMultiplicativeOperator(node) {
+export function isConstraintUsage(node) {
   return node != null && node.typeId === 424;
 }
-export function isExponentiationExpression(node) {
+export function isAssertConstraintUsage(node) {
   return node != null && node.typeId === 425;
 }
-export function isExponentiationOperator(node) {
+export function isRequirementDefinition(node) {
   return node != null && node.typeId === 426;
 }
-export function isUnaryExpression(node) {
-  return node != null && node.typeId === 427;
-}
-export function isUnaryOperator(node) {
-  return node != null && node.typeId === 428;
-}
-export function isExtentExpression(node) {
+export function isFramedConcernMember(node) {
   return node != null && node.typeId === 429;
 }
-export function isMeasurementExpression(node) {
+export function isSubjectMember(node) {
+  return node != null && node.typeId === 430;
+}
+export function isSubjectUsage(node) {
+  return node != null && node.typeId === 431;
+}
+export function isRequirementConstraintMember(node) {
   return node != null && node.typeId === 432;
 }
-export function isUnitBinaryExpression(node) {
+export function isRequirementConstraintUsage(node) {
+  return node != null && node.typeId === 433;
+}
+export function isActorMember(node) {
   return node != null && node.typeId === 434;
 }
-export function isUnitExponentExpression(node) {
+export function isActorUsage(node) {
   return node != null && node.typeId === 435;
 }
-export function isPrimaryExpression(node) {
+export function isStakeholderMember(node) {
+  return node != null && node.typeId === 436;
+}
+export function isStakeholderUsage(node) {
   return node != null && node.typeId === 437;
 }
-export function isFunctionReferenceExpression(node) {
+export function isRequirementUsage(node) {
   return node != null && node.typeId === 438;
 }
-export function isFunctionReferenceMember(node) {
+export function isSatisfyRequirementUsage(node) {
   return node != null && node.typeId === 439;
 }
-export function isFunctionReference(node) {
+export function isConcernDefinition(node) {
   return node != null && node.typeId === 440;
 }
-export function isFeatureChainMember(node) {
+export function isConcernUsage(node) {
   return node != null && node.typeId === 441;
 }
-export function isOwnedFeatureChain(node) {
+export function isCaseDefinition(node) {
   return node != null && node.typeId === 442;
 }
-export function isBodyExpression(node) {
+export function isCaseUsage(node) {
   return node != null && node.typeId === 444;
 }
-export function isExpressionBodyMember(node) {
+export function isAnalysisCaseDefinition(node) {
   return node != null && node.typeId === 445;
 }
-export function isExpressionBody(node) {
+export function isAnalysisCaseUsage(node) {
   return node != null && node.typeId === 446;
 }
-export function isSequenceExpression(node) {
+export function isVerificationCaseDefinition(node) {
   return node != null && node.typeId === 447;
 }
-export function isFeatureReferenceExpression(node) {
+export function isVerificationCaseUsage(node) {
   return node != null && node.typeId === 448;
 }
-export function isFeatureReferenceMember(node) {
-  return node != null && node.typeId === 449;
-}
-export function isElementReferenceMember(node) {
-  return node != null && node.typeId === 450;
-}
-export function isInvocationExpression(node) {
+export function isVerifyRequirementUsageMember(node) {
   return node != null && node.typeId === 451;
 }
-export function isConstructorExpression(node) {
+export function isVerifyRequirementUsage(node) {
   return node != null && node.typeId === 452;
 }
-export function isConstructorResultMember(node) {
+export function isObjectiveMember(node) {
   return node != null && node.typeId === 453;
 }
-export function isConstructorResult(node) {
+export function isObjectiveRequirementUsage(node) {
   return node != null && node.typeId === 454;
 }
-export function isInstantiatedTypeMember(node) {
+export function isUseCaseDefinition(node) {
   return node != null && node.typeId === 455;
 }
-export function isOwnedFeatureChaining(node) {
+export function isUseCaseUsage(node) {
+  return node != null && node.typeId === 456;
+}
+export function isIncludeUseCaseUsage(node) {
   return node != null && node.typeId === 457;
 }
-export function isArgumentMember(node) {
+export function isStateDefinition(node) {
+  return node != null && node.typeId === 458;
+}
+export function isEntryActionMember(node) {
   return node != null && node.typeId === 460;
 }
-export function isArgument(node) {
+export function isDoActionMember(node) {
   return node != null && node.typeId === 461;
 }
-export function isNamedArgumentMember(node) {
+export function isExitActionMember(node) {
+  return node != null && node.typeId === 462;
+}
+export function isStateActionUsage(node) {
   return node != null && node.typeId === 463;
 }
-export function isNamedArgument(node) {
+export function isStateUsage(node) {
   return node != null && node.typeId === 464;
 }
-export function isParameterRedefinition(node) {
+export function isExhibitStateUsage(node) {
   return node != null && node.typeId === 465;
 }
-export function isArgumentValue(node) {
-  return node != null && node.typeId === 466;
-}
-export function isNullExpression(node) {
+export function isTransitionUsageMember(node) {
   return node != null && node.typeId === 467;
 }
-export function isLiteralBoolean(node) {
+export function isTargetTransitionUsageMember(node) {
+  return node != null && node.typeId === 468;
+}
+export function isTargetTransitionUsage(node) {
   return node != null && node.typeId === 469;
 }
-export function isBooleanValue(node) {
+export function isTransitionUsage(node) {
   return node != null && node.typeId === 470;
 }
-export function isLiteralString(node) {
+export function isExposeMember(node) {
   return node != null && node.typeId === 471;
 }
-export function isLiteralInteger(node) {
+export function isViewRenderingMember(node) {
   return node != null && node.typeId === 472;
 }
-export function isLiteralReal(node) {
+export function isViewDefinition(node) {
   return node != null && node.typeId === 473;
 }
-export function isRealValue(node) {
+export function isViewUsage(node) {
   return node != null && node.typeId === 474;
 }
-export function isName(node) {
+export function isViewpointDefinition(node) {
   return node != null && node.typeId === 475;
 }
-export function isGlobalQualification(node) {
+export function isViewpointUsage(node) {
   return node != null && node.typeId === 476;
 }
-export function isQualification(node) {
+export function isRenderingDefinition(node) {
   return node != null && node.typeId === 477;
 }
-export function isQualifiedName(node) {
+export function isRenderingUsage(node) {
   return node != null && node.typeId === 478;
 }
+export function isOwnedExpressionMember(node) {
+  return node != null && node.typeId === 479;
+}
+export function isOwnedExpression(node) {
+  return node != null && node.typeId === 480;
+}
+export function isOwnedExpressionReference(node) {
+  return node != null && node.typeId === 482;
+}
+export function isConditionalExpression(node) {
+  return node != null && node.typeId === 483;
+}
+export function isNullCoalescingExpression(node) {
+  return node != null && node.typeId === 485;
+}
+export function isImpliesExpressionReference(node) {
+  return node != null && node.typeId === 486;
+}
+export function isImpliesExpressionMember(node) {
+  return node != null && node.typeId === 487;
+}
+export function isImpliesExpression(node) {
+  return node != null && node.typeId === 489;
+}
+export function isOrExpressionReference(node) {
+  return node != null && node.typeId === 490;
+}
+export function isOrExpressionMember(node) {
+  return node != null && node.typeId === 491;
+}
+export function isOrExpression(node) {
+  return node != null && node.typeId === 493;
+}
+export function isXorExpressionReference(node) {
+  return node != null && node.typeId === 494;
+}
+export function isXorExpressionMember(node) {
+  return node != null && node.typeId === 495;
+}
+export function isXorExpression(node) {
+  return node != null && node.typeId === 497;
+}
+export function isAndExpression(node) {
+  return node != null && node.typeId === 499;
+}
+export function isEqualityExpressionReference(node) {
+  return node != null && node.typeId === 500;
+}
+export function isEqualityExpressionMember(node) {
+  return node != null && node.typeId === 501;
+}
+export function isEqualityExpression(node) {
+  return node != null && node.typeId === 502;
+}
+export function isEqualityOperator(node) {
+  return node != null && node.typeId === 503;
+}
+export function isClassificationExpression(node) {
+  return node != null && node.typeId === 504;
+}
+export function isClassificationTestOperator(node) {
+  return node != null && node.typeId === 505;
+}
+export function isMetadataReference(node) {
+  return node != null && node.typeId === 506;
+}
+export function isTypeReferenceMember(node) {
+  return node != null && node.typeId === 507;
+}
+export function isTypeResultMember(node) {
+  return node != null && node.typeId === 508;
+}
+export function isTypeReference(node) {
+  return node != null && node.typeId === 509;
+}
+export function isReferenceTyping(node) {
+  return node != null && node.typeId === 510;
+}
+export function isRelationalExpression(node) {
+  return node != null && node.typeId === 511;
+}
+export function isRelationalOperator(node) {
+  return node != null && node.typeId === 512;
+}
+export function isRangeExpression(node) {
+  return node != null && node.typeId === 513;
+}
+export function isAdditiveExpression(node) {
+  return node != null && node.typeId === 514;
+}
+export function isAdditiveOperator(node) {
+  return node != null && node.typeId === 515;
+}
+export function isMultiplicativeExpression(node) {
+  return node != null && node.typeId === 516;
+}
+export function isMultiplicativeOperator(node) {
+  return node != null && node.typeId === 517;
+}
+export function isExponentiationExpression(node) {
+  return node != null && node.typeId === 518;
+}
+export function isExponentiationOperator(node) {
+  return node != null && node.typeId === 519;
+}
+export function isUnaryExpression(node) {
+  return node != null && node.typeId === 520;
+}
+export function isUnaryOperator(node) {
+  return node != null && node.typeId === 521;
+}
+export function isExtentExpression(node) {
+  return node != null && node.typeId === 522;
+}
+export function isMeasurementExpression(node) {
+  return node != null && node.typeId === 525;
+}
+export function isUnitBinaryExpression(node) {
+  return node != null && node.typeId === 527;
+}
+export function isUnitExponentExpression(node) {
+  return node != null && node.typeId === 528;
+}
+export function isPrimaryExpression(node) {
+  return node != null && node.typeId === 530;
+}
+export function isFunctionReferenceExpression(node) {
+  return node != null && node.typeId === 531;
+}
+export function isFunctionReferenceMember(node) {
+  return node != null && node.typeId === 532;
+}
+export function isFunctionReference(node) {
+  return node != null && node.typeId === 533;
+}
+export function isFeatureChainMember(node) {
+  return node != null && node.typeId === 534;
+}
+export function isOwnedFeatureChain(node) {
+  return node != null && node.typeId === 535;
+}
+export function isBodyExpression(node) {
+  return node != null && node.typeId === 537;
+}
+export function isExpressionBodyMember(node) {
+  return node != null && node.typeId === 538;
+}
+export function isExpressionBody(node) {
+  return node != null && node.typeId === 539;
+}
+export function isSequenceExpression(node) {
+  return node != null && node.typeId === 540;
+}
+export function isFeatureReferenceExpression(node) {
+  return node != null && node.typeId === 541;
+}
+export function isFeatureReferenceMember(node) {
+  return node != null && node.typeId === 542;
+}
+export function isElementReferenceMember(node) {
+  return node != null && node.typeId === 543;
+}
+export function isInvocationExpression(node) {
+  return node != null && node.typeId === 544;
+}
+export function isConstructorExpression(node) {
+  return node != null && node.typeId === 545;
+}
+export function isConstructorResultMember(node) {
+  return node != null && node.typeId === 546;
+}
+export function isConstructorResult(node) {
+  return node != null && node.typeId === 547;
+}
+export function isInstantiatedTypeMember(node) {
+  return node != null && node.typeId === 548;
+}
+export function isOwnedFeatureChaining(node) {
+  return node != null && node.typeId === 550;
+}
+export function isArgumentMember(node) {
+  return node != null && node.typeId === 553;
+}
+export function isArgument(node) {
+  return node != null && node.typeId === 554;
+}
+export function isNamedArgumentMember(node) {
+  return node != null && node.typeId === 556;
+}
+export function isNamedArgument(node) {
+  return node != null && node.typeId === 557;
+}
+export function isParameterRedefinition(node) {
+  return node != null && node.typeId === 558;
+}
+export function isArgumentValue(node) {
+  return node != null && node.typeId === 559;
+}
+export function isNullExpression(node) {
+  return node != null && node.typeId === 560;
+}
+export function isLiteralBoolean(node) {
+  return node != null && node.typeId === 562;
+}
+export function isBooleanValue(node) {
+  return node != null && node.typeId === 563;
+}
+export function isLiteralString(node) {
+  return node != null && node.typeId === 564;
+}
+export function isLiteralInteger(node) {
+  return node != null && node.typeId === 565;
+}
+export function isLiteralReal(node) {
+  return node != null && node.typeId === 566;
+}
+export function isRealValue(node) {
+  return node != null && node.typeId === 567;
+}
+export function isName(node) {
+  return node != null && node.typeId === 568;
+}
+export function isGlobalQualification(node) {
+  return node != null && node.typeId === 569;
+}
+export function isQualification(node) {
+  return node != null && node.typeId === 570;
+}
+export function isQualifiedName(node) {
+  return node != null && node.typeId === 571;
+}
 export function isMetaClassificationTestOperator(node) {
-  return node != null && node.typeId === 669;
+  return node != null && node.typeId === 815;
 }
 export function isCastOperator(node) {
-  return node != null && node.typeId === 670;
+  return node != null && node.typeId === 816;
 }
 export function isMetaCastOperator(node) {
-  return node != null && node.typeId === 671;
+  return node != null && node.typeId === 817;
 }
 export function isLiteralInfinity(node) {
-  return node != null && node.typeId === 706;
+  return node != null && node.typeId === 850;
 }
 export function isDECIMALVALUE(node) {
-  return node != null && node.typeId === 710;
+  return node != null && node.typeId === 854;
 }
 export function isEXPVALUE(node) {
-  return node != null && node.typeId === 711;
+  return node != null && node.typeId === 855;
 }
 export function isID(node) {
-  return node != null && node.typeId === 712;
+  return node != null && node.typeId === 856;
 }
 export function isUNRESTRICTEDNAME(node) {
-  return node != null && node.typeId === 713;
+  return node != null && node.typeId === 857;
 }
 export function isSTRINGVALUE(node) {
-  return node != null && node.typeId === 714;
+  return node != null && node.typeId === 858;
 }
 export function isREGULARCOMMENT(node) {
-  return node != null && node.typeId === 715;
+  return node != null && node.typeId === 859;
 }
 export function isMLNOTE(node) {
-  return node != null && node.typeId === 716;
+  return node != null && node.typeId === 860;
 }
 export function isSLNOTE(node) {
-  return node != null && node.typeId === 717;
+  return node != null && node.typeId === 861;
 }
 export const Cst = {
   kind: cstKind,
   normalize: normalizeToken,
   RootNamespace: {
-    typeId: 177,
+    typeId: 229,
     type: "RootNamespace",
-    is(node) { return node != null && node.typeId === 177; },
+    is(node) { return node != null && node.typeId === 229; },
   },
   VisibilityIndicator: {
-    typeId: 181,
+    typeId: 234,
     type: "VisibilityIndicator",
-    is(node) { return node != null && node.typeId === 181; },
+    is(node) { return node != null && node.typeId === 234; },
   },
   Dependency: {
-    typeId: 187,
+    typeId: 240,
     type: "Dependency",
-    is(node) { return node != null && node.typeId === 187; },
+    is(node) { return node != null && node.typeId === 240; },
     client(node) {
       return node ? node.childForFieldId(3) : null;
     },
@@ -8538,9 +8692,9 @@ export const Cst = {
     },
   },
   Annotation: {
-    typeId: 188,
+    typeId: 241,
     type: "Annotation",
-    is(node) { return node != null && node.typeId === 188; },
+    is(node) { return node != null && node.typeId === 241; },
     annotatedElement(node) {
       return node ? node.childForFieldId(5) : null;
     },
@@ -8549,9 +8703,9 @@ export const Cst = {
     },
   },
   OwnedAnnotation: {
-    typeId: 189,
+    typeId: 242,
     type: "OwnedAnnotation",
-    is(node) { return node != null && node.typeId === 189; },
+    is(node) { return node != null && node.typeId === 242; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -8560,9 +8714,9 @@ export const Cst = {
     },
   },
   AnnotatingMember: {
-    typeId: 190,
+    typeId: 243,
     type: "AnnotatingMember",
-    is(node) { return node != null && node.typeId === 190; },
+    is(node) { return node != null && node.typeId === 243; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -8571,9 +8725,15 @@ export const Cst = {
     },
   },
   Comment: {
-    typeId: 192,
+    typeId: 245,
     type: "Comment",
-    is(node) { return node != null && node.typeId === 192; },
+    is(node) { return node != null && node.typeId === 245; },
+    locale(node) {
+      return node ? node.childForFieldId(7) : null;
+    },
+    localeList(node) {
+      return node ? node.childrenForFieldId(7) : [];
+    },
     body(node) {
       return node ? node.childForFieldId(8) : null;
     },
@@ -8592,17 +8752,11 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    locale(node) {
-      return node ? node.childForFieldId(7) : null;
-    },
-    localeList(node) {
-      return node ? node.childrenForFieldId(7) : [];
-    },
   },
   Documentation: {
-    typeId: 193,
+    typeId: 246,
     type: "Documentation",
-    is(node) { return node != null && node.typeId === 193; },
+    is(node) { return node != null && node.typeId === 246; },
     body(node) {
       return node ? node.childForFieldId(8) : null;
     },
@@ -8629,9 +8783,9 @@ export const Cst = {
     },
   },
   TextualRepresentation: {
-    typeId: 194,
+    typeId: 247,
     type: "TextualRepresentation",
-    is(node) { return node != null && node.typeId === 194; },
+    is(node) { return node != null && node.typeId === 247; },
     language(node) {
       return node ? node.childForFieldId(9) : null;
     },
@@ -8658,9 +8812,9 @@ export const Cst = {
     },
   },
   PrefixMetadataAnnotation: {
-    typeId: 196,
+    typeId: 249,
     type: "PrefixMetadataAnnotation",
-    is(node) { return node != null && node.typeId === 196; },
+    is(node) { return node != null && node.typeId === 249; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -8669,9 +8823,9 @@ export const Cst = {
     },
   },
   PrefixMetadataMember: {
-    typeId: 197,
+    typeId: 250,
     type: "PrefixMetadataMember",
-    is(node) { return node != null && node.typeId === 197; },
+    is(node) { return node != null && node.typeId === 250; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -8680,9 +8834,9 @@ export const Cst = {
     },
   },
   PrefixMetadataUsage: {
-    typeId: 198,
+    typeId: 251,
     type: "PrefixMetadataUsage",
-    is(node) { return node != null && node.typeId === 198; },
+    is(node) { return node != null && node.typeId === 251; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -8691,9 +8845,9 @@ export const Cst = {
     },
   },
   MetadataUsage: {
-    typeId: 200,
+    typeId: 253,
     type: "MetadataUsage",
-    is(node) { return node != null && node.typeId === 200; },
+    is(node) { return node != null && node.typeId === 253; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -8714,9 +8868,9 @@ export const Cst = {
     },
   },
   MetadataTyping: {
-    typeId: 201,
+    typeId: 254,
     type: "MetadataTyping",
-    is(node) { return node != null && node.typeId === 201; },
+    is(node) { return node != null && node.typeId === 254; },
     typeField(node) {
       return node ? node.childForFieldId(11) : null;
     },
@@ -8725,9 +8879,9 @@ export const Cst = {
     },
   },
   MetadataBodyUsageMember: {
-    typeId: 203,
+    typeId: 256,
     type: "MetadataBodyUsageMember",
-    is(node) { return node != null && node.typeId === 203; },
+    is(node) { return node != null && node.typeId === 256; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -8736,9 +8890,9 @@ export const Cst = {
     },
   },
   MetadataBodyUsage: {
-    typeId: 205,
+    typeId: 258,
     type: "MetadataBodyUsage",
-    is(node) { return node != null && node.typeId === 205; },
+    is(node) { return node != null && node.typeId === 258; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -8759,9 +8913,9 @@ export const Cst = {
     },
   },
   MetadataDefinition: {
-    typeId: 206,
+    typeId: 259,
     type: "MetadataDefinition",
-    is(node) { return node != null && node.typeId === 206; },
+    is(node) { return node != null && node.typeId === 259; },
     isEnd(node) {
       return node ? node.childForFieldId(29) : null;
     },
@@ -8797,6 +8951,18 @@ export const Cst = {
     },
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
     },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
@@ -8830,9 +8996,9 @@ export const Cst = {
     },
   },
   Package: {
-    typeId: 207,
+    typeId: 260,
     type: "Package",
-    is(node) { return node != null && node.typeId === 207; },
+    is(node) { return node != null && node.typeId === 260; },
     body(node) {
       return node ? node.childForFieldId(8) : null;
     },
@@ -8887,6 +9053,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -8907,9 +9085,9 @@ export const Cst = {
     },
   },
   LibraryPackage: {
-    typeId: 208,
+    typeId: 261,
     type: "LibraryPackage",
-    is(node) { return node != null && node.typeId === 208; },
+    is(node) { return node != null && node.typeId === 261; },
     body(node) {
       return node ? node.childForFieldId(8) : null;
     },
@@ -8970,6 +9148,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -8990,9 +9180,9 @@ export const Cst = {
     },
   },
   PackageMember: {
-    typeId: 210,
+    typeId: 263,
     type: "PackageMember",
-    is(node) { return node != null && node.typeId === 210; },
+    is(node) { return node != null && node.typeId === 263; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9001,9 +9191,9 @@ export const Cst = {
     },
   },
   ElementFilterMember: {
-    typeId: 211,
+    typeId: 264,
     type: "ElementFilterMember",
-    is(node) { return node != null && node.typeId === 211; },
+    is(node) { return node != null && node.typeId === 264; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9012,9 +9202,9 @@ export const Cst = {
     },
   },
   AliasMember: {
-    typeId: 212,
+    typeId: 265,
     type: "AliasMember",
-    is(node) { return node != null && node.typeId === 212; },
+    is(node) { return node != null && node.typeId === 265; },
     memberElement(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -9035,14 +9225,14 @@ export const Cst = {
     },
   },
   Import: {
-    typeId: 214,
+    typeId: 267,
     type: "Import",
-    is(node) { return node != null && node.typeId === 214; },
+    is(node) { return node != null && node.typeId === 267; },
   },
   MembershipImport: {
-    typeId: 215,
+    typeId: 268,
     type: "MembershipImport",
-    is(node) { return node != null && node.typeId === 215; },
+    is(node) { return node != null && node.typeId === 268; },
     isImportAll(node) {
       return node ? node.childForFieldId(16) : null;
     },
@@ -9063,9 +9253,9 @@ export const Cst = {
     },
   },
   NamespaceImport: {
-    typeId: 217,
+    typeId: 270,
     type: "NamespaceImport",
-    is(node) { return node != null && node.typeId === 217; },
+    is(node) { return node != null && node.typeId === 270; },
     isImportAll(node) {
       return node ? node.childForFieldId(16) : null;
     },
@@ -9092,19 +9282,19 @@ export const Cst = {
     },
   },
   FilterPackage: {
-    typeId: 219,
+    typeId: 272,
     type: "FilterPackage",
-    is(node) { return node != null && node.typeId === 219; },
+    is(node) { return node != null && node.typeId === 272; },
   },
   FilterPackageImport: {
-    typeId: 220,
+    typeId: 273,
     type: "FilterPackageImport",
-    is(node) { return node != null && node.typeId === 220; },
+    is(node) { return node != null && node.typeId === 273; },
   },
   FilterPackageMembershipImport: {
-    typeId: 221,
+    typeId: 274,
     type: "FilterPackageMembershipImport",
-    is(node) { return node != null && node.typeId === 221; },
+    is(node) { return node != null && node.typeId === 274; },
     importedMembership(node) {
       return node ? node.childForFieldId(17) : null;
     },
@@ -9119,9 +9309,9 @@ export const Cst = {
     },
   },
   FilterPackageNamespaceImport: {
-    typeId: 222,
+    typeId: 275,
     type: "FilterPackageNamespaceImport",
-    is(node) { return node != null && node.typeId === 222; },
+    is(node) { return node != null && node.typeId === 275; },
     importedNamespace(node) {
       return node ? node.childForFieldId(19) : null;
     },
@@ -9136,9 +9326,9 @@ export const Cst = {
     },
   },
   FilterPackageMember: {
-    typeId: 223,
+    typeId: 276,
     type: "FilterPackageMember",
-    is(node) { return node != null && node.typeId === 223; },
+    is(node) { return node != null && node.typeId === 276; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9147,9 +9337,9 @@ export const Cst = {
     },
   },
   OwnedSubclassification: {
-    typeId: 231,
+    typeId: 284,
     type: "OwnedSubclassification",
-    is(node) { return node != null && node.typeId === 231; },
+    is(node) { return node != null && node.typeId === 284; },
     superclassifier(node) {
       return node ? node.childForFieldId(20) : null;
     },
@@ -9158,14 +9348,14 @@ export const Cst = {
     },
   },
   FeatureTyping: {
-    typeId: 241,
+    typeId: 299,
     type: "FeatureTyping",
-    is(node) { return node != null && node.typeId === 241; },
+    is(node) { return node != null && node.typeId === 299; },
   },
   OwnedFeatureTyping: {
-    typeId: 242,
+    typeId: 300,
     type: "OwnedFeatureTyping",
-    is(node) { return node != null && node.typeId === 242; },
+    is(node) { return node != null && node.typeId === 300; },
     typeField(node) {
       return node ? node.childForFieldId(11) : null;
     },
@@ -9180,9 +9370,9 @@ export const Cst = {
     },
   },
   OwnedSubsetting: {
-    typeId: 243,
+    typeId: 301,
     type: "OwnedSubsetting",
-    is(node) { return node != null && node.typeId === 243; },
+    is(node) { return node != null && node.typeId === 301; },
     subsettedFeature(node) {
       return node ? node.childForFieldId(23) : null;
     },
@@ -9197,9 +9387,9 @@ export const Cst = {
     },
   },
   OwnedReferenceSubsetting: {
-    typeId: 244,
+    typeId: 302,
     type: "OwnedReferenceSubsetting",
-    is(node) { return node != null && node.typeId === 244; },
+    is(node) { return node != null && node.typeId === 302; },
     referencedFeature(node) {
       return node ? node.childForFieldId(24) : null;
     },
@@ -9214,9 +9404,9 @@ export const Cst = {
     },
   },
   OwnedCrossSubsetting: {
-    typeId: 245,
+    typeId: 303,
     type: "OwnedCrossSubsetting",
-    is(node) { return node != null && node.typeId === 245; },
+    is(node) { return node != null && node.typeId === 303; },
     crossedFeature(node) {
       return node ? node.childForFieldId(25) : null;
     },
@@ -9231,9 +9421,9 @@ export const Cst = {
     },
   },
   OwnedRedefinition: {
-    typeId: 246,
+    typeId: 304,
     type: "OwnedRedefinition",
-    is(node) { return node != null && node.typeId === 246; },
+    is(node) { return node != null && node.typeId === 304; },
     redefinedFeature(node) {
       return node ? node.childForFieldId(26) : null;
     },
@@ -9248,9 +9438,9 @@ export const Cst = {
     },
   },
   OwnedMultiplicity: {
-    typeId: 247,
+    typeId: 305,
     type: "OwnedMultiplicity",
-    is(node) { return node != null && node.typeId === 247; },
+    is(node) { return node != null && node.typeId === 305; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9259,9 +9449,9 @@ export const Cst = {
     },
   },
   MultiplicityRange: {
-    typeId: 248,
+    typeId: 306,
     type: "MultiplicityRange",
-    is(node) { return node != null && node.typeId === 248; },
+    is(node) { return node != null && node.typeId === 306; },
     lowerBound(node) {
       return node ? node.childForFieldId(27) : null;
     },
@@ -9276,9 +9466,9 @@ export const Cst = {
     },
   },
   MultiplicityExpressionMember: {
-    typeId: 249,
+    typeId: 307,
     type: "MultiplicityExpressionMember",
-    is(node) { return node != null && node.typeId === 249; },
+    is(node) { return node != null && node.typeId === 307; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9287,9 +9477,9 @@ export const Cst = {
     },
   },
   DefinitionMember: {
-    typeId: 253,
+    typeId: 311,
     type: "DefinitionMember",
-    is(node) { return node != null && node.typeId === 253; },
+    is(node) { return node != null && node.typeId === 311; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9298,9 +9488,9 @@ export const Cst = {
     },
   },
   VariantUsageMember: {
-    typeId: 254,
+    typeId: 312,
     type: "VariantUsageMember",
-    is(node) { return node != null && node.typeId === 254; },
+    is(node) { return node != null && node.typeId === 312; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9309,9 +9499,9 @@ export const Cst = {
     },
   },
   NonOccurrenceUsageMember: {
-    typeId: 255,
+    typeId: 313,
     type: "NonOccurrenceUsageMember",
-    is(node) { return node != null && node.typeId === 255; },
+    is(node) { return node != null && node.typeId === 313; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9320,9 +9510,9 @@ export const Cst = {
     },
   },
   OccurrenceUsageMember: {
-    typeId: 256,
+    typeId: 314,
     type: "OccurrenceUsageMember",
-    is(node) { return node != null && node.typeId === 256; },
+    is(node) { return node != null && node.typeId === 314; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9331,9 +9521,9 @@ export const Cst = {
     },
   },
   FeatureValue: {
-    typeId: 262,
+    typeId: 320,
     type: "FeatureValue",
-    is(node) { return node != null && node.typeId === 262; },
+    is(node) { return node != null && node.typeId === 320; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -9354,2733 +9544,8 @@ export const Cst = {
     },
   },
   DefaultReferenceUsage: {
-    typeId: 263,
-    type: "DefaultReferenceUsage",
-    is(node) { return node != null && node.typeId === 263; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ReferenceUsage: {
-    typeId: 264,
-    type: "ReferenceUsage",
-    is(node) { return node != null && node.typeId === 264; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  AttributeDefinition: {
-    typeId: 265,
-    type: "AttributeDefinition",
-    is(node) { return node != null && node.typeId === 265; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  AttributeUsage: {
-    typeId: 266,
-    type: "AttributeUsage",
-    is(node) { return node != null && node.typeId === 266; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  EnumerationDefinition: {
-    typeId: 267,
-    type: "EnumerationDefinition",
-    is(node) { return node != null && node.typeId === 267; },
-    body(node) {
-      return node ? node.childForFieldId(8) : null;
-    },
-    bodyList(node) {
-      return node ? node.childrenForFieldId(8) : [];
-    },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  EnumerationUsageMember: {
-    typeId: 269,
-    type: "EnumerationUsageMember",
-    is(node) { return node != null && node.typeId === 269; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  EnumeratedValue: {
-    typeId: 270,
-    type: "EnumeratedValue",
-    is(node) { return node != null && node.typeId === 270; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  EnumerationUsage: {
-    typeId: 271,
-    type: "EnumerationUsage",
-    is(node) { return node != null && node.typeId === 271; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  OccurrenceDefinition: {
-    typeId: 272,
-    type: "OccurrenceDefinition",
-    is(node) { return node != null && node.typeId === 272; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  OccurrenceUsage: {
-    typeId: 273,
-    type: "OccurrenceUsage",
-    is(node) { return node != null && node.typeId === 273; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ItemDefinition: {
-    typeId: 274,
-    type: "ItemDefinition",
-    is(node) { return node != null && node.typeId === 274; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  ItemUsage: {
-    typeId: 275,
-    type: "ItemUsage",
-    is(node) { return node != null && node.typeId === 275; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  PartDefinition: {
-    typeId: 276,
-    type: "PartDefinition",
-    is(node) { return node != null && node.typeId === 276; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  PartUsage: {
-    typeId: 277,
-    type: "PartUsage",
-    is(node) { return node != null && node.typeId === 277; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  PortDefinition: {
-    typeId: 278,
-    type: "PortDefinition",
-    is(node) { return node != null && node.typeId === 278; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  PortUsage: {
-    typeId: 279,
-    type: "PortUsage",
-    is(node) { return node != null && node.typeId === 279; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ConjugatedPortTyping: {
-    typeId: 280,
-    type: "ConjugatedPortTyping",
-    is(node) { return node != null && node.typeId === 280; },
-    conjugatedPortDefinition(node) {
-      return node ? node.childForFieldId(40) : null;
-    },
-    conjugatedPortDefinitionList(node) {
-      return node ? node.childrenForFieldId(40) : [];
-    },
-  },
-  ConnectorEndMember: {
-    typeId: 281,
-    type: "ConnectorEndMember",
-    is(node) { return node != null && node.typeId === 281; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  ConnectorEnd: {
-    typeId: 283,
-    type: "ConnectorEnd",
-    is(node) { return node != null && node.typeId === 283; },
-    ownedRelationship(node) {
-      return node ? node.childForFieldId(10) : null;
-    },
-    ownedRelationshipList(node) {
-      return node ? node.childrenForFieldId(10) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-  },
-  ConnectionDefinition: {
-    typeId: 284,
-    type: "ConnectionDefinition",
-    is(node) { return node != null && node.typeId === 284; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  ConnectionUsage: {
-    typeId: 285,
-    type: "ConnectionUsage",
-    is(node) { return node != null && node.typeId === 285; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  BindingConnectorAsUsage: {
-    typeId: 289,
-    type: "BindingConnectorAsUsage",
-    is(node) { return node != null && node.typeId === 289; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  SuccessionAsUsage: {
-    typeId: 291,
-    type: "SuccessionAsUsage",
-    is(node) { return node != null && node.typeId === 291; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    guard(node) {
-      return node ? node.childForFieldId(41) : null;
-    },
-    guardList(node) {
-      return node ? node.childrenForFieldId(41) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  InterfaceDefinition: {
-    typeId: 292,
-    type: "InterfaceDefinition",
-    is(node) { return node != null && node.typeId === 292; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  InterfaceUsage: {
-    typeId: 293,
-    type: "InterfaceUsage",
-    is(node) { return node != null && node.typeId === 293; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  AllocationDefinition: {
-    typeId: 294,
-    type: "AllocationDefinition",
-    is(node) { return node != null && node.typeId === 294; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  AllocationUsage: {
-    typeId: 295,
-    type: "AllocationUsage",
-    is(node) { return node != null && node.typeId === 295; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  FlowDefinition: {
-    typeId: 296,
-    type: "FlowDefinition",
-    is(node) { return node != null && node.typeId === 296; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  FlowUsage: {
-    typeId: 297,
-    type: "FlowUsage",
-    is(node) { return node != null && node.typeId === 297; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  SuccessionFlowUsage: {
-    typeId: 298,
-    type: "SuccessionFlowUsage",
-    is(node) { return node != null && node.typeId === 298; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  PayloadFeatureMember: {
-    typeId: 299,
-    type: "PayloadFeatureMember",
-    is(node) { return node != null && node.typeId === 299; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  PayloadFeature: {
-    typeId: 300,
-    type: "PayloadFeature",
-    is(node) { return node != null && node.typeId === 300; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  FlowEndMember: {
-    typeId: 301,
-    type: "FlowEndMember",
-    is(node) { return node != null && node.typeId === 301; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  FlowEnd: {
-    typeId: 303,
-    type: "FlowEnd",
-    is(node) { return node != null && node.typeId === 303; },
-    ownedRelationship(node) {
-      return node ? node.childForFieldId(10) : null;
-    },
-    ownedRelationshipList(node) {
-      return node ? node.childrenForFieldId(10) : [];
-    },
-  },
-  FlowFeatureMember: {
-    typeId: 304,
-    type: "FlowFeatureMember",
-    is(node) { return node != null && node.typeId === 304; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  FlowFeature: {
-    typeId: 305,
-    type: "FlowFeature",
-    is(node) { return node != null && node.typeId === 305; },
-    ownedRelationship(node) {
-      return node ? node.childForFieldId(10) : null;
-    },
-    ownedRelationshipList(node) {
-      return node ? node.childrenForFieldId(10) : [];
-    },
-  },
-  ActionDefinition: {
-    typeId: 306,
-    type: "ActionDefinition",
-    is(node) { return node != null && node.typeId === 306; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-  },
-  EmptySuccessionMember: {
-    typeId: 309,
-    type: "EmptySuccessionMember",
-    is(node) { return node != null && node.typeId === 309; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  MultiplicitySourceEnd: {
-    typeId: 310,
-    type: "MultiplicitySourceEnd",
-    is(node) { return node != null && node.typeId === 310; },
-    ownedRelationship(node) {
-      return node ? node.childForFieldId(10) : null;
-    },
-    ownedRelationshipList(node) {
-      return node ? node.childrenForFieldId(10) : [];
-    },
-  },
-  ActionNodeMember: {
-    typeId: 311,
-    type: "ActionNodeMember",
-    is(node) { return node != null && node.typeId === 311; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  IfNode: {
-    typeId: 314,
-    type: "IfNode",
-    is(node) { return node != null && node.typeId === 314; },
-    condition(node) {
-      return node ? node.childForFieldId(42) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(42) : [];
-    },
-    thenBody(node) {
-      return node ? node.childForFieldId(43) : null;
-    },
-    thenBodyList(node) {
-      return node ? node.childrenForFieldId(43) : [];
-    },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    elseBody(node) {
-      return node ? node.childForFieldId(44) : null;
-    },
-    elseBodyList(node) {
-      return node ? node.childrenForFieldId(44) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ActionBodyParameter: {
-    typeId: 315,
-    type: "ActionBodyParameter",
-    is(node) { return node != null && node.typeId === 315; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  WhileLoopNode: {
-    typeId: 316,
-    type: "WhileLoopNode",
-    is(node) { return node != null && node.typeId === 316; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    condition(node) {
-      return node ? node.childForFieldId(42) : null;
-    },
-    conditionList(node) {
-      return node ? node.childrenForFieldId(42) : [];
-    },
-    untilCondition(node) {
-      return node ? node.childForFieldId(45) : null;
-    },
-    untilConditionList(node) {
-      return node ? node.childrenForFieldId(45) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ForLoopNode: {
-    typeId: 317,
-    type: "ForLoopNode",
-    is(node) { return node != null && node.typeId === 317; },
-    variable(node) {
-      return node ? node.childForFieldId(46) : null;
-    },
-    variableList(node) {
-      return node ? node.childrenForFieldId(46) : [];
-    },
-    range(node) {
-      return node ? node.childForFieldId(47) : null;
-    },
-    rangeList(node) {
-      return node ? node.childrenForFieldId(47) : [];
-    },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ForVariableDeclaration: {
-    typeId: 318,
-    type: "ForVariableDeclaration",
-    is(node) { return node != null && node.typeId === 318; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  ControlNode: {
-    typeId: 319,
-    type: "ControlNode",
-    is(node) { return node != null && node.typeId === 319; },
-  },
-  MergeNode: {
-    typeId: 320,
-    type: "MergeNode",
-    is(node) { return node != null && node.typeId === 320; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  DecisionNode: {
     typeId: 321,
-    type: "DecisionNode",
+    type: "DefaultReferenceUsage",
     is(node) { return node != null && node.typeId === 321; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -12130,6 +9595,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -12148,22 +9625,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  JoinNode: {
+  ReferenceUsage: {
     typeId: 322,
-    type: "JoinNode",
+    type: "ReferenceUsage",
     is(node) { return node != null && node.typeId === 322; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -12213,6 +9678,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -12231,22 +9708,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  ForkNode: {
+  AttributeDefinition: {
     typeId: 323,
-    type: "ForkNode",
+    type: "AttributeDefinition",
     is(node) { return node != null && node.typeId === 323; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -12296,6 +9761,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -12314,22 +9791,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  ActionUsage: {
+  AttributeUsage: {
     typeId: 324,
-    type: "ActionUsage",
+    type: "AttributeUsage",
     is(node) { return node != null && node.typeId === 324; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -12379,6 +9844,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -12397,23 +9874,17 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  AcceptActionNode: {
+  EnumerationDefinition: {
     typeId: 325,
-    type: "AcceptActionNode",
+    type: "EnumerationDefinition",
     is(node) { return node != null && node.typeId === 325; },
+    body(node) {
+      return node ? node.childForFieldId(8) : null;
+    },
+    bodyList(node) {
+      return node ? node.childrenForFieldId(8) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -12462,24 +9933,6 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
     isOrdered(node) {
       return node ? node.childForFieldId(21) : null;
     },
@@ -12491,71 +9944,6 @@ export const Cst = {
     },
     isNonuniqueList(node) {
       return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  SendActionNode: {
-    typeId: 326,
-    type: "SendActionNode",
-    is(node) { return node != null && node.typeId === 326; },
-    sentItem(node) {
-      return node ? node.childForFieldId(48) : null;
-    },
-    sentItemList(node) {
-      return node ? node.childrenForFieldId(48) : [];
-    },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    receiver(node) {
-      return node ? node.childForFieldId(49) : null;
-    },
-    receiverList(node) {
-      return node ? node.childrenForFieldId(49) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
     },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
@@ -12575,117 +9963,21 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  AssignActionNode: {
+  EnumerationUsageMember: {
     typeId: 327,
-    type: "AssignActionNode",
+    type: "EnumerationUsageMember",
     is(node) { return node != null && node.typeId === 327; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
     },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    targetFeature(node) {
-      return node ? node.childForFieldId(50) : null;
-    },
-    targetFeatureList(node) {
-      return node ? node.childrenForFieldId(50) : [];
-    },
-    assignedValue(node) {
-      return node ? node.childForFieldId(51) : null;
-    },
-    assignedValueList(node) {
-      return node ? node.childrenForFieldId(51) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
     },
   },
-  PerformActionUsage: {
+  EnumeratedValue: {
     typeId: 328,
-    type: "PerformActionUsage",
+    type: "EnumeratedValue",
     is(node) { return node != null && node.typeId === 328; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -12735,6 +10027,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -12753,22 +10057,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  CalculationDefinition: {
+  EnumerationUsage: {
     typeId: 329,
-    type: "CalculationDefinition",
+    type: "EnumerationUsage",
     is(node) { return node != null && node.typeId === 329; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -12818,6 +10110,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -12837,43 +10141,342 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  ParameterMember: {
+  OccurrenceDefinition: {
+    typeId: 330,
+    type: "OccurrenceDefinition",
+    is(node) { return node != null && node.typeId === 330; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  IndividualDefinition: {
+    typeId: 331,
+    type: "IndividualDefinition",
+    is(node) { return node != null && node.typeId === 331; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  UserDefinedDefinition: {
     typeId: 332,
-    type: "ParameterMember",
+    type: "UserDefinedDefinition",
     is(node) { return node != null && node.typeId === 332; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
     },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
     },
   },
-  ReturnParameterMember: {
+  OccurrenceUsage: {
     typeId: 333,
-    type: "ReturnParameterMember",
+    type: "OccurrenceUsage",
     is(node) { return node != null && node.typeId === 333; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
     },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
     },
   },
-  ResultExpressionMember: {
+  EventOccurrenceUsage: {
     typeId: 334,
-    type: "ResultExpressionMember",
+    type: "EventOccurrenceUsage",
     is(node) { return node != null && node.typeId === 334; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  CalculationUsage: {
-    typeId: 335,
-    type: "CalculationUsage",
-    is(node) { return node != null && node.typeId === 335; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -12921,24 +10524,6 @@ export const Cst = {
     },
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
     },
     isOrdered(node) {
       return node ? node.childForFieldId(21) : null;
@@ -12952,59 +10537,6 @@ export const Cst = {
     isNonuniqueList(node) {
       return node ? node.childrenForFieldId(22) : [];
     },
-  },
-  ConstraintDefinition: {
-    typeId: 336,
-    type: "ConstraintDefinition",
-    is(node) { return node != null && node.typeId === 336; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13024,10 +10556,16 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  ConstraintUsage: {
+  KermlClassifierDefinition: {
     typeId: 337,
-    type: "ConstraintUsage",
+    type: "KermlClassifierDefinition",
     is(node) { return node != null && node.typeId === 337; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13076,6 +10614,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13094,28 +10644,16 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  AssertConstraintUsage: {
+  KermlTypeDefinition: {
     typeId: 338,
-    type: "AssertConstraintUsage",
+    type: "KermlTypeDefinition",
     is(node) { return node != null && node.typeId === 338; },
-    isNegated(node) {
-      return node ? node.childForFieldId(52) : null;
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
     },
-    isNegatedList(node) {
-      return node ? node.childrenForFieldId(52) : [];
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
     },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -13165,6 +10703,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13183,23 +10733,17 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  RequirementDefinition: {
+  KermlDataTypeDefinition: {
     typeId: 339,
-    type: "RequirementDefinition",
+    type: "KermlDataTypeDefinition",
     is(node) { return node != null && node.typeId === 339; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13248,6 +10792,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13267,21 +10823,283 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  SubjectMember: {
+  KermlClassDefinition: {
+    typeId: 340,
+    type: "KermlClassDefinition",
+    is(node) { return node != null && node.typeId === 340; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  KermlStructureDefinition: {
+    typeId: 341,
+    type: "KermlStructureDefinition",
+    is(node) { return node != null && node.typeId === 341; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  KermlAssociationDefinition: {
     typeId: 342,
-    type: "SubjectMember",
+    type: "KermlAssociationDefinition",
     is(node) { return node != null && node.typeId === 342; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
     },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
     },
   },
-  SubjectUsage: {
+  KermlInteractionDefinition: {
     typeId: 343,
-    type: "SubjectUsage",
+    type: "KermlInteractionDefinition",
     is(node) { return node != null && node.typeId === 343; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13330,6 +11148,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13348,40 +11178,106 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  RequirementConstraintMember: {
+  KermlBehaviorDefinition: {
     typeId: 344,
-    type: "RequirementConstraintMember",
+    type: "KermlBehaviorDefinition",
     is(node) { return node != null && node.typeId === 344; },
-    constraintKind(node) {
-      return node ? node.childForFieldId(53) : null;
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
     },
-    constraintKindList(node) {
-      return node ? node.childrenForFieldId(53) : [];
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
     },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
     },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
     },
   },
-  RequirementConstraintUsage: {
+  KermlFunctionDefinition: {
     typeId: 345,
-    type: "RequirementConstraintUsage",
+    type: "KermlFunctionDefinition",
     is(node) { return node != null && node.typeId === 345; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13430,6 +11326,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13448,34 +11356,106 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  ActorMember: {
+  KermlPredicateDefinition: {
     typeId: 346,
-    type: "ActorMember",
+    type: "KermlPredicateDefinition",
     is(node) { return node != null && node.typeId === 346; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
     },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
     },
   },
-  ActorUsage: {
+  KermlMetaclassDefinition: {
     typeId: 347,
-    type: "ActorUsage",
+    type: "KermlMetaclassDefinition",
     is(node) { return node != null && node.typeId === 347; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13524,6 +11504,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13542,34 +11534,100 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  StakeholderMember: {
+  KermlMultiplicityDefinition: {
     typeId: 348,
-    type: "StakeholderMember",
+    type: "KermlMultiplicityDefinition",
     is(node) { return node != null && node.typeId === 348; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
     },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
     },
   },
-  StakeholderUsage: {
+  KermlFeatureUsage: {
     typeId: 349,
-    type: "StakeholderUsage",
+    type: "KermlFeatureUsage",
     is(node) { return node != null && node.typeId === 349; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13618,6 +11676,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13636,23 +11706,17 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  RequirementUsage: {
+  KermlConnectorUsage: {
     typeId: 350,
-    type: "RequirementUsage",
+    type: "KermlConnectorUsage",
     is(node) { return node != null && node.typeId === 350; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13701,6 +11765,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -13719,29 +11795,11 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  SatisfyRequirementUsage: {
+  KermlDisjoining: {
     typeId: 351,
-    type: "SatisfyRequirementUsage",
+    type: "KermlDisjoining",
     is(node) { return node != null && node.typeId === 351; },
-    isNegated(node) {
-      return node ? node.childForFieldId(52) : null;
-    },
-    isNegatedList(node) {
-      return node ? node.childrenForFieldId(52) : [];
-    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -13754,82 +11812,10 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    satisfyingFeature(node) {
-      return node ? node.childForFieldId(54) : null;
-    },
-    satisfyingFeatureList(node) {
-      return node ? node.childrenForFieldId(54) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  ConcernDefinition: {
+  KermlSpecialization: {
     typeId: 352,
-    type: "ConcernDefinition",
+    type: "KermlSpecialization",
     is(node) { return node != null && node.typeId === 352; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -13843,64 +11829,10 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
   },
-  ConcernUsage: {
+  KermlConjugation: {
     typeId: 353,
-    type: "ConcernUsage",
+    type: "KermlConjugation",
     is(node) { return node != null && node.typeId === 353; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -13914,76 +11846,10 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  CaseDefinition: {
+  KermlFeatureInverting: {
     typeId: 354,
-    type: "CaseDefinition",
+    type: "KermlFeatureInverting",
     is(node) { return node != null && node.typeId === 354; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -13997,65 +11863,34 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
+  },
+  KermlTypeFeaturing: {
+    typeId: 355,
+    type: "KermlTypeFeaturing",
+    is(node) { return node != null && node.typeId === 355; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
     },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
     },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
     },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
     },
   },
-  CaseUsage: {
+  KermlStepUsage: {
     typeId: 356,
-    type: "CaseUsage",
+    type: "KermlStepUsage",
     is(node) { return node != null && node.typeId === 356; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -14103,24 +11938,6 @@ export const Cst = {
     },
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
     },
     isOrdered(node) {
       return node ? node.childForFieldId(21) : null;
@@ -14134,11 +11951,35 @@ export const Cst = {
     isNonuniqueList(node) {
       return node ? node.childrenForFieldId(22) : [];
     },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
   },
-  AnalysisCaseDefinition: {
+  KermlExprUsage: {
     typeId: 357,
-    type: "AnalysisCaseDefinition",
+    type: "KermlExprUsage",
     is(node) { return node != null && node.typeId === 357; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -14187,6 +12028,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14206,9 +12059,9 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  AnalysisCaseUsage: {
+  ItemDefinition: {
     typeId: 358,
-    type: "AnalysisCaseUsage",
+    type: "ItemDefinition",
     is(node) { return node != null && node.typeId === 358; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -14258,6 +12111,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14276,22 +12141,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  VerificationCaseDefinition: {
+  ItemUsage: {
     typeId: 359,
-    type: "VerificationCaseDefinition",
+    type: "ItemUsage",
     is(node) { return node != null && node.typeId === 359; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -14341,6 +12194,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14360,9 +12225,9 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  VerificationCaseUsage: {
+  PartDefinition: {
     typeId: 360,
-    type: "VerificationCaseUsage",
+    type: "PartDefinition",
     is(node) { return node != null && node.typeId === 360; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -14412,6 +12277,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14430,34 +12307,11 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  VerifyRequirementUsageMember: {
-    typeId: 363,
-    type: "VerifyRequirementUsageMember",
-    is(node) { return node != null && node.typeId === 363; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  VerifyRequirementUsage: {
-    typeId: 364,
-    type: "VerifyRequirementUsage",
-    is(node) { return node != null && node.typeId === 364; },
+  PartUsage: {
+    typeId: 361,
+    type: "PartUsage",
+    is(node) { return node != null && node.typeId === 361; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -14506,6 +12360,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14524,6 +12390,59 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
+  },
+  PortDefinition: {
+    typeId: 362,
+    type: "PortDefinition",
+    is(node) { return node != null && node.typeId === 362; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
     isOrdered(node) {
       return node ? node.childForFieldId(21) : null;
     },
@@ -14536,10 +12455,122 @@ export const Cst = {
     isNonuniqueList(node) {
       return node ? node.childrenForFieldId(22) : [];
     },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
   },
-  ObjectiveMember: {
+  PortUsage: {
+    typeId: 363,
+    type: "PortUsage",
+    is(node) { return node != null && node.typeId === 363; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ConjugatedPortTyping: {
+    typeId: 364,
+    type: "ConjugatedPortTyping",
+    is(node) { return node != null && node.typeId === 364; },
+    conjugatedPortDefinition(node) {
+      return node ? node.childForFieldId(41) : null;
+    },
+    conjugatedPortDefinitionList(node) {
+      return node ? node.childrenForFieldId(41) : [];
+    },
+  },
+  ConnectorEndMember: {
     typeId: 365,
-    type: "ObjectiveMember",
+    type: "ConnectorEndMember",
     is(node) { return node != null && node.typeId === 365; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
@@ -14548,98 +12579,15 @@ export const Cst = {
       return node ? node.childrenForFieldId(6) : [];
     },
   },
-  ObjectiveRequirementUsage: {
-    typeId: 366,
-    type: "ObjectiveRequirementUsage",
-    is(node) { return node != null && node.typeId === 366; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
-    },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
-    },
-    declaredName(node) {
-      return node ? node.childForFieldId(2) : null;
-    },
-    declaredNameList(node) {
-      return node ? node.childrenForFieldId(2) : [];
-    },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
-  },
-  UseCaseDefinition: {
+  ConnectorEnd: {
     typeId: 367,
-    type: "UseCaseDefinition",
+    type: "ConnectorEnd",
     is(node) { return node != null && node.typeId === 367; },
-    declaredShortName(node) {
-      return node ? node.childForFieldId(1) : null;
+    ownedRelationship(node) {
+      return node ? node.childForFieldId(10) : null;
     },
-    declaredShortNameList(node) {
-      return node ? node.childrenForFieldId(1) : [];
+    ownedRelationshipList(node) {
+      return node ? node.childrenForFieldId(10) : [];
     },
     declaredName(node) {
       return node ? node.childForFieldId(2) : null;
@@ -14647,64 +12595,10 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    isEnd(node) {
-      return node ? node.childForFieldId(29) : null;
-    },
-    isEndList(node) {
-      return node ? node.childrenForFieldId(29) : [];
-    },
-    direction(node) {
-      return node ? node.childForFieldId(30) : null;
-    },
-    directionList(node) {
-      return node ? node.childrenForFieldId(30) : [];
-    },
-    isDerived(node) {
-      return node ? node.childForFieldId(31) : null;
-    },
-    isDerivedList(node) {
-      return node ? node.childrenForFieldId(31) : [];
-    },
-    isAbstract(node) {
-      return node ? node.childForFieldId(32) : null;
-    },
-    isAbstractList(node) {
-      return node ? node.childrenForFieldId(32) : [];
-    },
-    isVariation(node) {
-      return node ? node.childForFieldId(33) : null;
-    },
-    isVariationList(node) {
-      return node ? node.childrenForFieldId(33) : [];
-    },
-    isConstant(node) {
-      return node ? node.childForFieldId(34) : null;
-    },
-    isConstantList(node) {
-      return node ? node.childrenForFieldId(34) : [];
-    },
-    isRef(node) {
-      return node ? node.childForFieldId(35) : null;
-    },
-    isRefList(node) {
-      return node ? node.childrenForFieldId(35) : [];
-    },
-    isRedefine(node) {
-      return node ? node.childForFieldId(36) : null;
-    },
-    isRedefineList(node) {
-      return node ? node.childrenForFieldId(36) : [];
-    },
-    isSubsetting(node) {
-      return node ? node.childForFieldId(37) : null;
-    },
-    isSubsettingList(node) {
-      return node ? node.childrenForFieldId(37) : [];
-    },
   },
-  UseCaseUsage: {
+  ConnectionDefinition: {
     typeId: 368,
-    type: "UseCaseUsage",
+    type: "ConnectionDefinition",
     is(node) { return node != null && node.typeId === 368; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -14754,6 +12648,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14772,22 +12678,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  IncludeUseCaseUsage: {
+  ConnectionUsage: {
     typeId: 369,
-    type: "IncludeUseCaseUsage",
+    type: "ConnectionUsage",
     is(node) { return node != null && node.typeId === 369; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -14837,6 +12731,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14855,23 +12761,17 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  StateDefinition: {
-    typeId: 370,
-    type: "StateDefinition",
-    is(node) { return node != null && node.typeId === 370; },
+  BindingConnectorAsUsage: {
+    typeId: 373,
+    type: "BindingConnectorAsUsage",
+    is(node) { return node != null && node.typeId === 373; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -14883,12 +12783,6 @@ export const Cst = {
     },
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
-    },
-    isParallel(node) {
-      return node ? node.childForFieldId(55) : null;
-    },
-    isParallelList(node) {
-      return node ? node.childrenForFieldId(55) : [];
     },
     isEnd(node) {
       return node ? node.childForFieldId(29) : null;
@@ -14926,6 +12820,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -14945,49 +12851,16 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  EntryActionMember: {
-    typeId: 372,
-    type: "EntryActionMember",
-    is(node) { return node != null && node.typeId === 372; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-    entryTarget(node) {
-      return node ? node.childForFieldId(56) : null;
-    },
-    entryTargetList(node) {
-      return node ? node.childrenForFieldId(56) : [];
-    },
-  },
-  DoActionMember: {
-    typeId: 373,
-    type: "DoActionMember",
-    is(node) { return node != null && node.typeId === 373; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  ExitActionMember: {
-    typeId: 374,
-    type: "ExitActionMember",
-    is(node) { return node != null && node.typeId === 374; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  StateActionUsage: {
+  SuccessionAsUsage: {
     typeId: 375,
-    type: "StateActionUsage",
+    type: "SuccessionAsUsage",
     is(node) { return node != null && node.typeId === 375; },
+    isSufficient(node) {
+      return node ? node.childForFieldId(40) : null;
+    },
+    isSufficientList(node) {
+      return node ? node.childrenForFieldId(40) : [];
+    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -14999,6 +12872,48 @@ export const Cst = {
     },
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
+    },
+    guard(node) {
+      return node ? node.childForFieldId(42) : null;
+    },
+    guardList(node) {
+      return node ? node.childrenForFieldId(42) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
     },
     isOrdered(node) {
       return node ? node.childForFieldId(21) : null;
@@ -15012,10 +12927,28 @@ export const Cst = {
     isNonuniqueList(node) {
       return node ? node.childrenForFieldId(22) : [];
     },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
   },
-  StateUsage: {
+  InterfaceDefinition: {
     typeId: 376,
-    type: "StateUsage",
+    type: "InterfaceDefinition",
     is(node) { return node != null && node.typeId === 376; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -15029,12 +12962,6 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    isParallel(node) {
-      return node ? node.childForFieldId(55) : null;
-    },
-    isParallelList(node) {
-      return node ? node.childrenForFieldId(55) : [];
-    },
     isEnd(node) {
       return node ? node.childForFieldId(29) : null;
     },
@@ -15071,6 +12998,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -15089,22 +13028,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  ExhibitStateUsage: {
+  InterfaceUsage: {
     typeId: 377,
-    type: "ExhibitStateUsage",
+    type: "InterfaceUsage",
     is(node) { return node != null && node.typeId === 377; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -15118,11 +13045,88 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    isParallel(node) {
-      return node ? node.childForFieldId(55) : null;
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
     },
-    isParallelList(node) {
-      return node ? node.childrenForFieldId(55) : [];
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  AllocationDefinition: {
+    typeId: 378,
+    type: "AllocationDefinition",
+    is(node) { return node != null && node.typeId === 378; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
     },
     isEnd(node) {
       return node ? node.childForFieldId(29) : null;
@@ -15160,6 +13164,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -15178,40 +13194,11 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  TransitionUsageMember: {
-    typeId: 378,
-    type: "TransitionUsageMember",
-    is(node) { return node != null && node.typeId === 378; },
-    ownedRelatedElement(node) {
-      return node ? node.childForFieldId(6) : null;
-    },
-    ownedRelatedElementList(node) {
-      return node ? node.childrenForFieldId(6) : [];
-    },
-  },
-  TransitionUsage: {
+  AllocationUsage: {
     typeId: 379,
-    type: "TransitionUsage",
+    type: "AllocationUsage",
     is(node) { return node != null && node.typeId === 379; },
-    source(node) {
-      return node ? node.childForFieldId(57) : null;
-    },
-    sourceList(node) {
-      return node ? node.childrenForFieldId(57) : [];
-    },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -15224,23 +13211,41 @@ export const Cst = {
     declaredNameList(node) {
       return node ? node.childrenForFieldId(2) : [];
     },
-    trigger(node) {
-      return node ? node.childForFieldId(58) : null;
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
     },
-    triggerList(node) {
-      return node ? node.childrenForFieldId(58) : [];
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
     },
-    guard(node) {
-      return node ? node.childForFieldId(41) : null;
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
     },
-    guardList(node) {
-      return node ? node.childrenForFieldId(41) : [];
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
     },
-    effect(node) {
-      return node ? node.childForFieldId(59) : null;
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
     },
-    effectList(node) {
-      return node ? node.childrenForFieldId(59) : [];
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
     },
     isOrdered(node) {
       return node ? node.childForFieldId(21) : null;
@@ -15254,10 +13259,28 @@ export const Cst = {
     isNonuniqueList(node) {
       return node ? node.childrenForFieldId(22) : [];
     },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
   },
-  ViewDefinition: {
+  FlowDefinition: {
     typeId: 380,
-    type: "ViewDefinition",
+    type: "FlowDefinition",
     is(node) { return node != null && node.typeId === 380; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -15307,6 +13330,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -15326,9 +13361,9 @@ export const Cst = {
       return node ? node.childrenForFieldId(37) : [];
     },
   },
-  ViewUsage: {
+  FlowUsage: {
     typeId: 381,
-    type: "ViewUsage",
+    type: "FlowUsage",
     is(node) { return node != null && node.typeId === 381; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -15378,6 +13413,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -15396,22 +13443,10 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
-  ViewpointDefinition: {
+  SuccessionFlowUsage: {
     typeId: 382,
-    type: "ViewpointDefinition",
+    type: "SuccessionFlowUsage",
     is(node) { return node != null && node.typeId === 382; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
@@ -15461,6 +13496,4536 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  PayloadFeatureMember: {
+    typeId: 383,
+    type: "PayloadFeatureMember",
+    is(node) { return node != null && node.typeId === 383; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  PayloadFeature: {
+    typeId: 384,
+    type: "PayloadFeature",
+    is(node) { return node != null && node.typeId === 384; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  FlowEndMember: {
+    typeId: 385,
+    type: "FlowEndMember",
+    is(node) { return node != null && node.typeId === 385; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  FlowEnd: {
+    typeId: 387,
+    type: "FlowEnd",
+    is(node) { return node != null && node.typeId === 387; },
+    ownedRelationship(node) {
+      return node ? node.childForFieldId(10) : null;
+    },
+    ownedRelationshipList(node) {
+      return node ? node.childrenForFieldId(10) : [];
+    },
+  },
+  FlowFeatureMember: {
+    typeId: 388,
+    type: "FlowFeatureMember",
+    is(node) { return node != null && node.typeId === 388; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  FlowFeature: {
+    typeId: 389,
+    type: "FlowFeature",
+    is(node) { return node != null && node.typeId === 389; },
+    ownedRelationship(node) {
+      return node ? node.childForFieldId(10) : null;
+    },
+    ownedRelationshipList(node) {
+      return node ? node.childrenForFieldId(10) : [];
+    },
+  },
+  ActionDefinition: {
+    typeId: 390,
+    type: "ActionDefinition",
+    is(node) { return node != null && node.typeId === 390; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  TargetSuccessionMember: {
+    typeId: 393,
+    type: "TargetSuccessionMember",
+    is(node) { return node != null && node.typeId === 393; },
+    guard(node) {
+      return node ? node.childForFieldId(42) : null;
+    },
+    guardList(node) {
+      return node ? node.childrenForFieldId(42) : [];
+    },
+  },
+  EmptySuccessionMember: {
+    typeId: 394,
+    type: "EmptySuccessionMember",
+    is(node) { return node != null && node.typeId === 394; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  MultiplicitySourceEnd: {
+    typeId: 395,
+    type: "MultiplicitySourceEnd",
+    is(node) { return node != null && node.typeId === 395; },
+    ownedRelationship(node) {
+      return node ? node.childForFieldId(10) : null;
+    },
+    ownedRelationshipList(node) {
+      return node ? node.childrenForFieldId(10) : [];
+    },
+  },
+  ActionNodeMember: {
+    typeId: 396,
+    type: "ActionNodeMember",
+    is(node) { return node != null && node.typeId === 396; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  IfNode: {
+    typeId: 399,
+    type: "IfNode",
+    is(node) { return node != null && node.typeId === 399; },
+    condition(node) {
+      return node ? node.childForFieldId(43) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(43) : [];
+    },
+    thenBody(node) {
+      return node ? node.childForFieldId(44) : null;
+    },
+    thenBodyList(node) {
+      return node ? node.childrenForFieldId(44) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    elseBody(node) {
+      return node ? node.childForFieldId(45) : null;
+    },
+    elseBodyList(node) {
+      return node ? node.childrenForFieldId(45) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ActionBodyParameter: {
+    typeId: 400,
+    type: "ActionBodyParameter",
+    is(node) { return node != null && node.typeId === 400; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  WhileLoopNode: {
+    typeId: 401,
+    type: "WhileLoopNode",
+    is(node) { return node != null && node.typeId === 401; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    condition(node) {
+      return node ? node.childForFieldId(43) : null;
+    },
+    conditionList(node) {
+      return node ? node.childrenForFieldId(43) : [];
+    },
+    untilCondition(node) {
+      return node ? node.childForFieldId(46) : null;
+    },
+    untilConditionList(node) {
+      return node ? node.childrenForFieldId(46) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ForLoopNode: {
+    typeId: 402,
+    type: "ForLoopNode",
+    is(node) { return node != null && node.typeId === 402; },
+    variable(node) {
+      return node ? node.childForFieldId(47) : null;
+    },
+    variableList(node) {
+      return node ? node.childrenForFieldId(47) : [];
+    },
+    range(node) {
+      return node ? node.childForFieldId(48) : null;
+    },
+    rangeList(node) {
+      return node ? node.childrenForFieldId(48) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ForVariableDeclaration: {
+    typeId: 403,
+    type: "ForVariableDeclaration",
+    is(node) { return node != null && node.typeId === 403; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  ControlNode: {
+    typeId: 404,
+    type: "ControlNode",
+    is(node) { return node != null && node.typeId === 404; },
+  },
+  MergeNode: {
+    typeId: 405,
+    type: "MergeNode",
+    is(node) { return node != null && node.typeId === 405; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  DecisionNode: {
+    typeId: 406,
+    type: "DecisionNode",
+    is(node) { return node != null && node.typeId === 406; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  JoinNode: {
+    typeId: 407,
+    type: "JoinNode",
+    is(node) { return node != null && node.typeId === 407; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ForkNode: {
+    typeId: 408,
+    type: "ForkNode",
+    is(node) { return node != null && node.typeId === 408; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ActionUsage: {
+    typeId: 409,
+    type: "ActionUsage",
+    is(node) { return node != null && node.typeId === 409; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  AcceptActionNode: {
+    typeId: 411,
+    type: "AcceptActionNode",
+    is(node) { return node != null && node.typeId === 411; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    timeInstant(node) {
+      return node ? node.childForFieldId(49) : null;
+    },
+    timeInstantList(node) {
+      return node ? node.childrenForFieldId(49) : [];
+    },
+    timeDelay(node) {
+      return node ? node.childForFieldId(50) : null;
+    },
+    timeDelayList(node) {
+      return node ? node.childrenForFieldId(50) : [];
+    },
+    changeCondition(node) {
+      return node ? node.childForFieldId(51) : null;
+    },
+    changeConditionList(node) {
+      return node ? node.childrenForFieldId(51) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  SendActionNode: {
+    typeId: 412,
+    type: "SendActionNode",
+    is(node) { return node != null && node.typeId === 412; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    sentItem(node) {
+      return node ? node.childForFieldId(52) : null;
+    },
+    sentItemList(node) {
+      return node ? node.childrenForFieldId(52) : [];
+    },
+    receiver(node) {
+      return node ? node.childForFieldId(53) : null;
+    },
+    receiverList(node) {
+      return node ? node.childrenForFieldId(53) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  AssignActionNode: {
+    typeId: 413,
+    type: "AssignActionNode",
+    is(node) { return node != null && node.typeId === 413; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    targetFeature(node) {
+      return node ? node.childForFieldId(54) : null;
+    },
+    targetFeatureList(node) {
+      return node ? node.childrenForFieldId(54) : [];
+    },
+    assignedValue(node) {
+      return node ? node.childForFieldId(55) : null;
+    },
+    assignedValueList(node) {
+      return node ? node.childrenForFieldId(55) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  TerminateActionNode: {
+    typeId: 414,
+    type: "TerminateActionNode",
+    is(node) { return node != null && node.typeId === 414; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    terminatedOccurrence(node) {
+      return node ? node.childForFieldId(56) : null;
+    },
+    terminatedOccurrenceList(node) {
+      return node ? node.childrenForFieldId(56) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  PerformActionUsage: {
+    typeId: 415,
+    type: "PerformActionUsage",
+    is(node) { return node != null && node.typeId === 415; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  CalculationDefinition: {
+    typeId: 416,
+    type: "CalculationDefinition",
+    is(node) { return node != null && node.typeId === 416; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ParameterMember: {
+    typeId: 419,
+    type: "ParameterMember",
+    is(node) { return node != null && node.typeId === 419; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  ReturnParameterMember: {
+    typeId: 420,
+    type: "ReturnParameterMember",
+    is(node) { return node != null && node.typeId === 420; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  ResultExpressionMember: {
+    typeId: 421,
+    type: "ResultExpressionMember",
+    is(node) { return node != null && node.typeId === 421; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  CalculationUsage: {
+    typeId: 422,
+    type: "CalculationUsage",
+    is(node) { return node != null && node.typeId === 422; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ConstraintDefinition: {
+    typeId: 423,
+    type: "ConstraintDefinition",
+    is(node) { return node != null && node.typeId === 423; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ConstraintUsage: {
+    typeId: 424,
+    type: "ConstraintUsage",
+    is(node) { return node != null && node.typeId === 424; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  AssertConstraintUsage: {
+    typeId: 425,
+    type: "AssertConstraintUsage",
+    is(node) { return node != null && node.typeId === 425; },
+    isNegated(node) {
+      return node ? node.childForFieldId(57) : null;
+    },
+    isNegatedList(node) {
+      return node ? node.childrenForFieldId(57) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  RequirementDefinition: {
+    typeId: 426,
+    type: "RequirementDefinition",
+    is(node) { return node != null && node.typeId === 426; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  FramedConcernMember: {
+    typeId: 429,
+    type: "FramedConcernMember",
+    is(node) { return node != null && node.typeId === 429; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  SubjectMember: {
+    typeId: 430,
+    type: "SubjectMember",
+    is(node) { return node != null && node.typeId === 430; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  SubjectUsage: {
+    typeId: 431,
+    type: "SubjectUsage",
+    is(node) { return node != null && node.typeId === 431; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  RequirementConstraintMember: {
+    typeId: 432,
+    type: "RequirementConstraintMember",
+    is(node) { return node != null && node.typeId === 432; },
+    constraintKind(node) {
+      return node ? node.childForFieldId(58) : null;
+    },
+    constraintKindList(node) {
+      return node ? node.childrenForFieldId(58) : [];
+    },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  RequirementConstraintUsage: {
+    typeId: 433,
+    type: "RequirementConstraintUsage",
+    is(node) { return node != null && node.typeId === 433; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ActorMember: {
+    typeId: 434,
+    type: "ActorMember",
+    is(node) { return node != null && node.typeId === 434; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  ActorUsage: {
+    typeId: 435,
+    type: "ActorUsage",
+    is(node) { return node != null && node.typeId === 435; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  StakeholderMember: {
+    typeId: 436,
+    type: "StakeholderMember",
+    is(node) { return node != null && node.typeId === 436; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  StakeholderUsage: {
+    typeId: 437,
+    type: "StakeholderUsage",
+    is(node) { return node != null && node.typeId === 437; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  RequirementUsage: {
+    typeId: 438,
+    type: "RequirementUsage",
+    is(node) { return node != null && node.typeId === 438; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  SatisfyRequirementUsage: {
+    typeId: 439,
+    type: "SatisfyRequirementUsage",
+    is(node) { return node != null && node.typeId === 439; },
+    isNegated(node) {
+      return node ? node.childForFieldId(57) : null;
+    },
+    isNegatedList(node) {
+      return node ? node.childrenForFieldId(57) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    satisfyingFeature(node) {
+      return node ? node.childForFieldId(59) : null;
+    },
+    satisfyingFeatureList(node) {
+      return node ? node.childrenForFieldId(59) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ConcernDefinition: {
+    typeId: 440,
+    type: "ConcernDefinition",
+    is(node) { return node != null && node.typeId === 440; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ConcernUsage: {
+    typeId: 441,
+    type: "ConcernUsage",
+    is(node) { return node != null && node.typeId === 441; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  CaseDefinition: {
+    typeId: 442,
+    type: "CaseDefinition",
+    is(node) { return node != null && node.typeId === 442; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  CaseUsage: {
+    typeId: 444,
+    type: "CaseUsage",
+    is(node) { return node != null && node.typeId === 444; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  AnalysisCaseDefinition: {
+    typeId: 445,
+    type: "AnalysisCaseDefinition",
+    is(node) { return node != null && node.typeId === 445; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  AnalysisCaseUsage: {
+    typeId: 446,
+    type: "AnalysisCaseUsage",
+    is(node) { return node != null && node.typeId === 446; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  VerificationCaseDefinition: {
+    typeId: 447,
+    type: "VerificationCaseDefinition",
+    is(node) { return node != null && node.typeId === 447; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  VerificationCaseUsage: {
+    typeId: 448,
+    type: "VerificationCaseUsage",
+    is(node) { return node != null && node.typeId === 448; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  VerifyRequirementUsageMember: {
+    typeId: 451,
+    type: "VerifyRequirementUsageMember",
+    is(node) { return node != null && node.typeId === 451; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  VerifyRequirementUsage: {
+    typeId: 452,
+    type: "VerifyRequirementUsage",
+    is(node) { return node != null && node.typeId === 452; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ObjectiveMember: {
+    typeId: 453,
+    type: "ObjectiveMember",
+    is(node) { return node != null && node.typeId === 453; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  ObjectiveRequirementUsage: {
+    typeId: 454,
+    type: "ObjectiveRequirementUsage",
+    is(node) { return node != null && node.typeId === 454; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  UseCaseDefinition: {
+    typeId: 455,
+    type: "UseCaseDefinition",
+    is(node) { return node != null && node.typeId === 455; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  UseCaseUsage: {
+    typeId: 456,
+    type: "UseCaseUsage",
+    is(node) { return node != null && node.typeId === 456; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  IncludeUseCaseUsage: {
+    typeId: 457,
+    type: "IncludeUseCaseUsage",
+    is(node) { return node != null && node.typeId === 457; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  StateDefinition: {
+    typeId: 458,
+    type: "StateDefinition",
+    is(node) { return node != null && node.typeId === 458; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isParallel(node) {
+      return node ? node.childForFieldId(60) : null;
+    },
+    isParallelList(node) {
+      return node ? node.childrenForFieldId(60) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  EntryActionMember: {
+    typeId: 460,
+    type: "EntryActionMember",
+    is(node) { return node != null && node.typeId === 460; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+    entryTarget(node) {
+      return node ? node.childForFieldId(61) : null;
+    },
+    entryTargetList(node) {
+      return node ? node.childrenForFieldId(61) : [];
+    },
+  },
+  DoActionMember: {
+    typeId: 461,
+    type: "DoActionMember",
+    is(node) { return node != null && node.typeId === 461; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  ExitActionMember: {
+    typeId: 462,
+    type: "ExitActionMember",
+    is(node) { return node != null && node.typeId === 462; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  StateActionUsage: {
+    typeId: 463,
+    type: "StateActionUsage",
+    is(node) { return node != null && node.typeId === 463; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  StateUsage: {
+    typeId: 464,
+    type: "StateUsage",
+    is(node) { return node != null && node.typeId === 464; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isParallel(node) {
+      return node ? node.childForFieldId(60) : null;
+    },
+    isParallelList(node) {
+      return node ? node.childrenForFieldId(60) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ExhibitStateUsage: {
+    typeId: 465,
+    type: "ExhibitStateUsage",
+    is(node) { return node != null && node.typeId === 465; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isParallel(node) {
+      return node ? node.childForFieldId(60) : null;
+    },
+    isParallelList(node) {
+      return node ? node.childrenForFieldId(60) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  TransitionUsageMember: {
+    typeId: 467,
+    type: "TransitionUsageMember",
+    is(node) { return node != null && node.typeId === 467; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  TargetTransitionUsageMember: {
+    typeId: 468,
+    type: "TargetTransitionUsageMember",
+    is(node) { return node != null && node.typeId === 468; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+  },
+  TargetTransitionUsage: {
+    typeId: 469,
+    type: "TargetTransitionUsage",
+    is(node) { return node != null && node.typeId === 469; },
+    trigger(node) {
+      return node ? node.childForFieldId(62) : null;
+    },
+    triggerList(node) {
+      return node ? node.childrenForFieldId(62) : [];
+    },
+    guard(node) {
+      return node ? node.childForFieldId(42) : null;
+    },
+    guardList(node) {
+      return node ? node.childrenForFieldId(42) : [];
+    },
+    effect(node) {
+      return node ? node.childForFieldId(63) : null;
+    },
+    effectList(node) {
+      return node ? node.childrenForFieldId(63) : [];
+    },
+    timeInstant(node) {
+      return node ? node.childForFieldId(49) : null;
+    },
+    timeInstantList(node) {
+      return node ? node.childrenForFieldId(49) : [];
+    },
+    timeDelay(node) {
+      return node ? node.childForFieldId(50) : null;
+    },
+    timeDelayList(node) {
+      return node ? node.childrenForFieldId(50) : [];
+    },
+    changeCondition(node) {
+      return node ? node.childForFieldId(51) : null;
+    },
+    changeConditionList(node) {
+      return node ? node.childrenForFieldId(51) : [];
+    },
+    sentItem(node) {
+      return node ? node.childForFieldId(52) : null;
+    },
+    sentItemList(node) {
+      return node ? node.childrenForFieldId(52) : [];
+    },
+    receiver(node) {
+      return node ? node.childForFieldId(53) : null;
+    },
+    receiverList(node) {
+      return node ? node.childrenForFieldId(53) : [];
+    },
+    targetFeature(node) {
+      return node ? node.childForFieldId(54) : null;
+    },
+    targetFeatureList(node) {
+      return node ? node.childrenForFieldId(54) : [];
+    },
+    assignedValue(node) {
+      return node ? node.childForFieldId(55) : null;
+    },
+    assignedValueList(node) {
+      return node ? node.childrenForFieldId(55) : [];
+    },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  TransitionUsage: {
+    typeId: 470,
+    type: "TransitionUsage",
+    is(node) { return node != null && node.typeId === 470; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    source(node) {
+      return node ? node.childForFieldId(64) : null;
+    },
+    sourceList(node) {
+      return node ? node.childrenForFieldId(64) : [];
+    },
+    trigger(node) {
+      return node ? node.childForFieldId(62) : null;
+    },
+    triggerList(node) {
+      return node ? node.childrenForFieldId(62) : [];
+    },
+    timeInstant(node) {
+      return node ? node.childForFieldId(49) : null;
+    },
+    timeInstantList(node) {
+      return node ? node.childrenForFieldId(49) : [];
+    },
+    timeDelay(node) {
+      return node ? node.childForFieldId(50) : null;
+    },
+    timeDelayList(node) {
+      return node ? node.childrenForFieldId(50) : [];
+    },
+    changeCondition(node) {
+      return node ? node.childForFieldId(51) : null;
+    },
+    changeConditionList(node) {
+      return node ? node.childrenForFieldId(51) : [];
+    },
+    guard(node) {
+      return node ? node.childForFieldId(42) : null;
+    },
+    guardList(node) {
+      return node ? node.childrenForFieldId(42) : [];
+    },
+    effect(node) {
+      return node ? node.childForFieldId(63) : null;
+    },
+    effectList(node) {
+      return node ? node.childrenForFieldId(63) : [];
+    },
+    sentItem(node) {
+      return node ? node.childForFieldId(52) : null;
+    },
+    sentItemList(node) {
+      return node ? node.childrenForFieldId(52) : [];
+    },
+    receiver(node) {
+      return node ? node.childForFieldId(53) : null;
+    },
+    receiverList(node) {
+      return node ? node.childrenForFieldId(53) : [];
+    },
+    targetFeature(node) {
+      return node ? node.childForFieldId(54) : null;
+    },
+    targetFeatureList(node) {
+      return node ? node.childrenForFieldId(54) : [];
+    },
+    assignedValue(node) {
+      return node ? node.childForFieldId(55) : null;
+    },
+    assignedValueList(node) {
+      return node ? node.childrenForFieldId(55) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  ExposeMember: {
+    typeId: 471,
+    type: "ExposeMember",
+    is(node) { return node != null && node.typeId === 471; },
+    ownedRelatedElement(node) {
+      return node ? node.childForFieldId(6) : null;
+    },
+    ownedRelatedElementList(node) {
+      return node ? node.childrenForFieldId(6) : [];
+    },
+    importedNamespace(node) {
+      return node ? node.childForFieldId(19) : null;
+    },
+    importedNamespaceList(node) {
+      return node ? node.childrenForFieldId(19) : [];
+    },
+    isRecursive(node) {
+      return node ? node.childForFieldId(18) : null;
+    },
+    isRecursiveList(node) {
+      return node ? node.childrenForFieldId(18) : [];
+    },
+    importedMembership(node) {
+      return node ? node.childForFieldId(17) : null;
+    },
+    importedMembershipList(node) {
+      return node ? node.childrenForFieldId(17) : [];
+    },
+  },
+  ViewRenderingMember: {
+    typeId: 472,
+    type: "ViewRenderingMember",
+    is(node) { return node != null && node.typeId === 472; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+  },
+  ViewDefinition: {
+    typeId: 473,
+    type: "ViewDefinition",
+    is(node) { return node != null && node.typeId === 473; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ViewUsage: {
+    typeId: 474,
+    type: "ViewUsage",
+    is(node) { return node != null && node.typeId === 474; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
+    isRef(node) {
+      return node ? node.childForFieldId(35) : null;
+    },
+    isRefList(node) {
+      return node ? node.childrenForFieldId(35) : [];
+    },
+    isRedefine(node) {
+      return node ? node.childForFieldId(36) : null;
+    },
+    isRedefineList(node) {
+      return node ? node.childrenForFieldId(36) : [];
+    },
+    isSubsetting(node) {
+      return node ? node.childForFieldId(37) : null;
+    },
+    isSubsettingList(node) {
+      return node ? node.childrenForFieldId(37) : [];
+    },
+  },
+  ViewpointDefinition: {
+    typeId: 475,
+    type: "ViewpointDefinition",
+    is(node) { return node != null && node.typeId === 475; },
+    declaredShortName(node) {
+      return node ? node.childForFieldId(1) : null;
+    },
+    declaredShortNameList(node) {
+      return node ? node.childrenForFieldId(1) : [];
+    },
+    declaredName(node) {
+      return node ? node.childForFieldId(2) : null;
+    },
+    declaredNameList(node) {
+      return node ? node.childrenForFieldId(2) : [];
+    },
+    isEnd(node) {
+      return node ? node.childForFieldId(29) : null;
+    },
+    isEndList(node) {
+      return node ? node.childrenForFieldId(29) : [];
+    },
+    direction(node) {
+      return node ? node.childForFieldId(30) : null;
+    },
+    directionList(node) {
+      return node ? node.childrenForFieldId(30) : [];
+    },
+    isDerived(node) {
+      return node ? node.childForFieldId(31) : null;
+    },
+    isDerivedList(node) {
+      return node ? node.childrenForFieldId(31) : [];
+    },
+    isAbstract(node) {
+      return node ? node.childForFieldId(32) : null;
+    },
+    isAbstractList(node) {
+      return node ? node.childrenForFieldId(32) : [];
+    },
+    isVariation(node) {
+      return node ? node.childForFieldId(33) : null;
+    },
+    isVariationList(node) {
+      return node ? node.childrenForFieldId(33) : [];
+    },
+    isConstant(node) {
+      return node ? node.childForFieldId(34) : null;
+    },
+    isConstantList(node) {
+      return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -15481,9 +18046,9 @@ export const Cst = {
     },
   },
   ViewpointUsage: {
-    typeId: 383,
+    typeId: 476,
     type: "ViewpointUsage",
-    is(node) { return node != null && node.typeId === 383; },
+    is(node) { return node != null && node.typeId === 476; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -15531,6 +18096,18 @@ export const Cst = {
     },
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
     },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
@@ -15550,23 +18127,11 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
   RenderingDefinition: {
-    typeId: 384,
+    typeId: 477,
     type: "RenderingDefinition",
-    is(node) { return node != null && node.typeId === 384; },
+    is(node) { return node != null && node.typeId === 477; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -15614,6 +18179,18 @@ export const Cst = {
     },
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
+    },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
     },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
@@ -15635,9 +18212,9 @@ export const Cst = {
     },
   },
   RenderingUsage: {
-    typeId: 385,
+    typeId: 478,
     type: "RenderingUsage",
-    is(node) { return node != null && node.typeId === 385; },
+    is(node) { return node != null && node.typeId === 478; },
     declaredShortName(node) {
       return node ? node.childForFieldId(1) : null;
     },
@@ -15686,6 +18263,18 @@ export const Cst = {
     isConstantList(node) {
       return node ? node.childrenForFieldId(34) : [];
     },
+    isOrdered(node) {
+      return node ? node.childForFieldId(21) : null;
+    },
+    isOrderedList(node) {
+      return node ? node.childrenForFieldId(21) : [];
+    },
+    isNonunique(node) {
+      return node ? node.childForFieldId(22) : null;
+    },
+    isNonuniqueList(node) {
+      return node ? node.childrenForFieldId(22) : [];
+    },
     isRef(node) {
       return node ? node.childForFieldId(35) : null;
     },
@@ -15704,23 +18293,11 @@ export const Cst = {
     isSubsettingList(node) {
       return node ? node.childrenForFieldId(37) : [];
     },
-    isOrdered(node) {
-      return node ? node.childForFieldId(21) : null;
-    },
-    isOrderedList(node) {
-      return node ? node.childrenForFieldId(21) : [];
-    },
-    isNonunique(node) {
-      return node ? node.childForFieldId(22) : null;
-    },
-    isNonuniqueList(node) {
-      return node ? node.childrenForFieldId(22) : [];
-    },
   },
   OwnedExpressionMember: {
-    typeId: 386,
+    typeId: 479,
     type: "OwnedExpressionMember",
-    is(node) { return node != null && node.typeId === 386; },
+    is(node) { return node != null && node.typeId === 479; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -15729,14 +18306,14 @@ export const Cst = {
     },
   },
   OwnedExpression: {
-    typeId: 387,
+    typeId: 480,
     type: "OwnedExpression",
-    is(node) { return node != null && node.typeId === 387; },
+    is(node) { return node != null && node.typeId === 480; },
   },
   OwnedExpressionReference: {
-    typeId: 389,
+    typeId: 482,
     type: "OwnedExpressionReference",
-    is(node) { return node != null && node.typeId === 389; },
+    is(node) { return node != null && node.typeId === 482; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -15745,55 +18322,55 @@ export const Cst = {
     },
   },
   ConditionalExpression: {
-    typeId: 390,
+    typeId: 483,
     type: "ConditionalExpression",
-    is(node) { return node != null && node.typeId === 390; },
+    is(node) { return node != null && node.typeId === 483; },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     thenOperand(node) {
-      return node ? node.childForFieldId(62) : null;
+      return node ? node.childForFieldId(67) : null;
     },
     thenOperandList(node) {
-      return node ? node.childrenForFieldId(62) : [];
+      return node ? node.childrenForFieldId(67) : [];
     },
     elseOperand(node) {
-      return node ? node.childForFieldId(63) : null;
+      return node ? node.childForFieldId(68) : null;
     },
     elseOperandList(node) {
-      return node ? node.childrenForFieldId(63) : [];
+      return node ? node.childrenForFieldId(68) : [];
     },
   },
   NullCoalescingExpression: {
-    typeId: 392,
+    typeId: 485,
     type: "NullCoalescingExpression",
-    is(node) { return node != null && node.typeId === 392; },
+    is(node) { return node != null && node.typeId === 485; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
   },
   ImpliesExpressionReference: {
-    typeId: 393,
+    typeId: 486,
     type: "ImpliesExpressionReference",
-    is(node) { return node != null && node.typeId === 393; },
+    is(node) { return node != null && node.typeId === 486; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -15802,9 +18379,9 @@ export const Cst = {
     },
   },
   ImpliesExpressionMember: {
-    typeId: 394,
+    typeId: 487,
     type: "ImpliesExpressionMember",
-    is(node) { return node != null && node.typeId === 394; },
+    is(node) { return node != null && node.typeId === 487; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -15813,26 +18390,26 @@ export const Cst = {
     },
   },
   ImpliesExpression: {
-    typeId: 396,
+    typeId: 489,
     type: "ImpliesExpression",
-    is(node) { return node != null && node.typeId === 396; },
+    is(node) { return node != null && node.typeId === 489; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
   },
   OrExpressionReference: {
-    typeId: 397,
+    typeId: 490,
     type: "OrExpressionReference",
-    is(node) { return node != null && node.typeId === 397; },
+    is(node) { return node != null && node.typeId === 490; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -15841,9 +18418,9 @@ export const Cst = {
     },
   },
   OrExpressionMember: {
-    typeId: 398,
+    typeId: 491,
     type: "OrExpressionMember",
-    is(node) { return node != null && node.typeId === 398; },
+    is(node) { return node != null && node.typeId === 491; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -15852,26 +18429,26 @@ export const Cst = {
     },
   },
   OrExpression: {
-    typeId: 400,
+    typeId: 493,
     type: "OrExpression",
-    is(node) { return node != null && node.typeId === 400; },
+    is(node) { return node != null && node.typeId === 493; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
   },
   XorExpressionReference: {
-    typeId: 401,
+    typeId: 494,
     type: "XorExpressionReference",
-    is(node) { return node != null && node.typeId === 401; },
+    is(node) { return node != null && node.typeId === 494; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -15880,9 +18457,9 @@ export const Cst = {
     },
   },
   XorExpressionMember: {
-    typeId: 402,
+    typeId: 495,
     type: "XorExpressionMember",
-    is(node) { return node != null && node.typeId === 402; },
+    is(node) { return node != null && node.typeId === 495; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -15891,43 +18468,43 @@ export const Cst = {
     },
   },
   XorExpression: {
-    typeId: 404,
+    typeId: 497,
     type: "XorExpression",
-    is(node) { return node != null && node.typeId === 404; },
+    is(node) { return node != null && node.typeId === 497; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
   },
   AndExpression: {
-    typeId: 406,
+    typeId: 499,
     type: "AndExpression",
-    is(node) { return node != null && node.typeId === 406; },
+    is(node) { return node != null && node.typeId === 499; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
   },
   EqualityExpressionReference: {
-    typeId: 407,
+    typeId: 500,
     type: "EqualityExpressionReference",
-    is(node) { return node != null && node.typeId === 407; },
+    is(node) { return node != null && node.typeId === 500; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -15936,9 +18513,9 @@ export const Cst = {
     },
   },
   EqualityExpressionMember: {
-    typeId: 408,
+    typeId: 501,
     type: "EqualityExpressionMember",
-    is(node) { return node != null && node.typeId === 408; },
+    is(node) { return node != null && node.typeId === 501; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -15947,65 +18524,65 @@ export const Cst = {
     },
   },
   EqualityExpression: {
-    typeId: 409,
+    typeId: 502,
     type: "EqualityExpression",
-    is(node) { return node != null && node.typeId === 409; },
+    is(node) { return node != null && node.typeId === 502; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-  },
-  EqualityOperator: {
-    typeId: 410,
-    type: "EqualityOperator",
-    is(node) { return node != null && node.typeId === 410; },
-  },
-  ClassificationExpression: {
-    typeId: 411,
-    type: "ClassificationExpression",
-    is(node) { return node != null && node.typeId === 411; },
-    operand(node) {
-      return node ? node.childForFieldId(61) : null;
-    },
-    operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
-    },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-    typeReference(node) {
-      return node ? node.childForFieldId(64) : null;
-    },
-    typeReferenceList(node) {
-      return node ? node.childrenForFieldId(64) : [];
-    },
-    typeResult(node) {
       return node ? node.childForFieldId(65) : null;
     },
-    typeResultList(node) {
+    operatorList(node) {
       return node ? node.childrenForFieldId(65) : [];
     },
   },
+  EqualityOperator: {
+    typeId: 503,
+    type: "EqualityOperator",
+    is(node) { return node != null && node.typeId === 503; },
+  },
+  ClassificationExpression: {
+    typeId: 504,
+    type: "ClassificationExpression",
+    is(node) { return node != null && node.typeId === 504; },
+    operand(node) {
+      return node ? node.childForFieldId(66) : null;
+    },
+    operandList(node) {
+      return node ? node.childrenForFieldId(66) : [];
+    },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+    typeReference(node) {
+      return node ? node.childForFieldId(69) : null;
+    },
+    typeReferenceList(node) {
+      return node ? node.childrenForFieldId(69) : [];
+    },
+    typeResult(node) {
+      return node ? node.childForFieldId(70) : null;
+    },
+    typeResultList(node) {
+      return node ? node.childrenForFieldId(70) : [];
+    },
+  },
   ClassificationTestOperator: {
-    typeId: 412,
+    typeId: 505,
     type: "ClassificationTestOperator",
-    is(node) { return node != null && node.typeId === 412; },
+    is(node) { return node != null && node.typeId === 505; },
   },
   MetadataReference: {
-    typeId: 413,
+    typeId: 506,
     type: "MetadataReference",
-    is(node) { return node != null && node.typeId === 413; },
+    is(node) { return node != null && node.typeId === 506; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16014,9 +18591,9 @@ export const Cst = {
     },
   },
   TypeReferenceMember: {
-    typeId: 414,
+    typeId: 507,
     type: "TypeReferenceMember",
-    is(node) { return node != null && node.typeId === 414; },
+    is(node) { return node != null && node.typeId === 507; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16025,9 +18602,9 @@ export const Cst = {
     },
   },
   TypeResultMember: {
-    typeId: 415,
+    typeId: 508,
     type: "TypeResultMember",
-    is(node) { return node != null && node.typeId === 415; },
+    is(node) { return node != null && node.typeId === 508; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16036,9 +18613,9 @@ export const Cst = {
     },
   },
   TypeReference: {
-    typeId: 416,
+    typeId: 509,
     type: "TypeReference",
-    is(node) { return node != null && node.typeId === 416; },
+    is(node) { return node != null && node.typeId === 509; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16047,9 +18624,9 @@ export const Cst = {
     },
   },
   ReferenceTyping: {
-    typeId: 417,
+    typeId: 510,
     type: "ReferenceTyping",
-    is(node) { return node != null && node.typeId === 417; },
+    is(node) { return node != null && node.typeId === 510; },
     typeField(node) {
       return node ? node.childForFieldId(11) : null;
     },
@@ -16058,269 +18635,269 @@ export const Cst = {
     },
   },
   RelationalExpression: {
-    typeId: 418,
+    typeId: 511,
     type: "RelationalExpression",
-    is(node) { return node != null && node.typeId === 418; },
+    is(node) { return node != null && node.typeId === 511; },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
-    },
-    operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
-    },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-  },
-  RelationalOperator: {
-    typeId: 419,
-    type: "RelationalOperator",
-    is(node) { return node != null && node.typeId === 419; },
-  },
-  RangeExpression: {
-    typeId: 420,
-    type: "RangeExpression",
-    is(node) { return node != null && node.typeId === 420; },
-    operand(node) {
-      return node ? node.childForFieldId(61) : null;
-    },
-    operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
-    },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-  },
-  AdditiveExpression: {
-    typeId: 421,
-    type: "AdditiveExpression",
-    is(node) { return node != null && node.typeId === 421; },
-    operand(node) {
-      return node ? node.childForFieldId(61) : null;
-    },
-    operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
-    },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-  },
-  AdditiveOperator: {
-    typeId: 422,
-    type: "AdditiveOperator",
-    is(node) { return node != null && node.typeId === 422; },
-  },
-  MultiplicativeExpression: {
-    typeId: 423,
-    type: "MultiplicativeExpression",
-    is(node) { return node != null && node.typeId === 423; },
-    operand(node) {
-      return node ? node.childForFieldId(61) : null;
-    },
-    operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
-    },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-  },
-  MultiplicativeOperator: {
-    typeId: 424,
-    type: "MultiplicativeOperator",
-    is(node) { return node != null && node.typeId === 424; },
-  },
-  ExponentiationExpression: {
-    typeId: 425,
-    type: "ExponentiationExpression",
-    is(node) { return node != null && node.typeId === 425; },
-    base(node) {
       return node ? node.childForFieldId(66) : null;
     },
-    baseList(node) {
+    operandList(node) {
       return node ? node.childrenForFieldId(66) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-    exponent(node) {
-      return node ? node.childForFieldId(67) : null;
-    },
-    exponentList(node) {
-      return node ? node.childrenForFieldId(67) : [];
-    },
-  },
-  ExponentiationOperator: {
-    typeId: 426,
-    type: "ExponentiationOperator",
-    is(node) { return node != null && node.typeId === 426; },
-  },
-  UnaryExpression: {
-    typeId: 427,
-    type: "UnaryExpression",
-    is(node) { return node != null && node.typeId === 427; },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-    operand(node) {
-      return node ? node.childForFieldId(61) : null;
-    },
-    operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
-    },
-  },
-  UnaryOperator: {
-    typeId: 428,
-    type: "UnaryOperator",
-    is(node) { return node != null && node.typeId === 428; },
-  },
-  ExtentExpression: {
-    typeId: 429,
-    type: "ExtentExpression",
-    is(node) { return node != null && node.typeId === 429; },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-    typeResult(node) {
       return node ? node.childForFieldId(65) : null;
     },
-    typeResultList(node) {
+    operatorList(node) {
       return node ? node.childrenForFieldId(65) : [];
     },
   },
+  RelationalOperator: {
+    typeId: 512,
+    type: "RelationalOperator",
+    is(node) { return node != null && node.typeId === 512; },
+  },
+  RangeExpression: {
+    typeId: 513,
+    type: "RangeExpression",
+    is(node) { return node != null && node.typeId === 513; },
+    operand(node) {
+      return node ? node.childForFieldId(66) : null;
+    },
+    operandList(node) {
+      return node ? node.childrenForFieldId(66) : [];
+    },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+  },
+  AdditiveExpression: {
+    typeId: 514,
+    type: "AdditiveExpression",
+    is(node) { return node != null && node.typeId === 514; },
+    operand(node) {
+      return node ? node.childForFieldId(66) : null;
+    },
+    operandList(node) {
+      return node ? node.childrenForFieldId(66) : [];
+    },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+  },
+  AdditiveOperator: {
+    typeId: 515,
+    type: "AdditiveOperator",
+    is(node) { return node != null && node.typeId === 515; },
+  },
+  MultiplicativeExpression: {
+    typeId: 516,
+    type: "MultiplicativeExpression",
+    is(node) { return node != null && node.typeId === 516; },
+    operand(node) {
+      return node ? node.childForFieldId(66) : null;
+    },
+    operandList(node) {
+      return node ? node.childrenForFieldId(66) : [];
+    },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+  },
+  MultiplicativeOperator: {
+    typeId: 517,
+    type: "MultiplicativeOperator",
+    is(node) { return node != null && node.typeId === 517; },
+  },
+  ExponentiationExpression: {
+    typeId: 518,
+    type: "ExponentiationExpression",
+    is(node) { return node != null && node.typeId === 518; },
+    base(node) {
+      return node ? node.childForFieldId(71) : null;
+    },
+    baseList(node) {
+      return node ? node.childrenForFieldId(71) : [];
+    },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+    exponent(node) {
+      return node ? node.childForFieldId(72) : null;
+    },
+    exponentList(node) {
+      return node ? node.childrenForFieldId(72) : [];
+    },
+  },
+  ExponentiationOperator: {
+    typeId: 519,
+    type: "ExponentiationOperator",
+    is(node) { return node != null && node.typeId === 519; },
+  },
+  UnaryExpression: {
+    typeId: 520,
+    type: "UnaryExpression",
+    is(node) { return node != null && node.typeId === 520; },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+    operand(node) {
+      return node ? node.childForFieldId(66) : null;
+    },
+    operandList(node) {
+      return node ? node.childrenForFieldId(66) : [];
+    },
+  },
+  UnaryOperator: {
+    typeId: 521,
+    type: "UnaryOperator",
+    is(node) { return node != null && node.typeId === 521; },
+  },
+  ExtentExpression: {
+    typeId: 522,
+    type: "ExtentExpression",
+    is(node) { return node != null && node.typeId === 522; },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+    typeResult(node) {
+      return node ? node.childForFieldId(70) : null;
+    },
+    typeResultList(node) {
+      return node ? node.childrenForFieldId(70) : [];
+    },
+  },
   MeasurementExpression: {
-    typeId: 432,
+    typeId: 525,
     type: "MeasurementExpression",
-    is(node) { return node != null && node.typeId === 432; },
+    is(node) { return node != null && node.typeId === 525; },
     value(node) {
-      return node ? node.childForFieldId(74) : null;
+      return node ? node.childForFieldId(80) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(74) : [];
+      return node ? node.childrenForFieldId(80) : [];
     },
     unit(node) {
-      return node ? node.childForFieldId(75) : null;
+      return node ? node.childForFieldId(81) : null;
     },
     unitList(node) {
-      return node ? node.childrenForFieldId(75) : [];
+      return node ? node.childrenForFieldId(81) : [];
     },
   },
   UnitBinaryExpression: {
-    typeId: 434,
+    typeId: 527,
     type: "UnitBinaryExpression",
-    is(node) { return node != null && node.typeId === 434; },
+    is(node) { return node != null && node.typeId === 527; },
     left(node) {
-      return node ? node.childForFieldId(76) : null;
+      return node ? node.childForFieldId(82) : null;
     },
     leftList(node) {
-      return node ? node.childrenForFieldId(76) : [];
+      return node ? node.childrenForFieldId(82) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
     right(node) {
-      return node ? node.childForFieldId(77) : null;
+      return node ? node.childForFieldId(83) : null;
     },
     rightList(node) {
-      return node ? node.childrenForFieldId(77) : [];
+      return node ? node.childrenForFieldId(83) : [];
     },
   },
   UnitExponentExpression: {
-    typeId: 435,
+    typeId: 528,
     type: "UnitExponentExpression",
-    is(node) { return node != null && node.typeId === 435; },
+    is(node) { return node != null && node.typeId === 528; },
     base(node) {
-      return node ? node.childForFieldId(66) : null;
+      return node ? node.childForFieldId(71) : null;
     },
     baseList(node) {
-      return node ? node.childrenForFieldId(66) : [];
+      return node ? node.childrenForFieldId(71) : [];
     },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
     exponent(node) {
-      return node ? node.childForFieldId(67) : null;
+      return node ? node.childForFieldId(72) : null;
     },
     exponentList(node) {
-      return node ? node.childrenForFieldId(67) : [];
+      return node ? node.childrenForFieldId(72) : [];
     },
   },
   PrimaryExpression: {
-    typeId: 437,
+    typeId: 530,
     type: "PrimaryExpression",
-    is(node) { return node != null && node.typeId === 437; },
+    is(node) { return node != null && node.typeId === 530; },
     base(node) {
-      return node ? node.childForFieldId(66) : null;
+      return node ? node.childForFieldId(71) : null;
     },
     baseList(node) {
-      return node ? node.childrenForFieldId(66) : [];
+      return node ? node.childrenForFieldId(71) : [];
     },
     featureChain(node) {
-      return node ? node.childForFieldId(78) : null;
-    },
-    featureChainList(node) {
-      return node ? node.childrenForFieldId(78) : [];
-    },
-    indexOperand(node) {
-      return node ? node.childForFieldId(68) : null;
-    },
-    indexOperandList(node) {
-      return node ? node.childrenForFieldId(68) : [];
-    },
-    operator(node) {
-      return node ? node.childForFieldId(60) : null;
-    },
-    operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
-    },
-    filterOperand(node) {
-      return node ? node.childForFieldId(69) : null;
-    },
-    filterOperandList(node) {
-      return node ? node.childrenForFieldId(69) : [];
-    },
-    invocationType(node) {
-      return node ? node.childForFieldId(70) : null;
-    },
-    invocationTypeList(node) {
-      return node ? node.childrenForFieldId(70) : [];
-    },
-    collect(node) {
-      return node ? node.childForFieldId(72) : null;
-    },
-    collectList(node) {
-      return node ? node.childrenForFieldId(72) : [];
-    },
-    select(node) {
       return node ? node.childForFieldId(73) : null;
     },
-    selectList(node) {
+    featureChainList(node) {
       return node ? node.childrenForFieldId(73) : [];
+    },
+    indexOperand(node) {
+      return node ? node.childForFieldId(74) : null;
+    },
+    indexOperandList(node) {
+      return node ? node.childrenForFieldId(74) : [];
+    },
+    operator(node) {
+      return node ? node.childForFieldId(65) : null;
+    },
+    operatorList(node) {
+      return node ? node.childrenForFieldId(65) : [];
+    },
+    filterOperand(node) {
+      return node ? node.childForFieldId(75) : null;
+    },
+    filterOperandList(node) {
+      return node ? node.childrenForFieldId(75) : [];
+    },
+    invocationType(node) {
+      return node ? node.childForFieldId(76) : null;
+    },
+    invocationTypeList(node) {
+      return node ? node.childrenForFieldId(76) : [];
+    },
+    collect(node) {
+      return node ? node.childForFieldId(78) : null;
+    },
+    collectList(node) {
+      return node ? node.childrenForFieldId(78) : [];
+    },
+    select(node) {
+      return node ? node.childForFieldId(79) : null;
+    },
+    selectList(node) {
+      return node ? node.childrenForFieldId(79) : [];
     },
     body(node) {
       return node ? node.childForFieldId(8) : null;
@@ -16329,28 +18906,28 @@ export const Cst = {
       return node ? node.childrenForFieldId(8) : [];
     },
     functionRef(node) {
-      return node ? node.childForFieldId(71) : null;
+      return node ? node.childForFieldId(77) : null;
     },
     functionRefList(node) {
-      return node ? node.childrenForFieldId(71) : [];
+      return node ? node.childrenForFieldId(77) : [];
     },
     argument(node) {
-      return node ? node.childForFieldId(82) : null;
+      return node ? node.childForFieldId(87) : null;
     },
     argumentList(node) {
-      return node ? node.childrenForFieldId(82) : [];
+      return node ? node.childrenForFieldId(87) : [];
     },
     namedArgument(node) {
-      return node ? node.childForFieldId(83) : null;
+      return node ? node.childForFieldId(88) : null;
     },
     namedArgumentList(node) {
-      return node ? node.childrenForFieldId(83) : [];
+      return node ? node.childrenForFieldId(88) : [];
     },
   },
   FunctionReferenceExpression: {
-    typeId: 438,
+    typeId: 531,
     type: "FunctionReferenceExpression",
-    is(node) { return node != null && node.typeId === 438; },
+    is(node) { return node != null && node.typeId === 531; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16359,9 +18936,9 @@ export const Cst = {
     },
   },
   FunctionReferenceMember: {
-    typeId: 439,
+    typeId: 532,
     type: "FunctionReferenceMember",
-    is(node) { return node != null && node.typeId === 439; },
+    is(node) { return node != null && node.typeId === 532; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16370,9 +18947,9 @@ export const Cst = {
     },
   },
   FunctionReference: {
-    typeId: 440,
+    typeId: 533,
     type: "FunctionReference",
-    is(node) { return node != null && node.typeId === 440; },
+    is(node) { return node != null && node.typeId === 533; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16381,9 +18958,9 @@ export const Cst = {
     },
   },
   FeatureChainMember: {
-    typeId: 441,
+    typeId: 534,
     type: "FeatureChainMember",
-    is(node) { return node != null && node.typeId === 441; },
+    is(node) { return node != null && node.typeId === 534; },
     memberElement(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -16392,20 +18969,20 @@ export const Cst = {
     },
   },
   OwnedFeatureChain: {
-    typeId: 442,
+    typeId: 535,
     type: "OwnedFeatureChain",
-    is(node) { return node != null && node.typeId === 442; },
+    is(node) { return node != null && node.typeId === 535; },
     chaining(node) {
-      return node ? node.childForFieldId(80) : null;
+      return node ? node.childForFieldId(85) : null;
     },
     chainingList(node) {
-      return node ? node.childrenForFieldId(80) : [];
+      return node ? node.childrenForFieldId(85) : [];
     },
   },
   BodyExpression: {
-    typeId: 444,
+    typeId: 537,
     type: "BodyExpression",
-    is(node) { return node != null && node.typeId === 444; },
+    is(node) { return node != null && node.typeId === 537; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16414,9 +18991,9 @@ export const Cst = {
     },
   },
   ExpressionBodyMember: {
-    typeId: 445,
+    typeId: 538,
     type: "ExpressionBodyMember",
-    is(node) { return node != null && node.typeId === 445; },
+    is(node) { return node != null && node.typeId === 538; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16425,31 +19002,31 @@ export const Cst = {
     },
   },
   ExpressionBody: {
-    typeId: 446,
+    typeId: 539,
     type: "ExpressionBody",
-    is(node) { return node != null && node.typeId === 446; },
+    is(node) { return node != null && node.typeId === 539; },
   },
   SequenceExpression: {
-    typeId: 447,
+    typeId: 540,
     type: "SequenceExpression",
-    is(node) { return node != null && node.typeId === 447; },
+    is(node) { return node != null && node.typeId === 540; },
     operator(node) {
-      return node ? node.childForFieldId(60) : null;
+      return node ? node.childForFieldId(65) : null;
     },
     operatorList(node) {
-      return node ? node.childrenForFieldId(60) : [];
+      return node ? node.childrenForFieldId(65) : [];
     },
     operand(node) {
-      return node ? node.childForFieldId(61) : null;
+      return node ? node.childForFieldId(66) : null;
     },
     operandList(node) {
-      return node ? node.childrenForFieldId(61) : [];
+      return node ? node.childrenForFieldId(66) : [];
     },
   },
   FeatureReferenceExpression: {
-    typeId: 448,
+    typeId: 541,
     type: "FeatureReferenceExpression",
-    is(node) { return node != null && node.typeId === 448; },
+    is(node) { return node != null && node.typeId === 541; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16458,9 +19035,9 @@ export const Cst = {
     },
   },
   FeatureReferenceMember: {
-    typeId: 449,
+    typeId: 542,
     type: "FeatureReferenceMember",
-    is(node) { return node != null && node.typeId === 449; },
+    is(node) { return node != null && node.typeId === 542; },
     memberElement(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -16469,9 +19046,9 @@ export const Cst = {
     },
   },
   ElementReferenceMember: {
-    typeId: 450,
+    typeId: 543,
     type: "ElementReferenceMember",
-    is(node) { return node != null && node.typeId === 450; },
+    is(node) { return node != null && node.typeId === 543; },
     memberElement(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -16480,9 +19057,9 @@ export const Cst = {
     },
   },
   InvocationExpression: {
-    typeId: 451,
+    typeId: 544,
     type: "InvocationExpression",
-    is(node) { return node != null && node.typeId === 451; },
+    is(node) { return node != null && node.typeId === 544; },
     typeField(node) {
       return node ? node.childForFieldId(11) : null;
     },
@@ -16490,22 +19067,22 @@ export const Cst = {
       return node ? node.childrenForFieldId(11) : [];
     },
     argument(node) {
-      return node ? node.childForFieldId(82) : null;
+      return node ? node.childForFieldId(87) : null;
     },
     argumentList(node) {
-      return node ? node.childrenForFieldId(82) : [];
+      return node ? node.childrenForFieldId(87) : [];
     },
     namedArgument(node) {
-      return node ? node.childForFieldId(83) : null;
+      return node ? node.childForFieldId(88) : null;
     },
     namedArgumentList(node) {
-      return node ? node.childrenForFieldId(83) : [];
+      return node ? node.childrenForFieldId(88) : [];
     },
   },
   ConstructorExpression: {
-    typeId: 452,
+    typeId: 545,
     type: "ConstructorExpression",
-    is(node) { return node != null && node.typeId === 452; },
+    is(node) { return node != null && node.typeId === 545; },
     typeField(node) {
       return node ? node.childForFieldId(11) : null;
     },
@@ -16513,16 +19090,16 @@ export const Cst = {
       return node ? node.childrenForFieldId(11) : [];
     },
     result(node) {
-      return node ? node.childForFieldId(79) : null;
+      return node ? node.childForFieldId(84) : null;
     },
     resultList(node) {
-      return node ? node.childrenForFieldId(79) : [];
+      return node ? node.childrenForFieldId(84) : [];
     },
   },
   ConstructorResultMember: {
-    typeId: 453,
+    typeId: 546,
     type: "ConstructorResultMember",
-    is(node) { return node != null && node.typeId === 453; },
+    is(node) { return node != null && node.typeId === 546; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16531,26 +19108,26 @@ export const Cst = {
     },
   },
   ConstructorResult: {
-    typeId: 454,
+    typeId: 547,
     type: "ConstructorResult",
-    is(node) { return node != null && node.typeId === 454; },
+    is(node) { return node != null && node.typeId === 547; },
     argument(node) {
-      return node ? node.childForFieldId(82) : null;
+      return node ? node.childForFieldId(87) : null;
     },
     argumentList(node) {
-      return node ? node.childrenForFieldId(82) : [];
+      return node ? node.childrenForFieldId(87) : [];
     },
     namedArgument(node) {
-      return node ? node.childForFieldId(83) : null;
+      return node ? node.childForFieldId(88) : null;
     },
     namedArgumentList(node) {
-      return node ? node.childrenForFieldId(83) : [];
+      return node ? node.childrenForFieldId(88) : [];
     },
   },
   InstantiatedTypeMember: {
-    typeId: 455,
+    typeId: 548,
     type: "InstantiatedTypeMember",
-    is(node) { return node != null && node.typeId === 455; },
+    is(node) { return node != null && node.typeId === 548; },
     memberElement(node) {
       return node ? node.childForFieldId(15) : null;
     },
@@ -16565,20 +19142,20 @@ export const Cst = {
     },
   },
   OwnedFeatureChaining: {
-    typeId: 457,
+    typeId: 550,
     type: "OwnedFeatureChaining",
-    is(node) { return node != null && node.typeId === 457; },
+    is(node) { return node != null && node.typeId === 550; },
     chainingFeature(node) {
-      return node ? node.childForFieldId(81) : null;
+      return node ? node.childForFieldId(86) : null;
     },
     chainingFeatureList(node) {
-      return node ? node.childrenForFieldId(81) : [];
+      return node ? node.childrenForFieldId(86) : [];
     },
   },
   ArgumentMember: {
-    typeId: 460,
+    typeId: 553,
     type: "ArgumentMember",
-    is(node) { return node != null && node.typeId === 460; },
+    is(node) { return node != null && node.typeId === 553; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16587,9 +19164,9 @@ export const Cst = {
     },
   },
   Argument: {
-    typeId: 461,
+    typeId: 554,
     type: "Argument",
-    is(node) { return node != null && node.typeId === 461; },
+    is(node) { return node != null && node.typeId === 554; },
     ownedRelationship(node) {
       return node ? node.childForFieldId(10) : null;
     },
@@ -16598,9 +19175,9 @@ export const Cst = {
     },
   },
   NamedArgumentMember: {
-    typeId: 463,
+    typeId: 556,
     type: "NamedArgumentMember",
-    is(node) { return node != null && node.typeId === 463; },
+    is(node) { return node != null && node.typeId === 556; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16609,26 +19186,26 @@ export const Cst = {
     },
   },
   NamedArgument: {
-    typeId: 464,
+    typeId: 557,
     type: "NamedArgument",
-    is(node) { return node != null && node.typeId === 464; },
+    is(node) { return node != null && node.typeId === 557; },
     parameterRedefinition(node) {
-      return node ? node.childForFieldId(84) : null;
+      return node ? node.childForFieldId(89) : null;
     },
     parameterRedefinitionList(node) {
-      return node ? node.childrenForFieldId(84) : [];
+      return node ? node.childrenForFieldId(89) : [];
     },
     value(node) {
-      return node ? node.childForFieldId(74) : null;
+      return node ? node.childForFieldId(80) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(74) : [];
+      return node ? node.childrenForFieldId(80) : [];
     },
   },
   ParameterRedefinition: {
-    typeId: 465,
+    typeId: 558,
     type: "ParameterRedefinition",
-    is(node) { return node != null && node.typeId === 465; },
+    is(node) { return node != null && node.typeId === 558; },
     redefinedFeature(node) {
       return node ? node.childForFieldId(26) : null;
     },
@@ -16637,9 +19214,9 @@ export const Cst = {
     },
   },
   ArgumentValue: {
-    typeId: 466,
+    typeId: 559,
     type: "ArgumentValue",
-    is(node) { return node != null && node.typeId === 466; },
+    is(node) { return node != null && node.typeId === 559; },
     ownedRelatedElement(node) {
       return node ? node.childForFieldId(6) : null;
     },
@@ -16648,148 +19225,148 @@ export const Cst = {
     },
   },
   NullExpression: {
-    typeId: 467,
+    typeId: 560,
     type: "NullExpression",
-    is(node) { return node != null && node.typeId === 467; },
+    is(node) { return node != null && node.typeId === 560; },
   },
   LiteralBoolean: {
-    typeId: 469,
+    typeId: 562,
     type: "LiteralBoolean",
-    is(node) { return node != null && node.typeId === 469; },
+    is(node) { return node != null && node.typeId === 562; },
     value(node) {
-      return node ? node.childForFieldId(74) : null;
+      return node ? node.childForFieldId(80) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(74) : [];
+      return node ? node.childrenForFieldId(80) : [];
     },
   },
   BooleanValue: {
-    typeId: 470,
+    typeId: 563,
     type: "BooleanValue",
-    is(node) { return node != null && node.typeId === 470; },
+    is(node) { return node != null && node.typeId === 563; },
   },
   LiteralString: {
-    typeId: 471,
+    typeId: 564,
     type: "LiteralString",
-    is(node) { return node != null && node.typeId === 471; },
+    is(node) { return node != null && node.typeId === 564; },
     value(node) {
-      return node ? node.childForFieldId(74) : null;
+      return node ? node.childForFieldId(80) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(74) : [];
+      return node ? node.childrenForFieldId(80) : [];
     },
   },
   LiteralInteger: {
-    typeId: 472,
+    typeId: 565,
     type: "LiteralInteger",
-    is(node) { return node != null && node.typeId === 472; },
+    is(node) { return node != null && node.typeId === 565; },
     value(node) {
-      return node ? node.childForFieldId(74) : null;
+      return node ? node.childForFieldId(80) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(74) : [];
+      return node ? node.childrenForFieldId(80) : [];
     },
   },
   LiteralReal: {
-    typeId: 473,
+    typeId: 566,
     type: "LiteralReal",
-    is(node) { return node != null && node.typeId === 473; },
+    is(node) { return node != null && node.typeId === 566; },
     value(node) {
-      return node ? node.childForFieldId(74) : null;
+      return node ? node.childForFieldId(80) : null;
     },
     valueList(node) {
-      return node ? node.childrenForFieldId(74) : [];
+      return node ? node.childrenForFieldId(80) : [];
     },
   },
   RealValue: {
-    typeId: 474,
+    typeId: 567,
     type: "RealValue",
-    is(node) { return node != null && node.typeId === 474; },
+    is(node) { return node != null && node.typeId === 567; },
   },
   Name: {
-    typeId: 475,
+    typeId: 568,
     type: "Name",
-    is(node) { return node != null && node.typeId === 475; },
+    is(node) { return node != null && node.typeId === 568; },
   },
   GlobalQualification: {
-    typeId: 476,
+    typeId: 569,
     type: "GlobalQualification",
-    is(node) { return node != null && node.typeId === 476; },
+    is(node) { return node != null && node.typeId === 569; },
   },
   Qualification: {
-    typeId: 477,
+    typeId: 570,
     type: "Qualification",
-    is(node) { return node != null && node.typeId === 477; },
+    is(node) { return node != null && node.typeId === 570; },
   },
   QualifiedName: {
-    typeId: 478,
+    typeId: 571,
     type: "QualifiedName",
-    is(node) { return node != null && node.typeId === 478; },
+    is(node) { return node != null && node.typeId === 571; },
     name(node) {
-      return node ? node.childForFieldId(85) : null;
+      return node ? node.childForFieldId(90) : null;
     },
     nameList(node) {
-      return node ? node.childrenForFieldId(85) : [];
+      return node ? node.childrenForFieldId(90) : [];
     },
   },
   MetaClassificationTestOperator: {
-    typeId: 669,
+    typeId: 815,
     type: "MetaClassificationTestOperator",
-    is(node) { return node != null && node.typeId === 669; },
+    is(node) { return node != null && node.typeId === 815; },
   },
   CastOperator: {
-    typeId: 670,
+    typeId: 816,
     type: "CastOperator",
-    is(node) { return node != null && node.typeId === 670; },
+    is(node) { return node != null && node.typeId === 816; },
   },
   MetaCastOperator: {
-    typeId: 671,
+    typeId: 817,
     type: "MetaCastOperator",
-    is(node) { return node != null && node.typeId === 671; },
+    is(node) { return node != null && node.typeId === 817; },
   },
   LiteralInfinity: {
-    typeId: 706,
+    typeId: 850,
     type: "LiteralInfinity",
-    is(node) { return node != null && node.typeId === 706; },
+    is(node) { return node != null && node.typeId === 850; },
   },
   DECIMALVALUE: {
-    typeId: 710,
+    typeId: 854,
     type: "DECIMAL_VALUE",
-    is(node) { return node != null && node.typeId === 710; },
+    is(node) { return node != null && node.typeId === 854; },
   },
   EXPVALUE: {
-    typeId: 711,
+    typeId: 855,
     type: "EXP_VALUE",
-    is(node) { return node != null && node.typeId === 711; },
+    is(node) { return node != null && node.typeId === 855; },
   },
   ID: {
-    typeId: 712,
+    typeId: 856,
     type: "ID",
-    is(node) { return node != null && node.typeId === 712; },
+    is(node) { return node != null && node.typeId === 856; },
   },
   UNRESTRICTEDNAME: {
-    typeId: 713,
+    typeId: 857,
     type: "UNRESTRICTED_NAME",
-    is(node) { return node != null && node.typeId === 713; },
+    is(node) { return node != null && node.typeId === 857; },
   },
   STRINGVALUE: {
-    typeId: 714,
+    typeId: 858,
     type: "STRING_VALUE",
-    is(node) { return node != null && node.typeId === 714; },
+    is(node) { return node != null && node.typeId === 858; },
   },
   REGULARCOMMENT: {
-    typeId: 715,
+    typeId: 859,
     type: "REGULAR_COMMENT",
-    is(node) { return node != null && node.typeId === 715; },
+    is(node) { return node != null && node.typeId === 859; },
   },
   MLNOTE: {
-    typeId: 716,
+    typeId: 860,
     type: "ML_NOTE",
-    is(node) { return node != null && node.typeId === 716; },
+    is(node) { return node != null && node.typeId === 860; },
   },
   SLNOTE: {
-    typeId: 717,
+    typeId: 861,
     type: "SL_NOTE",
-    is(node) { return node != null && node.typeId === 717; },
+    is(node) { return node != null && node.typeId === 861; },
   },
 };

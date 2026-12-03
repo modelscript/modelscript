@@ -10920,6 +10920,45 @@ function renderHighlightedLines(highlighter: Highlighter, slug: string, code: st
   });
 }
 
+function isReadmeFile(filename: string): boolean {
+  const base = filename.trim().replace(/^\/+/, "").split("/").pop() ?? filename;
+  return base.toLowerCase() === "readme.md";
+}
+
+function buildExampleReadme(
+  lang: { slug: string; name: string; ext: string; role: string },
+  spec: Pick<LanguageExampleSpec, "filename" | "title" | "description" | "viewLabel" | "companionFiles">,
+): CompanionFileSpec {
+  const companions = (spec.companionFiles ?? []).filter((cf) => !isReadmeFile(cf.filename));
+  const filesLines = [
+    `- \`${spec.filename}\` — Primary ${lang.name} model (${spec.viewLabel})`,
+    ...companions.map((cf) => `- \`${cf.filename}\` — Companion ${cf.langSlug} file`),
+    `- \`README.md\` — Project overview and example documentation`,
+  ];
+  const code = [
+    `# ${spec.title}`,
+    "",
+    spec.description,
+    "",
+    "## Workspace Files",
+    "",
+    ...filesLines,
+    "",
+    "## Language Overview",
+    "",
+    `- **Language:** ${lang.name} (\`${lang.ext}\`)`,
+    `- **Role:** ${lang.role}`,
+    `- **Primary View:** ${spec.viewLabel}`,
+    "",
+  ].join("\n");
+
+  return {
+    filename: "README.md",
+    langSlug: "markdown",
+    code,
+  };
+}
+
 async function generateAllExamples(): Promise<GeneratedLanguageExample[]> {
   const highlighter = await createExamplesHighlighter();
   const results: GeneratedLanguageExample[] = [];
@@ -10936,6 +10975,9 @@ async function generateAllExamples(): Promise<GeneratedLanguageExample[]> {
       throw new Error(`Invalid SVG output generated for '${lang.slug}'`);
     }
     const trimmedCode = spec.code.trim();
+    const existingCompanions = spec.companionFiles ?? [];
+    const hasReadme = existingCompanions.some((cf) => isReadmeFile(cf.filename));
+    const companionFiles = hasReadme ? existingCompanions : [...existingCompanions, buildExampleReadme(lang, spec)];
     results.push({
       slug: lang.slug,
       name: lang.name,
@@ -10945,7 +10987,7 @@ async function generateAllExamples(): Promise<GeneratedLanguageExample[]> {
       description: spec.description,
       viewLabel: spec.viewLabel,
       code: trimmedCode,
-      ...(spec.companionFiles && spec.companionFiles.length > 0 ? { companionFiles: spec.companionFiles } : {}),
+      companionFiles,
       lineCount: trimmedCode.split("\n").length,
       highlightedLines: renderHighlightedLines(highlighter, lang.slug, trimmedCode),
       permalinkToken: encodePermalinkToken(lang.slug, spec.filename, trimmedCode),

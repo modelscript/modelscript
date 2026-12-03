@@ -45,7 +45,7 @@ export interface Sysml2CodeLensContext {
   };
 }
 
-type SysmlDefKind = "part" | "requirement" | "verification" | "action" | "state";
+type SysmlDefKind = "part" | "requirement" | "verification" | "action" | "state" | "constraint";
 
 const SYSML_DEF_KEYWORD_MAP: Record<string, SysmlDefKind> = {
   part: "part",
@@ -55,6 +55,7 @@ const SYSML_DEF_KEYWORD_MAP: Record<string, SysmlDefKind> = {
   calc: "action",
   state: "state",
   activity: "state",
+  constraint: "constraint",
 };
 
 function mkRange(startLine: number, startChar: number, endLine: number, endChar: number) {
@@ -94,16 +95,30 @@ function matchSysmlDefLine(line: string): { kind: SysmlDefKind; name: string } |
   let pos = skipWs(line, 0);
   let word = readAlnumIdent(line, pos);
   if (!word) return undefined;
-  if (word.token === "abstract") {
+  if (word.token === "abstract" || word.token === "assert" || word.token === "require" || word.token === "assume") {
+    const firstTok = word.token;
     pos = skipWs(line, word.next);
     if (pos === word.next) return undefined;
     word = readAlnumIdent(line, pos);
-    if (!word) return undefined;
+    if (!word) {
+      return undefined;
+    }
+    if (firstTok === "assert" && word.token === "constraint") {
+      const cnameStart = skipWs(line, word.next);
+      const cname = cnameStart > word.next ? readAlnumIdent(line, cnameStart) : undefined;
+      return cname ? { kind: "constraint", name: cname.token } : undefined;
+    }
   }
   const kind = SYSML_DEF_KEYWORD_MAP[word.token];
   if (!kind) return undefined;
   const defStart = skipWs(line, word.next);
-  if (defStart === word.next || !line.startsWith("def", defStart)) return undefined;
+  if (defStart === word.next || !line.startsWith("def", defStart)) {
+    if (word.token === "constraint") {
+      const cname = readAlnumIdent(line, defStart);
+      return cname ? { kind: "constraint", name: cname.token } : undefined;
+    }
+    return undefined;
+  }
   const nameStart = skipWs(line, defStart + 3);
   if (nameStart === defStart + 3) return undefined;
   const name = readAlnumIdent(line, nameStart);
@@ -260,6 +275,15 @@ export function getSysml2CodeLenses(text: string, uri: string, ctx?: Sysml2CodeL
           arguments: [uri, name],
         },
       });
+    } else if (kind === "constraint") {
+      lenses.push({
+        range,
+        command: {
+          title: "🛡️ Verify Constraint (--ranges --solve)",
+          command: "modelscript.openContractExplorer",
+          arguments: [uri, name],
+        },
+      });
     }
   };
 
@@ -275,6 +299,8 @@ export function getSysml2CodeLenses(text: string, uri: string, ctx?: Sysml2CodeL
       actiondefinition: "action",
       calculationdefinition: "action",
       statedefinition: "state",
+      constraintusage: "constraint",
+      assertconstraintusage: "constraint",
     };
     const visitSysml = (node: Sysml2CstNodeLike | undefined) => {
       if (!node) return;

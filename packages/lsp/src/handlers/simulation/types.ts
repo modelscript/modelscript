@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { DAEBuilder } from "@modelscript/runtime";
-import type { ArenaSimulator, simulateArenaAsync } from "@modelscript/simulate";
+import type { ArenaSimulator, EnsembleConfig, EnsembleResult, simulateArenaAsync } from "@modelscript/simulate";
 
 /** Solver option type accepted by `simulateArenaAsync`. */
 export type SimSolverOption = NonNullable<Parameters<typeof simulateArenaAsync>[1]>["solver"];
@@ -97,6 +97,7 @@ export interface SimulateRequestParams {
   format?: string | undefined;
   parameterOverrides?: Record<string, number> | undefined;
   sweepConfig?: { parameterName: string; start: number; end: number; steps: number } | undefined;
+  ensembleConfig?: EnsembleConfig | undefined;
   physicsType?: string | undefined;
   domain?: string | undefined;
   cadUri?: string | undefined;
@@ -116,6 +117,7 @@ export interface SimulateResponse {
   experiment?: SimulateExperimentMeta | undefined;
   error?: string | undefined;
   sweepResults?: { value: number; y: number[][] }[] | undefined;
+  ensembleResult?: EnsembleResult | undefined;
   telemetry?: { executionTimeMs: number; stepCount: number } | undefined;
   complianceReport?: unknown | undefined;
   simulationReport?: unknown | undefined;

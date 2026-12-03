@@ -7,7 +7,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { allMigrations } from "../../migrations/index.js";
 import { S3StorageDriver } from "../../storage/s3-driver.js";
-import { assertPublicDbClean, resolvePublicDbRetentionCount } from "../../util/public-db-mode.js";
+import { assertPublicDbSafe, resolvePublicDbRetentionCount } from "../../util/public-db-mode.js";
 import { BaseRepository } from "./base.js";
 
 export interface PublicDbSnapshotEntry {
@@ -594,7 +594,7 @@ export class BackupRepository extends BaseRepository {
     try {
       const snapDb = new Database(tempDbPath, { readonly: true });
       try {
-        assertPublicDbClean(snapDb);
+        assertPublicDbSafe(snapDb);
       } finally {
         snapDb.close();
       }

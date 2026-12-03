@@ -264,3 +264,43 @@ export function createCardDeckLanguage(name: string, overrides?: SharedLanguageO
     },
   });
 }
+
+/**
+ * Shared conflict-free hybrid JSON + Card-Deck grammar rules for languages supporting
+ * both JSON payloads and line/token-based engineering text decks.
+ */
+export function createJsonCardDeckRules(): Record<string, RuleBuilder<string, string>> {
+  const { Document: _jsonDoc, ...jsonSub } = jsonRules;
+  const { Document: _deckDoc, ...deckSub } = cardDeckRules;
+  return {
+    Document: ($): RuleLike<string> =>
+      optional(choice($["JsonObject"]!, seq($["DeckFirstToken"]!, repeat($["DeckToken"]!)))),
+    ...jsonSub,
+    ...deckSub,
+    DeckFirstToken: ($): RuleLike<string> =>
+      choice(
+        $["JsonString"]!,
+        $["JsonNumber"]!,
+        $["JsonBoolean"]!,
+        $["JsonNull"]!,
+        $["DeckSingleString"]!,
+        $["DeckNumber"]!,
+        $["DeckIdentifier"]!,
+        $["DeckPunct"]!,
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+      ),
+    DeckToken: ($): RuleLike<string> => choice($["DeckFirstToken"]!, "{"),
+    DeckSingleString: (): RuleLike<string> => semanticToken("string", /'[^']*'/),
+    DeckNumber: (): RuleLike<string> =>
+      semanticToken(
+        "number",
+        /(?:\+[0-9]*\.?[0-9]+(?:[eEdD][+-]?[0-9]+)?|-?0[0-9]+(?:\.[0-9]+)?(?:[eEdD][+-]?[0-9]+)?|-?\.[0-9]+(?:[eEdD][+-]?[0-9]+)?|-?[0-9]+(?:\.[0-9]+)?[dD][+-]?[0-9]+)/,
+      ),
+    DeckIdentifier: (): RuleLike<string> => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
+    DeckPunct: (): RuleLike<string> => semanticToken("operator", /[;()=+*<>~#%&$^|\\/?-]+/),
+  };
+}

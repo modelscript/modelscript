@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { EnsembleResult } from "@modelscript/simulate";
+
 export interface SimulationResultsProps {
   jobId?: string | null | undefined;
   localData?: Record<string, number | string>[] | null | undefined;
   sweepResults?: { value: number; y: number[][] }[] | null | undefined;
+  ensembleResult?: EnsembleResult | null | undefined;
+  syncedTime?: number | null | undefined;
+  onSelectTime?: ((time: number) => void) | undefined;
+  onApplyWorstParams?: ((params: Record<string, number>) => void) | undefined;
   simulationVariables?: string[] | undefined;
   error?: string | null | undefined;
   selectedVariables?: string[] | undefined;

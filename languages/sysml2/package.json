@@ -73,10 +73,12 @@
     "transformers/**"
   ],
   "scripts": {
+    "bench:omg": "npx tsx tests/omg-conformance-benchmark.ts",
     "build": "node build.js && tsc",
     "build:parser": "node build.js --force",
     "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
+    "fetch:omg-stdlib": "npx tsx scripts/fetch-omg-sysml-release.ts",
     "lint": "eslint src transformers tests scripts --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
     "typecheck": "tsc --noEmit"

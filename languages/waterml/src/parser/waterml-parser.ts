@@ -7,7 +7,7 @@
  * (compliant with OGC 12-031r4, WMO 1083, USGS NWIS, and Copernicus EFAS/GloFAS).
  */
 
-import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
+import type { XmlElement } from "@modelscript/dsl/xml";
 import type {
   WaterInterpolationType,
   WaterMlDocument,
@@ -15,6 +15,7 @@ import type {
   WaterQualityCode,
   WaterTimeSeries,
 } from "../types.js";
+import { parseWaterMlJsonValue, parseWaterMlXmlDocument } from "./wasm-loader.js";
 
 function localName(name: string): string {
   const idx = name.indexOf(":");
@@ -76,7 +77,7 @@ export function parseWaterMlXml(xmlText: string): WaterMlDocument {
   let docId = "WaterML2_Collection";
   const timeSeriesList: WaterTimeSeries[] = [];
 
-  const xmlDoc = parseXml(xmlText);
+  const xmlDoc = parseWaterMlXmlDocument(xmlText);
   const root = xmlDoc.root;
   if (!root) {
     return {
@@ -197,11 +198,32 @@ export function parseWaterMlXml(xmlText: string): WaterMlDocument {
   };
 }
 
+interface RawWaterMlSeries {
+  sourceInfo?: {
+    siteCode?: Array<{ value?: string }>;
+    siteName?: string;
+    geoLocation?: { geogLocation?: { latitude?: string; longitude?: string } };
+  };
+  variable?: {
+    variableName?: string;
+    unit?: { unitCode?: string };
+  };
+  values?: Array<{
+    value?: Array<{ dateTime: string; value: string; qualifiers?: string[] }>;
+  }>;
+}
+
+interface RawWaterMlJson {
+  id?: string;
+  value?: { timeSeries?: RawWaterMlSeries[] };
+  timeSeries?: RawWaterMlSeries[];
+}
+
 /**
  * Parses WaterML 2.0 JSON or USGS NWIS JSON.
  */
 export function parseWaterMlJson(jsonText: string): WaterMlDocument {
-  const data = JSON.parse(jsonText);
+  const data = parseWaterMlJsonValue(jsonText) as RawWaterMlJson | null | undefined;
   const timeSeriesList: WaterTimeSeries[] = [];
 
   // USGS NWIS JSON format: data.value.timeSeries

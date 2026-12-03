@@ -17,6 +17,7 @@ import {
   type UnifiedJob,
 } from "../api";
 import { useAuth } from "../AuthContext";
+import { useCapabilities } from "../CapabilitiesContext";
 import { MODELSCRIPT_VERSION } from "../config";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
@@ -50,6 +51,8 @@ interface ArticleInspectorDetail extends TutorialGuideDockPaneProps {
 
 export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propClusterInfo, onOpenCommandPalette }) => {
   const { token, user, creditBalance } = useAuth();
+  const { edition } = useCapabilities();
+  const isFlagshipEdition = edition === "fe";
   const branding = useInstanceBranding();
   const version = (branding.buildVersion || MODELSCRIPT_VERSION).replace(/^v/i, "");
   const hasBilling = useFeatureFlag("billing_stripe_live");
@@ -230,7 +233,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
         <>
           {!user && <AuthPromptCard />}
 
-          {user && hasBilling && <WalletCard creditBalance={creditBalance} />}
+          {user && (isFlagshipEdition || hasBilling) && <WalletCard creditBalance={creditBalance} />}
 
           {user && hasCloudSolver && (
             <ClusterQueueCard
@@ -268,6 +271,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
       )}
 
       <PanelFooter>
+        <Link to="/open-data">Open Data</Link>
+        <span>·</span>
         <Link to="/terms">Terms</Link>
         <span>·</span>
         <Link to="/privacy">Privacy</Link>

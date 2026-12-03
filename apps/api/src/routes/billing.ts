@@ -17,6 +17,7 @@ import {
 import { resolveRequestUserId } from "../services/hpc/quota-guard.js";
 import { getClientIp } from "../util/client-ip.js";
 import { escapeHtml } from "../util/escape.js";
+import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 import { AUTH_SECURITY } from "./openapi/schemas.js";
 
 function isSandboxTopupAllowed(): boolean {
@@ -194,6 +195,14 @@ const BILLING_SUMMARY_RESPONSE_SCHEMA = {
 
 export function billingRouter(database: LibraryDatabase): Router {
   const router = express.Router();
+
+  router.use("/billing", (_req, res, next) => {
+    if (isPublicDbModeEnabled()) {
+      res.status(403).json({ error: "Billing and ledger writes are disabled in Public-Database Mode." });
+      return;
+    }
+    next();
+  });
 
   // ── GET /api/v1/billing/wallet ──
   // Current wallet balance, account tier, and summary stats

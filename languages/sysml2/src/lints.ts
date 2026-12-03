@@ -26,6 +26,7 @@ import {
   readDottedChainFromLeaves,
   sliceBetweenLeaves,
   stripNamespaceWildcard,
+  stripSurroundingQuotes,
   type CstLeaf,
 } from "./cst-utils.js";
 import { DecisionTableVerifier } from "./decision-table-verifier.js";
@@ -75,6 +76,7 @@ import {
   checkSymbolResolution,
   resolvePathInScope,
 } from "./type-checker.js";
+import { verifySingleSatisfactionClaim } from "./verification.js";
 
 function getSymbolLeavesZeroReparse(
   db: QueryDB,
@@ -370,27 +372,19 @@ export const usageLints = {
   duplicateFeatureName: (db: QueryDB, self: SymbolEntry) => definitionLints.duplicateFeatureName(db, self),
   circularSpecialization: (db: QueryDB, self: SymbolEntry) => {
     if (!self.name || self.name === "<anonymous>") return null;
+    // In KerML / SysML v2, cyclic feature subsetting (`:>`) is valid (denotes co-extensional sets,
+    // e.g. `part p1 :> p2; part p2 :> p3; part p3 :> p1;`). Only cyclic redefinition (`:>>`) is disallowed on usages.
     const queue: SymbolEntry[] = [];
     for (const child of db.childrenOf(self.id)) {
-      if (child.ruleName === "OwnedSubsetting" || child.ruleName === "OwnedRedefinition") {
+      if (child.ruleName === "OwnedRedefinition") {
         const raw = (child.name || db.cstText(child.startOffset, child.endOffset, child) || "").trim();
         if (!raw) continue;
-        // Note: `redefines x` (`:>> x`) inside a subtype legitimately redefines inherited feature `x` on a supertype!
-        // Only direct self-resolution (`resolved.id === self.id`) or an actual `SymbolId` cycle is circular.
-        if (child.ruleName === "OwnedSubsetting" && !raw.includes("::") && !raw.includes(".") && raw === self.name) {
-          return error(SysML2ErrorCode.CIRCULAR_SPECIALIZATION.message(self.name), {
-            code: SysML2ErrorCode.CIRCULAR_SPECIALIZATION.code,
-            field: "declaredName",
-          });
-        }
-        const resolved = resolveTargetSymbolById(db, self.parentId, raw, "Usage");
+        const resolved =
+          (raw.includes("::") || raw.includes(".")
+            ? resolvePathInScope(db, self.parentId, raw, self.id)
+            : resolveTargetSymbolById(db, self.parentId, raw, "Usage")) ?? null;
         if (resolved && resolved.id !== self.id) {
           queue.push(resolved);
-        } else if (resolved && resolved.id === self.id && child.ruleName === "OwnedSubsetting") {
-          return error(SysML2ErrorCode.CIRCULAR_SPECIALIZATION.message(self.name), {
-            code: SysML2ErrorCode.CIRCULAR_SPECIALIZATION.code,
-            field: "declaredName",
-          });
         }
       }
     }
@@ -407,10 +401,13 @@ export const usageLints = {
       if (visited.has(current.id)) continue;
       visited.add(current.id);
       for (const sc of db.childrenOf(current.id)) {
-        if (sc.ruleName === "OwnedSubsetting" || sc.ruleName === "OwnedRedefinition") {
+        if (sc.ruleName === "OwnedRedefinition") {
           const raw = (sc.name || db.cstText(sc.startOffset, sc.endOffset, sc) || "").trim();
           if (!raw) continue;
-          const next = resolveTargetSymbolById(db, current.parentId, raw, "Usage");
+          const next =
+            (raw.includes("::") || raw.includes(".")
+              ? resolvePathInScope(db, current.parentId, raw, current.id)
+              : resolveTargetSymbolById(db, current.parentId, raw, "Usage")) ?? null;
           if (next && next.id !== current.id) queue.push(next);
         }
       }
@@ -707,22 +704,115 @@ export const requirementLints = {
   },
 };
 
+const REQUIREMENT_LIKE_RULES = new Set([
+  "RequirementDefinition",
+  "RequirementUsage",
+  "ViewpointDefinition",
+  "ViewpointUsage",
+  "ConcernDefinition",
+  "ConcernUsage",
+  "SatisfyRequirementUsage",
+  "VerifyRequirementUsage",
+  "ObjectiveRequirementUsage",
+  "RequirementConstraintUsage",
+  "reqif_requirement",
+  "SpecObject",
+  "qif_characteristic",
+  "DimensionalCharacteristic",
+]);
+
+function isRequirementSymbol(db: QueryDB, sym: SymbolEntry, visited = new Set<number>()): boolean {
+  if (visited.has(sym.id)) return false;
+  visited.add(sym.id);
+  if (REQUIREMENT_LIKE_RULES.has(sym.ruleName)) return true;
+  if (sym.kind === "Alias") {
+    const aliasRef =
+      sym.inherits?.[0] ??
+      db.childrenOf(sym.id).find((c) => c.kind === "Reference" && c.name && c.name !== "<anonymous>")?.name;
+    if (aliasRef) {
+      const target =
+        resolvePathInScope(db, sym.parentId, aliasRef, sym.id) ?? resolveFeatureInScope(db, sym.parentId, aliasRef);
+      if (target) return isRequirementSymbol(db, target, visited);
+    }
+  }
+  return false;
+}
+
+function checkRequirementRelationshipTarget(db: QueryDB, self: SymbolEntry, isVerify: boolean): LintResult | null {
+  const satisfyingFeatureIds = new Set(db.childrenOfField(self.id, "satisfyingFeature").map((c) => c.id));
+  const cst = db.cstNode(self.id) as CSTNode | null;
+  const satFeatNode = cst?.childForFieldName?.("satisfyingFeature") ?? null;
+  const isSatisfyingRef = (c: SymbolEntry): boolean =>
+    satisfyingFeatureIds.has(c.id) ||
+    Boolean(satFeatNode && c.startOffset >= satFeatNode.startIndex && c.endOffset <= satFeatNode.endIndex);
+
+  const readRefName = (c: SymbolEntry): string =>
+    (c.name && c.name !== "<anonymous>" && c.name !== c.ruleName
+      ? c.name
+      : (db.cstText(c.startOffset, c.endOffset, c) ?? "")
+    ).trim();
+
+  const hasDeclaredName = Boolean(self.name && self.name !== self.ruleName && self.name !== "<anonymous>");
+  const nonSatRefs = db
+    .childrenOf(self.id)
+    .filter((c) => (c.kind === "Reference" || c.kind === "Specialization") && !isSatisfyingRef(c));
+
+  let rawTarget = "";
+  let refNode: SymbolEntry | undefined;
+  if (hasDeclaredName) {
+    // e.g. `satisfy requirement req1 : Req1 by system;` or `verify requirement m : MassRequirement;`
+    const typingOrSpec = nonSatRefs.find(
+      (c) =>
+        c.ruleName === "OwnedFeatureTyping" ||
+        c.ruleName === "OwnedReferenceSubsetting" ||
+        c.ruleName === "OwnedSubsetting" ||
+        c.ruleName === "OwnedRedefinition",
+    );
+    if (!typingOrSpec) return null;
+    rawTarget = readRefName(typingOrSpec);
+    refNode = typingOrSpec;
+  } else {
+    const primaryRef =
+      nonSatRefs.find((c) => c.ruleName === "OwnedReferenceSubsetting") ??
+      nonSatRefs.find(
+        (c) =>
+          c.ruleName === "OwnedRedefinition" || c.ruleName === "OwnedSubsetting" || c.ruleName === "OwnedFeatureTyping",
+      ) ??
+      nonSatRefs[0];
+    rawTarget = primaryRef ? readRefName(primaryRef) : (getRelationshipTargetName(db, self) ?? "");
+    refNode = primaryRef;
+  }
+
+  if (!rawTarget || rawTarget === self.ruleName) return null;
+  const shortName = rawTarget.split("::").pop()?.split(".").pop() ?? rawTarget;
+
+  const errDef = isVerify
+    ? SysML2ErrorCode.VERIFY_TARGET_NOT_A_REQUIREMENT
+    : SysML2ErrorCode.SATISFY_TARGET_NOT_REQUIREMENT;
+  const makeError = () =>
+    error(errDef.message(shortName), {
+      code: errDef.code,
+      ...(refNode ? { startOffset: refNode.startOffset, endOffset: refNode.endOffset } : { field: "declaredName" }),
+    });
+
+  const scoped =
+    resolvePathInScope(db, self.parentId, rawTarget, self.id) ?? resolveFeatureInScope(db, self.parentId, rawTarget);
+  if (scoped && scoped.id !== self.id) {
+    return isRequirementSymbol(db, scoped) ? null : makeError();
+  }
+
+  const globals = db
+    .byName(shortName)
+    .filter((t) => t.id !== self.id && t.kind !== "Reference" && t.kind !== "Specialization" && t.kind !== "Import");
+  if (globals.length > 0 && !globals.some((t) => isRequirementSymbol(db, t))) {
+    return makeError();
+  }
+  return null;
+}
+
 export const satisfyRequirementLints = {
   ...usageLints,
-  invalidTarget: (db: QueryDB, self: SymbolEntry) => {
-    const targetName = getRelationshipTargetName(db, self);
-    if (!targetName || targetName === self.ruleName) return null;
-    const targets = db.byName(targetName);
-    const reqTarget = targets.find((t) => t.ruleName === "RequirementDefinition" || t.ruleName === "RequirementUsage");
-    if (targets.length > 0 && !reqTarget) {
-      const ref = db.childrenOf(self.id).find((c) => c.kind === "Reference" || c.kind === "Specialization");
-      return error(SysML2ErrorCode.SATISFY_TARGET_NOT_REQUIREMENT.message(targetName), {
-        code: SysML2ErrorCode.SATISFY_TARGET_NOT_REQUIREMENT.code,
-        ...(ref ? { startOffset: ref.startOffset, endOffset: ref.endOffset } : { field: "declaredName" }),
-      });
-    }
-    return null;
-  },
+  invalidTarget: (db: QueryDB, self: SymbolEntry) => checkRequirementRelationshipTarget(db, self, false),
   /** Error/Warning when satisfying a requirement whose constraints are violated or inapplicable */
   satisfyingViolatedRequirement: (db: QueryDB, self: SymbolEntry) => {
     const reqTarget = resolveSatisfyingTargetRequirement(db, self);
@@ -769,6 +859,25 @@ export const satisfyRequirementLints = {
         code: SysML2ErrorCode.SATISFYING_VIOLATED_REQUIREMENT.code,
         ...range,
       });
+    }
+
+    if (compliance.status === "indeterminate") {
+      const claimReport = verifySingleSatisfactionClaim(db, self);
+      if (claimReport.verdict === "violated") {
+        if (negated) {
+          return warning(
+            `Negated satisfaction 'assert not satisfy ${targetName}' failed because '${targetName}' is satisfied.`,
+            {
+              code: SysML2ErrorCode.SATISFYING_VIOLATED_REQUIREMENT.code,
+              ...range,
+            },
+          );
+        }
+        return warning(`Satisfying '${targetName}' whose constraints evaluate to false`, {
+          code: SysML2ErrorCode.SATISFYING_VIOLATED_REQUIREMENT.code,
+          ...range,
+        });
+      }
     }
     return null;
   },
@@ -826,15 +935,161 @@ export const verificationCaseUsageLints = {
   },
 };
 
+function getAllocationEndpointRefs(db: QueryDB, self: SymbolEntry): SymbolEntry[] {
+  const allRefs = db.childrenOf(self.id).filter((c) => c.kind === "Reference");
+  const endpointRefs = allRefs.filter((c) => c.ruleName === "OwnedReferenceSubsetting");
+  if (endpointRefs.length >= 2) return endpointRefs;
+  return allRefs.filter(
+    (c) =>
+      c.ruleName !== "OwnedFeatureTyping" &&
+      c.ruleName !== "ConjugatedPortTyping" &&
+      c.ruleName !== "OwnedRedefinition" &&
+      c.ruleName !== "OwnedSubclassification" &&
+      c.ruleName !== "OwnedSubsetting",
+  );
+}
+
+function findPerformOrExhibitSubusage(
+  db: QueryDB,
+  owner: SymbolEntry,
+  seg: string,
+  visited = new Set<number>(),
+): SymbolEntry | null {
+  if (visited.has(owner.id)) return null;
+  visited.add(owner.id);
+  const cleanSeg = stripSurroundingQuotes(seg.trim());
+  for (const ch of db.childrenOf(owner.id)) {
+    if (
+      ch.ruleName === "PerformActionUsage" ||
+      ch.ruleName === "ExhibitStateUsage" ||
+      ch.ruleName === "IncludeUseCaseUsage"
+    ) {
+      if (
+        ch.name &&
+        ch.name !== ch.ruleName &&
+        ch.name !== "<anonymous>" &&
+        stripSurroundingQuotes(ch.name) === cleanSeg
+      ) {
+        return ch;
+      }
+      for (const sub of db.childrenOf(ch.id)) {
+        if (sub.ruleName === "OwnedReferenceSubsetting" || sub.ruleName === "OwnedRedefinition") {
+          const raw = (
+            sub.name && sub.name !== "<anonymous>" && sub.name !== sub.ruleName
+              ? sub.name
+              : (db.cstText(sub.startOffset, sub.endOffset, sub) ?? "")
+          ).trim();
+          const tail = stripSurroundingQuotes(raw.split(/::|\./).pop()?.trim() ?? "");
+          if (tail === cleanSeg) {
+            const target =
+              resolvePathInScope(db, owner.parentId, raw) ?? resolveFeatureInScope(db, owner.parentId, raw);
+            return target ?? ch;
+          }
+        }
+      }
+    }
+  }
+  const typeDef = resolveTypeOf(db, owner);
+  if (typeDef && typeDef.id !== owner.id) {
+    return findPerformOrExhibitSubusage(db, typeDef, seg, visited);
+  }
+  return null;
+}
+
+function findDirectOrInheritedMember(
+  db: QueryDB,
+  owner: SymbolEntry,
+  seg: string,
+  visited = new Set<number>(),
+): SymbolEntry | null {
+  if (visited.has(owner.id)) return null;
+  visited.add(owner.id);
+  const cleanSeg = stripSurroundingQuotes(seg.trim());
+  for (const ch of db.childrenOf(owner.id)) {
+    if (ch.kind !== "Reference" && ch.kind !== "Specialization" && ch.kind !== "Import") {
+      if (
+        ch.name &&
+        ch.name !== ch.ruleName &&
+        ch.name !== "<anonymous>" &&
+        stripSurroundingQuotes(ch.name) === cleanSeg
+      ) {
+        return ch;
+      }
+      if (
+        (ch.name === ch.ruleName || ch.name === "<anonymous>") &&
+        db
+          .childrenOf(ch.id)
+          .some(
+            (r) =>
+              r.ruleName === "OwnedRedefinition" &&
+              r.name &&
+              stripSurroundingQuotes(r.name.split(/::|\./).pop() ?? "") === cleanSeg,
+          )
+      ) {
+        return ch;
+      }
+    }
+  }
+  const typeDef = resolveTypeOf(db, owner);
+  if (typeDef && typeDef.id !== owner.id) {
+    const hit = findDirectOrInheritedMember(db, typeDef, seg, visited);
+    if (hit) return hit;
+  }
+  for (const sc of db.childrenOf(owner.id)) {
+    if (
+      (sc.ruleName === "OwnedSubclassification" ||
+        sc.ruleName === "OwnedSubsetting" ||
+        sc.ruleName === "OwnedRedefinition") &&
+      sc.name
+    ) {
+      const sup = resolvePathInScope(db, owner.parentId, sc.name, owner.id);
+      if (sup) {
+        const hit = findDirectOrInheritedMember(db, sup, seg, visited);
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
+}
+
+function resolveAllocationEndpoint(db: QueryDB, scopeId: number | null, endpointName: string): SymbolEntry | null {
+  const direct = resolvePathInScope(db, scopeId, endpointName) ?? resolveFeatureInScope(db, scopeId, endpointName);
+  if (direct) return direct;
+
+  if (!endpointName.includes(".") && !endpointName.includes("::")) return null;
+  const segments = endpointName.split(/::|\./).filter(Boolean);
+  if (segments.length === 0) return null;
+
+  let curr: SymbolEntry | null =
+    resolvePathInScope(db, scopeId, segments[0]!) ?? resolveFeatureInScope(db, scopeId, segments[0]!);
+  if (!curr && scopeId != null) {
+    const scopeSym = db.symbol(scopeId);
+    if (scopeSym) {
+      curr =
+        findDirectOrInheritedMember(db, scopeSym, segments[0]!) ??
+        findPerformOrExhibitSubusage(db, scopeSym, segments[0]!);
+    }
+  }
+  for (let i = 1; i < segments.length && curr; i++) {
+    const seg = segments[i]!;
+    const nextPath = segments.slice(0, i + 1).join(".");
+    curr =
+      resolvePathInScope(db, scopeId, nextPath) ??
+      findDirectOrInheritedMember(db, curr, seg) ??
+      findPerformOrExhibitSubusage(db, curr, seg);
+  }
+  return curr;
+}
+
 export const allocationLints = {
   ...usageLints,
   allocationTargetUnresolved: (db: QueryDB, self: SymbolEntry) => {
-    const refs = db.childrenOf(self.id).filter((c) => c.kind === "Reference");
+    const refs = getAllocationEndpointRefs(db, self);
     if (refs.length >= 2) {
       const targetRef = refs[1]!;
       const targetName = getAllocationEndpointName(db, targetRef);
       if (!targetName) return null;
-      const resolved = resolveFeatureInScope(db, self.parentId, targetName);
+      const resolved = resolveAllocationEndpoint(db, self.parentId, targetName);
       if (!resolved) {
         const range = getUnresolvedFeatureRange(db, self.parentId, targetRef, targetName);
         return error(SysML2ErrorCode.ALLOCATION_TARGET_UNRESOLVED.message(targetName), {
@@ -848,12 +1103,12 @@ export const allocationLints = {
     return null;
   },
   allocationSourceUnresolved: (db: QueryDB, self: SymbolEntry) => {
-    const refs = db.childrenOf(self.id).filter((c) => c.kind === "Reference");
+    const refs = getAllocationEndpointRefs(db, self);
     if (refs.length >= 2) {
       const sourceRef = refs[0]!;
       const sourceName = getAllocationEndpointName(db, sourceRef);
       if (!sourceName) return null;
-      const resolved = resolveFeatureInScope(db, self.parentId, sourceName);
+      const resolved = resolveAllocationEndpoint(db, self.parentId, sourceName);
       if (!resolved) {
         const range = getUnresolvedFeatureRange(db, self.parentId, sourceRef, sourceName);
         return error(SysML2ErrorCode.ALLOCATION_SOURCE_UNRESOLVED.message(sourceName), {
@@ -867,12 +1122,12 @@ export const allocationLints = {
     return null;
   },
   portInterfaceMismatch: (db: QueryDB, self: SymbolEntry) => {
-    const refs = db.childrenOf(self.id).filter((c) => c.kind === "Reference");
+    const refs = getAllocationEndpointRefs(db, self);
     if (refs.length >= 2) {
       const sourceName = getAllocationEndpointName(db, refs[0]!);
       const targetName = getAllocationEndpointName(db, refs[1]!);
-      const sourceEntry = resolveFeatureInScope(db, self.parentId, sourceName);
-      const targetEntry = resolveFeatureInScope(db, self.parentId, targetName);
+      const sourceEntry = resolveAllocationEndpoint(db, self.parentId, sourceName);
+      const targetEntry = resolveAllocationEndpoint(db, self.parentId, targetName);
       if (sourceEntry && targetEntry) {
         const sourceType = resolveTypeOf(db, sourceEntry);
         const targetType = resolveTypeOf(db, targetEntry);
@@ -1231,8 +1486,12 @@ export const checkViewExposeTargets = (db: QueryDB, self: SymbolEntry): LintResu
   for (const rawTarget of candidates) {
     const cleanTarget = stripNamespaceWildcard(rawTarget).trim();
     if (!cleanTarget || ignored.has(cleanTarget)) continue;
-    const scopeRes = resolveFeatureInScope(db, self.parentId, cleanTarget);
-    const resolved = (isDecl(scopeRes) ? scopeRes : null) ?? db.byName(cleanTarget)?.find(isDecl) ?? null;
+    const scopeRes =
+      resolvePathInScope(db, self.parentId, cleanTarget) ?? resolveFeatureInScope(db, self.parentId, cleanTarget);
+    const resolved =
+      (isDecl(scopeRes) ? scopeRes : null) ??
+      (!cleanTarget.includes("::") && !cleanTarget.includes(".") ? db.byName(cleanTarget)?.find(isDecl) : null) ??
+      null;
     if (!resolved) {
       return error(SysML2ErrorCode.EXPOSE_TARGET_INVALID.message(rawTarget, self.name || "<anonymous>"), {
         code: SysML2ErrorCode.EXPOSE_TARGET_INVALID.code,
@@ -1255,20 +1514,7 @@ export const viewUsageLints = {
 
 /** Lint rules for VerifyRequirementUsage */
 export const verifyRequirementLints = {
-  verifyTargetNotRequirement: (db: QueryDB, self: SymbolEntry) => {
-    const targetName = getRelationshipTargetName(db, self);
-    if (!targetName || targetName === self.ruleName) return null;
-    const targets = db.byName(targetName);
-    const reqTarget = targets.find((t) => t.ruleName === "RequirementDefinition" || t.ruleName === "RequirementUsage");
-    if (targets.length > 0 && !reqTarget) {
-      const ref = db.childrenOf(self.id).find((c) => c.kind === "Reference" || c.kind === "Specialization");
-      return error(SysML2ErrorCode.VERIFY_TARGET_NOT_A_REQUIREMENT.message(targetName), {
-        code: SysML2ErrorCode.VERIFY_TARGET_NOT_A_REQUIREMENT.code,
-        ...(ref ? { startOffset: ref.startOffset, endOffset: ref.endOffset } : { field: "declaredName" }),
-      });
-    }
-    return null;
-  },
+  verifyTargetNotRequirement: (db: QueryDB, self: SymbolEntry) => checkRequirementRelationshipTarget(db, self, true),
 };
 
 /** Lint rules for ActionDefinition and ActionUsage: Activity CFA, Definite Assignment, Soundness, Decision Tables & BMC */
@@ -2155,17 +2401,112 @@ export const transitionUsageLints = {
   ...usageLints,
   unresolvedTransitionState: (db: QueryDB, self: SymbolEntry) => {
     if (self.parentId == null) return null;
+    const parentSym = db.symbol(self.parentId);
     const stateSiblings = db
       .childrenOf(self.parentId)
       .filter(
         (c) => c.ruleName === "StateUsage" || c.ruleName === "ExhibitStateUsage" || c.ruleName === "StateDefinition",
       );
     if (stateSiblings.length === 0) return null;
-    const validStateNames = new Set(stateSiblings.map((s) => s.name).filter(Boolean));
+
+    const validStateNames = new Set<string>(["start", "done"]);
+    const visitedContainers = new Set<number>();
+    const collectStatesFromContainer = (containerId: number): void => {
+      if (visitedContainers.has(containerId)) return;
+      visitedContainers.add(containerId);
+      const containerSym = db.symbol(containerId);
+      for (const c of db.childrenOf(containerId)) {
+        if (
+          c.name &&
+          c.name !== "<anonymous>" &&
+          c.name !== c.ruleName &&
+          (c.ruleName === "StateUsage" ||
+            c.ruleName === "ExhibitStateUsage" ||
+            c.ruleName === "StateDefinition" ||
+            c.ruleName === "ActionUsage" ||
+            c.ruleName === "PerformActionUsage" ||
+            c.ruleName === "AcceptActionNode" ||
+            c.ruleName === "SendActionNode" ||
+            c.ruleName === "MergeNode" ||
+            c.ruleName === "DecisionNode" ||
+            c.ruleName === "ForkNode" ||
+            c.ruleName === "JoinNode")
+        ) {
+          validStateNames.add(c.name);
+          validStateNames.add(stripSurroundingQuotes(c.name));
+        }
+      }
+      // EntryActionMember / DoActionMember / ExitActionMember (e.g. `entry action initial;`) are not def() symbols.
+      const containerCst = db.cstNode(containerId) as CSTNode | null;
+      if (containerCst && typeof containerCst.childCount === "number") {
+        for (let i = 0; i < containerCst.childCount; i++) {
+          const ch = containerCst.child(i);
+          if (
+            ch &&
+            (ch.type === "EntryActionMember" || ch.type === "DoActionMember" || ch.type === "ExitActionMember")
+          ) {
+            const leaves = collectCstLeaves(ch as Parameters<typeof collectCstLeaves>[0]);
+            const kwIdx = leaves.findIndex((l) => l.text === "entry" || l.text === "do" || l.text === "exit");
+            if (kwIdx !== -1) {
+              let k = kwIdx + 1;
+              const hasActionKw = leaves[k]?.text === "action";
+              if (hasActionKw) k++;
+              const identLeaf = leaves[k];
+              if (
+                identLeaf &&
+                isSysmlIdentLeaf(identLeaf.text) &&
+                identLeaf.text !== "send" &&
+                identLeaf.text !== "accept" &&
+                identLeaf.text !== "assign" &&
+                identLeaf.text !== "perform"
+              ) {
+                const nextTok = leaves[k + 1]?.text;
+                if (hasActionKw || nextTok === "{" || nextTok === ":" || nextTok === ":>" || nextTok === ":>>") {
+                  validStateNames.add(identLeaf.text);
+                  validStateNames.add(stripSurroundingQuotes(identLeaf.text));
+                }
+              }
+            }
+          }
+        }
+      }
+      if (containerSym) {
+        const typeDef = resolveTypeOf(db, containerSym);
+        if (typeDef) collectStatesFromContainer(typeDef.id);
+        for (const sc of db.childrenOf(containerId)) {
+          if (
+            sc.ruleName === "OwnedSubclassification" ||
+            sc.ruleName === "OwnedSubsetting" ||
+            sc.ruleName === "OwnedRedefinition" ||
+            sc.ruleName === "OwnedReferenceSubsetting"
+          ) {
+            const raw = (
+              sc.name && sc.name !== "<anonymous>" && sc.name !== sc.ruleName
+                ? sc.name
+                : (db.cstText(sc.startOffset, sc.endOffset, sc) ?? "")
+            ).trim();
+            if (!raw) continue;
+            const sup =
+              resolvePathInScope(db, containerSym.parentId, raw) ??
+              resolveFeatureInScope(db, containerSym.parentId, raw);
+            if (sup) collectStatesFromContainer(sup.id);
+          }
+        }
+      }
+    };
+    collectStatesFromContainer(self.parentId);
 
     const comp = parseTransitionComponents(db, self);
     for (const stateName of [comp.source, comp.target]) {
-      if (stateName && !validStateNames.has(stateName) && !resolveFeatureInScope(db, self.parentId, stateName)) {
+      if (!stateName) continue;
+      if (validStateNames.has(stateName) || validStateNames.has(stripSurroundingQuotes(stateName))) continue;
+      const resolved =
+        stateName.includes(".") || stateName.includes("::")
+          ? (resolvePathInScope(db, self.parentId, stateName) ??
+            resolveFeatureInScope(db, self.parentId, stateName) ??
+            (parentSym ? resolvePathInScope(db, parentSym.id, stateName) : null))
+          : resolveFeatureInScope(db, self.parentId, stateName);
+      if (!resolved) {
         const refs = db.childrenOf(self.id).filter((c) => c.kind === "Reference" && c.name === stateName);
         return error(SysML2ErrorCode.UNRESOLVED_TRANSITION_STATE.message(stateName), {
           code: SysML2ErrorCode.UNRESOLVED_TRANSITION_STATE.code,

@@ -17,6 +17,15 @@ import type {
   SrecRecordType,
   SrecTermRecordType,
 } from "../types.js";
+import { extractSrecLinesViaWasm } from "./wasm-loader.js";
+
+export {
+  createSrecWasmParser,
+  extractSrecLinesViaWasm,
+  getSrecWasmParser,
+  getSrecWasmPath,
+  setSrecWasmParser,
+} from "./wasm-loader.js";
 
 const HEX_RE = /^[0-9A-Fa-f]+$/;
 
@@ -111,21 +120,10 @@ export function parseSrec(text: string, name: string = "firmware.srec"): SrecFil
   let dataRecordCount = 0;
   let totalDataBytes = 0;
 
-  let offset = 0;
-  let lineNum = 0;
-  const len = text.length;
-
-  while (offset <= len) {
-    const nlIdx = text.indexOf("\n", offset);
-    const lineEnd = nlIdx === -1 ? len : nlIdx;
-    const rawLine = text.slice(offset, lineEnd);
-    const trimmed = rawLine.replace(/\r$/, "").trim();
-    lineNum++;
+  for (const { lineNum, rawLine, startOffset, endOffset } of extractSrecLinesViaWasm(text)) {
+    const trimmed = rawLine.trim();
 
     if (trimmed.length > 0) {
-      const startOffset = offset;
-      const endOffset = lineEnd;
-
       if (!trimmed.startsWith("S") && !trimmed.startsWith("s")) {
         parseErrors.push({
           line: lineNum,
@@ -239,9 +237,6 @@ export function parseSrec(text: string, name: string = "firmware.srec"): SrecFil
         }
       }
     }
-
-    if (nlIdx === -1) break;
-    offset = nlIdx + 1;
   }
 
   return {

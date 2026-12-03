@@ -4,7 +4,7 @@
  * ModelScript OGC WaterML 2.0 / TimeseriesML Language Definition.
  */
 
-import { language, semanticToken, xmlRules } from "@modelscript/dsl";
+import { choice, jsonRules, language, optional, repeat, semanticToken, seq, xmlRules } from "@modelscript/dsl";
 import { fitRatingCurve } from "./analysis/rating-curve.js";
 import { lowerWaterMlToDae } from "./dae/waterml-to-dae.js";
 import { canIndexWaterMlFile, indexWaterMlFile } from "./indexing.js";
@@ -13,6 +13,9 @@ import { parseWaterMl } from "./parser/waterml-parser.js";
 import { writeWaterMlXml } from "./parser/waterml-writer.js";
 import { projectWaterMlToEpanet, projectWaterMlToHecRas } from "./projections/waterml-to-boundary.js";
 import { watermlPolyglotConfig } from "./tgg/index.js";
+
+const { Document: _xmlDoc, ...watermlXmlRules } = xmlRules;
+const { Document: _jsonDoc, ...watermlJsonRules } = jsonRules;
 
 export const watermlLanguage = language({
   polyglot: watermlPolyglotConfig,
@@ -220,7 +223,37 @@ export const watermlLanguage = language({
     semanticToken("comment", $["COMMENT"]!),
     semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
   ],
-  rules: xmlRules,
+  rules: {
+    Document: ($) => optional(choice(seq($["Element"]!, repeat($["Element"]!)), $["JsonValue"]!)),
+    ...watermlXmlRules,
+    ...watermlJsonRules,
+    SingleQuotedAttr: () => semanticToken("string", /'[^'<]*'/),
+    XmlName: () => /[A-Za-z_][A-Za-z0-9_.:-]*/,
+    AttrValue: ($) => choice($["JsonString"]!, $["SingleQuotedAttr"]!),
+    TextChunk: () => /[^<>"'=/\s{}[\]:,]+/,
+    Text: ($) =>
+      choice(
+        $["TextChunk"]!,
+        $["XmlName"]!,
+        $["JsonString"]!,
+        $["SingleQuotedAttr"]!,
+        $["JsonNumber"]!,
+        $["JsonBoolean"]!,
+        $["JsonNull"]!,
+        "=",
+        ">",
+        "/>",
+        "/",
+        '"',
+        "'",
+        "{",
+        "}",
+        "[",
+        "]",
+        ":",
+        ",",
+      ),
+  },
 });
 
 export default watermlLanguage;

@@ -7,13 +7,14 @@
  * Laplace s-domain transfer functions, integrators, and non-linear limiters.
  */
 
+import { extractPowerFactoryLinesViaWasm } from "../parser/wasm-loader.js";
 import type { DslBlock, DslEquation } from "../types.js";
 
 /**
  * Parses DSL source code into a structured DslBlock AST.
  */
 export function parseDsl(dslSource: string): DslBlock {
-  const lines = dslSource.split(/\r?\n/);
+  const lines = extractPowerFactoryLinesViaWasm(dslSource);
   let name = "DslModel";
   let type: "model" | "composite" = "model";
   const inputs: string[] = [];

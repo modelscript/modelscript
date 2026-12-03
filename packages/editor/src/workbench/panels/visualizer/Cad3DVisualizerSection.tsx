@@ -12,6 +12,7 @@ import type {
 } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import { formatCadPartDisplayName } from "@modelscript/cad-viewer/scad-feature-tree";
+import type { EnsembleTubeColorMode } from "@modelscript/cad-viewer/zonotope-3d-geometry";
 import type {
   LinearConstraintSpec,
   ZonotopePendingOverride,
@@ -21,6 +22,7 @@ import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import type { SpatialSourceDiffPayload } from "@modelscript/rotunda/spatial-authoring";
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
+import type { EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import React, { Suspense, useCallback, useMemo, useState } from "react";
 import { useEditorFeatureFlag } from "../../../host";
@@ -249,6 +251,8 @@ export interface Cad3DVisualizerSectionProps {
   onScadParamChange?: ((name: string, value: number | string | boolean) => void) | undefined;
   onScadExport?: React.ComponentProps<typeof CadViewerPanel>["onScadExport"];
   onScadReset?: (() => void) | undefined;
+  ensembleResult?: EnsembleResult | null | undefined;
+  onSelectEnsembleTime?: ((time: number) => void) | undefined;
 }
 
 export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
@@ -347,6 +351,8 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   onScadParamChange,
   onScadExport,
   onScadReset,
+  ensembleResult,
+  onSelectEnsembleTime,
 }) => {
   const hasCadVariableBindings = useEditorFeatureFlag("cad_variable_bindings");
   const [posedUrdfComponents, setPosedUrdfComponents] = useState<CadComponent[] | null>(null);
@@ -354,6 +360,9 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   const [pcbVrEditComponents, setPcbVrEditComponents] = useState<CadComponent[] | null>(null);
   const [pcbVrEditCallouts, setPcbVrEditCallouts] = useState<CalloutPin3D[] | null>(null);
   const [is3dTourPlaying, setIs3dTourPlaying] = useState(false);
+  const [showEnsembleTubes, setShowEnsembleTubes] = useState(true);
+  const [showGhostPoses, setShowGhostPoses] = useState(true);
+  const [ensembleTubeColorMode, setEnsembleTubeColorMode] = useState<EnsembleTubeColorMode>("robustness");
 
   const isKiCadPcbSource = dialect === "kicad" && editorValue.trimStart().startsWith("(kicad_pcb");
 
@@ -511,6 +520,13 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onScadParamChange={onScadParamChange}
               onScadExport={onScadExport}
               onScadReset={onScadReset}
+              ensembleTubes={ensembleResult?.tubes3D}
+              ensembleTubeColorMode={ensembleTubeColorMode}
+              ghostPoseSamples={ensembleResult?.ghostPoseSamples}
+              ensembleStates={ensembleResult?.states}
+              showEnsembleTubes={showEnsembleTubes}
+              showGhostPoses={showGhostPoses}
+              onSelectEnsembleTime={onSelectEnsembleTime}
               renderPartIcon={(comp, { dark }) => (
                 <CadPartIcon
                   partName={comp.name}
@@ -528,6 +544,89 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               )}
             />
           </Suspense>
+          {ensembleResult &&
+            ((ensembleResult.tubes3D && ensembleResult.tubes3D.length > 0) ||
+              (ensembleResult.ghostPoseSamples && ensembleResult.ghostPoseSamples.length > 0)) && (
+              <div
+                data-testid="cad-3d-ensemble-controls"
+                style={{
+                  position: "absolute",
+                  top: (cadFitInsets?.top ?? 12) + 4,
+                  left: cadFitInsets?.left ?? 12,
+                  zIndex: 14,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  padding: "4px 8px",
+                  borderRadius: 999,
+                  backgroundColor: colorMode === "dark" ? "rgba(13, 17, 23, 0.84)" : "rgba(255, 255, 255, 0.9)",
+                  border: `1px solid ${colorMode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)"}`,
+                  backdropFilter: "blur(8px)",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                }}
+              >
+                {ensembleResult.tubes3D && ensembleResult.tubes3D.length > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={showEnsembleTubes}
+                    onClick={() => setShowEnsembleTubes((v) => !v)}
+                    style={{
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      border: showEnsembleTubes ? "1px solid #38bdf8" : "1px solid transparent",
+                      background: showEnsembleTubes ? "rgba(56, 189, 248, 0.18)" : "transparent",
+                      color: "inherit",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Path Tubes
+                  </button>
+                )}
+                {ensembleResult.ghostPoseSamples && ensembleResult.ghostPoseSamples.length > 0 && (
+                  <button
+                    type="button"
+                    aria-pressed={showGhostPoses}
+                    onClick={() => setShowGhostPoses((v) => !v)}
+                    style={{
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      border: showGhostPoses ? "1px solid #a855f7" : "1px solid transparent",
+                      background: showGhostPoses ? "rgba(168, 85, 247, 0.18)" : "transparent",
+                      color: "inherit",
+                      fontSize: 10.5,
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Ghosts
+                  </button>
+                )}
+                {showEnsembleTubes && ensembleResult.tubes3D && ensembleResult.tubes3D.length > 0 && (
+                  <select
+                    aria-label="3D Tube Color Metric"
+                    value={ensembleTubeColorMode}
+                    onChange={(e) => setEnsembleTubeColorMode(e.target.value as EnsembleTubeColorMode)}
+                    style={{
+                      height: 20,
+                      fontSize: 10.5,
+                      borderRadius: 999,
+                      border: "1px solid rgba(128,128,128,0.3)",
+                      background: "transparent",
+                      color: "inherit",
+                      padding: "0 6px",
+                    }}
+                  >
+                    <option value="robustness">Safety</option>
+                    <option value="spread">Spread</option>
+                    <option value="time">Time</option>
+                  </select>
+                )}
+              </div>
+            )}
           {(dialect === "kicad" || dialect === "atopile" || dialect === "gerber") && onChangePcbSolderMaskColor && (
             <div
               style={{

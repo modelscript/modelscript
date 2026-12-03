@@ -189,10 +189,12 @@ export const SysML2ErrorCode = {
   },
   INVALID_MULTIPLICITY_BOUNDS: {
     code: 3004,
-    rule: "invalid-multiplicity-bounds",
+    rule: "validate-multiplicity-bounds",
     severity: "error" as DiagnosticSeverity,
-    message: (lower: string, upper: string) =>
-      `Invalid multiplicity bounds: lower bound (${lower}) cannot be greater than upper bound (${upper}).`,
+    message: (lowerOrDetail: string, upper?: string) =>
+      upper !== undefined
+        ? `Invalid multiplicity bounds: lower bound (${lowerOrDetail}) cannot be greater than upper bound (${upper}).`
+        : `Invalid multiplicity bounds: ${lowerOrDetail}.`,
   },
   MULTIPLICITY_LOWER_GT_UPPER: {
     code: 3004,
@@ -644,6 +646,12 @@ export const SysML2ErrorCode = {
     message: (op: string, sourceType: string, targetType: string) =>
       `Invalid '${op}' expression: '${sourceType}' and '${targetType}' are mutually disjoint types.`,
   },
+  CONSTRUCTOR_ARG_TYPE_MISMATCH: {
+    code: 3019,
+    rule: "validate-constructor-arg-type",
+    severity: "error" as DiagnosticSeverity,
+    message: (typeName: string, detail: string) => `Invalid constructor argument for '${typeName}': ${detail}.`,
+  },
 
   // ── 4xxx (Extended): SOTA Metamodel & INCOSE Requirement Rules ─────────
   VARIATION_VARIANT_MISUSE: {
@@ -708,6 +716,27 @@ export const SysML2ErrorCode = {
     rule: "metadata-annotation-invalid",
     severity: "error" as DiagnosticSeverity,
     message: (metaName: string, detail: string) => `Invalid metadata annotation '${metaName}': ${detail}.`,
+  },
+  FEATURE_VALUE_OVERRIDING: {
+    code: 4027,
+    rule: "validate-feature-value-overriding",
+    severity: "error" as DiagnosticSeverity,
+    message: (featureName: string, targetName: string) =>
+      `Feature '${featureName}' cannot override non-default value binding of '${targetName}'.`,
+  },
+  FILTER_NOT_MODEL_LEVEL_EVALUABLE: {
+    code: 4028,
+    rule: "validate-element-filter-evaluability",
+    severity: "error" as DiagnosticSeverity,
+    message: (filterText: string, reason: string) =>
+      `Element filter '${filterText}' is not model-level evaluable: ${reason}.`,
+  },
+  INVALID_BODY_CONTEXT_ITEM: {
+    code: 4029,
+    rule: "validate-body-context-legality",
+    severity: "error" as DiagnosticSeverity,
+    message: (itemKind: string, containerKind: string, detail: string) =>
+      `'${itemKind}' is not legal inside '${containerKind}': ${detail}.`,
   },
 
   // ── 6xxx: Live Fast Formal Verification & Reasoner Lints (<10ms) ───────

@@ -5,6 +5,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { FederationWorker } from "../../services/federation-worker.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { moderatorAuth, staffAuth, type AdminRouteContext } from "./admin-helpers.js";
@@ -795,6 +796,10 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
       },
     },
     ({ req, body, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Private staff notes are disabled in Public-Database Mode." });
+        return;
+      }
       const targetType = (body?.targetType || body?.target_type || "user") as "user" | "domain" | "report";
       const targetId = String(body?.targetId ?? body?.target_id ?? "").trim();
       const content = String(body?.content || "").trim();
@@ -918,6 +923,10 @@ export function createModerationRouter({ database, worker }: AdminRouteContext):
       },
     },
     ({ body, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "In-database content filters are disabled in Public-Database Mode." });
+        return;
+      }
       const { title, context, filter_action, filterAction, keywords, expires_at, expiresAt } = body ?? {};
       if (!title || typeof title !== "string") {
         res.status(400).json({ error: "Filter title is required" });

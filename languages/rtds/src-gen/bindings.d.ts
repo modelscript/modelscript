@@ -1460,14 +1460,15 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 6,
-  DeckToken = 7,
-  START = 8,
-  _START = 8,
-  DeckNumber = 11,
-  DeckString = 12,
-  DeckIdentifier = 13,
-  DeckPunct = 14,
+  Document = 7,
+  DeckToken = 8,
+  START = 9,
+  _START = 9,
+  DeckNumber = 12,
+  DeckString = 13,
+  DeckIdentifier = 14,
+  DeckPunct = 15,
+  DeckComment = 16,
   EOF = 1023,
 }
 
@@ -1503,6 +1504,10 @@ export interface DeckPunctNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckPunct;
 }
 export declare function isDeckPunct(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+export interface DeckCommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckComment;
+}
+export declare function isDeckComment(node: SyntaxNode | null | undefined): node is DeckCommentNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1535,5 +1540,10 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+  };
+  export const DeckComment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckCommentNode;
   };
 }

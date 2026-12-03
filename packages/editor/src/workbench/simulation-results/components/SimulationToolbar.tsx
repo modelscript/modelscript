@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { EnsembleResult } from "@modelscript/simulate";
+import type { EnsembleDisplayMode } from "@modelscript/simulate/charts";
 import { CheckIcon, CopyIcon, DownloadIcon, PinIcon, SlidersIcon, ToolsIcon, XIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Button } from "@primer/react";
 import React from "react";
@@ -45,6 +47,11 @@ export interface SimulationToolbarProps {
   onExportSnapshot?: (() => void) | undefined;
   onCopyClipboard: () => void;
   copied: boolean;
+  ensembleResult?: EnsembleResult | null | undefined;
+  ensembleDisplayMode?: EnsembleDisplayMode | undefined;
+  onEnsembleDisplayModeChange?: ((mode: EnsembleDisplayMode) => void) | undefined;
+  onSelectTime?: ((time: number) => void) | undefined;
+  onApplyWorstParams?: ((params: Record<string, number>) => void) | undefined;
 }
 
 const toggleBtnSx = (active: boolean): React.CSSProperties =>
@@ -96,6 +103,11 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
   onExportSnapshot,
   onCopyClipboard,
   copied,
+  ensembleResult,
+  ensembleDisplayMode = "bands",
+  onEnsembleDisplayModeChange,
+  onSelectTime,
+  onApplyWorstParams,
 }) => {
   const viewBadges: string[] = [];
   if (isMultiTrack) viewBadges.push("Multi-Track");
@@ -339,6 +351,112 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
           </Button>
         )}
       </div>
+
+      {ensembleResult && (
+        <div
+          data-testid="ensemble-toolbar-controls"
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}
+        >
+          {onEnsembleDisplayModeChange && (
+            <div
+              style={{
+                display: "inline-flex",
+                borderRadius: 5,
+                border: "1px solid var(--borderColor-default, rgba(128,128,128,0.28))",
+                overflow: "hidden",
+              }}
+            >
+              {(
+                [
+                  ["bands", "Bands"],
+                  ["curves", "Curves"],
+                  ...(ensembleResult.densityGrids && Object.keys(ensembleResult.densityGrids).length > 0
+                    ? ([["density", "Density"]] as const)
+                    : []),
+                ] as const
+              ).map(([mId, mLabel]) => {
+                const active = ensembleDisplayMode === mId;
+                return (
+                  <button
+                    key={mId}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onEnsembleDisplayModeChange(mId)}
+                    style={{
+                      padding: "2px 7px",
+                      fontSize: 10.5,
+                      fontWeight: active ? 700 : 500,
+                      border: "none",
+                      background: active ? "var(--ms-brand-soft, rgba(8,145,178,0.18))" : "transparent",
+                      color: active ? "var(--fgColor-accent, var(--ms-brand, #38bdf8))" : "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {mLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <span
+            title={`Backend: ${ensembleResult.backend.toUpperCase()} (${ensembleResult.numSamples} runs in ${ensembleResult.elapsedMs.toFixed(1)} ms)`}
+            style={{
+              fontSize: 10,
+              fontWeight: 600,
+              padding: "2px 6px",
+              borderRadius: 999,
+              background: ensembleResult.backend === "webgpu" ? "rgba(16, 185, 129, 0.16)" : "rgba(56, 189, 248, 0.14)",
+              color: ensembleResult.backend === "webgpu" ? "#10b981" : "#38bdf8",
+              fontVariantNumeric: "tabular-nums",
+            }}
+          >
+            {ensembleResult.backend.toUpperCase()} · {ensembleResult.numSamples}× ·{" "}
+            {Math.round(ensembleResult.elapsedMs)}ms
+          </span>
+
+          {ensembleResult.breaches && ensembleResult.breaches.length > 0 && (
+            <>
+              <button
+                type="button"
+                title={`Jump to ${ensembleResult.breaches[0]!.variable} breach at t=${ensembleResult.breaches[0]!.time.toFixed(3)}s`}
+                onClick={() => onSelectTime?.(ensembleResult.breaches![0]!.time)}
+                style={{
+                  fontSize: 10,
+                  fontWeight: 700,
+                  padding: "2px 6px",
+                  borderRadius: 999,
+                  border: "1px solid rgba(239, 68, 68, 0.45)",
+                  background: "rgba(239, 68, 68, 0.16)",
+                  color: "#f87171",
+                  cursor: "pointer",
+                }}
+              >
+                Breach @ {ensembleResult.breaches[0]!.time.toFixed(2)}s
+              </button>
+              {onApplyWorstParams && (
+                <button
+                  type="button"
+                  title="Apply worst-case counterexample parameters ξ* to Simulation Parameters"
+                  onClick={() => onApplyWorstParams(ensembleResult.breaches![0]!.worstParams)}
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "2px 6px",
+                    borderRadius: 999,
+                    border: "1px solid rgba(245, 158, 11, 0.45)",
+                    background: "rgba(245, 158, 11, 0.14)",
+                    color: "#fbbf24",
+                    cursor: "pointer",
+                  }}
+                >
+                  Apply ξ*
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       <ActionMenu>
         <ActionMenu.Button size="small" leadingVisual={() => <DownloadIcon size={12} />}>

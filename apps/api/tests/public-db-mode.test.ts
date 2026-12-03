@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Database from "better-sqlite3";
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -14,11 +15,12 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 import { LibraryStorage } from "../src/storage.js";
 import {
-  auditPublicDbClean,
   deriveActorEd25519Keypair,
   makePublicPlaceholderEmail,
+  verifyPublicDbSafety,
 } from "../src/util/public-db-mode.js";
 
 function parseBinaryResponse(res: NodeJS.ReadableStream, callback: (err: Error | null, body: Buffer) => void): void {
@@ -35,10 +37,10 @@ function parseBinaryResponse(res: NodeJS.ReadableStream, callback: (err: Error |
 }
 
 test("Flagship Public-Database Mode", async (t) => {
-  const prevPublicMode = process.env["MSX_PUBLIC_DB_MODE"];
+  const prevEdition = process.env["MSX_EDITION"];
   const prevMasterKey = process.env["MSX_MASTER_KEY"];
 
-  process.env["MSX_PUBLIC_DB_MODE"] = "true";
+  process.env["MSX_EDITION"] = "fe";
   process.env["MSX_MASTER_KEY"] = "test-master-key-at-least-32-characters-long-1234";
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-public-db-test-"));
@@ -48,10 +50,10 @@ test("Flagship Public-Database Mode", async (t) => {
   const app = createApp({ database: db, storage });
 
   t.after(() => {
-    if (prevPublicMode === undefined) {
-      delete process.env["MSX_PUBLIC_DB_MODE"];
+    if (prevEdition === undefined) {
+      delete process.env["MSX_EDITION"];
     } else {
-      process.env["MSX_PUBLIC_DB_MODE"] = prevPublicMode;
+      process.env["MSX_EDITION"] = prevEdition;
     }
     if (prevMasterKey === undefined) {
       delete process.env["MSX_MASTER_KEY"];
@@ -89,8 +91,8 @@ test("Flagship Public-Database Mode", async (t) => {
     assert.equal(crypto.verify(null, payload, k2.publicKey, sig), false);
   });
 
-  await t.test("auditPublicDbClean passes on a clean database and detects every sensitive violation", () => {
-    const cleanReport = auditPublicDbClean(db.db);
+  await t.test("verifyPublicDbSafety passes on a clean database and detects every sensitive violation", () => {
+    const cleanReport = verifyPublicDbSafety(db.db);
     assert.equal(cleanReport.ok, true);
     assert.equal(cleanReport.violations.length, 0);
 
@@ -122,7 +124,7 @@ test("Flagship Public-Database Mode", async (t) => {
 
     tx();
 
-    const dirtyReport = auditPublicDbClean(db.db);
+    const dirtyReport = verifyPublicDbSafety(db.db);
     assert.equal(dirtyReport.ok, false);
     const reasons = dirtyReport.violations.map((v) => `${v.table}:${v.column ?? "*"}`);
     assert.ok(reasons.includes("users:password_hash"));
@@ -144,7 +146,7 @@ test("Flagship Public-Database Mode", async (t) => {
       DELETE FROM settings WHERE key = 'smtp_password';
     `);
     assert.ok(placeholderEmail.endsWith("@public.modelscript.invalid"));
-    assert.equal(auditPublicDbClean(db.db).ok, true);
+    assert.equal(verifyPublicDbSafety(db.db).ok, true);
   });
 
   await t.test("createPublicDbSnapshot fails closed when sensitive rows exist", () => {
@@ -161,7 +163,7 @@ test("Flagship Public-Database Mode", async (t) => {
     assert.equal(leftovers.length, 0, "Failed snapshot must not leave .db or .db.gz artifacts behind");
 
     db.db.exec(`DELETE FROM users;`);
-    assert.equal(auditPublicDbClean(db.db).ok, true);
+    assert.equal(verifyPublicDbSafety(db.db).ok, true);
   });
 
   await t.test(
@@ -208,14 +210,15 @@ test("Flagship Public-Database Mode", async (t) => {
         unpackedDb.close();
       }
 
-      // Capabilities & auth config report publicDbMode: true
+      // Capabilities & auth config report edition: "fe"
       const capRes = await request(app).get("/api/v1/instance/capabilities");
       assert.equal(capRes.status, 200);
-      assert.equal(capRes.body.capabilities.publicDbMode, true);
+      assert.equal(capRes.body.edition, "fe");
+      assert.equal("publicDbMode" in capRes.body.capabilities, false);
 
       const authCfgRes = await request(app).get("/api/v1/auth/config");
       assert.equal(authCfgRes.status, 200);
-      assert.equal(authCfgRes.body.publicDbMode, true);
+      assert.equal(authCfgRes.body.edition, "fe");
       assert.equal(authCfgRes.body.passwordAuthEnabled, false);
 
       // Password registration and login are blocked
@@ -257,6 +260,56 @@ test("Flagship Public-Database Mode", async (t) => {
       const shaRes = await request(app).get("/api/v1/public-db/latest.db.gz.sha256");
       assert.equal(shaRes.status, 200);
       assert.equal(shaRes.text.trim(), `${snapshot.sha256}  ${snapshot.fileName}`);
+
+      // Automatic side-effect writes are no-ops and keep DB clean
+      db.logAudit({
+        actorId: createdUser.id,
+        action: "test_noop",
+        resourceType: "auth",
+        ipAddress: "127.0.0.1",
+      });
+      db.createNotification(createdUser.id, createdUser.id, "security_alert");
+      db.recordUserLocationRequest(createdUser.id, "US");
+      assert.equal(verifyPublicDbSafety(db.db).ok, true);
+
+      // User-triggered forbidden table routes return 403
+      const waitlistRes = await request(app).post("/api/v1/waitlist/apply").send({ email: "applicant@university.edu" });
+      assert.equal(waitlistRes.status, 403);
+
+      const pushRes = await request(app).get("/api/v1/push/vapid-key");
+      assert.equal(pushRes.status, 403);
+
+      const userToken = jwt.sign(
+        { id: createdUser.id, username: createdUser.username, email: createdUser.email, tokenVersion: 1 },
+        JWT_SECRET,
+        { expiresIn: "1h" },
+      );
+
+      const patRes = await request(app)
+        .post("/api/v1/auth/tokens")
+        .set("Authorization", `Bearer ${userToken}`)
+        .send({ name: "cli-token", scopes: ["packages:read"] });
+      assert.equal(patRes.status, 403);
+
+      const reportRes = await request(app)
+        .post("/api/v1/social/reports")
+        .set("Authorization", `Bearer ${userToken}`)
+        .send({ targetType: "post", reason: "spam" });
+      assert.equal(reportRes.status, 403);
+
+      const setupStatusRes = await request(app).get("/api/v1/setup/status");
+      assert.equal(setupStatusRes.status, 200);
+      assert.equal(setupStatusRes.body.needsSetup, false);
+      assert.equal(setupStatusRes.body.edition, "fe");
+
+      const setupCompleteRes = await request(app)
+        .post("/api/v1/setup/complete")
+        .send({
+          admin: { username: "attacker", email: "attacker@example.com", password: "StrongPassword123!" },
+        });
+      assert.equal(setupCompleteRes.status, 403);
+
+      assert.equal(verifyPublicDbSafety(db.db).ok, true);
     },
   );
 });

@@ -1460,27 +1460,28 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  GlmFile = 27,
-  TopLevelItem = 28,
-  PreprocessorDirective = 29,
-  DirectiveValue = 30,
-  ClockBlock = 31,
-  ModuleBlock = 32,
-  ClassBlock = 33,
-  ClassFieldDecl = 34,
-  ScheduleBlock = 35,
-  ScheduleEntry = 36,
-  ObjectBlock = 37,
-  PropertyAssignment = 38,
-  PropertyValue = 39,
-  START = 40,
-  _START = 40,
-  ComplexLiteral = 61,
-  NumberLiteral = 62,
-  StringLiteral = 63,
-  Identifier = 64,
-  LineComment = 65,
-  BlockComment = 66,
+  GlmFile = 28,
+  TopLevelItem = 29,
+  GlobalDirective = 30,
+  PreprocessorDirective = 31,
+  DirectiveValue = 32,
+  ClockBlock = 33,
+  ModuleBlock = 34,
+  ClassBlock = 35,
+  ClassFieldDecl = 36,
+  ScheduleBlock = 37,
+  ScheduleEntry = 38,
+  ObjectBlock = 39,
+  PropertyAssignment = 40,
+  PropertyValue = 41,
+  START = 42,
+  _START = 42,
+  ComplexLiteral = 63,
+  NumberLiteral = 64,
+  StringLiteral = 65,
+  Identifier = 66,
+  LineComment = 67,
+  BlockComment = 68,
   EOF = 1023,
 }
 
@@ -1518,6 +1519,10 @@ export interface TopLevelItemNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TopLevelItem;
 }
 export declare function isTopLevelItem(node: SyntaxNode | null | undefined): node is TopLevelItemNode;
+export interface GlobalDirectiveNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.GlobalDirective;
+}
+export declare function isGlobalDirective(node: SyntaxNode | null | undefined): node is GlobalDirectiveNode;
 export interface PreprocessorDirectiveNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PreprocessorDirective;
 }
@@ -1599,6 +1604,15 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is TopLevelItemNode;
   };
+  export const GlobalDirective: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is GlobalDirectiveNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
   export const PreprocessorDirective: {
     readonly typeId: number;
     readonly type: string;
@@ -1679,8 +1693,6 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is PropertyValueNode;
-    unit(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    unitList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ComplexLiteral: {
     readonly typeId: number;

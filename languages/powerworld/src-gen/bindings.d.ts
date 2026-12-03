@@ -1460,22 +1460,23 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  AuxFile = 19,
-  DataSection = 20,
-  FieldName = 21,
-  DataValue = 22,
-  _DataValue = 22,
-  DataRow = 23,
-  ScriptBlock = 24,
-  ScriptStatement = 25,
-  ScriptArg = 26,
-  START = 27,
-  _START = 27,
-  NumberLiteral = 47,
-  StringLiteral = 48,
-  Identifier = 49,
-  LineComment = 50,
-  BlockComment = 51,
+  AuxFile = 21,
+  CdfToken = 22,
+  DataSection = 23,
+  FieldName = 24,
+  DataValue = 25,
+  _DataValue = 25,
+  DataRow = 26,
+  ScriptBlock = 27,
+  ScriptStatement = 28,
+  ScriptArg = 29,
+  START = 30,
+  _START = 30,
+  NumberLiteral = 51,
+  StringLiteral = 52,
+  Identifier = 53,
+  LineComment = 54,
+  BlockComment = 55,
   EOF = 1023,
 }
 
@@ -1497,6 +1498,10 @@ export interface AuxFileNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AuxFile;
 }
 export declare function isAuxFile(node: SyntaxNode | null | undefined): node is AuxFileNode;
+export interface CdfTokenNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CdfToken;
+}
+export declare function isCdfToken(node: SyntaxNode | null | undefined): node is CdfTokenNode;
 export interface DataSectionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DataSection;
 }
@@ -1548,6 +1553,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is AuxFileNode;
+  };
+  export const CdfToken: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CdfTokenNode;
   };
   export const DataSection: {
     readonly typeId: number;

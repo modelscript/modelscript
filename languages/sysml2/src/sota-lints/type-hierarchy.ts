@@ -5,7 +5,7 @@ import { type QueryDB, type SymbolEntry } from "@modelscript/runtime";
 import { getCstChildren, stripLeadingTilde, stripNamespaceWildcard, type SysmlCstNode } from "../cst-utils.js";
 import { createSysML2Diagnostic, SysML2ErrorCode } from "../errors.js";
 import { metaStr } from "../queries.js";
-import { isStdlibOrBuiltinSymbol, isTypeAssignable } from "../type-checker.js";
+import { isStdlibOrBuiltinSymbol, isTypeAssignable, normalizeTypeName } from "../type-checker.js";
 import {
   cstHasError,
   emitDiag,
@@ -25,6 +25,84 @@ import {
   resolveSpecializationTarget,
   resolveTypeOrClassifierByName,
 } from "./shared.js";
+/**
+ * Returns true when a port owner (PortUsage or PortDefinition) has effective net
+ * conjugation (`~`), walking explicit typings or inherited redefinitions/subsettings.
+ */
+function isPortOwnerConjugated(db: QueryDB, ownerSym: SymbolEntry | undefined, visited = new Set<number>()): boolean {
+  if (!ownerSym || visited.has(ownerSym.id)) return false;
+  visited.add(ownerSym.id);
+
+  const children = db.childrenOf(ownerSym.id);
+  const conjChild = children.find((c) => c.ruleName === "ConjugatedPortTyping");
+  if (conjChild) {
+    const rawTarget = stripLeadingTilde(
+      (conjChild.name || db.cstText(conjChild.startOffset, conjChild.endOffset, conjChild) || "").trim(),
+    );
+    const targetDef =
+      rawTarget && !isStdlibOrBuiltinSymbol(rawTarget)
+        ? resolveTypeOrClassifierByName(db, ownerSym.parentId, rawTarget)
+        : null;
+    const baseConj = targetDef ? isPortOwnerConjugated(db, targetDef, visited) : false;
+    return !baseConj;
+  }
+
+  const typingChild = children.find((c) => c.ruleName === "OwnedFeatureTyping");
+  if (typingChild) {
+    const rawTarget = (
+      typingChild.name ||
+      db.cstText(typingChild.startOffset, typingChild.endOffset, typingChild) ||
+      ""
+    ).trim();
+    const directConj = rawTarget.startsWith("~");
+    const cleanTarget = stripLeadingTilde(rawTarget);
+    const targetDef =
+      cleanTarget && !isStdlibOrBuiltinSymbol(cleanTarget)
+        ? resolveTypeOrClassifierByName(db, ownerSym.parentId, cleanTarget)
+        : null;
+    const baseConj = targetDef ? isPortOwnerConjugated(db, targetDef, visited) : false;
+    return directConj !== baseConj;
+  }
+
+  const specStr = metaStr(ownerSym, "typeSpecifier")?.trim();
+  if (specStr) {
+    const directConj = specStr.startsWith("~");
+    const cleanTarget = stripLeadingTilde(specStr);
+    const targetDef =
+      cleanTarget && !isStdlibOrBuiltinSymbol(cleanTarget)
+        ? resolveTypeOrClassifierByName(db, ownerSym.parentId, cleanTarget)
+        : null;
+    const baseConj = targetDef ? isPortOwnerConjugated(db, targetDef, visited) : false;
+    return directConj !== baseConj;
+  }
+
+  for (const child of children) {
+    if ((child.ruleName === "OwnedSubclassification" || child.ruleName === "Subclassification") && child.name) {
+      const rawTarget = child.name.trim();
+      const directConj = rawTarget.startsWith("~");
+      const cleanTarget = stripLeadingTilde(rawTarget);
+      if (!cleanTarget || isStdlibOrBuiltinSymbol(cleanTarget)) continue;
+      const targetDef = resolveTypeOrClassifierByName(db, ownerSym.parentId, cleanTarget);
+      const baseConj = targetDef ? isPortOwnerConjugated(db, targetDef, visited) : false;
+      if (directConj !== baseConj) return true;
+    }
+  }
+
+  for (const clause of extractSpecializationClauses(db, ownerSym)) {
+    if (clause.ruleName !== "OwnedRedefinition" && clause.ruleName !== "OwnedSubsetting") {
+      continue;
+    }
+    const cleanTarget = stripNamespaceWildcard(stripLeadingTilde(clause.targetPath));
+    if (!cleanTarget || isStdlibOrBuiltinSymbol(cleanTarget)) continue;
+    const target = resolveSpecializationTarget(db, ownerSym, cleanTarget, clause.ruleName);
+    if (target && isPortOwnerConjugated(db, target, visited)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Validates S2007 (`unresolved-redefinition-or-subsetting`), S3012 (`redefinition-type-not-conforming`),
  * S3013 (`subsetting-multiplicity-widening`), and S3014 (`redefinition-modifier-conformance`).
@@ -87,20 +165,40 @@ export function checkSpecializationResolutionAndConformance(
       if (baseTypeInfo) {
         const subType = selfTypeInfo.raw;
         const baseType = baseTypeInfo.raw;
-        const subTypeKnown =
-          isStdlibOrBuiltinSymbol(subType) || Boolean(resolveTypeOrClassifierByName(db, self.parentId, subType));
-        const baseTypeKnown =
-          isStdlibOrBuiltinSymbol(baseType) || Boolean(resolveTypeOrClassifierByName(db, baseFeat.parentId, baseType));
+        const subDef = isStdlibOrBuiltinSymbol(subType)
+          ? null
+          : resolveTypeOrClassifierByName(db, self.parentId, subType);
+        const baseDef = isStdlibOrBuiltinSymbol(baseType)
+          ? null
+          : resolveTypeOrClassifierByName(db, baseFeat.parentId, baseType);
+        const subTypeKnown = isStdlibOrBuiltinSymbol(subType) || Boolean(subDef);
+        const baseTypeKnown = isStdlibOrBuiltinSymbol(baseType) || Boolean(baseDef);
         if (subTypeKnown && baseTypeKnown && !isTypeAssignable(db, subType, baseType)) {
-          diagnostics.push(
-            emitDiag(
-              db,
-              self,
-              SysML2ErrorCode.REDEFINITION_TYPE_NOT_CONFORMING,
-              [selfDisplayName, subType, baseFeat.name || clause.targetPath, baseType],
-              selfTypeInfo.refChild ?? clause.range,
-            ),
-          );
+          // In SysML v2 / KerML, subsetting (`:>`) / reference subsetting (`::>`) creates conjunctive
+          // intersection typing unless the two types are disjoint (disjoint families or incompatible scalars).
+          let reportS3012 = clause.ruleName === "OwnedRedefinition";
+          if (!reportS3012) {
+            const normSub = normalizeTypeName(subType);
+            const normBase = normalizeTypeName(baseType);
+            const scalarDisjoint =
+              (["String", "Boolean"].includes(normSub) || ["String", "Boolean"].includes(normBase)) &&
+              normSub !== normBase;
+            const subFam = subDef ? getClassifierFamily(subDef.ruleName) : null;
+            const baseFam = baseDef ? getClassifierFamily(baseDef.ruleName) : null;
+            const familyDisjoint = Boolean(subFam && baseFam && areClassifierFamiliesDisjoint(subFam, baseFam));
+            reportS3012 = scalarDisjoint || familyDisjoint;
+          }
+          if (reportS3012) {
+            diagnostics.push(
+              emitDiag(
+                db,
+                self,
+                SysML2ErrorCode.REDEFINITION_TYPE_NOT_CONFORMING,
+                [selfDisplayName, subType, baseFeat.name || clause.targetPath, baseType],
+                selfTypeInfo.refChild ?? clause.range,
+              ),
+            );
+          }
         }
       }
     }
@@ -162,7 +260,10 @@ export function checkSpecializationResolutionAndConformance(
         );
       }
 
-      const baseDir = metaStr(baseFeat, "direction");
+      const rawBaseDir = metaStr(baseFeat, "direction");
+      const baseOwner = baseFeat.parentId !== null ? db.symbol(baseFeat.parentId) : undefined;
+      const flipDir = isPortOwnerConjugated(db, parentSym) !== isPortOwnerConjugated(db, baseOwner);
+      const baseDir = flipDir ? (rawBaseDir === "in" ? "out" : rawBaseDir === "out" ? "in" : rawBaseDir) : rawBaseDir;
       if (
         (baseDir === "in" && (selfDir === "out" || selfDir === "inout")) ||
         (baseDir === "out" && (selfDir === "in" || selfDir === "inout"))

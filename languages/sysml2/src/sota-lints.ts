@@ -29,6 +29,14 @@ import {
   checkUnusedImportAndPrivateMember,
 } from "./sota-lints/hygiene-metadata.js";
 import {
+  checkBodyContextLegality,
+  checkConstructorArguments,
+  checkElementFilterEvaluability,
+  checkEvaluatedMultiplicityBounds,
+  checkFeatureValueOverriding,
+  runNormativeValidationChecks,
+} from "./sota-lints/normative-validation.js";
+import {
   checkCyberPhysicalNyquist,
   checkSequenceIndexBounds,
   checkSpatialEnvelopes,
@@ -44,10 +52,15 @@ import {
 } from "./sota-lints/type-hierarchy.js";
 
 export {
+  checkBodyContextLegality,
   checkCalcAndFeatureAbstractInterpretation,
+  checkConstructorArguments,
   checkContractRefinement,
   checkCyberPhysicalNyquist,
   checkDisjointClassifierSpecialization,
+  checkElementFilterEvaluability,
+  checkEvaluatedMultiplicityBounds,
+  checkFeatureValueOverriding,
   checkIndividualAndPortionRules,
   checkInheritedMemberShadowing,
   checkInvalidCastOrTypeTest,
@@ -68,6 +81,7 @@ export {
   checkVisibilityAndImports,
   extractSpatialBoundingBox,
   narrowDiagnosticRange,
+  runNormativeValidationChecks,
   type SysML2LintFn,
 };
 
@@ -136,6 +150,14 @@ export const sotaPackageLints = {
   metadataAnnotationValidity: checkMetadataAnnotationValidity,
   sequenceIndexBounds: checkSequenceIndexBounds,
   cyberPhysicalNyquist: checkCyberPhysicalNyquist,
+};
+
+export const normativeValidationLints = {
+  featureValueOverriding: checkFeatureValueOverriding,
+  evaluatedMultiplicityBounds: checkEvaluatedMultiplicityBounds,
+  constructorArguments: checkConstructorArguments,
+  elementFilterEvaluability: checkElementFilterEvaluability,
+  bodyContextLegality: checkBodyContextLegality,
 };
 
 /**

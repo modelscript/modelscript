@@ -20,6 +20,7 @@ import type {
   Hec1Station,
   Hec1UnitSystem,
 } from "../types.js";
+import { extractHec1LinesViaWasm } from "./wasm-loader.js";
 
 const VALID_CARD_CODES = new Set<Hec1CardCode>([
   "ID",
@@ -151,16 +152,9 @@ export function parseHec1Deck(source: string, options?: ParseHec1Options): Hec1D
   let hasEndCard = false;
   let currentStation: Hec1Station | undefined;
 
-  const rawLines = source.split(/\r?\n/);
-  let offset = 0;
+  const rawLines = extractHec1LinesViaWasm(source);
 
-  for (let i = 0; i < rawLines.length; i++) {
-    const raw = rawLines[i] ?? "";
-    const lineNum = i + 1;
-    const startOffset = offset;
-    const endOffset = offset + raw.length;
-    offset = endOffset + 1; // +1 for newline
-
+  for (const { lineNum, raw, startOffset, endOffset } of rawLines) {
     const trimmed = raw.trim();
     if (trimmed.length === 0) continue;
 

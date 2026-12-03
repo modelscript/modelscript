@@ -8,6 +8,7 @@ import { extractCadComponents } from "@modelscript/cad-viewer/parse-cad-annotati
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import { extractQifGdtOverlay, extractStepGdtOverlay } from "@modelscript/cad/gdt-overlay";
 import { resolveStepPairingFromFileMap } from "@modelscript/cad/step-provenance";
+import type { EnsembleConfig, EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getActiveEditorLspHostConfig, useEditorModelingPreferences as useModelingPreferences } from "../../host";
@@ -15,6 +16,7 @@ import { extractParametersFromCode } from "../../internal/modelica-params";
 import { type HistorianSession } from "../CosimPanel";
 import type { EditorView } from "../panels/types";
 import { type ExperimentOverrides, type ParameterInfo, type SweepState } from "../SimulationParameters";
+import { extractTrackedFramesFromCadComponents } from "../util/ensemble-helpers";
 import { getInitialSnapshot } from "../util/initial-snapshot-store";
 import {
   compileStepFromSourcesInEditor,
@@ -46,6 +48,7 @@ import {
   tessellateStepSource,
 } from "./step-tessellation";
 import { useCadWriteback } from "./useCadWriteback";
+export { extractTrackedFramesFromCadComponents };
 
 export {
   buildBinaryStlBuffer,
@@ -274,6 +277,9 @@ export function useEditorEngine({
   const [parameterOverrides, setParameterOverrides] = useState<Map<string, number>>(new Map());
   const [sweepState, setSweepState] = useState<SweepState | null>(null);
   const [sweepResults, setSweepResults] = useState<{ value: number; y: number[][] }[] | null>(null);
+  const [ensembleConfig, setEnsembleConfig] = useState<EnsembleConfig | null>(null);
+  const [ensembleResult, setEnsembleResult] = useState<EnsembleResult | null>(null);
+  const [syncedSimTime, setSyncedSimTime] = useState<number | null>(null);
   const [simExperiment, setSimExperiment] = useState(() => buildExperimentMeta(null));
   const [experimentOverrides, setExperimentOverrides] = useState<ExperimentOverrides>(() => ({
     equidistant: true,
@@ -1369,6 +1375,47 @@ export function useEditorEngine({
     }
   }, [mqttLatestValues, cosimDataSource]);
 
+  const effectiveEnsembleConfig = useMemo<EnsembleConfig | undefined>(() => {
+    const base: EnsembleConfig | undefined =
+      ensembleConfig && ensembleConfig.parameters.length > 0
+        ? ensembleConfig
+        : sweepState
+          ? {
+              mode: "deterministic",
+              preferGpu: true,
+              parameters: [
+                {
+                  name: sweepState.parameterName,
+                  start: sweepState.start,
+                  end: sweepState.end,
+                  steps: sweepState.steps,
+                },
+              ],
+            }
+          : undefined;
+    if (!base) return undefined;
+    if (base.trackedFrames3D && base.trackedFrames3D.length > 0) return base;
+    const autoFrames = extractTrackedFramesFromCadComponents(cadComponents);
+    return autoFrames.length > 0 ? { ...base, trackedFrames3D: autoFrames } : base;
+  }, [ensembleConfig, sweepState, cadComponents]);
+
+  const handleSelectEnsembleTime = useCallback((time: number) => {
+    setSyncedSimTime(time);
+    animationControllerRef.current?.seek(time);
+  }, []);
+
+  const handleApplyWorstParams = useCallback((worstParams: Record<string, number>) => {
+    setParameterOverrides((prev) => {
+      const next = new Map(prev);
+      for (const [k, v] of Object.entries(worstParams)) {
+        next.set(k, v);
+      }
+      return next;
+    });
+    setEnsembleConfig(null);
+    setSweepState(null);
+  }, []);
+
   // ── Lightweight re-simulate when parameter overrides change ──
   const hadOverridesRef = useRef(false);
   useEffect(() => {
@@ -1403,6 +1450,7 @@ export function useEditorEngine({
           className: targetClass,
           parameterOverrides: overrideObj,
           sweepConfig: sweepState ?? undefined,
+          ensembleConfig: effectiveEnsembleConfig,
           startTime: experimentOverrides.startTime ?? simExperiment.startTime,
           stopTime: experimentOverrides.stopTime ?? simExperiment.stopTime,
           interval: experimentOverrides.interval ?? simExperiment.interval,
@@ -1438,6 +1486,7 @@ export function useEditorEngine({
         }
 
         const states = result.states ?? [];
+        setEnsembleResult(result.ensembleResult ?? null);
         if (result.sweepResults) {
           setSweepResults(result.sweepResults);
           setLocalSimulationData(
@@ -1497,6 +1546,7 @@ export function useEditorEngine({
     liveSimulate,
     parameterOverrides,
     sweepState,
+    effectiveEnsembleConfig,
     showResultsView,
     showCadView,
     cadComponents.length,
@@ -1631,6 +1681,7 @@ export function useEditorEngine({
           className: targetClass,
           parameterOverrides: overrideObj,
           sweepConfig: sweepState ?? undefined,
+          ensembleConfig: effectiveEnsembleConfig,
           startTime: experimentOverrides.startTime ?? (isPcbSimDialect ? undefined : simExperiment.startTime),
           stopTime: experimentOverrides.stopTime ?? (isPcbSimDialect ? undefined : simExperiment.stopTime),
           interval: experimentOverrides.interval ?? (isPcbSimDialect ? undefined : simExperiment.interval),
@@ -1686,6 +1737,7 @@ export function useEditorEngine({
       }
 
       const states = result.states ?? [];
+      setEnsembleResult(result.ensembleResult ?? null);
       setSimulationVariables(states);
       setSelectedSimulationVariables((prev) => {
         // 1. If user already has active selections that exist in the newly simulated states, preserve them!
@@ -1766,7 +1818,10 @@ export function useEditorEngine({
         let controller = animationControllerRef.current;
         if (!controller) {
           controller = new AnimationController();
-          controller.onStateChange((s) => setAnimationMode(s.mode));
+          controller.onStateChange((s) => {
+            setAnimationMode(s.mode);
+            setSyncedSimTime(s.currentTime);
+          });
           animationControllerRef.current = controller;
         }
         controller.setBindings(
@@ -1878,6 +1933,13 @@ export function useEditorEngine({
     setSweepState,
     sweepResults,
     setSweepResults,
+    ensembleConfig,
+    setEnsembleConfig,
+    ensembleResult,
+    setEnsembleResult,
+    syncedSimTime,
+    handleSelectEnsembleTime,
+    handleApplyWorstParams,
     simExperiment,
     setSimExperiment,
     experimentOverrides,

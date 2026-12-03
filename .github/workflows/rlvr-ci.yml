@@ -38,7 +38,9 @@ jobs:
   rlvr-ci:
     name: RLVR Verification & SDK Suite
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
+    env:
+      MS_WASM_OPT: fast
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +65,7 @@ jobs:
       - name: Build DSL Templates & RLVR Workspace Packages
         run: |
           pnpm --filter @modelscript/dsl run build:templates
-          npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/cad,@modelscript/modelica,@modelscript/spice,@modelscript/psse,@modelscript/mps,@modelscript/acsl,@modelscript/editor,@modelscript/cli
+          npx nx run-many -t build --parallel=4 --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/cad,@modelscript/modelica,@modelscript/spice,@modelscript/psse,@modelscript/mps,@modelscript/acsl,@modelscript/editor,@modelscript/cli
 
       - name: Run RLVR TypeScript Unit & Integration Tests (runtime, editor, cli, api)
         run: |

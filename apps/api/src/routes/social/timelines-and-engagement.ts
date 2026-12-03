@@ -7,6 +7,7 @@ import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
@@ -414,6 +415,12 @@ export function createTimelinesAndEngagementRouter(
       },
     },
     ({ req, params, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "Server-side bookmarks are disabled in Public-Database Mode; store bookmarks client-side.",
+        });
+        return;
+      }
       const userId = req.user!.id;
       const postId = params.id;
       const post = database.getPost(postId);
@@ -546,6 +553,12 @@ export function createTimelinesAndEngagementRouter(
       },
     },
     ({ req, params, body, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "In-database moderation reports are disabled in Public-Database Mode.",
+        });
+        return;
+      }
       const reporterId = req.user!.id;
       const postId = params.id;
       const { reason, details, forwardFederatedFlag, ruleIds, rule_ids, category } = body ?? {};
@@ -668,6 +681,12 @@ export function createTimelinesAndEngagementRouter(
       },
     },
     ({ req, body, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "In-database moderation reports are disabled in Public-Database Mode.",
+        });
+        return;
+      }
       const reporterId = req.user!.id;
       const { targetType, targetResourceId, postId, targetUserId, reason, details, ruleIds, rule_ids, category } =
         body ?? {};

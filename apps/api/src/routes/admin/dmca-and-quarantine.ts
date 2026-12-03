@@ -5,6 +5,7 @@ import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { moderatorAuth, type AdminRouteContext } from "./admin-helpers.js";
 
@@ -88,6 +89,12 @@ export function createDmcaAndQuarantineRouter({ database }: AdminRouteContext): 
       },
     },
     ({ req, body, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "In-database DMCA intake is disabled in Public-Database Mode; route takedowns externally.",
+        });
+        return;
+      }
       const { claimantName, claimantEmail, copyrightOwner, workDescription, infringingUrl, resourceType, resourceId } =
         body ?? {};
 

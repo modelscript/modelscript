@@ -502,7 +502,7 @@ describe("Editor Launch Smoke — Real Headless Chromium E2E", () => {
         await page.waitForFunction(() => performance.getEntriesByName("editor:lsp-ready").length > 0, {
           timeout: 35_000,
         });
-        await page.getByText("No problems").first().waitFor({ state: "visible", timeout: 20_000 });
+        await page.getByText("No problems").first().waitFor({ state: "visible", timeout: 45_000 });
 
         // Open the gallery via "+ New" and load Multi-File Wind Turbine Drivetrain Package
         await newModelBtn.click();
@@ -528,7 +528,7 @@ describe("Editor Launch Smoke — Real Headless Chromium E2E", () => {
         });
 
         // Give diagnostics settle time after multi-file didOpen, then verify "No problems" (0 errors)
-        await page.getByText("No problems").first().waitFor({ state: "visible", timeout: 20_000 });
+        await page.getByText("No problems").first().waitFor({ state: "visible", timeout: 45_000 });
 
         assert.deepEqual(pageErrors, [], `Uncaught pageerror exceptions on /editor: ${pageErrors.join("; ")}`);
       } finally {

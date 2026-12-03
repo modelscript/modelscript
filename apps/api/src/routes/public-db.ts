@@ -4,12 +4,15 @@ import { Router as createRouter, type Request, type Response, type Router } from
 import fs from "node:fs";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
+import { isEnterpriseEditionActive } from "../ee-loader.js";
+import { requireAuth } from "../middleware/auth-middleware.js";
+import { defaultGitHubSponsorsQuotaService } from "../services/hpc/github-sponsors-quota.js";
 import { publicErrorMessage } from "../util/http-error.js";
 import {
-  auditPublicDbClean,
   isPublicDbModeEnabled,
   resolvePublicDbIntervalHours,
   resolvePublicDbRetentionCount,
+  verifyPublicDbSafety,
 } from "../util/public-db-mode.js";
 
 function normalizeCdnBaseUrl(): string | null {
@@ -28,7 +31,7 @@ export function publicDbRouter(database: LibraryDatabase): Router {
     try {
       const enabled = isPublicDbModeEnabled();
       const snapshots = enabled ? database.listPublicDbSnapshots() : [];
-      const report = auditPublicDbClean(database.db);
+      const report = verifyPublicDbSafety(database.db);
       res.json({
         enabled,
         retentionDays: resolvePublicDbRetentionCount(),
@@ -148,6 +151,66 @@ export function publicDbRouter(database: LibraryDatabase): Router {
     res.setHeader("Content-Disposition", `attachment; filename="${baseName}"`);
     res.setHeader("Cache-Control", "public, max-age=3600");
     fs.createReadStream(filePath).pipe(res);
+  });
+
+  /**
+   * GET /api/v1/public-db/sponsors/quota
+   * Returns the authenticated user's active GitHub Sponsors HPC tier and monthly usage derived from public jobs.
+   */
+  router.get("/sponsors/quota", requireAuth, (req: Request, res: Response): void => {
+    const userId = req.user!.id;
+    const { tier } = defaultGitHubSponsorsQuotaService.getUserTier(database, userId);
+    const usage = defaultGitHubSponsorsQuotaService.getMonthlyUsageFromJobs(database, userId);
+    res.json({
+      edition: isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce",
+      tier: {
+        id: tier.id,
+        name: tier.name,
+        monthlyCpuSeconds: tier.monthlyCpuSeconds,
+        monthlyGpuSeconds: tier.monthlyGpuSeconds,
+        maxConcurrentJobs: tier.maxConcurrentJobs,
+        allowGpu: tier.allowGpu,
+      },
+      usage,
+      sponsorsUrl: process.env["MSX_SPONSORS_URL"]?.trim() || "https://github.com/sponsors/modelscript",
+      lastSyncAt: defaultGitHubSponsorsQuotaService.lastSyncAt,
+    });
+  });
+
+  /**
+   * POST /api/v1/public-db/sponsors/webhook
+   * GitHub Sponsors webhook handler (in-memory only; never writes sponsorship data to SQLite).
+   */
+  router.post("/sponsors/webhook", (req: Request, res: Response): void => {
+    const secret = process.env["GITHUB_SPONSORS_WEBHOOK_SECRET"]?.trim();
+    if (!secret) {
+      res.status(503).json({ error: "GitHub Sponsors webhook secret is not configured." });
+      return;
+    }
+
+    const reqWithRaw = req as Request & { rawBody?: Buffer | string | undefined };
+    const rawPayload = reqWithRaw.rawBody ?? JSON.stringify(req.body ?? {});
+    const signatureHeader = req.headers["x-hub-signature-256"] as string | undefined;
+
+    if (!defaultGitHubSponsorsQuotaService.verifyWebhookSignature(rawPayload, signatureHeader, secret)) {
+      res.status(401).json({ error: "Invalid GitHub Sponsors webhook signature." });
+      return;
+    }
+
+    if (req.headers["x-github-event"] === "ping") {
+      res.json({ ok: true, pong: true });
+      return;
+    }
+
+    const payload =
+      req.body && typeof req.body === "object"
+        ? (req.body as Record<string, unknown>)
+        : (JSON.parse(Buffer.isBuffer(rawPayload) ? rawPayload.toString("utf8") : rawPayload) as Record<
+            string,
+            unknown
+          >);
+    const result = defaultGitHubSponsorsQuotaService.applyWebhookEvent(payload);
+    res.json({ ok: true, ...result });
   });
 
   return router;

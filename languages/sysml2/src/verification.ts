@@ -8,17 +8,28 @@
  * full arithmetic sub-expressions (`+`, `-`, `*`, `/`, `%`, `^`, parentheses, functions).
  */
 
-import type { QueryDB } from "@modelscript/runtime";
+import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
 import {
+  collectExpressionIdentifiers,
   evaluateSysML2Constraint,
   evaluateSysML2Expression,
+  evaluateSysML2Value,
   extractAtomicComparisons,
   formatSysML2Expr,
   parseSysML2Expression,
+  type ConstraintVerdict,
   type EvaluatedConstraintOutcome,
+  type SysML2Env,
   type SysML2ExprAst,
 } from "./evaluator.js";
-import { RealSimplexSolver, parseLinearExpression } from "./real-simplex.js";
+import type { SysML2Value } from "./exact-value.js";
+import {
+  extractBodyResultExpressionText,
+  extractFeatureValueExpressionText,
+  SysML2ModelEvaluator,
+} from "./model-evaluator.js";
+import { getConstraintKind, resolveSatisfyingSubject, resolveSatisfyingTargetRequirement } from "./queries.js";
+import { parseLinearExpression, RealSimplexSolver } from "./real-simplex.js";
 
 export interface RequirementBlockSpec {
   name: string;
@@ -32,17 +43,24 @@ export interface RequirementBlockSpec {
 export interface RequirementEvaluationItem {
   name: string;
   satisfied: boolean;
+  verdict: ConstraintVerdict;
   vacuous: boolean;
   margin: number;
   violatedAtoms: string[];
   expression: string;
+  undecidedReason?: string | undefined;
+  bindings?: Record<string, SysML2Value> | undefined;
 }
 
 export interface SysML2VerificationReport {
   allSatisfied: boolean;
+  satisfiedCount: number;
+  violatedCount: number;
+  undecidedCount: number;
   minMargin: number;
   results: RequirementEvaluationItem[];
   violatedRequirements: string[];
+  undecidedRequirements: string[];
 }
 
 export interface CompoundConsistencyResult {
@@ -62,9 +80,9 @@ export interface CompoundConsistencyResult {
  */
 export function verifySysML2ConstraintBlock(
   constraintText: string,
-  env: Readonly<Record<string, number | boolean | string>> = {},
+  env: SysML2Env = {},
 ): EvaluatedConstraintOutcome & { ast: SysML2ExprAst } {
-  const ast = parseSysML2Expression(constraintText);
+  const ast = parseSysML2Expression(constraintText, true);
   const outcome = evaluateSysML2Constraint(ast, env);
   return {
     ...outcome,
@@ -72,26 +90,54 @@ export function verifySysML2ConstraintBlock(
   };
 }
 
+function collectBindingsForExpr(exprText: string, env: SysML2Env): Record<string, SysML2Value> {
+  const ast = parseSysML2Expression(exprText, true);
+  const ids = collectExpressionIdentifiers(ast);
+  const bindings: Record<string, SysML2Value> = {};
+  for (const id of ids) {
+    const v = evaluateSysML2Value({ kind: "Identifier", name: id }, env);
+    if (v.kind !== "undecided") {
+      bindings[id] = v;
+    }
+  }
+  return bindings;
+}
+
 /**
  * Evaluates a collection of SysML v2 requirement constraint specifications against `env`.
- * Supports `assume constraint` preconditions (if an assumption evaluates to false, the
- * requirement is vacuously satisfied).
+ * Supports 3-valued `assume constraint` preconditions:
+ * - assumption violated -> satisfied (vacuous)
+ * - assumption undecided & requirement satisfied -> satisfied
+ * - assumption undecided & requirement violated -> undecided
  */
 export function verifySysML2Requirements(
   requirements: readonly RequirementBlockSpec[],
-  env: Readonly<Record<string, number | boolean | string>> = {},
+  env: SysML2Env = {},
 ): SysML2VerificationReport {
   const results: RequirementEvaluationItem[] = [];
   const violatedRequirements: string[] = [];
+  const undecidedRequirements: string[] = [];
+  let satisfiedCount = 0;
+  let violatedCount = 0;
+  let undecidedCount = 0;
   let minMargin = Infinity;
 
   for (const req of requirements) {
+    let assumeVerdict: ConstraintVerdict = "satisfied";
+    let assumeMargin = Infinity;
+    let assumeReason: string | undefined;
+
     if (req.assumption) {
       const assumeRes = evaluateSysML2Constraint(req.assumption, env);
-      if (!assumeRes.satisfied) {
+      assumeVerdict = assumeRes.verdict;
+      assumeMargin = assumeRes.margin;
+      assumeReason = assumeRes.undecidedReason;
+      if (assumeVerdict === "violated") {
+        satisfiedCount++;
         results.push({
           name: req.name,
           satisfied: true,
+          verdict: "satisfied",
           vacuous: true,
           margin: Math.max(-assumeRes.margin, 0),
           violatedAtoms: [],
@@ -102,27 +148,59 @@ export function verifySysML2Requirements(
     }
 
     const outcome = evaluateSysML2Constraint(req.constraint, env);
-    if (outcome.margin < minMargin) {
+    let finalVerdict: ConstraintVerdict = outcome.verdict;
+    let undecidedReason = outcome.undecidedReason;
+
+    if (assumeVerdict === "undecided") {
+      if (outcome.verdict === "violated") {
+        finalVerdict = "undecided";
+        undecidedReason = assumeReason ?? "Assumption is undecided";
+      } else if (outcome.verdict === "undecided") {
+        finalVerdict = "undecided";
+        undecidedReason = assumeReason ?? outcome.undecidedReason;
+      }
+    }
+
+    if (finalVerdict !== "undecided" && outcome.margin < minMargin) {
       minMargin = outcome.margin;
     }
-    if (!outcome.satisfied) {
-      violatedRequirements.push(req.name);
+    if (assumeVerdict === "satisfied" && assumeMargin < minMargin && req.assumption) {
+      // keep minMargin numeric
     }
+
+    const bindings = collectBindingsForExpr(req.constraint, env);
+    if (finalVerdict === "satisfied") {
+      satisfiedCount++;
+    } else if (finalVerdict === "violated") {
+      violatedCount++;
+      violatedRequirements.push(req.name);
+    } else {
+      undecidedCount++;
+      undecidedRequirements.push(req.name);
+    }
+
     results.push({
       name: req.name,
-      satisfied: outcome.satisfied,
+      satisfied: finalVerdict === "satisfied",
+      verdict: finalVerdict,
       vacuous: false,
-      margin: outcome.margin,
-      violatedAtoms: outcome.violatedAtoms,
+      margin: finalVerdict === "undecided" ? 0 : outcome.margin,
+      violatedAtoms: finalVerdict === "violated" ? outcome.violatedAtoms : [],
       expression: req.constraint,
+      ...(undecidedReason ? { undecidedReason } : {}),
+      ...(Object.keys(bindings).length > 0 ? { bindings } : {}),
     });
   }
 
   return {
-    allSatisfied: violatedRequirements.length === 0,
-    minMargin: results.length === 0 ? 0 : minMargin,
+    allSatisfied: violatedRequirements.length === 0 && undecidedRequirements.length === 0,
+    satisfiedCount,
+    violatedCount,
+    undecidedCount,
+    minMargin: results.length === 0 || minMargin === Infinity ? 0 : minMargin,
     results,
     violatedRequirements,
+    undecidedRequirements,
   };
 }
 
@@ -318,6 +396,7 @@ function linearizeAst(
       return null;
     }
     case "ConditionalExpr":
+    default:
       return null;
   }
 }
@@ -514,4 +593,245 @@ export function verifyQueryDbConstraints(
     });
   }
   return verifySysML2Requirements(specs, env);
+}
+
+export interface SatisfactionTraceItem {
+  symbol: SymbolEntry;
+  expression: string;
+  verdict: ConstraintVerdict;
+  bindings: Record<string, SysML2Value>;
+  reason?: string | undefined;
+}
+
+export interface SatisfactionClaimReport {
+  claimSymbol: SymbolEntry;
+  requirementSymbol: SymbolEntry | null;
+  requirementName: string;
+  subjectSymbol: SymbolEntry | null;
+  subjectName: string;
+  negated: boolean;
+  verdict: ConstraintVerdict;
+  vacuous: boolean;
+  traces: SatisfactionTraceItem[];
+}
+
+function isNegatedSatisfySymbol(db: QueryDB, entry: SymbolEntry): boolean {
+  if (entry.metadata?.["isNegated"] === true || entry.metadata?.["isNegated"] === "true") {
+    return true;
+  }
+  const txt = db.cstText(entry.startOffset, entry.endOffset, entry) ?? "";
+  return /^\s*(?:assert\s+)?not\s+satisfy\b/i.test(txt);
+}
+
+function resolveSatisfyTargetFallback(
+  db: QueryDB,
+  evaluator: SysML2ModelEvaluator,
+  entry: SymbolEntry,
+): SymbolEntry | null {
+  const direct = resolveSatisfyingTargetRequirement(db, entry);
+  if (direct) return direct;
+  const txt = db.cstText(entry.startOffset, entry.endOffset, entry) ?? "";
+  const header = txt.split(/[={;]/)[0] ?? "";
+  const m = header.match(
+    /satisfy\s+(?:requirement\s*(?:[A-Za-z_][A-Za-z0-9_]*\s*)?:\s*)?([A-Za-z_][A-Za-z0-9_:]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)/,
+  );
+  if (m) {
+    return evaluator.resolveQualified(m[1]!, entry.parentId);
+  }
+  return null;
+}
+
+function evalRequirementTree(
+  evaluator: SysML2ModelEvaluator,
+  reqSym: SymbolEntry,
+  subjectSym: SymbolEntry | null,
+  featuringStack: SymbolEntry[],
+  inheritedAliases: Map<string, SymbolEntry>,
+  visitedReqIds: Set<number>,
+): { verdict: ConstraintVerdict; vacuous: boolean; traces: SatisfactionTraceItem[] } {
+  if (visitedReqIds.has(reqSym.id)) {
+    return { verdict: "undecided", vacuous: false, traces: [] };
+  }
+  visitedReqIds.add(reqSym.id);
+
+  const db = evaluator.db;
+  const chain = evaluator.collectTypeChain(reqSym);
+  const localAliases = new Map<string, SymbolEntry>(inheritedAliases);
+  for (const cls of chain) {
+    for (const child of db.childrenOf(cls.id)) {
+      if (child.ruleName === "SubjectUsage" && child.name && subjectSym) {
+        localAliases.set(child.name, subjectSym);
+      }
+    }
+  }
+  const nextFeaturing = [...featuringStack, reqSym, ...chain.filter((c) => c.id !== reqSym.id)];
+
+  const assumeNodes: { node: SymbolEntry; owner: SymbolEntry }[] = [];
+  const requireNodes: { node: SymbolEntry; owner: SymbolEntry }[] = [];
+  const seenNames = new Set<string>();
+
+  for (const cls of chain) {
+    for (const child of db.childrenOf(cls.id)) {
+      if (child.ruleName !== "RequirementConstraintUsage") continue;
+      const cKind = getConstraintKind(db, child);
+      if (child.name && child.name !== "<anonymous>" && child.name !== child.ruleName) {
+        if (seenNames.has(child.name)) continue;
+        seenNames.add(child.name);
+      }
+      if (cKind === "assume") assumeNodes.push({ node: child, owner: cls });
+      else requireNodes.push({ node: child, owner: cls });
+    }
+  }
+
+  let assumeVerdict: ConstraintVerdict = "satisfied";
+  for (const { node } of assumeNodes) {
+    const expr = extractBodyResultExpressionText(db, node);
+    if (!expr) continue;
+    const res = evaluator.evaluateConstraintExpression(expr, node, undefined, nextFeaturing, localAliases);
+    if (res.verdict === "violated") {
+      visitedReqIds.delete(reqSym.id);
+      return { verdict: "satisfied", vacuous: true, traces: [] };
+    }
+    if (res.verdict === "undecided") {
+      assumeVerdict = "undecided";
+    }
+  }
+
+  const traces: SatisfactionTraceItem[] = [];
+  let hasViolated = false;
+  let hasUndecided = false;
+
+  if (requireNodes.length === 0) {
+    hasUndecided = true;
+  }
+
+  for (const { node } of requireNodes) {
+    const nodeTxt = db.cstText(node.startOffset, node.endOffset, node) ?? "";
+    const isPlainConstraint = /^\s*(?:require\s+)?constraint\b/i.test(nodeTxt);
+
+    if (!isPlainConstraint) {
+      // Check if this references a named RequirementDefinition / RequirementUsage (`require ladenLimit { in w = unit; }`)
+      const refChild = db.childrenOf(node.id).find((c) => c.ruleName === "OwnedReferenceSubsetting" && c.name);
+      const header = nodeTxt.split(/[={;]/)[0] ?? "";
+      const refMatch = header.match(/^\s*(?:require\s+(?:requirement\s+)?)?([A-Za-z_][A-Za-z0-9_:]*)/);
+      const refName = refChild?.name ?? refMatch?.[1];
+      const targetReq = refName ? evaluator.resolveQualified(refName, node.parentId) : null;
+      if (targetReq && (targetReq.ruleName === "RequirementDefinition" || targetReq.ruleName === "RequirementUsage")) {
+        const subAliases = new Map(localAliases);
+        let subSubject = subjectSym;
+        for (const paramChild of db.childrenOf(node.id)) {
+          const valExpr = extractFeatureValueExpressionText(db, paramChild);
+          if (paramChild.name && valExpr) {
+            const boundSym = localAliases.get(valExpr) ?? evaluator.resolveQualified(valExpr, node.parentId);
+            if (boundSym) {
+              subAliases.set(paramChild.name, boundSym);
+              subSubject = boundSym;
+            }
+          }
+        }
+        const subRes = evalRequirementTree(
+          evaluator,
+          targetReq,
+          subSubject,
+          [...nextFeaturing, node],
+          subAliases,
+          visitedReqIds,
+        );
+        traces.push(...subRes.traces);
+        if (subRes.verdict === "violated") hasViolated = true;
+        else if (subRes.verdict === "undecided") hasUndecided = true;
+        continue;
+      }
+    }
+
+    const bodyExpr = extractBodyResultExpressionText(db, node);
+    if (bodyExpr) {
+      const res = evaluator.evaluateConstraintExpression(bodyExpr, node, undefined, nextFeaturing, localAliases);
+      traces.push({
+        symbol: node,
+        expression: bodyExpr,
+        verdict: res.verdict,
+        bindings: res.bindings,
+        ...(res.reason ? { reason: res.reason } : {}),
+      });
+      if (res.verdict === "violated") hasViolated = true;
+      else if (res.verdict === "undecided") hasUndecided = true;
+    } else {
+      hasUndecided = true;
+    }
+  }
+
+  visitedReqIds.delete(reqSym.id);
+  let verdict: ConstraintVerdict = hasViolated ? "violated" : hasUndecided ? "undecided" : "satisfied";
+  if (assumeVerdict === "undecided" && verdict === "violated") {
+    verdict = "undecided";
+  }
+  return { verdict, vacuous: false, traces };
+}
+
+/**
+ * Verifies a single `SatisfyRequirementUsage` (`satisfy R by x;`, `not satisfy R by x;`,
+ * or `satisfy requirement : R by x;`) with recursive subject-bound evaluation.
+ */
+export function verifySingleSatisfactionClaim(
+  db: QueryDB,
+  claimSymbol: SymbolEntry,
+  evaluator = new SysML2ModelEvaluator(db),
+): SatisfactionClaimReport {
+  const reqSym = resolveSatisfyTargetFallback(db, evaluator, claimSymbol);
+  let subjectSym = resolveSatisfyingSubject(db, claimSymbol);
+  if (!subjectSym && claimSymbol.parentId !== null) {
+    const parent = db.symbol(claimSymbol.parentId);
+    if (parent && parent.ruleName !== "Package" && parent.ruleName !== "LibraryPackage") {
+      subjectSym = parent;
+    }
+  }
+  const negated = isNegatedSatisfySymbol(db, claimSymbol);
+
+  if (!reqSym) {
+    return {
+      claimSymbol,
+      requirementSymbol: null,
+      requirementName: claimSymbol.name || "<unknown>",
+      subjectSymbol: subjectSym ?? null,
+      subjectName: subjectSym?.name ?? "<unbound>",
+      negated,
+      verdict: "undecided",
+      vacuous: false,
+      traces: [],
+    };
+  }
+
+  const res = evalRequirementTree(evaluator, reqSym, subjectSym ?? null, [], new Map(), new Set());
+  let finalVerdict = res.verdict;
+  if (negated) {
+    if (finalVerdict === "satisfied") finalVerdict = "violated";
+    else if (finalVerdict === "violated") finalVerdict = "satisfied";
+  }
+
+  return {
+    claimSymbol,
+    requirementSymbol: reqSym,
+    requirementName: evaluator.getQualifiedName(reqSym) || reqSym.name,
+    subjectSymbol: subjectSym ?? null,
+    subjectName: subjectSym?.name ?? "<unbound>",
+    negated,
+    verdict: finalVerdict,
+    vacuous: res.vacuous,
+    traces: res.traces,
+  };
+}
+
+/**
+ * Evaluates all `satisfy` claims in `db` using recursive subject-bound evaluation.
+ */
+export function verifySatisfactionClaims(db: QueryDB): SatisfactionClaimReport[] {
+  const evaluator = new SysML2ModelEvaluator(db);
+  const claims: SatisfactionClaimReport[] = [];
+  for (const sym of db.allEntries()) {
+    if (sym.resourceId?.startsWith("sysml2://stdlib/")) continue;
+    if (sym.ruleName !== "SatisfyRequirementUsage") continue;
+    claims.push(verifySingleSatisfactionClaim(db, sym, evaluator));
+  }
+  return claims;
 }

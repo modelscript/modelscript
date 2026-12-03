@@ -8,6 +8,7 @@ import { registerMagicDrawTools } from "./magicdraw-tools.js";
 import { PolyglotMcpHost } from "./polyglot-server.js";
 import { registerResources } from "./resources.js";
 import { withSandbox } from "./sandbox.js";
+import { registerSysmlVerificationTools } from "./sysml-verification-tools.js";
 import { registerTools } from "./tools.js";
 import { runWithWorkspaceRoot } from "./tools/shared.js";
 import type { ServerContext } from "./types.js";
@@ -139,6 +140,7 @@ export function createModelScriptMcpServer(ctx: ServerContext, options?: CreateM
   registerMagicDrawTools(server, ctx);
   registerUqTools(server, ctx);
   registerAdvancedAlgorithmTools(server, ctx);
+  registerSysmlVerificationTools(server, ctx);
   registerResources(server, ctx);
 
   return server;

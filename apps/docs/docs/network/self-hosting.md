@@ -9,19 +9,57 @@ ModelScript Network can be deployed as an independent federated instance, a publ
 
 ---
 
+## Deployment Modes (Local, Federated, Commercial, Flagship)
+
+| Mode                                        |   `MSX_EDITION`    | `DEPLOYMENT_PRESET` | Auth & Database Privacy                                                                                                                    | Federation (ActivityPub S2S)    | Server-Side HPC                                                                                                                                                                           |
+| :------------------------------------------ | :----------------: | :-----------------: | :----------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local** _(Dev / Workstation)_             | `ce` / `ee` / `fe` |       `local`       | Local dev auto-auth (in non-production), embedded SQLite WAL                                                                               | Disabled                        | Browser WASM always; server-side HPC available locally in dev (`ee`/`fe`) or disabled under `ce`                                                                                          |
+| **Federated** _(Self-Hosted CE)_            |        `ce`        |     `federated`     | Private instance DB (password + TOTP/2FA + OAuth), `invite_only`                                                                           | Open ActivityPub S2S            | **Disabled (`501`)** — browser WASM simulation only; `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/hpc`, `/api/v1/simulate`, `/api/v1/physics`, `/api/v1/jobs`, `/api/v1/billing` return `501` |
+| **Commercial** _(Enterprise EE)_            |        `ee`        |    `enterprise`     | Private DB, SAML/OIDC SSO, Org RBAC, compliance audit logs (`audit.db`), `domain_allowlist`                                                | Disabled (air-gapped) or custom | **Licensed EE** (`MSX_LICENSE_KEY` with `slurm_hpc`): Slurm / PBS / KubeRay / K8s / sidecar + Stripe & org credit wallets                                                                 |
+| **Flagship** _(`modelscript.org` / `.net`)_ |        `fe`        |     `flagship`      | **Public Zero-PII DB** (OAuth2 only, HKDF-derived actor keys, daily verified `.db.gz` + `.sha256` snapshots, no `audit.db`/`analytics.db`) | Open ActivityPub S2S            | **GitHub Sponsors Quotas** (zero free server-side HPC; `$0`/free uses browser WASM; paid Sponsors unlock CPU/GPU via `slurm_hpc` license)                                                 |
+
+---
+
 ## Deployment Architecture Profiles
 
 ModelScript Network offers targeted deployment profiles to match your infrastructure sizing and operational goals:
 
-| Deployment File / Profile                        | Active Containers                                      | Target Use Case                                                                 | Database Engine                     | Min. RAM   |
-| :----------------------------------------------- | :----------------------------------------------------- | :------------------------------------------------------------------------------ | :---------------------------------- | :--------- |
-| **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                       | **Recommended** self-hosted federated node (homelab, university, lab VPS)       | **SQLite WAL only**                 | **1–2 GB** |
-| **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`           | Federated research lab with live IoT simulation telemetry streaming             | SQLite WAL + TimescaleDB            | 4 GB       |
-| **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                           | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO)  | SQLite WAL (embedded)               | 2–4 GB     |
-| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
-| **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                  | Zero-config demo with ephemeral `trycloudflare.com` URL                         | SQLite WAL only                     | 1.5 GB     |
+| Deployment File / Profile                        | Active Containers                                                        | Target Use Case                                                                 | Database Engine                               | Min. RAM   |
+| :----------------------------------------------- | :----------------------------------------------------------------------- | :------------------------------------------------------------------------------ | :-------------------------------------------- | :--------- |
+| **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                                         | **Recommended** self-hosted federated node (homelab, university, lab VPS)       | **SQLite WAL only**                           | **1–2 GB** |
+| **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`                             | Federated research lab with live IoT simulation telemetry streaming             | SQLite WAL + TimescaleDB                      | 4 GB       |
+| **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                                             | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO)  | SQLite WAL (embedded)                         | 2–4 GB     |
+| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`, `MSX_EDITION=fe`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing | SQLite WAL (+ daily public `.db.gz` snapshot) | 4–8 GB     |
+| **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                                    | Zero-config demo with ephemeral `trycloudflare.com` URL                         | SQLite WAL only                               | 1.5 GB     |
 
 _(Add `--profile tunnel` to either `docker-compose.federated.yml` or `docker-compose.yml` to enable Cloudflare Zero Trust Tunnel ingress; add `--profile historian` with `ENABLE_TIMESCALE=true ENABLE_MQTT=true` to enable TimescaleDB + Mosquitto, or `--profile sim-sandbox` on `docker-compose.yml` for the isolated `sim-runner` simulation sidecar.)_
+
+---
+
+## Environment Variables by Deployment Mode
+
+### Local (Workstation Development)
+
+- `DEPLOYMENT_PRESET=local`, `NODE_ENV=development`
+- Optional `MSX_EDITION=ce | ee | fe` (leave unset for `ee` when `ee/` is present; set `MSX_EDITION=fe` with `MSX_MASTER_KEY` to test Flagship Public-Database Mode locally)
+- Optional `HPC_BACKEND=local | sidecar | slurm | slurm-rest`
+
+### Federated (`MSX_EDITION=ce`)
+
+- **Required:** `MSX_EDITION=ce`, `DEPLOYMENT_PRESET=federated`, `PUBLIC_DOMAIN`, `PUBLIC_URL`, `JWT_SECRET`, `AUDIT_HMAC_SECRET`
+- **Optional:** `TOTP_ENCRYPTION_KEY`, `AUTO_SEED_ADMIN=true`, `ADMIN_INIT_USERNAME`, `ADMIN_INIT_PASSWORD`, `CLOUDFLARE_TUNNEL_TOKEN`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET`, `ENABLE_TIMESCALE=true` + `TIMESCALE_PASSWORD` + `ENABLE_MQTT=true`
+
+### Commercial / Enterprise (`MSX_EDITION=ee`)
+
+- **Required:** `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `MSX_LICENSE_KEY`, `JWT_SECRET`, `TOTP_ENCRYPTION_KEY`, `BOT_SECRET_ENCRYPTION_KEY`, `AUDIT_HMAC_SECRET`
+- **SSO / Compliance (optional):** `DEPLOYMENT_PRESET=enterprise`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `MSX_ATTESTATION_PRIVATE_KEY`
+- **HPC & Stripe Billing (optional):** `HPC_BACKEND=sidecar | slurm | slurm-rest | pbs | kuberay | k8s-indexed-job`, `SIM_SIDECAR_URL`, `SIM_SIDECAR_TOKEN`, `SLURM_REST_URL`, `SLURM_USER`, `SLURM_JWT_TOKEN`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`
+
+### Flagship (`MSX_EDITION=fe`)
+
+- **Required:** `MSX_EDITION=fe`, `DEPLOYMENT_PRESET=flagship`, `MSX_LICENSE_ENFORCE=true`, `MSX_LICENSE_KEY`, `MSX_MASTER_KEY` (`>= 32` chars for HKDF actor keys — back up securely), `JWT_SECRET`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (OAuth2-only user sign-in)
+- **Public DB & Snapshots:** `MSX_PUBLIC_DB_STRICT=true`, `MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT=true`, `MSX_PUBLIC_DB_RETENTION_DAYS=7`, `MSX_PUBLIC_DB_INTERVAL_HOURS=24`, `MSX_PUBLIC_DB_CDN_BASE_URL`, `MSX_PUBLIC_DB_S3_PREFIX=public-snapshots`, `MSX_AUDIT_STDOUT=true`
+- **GitHub Sponsors HPC Quotas:** `GITHUB_SPONSORS_TOKEN`, `GITHUB_SPONSORS_LOGIN`, `GITHUB_SPONSORS_WEBHOOK_SECRET`, `MSX_SPONSORS_URL`, `MSX_SPONSOR_TIERS_JSON`, `HPC_BACKEND=sidecar`, `SIM_SIDECAR_URL`, `SIM_SIDECAR_TOKEN`
 
 ---
 
@@ -64,6 +102,7 @@ PUBLIC_DOMAIN=hub.mycompany.org
 PUBLIC_URL=https://hub.mycompany.org
 NODE_ENV=production
 JWT_SECRET=generate-with-openssl-rand-hex-32
+AUDIT_HMAC_SECRET=generate-with-openssl-rand-hex-32
 
 # Cloudflare Tunnel (optional for zero-port ingress; leave blank for direct Caddy ACME)
 CLOUDFLARE_TUNNEL_TOKEN=
@@ -96,7 +135,7 @@ docker compose -f docker-compose.federated.yml --profile historian up -d
 #### Option C: Hardened Enterprise Intranet Appliance (Air-Gapped EE)
 
 ```bash
-MSX_LICENSE_KEY=msx_lic_... JWT_SECRET=$(openssl rand -hex 32) \
+MSX_LICENSE_KEY=msx_lic_... JWT_SECRET=$(openssl rand -hex 32) AUDIT_HMAC_SECRET=$(openssl rand -hex 32) \
   docker compose -f ee/deploy/docker-compose.yml up -d
 ```
 

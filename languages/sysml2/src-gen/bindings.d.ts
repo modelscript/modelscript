@@ -1460,405 +1460,456 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  RootNamespace = 177,
-  PackageBodyElement = 178,
-  _PackageBodyElement = 178,
-  Identification = 179,
-  _Identification = 179,
-  RelationshipBody = 180,
-  _RelationshipBody = 180,
-  VisibilityIndicator = 181,
-  OptVisibility = 182,
-  _OptVisibility = 182,
-  OptEmptySuccession = 183,
-  _OptEmptySuccession = 183,
-  OptPrefixMetadataMembers = 184,
-  _OptPrefixMetadataMembers = 184,
-  OptUsageModifiers = 185,
-  _OptUsageModifiers = 185,
-  OptFrom = 186,
-  _OptFrom = 186,
-  Dependency = 187,
-  Annotation = 188,
-  OwnedAnnotation = 189,
-  AnnotatingMember = 190,
-  AnnotatingElement = 191,
-  _AnnotatingElement = 191,
-  Comment = 192,
-  Documentation = 193,
-  TextualRepresentation = 194,
-  OptShortName = 195,
-  _OptShortName = 195,
-  PrefixMetadataAnnotation = 196,
-  PrefixMetadataMember = 197,
-  PrefixMetadataUsage = 198,
-  OptMetadataDecl = 199,
-  _OptMetadataDecl = 199,
-  MetadataUsage = 200,
-  MetadataTyping = 201,
-  MetadataBody = 202,
-  _MetadataBody = 202,
-  MetadataBodyUsageMember = 203,
-  OptRef = 204,
-  _OptRef = 204,
-  MetadataBodyUsage = 205,
-  MetadataDefinition = 206,
-  Package = 207,
-  LibraryPackage = 208,
-  PackageBody = 209,
-  _PackageBody = 209,
-  PackageMember = 210,
-  ElementFilterMember = 211,
-  AliasMember = 212,
-  ImportPrefix = 213,
-  _ImportPrefix = 213,
-  Import = 214,
-  MembershipImport = 215,
-  ImportedMembership = 216,
-  _ImportedMembership = 216,
-  NamespaceImport = 217,
-  ImportedNamespace = 218,
-  _ImportedNamespace = 218,
-  FilterPackage = 219,
-  FilterPackageImport = 220,
-  FilterPackageMembershipImport = 221,
-  FilterPackageNamespaceImport = 222,
-  FilterPackageMember = 223,
-  DefinitionElement = 224,
-  _DefinitionElement = 224,
-  UsageElement = 225,
-  _UsageElement = 225,
-  NonOccurrenceUsageElement = 226,
-  _NonOccurrenceUsageElement = 226,
-  OccurrenceUsageElement = 227,
-  _OccurrenceUsageElement = 227,
-  StructureUsageElement = 228,
-  _StructureUsageElement = 228,
-  BehaviorUsageElement = 229,
-  _BehaviorUsageElement = 229,
-  SubclassificationPart = 230,
-  _SubclassificationPart = 230,
-  OwnedSubclassification = 231,
-  FeatureDeclaration = 232,
-  _FeatureDeclaration = 232,
-  FeatureSpecializationPart = 233,
-  _FeatureSpecializationPart = 233,
-  MultiplicityPart = 234,
-  _MultiplicityPart = 234,
-  FeatureSpecialization = 235,
-  _FeatureSpecialization = 235,
-  Typings = 236,
-  _Typings = 236,
-  Subsettings = 237,
-  _Subsettings = 237,
-  References = 238,
-  _References = 238,
-  Crosses = 239,
-  _Crosses = 239,
-  Redefinitions = 240,
-  _Redefinitions = 240,
-  FeatureTyping = 241,
-  OwnedFeatureTyping = 242,
-  OwnedSubsetting = 243,
-  OwnedReferenceSubsetting = 244,
-  OwnedCrossSubsetting = 245,
-  OwnedRedefinition = 246,
-  OwnedMultiplicity = 247,
-  MultiplicityRange = 248,
-  MultiplicityExpressionMember = 249,
-  Definition = 250,
-  _Definition = 250,
-  DefinitionBody = 251,
-  _DefinitionBody = 251,
-  DefinitionBodyItem = 252,
-  _DefinitionBodyItem = 252,
-  DefinitionMember = 253,
-  VariantUsageMember = 254,
-  NonOccurrenceUsageMember = 255,
-  OccurrenceUsageMember = 256,
-  UsageModifier = 257,
-  _usage_modifier = 257,
-  UsageDeclaration = 258,
-  _UsageDeclaration = 258,
-  UsageCompletion = 259,
-  _UsageCompletion = 259,
-  Usage = 260,
-  _Usage = 260,
-  ValuePart = 261,
-  _ValuePart = 261,
-  FeatureValue = 262,
-  DefaultReferenceUsage = 263,
-  ReferenceUsage = 264,
-  AttributeDefinition = 265,
-  AttributeUsage = 266,
-  EnumerationDefinition = 267,
-  EnumerationBody = 268,
-  _EnumerationBody = 268,
-  EnumerationUsageMember = 269,
-  EnumeratedValue = 270,
-  EnumerationUsage = 271,
-  OccurrenceDefinition = 272,
-  OccurrenceUsage = 273,
-  ItemDefinition = 274,
-  ItemUsage = 275,
-  PartDefinition = 276,
-  PartUsage = 277,
-  PortDefinition = 278,
-  PortUsage = 279,
-  ConjugatedPortTyping = 280,
-  ConnectorEndMember = 281,
-  OptConnectorEndName = 282,
-  _OptConnectorEndName = 282,
-  ConnectorEnd = 283,
-  ConnectionDefinition = 284,
-  ConnectionUsage = 285,
-  ConnectorPart = 286,
-  _ConnectorPart = 286,
-  BinaryConnectorPart = 287,
-  _BinaryConnectorPart = 287,
-  NaryConnectorPart = 288,
-  _NaryConnectorPart = 288,
-  BindingConnectorAsUsage = 289,
-  OptSuccessionDecl = 290,
-  _OptSuccessionDecl = 290,
-  SuccessionAsUsage = 291,
-  InterfaceDefinition = 292,
-  InterfaceUsage = 293,
-  AllocationDefinition = 294,
-  AllocationUsage = 295,
-  FlowDefinition = 296,
-  FlowUsage = 297,
-  SuccessionFlowUsage = 298,
-  PayloadFeatureMember = 299,
-  PayloadFeature = 300,
-  FlowEndMember = 301,
-  OptRefSubDot = 302,
-  _OptRefSubDot = 302,
-  FlowEnd = 303,
-  FlowFeatureMember = 304,
-  FlowFeature = 305,
-  ActionDefinition = 306,
-  ActionBody = 307,
-  _ActionBody = 307,
-  ActionBodyItem = 308,
-  _ActionBodyItem = 308,
-  EmptySuccessionMember = 309,
-  MultiplicitySourceEnd = 310,
-  ActionNodeMember = 311,
-  OptActionPrefix = 312,
-  _OptActionPrefix = 312,
-  ActionNode = 313,
-  _ActionNode = 313,
-  IfNode = 314,
-  ActionBodyParameter = 315,
-  WhileLoopNode = 316,
-  ForLoopNode = 317,
-  ForVariableDeclaration = 318,
-  ControlNode = 319,
-  MergeNode = 320,
-  DecisionNode = 321,
-  JoinNode = 322,
-  ForkNode = 323,
-  ActionUsage = 324,
-  AcceptActionNode = 325,
-  SendActionNode = 326,
-  AssignActionNode = 327,
-  PerformActionUsage = 328,
-  CalculationDefinition = 329,
-  CalculationBody = 330,
-  _CalculationBody = 330,
-  ParameterList = 331,
-  _ParameterList = 331,
-  ParameterMember = 332,
-  ReturnParameterMember = 333,
-  ResultExpressionMember = 334,
-  CalculationUsage = 335,
-  ConstraintDefinition = 336,
-  ConstraintUsage = 337,
-  AssertConstraintUsage = 338,
-  RequirementDefinition = 339,
-  RequirementBody = 340,
-  _RequirementBody = 340,
-  RequirementBodyItem = 341,
-  _RequirementBodyItem = 341,
-  SubjectMember = 342,
-  SubjectUsage = 343,
-  RequirementConstraintMember = 344,
-  RequirementConstraintUsage = 345,
-  ActorMember = 346,
-  ActorUsage = 347,
-  StakeholderMember = 348,
-  StakeholderUsage = 349,
-  RequirementUsage = 350,
-  SatisfyRequirementUsage = 351,
-  ConcernDefinition = 352,
-  ConcernUsage = 353,
-  CaseDefinition = 354,
-  CaseBody = 355,
-  _CaseBody = 355,
-  CaseUsage = 356,
-  AnalysisCaseDefinition = 357,
-  AnalysisCaseUsage = 358,
-  VerificationCaseDefinition = 359,
-  VerificationCaseUsage = 360,
-  VerificationBody = 361,
-  _VerificationBody = 361,
-  VerificationBodyItem = 362,
-  _VerificationBodyItem = 362,
-  VerifyRequirementUsageMember = 363,
-  VerifyRequirementUsage = 364,
-  ObjectiveMember = 365,
-  ObjectiveRequirementUsage = 366,
-  UseCaseDefinition = 367,
-  UseCaseUsage = 368,
-  IncludeUseCaseUsage = 369,
-  StateDefinition = 370,
-  StateBodyItem = 371,
-  _StateBodyItem = 371,
-  EntryActionMember = 372,
-  DoActionMember = 373,
-  ExitActionMember = 374,
-  StateActionUsage = 375,
-  StateUsage = 376,
-  ExhibitStateUsage = 377,
-  TransitionUsageMember = 378,
-  TransitionUsage = 379,
-  ViewDefinition = 380,
-  ViewUsage = 381,
-  ViewpointDefinition = 382,
-  ViewpointUsage = 383,
-  RenderingDefinition = 384,
-  RenderingUsage = 385,
-  OwnedExpressionMember = 386,
-  OwnedExpression = 387,
-  Expression = 388,
-  _Expression = 388,
-  OwnedExpressionReference = 389,
-  ConditionalExpression = 390,
-  NullCoalescingTail = 391,
-  _NullCoalescingTail = 391,
-  NullCoalescingExpression = 392,
-  ImpliesExpressionReference = 393,
-  ImpliesExpressionMember = 394,
-  ImpliesTail = 395,
-  _ImpliesTail = 395,
-  ImpliesExpression = 396,
-  OrExpressionReference = 397,
-  OrExpressionMember = 398,
-  OrTail = 399,
-  _OrTail = 399,
-  OrExpression = 400,
-  XorExpressionReference = 401,
-  XorExpressionMember = 402,
-  XorTail = 403,
-  _XorTail = 403,
-  XorExpression = 404,
-  AndTail = 405,
-  _AndTail = 405,
-  AndExpression = 406,
-  EqualityExpressionReference = 407,
-  EqualityExpressionMember = 408,
-  EqualityExpression = 409,
-  EqualityOperator = 410,
-  ClassificationExpression = 411,
-  ClassificationTestOperator = 412,
-  MetadataReference = 413,
-  TypeReferenceMember = 414,
-  TypeResultMember = 415,
-  TypeReference = 416,
-  ReferenceTyping = 417,
-  RelationalExpression = 418,
-  RelationalOperator = 419,
-  RangeExpression = 420,
-  AdditiveExpression = 421,
-  AdditiveOperator = 422,
-  MultiplicativeExpression = 423,
-  MultiplicativeOperator = 424,
-  ExponentiationExpression = 425,
-  ExponentiationOperator = 426,
-  UnaryExpression = 427,
-  UnaryOperator = 428,
-  ExtentExpression = 429,
-  PostfixOperation = 430,
-  _postfix_operation = 430,
-  LitOrRef = 431,
-  _LitOrRef = 431,
-  MeasurementExpression = 432,
-  UnitExpression = 433,
-  _UnitExpression = 433,
-  UnitBinaryExpression = 434,
-  UnitExponentExpression = 435,
-  UnitPrimaryExpression = 436,
-  _UnitPrimaryExpression = 436,
-  PrimaryExpression = 437,
-  FunctionReferenceExpression = 438,
-  FunctionReferenceMember = 439,
-  FunctionReference = 440,
-  FeatureChainMember = 441,
-  OwnedFeatureChain = 442,
-  BaseExpression = 443,
-  _BaseExpression = 443,
-  BodyExpression = 444,
-  ExpressionBodyMember = 445,
-  ExpressionBody = 446,
-  SequenceExpression = 447,
-  FeatureReferenceExpression = 448,
-  FeatureReferenceMember = 449,
-  ElementReferenceMember = 450,
-  InvocationExpression = 451,
-  ConstructorExpression = 452,
-  ConstructorResultMember = 453,
-  ConstructorResult = 454,
-  InstantiatedTypeMember = 455,
-  FeatureChain = 456,
-  _FeatureChain = 456,
-  OwnedFeatureChaining = 457,
-  ArgumentList = 458,
-  _ArgumentList = 458,
-  PositionalArgumentList = 459,
-  _PositionalArgumentList = 459,
-  ArgumentMember = 460,
-  Argument = 461,
-  NamedArgumentList = 462,
-  _NamedArgumentList = 462,
-  NamedArgumentMember = 463,
-  NamedArgument = 464,
-  ParameterRedefinition = 465,
-  ArgumentValue = 466,
-  NullExpression = 467,
-  LiteralExpression = 468,
-  _LiteralExpression = 468,
-  LiteralBoolean = 469,
-  BooleanValue = 470,
-  LiteralString = 471,
-  LiteralInteger = 472,
-  LiteralReal = 473,
-  RealValue = 474,
-  Name = 475,
-  GlobalQualification = 476,
-  Qualification = 477,
-  QualifiedName = 478,
-  START = 479,
-  _START = 479,
-  MetaClassificationTestOperator = 669,
-  CastOperator = 670,
-  MetaCastOperator = 671,
-  LiteralInfinity = 706,
-  DECIMALVALUE = 710,
-  DECIMAL_VALUE = 710,
-  EXPVALUE = 711,
-  EXP_VALUE = 711,
-  ID = 712,
-  UNRESTRICTEDNAME = 713,
-  UNRESTRICTED_NAME = 713,
-  STRINGVALUE = 714,
-  STRING_VALUE = 714,
-  REGULARCOMMENT = 715,
-  REGULAR_COMMENT = 715,
-  MLNOTE = 716,
-  ML_NOTE = 716,
-  SLNOTE = 717,
-  SL_NOTE = 717,
+  RootNamespace = 229,
+  PackageBodyElement = 230,
+  _PackageBodyElement = 230,
+  Identification = 231,
+  _Identification = 231,
+  RelationshipBody = 232,
+  _RelationshipBody = 232,
+  KermlRelationshipBody = 233,
+  _KermlRelationshipBody = 233,
+  VisibilityIndicator = 234,
+  OptVisibility = 235,
+  _OptVisibility = 235,
+  OptEmptySuccession = 236,
+  _OptEmptySuccession = 236,
+  OptPrefixMetadataMembers = 237,
+  _OptPrefixMetadataMembers = 237,
+  OptUsageModifiers = 238,
+  _OptUsageModifiers = 238,
+  OptFrom = 239,
+  _OptFrom = 239,
+  Dependency = 240,
+  Annotation = 241,
+  OwnedAnnotation = 242,
+  AnnotatingMember = 243,
+  AnnotatingElement = 244,
+  _AnnotatingElement = 244,
+  Comment = 245,
+  Documentation = 246,
+  TextualRepresentation = 247,
+  OptShortName = 248,
+  _OptShortName = 248,
+  PrefixMetadataAnnotation = 249,
+  PrefixMetadataMember = 250,
+  PrefixMetadataUsage = 251,
+  OptMetadataDecl = 252,
+  _OptMetadataDecl = 252,
+  MetadataUsage = 253,
+  MetadataTyping = 254,
+  MetadataBody = 255,
+  _MetadataBody = 255,
+  MetadataBodyUsageMember = 256,
+  OptRef = 257,
+  _OptRef = 257,
+  MetadataBodyUsage = 258,
+  MetadataDefinition = 259,
+  Package = 260,
+  LibraryPackage = 261,
+  PackageBody = 262,
+  _PackageBody = 262,
+  PackageMember = 263,
+  ElementFilterMember = 264,
+  AliasMember = 265,
+  ImportPrefix = 266,
+  _ImportPrefix = 266,
+  Import = 267,
+  MembershipImport = 268,
+  ImportedMembership = 269,
+  _ImportedMembership = 269,
+  NamespaceImport = 270,
+  ImportedNamespace = 271,
+  _ImportedNamespace = 271,
+  FilterPackage = 272,
+  FilterPackageImport = 273,
+  FilterPackageMembershipImport = 274,
+  FilterPackageNamespaceImport = 275,
+  FilterPackageMember = 276,
+  DefinitionElement = 277,
+  _DefinitionElement = 277,
+  UsageElement = 278,
+  _UsageElement = 278,
+  NonOccurrenceUsageElement = 279,
+  _NonOccurrenceUsageElement = 279,
+  OccurrenceUsageElement = 280,
+  _OccurrenceUsageElement = 280,
+  StructureUsageElement = 281,
+  _StructureUsageElement = 281,
+  BehaviorUsageElement = 282,
+  _BehaviorUsageElement = 282,
+  SubclassificationPart = 283,
+  _SubclassificationPart = 283,
+  OwnedSubclassification = 284,
+  FeatureDeclaration = 285,
+  _FeatureDeclaration = 285,
+  FeatureSpecializationPart = 286,
+  _FeatureSpecializationPart = 286,
+  MultiplicityPart = 287,
+  _MultiplicityPart = 287,
+  FeatureSpecialization = 288,
+  _FeatureSpecialization = 288,
+  Chains = 289,
+  _Chains = 289,
+  Inverting = 290,
+  _Inverting = 290,
+  Featuring = 291,
+  _Featuring = 291,
+  FeatureConjugation = 292,
+  _FeatureConjugation = 292,
+  FeatureTypeRelationships = 293,
+  _FeatureTypeRelationships = 293,
+  Typings = 294,
+  _Typings = 294,
+  Subsettings = 295,
+  _Subsettings = 295,
+  References = 296,
+  _References = 296,
+  Crosses = 297,
+  _Crosses = 297,
+  Redefinitions = 298,
+  _Redefinitions = 298,
+  FeatureTyping = 299,
+  OwnedFeatureTyping = 300,
+  OwnedSubsetting = 301,
+  OwnedReferenceSubsetting = 302,
+  OwnedCrossSubsetting = 303,
+  OwnedRedefinition = 304,
+  OwnedMultiplicity = 305,
+  MultiplicityRange = 306,
+  MultiplicityExpressionMember = 307,
+  Definition = 308,
+  _Definition = 308,
+  DefinitionBody = 309,
+  _DefinitionBody = 309,
+  DefinitionBodyItem = 310,
+  _DefinitionBodyItem = 310,
+  DefinitionMember = 311,
+  VariantUsageMember = 312,
+  NonOccurrenceUsageMember = 313,
+  OccurrenceUsageMember = 314,
+  UsageModifier = 315,
+  _usage_modifier = 315,
+  UsageDeclaration = 316,
+  _UsageDeclaration = 316,
+  UsageCompletion = 317,
+  _UsageCompletion = 317,
+  Usage = 318,
+  _Usage = 318,
+  ValuePart = 319,
+  _ValuePart = 319,
+  FeatureValue = 320,
+  DefaultReferenceUsage = 321,
+  ReferenceUsage = 322,
+  AttributeDefinition = 323,
+  AttributeUsage = 324,
+  EnumerationDefinition = 325,
+  EnumerationBody = 326,
+  _EnumerationBody = 326,
+  EnumerationUsageMember = 327,
+  EnumeratedValue = 328,
+  EnumerationUsage = 329,
+  OccurrenceDefinition = 330,
+  IndividualDefinition = 331,
+  UserDefinedDefinition = 332,
+  OccurrenceUsage = 333,
+  EventOccurrenceUsage = 334,
+  KermlTypeRelationship = 335,
+  _KermlTypeRelationship = 335,
+  KermlDefinitionHeader = 336,
+  _KermlDefinitionHeader = 336,
+  KermlClassifierDefinition = 337,
+  KermlTypeDefinition = 338,
+  KermlDataTypeDefinition = 339,
+  KermlClassDefinition = 340,
+  KermlStructureDefinition = 341,
+  KermlAssociationDefinition = 342,
+  KermlInteractionDefinition = 343,
+  KermlBehaviorDefinition = 344,
+  KermlFunctionDefinition = 345,
+  KermlPredicateDefinition = 346,
+  KermlMetaclassDefinition = 347,
+  KermlMultiplicityDefinition = 348,
+  KermlFeatureUsage = 349,
+  KermlConnectorUsage = 350,
+  KermlDisjoining = 351,
+  KermlSpecialization = 352,
+  KermlConjugation = 353,
+  KermlFeatureInverting = 354,
+  KermlTypeFeaturing = 355,
+  KermlStepUsage = 356,
+  KermlExprUsage = 357,
+  ItemDefinition = 358,
+  ItemUsage = 359,
+  PartDefinition = 360,
+  PartUsage = 361,
+  PortDefinition = 362,
+  PortUsage = 363,
+  ConjugatedPortTyping = 364,
+  ConnectorEndMember = 365,
+  OptConnectorEndName = 366,
+  _OptConnectorEndName = 366,
+  ConnectorEnd = 367,
+  ConnectionDefinition = 368,
+  ConnectionUsage = 369,
+  ConnectorPart = 370,
+  _ConnectorPart = 370,
+  BinaryConnectorPart = 371,
+  _BinaryConnectorPart = 371,
+  NaryConnectorPart = 372,
+  _NaryConnectorPart = 372,
+  BindingConnectorAsUsage = 373,
+  OptSuccessionDecl = 374,
+  _OptSuccessionDecl = 374,
+  SuccessionAsUsage = 375,
+  InterfaceDefinition = 376,
+  InterfaceUsage = 377,
+  AllocationDefinition = 378,
+  AllocationUsage = 379,
+  FlowDefinition = 380,
+  FlowUsage = 381,
+  SuccessionFlowUsage = 382,
+  PayloadFeatureMember = 383,
+  PayloadFeature = 384,
+  FlowEndMember = 385,
+  OptRefSubDot = 386,
+  _OptRefSubDot = 386,
+  FlowEnd = 387,
+  FlowFeatureMember = 388,
+  FlowFeature = 389,
+  ActionDefinition = 390,
+  ActionBody = 391,
+  _ActionBody = 391,
+  ActionBodyItem = 392,
+  _ActionBodyItem = 392,
+  TargetSuccessionMember = 393,
+  EmptySuccessionMember = 394,
+  MultiplicitySourceEnd = 395,
+  ActionNodeMember = 396,
+  OptActionPrefix = 397,
+  _OptActionPrefix = 397,
+  ActionNode = 398,
+  _ActionNode = 398,
+  IfNode = 399,
+  ActionBodyParameter = 400,
+  WhileLoopNode = 401,
+  ForLoopNode = 402,
+  ForVariableDeclaration = 403,
+  ControlNode = 404,
+  MergeNode = 405,
+  DecisionNode = 406,
+  JoinNode = 407,
+  ForkNode = 408,
+  ActionUsage = 409,
+  AcceptParameterPart = 410,
+  _AcceptParameterPart = 410,
+  AcceptActionNode = 411,
+  SendActionNode = 412,
+  AssignActionNode = 413,
+  TerminateActionNode = 414,
+  PerformActionUsage = 415,
+  CalculationDefinition = 416,
+  CalculationBody = 417,
+  _CalculationBody = 417,
+  ParameterList = 418,
+  _ParameterList = 418,
+  ParameterMember = 419,
+  ReturnParameterMember = 420,
+  ResultExpressionMember = 421,
+  CalculationUsage = 422,
+  ConstraintDefinition = 423,
+  ConstraintUsage = 424,
+  AssertConstraintUsage = 425,
+  RequirementDefinition = 426,
+  RequirementBody = 427,
+  _RequirementBody = 427,
+  RequirementBodyItem = 428,
+  _RequirementBodyItem = 428,
+  FramedConcernMember = 429,
+  SubjectMember = 430,
+  SubjectUsage = 431,
+  RequirementConstraintMember = 432,
+  RequirementConstraintUsage = 433,
+  ActorMember = 434,
+  ActorUsage = 435,
+  StakeholderMember = 436,
+  StakeholderUsage = 437,
+  RequirementUsage = 438,
+  SatisfyRequirementUsage = 439,
+  ConcernDefinition = 440,
+  ConcernUsage = 441,
+  CaseDefinition = 442,
+  CaseBody = 443,
+  _CaseBody = 443,
+  CaseUsage = 444,
+  AnalysisCaseDefinition = 445,
+  AnalysisCaseUsage = 446,
+  VerificationCaseDefinition = 447,
+  VerificationCaseUsage = 448,
+  VerificationBody = 449,
+  _VerificationBody = 449,
+  VerificationBodyItem = 450,
+  _VerificationBodyItem = 450,
+  VerifyRequirementUsageMember = 451,
+  VerifyRequirementUsage = 452,
+  ObjectiveMember = 453,
+  ObjectiveRequirementUsage = 454,
+  UseCaseDefinition = 455,
+  UseCaseUsage = 456,
+  IncludeUseCaseUsage = 457,
+  StateDefinition = 458,
+  StateBodyItem = 459,
+  _StateBodyItem = 459,
+  EntryActionMember = 460,
+  DoActionMember = 461,
+  ExitActionMember = 462,
+  StateActionUsage = 463,
+  StateUsage = 464,
+  ExhibitStateUsage = 465,
+  TransitionEffectAction = 466,
+  _TransitionEffectAction = 466,
+  TransitionUsageMember = 467,
+  TargetTransitionUsageMember = 468,
+  TargetTransitionUsage = 469,
+  TransitionUsage = 470,
+  ExposeMember = 471,
+  ViewRenderingMember = 472,
+  ViewDefinition = 473,
+  ViewUsage = 474,
+  ViewpointDefinition = 475,
+  ViewpointUsage = 476,
+  RenderingDefinition = 477,
+  RenderingUsage = 478,
+  OwnedExpressionMember = 479,
+  OwnedExpression = 480,
+  Expression = 481,
+  _Expression = 481,
+  OwnedExpressionReference = 482,
+  ConditionalExpression = 483,
+  NullCoalescingTail = 484,
+  _NullCoalescingTail = 484,
+  NullCoalescingExpression = 485,
+  ImpliesExpressionReference = 486,
+  ImpliesExpressionMember = 487,
+  ImpliesTail = 488,
+  _ImpliesTail = 488,
+  ImpliesExpression = 489,
+  OrExpressionReference = 490,
+  OrExpressionMember = 491,
+  OrTail = 492,
+  _OrTail = 492,
+  OrExpression = 493,
+  XorExpressionReference = 494,
+  XorExpressionMember = 495,
+  XorTail = 496,
+  _XorTail = 496,
+  XorExpression = 497,
+  AndTail = 498,
+  _AndTail = 498,
+  AndExpression = 499,
+  EqualityExpressionReference = 500,
+  EqualityExpressionMember = 501,
+  EqualityExpression = 502,
+  EqualityOperator = 503,
+  ClassificationExpression = 504,
+  ClassificationTestOperator = 505,
+  MetadataReference = 506,
+  TypeReferenceMember = 507,
+  TypeResultMember = 508,
+  TypeReference = 509,
+  ReferenceTyping = 510,
+  RelationalExpression = 511,
+  RelationalOperator = 512,
+  RangeExpression = 513,
+  AdditiveExpression = 514,
+  AdditiveOperator = 515,
+  MultiplicativeExpression = 516,
+  MultiplicativeOperator = 517,
+  ExponentiationExpression = 518,
+  ExponentiationOperator = 519,
+  UnaryExpression = 520,
+  UnaryOperator = 521,
+  ExtentExpression = 522,
+  PostfixOperation = 523,
+  _postfix_operation = 523,
+  LitOrRef = 524,
+  _LitOrRef = 524,
+  MeasurementExpression = 525,
+  UnitExpression = 526,
+  _UnitExpression = 526,
+  UnitBinaryExpression = 527,
+  UnitExponentExpression = 528,
+  UnitPrimaryExpression = 529,
+  _UnitPrimaryExpression = 529,
+  PrimaryExpression = 530,
+  FunctionReferenceExpression = 531,
+  FunctionReferenceMember = 532,
+  FunctionReference = 533,
+  FeatureChainMember = 534,
+  OwnedFeatureChain = 535,
+  BaseExpression = 536,
+  _BaseExpression = 536,
+  BodyExpression = 537,
+  ExpressionBodyMember = 538,
+  ExpressionBody = 539,
+  SequenceExpression = 540,
+  FeatureReferenceExpression = 541,
+  FeatureReferenceMember = 542,
+  ElementReferenceMember = 543,
+  InvocationExpression = 544,
+  ConstructorExpression = 545,
+  ConstructorResultMember = 546,
+  ConstructorResult = 547,
+  InstantiatedTypeMember = 548,
+  FeatureChain = 549,
+  _FeatureChain = 549,
+  OwnedFeatureChaining = 550,
+  ArgumentList = 551,
+  _ArgumentList = 551,
+  PositionalArgumentList = 552,
+  _PositionalArgumentList = 552,
+  ArgumentMember = 553,
+  Argument = 554,
+  NamedArgumentList = 555,
+  _NamedArgumentList = 555,
+  NamedArgumentMember = 556,
+  NamedArgument = 557,
+  ParameterRedefinition = 558,
+  ArgumentValue = 559,
+  NullExpression = 560,
+  LiteralExpression = 561,
+  _LiteralExpression = 561,
+  LiteralBoolean = 562,
+  BooleanValue = 563,
+  LiteralString = 564,
+  LiteralInteger = 565,
+  LiteralReal = 566,
+  RealValue = 567,
+  Name = 568,
+  GlobalQualification = 569,
+  Qualification = 570,
+  QualifiedName = 571,
+  START = 572,
+  _START = 572,
+  MetaClassificationTestOperator = 815,
+  CastOperator = 816,
+  MetaCastOperator = 817,
+  LiteralInfinity = 850,
+  DECIMALVALUE = 854,
+  DECIMAL_VALUE = 854,
+  EXPVALUE = 855,
+  EXP_VALUE = 855,
+  ID = 856,
+  UNRESTRICTEDNAME = 857,
+  UNRESTRICTED_NAME = 857,
+  STRINGVALUE = 858,
+  STRING_VALUE = 858,
+  REGULARCOMMENT = 859,
+  REGULAR_COMMENT = 859,
+  MLNOTE = 860,
+  ML_NOTE = 860,
+  SLNOTE = 861,
+  SL_NOTE = 861,
   EOF = 1023,
 }
 
@@ -1941,98 +1992,108 @@ export declare enum FieldId {
   isInitial = 38,
   IsDefault = 39,
   isDefault = 39,
-  ConjugatedPortDefinition = 40,
-  conjugatedPortDefinition = 40,
-  Guard = 41,
-  guard = 41,
-  Condition = 42,
-  condition = 42,
-  ThenBody = 43,
-  thenBody = 43,
-  ElseBody = 44,
-  elseBody = 44,
-  UntilCondition = 45,
-  untilCondition = 45,
-  Variable = 46,
-  variable = 46,
-  Range = 47,
-  range = 47,
-  SentItem = 48,
-  sentItem = 48,
-  Receiver = 49,
-  receiver = 49,
-  TargetFeature = 50,
-  targetFeature = 50,
-  AssignedValue = 51,
-  assignedValue = 51,
-  IsNegated = 52,
-  isNegated = 52,
-  ConstraintKind = 53,
-  constraintKind = 53,
-  SatisfyingFeature = 54,
-  satisfyingFeature = 54,
-  IsParallel = 55,
-  isParallel = 55,
-  EntryTarget = 56,
-  entryTarget = 56,
-  Source = 57,
-  source = 57,
-  Trigger = 58,
-  trigger = 58,
-  Effect = 59,
-  effect = 59,
-  Operator = 60,
-  operator = 60,
-  Operand = 61,
-  operand = 61,
-  ThenOperand = 62,
-  thenOperand = 62,
-  ElseOperand = 63,
-  elseOperand = 63,
-  TypeReference = 64,
-  typeReference = 64,
-  TypeResult = 65,
-  typeResult = 65,
-  Base = 66,
-  base = 66,
-  Exponent = 67,
-  exponent = 67,
-  IndexOperand = 68,
-  indexOperand = 68,
-  FilterOperand = 69,
-  filterOperand = 69,
-  InvocationType = 70,
-  invocationType = 70,
-  FunctionRef = 71,
-  functionRef = 71,
-  Collect = 72,
-  collect = 72,
-  Select = 73,
-  select = 73,
-  Value = 74,
-  value = 74,
-  Unit = 75,
-  unit = 75,
-  Left = 76,
-  left = 76,
-  Right = 77,
-  right = 77,
-  FeatureChain = 78,
-  featureChain = 78,
-  Result = 79,
-  result = 79,
-  Chaining = 80,
-  chaining = 80,
-  ChainingFeature = 81,
-  chainingFeature = 81,
-  Argument = 82,
-  argument = 82,
-  NamedArgument = 83,
-  namedArgument = 83,
-  ParameterRedefinition = 84,
-  parameterRedefinition = 84,
-  Name = 85,
-  name = 85,
+  IsSufficient = 40,
+  isSufficient = 40,
+  ConjugatedPortDefinition = 41,
+  conjugatedPortDefinition = 41,
+  Guard = 42,
+  guard = 42,
+  Condition = 43,
+  condition = 43,
+  ThenBody = 44,
+  thenBody = 44,
+  ElseBody = 45,
+  elseBody = 45,
+  UntilCondition = 46,
+  untilCondition = 46,
+  Variable = 47,
+  variable = 47,
+  Range = 48,
+  range = 48,
+  TimeInstant = 49,
+  timeInstant = 49,
+  TimeDelay = 50,
+  timeDelay = 50,
+  ChangeCondition = 51,
+  changeCondition = 51,
+  SentItem = 52,
+  sentItem = 52,
+  Receiver = 53,
+  receiver = 53,
+  TargetFeature = 54,
+  targetFeature = 54,
+  AssignedValue = 55,
+  assignedValue = 55,
+  TerminatedOccurrence = 56,
+  terminatedOccurrence = 56,
+  IsNegated = 57,
+  isNegated = 57,
+  ConstraintKind = 58,
+  constraintKind = 58,
+  SatisfyingFeature = 59,
+  satisfyingFeature = 59,
+  IsParallel = 60,
+  isParallel = 60,
+  EntryTarget = 61,
+  entryTarget = 61,
+  Trigger = 62,
+  trigger = 62,
+  Effect = 63,
+  effect = 63,
+  Source = 64,
+  source = 64,
+  Operator = 65,
+  operator = 65,
+  Operand = 66,
+  operand = 66,
+  ThenOperand = 67,
+  thenOperand = 67,
+  ElseOperand = 68,
+  elseOperand = 68,
+  TypeReference = 69,
+  typeReference = 69,
+  TypeResult = 70,
+  typeResult = 70,
+  Base = 71,
+  base = 71,
+  Exponent = 72,
+  exponent = 72,
+  FeatureChain = 73,
+  featureChain = 73,
+  IndexOperand = 74,
+  indexOperand = 74,
+  FilterOperand = 75,
+  filterOperand = 75,
+  InvocationType = 76,
+  invocationType = 76,
+  FunctionRef = 77,
+  functionRef = 77,
+  Collect = 78,
+  collect = 78,
+  Select = 79,
+  select = 79,
+  Value = 80,
+  value = 80,
+  Unit = 81,
+  unit = 81,
+  Left = 82,
+  left = 82,
+  Right = 83,
+  right = 83,
+  Result = 84,
+  result = 84,
+  Chaining = 85,
+  chaining = 85,
+  ChainingFeature = 86,
+  chainingFeature = 86,
+  Argument = 87,
+  argument = 87,
+  NamedArgument = 88,
+  namedArgument = 88,
+  ParameterRedefinition = 89,
+  parameterRedefinition = 89,
+  Name = 90,
+  name = 90,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -2256,10 +2317,106 @@ export interface OccurrenceDefinitionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.OccurrenceDefinition;
 }
 export declare function isOccurrenceDefinition(node: SyntaxNode | null | undefined): node is OccurrenceDefinitionNode;
+export interface IndividualDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.IndividualDefinition;
+}
+export declare function isIndividualDefinition(node: SyntaxNode | null | undefined): node is IndividualDefinitionNode;
+export interface UserDefinedDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.UserDefinedDefinition;
+}
+export declare function isUserDefinedDefinition(node: SyntaxNode | null | undefined): node is UserDefinedDefinitionNode;
 export interface OccurrenceUsageNode extends SyntaxNode {
   readonly typeId: SyntaxKind.OccurrenceUsage;
 }
 export declare function isOccurrenceUsage(node: SyntaxNode | null | undefined): node is OccurrenceUsageNode;
+export interface EventOccurrenceUsageNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EventOccurrenceUsage;
+}
+export declare function isEventOccurrenceUsage(node: SyntaxNode | null | undefined): node is EventOccurrenceUsageNode;
+export interface KermlClassifierDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlClassifierDefinition;
+}
+export declare function isKermlClassifierDefinition(node: SyntaxNode | null | undefined): node is KermlClassifierDefinitionNode;
+export interface KermlTypeDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlTypeDefinition;
+}
+export declare function isKermlTypeDefinition(node: SyntaxNode | null | undefined): node is KermlTypeDefinitionNode;
+export interface KermlDataTypeDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlDataTypeDefinition;
+}
+export declare function isKermlDataTypeDefinition(node: SyntaxNode | null | undefined): node is KermlDataTypeDefinitionNode;
+export interface KermlClassDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlClassDefinition;
+}
+export declare function isKermlClassDefinition(node: SyntaxNode | null | undefined): node is KermlClassDefinitionNode;
+export interface KermlStructureDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlStructureDefinition;
+}
+export declare function isKermlStructureDefinition(node: SyntaxNode | null | undefined): node is KermlStructureDefinitionNode;
+export interface KermlAssociationDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlAssociationDefinition;
+}
+export declare function isKermlAssociationDefinition(node: SyntaxNode | null | undefined): node is KermlAssociationDefinitionNode;
+export interface KermlInteractionDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlInteractionDefinition;
+}
+export declare function isKermlInteractionDefinition(node: SyntaxNode | null | undefined): node is KermlInteractionDefinitionNode;
+export interface KermlBehaviorDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlBehaviorDefinition;
+}
+export declare function isKermlBehaviorDefinition(node: SyntaxNode | null | undefined): node is KermlBehaviorDefinitionNode;
+export interface KermlFunctionDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlFunctionDefinition;
+}
+export declare function isKermlFunctionDefinition(node: SyntaxNode | null | undefined): node is KermlFunctionDefinitionNode;
+export interface KermlPredicateDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlPredicateDefinition;
+}
+export declare function isKermlPredicateDefinition(node: SyntaxNode | null | undefined): node is KermlPredicateDefinitionNode;
+export interface KermlMetaclassDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlMetaclassDefinition;
+}
+export declare function isKermlMetaclassDefinition(node: SyntaxNode | null | undefined): node is KermlMetaclassDefinitionNode;
+export interface KermlMultiplicityDefinitionNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlMultiplicityDefinition;
+}
+export declare function isKermlMultiplicityDefinition(node: SyntaxNode | null | undefined): node is KermlMultiplicityDefinitionNode;
+export interface KermlFeatureUsageNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlFeatureUsage;
+}
+export declare function isKermlFeatureUsage(node: SyntaxNode | null | undefined): node is KermlFeatureUsageNode;
+export interface KermlConnectorUsageNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlConnectorUsage;
+}
+export declare function isKermlConnectorUsage(node: SyntaxNode | null | undefined): node is KermlConnectorUsageNode;
+export interface KermlDisjoiningNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlDisjoining;
+}
+export declare function isKermlDisjoining(node: SyntaxNode | null | undefined): node is KermlDisjoiningNode;
+export interface KermlSpecializationNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlSpecialization;
+}
+export declare function isKermlSpecialization(node: SyntaxNode | null | undefined): node is KermlSpecializationNode;
+export interface KermlConjugationNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlConjugation;
+}
+export declare function isKermlConjugation(node: SyntaxNode | null | undefined): node is KermlConjugationNode;
+export interface KermlFeatureInvertingNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlFeatureInverting;
+}
+export declare function isKermlFeatureInverting(node: SyntaxNode | null | undefined): node is KermlFeatureInvertingNode;
+export interface KermlTypeFeaturingNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlTypeFeaturing;
+}
+export declare function isKermlTypeFeaturing(node: SyntaxNode | null | undefined): node is KermlTypeFeaturingNode;
+export interface KermlStepUsageNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlStepUsage;
+}
+export declare function isKermlStepUsage(node: SyntaxNode | null | undefined): node is KermlStepUsageNode;
+export interface KermlExprUsageNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.KermlExprUsage;
+}
+export declare function isKermlExprUsage(node: SyntaxNode | null | undefined): node is KermlExprUsageNode;
 export interface ItemDefinitionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ItemDefinition;
 }
@@ -2368,6 +2525,10 @@ export interface ActionDefinitionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ActionDefinition;
 }
 export declare function isActionDefinition(node: SyntaxNode | null | undefined): node is ActionDefinitionNode;
+export interface TargetSuccessionMemberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TargetSuccessionMember;
+}
+export declare function isTargetSuccessionMember(node: SyntaxNode | null | undefined): node is TargetSuccessionMemberNode;
 export interface EmptySuccessionMemberNode extends SyntaxNode {
   readonly typeId: SyntaxKind.EmptySuccessionMember;
 }
@@ -2436,6 +2597,10 @@ export interface AssignActionNodeNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AssignActionNode;
 }
 export declare function isAssignActionNode(node: SyntaxNode | null | undefined): node is AssignActionNodeNode;
+export interface TerminateActionNodeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TerminateActionNode;
+}
+export declare function isTerminateActionNode(node: SyntaxNode | null | undefined): node is TerminateActionNodeNode;
 export interface PerformActionUsageNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PerformActionUsage;
 }
@@ -2476,6 +2641,10 @@ export interface RequirementDefinitionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.RequirementDefinition;
 }
 export declare function isRequirementDefinition(node: SyntaxNode | null | undefined): node is RequirementDefinitionNode;
+export interface FramedConcernMemberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.FramedConcernMember;
+}
+export declare function isFramedConcernMember(node: SyntaxNode | null | undefined): node is FramedConcernMemberNode;
 export interface SubjectMemberNode extends SyntaxNode {
   readonly typeId: SyntaxKind.SubjectMember;
 }
@@ -2608,10 +2777,26 @@ export interface TransitionUsageMemberNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TransitionUsageMember;
 }
 export declare function isTransitionUsageMember(node: SyntaxNode | null | undefined): node is TransitionUsageMemberNode;
+export interface TargetTransitionUsageMemberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TargetTransitionUsageMember;
+}
+export declare function isTargetTransitionUsageMember(node: SyntaxNode | null | undefined): node is TargetTransitionUsageMemberNode;
+export interface TargetTransitionUsageNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TargetTransitionUsage;
+}
+export declare function isTargetTransitionUsage(node: SyntaxNode | null | undefined): node is TargetTransitionUsageNode;
 export interface TransitionUsageNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TransitionUsage;
 }
 export declare function isTransitionUsage(node: SyntaxNode | null | undefined): node is TransitionUsageNode;
+export interface ExposeMemberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ExposeMember;
+}
+export declare function isExposeMember(node: SyntaxNode | null | undefined): node is ExposeMemberNode;
+export interface ViewRenderingMemberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.ViewRenderingMember;
+}
+export declare function isViewRenderingMember(node: SyntaxNode | null | undefined): node is ViewRenderingMemberNode;
 export interface ViewDefinitionNode extends SyntaxNode {
   readonly typeId: SyntaxKind.ViewDefinition;
 }
@@ -3043,14 +3228,14 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is CommentNode;
+    locale(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    localeList(node: SyntaxNode | null | undefined): SyntaxNode[];
     body(node: SyntaxNode | null | undefined): SyntaxNode | null;
     bodyList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    locale(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    localeList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const Documentation: {
     readonly typeId: number;
@@ -3151,6 +3336,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3184,6 +3373,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3215,6 +3408,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3450,16 +3647,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ReferenceUsage: {
     readonly typeId: number;
@@ -3481,16 +3678,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const AttributeDefinition: {
     readonly typeId: number;
@@ -3512,6 +3709,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3539,16 +3740,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const EnumerationDefinition: {
     readonly typeId: number;
@@ -3572,6 +3773,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3606,16 +3811,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const EnumerationUsage: {
     readonly typeId: number;
@@ -3637,16 +3842,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const OccurrenceDefinition: {
     readonly typeId: number;
@@ -3668,6 +3873,72 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const IndividualDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is IndividualDefinitionNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const UserDefinedDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is UserDefinedDefinitionNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3695,16 +3966,618 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const EventOccurrenceUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is EventOccurrenceUsageNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlClassifierDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlClassifierDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlTypeDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlTypeDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlDataTypeDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlDataTypeDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlClassDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlClassDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlStructureDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlStructureDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlAssociationDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlAssociationDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlInteractionDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlInteractionDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlBehaviorDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlBehaviorDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlFunctionDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlFunctionDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlPredicateDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlPredicateDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlMetaclassDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlMetaclassDefinitionNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlMultiplicityDefinition: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlMultiplicityDefinitionNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlFeatureUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlFeatureUsageNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlConnectorUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlConnectorUsageNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlDisjoining: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlDisjoiningNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlSpecialization: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlSpecializationNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlConjugation: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlConjugationNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlFeatureInverting: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlFeatureInvertingNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlTypeFeaturing: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlTypeFeaturingNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlStepUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlStepUsageNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const KermlExprUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is KermlExprUsageNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ItemDefinition: {
     readonly typeId: number;
@@ -3726,6 +4599,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3753,16 +4630,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const PartDefinition: {
     readonly typeId: number;
@@ -3784,6 +4661,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3811,16 +4692,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const PortDefinition: {
     readonly typeId: number;
@@ -3842,6 +4723,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3869,16 +4754,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ConjugatedPortTyping: {
     readonly typeId: number;
@@ -3923,6 +4808,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3950,21 +4839,23 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const BindingConnectorAsUsage: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is BindingConnectorAsUsageNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -3981,21 +4872,23 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const SuccessionAsUsage: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is SuccessionAsUsageNode;
+    isSufficient(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSufficientList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4014,16 +4907,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const InterfaceDefinition: {
     readonly typeId: number;
@@ -4045,6 +4938,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4072,16 +4969,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const AllocationDefinition: {
     readonly typeId: number;
@@ -4103,6 +5000,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4130,16 +5031,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const FlowDefinition: {
     readonly typeId: number;
@@ -4161,6 +5062,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4188,16 +5093,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const SuccessionFlowUsage: {
     readonly typeId: number;
@@ -4219,16 +5124,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const PayloadFeatureMember: {
     readonly typeId: number;
@@ -4298,12 +5203,23 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TargetSuccessionMember: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TargetSuccessionMemberNode;
+    guard(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    guardList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const EmptySuccessionMember: {
     readonly typeId: number;
@@ -4352,16 +5268,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ActionBodyParameter: {
     readonly typeId: number;
@@ -4400,16 +5316,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ForLoopNode: {
     readonly typeId: number;
@@ -4435,16 +5351,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ForVariableDeclaration: {
     readonly typeId: number;
@@ -4484,16 +5400,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const DecisionNode: {
     readonly typeId: number;
@@ -4515,16 +5431,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const JoinNode: {
     readonly typeId: number;
@@ -4546,16 +5462,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ForkNode: {
     readonly typeId: number;
@@ -4577,16 +5493,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ActionUsage: {
     readonly typeId: number;
@@ -4608,16 +5524,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const AcceptActionNode: {
     readonly typeId: number;
@@ -4627,6 +5543,12 @@ export declare namespace Cst {
     declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    timeInstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    timeInstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    timeDelay(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    timeDelayList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    changeCondition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    changeConditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
     direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4639,27 +5561,27 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const SendActionNode: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is SendActionNodeNode;
-    sentItem(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    sentItemList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
     declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    sentItem(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    sentItemList(node: SyntaxNode | null | undefined): SyntaxNode[];
     receiver(node: SyntaxNode | null | undefined): SyntaxNode | null;
     receiverList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4674,16 +5596,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const AssignActionNode: {
     readonly typeId: number;
@@ -4709,16 +5631,49 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TerminateActionNode: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TerminateActionNodeNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    terminatedOccurrence(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    terminatedOccurrenceList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isEnd(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isEndList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    direction(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    directionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isDerived(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isDerivedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isAbstract(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isAbstractList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isVariation(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const PerformActionUsage: {
     readonly typeId: number;
@@ -4740,16 +5695,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const CalculationDefinition: {
     readonly typeId: number;
@@ -4771,6 +5726,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4819,16 +5778,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ConstraintDefinition: {
     readonly typeId: number;
@@ -4850,6 +5809,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -4877,16 +5840,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const AssertConstraintUsage: {
     readonly typeId: number;
@@ -4910,16 +5873,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const RequirementDefinition: {
     readonly typeId: number;
@@ -4941,12 +5904,29 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const FramedConcernMember: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is FramedConcernMemberNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const SubjectMember: {
     readonly typeId: number;
@@ -4975,16 +5955,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const RequirementConstraintMember: {
     readonly typeId: number;
@@ -5015,16 +5995,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ActorMember: {
     readonly typeId: number;
@@ -5053,16 +6033,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const StakeholderMember: {
     readonly typeId: number;
@@ -5091,16 +6071,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const RequirementUsage: {
     readonly typeId: number;
@@ -5122,16 +6102,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const SatisfyRequirementUsage: {
     readonly typeId: number;
@@ -5157,16 +6137,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ConcernDefinition: {
     readonly typeId: number;
@@ -5188,6 +6168,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5215,16 +6199,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const CaseDefinition: {
     readonly typeId: number;
@@ -5246,6 +6230,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5273,16 +6261,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const AnalysisCaseDefinition: {
     readonly typeId: number;
@@ -5304,6 +6292,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5331,16 +6323,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const VerificationCaseDefinition: {
     readonly typeId: number;
@@ -5362,6 +6354,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5389,16 +6385,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const VerifyRequirementUsageMember: {
     readonly typeId: number;
@@ -5427,16 +6423,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ObjectiveMember: {
     readonly typeId: number;
@@ -5465,16 +6461,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const UseCaseDefinition: {
     readonly typeId: number;
@@ -5496,6 +6492,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5523,16 +6523,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const IncludeUseCaseUsage: {
     readonly typeId: number;
@@ -5554,16 +6554,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const StateDefinition: {
     readonly typeId: number;
@@ -5587,6 +6587,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5652,16 +6656,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ExhibitStateUsage: {
     readonly typeId: number;
@@ -5685,16 +6689,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const TransitionUsageMember: {
     readonly typeId: number;
@@ -5703,22 +6707,102 @@ export declare namespace Cst {
     ownedRelatedElement(node: SyntaxNode | null | undefined): SyntaxNode | null;
     ownedRelatedElementList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
-  export const TransitionUsage: {
+  export const TargetTransitionUsageMember: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is TransitionUsageNode;
-    source(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    sourceList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    is(node: SyntaxNode | null | undefined): node is TargetTransitionUsageMemberNode;
+    ownedRelatedElement(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    ownedRelatedElementList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TargetTransitionUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TargetTransitionUsageNode;
     trigger(node: SyntaxNode | null | undefined): SyntaxNode | null;
     triggerList(node: SyntaxNode | null | undefined): SyntaxNode[];
     guard(node: SyntaxNode | null | undefined): SyntaxNode | null;
     guardList(node: SyntaxNode | null | undefined): SyntaxNode[];
     effect(node: SyntaxNode | null | undefined): SyntaxNode | null;
     effectList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    timeInstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    timeInstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    timeDelay(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    timeDelayList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    changeCondition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    changeConditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    sentItem(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    sentItemList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    receiver(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    receiverList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    targetFeature(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    targetFeatureList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    assignedValue(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    assignedValueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const TransitionUsage: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TransitionUsageNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    source(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    sourceList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    trigger(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    triggerList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    timeInstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    timeInstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    timeDelay(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    timeDelayList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    changeCondition(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    changeConditionList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    guard(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    guardList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    effect(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    effectList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    sentItem(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    sentItemList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    receiver(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    receiverList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    targetFeature(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    targetFeatureList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    assignedValue(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    assignedValueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ExposeMember: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ExposeMemberNode;
+    ownedRelatedElement(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    ownedRelatedElementList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    importedNamespace(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    importedNamespaceList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isRecursive(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isRecursiveList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    importedMembership(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    importedMembershipList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const ViewRenderingMember: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is ViewRenderingMemberNode;
+    declaredShortName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredShortNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    declaredName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    declaredNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5744,6 +6828,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5771,16 +6859,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const ViewpointDefinition: {
     readonly typeId: number;
@@ -5802,6 +6890,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5829,16 +6921,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const RenderingDefinition: {
     readonly typeId: number;
@@ -5860,6 +6952,10 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
@@ -5887,16 +6983,16 @@ export declare namespace Cst {
     isVariationList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isConstant(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isConstantList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRef(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRefList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isRedefine(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isRedefineList(node: SyntaxNode | null | undefined): SyntaxNode[];
     isSubsetting(node: SyntaxNode | null | undefined): SyntaxNode | null;
     isSubsettingList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isOrdered(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isOrderedList(node: SyntaxNode | null | undefined): SyntaxNode[];
-    isNonunique(node: SyntaxNode | null | undefined): SyntaxNode | null;
-    isNonuniqueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
   export const OwnedExpressionMember: {
     readonly typeId: number;

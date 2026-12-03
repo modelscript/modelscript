@@ -4,6 +4,7 @@
  * @modelscript/pypsa — Parser for PyPSA Networks (JSON / declarative .pypsa text).
  */
 
+import { linearLineToWords } from "@modelscript/dsl";
 import type {
   PypsaBus,
   PypsaGenerator,
@@ -13,6 +14,7 @@ import type {
   PypsaNetwork,
   PypsaStorageUnit,
 } from "../types.js";
+import { parsePypsaJsonValue, parsePypsaLinearLines } from "./wasm-loader.js";
 
 function parseKvArgs(tokens: string[]): Record<string, string> {
   const rec: Record<string, string> = {};
@@ -28,7 +30,7 @@ function parseKvArgs(tokens: string[]): Record<string, string> {
 export function parsePypsa(source: string): PypsaNetwork {
   const trimmed = source.trim();
   if (trimmed.startsWith("{")) {
-    const raw = JSON.parse(trimmed) as Record<string, unknown>;
+    const raw = parsePypsaJsonValue(trimmed);
     const buses: PypsaBus[] = ((raw["buses"] as Partial<PypsaBus>[]) ?? []).map((b) => ({
       name: String(b.name),
       v_nom: Number(b.v_nom ?? 110),
@@ -102,13 +104,9 @@ export function parsePypsa(source: string): PypsaNetwork {
   const links: PypsaLink[] = [];
   const storageUnits: PypsaStorageUnit[] = [];
 
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine
-      .replace(/#.*$/, "")
-      .replace(/\/\/.*$/, "")
-      .trim();
-    if (!line) continue;
-    const parts = line.split(/\s+/);
+  for (const lineObj of parsePypsaLinearLines(source)) {
+    const parts = linearLineToWords(lineObj);
+    if (parts.length === 0) continue;
     const kind = parts[0]?.toLowerCase();
     const name = parts[1] ?? "";
     const kv = parseKvArgs(parts.slice(2));

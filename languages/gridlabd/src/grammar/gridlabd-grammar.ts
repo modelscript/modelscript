@@ -7,7 +7,7 @@
  * compiled into native WebAssembly GLR parse tables and linear-memory CST.
  */
 
-import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 
 export const gridlabdGrammar = language({
   name: "GridlabdModel",
@@ -21,7 +21,23 @@ export const gridlabdGrammar = language({
     GlmFile: ($) => repeat($.TopLevelItem),
 
     TopLevelItem: ($) =>
-      choice($.PreprocessorDirective, $.ClockBlock, $.ModuleBlock, $.ClassBlock, $.ScheduleBlock, $.ObjectBlock),
+      choice(
+        $.PreprocessorDirective,
+        $.GlobalDirective,
+        $.ClockBlock,
+        $.ModuleBlock,
+        $.ClassBlock,
+        $.ScheduleBlock,
+        $.ObjectBlock,
+      ),
+
+    GlobalDirective: ($) =>
+      seq(
+        semanticToken("macro", "global"),
+        semanticToken("variable", field("name", $.Identifier), ["declaration"]),
+        optional(seq(semanticToken("operator", "="), field("value", $.DirectiveValue))),
+        ";",
+      ),
 
     PreprocessorDirective: ($) =>
       choice(
@@ -98,11 +114,7 @@ export const gridlabdGrammar = language({
     PropertyAssignment: ($) =>
       seq(semanticToken("property", field("key", $.Identifier)), field("value", $.PropertyValue), ";"),
 
-    PropertyValue: ($) =>
-      seq(
-        choice($.StringLiteral, $.ComplexLiteral, $.NumberLiteral, $.Identifier),
-        optional(semanticToken("type", field("unit", $.Identifier))),
-      ),
+    PropertyValue: ($) => repeat1(choice($.StringLiteral, $.ComplexLiteral, $.NumberLiteral, $.Identifier)),
 
     ComplexLiteral: () =>
       semanticToken("number", /[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[+-]\d+(?:\.\d+)?(?:[eE][+-]?\d+)?[ij]/),

@@ -311,6 +311,19 @@ function findDescendantByFieldName(node: WorkspaceCstNode, fieldName: string): W
  */
 function resolveFieldPath(node: WorkspaceCstNode, fieldPath: string): WorkspaceCstNode | null {
   if (!fieldPath || fieldPath === "$self") return node;
+  if (!fieldPath.includes(".")) {
+    if (fieldPath === "parent") return node.parent ?? null;
+    let child: WorkspaceCstNode | null = node.childForFieldName ? (node.childForFieldName(fieldPath) ?? null) : null;
+    if (!child) {
+      const children: readonly WorkspaceCstNode[] = node.children || [];
+      const pascalType = fieldPath.charAt(0).toUpperCase() + fieldPath.slice(1);
+      child = children.find((c) => c.type === pascalType || c.type === fieldPath) ?? null;
+    }
+    if (!child) {
+      child = findDescendantByFieldName(node, fieldPath);
+    }
+    return child;
+  }
   const parts = fieldPath.split(".");
   let current: WorkspaceCstNode | null = node;
 
@@ -366,24 +379,414 @@ function scanForKeyword(node: WorkspaceCstNode, fieldName: string): string | nul
   return null;
 }
 
-/** Extracts a key-value metadata dictionary from a CST `node` using the field paths configured on `hook`. */
-function extractMetadata(node: WorkspaceCstNode, hook: IndexerHook): Record<string, unknown> {
-  const metadata: Record<string, unknown> = {};
-  if (!hook.metadataFieldPaths) return metadata;
-  for (const [key, fieldPath] of Object.entries(hook.metadataFieldPaths)) {
-    const fieldNode = resolveFieldPath(node, fieldPath);
-    if (fieldNode) {
-      metadata[key] = getNodeText(fieldNode);
-    } else {
-      metadata[key] = scanForKeyword(node, fieldPath);
+/** Compiled segment for dot-path traversal in `mem32`. */
+interface CompiledFieldSegment {
+  part: string;
+  snake: string;
+  camel: string;
+  pascal: string;
+  isSelf: boolean;
+}
+
+/** Compiled field lookup metadata cached once per `IndexerHook`. */
+interface CompiledMetaField {
+  key: string;
+  fieldPath: string;
+  isRangeKey: boolean;
+  isSelf: boolean;
+  isSimple: boolean;
+  part: string;
+  snake: string;
+  camel: string;
+  pascal: string;
+  kwSingle: string | null;
+  kwList: readonly string[] | null;
+  dotSegments: readonly CompiledFieldSegment[] | null;
+}
+
+interface CompiledInheritPart {
+  path: string;
+  snake: string;
+  camel: string;
+  pascal: string;
+  isSelf: boolean;
+}
+
+interface CompiledHookInfo {
+  hook: IndexerHook;
+  canExtractLinearFast: boolean;
+  allMetaLinear: boolean;
+  exportsSelfOnly: boolean;
+  inheritsSimpleOnly: boolean;
+  namePath: string;
+  namePathKind: 0 | 1 | 2;
+  nameSnake: string;
+  nameCamel: string;
+  namePascal: string;
+  metaFields: readonly CompiledMetaField[];
+  inheritParts: readonly CompiledInheritPart[];
+}
+
+const EMPTY_COMPILED_META_FIELDS: readonly CompiledMetaField[] = Object.freeze([]);
+const EMPTY_COMPILED_INHERIT_PARTS: readonly CompiledInheritPart[] = Object.freeze([]);
+const compiledHookInfoCache = new WeakMap<IndexerHook, CompiledHookInfo>();
+
+function toSnakeCase(s: string): string {
+  return s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
+}
+
+function toCamelCase(s: string): string {
+  return s.replace(/_([a-z])/g, (_, g: string) => g.toUpperCase());
+}
+
+function isSimpleFieldSegment(p: string): boolean {
+  return Boolean(p) && p !== "$self" && p !== "parent" && !p.includes(".");
+}
+
+function getCompiledHookInfo(hook: IndexerHook): CompiledHookInfo {
+  let cached = compiledHookInfoCache.get(hook);
+  if (cached) return cached;
+
+  let metaFields: CompiledMetaField[] | readonly CompiledMetaField[] = EMPTY_COMPILED_META_FIELDS;
+  if (hook.metadataFieldPaths) {
+    const entries = Object.entries(hook.metadataFieldPaths);
+    if (entries.length > 0) {
+      const list: CompiledMetaField[] = [];
+      for (const [key, fieldPath] of entries) {
+        const isSelf = !fieldPath || fieldPath === "$self";
+        const isSimple = !isSelf && fieldPath !== "parent" && !fieldPath.includes(".");
+        const part = fieldPath;
+        const snake = toSnakeCase(part);
+        const camel = toCamelCase(part);
+        const pascal = part ? part.charAt(0).toUpperCase() + part.slice(1) : "";
+        let kwSingle: string | null = null;
+        let kwList: readonly string[] | null = null;
+        if (fieldPath === "direction") {
+          kwList = ["in", "out", "inout"];
+        } else if (fieldPath.startsWith("is") && fieldPath.length > 2) {
+          kwSingle = fieldPath.slice(2, 3).toLowerCase() + fieldPath.slice(3);
+        } else {
+          kwSingle = fieldPath;
+        }
+        let dotSegments: CompiledFieldSegment[] | null = null;
+        if (!isSelf && !isSimple) {
+          const rawParts = fieldPath.split(".");
+          if (!rawParts.includes("parent")) {
+            dotSegments = rawParts.map((seg) => ({
+              part: seg,
+              snake: toSnakeCase(seg),
+              camel: toCamelCase(seg),
+              pascal: seg ? seg.charAt(0).toUpperCase() + seg.slice(1) : "",
+              isSelf: !seg || seg === "$self",
+            }));
+          }
+        }
+        list.push({
+          key,
+          fieldPath,
+          isRangeKey: !/^is[A-Z]/.test(key),
+          isSelf,
+          isSimple,
+          part,
+          snake,
+          camel,
+          pascal,
+          kwSingle,
+          kwList,
+          dotSegments,
+        });
+      }
+      metaFields = list;
     }
   }
-  return metadata;
+
+  const namePath = hook.namePath ?? "";
+  const namePathKind: 0 | 1 | 2 =
+    namePath === "" ? 0 : namePath === "$self" ? 1 : isSimpleFieldSegment(namePath) ? 2 : 0;
+  const isSimpleOrEmptyName = namePath === "" || namePath === "$self" || isSimpleFieldSegment(namePath);
+  const exportsLen = hook.exportPaths?.length ?? 0;
+  const inheritsLen = hook.inheritPaths?.length ?? 0;
+  const canExtractLinearFast = metaFields.length === 0 && exportsLen === 0 && inheritsLen === 0 && isSimpleOrEmptyName;
+
+  if (Object.isExtensible(hook)) {
+    (hook as IndexerHook & { canExtractLinearFast?: boolean }).canExtractLinearFast = canExtractLinearFast;
+  }
+
+  const allMetaLinear = metaFields.every((f) => f.isSelf || f.isSimple || f.dotSegments !== null);
+  const exportsSelfOnly = exportsLen === 0 || hook.exportPaths!.every((p) => p === "" || p === "$self");
+  const inheritsSimpleOnly =
+    inheritsLen === 0 || hook.inheritPaths!.every((p) => p === "" || p === "$self" || isSimpleFieldSegment(p));
+
+  const inheritParts: readonly CompiledInheritPart[] =
+    inheritsLen > 0 && inheritsSimpleOnly
+      ? hook.inheritPaths!.map((p) => ({
+          path: p,
+          snake: toSnakeCase(p),
+          camel: toCamelCase(p),
+          pascal: p ? p.charAt(0).toUpperCase() + p.slice(1) : "",
+          isSelf: p === "" || p === "$self",
+        }))
+      : EMPTY_COMPILED_INHERIT_PARTS;
+
+  cached = {
+    hook,
+    canExtractLinearFast,
+    allMetaLinear,
+    exportsSelfOnly,
+    inheritsSimpleOnly,
+    namePath,
+    namePathKind,
+    nameSnake: namePathKind === 2 ? toSnakeCase(namePath) : "",
+    nameCamel: namePathKind === 2 ? toCamelCase(namePath) : "",
+    namePascal: namePathKind === 2 ? namePath.charAt(0).toUpperCase() + namePath.slice(1) : "",
+    metaFields,
+    inheritParts,
+  };
+  compiledHookInfoCache.set(hook, cached);
+  return cached;
+}
+
+function getCompiledHookMetaFields(hook: IndexerHook): readonly CompiledMetaField[] {
+  return getCompiledHookInfo(hook).metaFields;
+}
+
+function isBodyPrunedType(type: string): boolean {
+  return (
+    type.endsWith("Body") ||
+    type.endsWith("BodyItem") ||
+    type.endsWith("BodyElement") ||
+    type.endsWith("Member") ||
+    type.endsWith("Section") ||
+    type === "class_body" ||
+    type === "body"
+  );
+}
+
+/**
+ * Resolves metadata fields and identifier ranges for a hooked CST node in a single shallow pass,
+ * matching `resolveFieldPath` + `scanForKeyword` semantics without repeated recursive tree walks.
+ */
+function extractHookMetadataAndRanges(
+  node: WorkspaceCstNode,
+  hook: IndexerHook,
+  initialRanges: Record<string, { startOffset: number; endOffset: number }> | undefined,
+): {
+  metadata: Record<string, unknown>;
+  fieldRanges: Record<string, { startOffset: number; endOffset: number }> | undefined;
+} {
+  const fields = getCompiledHookMetaFields(hook);
+  const metadata: Record<string, unknown> = {};
+  let fieldRanges = initialRanges;
+  if (fields.length === 0) return { metadata, fieldRanges };
+
+  const simpleFields: CompiledMetaField[] = [];
+  for (const f of fields) {
+    if (f.isSimple) {
+      simpleFields.push(f);
+    } else {
+      const fieldNode = resolveFieldPath(node, f.fieldPath);
+      if (fieldNode) {
+        metadata[f.key] = getNodeText(fieldNode);
+        if (f.isRangeKey) {
+          const fStart = fieldNode.startOffset ?? fieldNode.startIndex;
+          const fEnd = fieldNode.endOffset ?? fieldNode.endIndex;
+          if (typeof fStart === "number" && typeof fEnd === "number" && fEnd >= fStart) {
+            if (!fieldRanges) fieldRanges = {};
+            const range = { startOffset: fStart, endOffset: fEnd };
+            fieldRanges[f.key] = range;
+            if (f.fieldPath !== f.key) fieldRanges[f.fieldPath] = range;
+          }
+        }
+      } else {
+        metadata[f.key] = scanForKeyword(node, f.fieldPath);
+      }
+    }
+  }
+
+  if (simpleFields.length === 0) return { metadata, fieldRanges };
+
+  type WasmSyntaxNodeLike = WorkspaceCstNode & {
+    _fieldId?: number;
+    tree?: { facade?: { fieldNames?: Record<string, number> } };
+  };
+  const wasmNode = node as WasmSyntaxNodeLike;
+  const fieldNamesMap = wasmNode.tree?.facade?.fieldNames;
+  const hasFieldIdLookup = fieldNamesMap !== undefined && typeof node.childForFieldName === "function";
+
+  const resolved: (WorkspaceCstNode | null)[] = new Array(simpleFields.length).fill(null);
+  const keywordHits: (string | null)[] = new Array(simpleFields.length).fill(null);
+  const declaredFieldIds: (number | undefined)[] | null = hasFieldIdLookup
+    ? simpleFields.map((f) => fieldNamesMap[f.part] ?? fieldNamesMap[f.snake] ?? fieldNamesMap[f.camel])
+    : null;
+
+  const directChildren = node.children || [];
+  let unresolvedCount = simpleFields.length;
+
+  // 1. Direct children pass: handles direct fieldIds, direct child types (`c.type === pascal || part`),
+  // direct keyword matches (`scanForKeyword`), and `name` identifier fallback.
+  for (let i = 0; i < simpleFields.length; i++) {
+    const f = simpleFields[i]!;
+    let hit: WorkspaceCstNode | null = null;
+    if (declaredFieldIds) {
+      const fid = declaredFieldIds[i];
+      if (fid !== undefined) {
+        for (const ch of directChildren) {
+          if ((ch as WasmSyntaxNodeLike)._fieldId === fid) {
+            hit = ch;
+            break;
+          }
+        }
+      } else {
+        for (const ch of directChildren) {
+          const kt = ch.type;
+          if (kt === f.part || kt === f.snake || kt === f.camel || kt === f.pascal) {
+            hit = ch;
+            break;
+          }
+        }
+      }
+    } else {
+      hit =
+        (node.childForFieldName ? (node.childForFieldName(f.part) ?? null) : null) ??
+        directChildren.find((c) => c.type === f.pascal || c.type === f.part) ??
+        null;
+    }
+
+    if (!hit) {
+      for (const ch of directChildren) {
+        const kt = ch.type;
+        if (kt === f.pascal || kt === f.part) {
+          hit = ch;
+          break;
+        }
+      }
+    }
+
+    if (!hit && f.part === "name") {
+      for (const ch of directChildren) {
+        if (ch.type === "identifier" || ch.type === "IDENT") {
+          hit = ch;
+          break;
+        }
+      }
+    }
+
+    if (hit) {
+      resolved[i] = hit;
+      unresolvedCount--;
+    } else if (keywordHits[i] === null) {
+      for (const ch of directChildren) {
+        const t = ch.type;
+        if (!t) continue;
+        if (f.kwList) {
+          if (f.kwList.includes(t)) {
+            keywordHits[i] = t;
+            break;
+          }
+        } else if (f.kwSingle && t === f.kwSingle) {
+          keywordHits[i] = t;
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. Single shallow DFS pass over non-body header descendants for any remaining unresolved fields.
+  if (unresolvedCount > 0 && directChildren.length > 0) {
+    const visitHeaderDescendant = (desc: WorkspaceCstNode): void => {
+      if (unresolvedCount <= 0) return;
+      const descChildren = desc.children || [];
+      let descHasNameIdent = false;
+      for (let i = 0; i < simpleFields.length; i++) {
+        if (resolved[i] !== null) continue;
+        const f = simpleFields[i]!;
+        let hit: WorkspaceCstNode | null = null;
+        if (declaredFieldIds) {
+          const fid = declaredFieldIds[i];
+          if (fid !== undefined) {
+            for (const ch of descChildren) {
+              if ((ch as WasmSyntaxNodeLike)._fieldId === fid) {
+                hit = ch;
+                break;
+              }
+            }
+          } else {
+            for (const ch of descChildren) {
+              const kt = ch.type;
+              if (kt === f.part || kt === f.snake || kt === f.camel) {
+                hit = ch;
+                break;
+              }
+            }
+          }
+        } else if (desc.childForFieldName) {
+          hit = desc.childForFieldName(f.part) ?? null;
+        }
+        if (!hit && f.part === "name") {
+          if (!descHasNameIdent) {
+            descHasNameIdent = true;
+            for (const ch of descChildren) {
+              if (ch.type === "identifier" || ch.type === "IDENT") {
+                hit = ch;
+                break;
+              }
+            }
+          }
+        }
+        if (hit) {
+          resolved[i] = hit;
+          unresolvedCount--;
+          if (unresolvedCount <= 0) return;
+        }
+      }
+      for (const ch of descChildren) {
+        const t = ch.type || "";
+        if (t === "{" || t === "_DefinitionBody" || t === "_UsageBody") break;
+        if (isBodyPrunedType(t)) continue;
+        visitHeaderDescendant(ch);
+        if (unresolvedCount <= 0) return;
+      }
+    };
+
+    for (const ch of directChildren) {
+      const t = ch.type || "";
+      if (t === "{" || t === "_DefinitionBody" || t === "_UsageBody") break;
+      if (isBodyPrunedType(t)) continue;
+      visitHeaderDescendant(ch);
+      if (unresolvedCount <= 0) break;
+    }
+  }
+
+  for (let i = 0; i < simpleFields.length; i++) {
+    const f = simpleFields[i]!;
+    const fieldNode = resolved[i];
+    if (fieldNode) {
+      metadata[f.key] = getNodeText(fieldNode);
+      if (f.isRangeKey) {
+        const fStart = fieldNode.startOffset ?? fieldNode.startIndex;
+        const fEnd = fieldNode.endOffset ?? fieldNode.endIndex;
+        if (typeof fStart === "number" && typeof fEnd === "number" && fEnd >= fStart) {
+          if (!fieldRanges) fieldRanges = {};
+          const range = { startOffset: fStart, endOffset: fEnd };
+          fieldRanges[f.key] = range;
+          if (f.fieldPath !== f.key) fieldRanges[f.fieldPath] = range;
+        }
+      }
+    } else {
+      metadata[f.key] = keywordHits[i];
+    }
+  }
+
+  return { metadata, fieldRanges };
 }
 
 /** Extracts an array of non-empty trimmed string values from `node` for each field path in `paths`. */
 function extractStringList(node: WorkspaceCstNode, paths?: string[]): string[] {
   if (!paths || paths.length === 0) return [];
+  if (paths.length === 1 && (paths[0] === "" || paths[0] === "$self")) {
+    const text = getNodeText(node);
+    return text ? [text] : [];
+  }
   const results: string[] = [];
   for (const path of paths) {
     const target = resolveFieldPath(node, path);
@@ -393,6 +796,782 @@ function extractStringList(node: WorkspaceCstNode, paths?: string[]): string[] {
     }
   }
   return results;
+}
+
+const AST_FLAG_IS_LEAF_WORD0 = 8192 << 16;
+
+type WasmGetFieldIdFn = (type: number, childIndex: number, childType: number, directOnly: number) => number;
+type WasmGetChildByFieldIdFn = (ptr: number, fieldId: number) => number;
+
+interface WasmTypeIdTable {
+  skipRef: ReadonlySet<string> | undefined;
+  fieldNamesRef: Record<string, number> | undefined;
+  getFieldIdRef: WasmGetFieldIdFn | undefined;
+  hookByTypeId: (IndexerHook | undefined)[];
+  compiledByTypeId: (CompiledHookInfo | undefined)[];
+  nameFieldIdByTypeId: Int32Array;
+  metaFieldIdsByTypeId: (Int32Array | undefined)[];
+  metaHeaderMatchByTypeId: (Uint8Array | undefined)[];
+  metaDotFieldIdsByTypeId: ((Int32Array | undefined)[] | undefined)[];
+  inheritFieldIdsByTypeId: (Int32Array | undefined)[];
+  skipByTypeId: Uint8Array;
+  invisibleByTypeId: Uint8Array;
+  isQuoteTokenByTypeId: Uint8Array;
+  isStopBodyByTypeId: Uint8Array;
+  isPrunedBodyByTypeId: Uint8Array;
+  isIdentByTypeId: Uint8Array;
+  pubNameByTypeId: string[];
+  fieldIdCache: Map<number, number>;
+}
+
+function lookupDirectFieldId(
+  getFieldIdForChild: WasmGetFieldIdFn | undefined,
+  fieldIdCache: Map<number, number>,
+  parentTypeId: number,
+  childIndex: number,
+  childTypeId: number,
+): number {
+  if (!getFieldIdForChild || parentTypeId <= 0) return -1;
+  if (childIndex < 65536) {
+    const cacheKey = (parentTypeId * 65536 + childTypeId) * 65536 + childIndex;
+    let fid = fieldIdCache.get(cacheKey);
+    if (fid === undefined) {
+      try {
+        fid = getFieldIdForChild(parentTypeId, childIndex, childTypeId, 0);
+      } catch {
+        fid = -1;
+      }
+      fieldIdCache.set(cacheKey, fid);
+    }
+    return fid;
+  }
+  try {
+    return getFieldIdForChild(parentTypeId, childIndex, childTypeId, 0);
+  } catch {
+    return -1;
+  }
+}
+
+interface LinearScanScratch {
+  // Flattened direct children buffers
+  dcPtr: number[];
+  dcRawOff: number[];
+  dcPad: number[];
+  dcLen: number[];
+  dcTypeId: number[];
+  dcFieldId: number[];
+  // Header descendant direct children buffers (separate from dc* so dc* is preserved)
+  hdPtr: number[];
+  hdRawOff: number[];
+  hdPad: number[];
+  hdLen: number[];
+  hdTypeId: number[];
+  hdFieldId: number[];
+  // Iterative invisible-flattening stack
+  fldPtr: number[];
+  fldOff: number[];
+  fldParentType: number[];
+  fldChildIdx: number[];
+  fldInheritedFid: number[];
+  // Reusable resolved slot buffers
+  metaStart: number[];
+  metaEnd: number[];
+  metaKw: (string | null)[];
+  // Header DFS stack
+  dfsPtr: number[];
+  dfsOff: number[];
+  dfsPad: number[];
+  // Dot-path intermediate DFS and containsPtr stacks + reusable typed buffers
+  subDfsPtr: number[];
+  subDfsOff: number[];
+  subDfsPad: number[];
+  containsStack: number[];
+  spanBuf: Int32Array;
+  dotNodeBuf: Int32Array;
+  firstSegNode: Int32Array;
+}
+
+function createLinearScanScratch(): LinearScanScratch {
+  return {
+    dcPtr: [],
+    dcRawOff: [],
+    dcPad: [],
+    dcLen: [],
+    dcTypeId: [],
+    dcFieldId: [],
+    hdPtr: [],
+    hdRawOff: [],
+    hdPad: [],
+    hdLen: [],
+    hdTypeId: [],
+    hdFieldId: [],
+    fldPtr: [],
+    fldOff: [],
+    fldParentType: [],
+    fldChildIdx: [],
+    fldInheritedFid: [],
+    metaStart: [],
+    metaEnd: [],
+    metaKw: [],
+    dfsPtr: [],
+    dfsOff: [],
+    dfsPad: [],
+    subDfsPtr: [],
+    subDfsOff: [],
+    subDfsPad: [],
+    containsStack: [],
+    spanBuf: new Int32Array(5),
+    dotNodeBuf: new Int32Array(5),
+    firstSegNode: new Int32Array(5),
+  };
+}
+
+/**
+ * Finds the first direct flattened visible child of `ptr` with `fieldId === targetFieldId`
+ * directly in `mem32`, writing `[rawOffset, pad, len]` to `outSpan`. Returns `false` if absent.
+ */
+function findDirectFieldChildSpanInMem32(
+  mem32: Uint32Array,
+  maxBytePtr: number,
+  table: WasmTypeIdTable,
+  getFieldIdForChild: WasmGetFieldIdFn | undefined,
+  scratch: LinearScanScratch,
+  ptr: number,
+  childBaseRawOffset: number,
+  parentNodeTypeId: number,
+  targetFieldId: number,
+  outSpan: Int32Array,
+): boolean {
+  const firstChild = mem32[(ptr + 12) >>> 2] ?? 0;
+  if (firstChild === 0) return false;
+
+  const { invisibleByTypeId, isQuoteTokenByTypeId, fieldIdCache } = table;
+  const { fldPtr, fldOff, fldParentType, fldChildIdx, fldInheritedFid } = scratch;
+  fldPtr.length = 0;
+  fldOff.length = 0;
+  fldParentType.length = 0;
+  fldChildIdx.length = 0;
+  fldInheritedFid.length = 0;
+
+  let currentChildPtr = firstChild;
+  let currentOffset = childBaseRawOffset;
+  let curParentTypeId = parentNodeTypeId;
+  let childIndex = 0;
+  let inheritedFieldId = -1;
+
+  while (true) {
+    if (currentChildPtr !== 0 && currentChildPtr + 12 <= maxBytePtr) {
+      const cTypeFlags = mem32[currentChildPtr >>> 2] ?? 0;
+      const cIsLeaf = (cTypeFlags & AST_FLAG_IS_LEAF_WORD0) !== 0;
+      const cTypeId = cTypeFlags & 0xffff;
+      const cW1 = mem32[(currentChildPtr + 4) >>> 2] ?? 0;
+      const cLen = cIsLeaf ? cW1 & 0xfff : cW1;
+      const cPad = cIsLeaf ? (cW1 >>> 12) & 0xfff : (mem32[(currentChildPtr + 8) >>> 2] ?? 0);
+      const cNext = cIsLeaf ? (mem32[(currentChildPtr + 8) >>> 2] ?? 0) : (mem32[(currentChildPtr + 16) >>> 2] ?? 0);
+      const isInvisible = invisibleByTypeId[cTypeId] === 1 || ((cTypeFlags >>> 16) & 4) !== 0;
+
+      const directFieldId = lookupDirectFieldId(getFieldIdForChild, fieldIdCache, curParentTypeId, childIndex, cTypeId);
+      let fieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+      if (directFieldId <= 0 && fieldId > 0 && isQuoteTokenByTypeId[cTypeId] === 1) {
+        fieldId = -1;
+      }
+
+      if (isInvisible) {
+        if (cNext !== 0) {
+          fldPtr.push(cNext);
+          fldOff.push(currentOffset + cPad + cLen);
+          fldParentType.push(curParentTypeId);
+          fldChildIdx.push(childIndex + 1);
+          fldInheritedFid.push(inheritedFieldId);
+        }
+        currentChildPtr = cIsLeaf ? 0 : (mem32[(currentChildPtr + 12) >>> 2] ?? 0);
+        currentOffset = currentOffset + cPad;
+        curParentTypeId = cTypeId;
+        childIndex = 0;
+        inheritedFieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+        continue;
+      }
+
+      if (fieldId === targetFieldId) {
+        outSpan[0] = currentOffset;
+        outSpan[1] = cPad;
+        outSpan[2] = cLen;
+        return true;
+      }
+      childIndex++;
+      currentOffset = currentOffset + cPad + cLen;
+      currentChildPtr = cNext;
+    } else {
+      if (fldPtr.length === 0) break;
+      currentChildPtr = fldPtr.pop()!;
+      currentOffset = fldOff.pop()!;
+      curParentTypeId = fldParentType.pop()!;
+      childIndex = fldChildIdx.pop()!;
+      inheritedFieldId = fldInheritedFid.pop()!;
+    }
+  }
+  return false;
+}
+
+/**
+ * Collects direct flattened visible children of `ptr` into `scratch.dc*` buffers,
+ * matching `SyntaxNode.children` field-ID inheritance semantics without allocating `SyntaxNode`s.
+ */
+function collectDirectChildrenInMem32(
+  mem32: Uint32Array,
+  maxBytePtr: number,
+  table: WasmTypeIdTable,
+  getFieldIdForChild: WasmGetFieldIdFn | undefined,
+  scratch: LinearScanScratch,
+  ptr: number,
+  childBaseRawOffset: number,
+  parentNodeTypeId: number,
+  intoHeaderBuffers = false,
+): number {
+  const firstChild = mem32[(ptr + 12) >>> 2] ?? 0;
+  if (firstChild === 0) return 0;
+
+  const { invisibleByTypeId, isQuoteTokenByTypeId, fieldIdCache } = table;
+  const outPtr = intoHeaderBuffers ? scratch.hdPtr : scratch.dcPtr;
+  const outRawOff = intoHeaderBuffers ? scratch.hdRawOff : scratch.dcRawOff;
+  const outPad = intoHeaderBuffers ? scratch.hdPad : scratch.dcPad;
+  const outLen = intoHeaderBuffers ? scratch.hdLen : scratch.dcLen;
+  const outTypeId = intoHeaderBuffers ? scratch.hdTypeId : scratch.dcTypeId;
+  const outFieldId = intoHeaderBuffers ? scratch.hdFieldId : scratch.dcFieldId;
+  const { fldPtr, fldOff, fldParentType, fldChildIdx, fldInheritedFid } = scratch;
+  let count = 0;
+  fldPtr.length = 0;
+  fldOff.length = 0;
+  fldParentType.length = 0;
+  fldChildIdx.length = 0;
+  fldInheritedFid.length = 0;
+
+  let currentChildPtr = firstChild;
+  let currentOffset = childBaseRawOffset;
+  let curParentTypeId = parentNodeTypeId;
+  let childIndex = 0;
+  let inheritedFieldId = -1;
+
+  while (true) {
+    if (currentChildPtr !== 0 && currentChildPtr + 12 <= maxBytePtr) {
+      const cTypeFlags = mem32[currentChildPtr >>> 2] ?? 0;
+      const cIsLeaf = (cTypeFlags & AST_FLAG_IS_LEAF_WORD0) !== 0;
+      const cTypeId = cTypeFlags & 0xffff;
+      const cW1 = mem32[(currentChildPtr + 4) >>> 2] ?? 0;
+      const cLen = cIsLeaf ? cW1 & 0xfff : cW1;
+      const cPad = cIsLeaf ? (cW1 >>> 12) & 0xfff : (mem32[(currentChildPtr + 8) >>> 2] ?? 0);
+      const cNext = cIsLeaf ? (mem32[(currentChildPtr + 8) >>> 2] ?? 0) : (mem32[(currentChildPtr + 16) >>> 2] ?? 0);
+      const isInvisible = invisibleByTypeId[cTypeId] === 1 || ((cTypeFlags >>> 16) & 4) !== 0;
+
+      const directFieldId = lookupDirectFieldId(getFieldIdForChild, fieldIdCache, curParentTypeId, childIndex, cTypeId);
+      let fieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+      if (directFieldId <= 0 && fieldId > 0 && isQuoteTokenByTypeId[cTypeId] === 1) {
+        fieldId = -1;
+      }
+
+      if (isInvisible) {
+        if (cNext !== 0) {
+          fldPtr.push(cNext);
+          fldOff.push(currentOffset + cPad + cLen);
+          fldParentType.push(curParentTypeId);
+          fldChildIdx.push(childIndex + 1);
+          fldInheritedFid.push(inheritedFieldId);
+        }
+        currentChildPtr = cIsLeaf ? 0 : (mem32[(currentChildPtr + 12) >>> 2] ?? 0);
+        currentOffset = currentOffset + cPad;
+        curParentTypeId = cTypeId;
+        childIndex = 0;
+        inheritedFieldId = directFieldId > 0 ? directFieldId : inheritedFieldId;
+        continue;
+      }
+
+      outPtr[count] = currentChildPtr;
+      outRawOff[count] = currentOffset;
+      outPad[count] = cPad;
+      outLen[count] = cLen;
+      outTypeId[count] = cTypeId;
+      outFieldId[count] = fieldId;
+      count++;
+      childIndex++;
+      currentOffset = currentOffset + cPad + cLen;
+      currentChildPtr = cNext;
+    } else {
+      if (fldPtr.length === 0) break;
+      currentChildPtr = fldPtr.pop()!;
+      currentOffset = fldOff.pop()!;
+      curParentTypeId = fldParentType.pop()!;
+      childIndex = fldChildIdx.pop()!;
+      inheritedFieldId = fldInheritedFid.pop()!;
+    }
+  }
+  return count;
+}
+
+function containsPtrInMem32(mem32: Uint32Array, rootPtr: number, targetPtr: number, stack: number[]): boolean {
+  if (rootPtr === targetPtr) return true;
+  if (rootPtr === 0 || targetPtr === 0) return false;
+  if ((mem32[rootPtr >>> 2]! & AST_FLAG_IS_LEAF_WORD0) !== 0) return false;
+  const first = mem32[(rootPtr + 12) >>> 2] ?? 0;
+  if (first === 0) return false;
+  stack.length = 0;
+  stack.push(first);
+  while (stack.length > 0) {
+    const p = stack.pop()!;
+    if (p === 0) continue;
+    if (p === targetPtr) return true;
+    const isLeaf = (mem32[p >>> 2]! & AST_FLAG_IS_LEAF_WORD0) !== 0;
+    const sib = isLeaf ? (mem32[(p + 8) >>> 2] ?? 0) : (mem32[(p + 16) >>> 2] ?? 0);
+    if (sib !== 0) stack.push(sib);
+    if (!isLeaf) {
+      const ch = mem32[(p + 12) >>> 2] ?? 0;
+      if (ch !== 0) stack.push(ch);
+    }
+  }
+  return false;
+}
+
+/**
+ * Mirrors `SyntaxNode.childForFieldId(fieldId)` over `scratch.dc*` without allocating `SyntaxNode`s.
+ * Returns the matched index in `dc*`, or `-1` if absent.
+ */
+function resolveChildIdxForFieldIdInMem32(
+  mem32: Uint32Array,
+  getChildByFieldId: WasmGetChildByFieldIdFn | undefined,
+  scratch: LinearScanScratch,
+  dcCount: number,
+  parentPtr: number,
+  fieldId: number,
+): number {
+  const { dcPtr, dcFieldId, dfsPtr } = scratch;
+  for (let j = 0; j < dcCount; j++) {
+    if (dcFieldId[j] === fieldId) return j;
+  }
+  if (!getChildByFieldId || parentPtr === 0) return -1;
+  const childPtr = getChildByFieldId(parentPtr, fieldId);
+  if (childPtr === 0) return -1;
+  for (let j = 0; j < dcCount; j++) {
+    const kPtr = dcPtr[j]!;
+    if (kPtr === childPtr || containsPtrInMem32(mem32, kPtr, childPtr, dfsPtr)) {
+      return j;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Resolves a simple field (`part`, `snake`, `camel`, `pascal`, `fieldId`, or `"name"` identifier)
+ * across non-body header descendants in `mem32`, mirroring `findDescendantByFieldName` without allocating `SyntaxNode`s.
+ * Returns `1` if found (span written to `outSpan`), or `0` if not found.
+ */
+function findDescendantFieldInMem32(
+  mem32: Uint32Array,
+  maxBytePtr: number,
+  table: WasmTypeIdTable,
+  getFieldIdForChild: WasmGetFieldIdFn | undefined,
+  getChildByFieldId: WasmGetChildByFieldIdFn | undefined,
+  scratch: LinearScanScratch,
+  dcCount: number,
+  fieldId: number,
+  part: string,
+  snake: string,
+  camel: string,
+  outSpan: Int32Array,
+): 0 | 1 {
+  const { pubNameByTypeId, isStopBodyByTypeId, isPrunedBodyByTypeId, isIdentByTypeId } = table;
+  const {
+    dcPtr,
+    dcRawOff,
+    dcPad,
+    dcTypeId,
+    dfsPtr,
+    dfsOff,
+    dfsPad,
+    hdPtr,
+    hdRawOff,
+    hdPad,
+    hdLen,
+    hdTypeId,
+    hdFieldId,
+  } = scratch;
+  const isNameField = part === "name";
+  const hasFieldIdMap = table.fieldNamesRef !== undefined;
+
+  dfsPtr.length = 0;
+  dfsOff.length = 0;
+  dfsPad.length = 0;
+  // Push direct non-body non-leaf children up to stop-body boundary in reverse for pre-order DFS
+  let stopIdx = dcCount;
+  for (let j = 0; j < dcCount; j++) {
+    const tId = dcTypeId[j]!;
+    if (isStopBodyByTypeId[tId] === 1) {
+      stopIdx = j;
+      break;
+    }
+  }
+  for (let j = stopIdx - 1; j >= 0; j--) {
+    const tId = dcTypeId[j]!;
+    if (isPrunedBodyByTypeId[tId] === 1) continue;
+    const cPtr = dcPtr[j]!;
+    if (((mem32[cPtr >>> 2] ?? 0) & AST_FLAG_IS_LEAF_WORD0) !== 0) continue;
+    if ((mem32[(cPtr + 12) >>> 2] ?? 0) === 0) continue;
+    dfsPtr.push(cPtr);
+    dfsOff.push(dcRawOff[j]!);
+    dfsPad.push(dcPad[j]!);
+  }
+
+  // Note: resolveChildIdxForFieldIdInMem32 uses dfsPtr temporarily if getChildByFieldId is non-zero;
+  // use scratch.containsStack for containsPtr inside the DFS loop.
+  const { containsStack } = scratch;
+
+  while (dfsPtr.length > 0) {
+    const dPtr = dfsPtr.pop()!;
+    const dRawOff = dfsOff.pop()!;
+    const dPad = dfsPad.pop()!;
+    const dTypeId = (mem32[dPtr >>> 2] ?? 0) & 0xffff;
+    const hCount = collectDirectChildrenInMem32(
+      mem32,
+      maxBytePtr,
+      table,
+      getFieldIdForChild,
+      scratch,
+      dPtr,
+      dRawOff + dPad,
+      dTypeId,
+      true,
+    );
+    if (hCount === 0) continue;
+
+    // 1. childForFieldName(part) equivalent on `desc`
+    if (hasFieldIdMap) {
+      if (fieldId >= 0) {
+        let hitIdx = -1;
+        for (let k = 0; k < hCount; k++) {
+          if (hdFieldId[k] === fieldId) {
+            hitIdx = k;
+            break;
+          }
+        }
+        if (hitIdx < 0 && getChildByFieldId) {
+          const childPtr = getChildByFieldId(dPtr, fieldId);
+          if (childPtr !== 0) {
+            for (let k = 0; k < hCount; k++) {
+              const kPtr = hdPtr[k]!;
+              if (kPtr === childPtr || containsPtrInMem32(mem32, kPtr, childPtr, containsStack)) {
+                hitIdx = k;
+                break;
+              }
+            }
+          }
+        }
+        if (hitIdx >= 0) {
+          outSpan[0] = hdRawOff[hitIdx]!;
+          outSpan[1] = hdPad[hitIdx]!;
+          outSpan[2] = hdLen[hitIdx]!;
+          outSpan[3] = hdPtr[hitIdx]!;
+          outSpan[4] = hdTypeId[hitIdx]!;
+          return 1;
+        }
+      } else {
+        for (let k = 0; k < hCount; k++) {
+          const kt = pubNameByTypeId[hdTypeId[k]!]!;
+          if (kt === part || kt === snake || kt === camel) {
+            outSpan[0] = hdRawOff[k]!;
+            outSpan[1] = hdPad[k]!;
+            outSpan[2] = hdLen[k]!;
+            outSpan[3] = hdPtr[k]!;
+            outSpan[4] = hdTypeId[k]!;
+            return 1;
+          }
+        }
+      }
+    }
+
+    // 2. `part === "name"` identifier fallback
+    if (isNameField) {
+      for (let k = 0; k < hCount; k++) {
+        if (isIdentByTypeId[hdTypeId[k]!] === 1) {
+          outSpan[0] = hdRawOff[k]!;
+          outSpan[1] = hdPad[k]!;
+          outSpan[2] = hdLen[k]!;
+          outSpan[3] = hdPtr[k]!;
+          outSpan[4] = hdTypeId[k]!;
+          return 1;
+        }
+      }
+    }
+
+    // 3. Push non-body non-leaf children up to stop-body boundary
+    let hStop = hCount;
+    for (let k = 0; k < hCount; k++) {
+      if (isStopBodyByTypeId[hdTypeId[k]!] === 1) {
+        hStop = k;
+        break;
+      }
+    }
+    for (let k = hStop - 1; k >= 0; k--) {
+      const kTypeId = hdTypeId[k]!;
+      if (isPrunedBodyByTypeId[kTypeId] === 1) continue;
+      const kPtr = hdPtr[k]!;
+      if (((mem32[kPtr >>> 2] ?? 0) & AST_FLAG_IS_LEAF_WORD0) !== 0) continue;
+      if ((mem32[(kPtr + 12) >>> 2] ?? 0) === 0) continue;
+      dfsPtr.push(kPtr);
+      dfsOff.push(hdRawOff[k]!);
+      dfsPad.push(hdPad[k]!);
+    }
+  }
+  return 0;
+}
+
+/**
+ * Resolves a single-segment field from `curPtr` (given its direct children already in `hd*` or `dc*`),
+ * writing `[ptr, rawOff, pad, len, typeId]` to `outNode` and returning `true` if found.
+ */
+function resolveSingleSegmentFromNodeInMem32(
+  mem32: Uint32Array,
+  maxBytePtr: number,
+  table: WasmTypeIdTable,
+  getFieldIdForChild: WasmGetFieldIdFn | undefined,
+  getChildByFieldId: WasmGetChildByFieldIdFn | undefined,
+  scratch: LinearScanScratch,
+  curPtr: number,
+  curRawOff: number,
+  curPad: number,
+  curTypeId: number,
+  seg: CompiledFieldSegment,
+  fid: number,
+  useDirectDc: boolean,
+  dcCount: number,
+  outNode: Int32Array,
+): boolean {
+  if (seg.isSelf) {
+    outNode[0] = curPtr;
+    outNode[1] = curRawOff;
+    outNode[2] = curPad;
+    const tf = mem32[curPtr >>> 2] ?? 0;
+    const isL = (tf & AST_FLAG_IS_LEAF_WORD0) !== 0;
+    const w1 = mem32[(curPtr + 4) >>> 2] ?? 0;
+    outNode[3] = isL ? w1 & 0xfff : w1;
+    outNode[4] = curTypeId;
+    return true;
+  }
+
+  const count = useDirectDc
+    ? dcCount
+    : collectDirectChildrenInMem32(
+        mem32,
+        maxBytePtr,
+        table,
+        getFieldIdForChild,
+        scratch,
+        curPtr,
+        curRawOff + curPad,
+        curTypeId,
+        true,
+      );
+  if (count === 0) return false;
+
+  const cPtrArr = useDirectDc ? scratch.dcPtr : scratch.hdPtr;
+  const cRawArr = useDirectDc ? scratch.dcRawOff : scratch.hdRawOff;
+  const cPadArr = useDirectDc ? scratch.dcPad : scratch.hdPad;
+  const cLenArr = useDirectDc ? scratch.dcLen : scratch.hdLen;
+  const cTypeArr = useDirectDc ? scratch.dcTypeId : scratch.hdTypeId;
+  const cFidArr = useDirectDc ? scratch.dcFieldId : scratch.hdFieldId;
+  const { pubNameByTypeId } = table;
+
+  let hitIdx = -1;
+  if (table.fieldNamesRef !== undefined) {
+    if (fid >= 0) {
+      for (let j = 0; j < count; j++) {
+        if (cFidArr[j] === fid) {
+          hitIdx = j;
+          break;
+        }
+      }
+      if (hitIdx < 0 && getChildByFieldId) {
+        const childPtr = getChildByFieldId(curPtr, fid);
+        if (childPtr !== 0) {
+          const stack = scratch.containsStack;
+          for (let j = 0; j < count; j++) {
+            const kPtr = cPtrArr[j]!;
+            if (kPtr === childPtr || containsPtrInMem32(mem32, kPtr, childPtr, stack)) {
+              hitIdx = j;
+              break;
+            }
+          }
+        }
+      }
+    } else {
+      for (let j = 0; j < count; j++) {
+        const kt = pubNameByTypeId[cTypeArr[j]!]!;
+        if (kt === seg.part || kt === seg.snake || kt === seg.camel) {
+          hitIdx = j;
+          break;
+        }
+      }
+    }
+  }
+
+  if (hitIdx < 0) {
+    for (let j = 0; j < count; j++) {
+      const kt = pubNameByTypeId[cTypeArr[j]!]!;
+      if (kt === seg.pascal || kt === seg.part) {
+        hitIdx = j;
+        break;
+      }
+    }
+  }
+
+  if (hitIdx >= 0) {
+    outNode[0] = cPtrArr[hitIdx]!;
+    outNode[1] = cRawArr[hitIdx]!;
+    outNode[2] = cPadArr[hitIdx]!;
+    outNode[3] = cLenArr[hitIdx]!;
+    outNode[4] = cTypeArr[hitIdx]!;
+    return true;
+  }
+
+  // Fallback to non-body descendant search. Note: when `!useDirectDc`, `findDescendantFieldInMem32` reads `dc*`,
+  // so only run `findDescendantFieldInMem32` directly if `useDirectDc`, or run a local descendant search otherwise.
+  if (useDirectDc) {
+    const spanBuf = scratch.spanBuf;
+    if (
+      findDescendantFieldInMem32(
+        mem32,
+        maxBytePtr,
+        table,
+        getFieldIdForChild,
+        getChildByFieldId,
+        scratch,
+        count,
+        fid,
+        seg.part,
+        seg.snake,
+        seg.camel,
+        spanBuf,
+      ) === 1
+    ) {
+      outNode[0] = spanBuf[3]!;
+      outNode[1] = spanBuf[0]!;
+      outNode[2] = spanBuf[1]!;
+      outNode[3] = spanBuf[2]!;
+      outNode[4] = spanBuf[4]!;
+      return true;
+    }
+    return false;
+  }
+
+  // For intermediate dot-path segments (`curPtr` != root), run descendant DFS using `hd*` snapshot
+  const { isStopBodyByTypeId, isPrunedBodyByTypeId, isIdentByTypeId } = table;
+  const { subDfsPtr, subDfsOff, subDfsPad, containsStack } = scratch;
+  subDfsPtr.length = 0;
+  subDfsOff.length = 0;
+  subDfsPad.length = 0;
+  let stopIdx = count;
+  for (let j = 0; j < count; j++) {
+    if (isStopBodyByTypeId[cTypeArr[j]!] === 1) {
+      stopIdx = j;
+      break;
+    }
+  }
+  for (let j = stopIdx - 1; j >= 0; j--) {
+    if (isPrunedBodyByTypeId[cTypeArr[j]!] === 1) continue;
+    const p = cPtrArr[j]!;
+    if (((mem32[p >>> 2] ?? 0) & AST_FLAG_IS_LEAF_WORD0) !== 0) continue;
+    if ((mem32[(p + 12) >>> 2] ?? 0) === 0) continue;
+    subDfsPtr.push(p);
+    subDfsOff.push(cRawArr[j]!);
+    subDfsPad.push(cPadArr[j]!);
+  }
+  const isNameSeg = seg.part === "name";
+  while (subDfsPtr.length > 0) {
+    const dPtr = subDfsPtr.pop()!;
+    const dRaw = subDfsOff.pop()!;
+    const dPad = subDfsPad.pop()!;
+    const dTypeId = (mem32[dPtr >>> 2] ?? 0) & 0xffff;
+    const hCount = collectDirectChildrenInMem32(
+      mem32,
+      maxBytePtr,
+      table,
+      getFieldIdForChild,
+      scratch,
+      dPtr,
+      dRaw + dPad,
+      dTypeId,
+      true,
+    );
+    if (hCount === 0) continue;
+    if (table.fieldNamesRef !== undefined) {
+      if (fid >= 0) {
+        for (let k = 0; k < hCount; k++) {
+          if (scratch.hdFieldId[k] === fid) {
+            outNode[0] = scratch.hdPtr[k]!;
+            outNode[1] = scratch.hdRawOff[k]!;
+            outNode[2] = scratch.hdPad[k]!;
+            outNode[3] = scratch.hdLen[k]!;
+            outNode[4] = scratch.hdTypeId[k]!;
+            return true;
+          }
+        }
+        if (getChildByFieldId) {
+          const cp = getChildByFieldId(dPtr, fid);
+          if (cp !== 0) {
+            for (let k = 0; k < hCount; k++) {
+              const kp = scratch.hdPtr[k]!;
+              if (kp === cp || containsPtrInMem32(mem32, kp, cp, containsStack)) {
+                outNode[0] = kp;
+                outNode[1] = scratch.hdRawOff[k]!;
+                outNode[2] = scratch.hdPad[k]!;
+                outNode[3] = scratch.hdLen[k]!;
+                outNode[4] = scratch.hdTypeId[k]!;
+                return true;
+              }
+            }
+          }
+        }
+      } else {
+        for (let k = 0; k < hCount; k++) {
+          const kt = pubNameByTypeId[scratch.hdTypeId[k]!]!;
+          if (kt === seg.part || kt === seg.snake || kt === seg.camel) {
+            outNode[0] = scratch.hdPtr[k]!;
+            outNode[1] = scratch.hdRawOff[k]!;
+            outNode[2] = scratch.hdPad[k]!;
+            outNode[3] = scratch.hdLen[k]!;
+            outNode[4] = scratch.hdTypeId[k]!;
+            return true;
+          }
+        }
+      }
+    }
+    if (isNameSeg) {
+      for (let k = 0; k < hCount; k++) {
+        if (isIdentByTypeId[scratch.hdTypeId[k]!] === 1) {
+          outNode[0] = scratch.hdPtr[k]!;
+          outNode[1] = scratch.hdRawOff[k]!;
+          outNode[2] = scratch.hdPad[k]!;
+          outNode[3] = scratch.hdLen[k]!;
+          outNode[4] = scratch.hdTypeId[k]!;
+          return true;
+        }
+      }
+    }
+    let hStop = hCount;
+    for (let k = 0; k < hCount; k++) {
+      if (isStopBodyByTypeId[scratch.hdTypeId[k]!] === 1) {
+        hStop = k;
+        break;
+      }
+    }
+    for (let k = hStop - 1; k >= 0; k--) {
+      if (isPrunedBodyByTypeId[scratch.hdTypeId[k]!] === 1) continue;
+      const kp = scratch.hdPtr[k]!;
+      if (((mem32[kp >>> 2] ?? 0) & AST_FLAG_IS_LEAF_WORD0) !== 0) continue;
+      if ((mem32[(kp + 12) >>> 2] ?? 0) === 0) continue;
+      subDfsPtr.push(kp);
+      subDfsOff.push(scratch.hdRawOff[k]!);
+      subDfsPad.push(scratch.hdPad[k]!);
+    }
+  }
+  return false;
 }
 
 /**
@@ -421,6 +1600,13 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
   private fileStructuralRevisions = new Map<string, number>();
   /** Grammar CST rule name -> `IndexerHook` lookup table driving `indexCst()`. */
   private hookMap = new Map<string, IndexerHook>();
+  /** True if any registered hook uses a `parent` traversal in a field path (disables parentless linear fast-walk). */
+  private hasParentFieldPaths = false;
+  /** Per-language WASM `syntaxNames` -> `typeId` lookup tables for zero-allocation CST walking. */
+  private typeIdTableCache = new WeakMap<readonly unknown[], WasmTypeIdTable>();
+  /** Reusable scratch buffers for zero-allocation linear-memory CST extraction. */
+  private linearScratch = createLinearScanScratch();
+  private linearScratchBusy = false;
   /** Map from document URI to the ordered list of `SymbolId`s declared in that file. */
   private fileSymbols = new Map<string, SymbolId[]>();
   /** Pending lazy CST loader callbacks keyed by document URI for on-demand package indexing. */
@@ -459,9 +1645,20 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
   ) {
     if (workspaceHooks) this.wsHooks = workspaceHooks;
     if (Array.isArray(instanceOrHooks)) {
+      const usesParentPath = (p?: string): boolean =>
+        Boolean(p && (p === "parent" || p.startsWith("parent.") || p.includes(".parent.")));
       for (const hook of instanceOrHooks) {
         if (hook && hook.ruleName) {
+          getCompiledHookInfo(hook);
           this.hookMap.set(hook.ruleName, hook);
+          if (
+            usesParentPath(hook.namePath) ||
+            hook.exportPaths?.some(usesParentPath) ||
+            hook.inheritPaths?.some(usesParentPath) ||
+            (hook.metadataFieldPaths && Object.values(hook.metadataFieldPaths).some(usesParentPath))
+          ) {
+            this.hasParentFieldPaths = true;
+          }
         }
       }
       this.instance = {} as WasmLanguageInstance;
@@ -1059,81 +2256,60 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
       return;
     }
 
-    // Step 5: Recursive green CST walker that extracts symbols (Classes, Components, Extends, Connect, etc.)
-    // according to language grammar `IndexerHook` definitions.
-    const walk = (node: WorkspaceCstNode, parentId: SymbolId | null) => {
-      let currentId = parentId;
-      const hook = node.type ? this.hookMap.get(node.type) : undefined;
+    // Step 5: Shared symbol extraction helper + recursive/linear CST walker that extracts symbols
+    // (Classes, Components, Extends, Connect, etc.) according to language grammar `IndexerHook` definitions.
+    const hasOldEntries = oldEntriesByKey.size > 0;
+    const dirtyRanges = hasOldEntries ? this.fileDirtyRanges.get(uri) : undefined;
 
-      // Step 5a: Register any extra symbols the language implies for this node
-      // (for example, an implicit Extends symbol for a class-extends declaration), via the language hook.
-      if (this.wsHooks.synthesizeSymbols) {
-        const extras = this.wsHooks.synthesizeSymbols(node, parentId !== null);
-        if (extras) {
-          for (const spec of extras) emitSynthetic(spec, parentId, undefined);
-        }
-      }
-
-      // Step 5b: If the CST node type matches a registered grammar IndexerHook (e.g. class_definition,
-      // component_clause, extends_clause, connect_clause), extract its name, offset spans, and metadata.
-      if (hook) {
-        const nameNode = hook.namePath ? resolveFieldPath(node, hook.namePath) : null;
-        let name = nameNode ? getNodeText(nameNode) : "";
-        if (!name && node.type) {
-          name = node.type;
-        }
-
-        // Attempt to reuse the previous SymbolId if a symbol with the same parent, kind, name, and rule existed.
+    const emitHookedSymbol = (
+      hook: IndexerHook,
+      name: string,
+      parentId: SymbolId | null,
+      nodeStart: number,
+      nodeEnd: number,
+      nodeMerkleLow: number,
+      nodeMerkleHigh: number,
+      fieldRanges: Record<string, { startOffset: number; endOffset: number }> | undefined,
+      exportsList: string[],
+      inheritsList: string[],
+      metadata: Record<string, unknown>,
+    ): SymbolId => {
+      // Attempt to reuse the previous SymbolId if a symbol with the same parent, kind, name, and rule existed.
+      let symId: SymbolId;
+      let isNewSym = false;
+      let existingEntry: SymbolEntry | undefined;
+      if (hasOldEntries) {
         const parentKey = parentId === null ? "root" : String(parentId);
         const matchKey = `${parentKey}:${hook.kind}:${name}:${hook.ruleName}`;
-        let symId: SymbolId;
-        const existingEntry = oldEntriesByKey.get(matchKey);
-        const nodeStart = node.startOffset ?? node.startIndex ?? 0;
-        const nodeEnd = node.endOffset ?? node.endIndex ?? 0;
-        const nodeMerkleLow: number = typeof node.merkleLow === "number" ? node.merkleLow : 0;
-        const nodeMerkleHigh: number = typeof node.merkleHigh === "number" ? node.merkleHigh : 0;
-        if (existingEntry && oldSymbolsToDelete.has(existingEntry.id)) {
-          symId = existingEntry.id;
-          oldSymbolsToDelete.delete(symId);
-          // Use O(1) Merkle equality when both old and new nodes have valid non-zero Merkle hashes,
-          // falling back to dirty-range intersection or span delta.
-          const existingWithMerkle = existingEntry as SymbolEntry & { merkleLow?: number; merkleHigh?: number };
-          const oldMerkleLow = existingWithMerkle.merkleLow ?? 0;
-          const oldMerkleHigh = existingWithMerkle.merkleHigh ?? 0;
-          const hasValidMerkle =
-            (nodeMerkleLow !== 0 || nodeMerkleHigh !== 0) && (oldMerkleLow !== 0 || oldMerkleHigh !== 0);
-          const merkleUnchanged = hasValidMerkle && nodeMerkleLow === oldMerkleLow && nodeMerkleHigh === oldMerkleHigh;
+        existingEntry = oldEntriesByKey.get(matchKey);
+      }
+      if (existingEntry && oldSymbolsToDelete.has(existingEntry.id)) {
+        symId = existingEntry.id;
+        oldSymbolsToDelete.delete(symId);
+        // Use O(1) Merkle equality when both old and new nodes have valid non-zero Merkle hashes,
+        // falling back to dirty-range intersection or span delta.
+        const existingWithMerkle = existingEntry as SymbolEntry & { merkleLow?: number; merkleHigh?: number };
+        const oldMerkleLow = existingWithMerkle.merkleLow ?? 0;
+        const oldMerkleHigh = existingWithMerkle.merkleHigh ?? 0;
+        const hasValidMerkle =
+          (nodeMerkleLow !== 0 || nodeMerkleHigh !== 0) && (oldMerkleLow !== 0 || oldMerkleHigh !== 0);
+        const merkleUnchanged = hasValidMerkle && nodeMerkleLow === oldMerkleLow && nodeMerkleHigh === oldMerkleHigh;
 
-          const dirtyRanges = this.fileDirtyRanges.get(uri);
-          const existingStart = existingEntry.startOffset;
-          const existingEnd = existingEntry.endOffset;
-          const intersectsDirty = merkleUnchanged
-            ? false
-            : dirtyRanges && dirtyRanges.length > 0
-              ? dirtyRanges.some((r) => {
-                  const rStart = r.startOffset ?? 0;
-                  const rEnd = r.endOffset ?? 0;
-                  return (
-                    Math.max(rStart, existingStart) <= Math.min(rEnd, existingEnd) ||
-                    Math.max(rStart, nodeStart) <= Math.min(rEnd, nodeEnd)
-                  );
-                })
-              : existingStart !== nodeStart || existingEnd !== nodeEnd;
-          if (intersectsDirty) {
-            this.globalChangedIds.add(symId);
-            this.globalStructuralChangedIds.add(symId);
-            this.lazyChangedIds.add(symId);
-            this.lazyStructuralChangedIds.add(symId);
-            if (name) this.globalChangedNames.add(name);
-            if (parentId !== null) {
-              this.globalChangedIds.add(parentId);
-              this.globalStructuralChangedIds.add(parentId);
-              this.lazyChangedIds.add(parentId);
-              this.lazyStructuralChangedIds.add(parentId);
-            }
-          }
-        } else {
-          symId = this.nextSymbolId++;
+        const existingStart = existingEntry.startOffset;
+        const existingEnd = existingEntry.endOffset;
+        const intersectsDirty = merkleUnchanged
+          ? false
+          : dirtyRanges && dirtyRanges.length > 0
+            ? dirtyRanges.some((r) => {
+                const rStart = r.startOffset ?? 0;
+                const rEnd = r.endOffset ?? 0;
+                return (
+                  Math.max(rStart, existingStart) <= Math.min(rEnd, existingEnd) ||
+                  Math.max(rStart, nodeStart) <= Math.min(rEnd, nodeEnd)
+                );
+              })
+            : existingStart !== nodeStart || existingEnd !== nodeEnd;
+        if (intersectsDirty) {
           this.globalChangedIds.add(symId);
           this.globalStructuralChangedIds.add(symId);
           this.lazyChangedIds.add(symId);
@@ -1146,103 +2322,152 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
             this.lazyStructuralChangedIds.add(parentId);
           }
         }
-
-        currentId = symId;
-        newIds.push(symId);
-
-        // Capture precise identifier and metadata field ranges for diagnostic underlines and go-to-definition.
-        let fieldRanges: Record<string, { startOffset: number; endOffset: number }> | undefined;
-        if (nameNode) {
-          const nameStartOff = nameNode.startOffset ?? nameNode.startIndex ?? nodeStart;
-          const nameEndOff = nameNode.endOffset ?? nameNode.endIndex ?? nameStartOff + name.length;
-          fieldRanges = {
-            name: {
-              startOffset: nameStartOff,
-              endOffset: nameEndOff,
-            },
-          };
-          if (hook.namePath) {
-            fieldRanges[hook.namePath] = fieldRanges["name"]!;
-          }
+      } else {
+        symId = this.nextSymbolId++;
+        isNewSym = true;
+        this.globalChangedIds.add(symId);
+        this.globalStructuralChangedIds.add(symId);
+        this.lazyChangedIds.add(symId);
+        this.lazyStructuralChangedIds.add(symId);
+        if (name) this.globalChangedNames.add(name);
+        if (parentId !== null) {
+          this.globalChangedIds.add(parentId);
+          this.globalStructuralChangedIds.add(parentId);
+          this.lazyChangedIds.add(parentId);
+          this.lazyStructuralChangedIds.add(parentId);
         }
-        if (hook.metadataFieldPaths) {
-          for (const [key, fieldPath] of Object.entries(hook.metadataFieldPaths)) {
-            if (/^is[A-Z]/.test(key)) {
-              continue;
-            }
-            const fieldNode = resolveFieldPath(node, fieldPath);
-            if (fieldNode) {
-              const fStart = fieldNode.startOffset ?? fieldNode.startIndex;
-              const fEnd = fieldNode.endOffset ?? fieldNode.endIndex;
-              if (typeof fStart === "number" && typeof fEnd === "number" && fEnd >= fStart) {
-                if (!fieldRanges) fieldRanges = {};
-                const range = { startOffset: fStart, endOffset: fEnd };
-                fieldRanges[key] = range;
-                if (fieldPath !== key) {
-                  fieldRanges[fieldPath] = range;
-                }
-              }
-            }
-          }
-        }
-
-        const entry: SymbolEntry = {
-          id: symId,
-          kind: hook.kind,
-          name,
-          ruleName: hook.ruleName,
-          namePath: hook.namePath ?? "",
-          fieldName: null,
-          parentId,
-          resourceId: uri,
-          startOffset: nodeStart,
-          endOffset: nodeEnd,
-          fieldRanges,
-          exports: extractStringList(node, hook.exportPaths),
-          inherits: extractStringList(node, hook.inheritPaths),
-          metadata: extractMetadata(node, hook),
-        };
-        if (nodeMerkleLow !== 0 || nodeMerkleHigh !== 0) {
-          const entryWithMerkle = entry as SymbolEntry & { merkleLow?: number; merkleHigh?: number };
-          entryWithMerkle.merkleLow = nodeMerkleLow;
-          entryWithMerkle.merkleHigh = nodeMerkleHigh;
-        }
-
-        // Step 5c: Register symbol in the primary table, simple-name index, curried/prefixed local name index,
-        // top-level FQN index (`_parentFQN.name`), and parent->children tree.
-        this.unifiedIndex.symbols.set(symId, entry);
-
-        const list = this.unifiedIndex.byName.get(name) || [];
-        if (!list.includes(symId)) list.push(symId);
-        this.unifiedIndex.byName.set(name, list);
-
-        if (name && name.includes(":")) {
-          const localName = name.split(":").pop()!;
-          if (localName) {
-            const localList = this.unifiedIndex.byName.get(localName) || [];
-            if (!localList.includes(symId)) {
-              localList.push(symId);
-              this.unifiedIndex.byName.set(localName, localList);
-            }
-          }
-        }
-
-        if (_parentFQN && parentId === initialParentId && name) {
-          const fqn = `${_parentFQN}.${name}`;
-          const fqnList = this.unifiedIndex.byName.get(fqn) || [];
-          if (!fqnList.includes(symId)) {
-            fqnList.push(symId);
-            this.unifiedIndex.byName.set(fqn, fqnList);
-          }
-          this.fqnToUri.set(fqn, uri);
-        }
-
-        const childList = this.unifiedIndex.childrenOf.get(parentId ?? 0) || [];
-        if (!childList.includes(symId)) childList.push(symId);
-        this.unifiedIndex.childrenOf.set(parentId ?? 0, childList);
       }
 
-      // Step 5d: Prune CST subtrees that the language declares can never contain structural symbol
+      newIds.push(symId);
+
+      const entry: SymbolEntry = {
+        id: symId,
+        kind: hook.kind,
+        name,
+        ruleName: hook.ruleName,
+        namePath: hook.namePath ?? "",
+        fieldName: null,
+        parentId,
+        resourceId: uri,
+        startOffset: nodeStart,
+        endOffset: nodeEnd,
+        fieldRanges,
+        exports: exportsList,
+        inherits: inheritsList,
+        metadata,
+      };
+      if (nodeMerkleLow !== 0 || nodeMerkleHigh !== 0) {
+        const entryWithMerkle = entry as SymbolEntry & { merkleLow?: number; merkleHigh?: number };
+        entryWithMerkle.merkleLow = nodeMerkleLow;
+        entryWithMerkle.merkleHigh = nodeMerkleHigh;
+      }
+
+      // Register symbol in the primary table, simple-name index, curried/prefixed local name index,
+      // top-level FQN index (`_parentFQN.name`), and parent->children tree.
+      this.unifiedIndex.symbols.set(symId, entry);
+
+      const list = this.unifiedIndex.byName.get(name);
+      if (list) {
+        if (isNewSym || !list.includes(symId)) list.push(symId);
+      } else {
+        this.unifiedIndex.byName.set(name, [symId]);
+      }
+
+      if (name && name.includes(":")) {
+        const localName = name.split(":").pop()!;
+        if (localName) {
+          const localList = this.unifiedIndex.byName.get(localName);
+          if (localList) {
+            if (isNewSym || !localList.includes(symId)) localList.push(symId);
+          } else {
+            this.unifiedIndex.byName.set(localName, [symId]);
+          }
+        }
+      }
+
+      if (_parentFQN && parentId === initialParentId && name) {
+        const fqn = `${_parentFQN}.${name}`;
+        const fqnList = this.unifiedIndex.byName.get(fqn);
+        if (fqnList) {
+          if (isNewSym || !fqnList.includes(symId)) fqnList.push(symId);
+        } else {
+          this.unifiedIndex.byName.set(fqn, [symId]);
+        }
+        this.fqnToUri.set(fqn, uri);
+      }
+
+      const childKey = parentId ?? 0;
+      const childList = this.unifiedIndex.childrenOf.get(childKey);
+      if (childList) {
+        if (isNewSym || !childList.includes(symId)) childList.push(symId);
+      } else {
+        this.unifiedIndex.childrenOf.set(childKey, [symId]);
+      }
+      return symId;
+    };
+
+    const indexHookedNode = (node: WorkspaceCstNode, hook: IndexerHook, parentId: SymbolId | null): SymbolId => {
+      const nameNode = hook.namePath ? resolveFieldPath(node, hook.namePath) : null;
+      let name = nameNode ? getNodeText(nameNode) : "";
+      if (!name && node.type) {
+        name = node.type;
+      }
+
+      const nodeStart = node.startOffset ?? node.startIndex ?? 0;
+      const nodeEnd = node.endOffset ?? node.endIndex ?? 0;
+      const nodeMerkleLow: number = typeof node.merkleLow === "number" ? node.merkleLow : 0;
+      const nodeMerkleHigh: number = typeof node.merkleHigh === "number" ? node.merkleHigh : 0;
+
+      // Capture precise identifier and metadata field ranges + extracted metadata in a single pass.
+      let fieldRanges: Record<string, { startOffset: number; endOffset: number }> | undefined;
+      if (nameNode) {
+        const nameStartOff = nameNode.startOffset ?? nameNode.startIndex ?? nodeStart;
+        const nameEndOff = nameNode.endOffset ?? nameNode.endIndex ?? nameStartOff + name.length;
+        fieldRanges = {
+          name: {
+            startOffset: nameStartOff,
+            endOffset: nameEndOff,
+          },
+        };
+        if (hook.namePath) {
+          fieldRanges[hook.namePath] = fieldRanges["name"]!;
+        }
+      }
+      const { metadata, fieldRanges: resolvedFieldRanges } = extractHookMetadataAndRanges(node, hook, fieldRanges);
+      fieldRanges = resolvedFieldRanges;
+
+      return emitHookedSymbol(
+        hook,
+        name,
+        parentId,
+        nodeStart,
+        nodeEnd,
+        nodeMerkleLow,
+        nodeMerkleHigh,
+        fieldRanges,
+        extractStringList(node, hook.exportPaths),
+        extractStringList(node, hook.inheritPaths),
+        metadata,
+      );
+    };
+
+    const walk = (node: WorkspaceCstNode, parentId: SymbolId | null) => {
+      let currentId = parentId;
+      const hook = node.type ? this.hookMap.get(node.type) : undefined;
+
+      // Register any extra symbols the language implies for this node (when hook is configured).
+      if (this.wsHooks.synthesizeSymbols) {
+        const extras = this.wsHooks.synthesizeSymbols(node, parentId !== null);
+        if (extras) {
+          for (const spec of extras) emitSynthetic(spec, parentId, undefined);
+        }
+      }
+
+      if (hook) {
+        currentId = indexHookedNode(node, hook, parentId);
+      }
+
+      // Prune CST subtrees that the language declares can never contain structural symbol
       // declarations (expressions, statements, comments, annotations are lowered directly during flattening).
       if (node.type && this.wsHooks.skipNodeTypes?.has(node.type)) {
         return;
@@ -1311,7 +2536,944 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
       }
     }
 
-    walk(rootNode, initialParentId);
+    const wasmRoot = rootNode as WorkspaceCstNode & {
+      ptr?: unknown;
+      _startOffset?: unknown;
+      constructor?: new (
+        tree: unknown,
+        ptr: number,
+        startOffset: number,
+        parent: WorkspaceCstNode | null,
+        pad: number,
+        len: number,
+        typeId: number,
+        fieldId: number,
+      ) => WorkspaceCstNode;
+      tree?: WorkspaceCstTree & {
+        mem32?: unknown;
+        _encoding?: number;
+        _encMult?: number;
+        facade?: {
+          syntaxNames?: unknown;
+          fieldNames?: Record<string, number>;
+          getInputEncoding?: () => number;
+          isCharOffsetKernel?: () => boolean;
+          exports?: {
+            getFieldIdForChild?: WasmGetFieldIdFn;
+            getChildByFieldId?: WasmGetChildByFieldIdFn;
+          };
+        };
+      };
+    };
+    const syntaxNames = wasmRoot?.tree?.facade?.syntaxNames;
+    const wasmMem32 = wasmRoot?.tree?.mem32;
+    if (
+      !this.hasParentFieldPaths &&
+      !this.wsHooks.synthesizeSymbols &&
+      typeof wasmRoot?.ptr === "number" &&
+      wasmRoot.ptr !== 0 &&
+      typeof wasmRoot?.constructor === "function" &&
+      wasmMem32 instanceof Uint32Array &&
+      Array.isArray(syntaxNames)
+    ) {
+      const skipSet = this.wsHooks.skipNodeTypes;
+      const facade = wasmRoot.tree?.facade;
+      const fieldNamesMap = facade?.fieldNames;
+      const getFieldIdForChild = facade?.exports?.getFieldIdForChild;
+      const getChildByFieldId = facade?.exports?.getChildByFieldId;
+
+      let cachedTable = this.typeIdTableCache.get(syntaxNames);
+      if (
+        !cachedTable ||
+        cachedTable.skipRef !== skipSet ||
+        cachedTable.fieldNamesRef !== fieldNamesMap ||
+        cachedTable.getFieldIdRef !== getFieldIdForChild
+      ) {
+        const lenNames = syntaxNames.length;
+        const hookByTypeId = new Array<IndexerHook | undefined>(lenNames);
+        const compiledByTypeId = new Array<CompiledHookInfo | undefined>(lenNames);
+        const nameFieldIdByTypeId = new Int32Array(lenNames);
+        nameFieldIdByTypeId.fill(-1);
+        const metaFieldIdsByTypeId = new Array<Int32Array | undefined>(lenNames);
+        const metaHeaderMatchByTypeId = new Array<Uint8Array | undefined>(lenNames);
+        const metaDotFieldIdsByTypeId = new Array<(Int32Array | undefined)[] | undefined>(lenNames);
+        const inheritFieldIdsByTypeId = new Array<Int32Array | undefined>(lenNames);
+        const skipByTypeId = new Uint8Array(lenNames);
+        const invisibleByTypeId = new Uint8Array(lenNames);
+        const isQuoteTokenByTypeId = new Uint8Array(lenNames);
+        const isStopBodyByTypeId = new Uint8Array(lenNames);
+        const isPrunedBodyByTypeId = new Uint8Array(lenNames);
+        const isIdentByTypeId = new Uint8Array(lenNames);
+        const pubNameByTypeId = new Array<string>(lenNames);
+        const pubNameSet = new Set<string>();
+
+        for (let i = 0; i < lenNames; i++) {
+          const rawName = syntaxNames[i];
+          if (typeof rawName !== "string") {
+            const fallback = i === 0 ? "ERROR" : `node_${i}`;
+            pubNameByTypeId[i] = fallback;
+            pubNameSet.add(fallback);
+            continue;
+          }
+          const pubName = i === 0 ? "ERROR" : rawName.startsWith("T_") ? rawName.slice(2) : rawName;
+          pubNameByTypeId[i] = pubName;
+          pubNameSet.add(pubName);
+        }
+
+        for (let i = 0; i < lenNames; i++) {
+          const rawName = syntaxNames[i];
+          if (typeof rawName !== "string") continue;
+          const pubName = pubNameByTypeId[i]!;
+          if (rawName.charCodeAt(0) === 95 /* _ */) {
+            invisibleByTypeId[i] = 1;
+          } else {
+            const hook = this.hookMap.get(pubName) ?? (pubName !== rawName ? this.hookMap.get(rawName) : undefined);
+            if (hook) {
+              hookByTypeId[i] = hook;
+              const info = getCompiledHookInfo(hook);
+              compiledByTypeId[i] = info;
+              if (fieldNamesMap) {
+                if (info.namePathKind === 2) {
+                  const fid =
+                    fieldNamesMap[info.namePath] ?? fieldNamesMap[info.nameSnake] ?? fieldNamesMap[info.nameCamel];
+                  if (fid !== undefined) nameFieldIdByTypeId[i] = fid;
+                }
+                if (info.metaFields.length > 0) {
+                  const mfIds = new Int32Array(info.metaFields.length);
+                  const headerMatch = new Uint8Array(info.metaFields.length);
+                  let dotIdsArr: (Int32Array | undefined)[] | undefined;
+                  for (let m = 0; m < info.metaFields.length; m++) {
+                    const mf = info.metaFields[m]!;
+                    const mfid = fieldNamesMap[mf.part] ?? fieldNamesMap[mf.snake] ?? fieldNamesMap[mf.camel];
+                    const resolvedId = mfid !== undefined ? mfid : -1;
+                    mfIds[m] = resolvedId;
+                    if (
+                      mf.isSimple &&
+                      (resolvedId >= 0 ||
+                        mf.part === "name" ||
+                        pubNameSet.has(mf.part) ||
+                        pubNameSet.has(mf.snake) ||
+                        pubNameSet.has(mf.camel))
+                    ) {
+                      headerMatch[m] = 1;
+                    }
+                    if (mf.dotSegments) {
+                      if (!dotIdsArr) dotIdsArr = new Array<Int32Array | undefined>(info.metaFields.length);
+                      const segIds = new Int32Array(mf.dotSegments.length);
+                      for (let s = 0; s < mf.dotSegments.length; s++) {
+                        const seg = mf.dotSegments[s]!;
+                        const sfid = fieldNamesMap[seg.part] ?? fieldNamesMap[seg.snake] ?? fieldNamesMap[seg.camel];
+                        segIds[s] = sfid !== undefined ? sfid : -1;
+                      }
+                      dotIdsArr[m] = segIds;
+                    }
+                  }
+                  metaFieldIdsByTypeId[i] = mfIds;
+                  metaHeaderMatchByTypeId[i] = headerMatch;
+                  if (dotIdsArr) metaDotFieldIdsByTypeId[i] = dotIdsArr;
+                }
+                if (info.inheritParts.length > 0) {
+                  const ihIds = new Int32Array(info.inheritParts.length);
+                  for (let k = 0; k < info.inheritParts.length; k++) {
+                    const ip = info.inheritParts[k]!;
+                    if (ip.isSelf) {
+                      ihIds[k] = -2;
+                    } else {
+                      const ihfid = fieldNamesMap[ip.path] ?? fieldNamesMap[ip.snake] ?? fieldNamesMap[ip.camel];
+                      ihIds[k] = ihfid !== undefined ? ihfid : -1;
+                    }
+                  }
+                  inheritFieldIdsByTypeId[i] = ihIds;
+                }
+              }
+            }
+          }
+          if (rawName.charCodeAt(0) === 34 /* " */ || rawName.charCodeAt(0) === 39 /* ' */) {
+            isQuoteTokenByTypeId[i] = 1;
+          }
+          if (pubName === "{" || pubName === "_DefinitionBody" || pubName === "_UsageBody") {
+            isStopBodyByTypeId[i] = 1;
+          }
+          if (isBodyPrunedType(pubName)) {
+            isPrunedBodyByTypeId[i] = 1;
+          }
+          if (pubName === "identifier" || pubName === "IDENT") {
+            isIdentByTypeId[i] = 1;
+          }
+          if (skipSet && (skipSet.has(pubName) || (pubName !== rawName && skipSet.has(rawName)))) {
+            skipByTypeId[i] = 1;
+          }
+        }
+        cachedTable = {
+          skipRef: skipSet,
+          fieldNamesRef: fieldNamesMap,
+          getFieldIdRef: getFieldIdForChild,
+          hookByTypeId,
+          compiledByTypeId,
+          nameFieldIdByTypeId,
+          metaFieldIdsByTypeId,
+          metaHeaderMatchByTypeId,
+          metaDotFieldIdsByTypeId,
+          inheritFieldIdsByTypeId,
+          skipByTypeId,
+          invisibleByTypeId,
+          isQuoteTokenByTypeId,
+          isStopBodyByTypeId,
+          isPrunedBodyByTypeId,
+          isIdentByTypeId,
+          pubNameByTypeId,
+          fieldIdCache: new Map<number, number>(),
+        };
+        this.typeIdTableCache.set(syntaxNames, cachedTable);
+      }
+
+      const NodeCtor = wasmRoot.constructor;
+      const wasmTree = wasmRoot.tree!;
+      let mem32: Uint32Array = wasmMem32;
+      const maxBytePtr = mem32.length * 4;
+      const {
+        hookByTypeId,
+        compiledByTypeId,
+        nameFieldIdByTypeId,
+        metaFieldIdsByTypeId,
+        metaHeaderMatchByTypeId,
+        metaDotFieldIdsByTypeId,
+        inheritFieldIdsByTypeId,
+        skipByTypeId,
+        invisibleByTypeId,
+        isStopBodyByTypeId,
+        isPrunedBodyByTypeId,
+        isIdentByTypeId,
+        pubNameByTypeId,
+      } = cachedTable;
+
+      const sourceCode = wasmTree.sourceCode;
+      const enc =
+        typeof facade?.getInputEncoding === "function" ? facade.getInputEncoding() : (wasmTree._encoding ?? 1);
+      const encDiv =
+        typeof wasmTree._encMult === "number"
+          ? wasmTree._encMult
+          : facade?.isCharOffsetKernel?.()
+            ? 1
+            : enc === 1 || enc === 2
+              ? 2
+              : enc === 3 || enc === 4
+                ? 4
+                : 1;
+      const canUseLinearSlice =
+        typeof sourceCode === "string" &&
+        sourceCode.length > 0 &&
+        enc !== 3 &&
+        enc !== 4 &&
+        fieldNamesMap !== undefined;
+
+      const ownsSharedScratch = !this.linearScratchBusy;
+      if (ownsSharedScratch) this.linearScratchBusy = true;
+      const scratch = ownsSharedScratch ? this.linearScratch : createLinearScanScratch();
+      const { spanBuf, dotNodeBuf, firstSegNode } = scratch;
+
+      const extractLinearSymbol = (
+        ptr: number,
+        rawOffset: number,
+        pad: number,
+        len: number,
+        isLeaf: boolean,
+        typeId: number,
+        hook: IndexerHook,
+        parentId: SymbolId | null,
+      ): SymbolId | null => {
+        if (!canUseLinearSlice) return null;
+        const info = compiledByTypeId[typeId];
+        if (!info) return null;
+
+        const pubName = pubNameByTypeId[typeId]!;
+        const nodeStart = encDiv === 1 ? rawOffset + pad : Math.floor((rawOffset + pad) / encDiv);
+        const nodeEnd = encDiv === 1 ? rawOffset + pad + len : Math.floor((rawOffset + pad + len) / encDiv);
+        const nodeMerkleLow = (isLeaf ? (mem32[(ptr + 12) >>> 2] ?? 0) : (mem32[(ptr + 24) >>> 2] ?? 0)) >>> 0;
+        const nodeMerkleHigh = isLeaf
+          ? nodeMerkleLow === 0
+            ? 0
+            : (Math.imul(nodeMerkleLow, 0x85ebca6b) ^ (nodeMerkleLow >>> 16)) >>> 0
+          : (mem32[(ptr + 28) >>> 2] ?? 0) >>> 0;
+
+        // Fast Path 1: zero-SyntaxNode extraction for simple/Reference hooks (no metadata, exports, or inherits)
+        if (info.canExtractLinearFast) {
+          let name: string;
+          let fieldRanges: Record<string, { startOffset: number; endOffset: number }> | undefined;
+          if (info.namePathKind === 0) {
+            name = pubName;
+          } else if (info.namePathKind === 1) {
+            const rawText = sourceCode!.substring(nodeStart, nodeEnd).trim();
+            name = rawText || pubName;
+            const range = { startOffset: nodeStart, endOffset: nodeEnd };
+            fieldRanges = { name: range, $self: range };
+          } else {
+            const nameFieldId = nameFieldIdByTypeId[typeId]!;
+            if (nameFieldId < 0) return null;
+            if (isLeaf || (mem32[(ptr + 12) >>> 2] ?? 0) === 0) {
+              name = pubName;
+            } else if (
+              findDirectFieldChildSpanInMem32(
+                mem32,
+                maxBytePtr,
+                cachedTable,
+                getFieldIdForChild,
+                scratch,
+                ptr,
+                rawOffset + pad,
+                typeId,
+                nameFieldId,
+                spanBuf,
+              )
+            ) {
+              const cRaw = spanBuf[0]!;
+              const cPad = spanBuf[1]!;
+              const cLen = spanBuf[2]!;
+              const cStart = encDiv === 1 ? cRaw + cPad : Math.floor((cRaw + cPad) / encDiv);
+              const cEnd = encDiv === 1 ? cRaw + cPad + cLen : Math.floor((cRaw + cPad + cLen) / encDiv);
+              const rawText = sourceCode!.substring(cStart, cEnd).trim();
+              name = rawText || pubName;
+              const range = { startOffset: cStart, endOffset: cEnd };
+              fieldRanges = { name: range, [info.namePath]: range };
+            } else {
+              // Rare miss (~2.8%): fall back to full SyntaxNode path to preserve exact getChildByFieldId / descendant behavior
+              return null;
+            }
+          }
+          return emitHookedSymbol(
+            hook,
+            name,
+            parentId,
+            nodeStart,
+            nodeEnd,
+            nodeMerkleLow,
+            nodeMerkleHigh,
+            fieldRanges,
+            [],
+            [],
+            {},
+          );
+        }
+
+        // Fast Path 2: zero-SyntaxNode extraction for full hooks (Usage, Definition, Package, Import, Alias)
+        if (!info.allMetaLinear || !info.exportsSelfOnly || !info.inheritsSimpleOnly) {
+          return null;
+        }
+
+        const dcCount = isLeaf
+          ? 0
+          : collectDirectChildrenInMem32(
+              mem32,
+              maxBytePtr,
+              cachedTable,
+              getFieldIdForChild,
+              scratch,
+              ptr,
+              rawOffset + pad,
+              typeId,
+              false,
+            );
+        const { dcPtr, dcRawOff, dcPad, dcLen, dcTypeId, dcFieldId } = scratch;
+
+        // 1. Resolve `namePath`
+        let name = pubName;
+        let fieldRanges: Record<string, { startOffset: number; endOffset: number }> | undefined;
+        if (info.namePathKind === 1) {
+          const rawText = sourceCode!.substring(nodeStart, nodeEnd).trim();
+          name = rawText || pubName;
+          const range = { startOffset: nodeStart, endOffset: nodeEnd };
+          fieldRanges = { name: range, $self: range };
+        } else if (info.namePathKind === 2) {
+          const nameFieldId = nameFieldIdByTypeId[typeId]!;
+          let nStart = -1;
+          let nEnd = -1;
+          let matchedDirect = false;
+
+          if (nameFieldId >= 0) {
+            const hitIdx = resolveChildIdxForFieldIdInMem32(
+              mem32,
+              getChildByFieldId,
+              scratch,
+              dcCount,
+              ptr,
+              nameFieldId,
+            );
+            if (hitIdx >= 0) {
+              const r = dcRawOff[hitIdx]! + dcPad[hitIdx]!;
+              nStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+              nEnd = encDiv === 1 ? r + dcLen[hitIdx]! : Math.floor((r + dcLen[hitIdx]!) / encDiv);
+              matchedDirect = true;
+            }
+          } else {
+            for (let j = 0; j < dcCount; j++) {
+              const kt = pubNameByTypeId[dcTypeId[j]!]!;
+              if (kt === info.namePath || kt === info.nameSnake || kt === info.nameCamel) {
+                const r = dcRawOff[j]! + dcPad[j]!;
+                nStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                nEnd = encDiv === 1 ? r + dcLen[j]! : Math.floor((r + dcLen[j]!) / encDiv);
+                matchedDirect = true;
+                break;
+              }
+            }
+          }
+
+          if (!matchedDirect) {
+            for (let j = 0; j < dcCount; j++) {
+              const kt = pubNameByTypeId[dcTypeId[j]!]!;
+              if (kt === info.namePascal || kt === info.namePath) {
+                const r = dcRawOff[j]! + dcPad[j]!;
+                nStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                nEnd = encDiv === 1 ? r + dcLen[j]! : Math.floor((r + dcLen[j]!) / encDiv);
+                matchedDirect = true;
+                break;
+              }
+            }
+          }
+
+          if (!matchedDirect && info.namePath === "name") {
+            for (let j = 0; j < dcCount; j++) {
+              if (isIdentByTypeId[dcTypeId[j]!] === 1) {
+                const r = dcRawOff[j]! + dcPad[j]!;
+                nStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                nEnd = encDiv === 1 ? r + dcLen[j]! : Math.floor((r + dcLen[j]!) / encDiv);
+                matchedDirect = true;
+                break;
+              }
+            }
+          }
+
+          if (!matchedDirect && dcCount > 0) {
+            const descStatus = findDescendantFieldInMem32(
+              mem32,
+              maxBytePtr,
+              cachedTable,
+              getFieldIdForChild,
+              getChildByFieldId,
+              scratch,
+              dcCount,
+              nameFieldId,
+              info.namePath,
+              info.nameSnake,
+              info.nameCamel,
+              spanBuf,
+            );
+            if (descStatus === 1) {
+              const r = spanBuf[0]! + spanBuf[1]!;
+              nStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+              nEnd = encDiv === 1 ? r + spanBuf[2]! : Math.floor((r + spanBuf[2]!) / encDiv);
+              matchedDirect = true;
+            }
+          }
+
+          if (matchedDirect) {
+            const rawText = sourceCode!.substring(nStart, nEnd).trim();
+            name = rawText || pubName;
+            const range = { startOffset: nStart, endOffset: nEnd };
+            fieldRanges = { name: range, [info.namePath]: range };
+          }
+        }
+
+        // 2. Resolve `metadataFieldPaths`
+        const mCount = info.metaFields.length;
+        const metadata: Record<string, unknown> = {};
+        if (mCount > 0) {
+          const metaFieldIds = metaFieldIdsByTypeId[typeId];
+          const metaHeaderMatch = metaHeaderMatchByTypeId[typeId];
+          const metaDotIds = metaDotFieldIdsByTypeId[typeId];
+          const { metaStart, metaEnd, metaKw } = scratch;
+          let unresolvedHeaderCount = 0;
+          let hasSimpleFields = false;
+          let cachedFirstSegPart = "";
+          let cachedFirstSegHit = false;
+
+          for (let i = 0; i < mCount; i++) {
+            const f = info.metaFields[i]!;
+            if (f.isSelf) {
+              metadata[f.key] = sourceCode!.substring(nodeStart, nodeEnd).trim();
+              if (f.isRangeKey && nodeEnd >= nodeStart) {
+                if (!fieldRanges) fieldRanges = {};
+                const range = { startOffset: nodeStart, endOffset: nodeEnd };
+                fieldRanges[f.key] = range;
+                if (f.fieldPath !== f.key) fieldRanges[f.fieldPath] = range;
+              }
+              continue;
+            }
+            if (!f.isSimple && f.dotSegments) {
+              const segs = f.dotSegments;
+              const segFids = metaDotIds?.[i];
+              const seg0 = segs[0]!;
+              let curPtr = ptr;
+              let curRaw = rawOffset;
+              let curPad = pad;
+              let curLen = len;
+              let curType = typeId;
+              let ok = true;
+              let startSegIdx = 0;
+
+              if (segs.length > 1 && cachedFirstSegPart === seg0.part) {
+                if (!cachedFirstSegHit) {
+                  ok = false;
+                  startSegIdx = segs.length;
+                } else {
+                  curPtr = firstSegNode[0]!;
+                  curRaw = firstSegNode[1]!;
+                  curPad = firstSegNode[2]!;
+                  curLen = firstSegNode[3]!;
+                  curType = firstSegNode[4]!;
+                  startSegIdx = 1;
+                  if (curPtr === 0) {
+                    ok = false;
+                    startSegIdx = segs.length;
+                  }
+                }
+              }
+
+              for (let sIdx = startSegIdx; sIdx < segs.length; sIdx++) {
+                const seg = segs[sIdx]!;
+                const sfid = segFids ? segFids[sIdx]! : -1;
+                const resolvedSeg = resolveSingleSegmentFromNodeInMem32(
+                  mem32,
+                  maxBytePtr,
+                  cachedTable,
+                  getFieldIdForChild,
+                  getChildByFieldId,
+                  scratch,
+                  curPtr,
+                  curRaw,
+                  curPad,
+                  curType,
+                  seg,
+                  sfid,
+                  sIdx === 0,
+                  dcCount,
+                  dotNodeBuf,
+                );
+                if (sIdx === 0 && segs.length > 1) {
+                  cachedFirstSegPart = seg.part;
+                  cachedFirstSegHit = resolvedSeg;
+                  if (resolvedSeg) {
+                    firstSegNode[0] = dotNodeBuf[0]!;
+                    firstSegNode[1] = dotNodeBuf[1]!;
+                    firstSegNode[2] = dotNodeBuf[2]!;
+                    firstSegNode[3] = dotNodeBuf[3]!;
+                    firstSegNode[4] = dotNodeBuf[4]!;
+                  }
+                }
+                if (!resolvedSeg) {
+                  ok = false;
+                  break;
+                }
+                curPtr = dotNodeBuf[0]!;
+                curRaw = dotNodeBuf[1]!;
+                curPad = dotNodeBuf[2]!;
+                curLen = dotNodeBuf[3]!;
+                curType = dotNodeBuf[4]!;
+                if (sIdx + 1 < segs.length && curPtr === 0) {
+                  ok = false;
+                  break;
+                }
+              }
+              if (ok) {
+                const fStart = encDiv === 1 ? curRaw + curPad : Math.floor((curRaw + curPad) / encDiv);
+                const fEnd = encDiv === 1 ? curRaw + curPad + curLen : Math.floor((curRaw + curPad + curLen) / encDiv);
+                metadata[f.key] = sourceCode!.substring(fStart, fEnd).trim();
+                if (f.isRangeKey && fEnd >= fStart) {
+                  if (!fieldRanges) fieldRanges = {};
+                  const range = { startOffset: fStart, endOffset: fEnd };
+                  fieldRanges[f.key] = range;
+                  if (f.fieldPath !== f.key) fieldRanges[f.fieldPath] = range;
+                }
+              } else {
+                let kwHit: string | null = null;
+                for (let j = 0; j < dcCount; j++) {
+                  const t = pubNameByTypeId[dcTypeId[j]!]!;
+                  if (f.kwList) {
+                    if (f.kwList.includes(t)) {
+                      kwHit = t;
+                      break;
+                    }
+                  } else if (f.kwSingle && t === f.kwSingle) {
+                    kwHit = t;
+                    break;
+                  }
+                }
+                metadata[f.key] = kwHit;
+              }
+              continue;
+            }
+
+            hasSimpleFields = true;
+            const fid = metaFieldIds ? metaFieldIds[i]! : -1;
+            let hitIdx = -1;
+
+            if (fid >= 0) {
+              for (let j = 0; j < dcCount; j++) {
+                if (dcFieldId[j] === fid) {
+                  hitIdx = j;
+                  break;
+                }
+              }
+            } else {
+              for (let j = 0; j < dcCount; j++) {
+                const kt = pubNameByTypeId[dcTypeId[j]!]!;
+                if (kt === f.part || kt === f.snake || kt === f.camel || kt === f.pascal) {
+                  hitIdx = j;
+                  break;
+                }
+              }
+            }
+
+            if (hitIdx < 0) {
+              for (let j = 0; j < dcCount; j++) {
+                const kt = pubNameByTypeId[dcTypeId[j]!]!;
+                if (kt === f.pascal || kt === f.part) {
+                  hitIdx = j;
+                  break;
+                }
+              }
+            }
+
+            if (hitIdx < 0 && f.part === "name") {
+              for (let j = 0; j < dcCount; j++) {
+                if (isIdentByTypeId[dcTypeId[j]!] === 1) {
+                  hitIdx = j;
+                  break;
+                }
+              }
+            }
+
+            if (hitIdx >= 0) {
+              const r = dcRawOff[hitIdx]! + dcPad[hitIdx]!;
+              metaStart[i] = encDiv === 1 ? r : Math.floor(r / encDiv);
+              metaEnd[i] = encDiv === 1 ? r + dcLen[hitIdx]! : Math.floor((r + dcLen[hitIdx]!) / encDiv);
+              metaKw[i] = null;
+            } else {
+              metaStart[i] = -1;
+              if (!metaHeaderMatch || metaHeaderMatch[i] === 1) {
+                unresolvedHeaderCount++;
+              }
+              let kwHit: string | null = null;
+              for (let j = 0; j < dcCount; j++) {
+                const t = pubNameByTypeId[dcTypeId[j]!]!;
+                if (f.kwList) {
+                  if (f.kwList.includes(t)) {
+                    kwHit = t;
+                    break;
+                  }
+                } else if (f.kwSingle && t === f.kwSingle) {
+                  kwHit = t;
+                  break;
+                }
+              }
+              metaKw[i] = kwHit;
+            }
+          }
+
+          if (unresolvedHeaderCount > 0 && dcCount > 0) {
+            const { dfsPtr, dfsOff, dfsPad, hdPtr, hdRawOff, hdPad, hdLen, hdTypeId, hdFieldId } = scratch;
+            dfsPtr.length = 0;
+            dfsOff.length = 0;
+            dfsPad.length = 0;
+
+            let stopIdx = dcCount;
+            for (let j = 0; j < dcCount; j++) {
+              if (isStopBodyByTypeId[dcTypeId[j]!] === 1) {
+                stopIdx = j;
+                break;
+              }
+            }
+            for (let j = stopIdx - 1; j >= 0; j--) {
+              if (isPrunedBodyByTypeId[dcTypeId[j]!] === 1) continue;
+              const cPtr = dcPtr[j]!;
+              if (((mem32[cPtr >>> 2] ?? 0) & AST_FLAG_IS_LEAF_WORD0) !== 0) continue;
+              if ((mem32[(cPtr + 12) >>> 2] ?? 0) === 0) continue;
+              dfsPtr.push(cPtr);
+              dfsOff.push(dcRawOff[j]!);
+              dfsPad.push(dcPad[j]!);
+            }
+
+            while (dfsPtr.length > 0 && unresolvedHeaderCount > 0) {
+              const dPtr = dfsPtr.pop()!;
+              const dRawOff = dfsOff.pop()!;
+              const dPad = dfsPad.pop()!;
+              const dTypeId = (mem32[dPtr >>> 2] ?? 0) & 0xffff;
+              const hCount = collectDirectChildrenInMem32(
+                mem32,
+                maxBytePtr,
+                cachedTable,
+                getFieldIdForChild,
+                scratch,
+                dPtr,
+                dRawOff + dPad,
+                dTypeId,
+                true,
+              );
+              if (hCount === 0) continue;
+
+              for (let i = 0; i < mCount; i++) {
+                const f = info.metaFields[i]!;
+                if (!f.isSimple || metaStart[i] !== -1) continue;
+                if (metaHeaderMatch && metaHeaderMatch[i] !== 1) continue;
+                const fid = metaFieldIds ? metaFieldIds[i]! : -1;
+                let hitIdx = -1;
+
+                if (fid >= 0) {
+                  for (let k = 0; k < hCount; k++) {
+                    if (hdFieldId[k] === fid) {
+                      hitIdx = k;
+                      break;
+                    }
+                  }
+                } else {
+                  for (let k = 0; k < hCount; k++) {
+                    const kt = pubNameByTypeId[hdTypeId[k]!]!;
+                    if (kt === f.part || kt === f.snake || kt === f.camel) {
+                      hitIdx = k;
+                      break;
+                    }
+                  }
+                }
+
+                if (hitIdx < 0 && f.part === "name") {
+                  for (let k = 0; k < hCount; k++) {
+                    if (isIdentByTypeId[hdTypeId[k]!] === 1) {
+                      hitIdx = k;
+                      break;
+                    }
+                  }
+                }
+
+                if (hitIdx >= 0) {
+                  const r = hdRawOff[hitIdx]! + hdPad[hitIdx]!;
+                  metaStart[i] = encDiv === 1 ? r : Math.floor(r / encDiv);
+                  metaEnd[i] = encDiv === 1 ? r + hdLen[hitIdx]! : Math.floor((r + hdLen[hitIdx]!) / encDiv);
+                  unresolvedHeaderCount--;
+                  if (unresolvedHeaderCount <= 0) break;
+                }
+              }
+
+              if (unresolvedHeaderCount > 0) {
+                let hStop = hCount;
+                for (let k = 0; k < hCount; k++) {
+                  if (isStopBodyByTypeId[hdTypeId[k]!] === 1) {
+                    hStop = k;
+                    break;
+                  }
+                }
+                for (let k = hStop - 1; k >= 0; k--) {
+                  if (isPrunedBodyByTypeId[hdTypeId[k]!] === 1) continue;
+                  const kPtr = hdPtr[k]!;
+                  if (((mem32[kPtr >>> 2] ?? 0) & AST_FLAG_IS_LEAF_WORD0) !== 0) continue;
+                  if ((mem32[(kPtr + 12) >>> 2] ?? 0) === 0) continue;
+                  dfsPtr.push(kPtr);
+                  dfsOff.push(hdRawOff[k]!);
+                  dfsPad.push(hdPad[k]!);
+                }
+              }
+            }
+          }
+
+          if (hasSimpleFields) {
+            for (let i = 0; i < mCount; i++) {
+              const f = info.metaFields[i]!;
+              if (!f.isSimple) continue;
+              const s = metaStart[i]!;
+              if (s !== -1) {
+                const e = metaEnd[i]!;
+                metadata[f.key] = sourceCode!.substring(s, e).trim();
+                if (f.isRangeKey && e >= s) {
+                  if (!fieldRanges) fieldRanges = {};
+                  const range = { startOffset: s, endOffset: e };
+                  fieldRanges[f.key] = range;
+                  if (f.fieldPath !== f.key) fieldRanges[f.fieldPath] = range;
+                }
+              } else {
+                metadata[f.key] = metaKw[i] ?? null;
+              }
+            }
+          }
+        }
+
+        // 3. Resolve `exportPaths` (only `""` / `"$self"` here)
+        let exportsList: string[] = [];
+        if (hook.exportPaths && hook.exportPaths.length > 0) {
+          const selfTxt = sourceCode!.substring(nodeStart, nodeEnd).trim();
+          if (selfTxt) {
+            exportsList = hook.exportPaths.length === 1 ? [selfTxt] : hook.exportPaths.map(() => selfTxt);
+          }
+        }
+
+        // 4. Resolve `inheritPaths` (simple fields or `$self` / `""`)
+        const inheritsList: string[] = [];
+        if (info.inheritParts.length > 0) {
+          const inheritFieldIds = inheritFieldIdsByTypeId[typeId];
+          for (let k = 0; k < info.inheritParts.length; k++) {
+            const ip = info.inheritParts[k]!;
+            if (ip.isSelf) {
+              const selfTxt = sourceCode!.substring(nodeStart, nodeEnd).trim();
+              if (selfTxt) inheritsList.push(selfTxt);
+              continue;
+            }
+            const ihFid = inheritFieldIds ? inheritFieldIds[k]! : -1;
+            let ihStart = -1;
+            let ihEnd = -1;
+            let matched = false;
+            if (ihFid >= 0) {
+              const hitIdx = resolveChildIdxForFieldIdInMem32(mem32, getChildByFieldId, scratch, dcCount, ptr, ihFid);
+              if (hitIdx >= 0) {
+                const r = dcRawOff[hitIdx]! + dcPad[hitIdx]!;
+                ihStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                ihEnd = encDiv === 1 ? r + dcLen[hitIdx]! : Math.floor((r + dcLen[hitIdx]!) / encDiv);
+                matched = true;
+              }
+            } else {
+              for (let j = 0; j < dcCount; j++) {
+                const kt = pubNameByTypeId[dcTypeId[j]!]!;
+                if (kt === ip.path || kt === ip.snake || kt === ip.camel) {
+                  const r = dcRawOff[j]! + dcPad[j]!;
+                  ihStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                  ihEnd = encDiv === 1 ? r + dcLen[j]! : Math.floor((r + dcLen[j]!) / encDiv);
+                  matched = true;
+                  break;
+                }
+              }
+            }
+            if (!matched) {
+              for (let j = 0; j < dcCount; j++) {
+                const kt = pubNameByTypeId[dcTypeId[j]!]!;
+                if (kt === ip.pascal || kt === ip.path) {
+                  const r = dcRawOff[j]! + dcPad[j]!;
+                  ihStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                  ihEnd = encDiv === 1 ? r + dcLen[j]! : Math.floor((r + dcLen[j]!) / encDiv);
+                  matched = true;
+                  break;
+                }
+              }
+            }
+            if (!matched && dcCount > 0) {
+              const descStatus = findDescendantFieldInMem32(
+                mem32,
+                maxBytePtr,
+                cachedTable,
+                getFieldIdForChild,
+                getChildByFieldId,
+                scratch,
+                dcCount,
+                ihFid,
+                ip.path,
+                ip.snake,
+                ip.camel,
+                spanBuf,
+              );
+              if (descStatus === 1) {
+                const r = spanBuf[0]! + spanBuf[1]!;
+                ihStart = encDiv === 1 ? r : Math.floor(r / encDiv);
+                ihEnd = encDiv === 1 ? r + spanBuf[2]! : Math.floor((r + spanBuf[2]!) / encDiv);
+                matched = true;
+              }
+            }
+            if (matched) {
+              const txt = sourceCode!.substring(ihStart, ihEnd).trim();
+              if (txt) inheritsList.push(txt);
+            }
+          }
+        }
+
+        return emitHookedSymbol(
+          hook,
+          name,
+          parentId,
+          nodeStart,
+          nodeEnd,
+          nodeMerkleLow,
+          nodeMerkleHigh,
+          fieldRanges,
+          exportsList,
+          inheritsList,
+          metadata,
+        );
+      };
+
+      const rootPtr = wasmRoot.ptr;
+      const rootRawOffset = typeof wasmRoot._startOffset === "number" ? wasmRoot._startOffset : 0;
+
+      const rootTypeFlags = mem32[rootPtr >>> 2] ?? 0;
+      const rootIsLeaf = (rootTypeFlags & AST_FLAG_IS_LEAF_WORD0) !== 0;
+      const rootTypeId = rootTypeFlags & 0xffff;
+      const rootW1 = mem32[(rootPtr + 4) >>> 2] ?? 0;
+      const rootPad = rootIsLeaf ? (rootW1 >>> 12) & 0xfff : (mem32[(rootPtr + 8) >>> 2] ?? 0);
+      const rootHook = hookByTypeId[rootTypeId];
+      let rootParentId = initialParentId;
+      try {
+        if (rootHook !== undefined) {
+          rootParentId = indexHookedNode(rootNode, rootHook, initialParentId);
+          mem32 = (wasmTree.mem32 as Uint32Array | undefined) ?? mem32;
+        }
+        const rootFirstChild = skipByTypeId[rootTypeId] === 1 || rootIsLeaf ? 0 : (mem32[(rootPtr + 12) >>> 2] ?? 0);
+
+        if (rootFirstChild !== 0) {
+          const stackPtr: number[] = [];
+          const stackOffset: number[] = [];
+          const stackParent: (SymbolId | null)[] = [];
+          let ptr = rootFirstChild;
+          let rawOffset = rootRawOffset + rootPad;
+          let parentId: SymbolId | null = rootParentId;
+
+          while (true) {
+            if (ptr !== 0) {
+              const typeFlags = mem32[ptr >>> 2] ?? 0;
+              const isLeaf = (typeFlags & AST_FLAG_IS_LEAF_WORD0) !== 0;
+              const typeId = typeFlags & 0xffff;
+              const w1 = mem32[(ptr + 4) >>> 2] ?? 0;
+              const len = isLeaf ? w1 & 0xfff : w1;
+              const pad = isLeaf ? (w1 >>> 12) & 0xfff : (mem32[(ptr + 8) >>> 2] ?? 0);
+              const nextSibling = isLeaf ? (mem32[(ptr + 8) >>> 2] ?? 0) : (mem32[(ptr + 16) >>> 2] ?? 0);
+              const firstChild = isLeaf || skipByTypeId[typeId] === 1 ? 0 : (mem32[(ptr + 12) >>> 2] ?? 0);
+              const isInvisible = invisibleByTypeId[typeId] === 1 || ((typeFlags >>> 16) & 4) !== 0;
+
+              let nextParentId = parentId;
+              if (!isInvisible) {
+                const hook = hookByTypeId[typeId];
+                if (hook !== undefined) {
+                  const fastId = extractLinearSymbol(ptr, rawOffset, pad, len, isLeaf, typeId, hook, parentId);
+                  if (fastId !== null) {
+                    nextParentId = fastId;
+                  } else {
+                    const symNode = new NodeCtor(wasmTree, ptr, rawOffset, null, pad, len, typeId, -1);
+                    nextParentId = indexHookedNode(symNode, hook, parentId);
+                    mem32 = (wasmTree.mem32 as Uint32Array | undefined) ?? mem32;
+                  }
+                }
+              }
+
+              if (firstChild !== 0) {
+                if (nextSibling !== 0) {
+                  stackPtr.push(nextSibling);
+                  stackOffset.push(rawOffset + pad + len);
+                  stackParent.push(parentId);
+                }
+                ptr = firstChild;
+                rawOffset = rawOffset + pad;
+                parentId = nextParentId;
+                continue;
+              }
+
+              rawOffset = rawOffset + pad + len;
+              ptr = nextSibling;
+            } else {
+              if (stackPtr.length === 0) break;
+              ptr = stackPtr.pop()!;
+              rawOffset = stackOffset.pop()!;
+              parentId = stackParent.pop()!;
+            }
+          }
+        }
+      } finally {
+        if (ownsSharedScratch) this.linearScratchBusy = false;
+      }
+    } else {
+      walk(rootNode, initialParentId);
+    }
 
     // Step 7: Finalize symbol cleanup, record the file's symbol list, and bump structural revisions
     // only if the ordered signature sequence (`name:kind:ruleName`) of declared symbols changed.
@@ -1320,18 +3482,19 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
     this.fileSymbols.set(uri, newIds);
     this._version++;
 
-    const newSignatures: string[] = [];
-    for (const id of newIds) {
-      const entry = this.unifiedIndex.symbols.get(id);
-      if (entry) {
-        newSignatures.push(`${entry.name}:${entry.kind}:${entry.ruleName}`);
+    const isFirstIndex = !existingIds || existingIds.length === 0;
+    let structurallyEqual = false;
+    if (!isFirstIndex && prevSignatures.length === newIds.length) {
+      structurallyEqual = true;
+      for (let i = 0; i < newIds.length; i++) {
+        const entry = this.unifiedIndex.symbols.get(newIds[i]!);
+        const sig = entry ? `${entry.name}:${entry.kind}:${entry.ruleName}` : "";
+        if (!entry || sig !== prevSignatures[i]) {
+          structurallyEqual = false;
+          break;
+        }
       }
     }
-    const isFirstIndex = !existingIds || existingIds.length === 0;
-    const structurallyEqual =
-      !isFirstIndex &&
-      prevSignatures.length === newSignatures.length &&
-      prevSignatures.every((sig, i) => sig === newSignatures[i]);
 
     if (!structurallyEqual) {
       this._structuralRevision++;

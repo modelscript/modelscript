@@ -548,7 +548,10 @@ export async function runKiCadCliOracle(
         resolvedTarget,
       ]);
       if (posRun.ok && fs.existsSync(posOut)) {
-        result.pos = comparePosOutputs(msPos, fs.readFileSync(posOut, "utf8"));
+        result.pos = comparePosOutputs(
+          msPos.map((r) => ({ ...r, posYMm: -r.posYMm })),
+          fs.readFileSync(posOut, "utf8"),
+        );
       }
 
       const drcOut = path.join(workDir, "drc.json");
@@ -639,7 +642,7 @@ export function validateGerbersWithGerbv(gerberDir: string): GerbvValidationResu
     for (let i = 0; i < candidateFiles.length; i++) {
       const filePath = candidateFiles[i]!;
       const outPng = path.join(renderDir, `layer-${i}.png`);
-      const res = spawnSync("gerbv", ["--export=png", `--output=${outPng}`, filePath], {
+      const res = spawnSync("gerbv", ["--export=png", "--window=640x480", `--output=${outPng}`, filePath], {
         encoding: "utf8",
         timeout: 15_000,
       });

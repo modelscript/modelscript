@@ -282,7 +282,11 @@ export const csvLanguage = language({
           field("cells", getRule("Cell")),
           repeat(seq(getRule("_delimiter"), optional(field("cells", getRule("Cell"))))),
         ),
-        seq(getRule("_delimiter"), repeat(seq(getRule("_delimiter"), optional(field("cells", getRule("Cell")))))),
+        seq(
+          getRule("_delimiter"),
+          optional(field("cells", getRule("Cell"))),
+          repeat(seq(getRule("_delimiter"), optional(field("cells", getRule("Cell"))))),
+        ),
       );
     },
 
@@ -296,7 +300,7 @@ export const csvLanguage = language({
     },
 
     _comment: () => semanticToken("comment", /#[^\r\n]*/),
-    _quoted_cell: () => semanticToken("string", /"([^"]|"")*"/),
+    _quoted_cell: () => semanticToken("string", /[ ]*"([^"]|"")*"/),
     _unquoted_cell: () => semanticToken("variable", /[^#,\r\n\t;"][^,\r\n\t;"]*/),
 
     _delimiter: () => semanticToken("operator", choice(",", ";", "\t")),

@@ -89,6 +89,8 @@ export interface LspContext {
     dependenciesReady: boolean;
     /** Explicit UI/LSP standard-pack activation overrides keyed by normalized package name. */
     activeStandardOverrides?: Map<string, boolean> | undefined;
+    /** Raw uploaded/imported FMU archive bytes keyed by normalized path/name/modelName. */
+    fmuArchives?: Map<string, Uint8Array> | undefined;
   };
 
   /** Live user configuration synchronized from VS Code settings (`modelscript.*`). */

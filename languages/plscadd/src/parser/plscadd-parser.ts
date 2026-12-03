@@ -4,7 +4,9 @@
  * @modelscript/plscadd — Parser & Sag-Tension / Electrical Impedance Helpers.
  */
 
+import { linearLineToWords } from "@modelscript/dsl";
 import type { PlsCaddModel, PlsConductor, PlsSpan, PlsStructure, PlsTerrainPoint } from "../types.js";
+import { parsePlsCaddLinearLines } from "./wasm-loader.js";
 
 function parseKv(tokens: string[]): Record<string, string> {
   const rec: Record<string, string> = {};
@@ -51,13 +53,9 @@ export function parsePlsCadd(source: string): PlsCaddModel {
   const spans: PlsSpan[] = [];
   const terrainPoints: PlsTerrainPoint[] = [];
 
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine
-      .replace(/\/\/.*$/, "")
-      .replace(/#.*$/, "")
-      .trim();
-    if (!line) continue;
-    const parts = line.split(/\s+/);
+  for (const lineObj of parsePlsCaddLinearLines(source)) {
+    const parts = linearLineToWords(lineObj);
+    if (parts.length === 0) continue;
     const head = parts[0]?.toUpperCase();
 
     if (head === "LINE") {

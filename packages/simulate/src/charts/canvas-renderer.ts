@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { DensityGrid2D, ShadedBand } from "../core/ensemble-types.js";
 import {
   computeHistogram,
   computeLinearRegression,
@@ -11,6 +12,7 @@ import {
 import type {
   CanvasRenderOptions,
   CanvasRenderResult,
+  ChartVerificationLimit,
   CrossplotConfig,
   OverlayConfig,
   PlotRect,
@@ -29,6 +31,7 @@ export interface Canvas2DContextLike {
   font: string;
   textAlign: CanvasTextAlign;
   textBaseline: CanvasTextBaseline;
+  globalAlpha?: number | undefined;
   save(): void;
   restore(): void;
   scale(x: number, y: number): void;
@@ -36,6 +39,7 @@ export interface Canvas2DContextLike {
   fillRect(x: number, y: number, w: number, h: number): void;
   strokeRect(x: number, y: number, w: number, h: number): void;
   beginPath(): void;
+  closePath?(): void;
   rect(x: number, y: number, w: number, h: number): void;
   clip(): void;
   moveTo(x: number, y: number): void;
@@ -238,6 +242,288 @@ function drawSeriesPolyline(
   ctx.stroke();
 }
 
+function drawDensityGridLayer(
+  ctx: Canvas2DContextLike,
+  grid: DensityGrid2D,
+  color: string,
+  rect: PlotRect,
+  sYMin: number,
+  sYMax: number,
+  scale: AxisScale,
+): void {
+  const { width, height, yMin: gyMin, yMax: gyMax, counts } = grid;
+  if (width <= 0 || height <= 0 || counts.length === 0) return;
+
+  let maxCount = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const c = counts[i] ?? 0;
+    if (c > maxCount) maxCount = c;
+  }
+  if (maxCount <= 0) return;
+
+  const logDenom = Math.log1p(maxCount);
+  const cellW = rect.width / width;
+  const dy = (gyMax - gyMin) / height;
+
+  ctx.save();
+  ctx.fillStyle = color;
+  for (let row = 0; row < height; row++) {
+    const vLo = gyMin + row * dy;
+    const vHi = vLo + dy;
+    const pyBot = mapToRange(vLo, sYMin, sYMax, rect.y + rect.height, rect.y, scale);
+    const pyTop = mapToRange(vHi, sYMin, sYMax, rect.y + rect.height, rect.y, scale);
+    if (pyBot === null || pyTop === null) continue;
+    const cellH = Math.max(1.5, Math.abs(pyBot - pyTop));
+    const py = Math.min(pyTop, pyBot);
+    for (let col = 0; col < width; col++) {
+      const c = counts[row * width + col] ?? 0;
+      if (c <= 0) continue;
+      const intensity = Math.log1p(c) / logDenom;
+      ctx.globalAlpha = Math.min(0.85, 0.08 + 0.72 * intensity);
+      ctx.fillRect(rect.x + col * cellW, py, Math.max(1.5, cellW + 0.4), cellH);
+    }
+  }
+  ctx.restore();
+}
+
+function drawShadedBandLayer(
+  ctx: Canvas2DContextLike,
+  band: ShadedBand,
+  baseColor: string,
+  indexValues: number[],
+  xMin: number,
+  xMax: number,
+  invertedX: boolean,
+  sYMin: number,
+  sYMax: number,
+  scale: AxisScale,
+  rect: PlotRect,
+  logScale: boolean,
+  nullVal: number | undefined,
+  normBounds: { min: number; span: number } | undefined,
+): void {
+  const n = Math.min(indexValues.length, band.lo.length, band.hi.length);
+  if (n < 2) return;
+
+  const color = band.color ?? baseColor;
+  const segments: Array<{ loPts: { x: number; y: number }[]; hiPts: { x: number; y: number }[] }> = [];
+  let curLo: { x: number; y: number }[] = [];
+  let curHi: { x: number; y: number }[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const ix = indexValues[i]!;
+    const px = mapToRange(
+      ix,
+      xMin,
+      xMax,
+      invertedX ? rect.x + rect.width : rect.x,
+      invertedX ? rect.x : rect.x + rect.width,
+      "linear",
+    );
+    const vLo = transformSeriesValue(band.lo[i], { normalize: normBounds, logScale, nullValue: nullVal });
+    const vHi = transformSeriesValue(band.hi[i], { normalize: normBounds, logScale, nullValue: nullVal });
+    const pyLo = vLo !== null ? mapToRange(vLo, sYMin, sYMax, rect.y + rect.height, rect.y, scale) : null;
+    const pyHi = vHi !== null ? mapToRange(vHi, sYMin, sYMax, rect.y + rect.height, rect.y, scale) : null;
+
+    if (px === null || pyLo === null || pyHi === null) {
+      if (curLo.length >= 2) segments.push({ loPts: curLo, hiPts: curHi });
+      curLo = [];
+      curHi = [];
+      continue;
+    }
+    curLo.push({ x: px, y: pyLo });
+    curHi.push({ x: px, y: pyHi });
+  }
+  if (curLo.length >= 2) segments.push({ loPts: curLo, hiPts: curHi });
+
+  for (const seg of segments) {
+    const loDec =
+      seg.loPts.length > 2400 ? bucketMinMaxPoints(seg.loPts, Math.max(300, Math.ceil(rect.width))) : seg.loPts;
+    const hiDec =
+      seg.hiPts.length > 2400 ? bucketMinMaxPoints(seg.hiPts, Math.max(300, Math.ceil(rect.width))) : seg.hiPts;
+
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i < hiDec.length; i++) {
+      const p = hiDec[i]!;
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    for (let i = loDec.length - 1; i >= 0; i--) {
+      const p = loDec[i]!;
+      ctx.lineTo(p.x, p.y);
+    }
+    ctx.closePath?.();
+    ctx.fillStyle = color;
+    ctx.globalAlpha = band.opacity;
+    ctx.fill();
+
+    // Subtle diagonal hatch for guaranteed formal verification sets
+    if (band.hatch) {
+      ctx.clip();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = Math.min(0.45, band.opacity + 0.14);
+      const spacing = 10;
+      ctx.beginPath();
+      for (let d = -rect.height; d < rect.width + rect.height; d += spacing) {
+        ctx.moveTo(rect.x + d, rect.y + rect.height);
+        ctx.lineTo(rect.x + d + rect.height, rect.y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    if (band.strokeStyle && band.strokeStyle !== "none") {
+      ctx.save();
+      ctx.globalAlpha = 0.85;
+      if (band.strokeStyle === "dashed") ctx.setLineDash([5, 4]);
+      drawSeriesPolyline(ctx, hiDec, color, 1.15, rect.width);
+      drawSeriesPolyline(ctx, loDec, color, 1.15, rect.width);
+      ctx.restore();
+    }
+  }
+}
+
+function drawVerificationLimitOverlay(
+  ctx: Canvas2DContextLike,
+  limit: ChartVerificationLimit,
+  bands: ShadedBand[] | undefined,
+  indexValues: number[],
+  xMin: number,
+  xMax: number,
+  invertedX: boolean,
+  sYMin: number,
+  sYMax: number,
+  scale: AxisScale,
+  rect: PlotRect,
+): void {
+  const pyLimit = mapToRange(limit.value, sYMin, sYMax, rect.y + rect.height, rect.y, scale);
+  if (pyLimit === null) return;
+
+  const isMax = (limit.direction ?? "max") === "max";
+
+  // Shade crimson violation wedges where band crosses limit
+  if (bands && bands.length > 0 && pyLimit >= rect.y && pyLimit <= rect.y + rect.height) {
+    const outer = bands[0]!;
+    const vals = isMax ? outer.hi : outer.lo;
+    const n = Math.min(indexValues.length, vals.length);
+    if (n >= 2) {
+      ctx.save();
+      ctx.beginPath();
+      if (isMax) {
+        ctx.rect(rect.x, rect.y, rect.width, Math.max(0, pyLimit - rect.y));
+      } else {
+        ctx.rect(rect.x, pyLimit, rect.width, Math.max(0, rect.y + rect.height - pyLimit));
+      }
+      ctx.clip();
+
+      ctx.beginPath();
+      let started = false;
+      let firstX = rect.x;
+      let lastX = rect.x;
+      for (let i = 0; i < n; i++) {
+        const px = mapToRange(
+          indexValues[i]!,
+          xMin,
+          xMax,
+          invertedX ? rect.x + rect.width : rect.x,
+          invertedX ? rect.x : rect.x + rect.width,
+          "linear",
+        );
+        const py = mapToRange(vals[i]!, sYMin, sYMax, rect.y + rect.height, rect.y, scale);
+        if (px === null || py === null) continue;
+        if (!started) {
+          ctx.moveTo(px, pyLimit);
+          ctx.lineTo(px, py);
+          firstX = px;
+          started = true;
+        } else {
+          ctx.lineTo(px, py);
+        }
+        lastX = px;
+      }
+      if (started) {
+        ctx.lineTo(lastX, pyLimit);
+        ctx.lineTo(firstX, pyLimit);
+        ctx.closePath?.();
+        ctx.fillStyle = "#ef4444";
+        ctx.globalAlpha = 0.34;
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+  }
+
+  if (pyLimit >= rect.y && pyLimit <= rect.y + rect.height) {
+    ctx.save();
+    ctx.strokeStyle = limit.violated ? "#ef4444" : "#10b981";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.moveTo(rect.x, pyLimit);
+    ctx.lineTo(rect.x + rect.width, pyLimit);
+    ctx.stroke();
+    ctx.fillStyle = limit.violated ? "#ef4444" : "#10b981";
+    ctx.font = FONT_MONO;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(limit.label, rect.x + rect.width - 6, Math.max(rect.y + 12, pyLimit - 3));
+    ctx.restore();
+  }
+}
+
+function drawMarginalCursorStrip(
+  ctx: Canvas2DContextLike,
+  samples: number[],
+  cursorPx: number,
+  color: string,
+  sYMin: number,
+  sYMax: number,
+  scale: AxisScale,
+  rect: PlotRect,
+): void {
+  if (samples.length < 4) return;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const s of samples) {
+    if (!Number.isFinite(s)) continue;
+    if (s < lo) lo = s;
+    if (s > hi) hi = s;
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || hi <= lo) return;
+
+  const bins = 14;
+  const counts = new Uint32Array(bins);
+  const inv = (bins - 1) / (hi - lo);
+  let maxC = 1;
+  for (const s of samples) {
+    if (!Number.isFinite(s)) continue;
+    const idx = Math.min(bins - 1, Math.max(0, Math.floor((s - lo) * inv)));
+    const next = (counts[idx] ?? 0) + 1;
+    counts[idx] = next;
+    if (next > maxC) maxC = next;
+  }
+
+  const maxBarW = 26;
+  const stepY = (hi - lo) / bins;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.45;
+  for (let b = 0; b < bins; b++) {
+    const c = counts[b] ?? 0;
+    if (c <= 0) continue;
+    const py0 = mapToRange(lo + b * stepY, sYMin, sYMax, rect.y + rect.height, rect.y, scale);
+    const py1 = mapToRange(lo + (b + 1) * stepY, sYMin, sYMax, rect.y + rect.height, rect.y, scale);
+    if (py0 === null || py1 === null) continue;
+    const barW = Math.max(2, (c / maxC) * maxBarW);
+    const yTop = Math.min(py0, py1);
+    const barH = Math.max(1.5, Math.abs(py0 - py1) - 0.5);
+    ctx.fillRect(cursorPx + 2, yTop, barW, barH);
+  }
+  ctx.restore();
+}
+
 function renderOverlayChart(
   ctx: Canvas2DContextLike,
   dataset: IndexedDataset,
@@ -300,6 +586,27 @@ function renderOverlayChart(
         if (v === null) continue;
         if (v < lo) lo = v;
         if (v > hi) hi = v;
+      }
+      const seriesBands = cfg.bands?.[s.name];
+      if (seriesBands) {
+        for (const band of seriesBands) {
+          for (let i = 0; i < band.lo.length; i++) {
+            const vLo = transformSeriesValue(band.lo[i], { logScale, nullValue: nullVal });
+            const vHi = transformSeriesValue(band.hi[i], { logScale, nullValue: nullVal });
+            if (vLo !== null && vLo < lo) lo = vLo;
+            if (vHi !== null && vHi > hi) hi = vHi;
+          }
+        }
+      }
+    }
+    if (cfg.verificationLimits) {
+      const groupNames = new Set(group.map((g) => g.name));
+      for (const lim of cfg.verificationLimits) {
+        if (!groupNames.has(lim.variable)) continue;
+        const lv = transformSeriesValue(lim.value, { logScale, nullValue: nullVal });
+        if (lv === null) continue;
+        if (lv < lo) lo = lv;
+        if (lv > hi) hi = lv;
       }
     }
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
@@ -413,6 +720,71 @@ function renderOverlayChart(
     ctx.fillRect(sx, rect.y, sw, rect.height);
   }
 
+  // Layer 1: Density Heatmap (when ensembleDisplayMode === "density")
+  if (cfg.ensembleDisplayMode === "density" && cfg.densityGrids) {
+    activeSeries.forEach((s, idx) => {
+      const grid = cfg.densityGrids?.[s.name];
+      if (!grid) return;
+      const color = cfg.seriesColors?.[s.name] ?? theme.palette[idx % theme.palette.length]!;
+      const useRight = hasRightAxis && rightSet.has(s.name);
+      drawDensityGridLayer(ctx, grid, color, rect, useRight ? ryMin : yMin, useRight ? ryMax : yMax, scale);
+    });
+  }
+
+  // Layer 2: Shaded Ensemble Bands (Min-Max Hull, MC Quantile Ribbons, Guaranteed Flowpipes)
+  if (cfg.bands) {
+    activeSeries.forEach((s, idx) => {
+      const seriesBands = cfg.bands?.[s.name];
+      if (!seriesBands || seriesBands.length === 0) return;
+      const color = cfg.seriesColors?.[s.name] ?? theme.palette[idx % theme.palette.length]!;
+      const normBounds = normalize ? boundsByName.get(s.name) : undefined;
+      const useRight = hasRightAxis && rightSet.has(s.name);
+      const sYMin = useRight ? ryMin : yMin;
+      const sYMax = useRight ? ryMax : yMax;
+      for (const band of seriesBands) {
+        drawShadedBandLayer(
+          ctx,
+          band,
+          color,
+          dataset.indexValues,
+          xMin,
+          xMax,
+          invertedX,
+          sYMin,
+          sYMax,
+          scale,
+          rect,
+          logScale,
+          nullVal,
+          normBounds,
+        );
+      }
+    });
+  }
+
+  // Layer 3: STL / Verification Limits & Crimson Breach Wedges
+  if (cfg.verificationLimits && cfg.verificationLimits.length > 0) {
+    for (const lim of cfg.verificationLimits) {
+      const useRight = hasRightAxis && rightSet.has(lim.variable);
+      const sYMin = useRight ? ryMin : yMin;
+      const sYMax = useRight ? ryMax : yMax;
+      drawVerificationLimitOverlay(
+        ctx,
+        lim,
+        cfg.bands?.[lim.variable],
+        dataset.indexValues,
+        xMin,
+        xMax,
+        invertedX,
+        sYMin,
+        sYMax,
+        scale,
+        rect,
+      );
+    }
+  }
+
+  // Layer 4: Trajectory Polylines
   activeSeries.forEach((s, idx) => {
     const color = cfg.seriesColors?.[s.name] ?? theme.palette[idx % theme.palette.length]!;
     const normBounds = normalize ? boundsByName.get(s.name) : undefined;
@@ -450,8 +822,8 @@ function renderOverlayChart(
     if (segment.length > 0) drawSeriesPolyline(ctx, segment, color, 1.8, rect.width);
   });
 
-  // Dual vertical cursors
-  const drawCursor = (cVal: number | null | undefined, color: string, label: string) => {
+  // Layer 5: Dual vertical cursors, synced 3D playback cursor & optional MC marginal strip
+  const drawCursor = (cVal: number | null | undefined, color: string, label: string, dashed = true) => {
     if (cVal === null || cVal === undefined || !Number.isFinite(cVal)) return;
     const px = mapToRange(
       cVal,
@@ -465,7 +837,7 @@ function renderOverlayChart(
     ctx.save();
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.4;
-    ctx.setLineDash([4, 3]);
+    if (dashed) ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(px, rect.y);
     ctx.lineTo(px, rect.y + rect.height);
@@ -476,10 +848,22 @@ function renderOverlayChart(
     ctx.textBaseline = "top";
     ctx.fillText(`${label}:${formatTick(cVal)}`, px + 4, rect.y + 4);
     ctx.restore();
+    return px;
   };
 
-  drawCursor(options.cursors?.c1, theme.cursor1, "C1");
+  drawCursor(cfg.cursorTime, "#f59e0b", "T", false);
+  const c1Px = drawCursor(options.cursors?.c1, theme.cursor1, "C1");
   drawCursor(options.cursors?.c2, theme.cursor2, "C2");
+
+  if (c1Px !== undefined && cfg.marginalSamplesAtCursor) {
+    activeSeries.forEach((s, idx) => {
+      const samples = cfg.marginalSamplesAtCursor?.[s.name];
+      if (!samples || samples.length < 4) return;
+      const color = cfg.seriesColors?.[s.name] ?? theme.palette[idx % theme.palette.length]!;
+      const useRight = hasRightAxis && rightSet.has(s.name);
+      drawMarginalCursorStrip(ctx, samples, c1Px, color, useRight ? ryMin : yMin, useRight ? ryMax : yMax, scale, rect);
+    });
+  }
 
   ctx.restore();
 

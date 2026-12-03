@@ -12,9 +12,7 @@ Compatible with `@modelscript/exchange` (`FreeCadBridge`) and `@modelscript/mcp`
 from __future__ import annotations
 
 import argparse
-import contextlib
 import http.server
-import io
 import json
 import os
 import sys
@@ -23,6 +21,18 @@ from typing import Any, Dict
 
 import FreeCAD
 import Part
+
+_EXPORT_DIR = os.path.realpath(os.environ.get("MODELSCRIPT_EXPORT_DIR") or os.getcwd())
+
+
+def _resolve_safe_output_path(raw_path: str, allowed_root: str) -> str:
+    if not raw_path or "\x00" in raw_path:
+        raise ValueError("Invalid output path.")
+    root = os.path.realpath(allowed_root)
+    candidate = os.path.realpath(os.path.join(root, raw_path) if not os.path.isabs(raw_path) else raw_path)
+    if os.path.commonpath([root, candidate]) != root or not (candidate == root or candidate.startswith(root + os.sep)):
+        raise ValueError(f"Output path '{raw_path}' escapes allowed export directory '{root}'.")
+    return candidate
 
 
 def _get_doc(name: str) -> Any:
@@ -70,7 +80,7 @@ def _dispatch(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
     if method == "freecad.exportStep":
         doc = _get_doc(str(params["document"]))
-        out_path = str(params["outputPath"])
+        out_path = _resolve_safe_output_path(str(params["outputPath"]), _EXPORT_DIR)
         req_objs = params.get("objects")
         if req_objs:
             objs = [doc.getObject(str(n)) for n in req_objs if doc.getObject(str(n)) is not None]
@@ -87,22 +97,10 @@ def _dispatch(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     if method == "freecad.evalPython":
-        code = str(params["code"])
-        stdout_buf = io.StringIO()
-        stderr_buf = io.StringIO()
-        ns: Dict[str, Any] = {
-            "FreeCAD": FreeCAD,
-            "Part": Part,
-            "doc": FreeCAD.getDocument(str(params["docName"])) if params.get("docName") else FreeCAD.ActiveDocument,
-            "result": None,
-        }
-        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
-            exec(compile(code, "<modelscript-freecad-rpc>", "exec"), ns)
-        return {
-            "stdout": stdout_buf.getvalue(),
-            "stderr": stderr_buf.getvalue(),
-            "returnValue": ns.get("result"),
-        }
+        raise PermissionError(
+            "Arbitrary Python execution over RPC is disabled for security. "
+            "Use the structured RPC methods (createDocument, addFeature, setParameter, exportStep) instead."
+        )
 
     raise KeyError(f"Method '{method}' not found.")
 
@@ -141,11 +139,14 @@ class _RpcHandler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    global _EXPORT_DIR
     parser = argparse.ArgumentParser(description="ModelScript FreeCAD JSON-RPC 2.0 Server")
     parser.add_argument("--mode", choices=["http", "stdio"], default="http")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8766)
+    parser.add_argument("--export-dir", default=os.environ.get("MODELSCRIPT_EXPORT_DIR") or os.getcwd())
     args = parser.parse_args()
+    _EXPORT_DIR = os.path.realpath(args.export_dir)
 
     if args.mode == "stdio":
         for line in sys.stdin:

@@ -6,6 +6,7 @@ import type { LibraryDatabase } from "../../database.js";
 import { requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FederationWorker } from "../../services/federation-worker.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { USERNAME_PARAM_SCHEMA } from "./user-helpers.js";
 
@@ -406,6 +407,10 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       },
     },
     ({ req, res, params, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Server-side user blocks are disabled in Public-Database Mode." });
+        return;
+      }
       const blockerId = req.user!.id;
       const targetUser = database.getUserByUsername(params.username);
       if (!targetUser) {
@@ -579,6 +584,10 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       },
     },
     ({ req, res, params, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Server-side user mutes are disabled in Public-Database Mode." });
+        return;
+      }
       const muterId = req.user!.id;
       const targetUser = database.getUserByUsername(params.username);
       if (!targetUser) {
@@ -693,6 +702,10 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       },
     },
     ({ req, res, params, body, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "In-database user reports are disabled in Public-Database Mode." });
+        return;
+      }
       const reporterId = req.user!.id;
       const targetUser = database.getUserByUsername(params.username);
       if (!targetUser) {

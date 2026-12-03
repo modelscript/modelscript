@@ -7,6 +7,7 @@ import {
 import type { ArtifactViewRow, NotificationRow, PostMetadata, PostRow, PostVisibility } from "../../database/types.js";
 import { type BatchAnalyticsPayload } from "../../services/analytics-buffer.js";
 import { defaultMailer, type DigestNotificationItem } from "../../services/mailer.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { generateSnowflakeId } from "../../util/snowflake.js";
 import { normalizeUtcTimestamp } from "../facades/core.js";
 import { BaseRepository } from "./base.js";
@@ -1809,6 +1810,9 @@ export class SocialRepository extends BaseRepository {
     postId?: number | string | null,
     metadata?: Record<string, unknown> | string | null,
   ): void {
+    if (isPublicDbModeEnabled()) {
+      return;
+    }
     const isSystemNotification = [
       "simulation",
       "simulation_completed",

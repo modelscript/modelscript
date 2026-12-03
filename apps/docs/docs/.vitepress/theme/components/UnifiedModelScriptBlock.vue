@@ -55,7 +55,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: "update:code", code: string): void;
-  (e: "update:projectFile", fileName: string, content: string): void;
+  (e: "update:projectFile", fileName: string, content: string, options?: { select?: boolean }): void;
   (e: "select:projectFile", fileName: string): void;
   (e: "update:dialect", dialect: string): void;
   (e: "activeViewChange", view: string): void;
@@ -208,8 +208,8 @@ function buildMountProps(): DocsEditorMountProps {
       liveCode.value = nextCode;
       emit("update:code", nextCode);
     },
-    onUpdateProjectFile: (fileName: string, content: string) => {
-      emit("update:projectFile", fileName, content);
+    onUpdateProjectFile: (fileName: string, content: string, options?: { select?: boolean }) => {
+      emit("update:projectFile", fileName, content, options);
     },
     onSelectProjectFile: (fileName: string) => {
       emit("select:projectFile", fileName);

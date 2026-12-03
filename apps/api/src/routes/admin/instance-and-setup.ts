@@ -69,7 +69,7 @@ const SETUP_STATUS_PROPERTIES = {
   userCount: { type: "number", required: true },
   settings: { type: "object", required: true, properties: {}, additionalProperties: true },
   preflight: { type: "object", required: true, properties: {}, additionalProperties: true },
-  edition: { type: "string", enum: ["ce", "ee"] as const, required: true },
+  edition: { type: "string", enum: ["ce", "ee", "fe"] as const, required: true },
   airgapEnforced: { type: "boolean", required: true },
   presets: { type: "object", required: true, properties: {}, additionalProperties: SETUP_TIER_PRESET_SCHEMA },
 } as const;
@@ -388,7 +388,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
             type: "object",
             properties: {
               tier: { type: "string", required: true },
-              edition: { type: "string", enum: ["ce", "ee"] as const, required: true },
+              edition: { type: "string", enum: ["ce", "ee", "fe"] as const, required: true },
               airgapEnforced: { type: "boolean", required: true },
               capabilities: {
                 type: "object",
@@ -407,7 +407,6 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
                   cosimMqtt: { type: "boolean", required: true },
                   timescaleHistorian: { type: "boolean", required: true },
                   botAccounts: { type: "boolean", required: true },
-                  publicDbMode: { type: "boolean", required: true },
                 },
               },
             },
@@ -421,7 +420,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         const { settings } = setupStatus;
         const airgapEnforced =
           process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true";
-        const edition: "ce" | "ee" = isEnterpriseEditionActive() ? "ee" : "ce";
+        const edition: "ce" | "ee" | "fe" = isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce";
         const rawTier = (settings as { profileTier?: string }).profileTier || process.env["MODELSCRIPT_TIER"];
         const tier =
           rawTier ||
@@ -449,7 +448,6 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           cosimMqtt: featureFlagService ? featureFlagService.isEnabled("cosim_mqtt") : false,
           timescaleHistorian: featureFlagService ? featureFlagService.isEnabled("timescaledb_historian") : false,
           botAccounts: !airgapEnforced,
-          publicDbMode: isPublicDbModeEnabled(),
         };
 
         send(200, {
@@ -492,7 +490,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         const status = database.getSetupStatus();
         send(200, {
           ...status,
-          edition: isEnterpriseEditionActive() ? "ee" : "ce",
+          edition: isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce",
           airgapEnforced: process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true",
           presets: SETUP_TIER_PRESETS,
         });
@@ -532,6 +530,12 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
     },
     ({ req, res, send }) => {
       try {
+        if (isPublicDbModeEnabled()) {
+          res.status(403).json({
+            error: "First-run password setup wizard is disabled in Flagship Edition (MSX_EDITION=fe).",
+          });
+          return;
+        }
         const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
         const envPreset = resolveTierPreset(
           process.env["MODELSCRIPT_TIER"] || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"],
@@ -687,6 +691,12 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
     },
     async ({ req, body, res, send }) => {
       try {
+        if (isPublicDbModeEnabled()) {
+          res.status(403).json({
+            error: "First-run password setup wizard is disabled in Flagship Edition (MSX_EDITION=fe).",
+          });
+          return;
+        }
         const status = database.getSetupStatus();
         const callerIsAdmin = req.user?.accountType === "admin" || req.user?.role === "admin";
         const envPreset = resolveTierPreset(
@@ -1042,7 +1052,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           schema: {
             type: "object",
             properties: {
-              edition: { type: "string", enum: ["ce", "ee"] as const, required: true },
+              edition: { type: "string", enum: ["ce", "ee", "fe"] as const, required: true },
               counts: {
                 type: "object",
                 required: true,
@@ -1065,7 +1075,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         const counts = database.getAdminPendingCounts();
         const diagnostics = database.getSystemDiagnostics();
         send(200, {
-          edition: isEnterpriseEditionActive() ? "ee" : "ce",
+          edition: isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce",
           counts,
           diagnostics,
         });

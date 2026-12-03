@@ -14,6 +14,7 @@ export * from "./dae-types.js";
 export * from "./diagram-types.js";
 export * from "./grammar.js";
 export * from "./language.js";
+export * from "./linear-cst.js";
 export * from "./lsp-types.js";
 export * from "./mcp-types.js";
 export * from "./primitives.js";

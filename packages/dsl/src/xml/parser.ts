@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  collectLinearSyntaxErrors,
+  createLinearCstView,
+  getLinearCharSpan,
+  getLinearNodeText,
+  type LinearCstView,
+  visitVisibleChildren,
+} from "../dsl/linear-cst.js";
 import { createWasmParserSync, type SyntaxNode } from "./src-gen/bindings.js";
 import type { XmlAttribute, XmlDocument, XmlElement, XmlSyntaxError } from "./types.js";
 
@@ -619,6 +627,170 @@ export function parseXmlSync(source: string): XmlDocument {
   return { source, root, errors };
 }
 
+function convertLinearElement(
+  view: LinearCstView,
+  ptr: number,
+  rawOffset: number,
+  source: string,
+  parent: XmlElement | null,
+): XmlElement | null {
+  let openPtr = 0;
+  let openOff = 0;
+  let openType = "";
+  let closeStart = -1;
+  const childEntries: { ptr: number; off: number; type: string }[] = [];
+
+  visitVisibleChildren(view, ptr, rawOffset, (cp, coff, ct, cTypeId) => {
+    if (cTypeId === 0 || ct === "ERROR") return;
+    if ((ct === "EmptyTag" || ct === "StartTag") && openPtr === 0) {
+      openPtr = cp;
+      openOff = coff;
+      openType = ct;
+    } else if (ct === "CloseTag") {
+      [closeStart] = getLinearCharSpan(view, cp, coff);
+    } else if (ct === "Text" || ct === "CData" || ct === "Element") {
+      childEntries.push({ ptr: cp, off: coff, type: ct });
+    }
+  });
+
+  if (openPtr === 0) return null;
+
+  let tagHeadPtr = openPtr;
+  let tagHeadOff = openOff;
+  visitVisibleChildren(view, openPtr, openOff, (cp, coff, ct) => {
+    if (ct === "TagHead") {
+      tagHeadPtr = cp;
+      tagHeadOff = coff;
+      return false;
+    }
+    return true;
+  });
+
+  let tagName: string | null = null;
+  visitVisibleChildren(view, tagHeadPtr, tagHeadOff, (cp, coff, ct) => {
+    if (ct === "XmlName") {
+      tagName = getLinearNodeText(view, cp, coff);
+      return false;
+    }
+    return true;
+  });
+  if (!tagName) {
+    const openText = getLinearNodeText(view, openPtr, openOff).trimStart();
+    const nameMatch = /^<([A-Za-z_:][A-Za-z0-9_.:-]*)/.exec(openText);
+    if (!nameMatch?.[1]) return null;
+    tagName = nameMatch[1];
+  }
+
+  const [elStart, elEnd] = getLinearCharSpan(view, ptr, rawOffset);
+  const [, openEnd] = getLinearCharSpan(view, openPtr, openOff);
+  const el: XmlElement = {
+    name: tagName,
+    start: elStart,
+    end: elEnd,
+    openEnd,
+    closeStart: closeStart >= 0 ? closeStart : elEnd,
+    selfClosing: openType === "EmptyTag",
+    attributes: [],
+    children: [],
+    cdata: [],
+    text: "",
+    parent,
+  };
+
+  const collectAttrs = (curPtr: number, curOff: number, curType: string): void => {
+    if (curType === "Attribute") {
+      let aName = "";
+      let aVal = "";
+      let aValStart = 0;
+      let aValEnd = 0;
+      visitVisibleChildren(view, curPtr, curOff, (cp, coff, ct) => {
+        if (ct === "XmlName" && !aName) {
+          aName = getLinearNodeText(view, cp, coff);
+        } else if (ct === "AttrValue" && !aVal) {
+          aVal = getLinearNodeText(view, cp, coff);
+          [aValStart, aValEnd] = getLinearCharSpan(view, cp, coff);
+        }
+      });
+      if (aName && aVal.length >= 2) {
+        const [attrStart, attrEnd] = getLinearCharSpan(view, curPtr, curOff);
+        el.attributes.push({
+          name: aName,
+          value: decodeEntities(aVal.slice(1, -1)),
+          start: attrStart,
+          end: attrEnd,
+          valueStart: aValStart + 1,
+          valueEnd: aValEnd - 1,
+          quote: aVal[0]!,
+        });
+      }
+      return;
+    }
+    if (curType === "ERROR") return;
+    visitVisibleChildren(view, curPtr, curOff, (cp, coff, ct, cTypeId) => {
+      if (cTypeId !== 0) collectAttrs(cp, coff, ct);
+    });
+  };
+  collectAttrs(openPtr, openOff, openType);
+
+  let textRunStart = -1;
+  let textRunEnd = -1;
+  const flushTextRun = () => {
+    if (textRunStart !== -1 && textRunEnd > textRunStart) {
+      const piece = source.slice(textRunStart, textRunEnd).trim();
+      if (piece.length > 0) {
+        el.text += decodeEntities(piece);
+      }
+    }
+    textRunStart = -1;
+    textRunEnd = -1;
+  };
+
+  for (const c of childEntries) {
+    if (c.type === "Text") {
+      const [cs, ce] = getLinearCharSpan(view, c.ptr, c.off);
+      if (textRunStart === -1) textRunStart = cs;
+      textRunEnd = ce;
+    } else {
+      flushTextRun();
+      if (c.type === "CData") {
+        const [cs, ce] = getLinearCharSpan(view, c.ptr, c.off);
+        el.cdata.push({
+          start: cs + 9,
+          end: ce - 3,
+          text: source.slice(cs + 9, ce - 3),
+        });
+      } else if (c.type === "Element") {
+        const child = convertLinearElement(view, c.ptr, c.off, source, el);
+        if (child) el.children.push(child);
+      }
+    }
+  }
+  flushTextRun();
+  return el;
+}
+
+/**
+ * Materializes an `XmlDocument` directly from WASM linear memory without creating JS `SyntaxNode` objects.
+ */
+export function convertLinearXmlTree(view: LinearCstView, tree: unknown, source: string): XmlDocument {
+  const rawErrors = collectLinearSyntaxErrors(tree);
+  let root: XmlElement | null = null;
+  visitVisibleChildren(view, view.rootPtr, 0, (cp, coff, ct, cTypeId) => {
+    if (cTypeId !== 0 && ct === "Element") {
+      root = convertLinearElement(view, cp, coff, source, null);
+      if (root) return false;
+    }
+    return true;
+  });
+  const errors: XmlSyntaxError[] = rawErrors.map((e) => ({
+    start: e.startOffset,
+    end: Math.max(e.startOffset + 1, e.endOffset),
+    code: "XML-1001",
+    message: "XML syntax error detected by WASM GLR parser.",
+  }));
+  return { source, root, errors };
+}
+
 /**
  * Materializes an `XmlDocument` from a pre-parsed WASM GLR `SyntaxNode` root
  * produced by any `xmlRules`-based parser (`reqif.wasm`, `pscad.wasm`, etc.).
@@ -658,7 +830,9 @@ export function parseXmlWithWasmParser(
   if (source.length > 2 * 1024 * 1024) {
     return parseXmlSync(source);
   }
-  if (!existingTree?.rootNode) {
+  const existingLinear = createLinearCstView(existingTree);
+  const hasExisting = Boolean(existingLinear || existingTree?.rootNode);
+  if (!hasExisting) {
     // Guard against pathological >16KB unclosed/malformed tags causing quadratic GLR error recovery
     const firstLt = source.indexOf("<");
     if (firstLt !== -1) {
@@ -670,7 +844,19 @@ export function parseXmlWithWasmParser(
   }
 
   try {
-    const tree = existingTree?.rootNode ? existingTree : wasmParser?.parse(source);
+    const tree = hasExisting ? existingTree : wasmParser?.parse(source);
+    const linearView = createLinearCstView(tree);
+    if (linearView) {
+      const converted = convertLinearXmlTree(linearView, tree, source);
+      if (converted.root && converted.errors.length === 0) {
+        return converted;
+      }
+      const syncDoc = parseXmlSync(source);
+      if (syncDoc.errors.length === 0 && converted.errors.length > 0) {
+        syncDoc.errors.push(...converted.errors);
+      }
+      return syncDoc;
+    }
     if (tree?.rootNode) {
       const converted = convertWasmXmlTree(tree.rootNode, source);
       if (converted.root && converted.errors.length === 0) {
@@ -702,7 +888,13 @@ export function parseXml(source: string): XmlDocument {
     if (!cached) ensureXmlParser();
     if (cached) {
       const tree = cached.parse(source);
-      if (tree?.rootNode) {
+      const linearView = createLinearCstView(tree);
+      if (linearView) {
+        const converted = convertLinearXmlTree(linearView, tree, source);
+        if (converted.root && converted.errors.length === 0) {
+          return converted;
+        }
+      } else if (tree?.rootNode) {
         const converted = convertWasmXmlTree(tree.rootNode, source);
         if (converted.root && converted.errors.length === 0) {
           return converted;

@@ -4,6 +4,7 @@
  * Vector CAN / CAN-FD DBC parser and binary frame codec.
  */
 
+import { linearLineToText } from "@modelscript/dsl";
 import type {
   DbcAttribute,
   DbcAttributeDef,
@@ -15,6 +16,7 @@ import type {
   DbcObjectType,
   DbcSignal,
 } from "../types.js";
+import { parseCanDbcLinearLines } from "./wasm-loader.js";
 
 const EXTENDED_ID_FLAG = 0x80000000;
 const CAN_ID_MASK = 0x1fffffff;
@@ -63,12 +65,11 @@ interface IndexedStatement {
 }
 
 function splitDbcStatements(source: string): IndexedStatement[] {
-  const lines = source.split(/\r?\n/);
+  const lines = parseCanDbcLinearLines(source);
   const result: IndexedStatement[] = [];
   let inMultilinePrefix: string | null = null;
   let buffer = "";
   let bufferLine = 1;
-  let inQuotes = false;
 
   const isTerminatedOutsideQuotes = (text: string): boolean => {
     let q = false;
@@ -96,17 +97,16 @@ function splitDbcStatements(source: string): IndexedStatement[] {
   };
 
   for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i] ?? "";
-    const trimmed = rawLine.trim();
-    const lineNum = i + 1;
+    const lineObj = lines[i]!;
+    const trimmed = linearLineToText(lineObj);
+    const lineNum = lineObj.row + 1;
 
     if (inMultilinePrefix !== null) {
-      buffer += "\n" + rawLine;
+      buffer += "\n" + trimmed;
       if (isTerminatedOutsideQuotes(buffer)) {
         result.push({ text: buffer.trim(), line: bufferLine });
         inMultilinePrefix = null;
         buffer = "";
-        inQuotes = false;
       }
       continue;
     }
@@ -118,9 +118,8 @@ function splitDbcStatements(source: string): IndexedStatement[] {
         result.push({ text: trimmed, line: lineNum });
       } else {
         inMultilinePrefix = trimmed.split(/\s+/)[0] ?? "";
-        buffer = rawLine;
+        buffer = trimmed;
         bufferLine = lineNum;
-        void inQuotes;
       }
       continue;
     }

@@ -8,8 +8,8 @@ description: Self-hosting, RBAC, SSO/SAML, Git Smart HTTP, content-addressable p
 The **ModelScript Enterprise Hub** (`@modelscript/api`, `@modelscript/web`, and `@modelscript/ee`) provides a self-hostable or cloud-managed control plane for polyglot package management, Git Smart HTTP hosting, OMG SysML v2 / Semantic Web APIs, Slurm HPC simulation offload, operational digital twins, and cryptographically verifiable regulatory compliance.
 
 > [!IMPORTANT]
-> **Community (`MSX_EDITION=ce`) vs. Enterprise Edition (`MSX_EDITION=ee`)**:
-> The core package registry, Git server, GraphQL/SPARQL endpoints, and local simulation runtime are licensed under **AGPL-3.0-or-later**. Enterprise subsystems located in `ee/` (`@modelscript/ee`) — including Corporate SAML/OIDC SSO & Org RBAC (`saml_oidc_sso`), Air-Gap NERC CIP / FERC CEII & ITAR/EAR Compliance (`airgap_compliance`), FDA 21 CFR Part 11 DHF Attestations (`dhf_attestation`), Slurm HPC & Compute Billing (`slurm_hpc`), Operational Digital Twins & Historian (`digital_twins`), Digital Thread Governance (`digital_thread_governance`), OMG SysML v2 REST (`sysml2_omg_api`), Hosted MCP SSE Gateway (`mcp_sse_gateway`), Real-Time HIL Codegen (`hil_codegen`), and Enterprise PLM/CAE Connectors (`plm_connectors`) — are licensed under `LicenseRef-ModelScript-Enterprise` and verified offline via an Ed25519-signed `MSX_LICENSE_KEY`.
+> **Community (`MSX_EDITION=ce`), Flagship (`MSX_EDITION=fe`), and Enterprise Edition (`MSX_EDITION=ee`)**:
+> The core package registry, Git server, GraphQL/SPARQL endpoints, and browser-side WebAssembly simulation runtime are licensed under **AGPL-3.0-or-later**. Subsystems located in `ee/` (`@modelscript/ee`) — including Corporate SAML/OIDC SSO & Org RBAC (`saml_oidc_sso`), Air-Gap NERC CIP / FERC CEII & ITAR/EAR Compliance (`airgap_compliance`), FDA 21 CFR Part 11 DHF Attestations (`dhf_attestation`), Server-Side Slurm HPC & Compute Billing (`slurm_hpc`), Operational Digital Twins & Historian (`digital_twins`), Digital Thread Governance (`digital_thread_governance`), OMG SysML v2 REST (`sysml2_omg_api`), Hosted MCP SSE Gateway (`mcp_sse_gateway`), Real-Time HIL Codegen (`hil_codegen`), and Enterprise PLM/CAE Connectors (`plm_connectors`) — are licensed under `LicenseRef-ModelScript-Enterprise` and verified offline via an Ed25519-signed `MSX_LICENSE_KEY`. Setting `MSX_EDITION=fe` runs Flagship Public-Database Mode (OAuth2-only login, zero-PII daily `.db.gz` snapshots, HKDF actor keys, and GitHub Sponsors HPC quotas with zero free server-side compute).
 
 ---
 
@@ -215,16 +215,16 @@ Enterprise teams can connect cloud AI agents and internal copilot orchestrators 
 
 ModelScript publishes distinct **Community Edition (`-ce`)** and **Enterprise Edition (`-ee`)** container images to GitHub Container Registry (`ghcr.io/modelscript/*`). Choose the deployment scenario below that matches your environment.
 
-| Container Image                    |                   Edition                    |      `/app/ee` Included?      | Default Environment                                                                               | Target Scenario                                          |
-| :--------------------------------- | :------------------------------------------: | :---------------------------: | :------------------------------------------------------------------------------------------------ | :------------------------------------------------------- |
-| `ghcr.io/modelscript/api-ce`       |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Self-Hosted Community Edition                            |
-| `ghcr.io/modelscript/cli-ce`       |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Open-core CI/CD runner                                   |
-| `ghcr.io/modelscript/api-ee`       | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Corporate EE Cluster & `modelscript.org` Cloud           |
-| `ghcr.io/modelscript/cli-ee`       | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Licensed Enterprise CI/CD & HIL codegen runner           |
-| `ghcr.io/modelscript/appliance`    | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true` | Single-container Air-Gapped Intranet Appliance (`:8080`) |
-| `ghcr.io/modelscript/web`          |                    Shared                    |              N/A              | Nginx SPA (`/`) + Docs (`/docs`) + IDE (`/ide`)                                                   | Self-hosted Web UI & Documentation Portal                |
-| `ghcr.io/modelscript/web-flagship` |                    Shared                    |              N/A              | Dual-domain flagship SPA (`modelscript.net` + `modelscript.org`)                                  | Official `modelscript.org` / `modelscript.net` cluster   |
-| `ghcr.io/modelscript/sim-runner`   |                    Shared                    |              N/A              | Rootless isolated simulation sidecar (`HPC_BACKEND=sidecar`)                                      | Sandboxed worker simulation execution                    |
+| Container Image                    |                      Edition                      |      `/app/ee` Included?      | Default Environment                                                                               | Target Scenario                                                          |
+| :--------------------------------- | :-----------------------------------------------: | :---------------------------: | :------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------- |
+| `ghcr.io/modelscript/api-ce`       |           **CE** (`AGPL-3.0-or-later`)            | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Self-Hosted Community Edition                                            |
+| `ghcr.io/modelscript/cli-ce`       |           **CE** (`AGPL-3.0-or-later`)            | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Open-core CI/CD runner                                                   |
+| `ghcr.io/modelscript/api-ee`       | **EE / FE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee` (or `fe`), `MSX_LICENSE_ENFORCE=true`                                            | Corporate EE Cluster (`ee`) & Flagship `modelscript.org` / `.net` (`fe`) |
+| `ghcr.io/modelscript/cli-ee`       |   **EE** (`LicenseRef-ModelScript-Enterprise`)    |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Licensed Enterprise CI/CD & HIL codegen runner                           |
+| `ghcr.io/modelscript/appliance`    |   **EE** (`LicenseRef-ModelScript-Enterprise`)    |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true` | Single-container Air-Gapped Intranet Appliance (`:8080`)                 |
+| `ghcr.io/modelscript/web`          |                      Shared                       |              N/A              | Nginx SPA (`/`) + Docs (`/docs`) + IDE (`/ide`)                                                   | Self-hosted Web UI & Documentation Portal                                |
+| `ghcr.io/modelscript/web-flagship` |                      Shared                       |              N/A              | Dual-domain flagship SPA (`modelscript.net` + `modelscript.org`)                                  | Official `modelscript.org` / `modelscript.net` cluster                   |
+| `ghcr.io/modelscript/sim-runner`   |                      Shared                       |              N/A              | Rootless isolated simulation sidecar (`HPC_BACKEND=sidecar`)                                      | Sandboxed worker simulation execution                                    |
 
 _(Release builds in `.github/workflows/release.yml` also publish specialized HPC/solver images: `hpc-worker`, `hpc-worker-cuda`, `solver-calculix`, and `solver-su2`.)_
 
@@ -235,8 +235,8 @@ _(Release builds in `.github/workflows/release.yml` also publish specialized HPC
 For individual engineers, universities, and open-source teams running under **GNU AGPLv3** without a commercial license key:
 
 - Uses `ghcr.io/modelscript/api-ce:latest` (which physically excludes `/app/ee`) or sets `MSX_EDITION=ce`.
-- Includes the full {{metrics.languages}}-format polyglot compiler, DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
-- Enterprise-only endpoints (`/api/v1/ee/*`, `/api/v1/admin/stats`, `/api/v1/admin/ee/*`, `/api/v1/organizations`, `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/twins`, `/api/v1/cosim`, `/api/v1/threads`, `/api/v1/sysml2`, `/api/v1/mcp`, `/api/v1/webhooks`, etc.) return `501 Not Implemented`.
+- Includes the full {{metrics.languages}}-format polyglot compiler, browser-side WebAssembly DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
+- Enterprise-only and server-side HPC endpoints (`/api/v1/ee/*`, `/api/v1/admin/stats`, `/api/v1/admin/ee/*`, `/api/v1/organizations`, `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/hpc`, `/api/v1/simulate`, `/api/v1/physics`, `/api/v1/jobs`, `/api/v1/billing`, `/api/v1/twins`, `/api/v1/cosim`, `/api/v1/threads`, `/api/v1/sysml2`, `/api/v1/mcp`, `/api/v1/webhooks`, etc.) return `501 Not Implemented`.
 
 ```bash
 # Option 1: Run the physically isolated Community Edition API container directly
@@ -244,11 +244,13 @@ docker run -d \
   --name modelscript-api-ce \
   -p 3001:3001 \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e AUDIT_HMAC_SECRET="$(openssl rand -hex 32)" \
   -v modelscript-data:/app/apps/api/data \
   ghcr.io/modelscript/api-ce:latest
 
 # Option 2: Run the full multi-container Community Edition stack (Caddy + API-CE + Web)
 export JWT_SECRET="$(openssl rand -hex 32)"
+export AUDIT_HMAC_SECRET="$(openssl rand -hex 32)"
 export PUBLIC_DOMAIN=localhost
 docker compose -f docker-compose.federated.yml up -d
 # Or from root compose: docker compose --profile ce up -d
@@ -280,6 +282,8 @@ docker run -d \
   -e MSX_LICENSE_ENFORCE=true \
   -e MSX_LICENSE_KEY="msx_lic_<PAYLOAD>.<SIGNATURE>" \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e AUDIT_HMAC_SECRET="$(openssl rand -hex 32)" \
+  -e TOTP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
   -v modelscript-data:/app/apps/api/data \
   -v modelscript-uploads:/app/apps/api/uploads \
   ghcr.io/modelscript/appliance:latest
@@ -290,6 +294,8 @@ Or via Docker Compose using [`ee/deploy/docker-compose.yml`](https://github.com/
 ```bash
 export MSX_LICENSE_KEY="msx_lic_<PAYLOAD>.<SIGNATURE>"
 export JWT_SECRET="$(openssl rand -hex 32)"
+export AUDIT_HMAC_SECRET="$(openssl rand -hex 32)"
+export TOTP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
 docker compose --profile appliance up -d
 ```
 
@@ -306,6 +312,8 @@ cp .env.production.example .env.enterprise
 #   MSX_LICENSE_ENFORCE=true
 #   MSX_LICENSE_KEY=msx_lic_<PAYLOAD>.<SIGNATURE>
 #   JWT_SECRET=<64-hex-secret>
+#   AUDIT_HMAC_SECRET=<64-hex-secret>
+#   TOTP_ENCRYPTION_KEY=<64-hex-secret>
 
 # Ensure ./config/mosquitto.passwd is provisioned and TIMESCALE_PASSWORD is set in .env.enterprise
 docker compose --env-file .env.enterprise --profile federated --profile historian up -d
@@ -319,7 +327,9 @@ Apply the hardened Kubernetes manifest at [`ee/deploy/kubernetes-appliance.yaml`
 kubectl create namespace modelscript-system
 kubectl -n modelscript-system create secret generic modelscript-enterprise-secrets \
   --from-literal=license-key="msx_lic_<PAYLOAD>.<SIGNATURE>" \
-  --from-literal=jwt-secret="$(openssl rand -hex 32)"
+  --from-literal=jwt-secret="$(openssl rand -hex 32)" \
+  --from-literal=audit-hmac-secret="$(openssl rand -hex 32)" \
+  --from-literal=totp-encryption-key="$(openssl rand -hex 32)"
 kubectl apply -f ee/deploy/kubernetes-appliance.yaml
 ```
 
@@ -335,9 +345,9 @@ curl -s http://localhost:8080/api/v1/compliance/airgap | jq .
 
 ---
 
-### Scenario C: Official `modelscript.org` & `modelscript.net` Cloud Production Deployment
+### Scenario C: Official `modelscript.org` & `modelscript.net` Flagship Deployment (`MSX_EDITION=fe`)
 
-`modelscript.org` and `modelscript.net` run on a shared multi-container **Enterprise Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship` or `--profile federated`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=modelscript.net`, `DOCS_DOMAIN=modelscript.org`). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/network/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **ModelScript Network Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `modelscript.net`, alongside Studio (`/studio`, `/vscode`) and Enterprise API (`/api/*`, `/git/*`).
+`modelscript.org` and `modelscript.net` run on a shared multi-container **Flagship Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=modelscript.net`, `DOCS_DOMAIN=modelscript.org`). Flagship Edition enforces **Public-Database Mode**: zero-PII OAuth2 authentication, HKDF-derived ActivityPub actor keys (`MSX_MASTER_KEY`), daily SHA-256-verified `.db.gz` snapshots (`/open-data` and `/api/v1/public-db/*`), stdout-only audit logs, and GitHub Sponsors server-side HPC quotas (zero free server-side HPC; non-sponsors run browser WASM simulation). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/network/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **ModelScript Network Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `modelscript.net`, alongside Studio (`/studio`, `/vscode`) and API (`/api/*`, `/git/*`).
 
 #### C.1 Initial Server Provisioning (`/opt/modelscript`)
 
@@ -349,18 +359,22 @@ cd /opt/modelscript
 cp .env.production.example .env.production
 chmod 600 .env.production
 
-# Edit .env.production to set production secrets:
+# Edit .env.production to set production secrets for Flagship (MSX_EDITION=fe):
 #   PUBLIC_DOMAIN=modelscript.net
 #   DOCS_DOMAIN=modelscript.org
 #   PUBLIC_URL=https://modelscript.net
 #   CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org
-#   MSX_EDITION=ee
+#   DEPLOYMENT_PRESET=flagship
+#   MSX_EDITION=fe
 #   MSX_LICENSE_ENFORCE=true
-#   MSX_LICENSE_KEY=<pre-minted modelscript-cloud-prod Ed25519 token>
+#   MSX_LICENSE_KEY=<pre-minted modelscript-flagship Ed25519 token with slurm_hpc>
+#   MSX_MASTER_KEY=<production-64-char-hex-secret; back up securely for HKDF actor keys>
 #   JWT_SECRET=<production-64-char-hex-secret>
-#   TOTP_ENCRYPTION_KEY=<production-64-char-hex-key>
-#   STRIPE_SECRET_KEY=sk_live_...
-#   STRIPE_WEBHOOK_SECRET=whsec_...
+#   OAUTH_GITHUB_CLIENT_ID=... / OAUTH_GITHUB_CLIENT_SECRET=...
+#   GITHUB_SPONSORS_TOKEN=<PAT with read:user/sponsorshipsAsMaintainer>
+#   GITHUB_SPONSORS_LOGIN=<GitHub user/org slug receiving sponsorships>
+#   GITHUB_SPONSORS_WEBHOOK_SECRET=<GitHub Sponsors webhook HMAC secret>
+#   SIM_SIDECAR_TOKEN=<production-64-char-hex-secret if using sim-runner sidecar>
 
 # Pull prebuilt GHCR images and launch the production stack
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
@@ -370,19 +384,54 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   --env-file .env.production --profile flagship up -d --wait --remove-orphans
 ```
 
-#### C.2 Automated CI/CD Rollouts (`.github/workflows/ci.yml` & `.github/workflows/release.yml`)
+#### C.2 Automated CI/CD Rollouts & GitHub Repository Secrets/Variables
 
-Every push to `main` and every tagged release in GitHub Actions builds and pushes core Docker images (`api-ee`, `api-ce`, `web`, `web-flagship`, `cli-ee`, `cli-ce`, `appliance`, `sim-runner`) to `ghcr.io/modelscript/*` (plus `hpc-worker`, `hpc-worker-cuda`, `solver-calculix`, `solver-su2` on release tags) and triggers the `deploy_production` rollout job under a shared `production-deploy` concurrency lock. Before rolling out new containers, the deployment job executes an online SQLite `VACUUM INTO` snapshot inside the running `api` container (`/app/apps/api/data/backups/pre-deploy-<timestamp>.db`). Configure either SSH or Webhook secrets in GitHub repository settings:
+Every push to `main` and every tagged release in `.github/workflows/ci.yml` and `.github/workflows/release.yml` builds and pushes Docker images to `ghcr.io/modelscript/*` and triggers `deploy_production` via `.github/actions/deploy-production`. Before rolling out new containers, the action executes an online SQLite `VACUUM INTO` snapshot inside the running `api` container (`/app/apps/api/data/backups/pre-deploy-<timestamp>.db`).
+
+If upgrading an existing pre-Flagship database for the first time, back it up and run `pnpm --filter @modelscript/api exec tsx scripts/scrub-public-db.ts` (plus delete legacy `audit.db` / `analytics.db` files) before booting `MSX_EDITION=fe`.
+
+**Deployment Transport Secrets:**
 
 | GitHub Secret                          | Description                                                                                  |
 | :------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `modelscript.net` production server         |
+| `PROD_SSH_HOST`                        | Hostname or IP of the production server                                                      |
 | `PROD_SSH_USER`                        | Deployment SSH user (with `docker` group permissions)                                        |
 | `PROD_SSH_KEY`                         | Ed25519 private SSH key for `PROD_SSH_USER`                                                  |
 | `PROD_SSH_KNOWN_HOSTS` _(optional)_    | Pinned SSH host key entry for `PROD_SSH_HOST` (falls back to `ssh-keyscan` if omitted)       |
 | `PROD_DEPLOY_PATH`                     | Directory on the production host (defaults to `/opt/modelscript`)                            |
+| `PROD_ENV_FILE` _(optional)_           | Full `.env.production` override; if set, skips synthesizing `.env.production` from secrets   |
 | `PROD_DEPLOY_WEBHOOK_URL` _(optional)_ | Webhook URL if triggering rollouts via an external orchestrator (Portainer / Coolify / Argo) |
 | `PROD_DEPLOY_TOKEN` _(optional)_       | Bearer token for `PROD_DEPLOY_WEBHOOK_URL`                                                   |
+
+**Application Secrets (synthesized into `.env.production` when `PROD_ENV_FILE` is unset):**
+
+| GitHub Secret                                                                                                    | Modes            | Purpose                                                                                                 |
+| :--------------------------------------------------------------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------ |
+| `JWT_SECRET`                                                                                                     | All              | Signs user session JWTs (`>= 32` chars)                                                                 |
+| `MSX_LICENSE_KEY`                                                                                                | `fe`, `ee`       | Offline Ed25519 license unlocking `ee/` routes (needs `slurm_hpc` for server-side HPC)                  |
+| `MSX_MASTER_KEY`                                                                                                 | `fe`             | 32+ char HKDF master secret deriving deterministic ActivityPub actor keys in Public-Database Mode       |
+| `GITHUB_SPONSORS_TOKEN`                                                                                          | `fe`             | GitHub PAT with GraphQL `sponsorshipsAsMaintainer` read access for Sponsor tier reconciliation          |
+| `GITHUB_SPONSORS_WEBHOOK_SECRET`                                                                                 | `fe`             | HMAC secret verifying `sponsorship` events sent to `/api/v1/public-db/sponsors/webhook`                 |
+| `OAUTH_GITHUB_CLIENT_ID` / `_SECRET`                                                                             | `fe`, `ce`, `ee` | GitHub OAuth app credentials (primary login mechanism in Flagship `fe`)                                 |
+| `GITLAB_CLIENT_ID` / `_SECRET` _(or `OAUTH_*`)_                                                                  | Optional         | GitLab OAuth app credentials                                                                            |
+| `SIM_SIDECAR_TOKEN`                                                                                              | `fe`, `ee`       | Shared secret for isolated `sim-runner` container when `HPC_BACKEND=sidecar`                            |
+| `CLOUDFLARE_TUNNEL_TOKEN`                                                                                        | Optional         | Cloudflare Zero Trust Tunnel ingress token                                                              |
+| `TOTP_ENCRYPTION_KEY`, `BOT_SECRET_ENCRYPTION_KEY`, `AUDIT_HMAC_SECRET`, `ADMIN_INIT_PASSWORD`, `RESEND_API_KEY` | `ee` / `ce`      | Symmetric encryption keys for 2FA/bot vaults, HMAC audit log chaining, seeded admin password, and email |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`                                                   | `ee` only        | Stripe billing & compute wallet top-ups (unused in `fe` / `ce`)                                         |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `LEAD_INQUIRY_EMAIL`      | Optional         | Web Push VAPID keys, Cloudflare Turnstile anti-bot keys, and enterprise inquiry routing                 |
+
+**Repository Variables (`vars.*`, non-secret configuration):**
+
+| GitHub Variable                                                                                                                                                                                       | Default                                                            | Modes      | Purpose                                                                                       |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- | :--------- | :-------------------------------------------------------------------------------------------- |
+| `MSX_EDITION`                                                                                                                                                                                         | `fe`                                                               | All        | Set `fe` (Flagship), `ee` (Commercial Enterprise), or `ce` (Federated)                        |
+| `DEPLOYMENT_PRESET`                                                                                                                                                                                   | `flagship`                                                         | All        | Setup preset (`flagship`, `enterprise`, `federated`, `local`)                                 |
+| `DEPLOY_PROFILE`                                                                                                                                                                                      | `flagship`                                                         | All        | Docker Compose `--profile` passed by `action.yml`                                             |
+| `PUBLIC_DOMAIN` / `DOCS_DOMAIN` / `PUBLIC_URL`                                                                                                                                                        | `modelscript.net` / `.org`                                         | All        | Domain routing and ActivityPub/WebFinger origin                                               |
+| `GITHUB_SPONSORS_LOGIN`                                                                                                                                                                               | —                                                                  | `fe`       | GitHub maintainer/org login owning the Sponsors profile                                       |
+| `MSX_SPONSORS_URL` / `MSX_SPONSOR_TIERS_JSON`                                                                                                                                                         | GitHub Sponsors URL / default tiers                                | `fe`       | Custom Sponsors CTA URL and JSON override for CPU/GPU tier thresholds                         |
+| `MSX_PUBLIC_DB_STRICT`, `MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT`, `MSX_PUBLIC_DB_RETENTION_DAYS`, `MSX_PUBLIC_DB_INTERVAL_HOURS`, `MSX_PUBLIC_DB_CDN_BASE_URL`, `MSX_PUBLIC_DB_S3_PREFIX`, `MSX_AUDIT_STDOUT` | `true` / `true` / `7` / `24` / unset / `public-snapshots` / `true` | `fe`       | Controls strict boot PII audit, daily snapshot cadence, CDN base URL, and stdout SIEM logging |
+| `HPC_BACKEND` / `SIM_SIDECAR_URL`                                                                                                                                                                     | `sidecar` / `http://sim-runner:3009`                               | `fe`, `ee` | Selects server-side HPC execution driver                                                      |
 
 #### C.3 Issuing & Verifying Customer License Keys (Maintainer Runbook)
 

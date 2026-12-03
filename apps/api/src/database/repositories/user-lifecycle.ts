@@ -944,6 +944,9 @@ export class UserLifecycleRepository extends BaseRepository {
     regionCode?: string | null,
     thresholdN: number = 5,
   ): { changed: boolean; confirmedCountry: string | null; confirmedCountryCode: string | null } {
+    if (isPublicDbModeEnabled()) {
+      return { changed: false, confirmedCountry: null, confirmedCountryCode: null };
+    }
     if (!userId || !countryCode || countryCode.length !== 2) {
       return { changed: false, confirmedCountry: null, confirmedCountryCode: null };
     }

@@ -19,6 +19,13 @@ import {
 } from "./constants";
 import type { DiagramEditorHandle } from "./Diagram";
 import "./modelscript-editor.css";
+import {
+  extractModelicaDroppableClass,
+  isBinaryFmuFile,
+  MAX_FMU_DROP_BYTES,
+  MAX_TEXT_DROP_BYTES,
+  uint8ArrayToBase64,
+} from "./util/file-drop-utils";
 import { getTranslations, uiLanguages } from "./util/i18n";
 import {
   didChange,
@@ -29,6 +36,7 @@ import {
   getComponentProperties,
   getDiagramData,
   getPrimaryClassName,
+  importFmuArchive,
   parseCode,
   setPreferredLspLanguageId,
   updateLspSettings,
@@ -63,6 +71,7 @@ import { EditorModals } from "./panels/EditorModals";
 import { EditorResizeHandle } from "./panels/EditorResizeHandle";
 import { EditorVisualizerPane } from "./panels/EditorVisualizerPane";
 import type { TrainingStudioContextInfo } from "./panels/ModelScriptLifecycleStudioSections";
+import { ReadmeFloatingBubble } from "./panels/ReadmeFloatingBubble";
 import { EditorView as View } from "./panels/types";
 import { DiagramReadOnlyContext } from "./panels/visualizer/DiagramCanvasOverlays";
 import { ZonotopeGeneratorRibbon } from "./panels/ZonotopeGeneratorRibbon";
@@ -143,7 +152,7 @@ export interface ModelScriptEditorProps {
   onSave?: ((code: string) => void) | undefined;
   projectFiles?: Record<string, string> | undefined;
   activeFileName?: string | undefined;
-  onUpdateProjectFile?: ((fileName: string, content: string) => void) | undefined;
+  onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
   onAddProjectFile?: ((fileName: string) => void) | undefined;
   onOpenNewModelModal?: (() => void) | undefined;
@@ -512,6 +521,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         if (
           fileName === props.activeFileName ||
           cleanLower.endsWith(".layout") ||
+          cleanLower.endsWith(".fmu") ||
           cleanLower === "package.order" ||
           cleanLower.endsWith("/package.order") ||
           cleanLower.endsWith(".mos")
@@ -1142,6 +1152,12 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     sweepState,
     setSweepState,
     sweepResults,
+    ensembleConfig,
+    setEnsembleConfig,
+    ensembleResult,
+    syncedSimTime,
+    handleSelectEnsembleTime,
+    handleApplyWorstParams,
     experimentOverrides,
     handleExperimentOverrideChange,
     handleExperimentOverrideReset,
@@ -2256,20 +2272,15 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     handleSelectDialect(targetSlug);
   }, [detectedDialectHint, handleSelectDialect]);
 
-  const handleEditorDrop = useCallback(
-    async (e: React.DragEvent<HTMLDivElement>) => {
-      const file = e.dataTransfer?.files?.[0];
-      if (!file) return;
-      e.preventDefault();
-      setIsEditorDragOver(false);
-      if (file.size > 2_000_000) {
-        toast.warning("Dropped file is too large for inline editor preview (> 2 MB).");
-        return;
-      }
-      try {
-        const droppedText = await file.text();
-        const match = detectPolyglotLanguage(droppedText, file.name);
-        const targetInfo = getLanguageInfo(match?.slug ?? dialect);
+  const handleWorkspaceFileDrop = useCallback(
+    async (files: File[], canvasDrop?: { x: number; y: number }) => {
+      if (!files || files.length === 0) return;
+      const batch = files.slice(0, 8);
+      const activeModelName = selectedTreeClassName || documentModels[0]?.name || "";
+      const activeShortName = activeModelName.split(".").pop() || activeModelName;
+
+      const applySingleFileToEditor = (text: string, fileName: string, detectedSlug?: string, reason?: string) => {
+        const targetInfo = getLanguageInfo(detectedSlug ?? dialect);
         const targetUri = `${instanceDocPrefix}.${getLanguageExtension(targetInfo.id)}`;
 
         if (targetInfo.id !== dialect) {
@@ -2287,22 +2298,152 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
           props.onDialectChange?.(targetInfo.id);
         }
 
-        setLoadedCodeOverride(droppedText);
+        setLoadedCodeOverride(text);
         if (editorRef.current) {
-          editorRef.current.setValue(droppedText);
+          editorRef.current.setValue(text);
         }
-        setLastLoadedContent(droppedText);
-        lastSyncedCodeRef.current = droppedText;
-        didOpen(targetUri, droppedText, targetInfo.id);
+        setLastLoadedContent(text);
+        lastSyncedCodeRef.current = text;
+        didOpen(targetUri, text, targetInfo.id);
         setContextVersion((v) => v + 1);
         setDetectedDialectHint(null);
-        props.onCodeChange?.(droppedText);
-        toast.info(match ? `Loaded ${file.name} (${match.reason})` : `Loaded ${file.name}`);
-      } catch (err: unknown) {
-        toast.error(`Failed to read dropped file: ${err instanceof Error ? err.message : String(err)}`);
+        props.onCodeChange?.(text);
+        toast.info(reason ? `Loaded ${fileName} (${reason})` : `Loaded ${fileName}`);
+      };
+
+      for (let i = 0; i < batch.length; i++) {
+        const file = batch[i]!;
+        try {
+          if (isBinaryFmuFile(file)) {
+            if (file.size > MAX_FMU_DROP_BYTES) {
+              toast.warning(`FMU '${file.name}' exceeds 50 MB limit.`);
+              continue;
+            }
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const base64 = uint8ArrayToBase64(bytes);
+            const cleanName = file.name.replace(/\.fmu$/i, "") || "ImportedFmu";
+            const targetUri = `${embedRootPrefix}/${cleanName}.mo`;
+            const res = await importFmuArchive(cleanName, base64, { targetUri });
+            if (!res.ok || !res.source) {
+              toast.error(`Failed to import FMU '${file.name}': ${res.error || "Unknown error"}`);
+              continue;
+            }
+
+            const wrapperClassName = res.className || res.modelName || cleanName;
+            const leafName = wrapperClassName.split(".").pop() || cleanName;
+            const wrapperFileName = `${leafName}.mo`;
+            const wrapperUri = `${embedRootPrefix}/${wrapperFileName}`;
+
+            await didOpen(wrapperUri, res.source, "modelica");
+            syncedProjectFilesRef.current.set(wrapperFileName, { uri: wrapperUri, text: res.source });
+            setContextVersion((v) => v + 1);
+
+            const backendLabel = res.backend ? ` [${res.backend}]` : "";
+
+            if (canvasDrop && dialect === "modelica") {
+              props.onUpdateProjectFile?.(wrapperFileName, res.source, { select: false });
+              enqueueDiagramAction({
+                type: "addComponent",
+                className: wrapperClassName,
+                x: canvasDrop.x + i * 40,
+                y: canvasDrop.y,
+              });
+              toast.info(`Imported ${file.name}${backendLabel} & added '${wrapperClassName}' to canvas`);
+            } else if (props.onUpdateProjectFile) {
+              props.onUpdateProjectFile(wrapperFileName, res.source, { select: i === 0 });
+              toast.info(`Imported ${file.name}${backendLabel} as ${wrapperFileName}`);
+            } else {
+              applySingleFileToEditor(res.source, wrapperFileName, "modelica", `FMU wrapper${backendLabel}`);
+            }
+            continue;
+          }
+
+          if (file.size > MAX_TEXT_DROP_BYTES) {
+            toast.warning(`Dropped file '${file.name}' is too large (> 5 MB).`);
+            continue;
+          }
+
+          const droppedText = await file.text();
+          const isMo = file.name.trim().toLowerCase().endsWith(".mo");
+
+          if (isMo) {
+            const cleanRelName = file.name.replace(/^\/+/, "");
+            const fileUri = `${embedRootPrefix}/${cleanRelName}`;
+            await didOpen(fileUri, droppedText, "modelica");
+            syncedProjectFilesRef.current.set(cleanRelName, { uri: fileUri, text: droppedText });
+            setContextVersion((v) => v + 1);
+
+            if (canvasDrop && dialect === "modelica") {
+              props.onUpdateProjectFile?.(cleanRelName, droppedText, { select: false });
+              const droppable = extractModelicaDroppableClass(droppedText);
+              const droppableLeaf = droppable?.className.split(".").pop() || "";
+              const isSelf =
+                droppable &&
+                (droppable.className === activeModelName || (droppableLeaf && droppableLeaf === activeShortName));
+              if (droppable && !isSelf) {
+                enqueueDiagramAction({
+                  type: "addComponent",
+                  className: droppable.className,
+                  x: canvasDrop.x + i * 40,
+                  y: canvasDrop.y,
+                });
+                toast.info(`Added ${cleanRelName} to workspace & inserted '${droppable.className}'`);
+              } else {
+                toast.info(`Added ${cleanRelName} to workspace`);
+              }
+            } else if (props.onUpdateProjectFile) {
+              props.onUpdateProjectFile(cleanRelName, droppedText, { select: i === 0 });
+              toast.info(`Added ${cleanRelName} to workspace`);
+            } else {
+              applySingleFileToEditor(droppedText, file.name, "modelica", "Modelica");
+            }
+            continue;
+          }
+
+          const match = detectPolyglotLanguage(droppedText, file.name);
+          const targetInfo = getLanguageInfo(match?.slug ?? dialect);
+          if (props.onUpdateProjectFile) {
+            const cleanRelName = file.name.replace(/^\/+/, "");
+            const fileUri = `${embedRootPrefix}/${cleanRelName}`;
+            await didOpen(fileUri, droppedText, targetInfo.id);
+            syncedProjectFilesRef.current.set(cleanRelName, { uri: fileUri, text: droppedText });
+            setContextVersion((v) => v + 1);
+            props.onUpdateProjectFile(cleanRelName, droppedText, { select: !canvasDrop && i === 0 });
+            toast.info(match ? `Added ${cleanRelName} (${match.reason})` : `Added ${cleanRelName} to workspace`);
+          } else {
+            applySingleFileToEditor(droppedText, file.name, match?.slug, match?.reason);
+          }
+        } catch (err: unknown) {
+          toast.error(
+            `Failed to read dropped file '${file.name}': ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
       }
     },
-    [dialect, instanceDocPrefix, props.onCodeChange, props.onDialectChange, toast],
+    [
+      dialect,
+      documentModels,
+      embedRootPrefix,
+      enqueueDiagramAction,
+      instanceDocPrefix,
+      props.onCodeChange,
+      props.onDialectChange,
+      props.onUpdateProjectFile,
+      selectedTreeClassName,
+      toast,
+    ],
+  );
+
+  const handleEditorDrop = useCallback(
+    (e: React.DragEvent<HTMLDivElement>) => {
+      const files = e.dataTransfer?.files;
+      if (!files || files.length === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setIsEditorDragOver(false);
+      void handleWorkspaceFileDrop(Array.from(files));
+    },
+    [handleWorkspaceFileDrop],
   );
 
   useEffect(() => {
@@ -2839,6 +2980,19 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       <PreviousSimulationResultContext.Provider value={previousSimulationContextValue}>
         <div
           className="d-flex flex-column"
+          onDragOver={(e) => {
+            if (e.dataTransfer?.types?.includes("Files")) {
+              e.preventDefault();
+            }
+          }}
+          onDrop={(e) => {
+            const files = e.dataTransfer?.files;
+            if (!files || files.length === 0) return;
+            e.preventDefault();
+            e.stopPropagation();
+            setIsEditorDragOver(false);
+            void handleWorkspaceFileDrop(Array.from(files));
+          }}
           style={{
             height: "100%",
             width: "100%",
@@ -2956,6 +3110,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                   onParameterReset={handleParameterReset}
                   sweepState={sweepState}
                   onSweepChange={setSweepState}
+                  ensembleConfig={ensembleConfig}
+                  onEnsembleChange={setEnsembleConfig}
                   experimentOverrides={experimentOverrides}
                   onExperimentOverrideChange={handleExperimentOverrideChange}
                   onExperimentOverrideReset={handleExperimentOverrideReset}
@@ -3219,6 +3375,10 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       pscadComplianceReport={pscadComplianceReport}
                       pscadExports={pscadExports}
                       sweepResults={sweepResults}
+                      ensembleResult={ensembleResult}
+                      syncedTime={syncedSimTime}
+                      onSelectTime={handleSelectEnsembleTime}
+                      onApplyWorstParams={handleApplyWorstParams}
                       simulationStatus={simulationStatus}
                       amplSolveResult={amplSolveResult}
                       handleVariablesLoaded={handleVariablesLoaded}
@@ -3238,6 +3398,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       activeFileName={props.activeFileName}
                       onSelectProjectFile={props.onSelectProjectFile}
                       onUpdateProjectFile={props.onUpdateProjectFile}
+                      onFileDrop={(files, x, y) => {
+                        void handleWorkspaceFileDrop(files, { x, y });
+                      }}
                       loadingProgress={loadingProgress}
                       onLoadStarterExample={handleLoadStarterExample}
                       isSplitActive={isSplit(view)}
@@ -3425,6 +3588,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                   onDragOver={(e) => {
                     if (e.dataTransfer?.types?.includes("Files")) {
                       e.preventDefault();
+                      e.stopPropagation();
                       setIsEditorDragOver(true);
                     }
                   }}
@@ -3945,6 +4109,26 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
               }
             />
           )}
+
+          <ReadmeFloatingBubble
+            projectFiles={props.projectFiles}
+            activeFileName={props.activeFileName}
+            dialect={dialect}
+            colorMode={colorMode}
+            embed={Boolean(props.embed)}
+            rightOffset={
+              (isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0) +
+              (isAiDockedDesktop ? aiPanelWidth + 12 : 0) +
+              16
+            }
+            bottomOffset={props.embed ? "var(--ms-embed-hud-bottom, 16px)" : Math.max(16, diagnosticsBottomOffset)}
+            onOpenReadme={(fileName) => {
+              props.onSelectProjectFile?.(fileName);
+              if (view !== View.CODE && !isSplit(view)) {
+                setView(View.CODE);
+              }
+            }}
+          />
 
           {lspError && (
             <div

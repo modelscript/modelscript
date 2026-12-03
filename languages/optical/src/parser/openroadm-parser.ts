@@ -15,6 +15,7 @@ import type {
   OpticalSrg,
   OpticalTopology,
 } from "../types.js";
+import { parseOpticalJsonValue } from "./wasm-loader.js";
 
 export function createEmptyOpticalTopology(name = "OpticalNetwork"): OpticalTopology {
   const nodes = new Map<string, OpticalNode>();
@@ -79,7 +80,7 @@ function extractGnpyAmplifier(ampId: string, ampEl: Record<string, unknown>, fal
 }
 
 export function parseOpenRoadmTopology(jsonContent: string | Record<string, unknown>): OpticalTopology {
-  const data = typeof jsonContent === "string" ? JSON.parse(jsonContent) : jsonContent;
+  const data = typeof jsonContent === "string" ? parseOpticalJsonValue(jsonContent) : jsonContent;
   const topo = createEmptyOpticalTopology(
     String(data["network-name"] || data["network_name"] || data["name"] || "OpenRoadmNetwork"),
   );

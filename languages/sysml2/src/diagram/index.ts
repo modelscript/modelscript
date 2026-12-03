@@ -2,3 +2,4 @@
 
 export * from "./edits.js";
 export * from "./layout.js";
+export * from "./text-exporters.js";

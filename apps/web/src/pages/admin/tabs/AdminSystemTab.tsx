@@ -136,8 +136,8 @@ export const AdminSystemTab: React.FC<AdminSystemTabProps> = ({ systemHealth, lo
           </span>
           <Box display="flex" alignItems="center" gap={2} mt={1}>
             <span style={{ fontSize: "20px", fontWeight: 800 }}>{systemHealth.edition.toUpperCase()}</span>
-            <Badge $variant={systemHealth.edition === "ee" ? "success" : "neutral"}>
-              {systemHealth.edition === "ee" ? "Enterprise" : "Community"}
+            <Badge $variant={systemHealth.edition === "ee" || systemHealth.edition === "fe" ? "success" : "neutral"}>
+              {systemHealth.edition === "fe" ? "Flagship" : systemHealth.edition === "ee" ? "Enterprise" : "Community"}
             </Badge>
           </Box>
         </Card>

@@ -267,10 +267,11 @@ test("Database Migration Runner Lifecycle & Safety", async (t) => {
   });
 
   await t.test(
-    "dual-dialect PostgresMigrationRunner: executes 0001-0004 with DDL translation, checksum parity, and rollback",
+    "dual-dialect PostgresMigrationRunner: executes squashed baseline with DDL translation, checksum parity, and rollback",
     async () => {
       const { allMigrations } = await import("../src/migrations/index.js");
       const { PostgresMigrationRunner, computeMigrationChecksum } = await import("../src/migrations/runner.js");
+      type Migration = import("../src/migrations/types.js").Migration;
 
       const ledger: Array<{ id: number; name: string; checksum: string; applied_at: string; execution_ms: number }> =
         [];
@@ -313,10 +314,6 @@ test("Database Migration Runner Lifecycle & Safety", async (t) => {
         !executedSql.some((s) => /\bAUTOINCREMENT\b/i.test(s)),
         "AUTOINCREMENT must be translated to SERIAL PRIMARY KEY",
       );
-      assert.ok(
-        executedSql.some((s) => /ADD COLUMN IF NOT EXISTS "ip_allowlist"/i.test(s)),
-        "0004 migration must emit Postgres ADD COLUMN IF NOT EXISTS",
-      );
 
       // Verify unified SHA-256 checksum parity with SqliteMigrationRunner
       const pgStatus = await pgRunner.getStatus(allMigrations);
@@ -324,18 +321,38 @@ test("Database Migration Runner Lifecycle & Safety", async (t) => {
       assert.equal(pgStatus.checksumMatch, true);
       assert.equal(pgStatus.applied[0]!.checksum, computeMigrationChecksum(allMigrations[0]!));
 
+      // Verify incremental Postgres DDL helpers and rollbackLast using a synthetic migration
+      const syntheticPgMig: Migration = {
+        name: "9999_pg_ddl_rollback_test",
+        description: "Verify Postgres ADD COLUMN IF NOT EXISTS and rollback DDL translation",
+        up(ctx) {
+          ctx.addColumnIfNotExists("api_tokens", "ip_allowlist", "TEXT DEFAULT NULL");
+        },
+        down(ctx) {
+          ctx.execute("DROP INDEX IF EXISTS idx_credit_escrow_holds_active_unique");
+          ctx.dropColumnIfExists("credit_transactions", "org_id");
+        },
+      };
+      const extendedMigrations = [...allMigrations, syntheticPgMig];
+      const extRes = await pgRunner.runPending(extendedMigrations, { silent: true });
+      assert.equal(extRes.appliedCount, 1);
+      assert.ok(
+        executedSql.some((s) => /ADD COLUMN IF NOT EXISTS "ip_allowlist"/i.test(s)),
+        "incremental migration must emit Postgres ADD COLUMN IF NOT EXISTS",
+      );
+
       // Verify rollbackLast on PostgresMigrationRunner
-      const rollback = await pgRunner.rollbackLast(allMigrations, { silent: true });
-      assert.equal(rollback.rolledBack, allMigrations[allMigrations.length - 1]!.name);
+      const rollback = await pgRunner.rollbackLast(extendedMigrations, { silent: true });
+      assert.equal(rollback.rolledBack, syntheticPgMig.name);
       assert.ok(
         executedSql.some((s) => /DROP INDEX IF EXISTS idx_credit_escrow_holds_active_unique/i.test(s)),
-        "0019 rollback must emit DROP INDEX IF EXISTS idx_credit_escrow_holds_active_unique",
+        "rollback must emit DROP INDEX IF EXISTS idx_credit_escrow_holds_active_unique",
       );
       assert.ok(
         executedSql.some((s) => /ALTER TABLE "credit_transactions" DROP COLUMN IF EXISTS "org_id"/i.test(s)),
-        "0019 rollback must emit ALTER TABLE credit_transactions DROP COLUMN IF EXISTS org_id",
+        "rollback must emit ALTER TABLE credit_transactions DROP COLUMN IF EXISTS org_id",
       );
-      const afterRollback = await pgRunner.getStatus(allMigrations);
+      const afterRollback = await pgRunner.getStatus(extendedMigrations);
       assert.equal(afterRollback.pendingCount, 1);
     },
   );

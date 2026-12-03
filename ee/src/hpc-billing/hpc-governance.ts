@@ -10,6 +10,9 @@ export interface EnterpriseHpcBillingRouters {
   caeRouter: Router;
   cloudRouter: Router;
   billingRouter: Router;
+  simulateRouter?: Router | undefined;
+  physicsRouter?: Router | undefined;
+  scriptsRouter?: Router | undefined;
 }
 
 interface ExpressLayer {
@@ -110,4 +113,20 @@ export function mountEnterpriseHpcAndBilling(app: Express, routers: EnterpriseHp
     billingFeatureGuardWithWebhookExempt,
   );
   app.use("/api/v1", routers.billingRouter);
+
+  if (routers.simulateRouter) {
+    assertRouterPrefix(routers.simulateRouter, ["/simulate"], "simulateRouter");
+    app.use("/api/v1/simulate", requireEnterpriseFeature("slurm_hpc"));
+    app.use("/api/v1", routers.simulateRouter);
+  }
+
+  if (routers.physicsRouter) {
+    assertRouterPrefix(routers.physicsRouter, ["/physics"], "physicsRouter");
+    app.use("/api/v1/physics", requireEnterpriseFeature("slurm_hpc"));
+    app.use("/api/v1", routers.physicsRouter);
+  }
+
+  if (routers.scriptsRouter) {
+    app.use("/api/v1/jobs", requireEnterpriseFeature("slurm_hpc"), routers.scriptsRouter);
+  }
 }

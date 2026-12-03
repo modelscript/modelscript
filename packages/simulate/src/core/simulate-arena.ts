@@ -753,6 +753,22 @@ export class ArenaSimulator {
    * the integration loop begins (after prepare() and before simulate()).
    */
   public initializeFmuSubsystems(startTime: number, stopTime: number, stepSize: number): void {
+    for (const mapping of this.fmuMappings) {
+      if (typeof mapping.subsystem.setParameter !== "function") continue;
+      for (const paramName of mapping.subsystem.parameterNames) {
+        const fullName = mapping.prefix ? `${mapping.prefix}.${paramName}` : paramName;
+        let val = this.parameters.get(fullName);
+        if (val === undefined) {
+          const varIdx = this.arena.getVarIdxByName(fullName);
+          if (varIdx >= 0) {
+            val = this.arena.getVarStartValue(varIdx);
+          }
+        }
+        if (val !== undefined && Number.isFinite(val)) {
+          mapping.subsystem.setParameter(paramName, val);
+        }
+      }
+    }
     this.fmuRegistry?.initializeAll(startTime, stopTime, stepSize);
   }
 

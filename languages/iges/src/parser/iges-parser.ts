@@ -38,6 +38,7 @@ import type {
   Point3D,
 } from "../types.js";
 import { IGES_UNIT_NAMES } from "../types.js";
+import { extractIgesLinesViaWasm } from "./wasm-loader.js";
 
 const VALID_SECTIONS = new Set<string>(["S", "G", "D", "P", "T"]);
 const SECTION_ORDER: Record<IgesSectionCode, number> = { S: 0, G: 1, D: 2, P: 3, T: 4 };
@@ -656,12 +657,7 @@ function decodeEntity(de: IgesDirectoryEntry, paramRecord: IgesParameterRecord |
  * Parse an IGES 5.3 ASCII text string into an `IgesDocument`.
  */
 export function parseIges(source: string): IgesDocument {
-  const normalized = source.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-  const lines = normalized.split("\n");
-  // Drop a single trailing empty line caused by final newline
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
+  const lines = extractIgesLinesViaWasm(source);
 
   const rawLines: IgesRawLine[] = [];
   const parseIssues: IgesParseIssue[] = [];
@@ -685,15 +681,8 @@ export function parseIges(source: string): IgesDocument {
   let terminate: IgesTerminateSection | null = null;
 
   let lastSection: IgesSectionCode | null = null;
-  let offset = 0;
 
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]!;
-    const lineNumber = i + 1;
-    const startOffset = offset;
-    const endOffset = offset + raw.length;
-    offset = endOffset + 1; // +1 for '\n'
-
+  for (const { lineNumber, raw, startOffset, endOffset } of lines) {
     if (raw.length === 0) {
       rawLines.push({
         lineNumber,

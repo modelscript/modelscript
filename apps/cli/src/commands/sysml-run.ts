@@ -36,6 +36,7 @@ import { createHash, sign as cryptoSign } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CommandModule } from "yargs";
+import { runFmiKernel } from "./sysml-fmi-runner.js";
 import { createSysmlHostHandlers, resolveConfinedPath, type RecordedHostArtifact } from "./sysml-host.js";
 
 export interface SysmlRunArgs {
@@ -588,8 +589,8 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
         ? {
             ...def.implementation,
             scheme:
-              def.implementation.scheme === "sysml"
-                ? ("sysml" as const)
+              def.implementation.scheme === "sysml" || def.implementation.scheme === "fmi"
+                ? def.implementation.scheme
                 : inferKernelScheme(def.implementation.modulePath, (allTsFiles ??= collectTsFilesInDir(rootDir))),
           }
         : discoverImplementationForDefinition(def.name, (allTsFiles ??= collectTsFilesInDir(rootDir)));
@@ -623,6 +624,14 @@ export const SysmlRunCommand: CommandModule<object, SysmlRunArgs> = {
           timeoutMs: argv.timeout ?? 10_000,
           preemptible: true,
           host: hostHandlers,
+        });
+      } else if (resolvedImpl?.scheme === "fmi") {
+        const fmiRel = resolvedImpl.modulePath.replace(/^\.\//, "");
+        referencedInputFiles.add(fmiRel);
+        result = await runFmiKernel(fmiRel, kernelInput, {
+          rootDir,
+          modelName: resolvedImpl.exportName !== "run" ? resolvedImpl.exportName : undefined,
+          timeoutMs: argv.timeout ?? 10_000,
         });
       } else {
         result = {

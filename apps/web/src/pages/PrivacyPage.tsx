@@ -2,6 +2,7 @@
 
 import { ShieldCheckIcon } from "@primer/octicons-react";
 import { Link } from "react-router-dom";
+import { useCapabilities } from "../CapabilitiesContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { usePageTitle } from "../util/title";
 import {
@@ -27,6 +28,8 @@ const PRIVACY_TOC: TocItem[] = [
 export default function PrivacyPage() {
   usePageTitle("Privacy Policy & Data Sovereignty");
   const branding = useInstanceBranding();
+  const { edition } = useCapabilities();
+  const isFlagshipEdition = edition === "fe";
   const brandName = branding.instanceName || "ModelScript Network";
   const contactEmail = branding.contactEmail || "admin@modelscript.net";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
@@ -43,6 +46,16 @@ export default function PrivacyPage() {
       {/* 1. Data Collection & Minimization Matrix */}
       <LegalSection id="data-collected">
         <h2>1. Information We Collect &amp; Legal Basis</h2>
+        {isFlagshipEdition && (
+          <TldrBox>
+            <p style={{ margin: 0 }}>
+              <strong>Public-Database Mode Active:</strong> This flagship instance stores <strong>zero</strong> email
+              addresses, password hashes, TOTP secrets, OAuth tokens, registration IPs, or private workspaces in SQLite.
+              Authentication is stateless via OAuth2, signing keys are derived in memory via HKDF, and full daily
+              database snapshots are published at <Link to="/open-data">/open-data</Link>.
+            </p>
+          </TldrBox>
+        )}
         <TldrBox>
           <p style={{ margin: 0 }}>
             <strong>In Plain English:</strong> We collect only the minimum account, repository, and operational data

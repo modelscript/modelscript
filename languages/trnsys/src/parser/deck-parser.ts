@@ -11,6 +11,7 @@ import type {
   TrnsysUnit,
   TrnsysValue,
 } from "../types.js";
+import { parseTrnsysLinearLines } from "./wasm-loader.js";
 
 /**
  * Evaluates a simple arithmetic expression in TRNSYS CONSTANTS / EQUATIONS
@@ -288,27 +289,6 @@ export function extractExpressionIdentifiers(expr: string): string[] {
   return out;
 }
 
-function stripInlineComment(line: string): string {
-  let inQuotes = false;
-  let quoteChar = "";
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
-    if (inQuotes) {
-      if (ch === quoteChar) inQuotes = false;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      inQuotes = true;
-      quoteChar = ch;
-      continue;
-    }
-    if (ch === "!") {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
 function parseValueToken(tok: string, env: ReadonlyMap<string, number>): TrnsysValue {
   const num = Number(tok.replace(/[dD]/, "e"));
   if (tok.length > 0 && Number.isFinite(num)) {
@@ -365,7 +345,7 @@ const CONTROL_KEYWORD_RE =
  * Parses a TRNSYS `.dck` simulation deck into a structured `TrnsysDeck` IR.
  */
 export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck"): TrnsysDeck {
-  const rawLines = source.split(/\r?\n/);
+  const linearLines = parseTrnsysLinearLines(source);
   const env = new Map<string, number>();
 
   const constants: TrnsysAssignment[] = [];
@@ -388,34 +368,9 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
   let currentUnit: TrnsysUnit | undefined;
   let section: ActiveSection = { kind: "none" };
   let firstLineSpan: TrnsysSourceSpan | undefined;
-  let offset = 0;
 
-  for (let i = 0; i < rawLines.length; i++) {
-    const rawLine = rawLines[i]!;
-    const lineNum = i + 1;
-    const lineStart = offset;
-    const lineEnd = offset + rawLine.length;
-    offset = lineEnd + 1;
-
-    const trimmedRaw = rawLine.trim();
-    if (!trimmedRaw || trimmedRaw.startsWith("*") || trimmedRaw.startsWith("!")) {
-      continue;
-    }
-
-    const noComment = stripInlineComment(rawLine);
-    const cleaned = noComment.trim();
-    if (!cleaned) continue;
-
-    const firstNonWs = Math.max(0, noComment.search(/\S/));
-    const trimmedEnd = Math.max(firstNonWs + 1, noComment.trimEnd().length);
-    const lineSpan: TrnsysSourceSpan = {
-      line: lineNum,
-      column: firstNonWs + 1,
-      endLine: lineNum,
-      endColumn: trimmedEnd + 1,
-      startOffset: lineStart + firstNonWs,
-      endOffset: lineStart + trimmedEnd,
-    };
+  for (const lineObj of linearLines) {
+    const { lineNum, lineStart, lineEnd, cleaned, lineSpan } = lineObj;
     if (!firstLineSpan) {
       firstLineSpan = lineSpan;
     }
@@ -735,16 +690,18 @@ export function parseTrnsysDeck(source: string, deckName: string = "TrnsysDeck")
         }
         if (section.stage === "connections") {
           for (const tok of toks) {
-            const tokIdx = noComment.indexOf(tok);
+            const relIdx = cleaned.indexOf(tok);
+            const tokStart = relIdx >= 0 ? lineSpan.startOffset + relIdx : lineSpan.startOffset;
+            const tokCol = tokStart - lineStart + 1;
             const tokSpan: TrnsysSourceSpan =
-              tokIdx >= 0
+              relIdx >= 0
                 ? {
                     line: lineNum,
-                    column: tokIdx + 1,
+                    column: tokCol,
                     endLine: lineNum,
-                    endColumn: tokIdx + tok.length + 1,
-                    startOffset: lineStart + tokIdx,
-                    endOffset: lineStart + tokIdx + tok.length,
+                    endColumn: tokCol + tok.length,
+                    startOffset: tokStart,
+                    endOffset: tokStart + tok.length,
                   }
                 : lineSpan;
             section.unit.inputs.push(parseInputToken(tok, lineNum, env, tokSpan));

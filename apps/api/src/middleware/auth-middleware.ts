@@ -7,6 +7,7 @@ import net from "node:net";
 import { LibraryDatabase } from "../database.js";
 import { locationService } from "../services/location.js";
 import { isIpInAllowlist } from "../util/cidr-matcher.js";
+import { isPublicDbModeEnabled, makePublicPlaceholderEmail } from "../util/public-db-mode.js";
 
 let sharedAuthDatabase: LibraryDatabase | null = null;
 
@@ -468,6 +469,46 @@ export function tryEnterpriseProxyAuth(req: Request): boolean {
   return true;
 }
 
+export function tryLocalDevAutoAuth(req: Request): boolean {
+  if (
+    !isPublicDbModeEnabled() ||
+    process.env["DEPLOYMENT_PRESET"] !== "local" ||
+    process.env["NODE_ENV"] === "production" ||
+    process.env["NODE_ENV"] === "test"
+  ) {
+    return false;
+  }
+  const authDb = getAuthDatabase(req);
+  if (!authDb) return false;
+
+  let user = authDb.getUserByUsername("local_dev");
+  if (!user) {
+    try {
+      const placeholderEmail = makePublicPlaceholderEmail("local", "dev");
+      const created = authDb.registerFederatedUser("local_dev", placeholderEmail, "local", "dev", {
+        accountType: "admin",
+        displayName: "Local Developer",
+      });
+      user = authDb.getUserById(created.id);
+    } catch {
+      user = authDb.getUserByUsername("local_dev");
+    }
+  }
+  if (!user || isAccountBlocked(user.status)) {
+    return false;
+  }
+  req.user = {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.account_type || "admin",
+    accountType: user.account_type || "admin",
+    account_type: user.account_type || "admin",
+    tokenVersion: user.token_version ?? 1,
+  };
+  return true;
+}
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   // 1. Try enterprise reverse proxy / SAML header authentication first
   if (tryEnterpriseProxyAuth(req)) {
@@ -479,6 +520,10 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const token = extractTokenFromRequest(req);
 
   if (!token) {
+    if (tryLocalDevAutoAuth(req)) {
+      next();
+      return;
+    }
     res.status(401).json({ error: "Authentication required" });
     return;
   }
@@ -712,6 +757,7 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   const token = extractTokenFromRequest(req);
 
   if (!token) {
+    tryLocalDevAutoAuth(req);
     next();
     return;
   }

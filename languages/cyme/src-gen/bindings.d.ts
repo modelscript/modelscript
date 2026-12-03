@@ -1460,18 +1460,46 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 6,
-  DeckToken = 7,
-  START = 8,
-  _START = 8,
-  DeckNumber = 11,
-  DeckString = 12,
-  DeckIdentifier = 13,
-  DeckPunct = 14,
+  Document = 19,
+  Element = 20,
+  TagHead = 21,
+  EmptyTag = 22,
+  StartTag = 23,
+  CloseTag = 24,
+  Attribute = 25,
+  AttrValue = 26,
+  Text = 27,
+  DeckIdentifier = 28,
+  DeckFirstToken = 29,
+  DeckToken = 30,
+  START = 31,
+  _START = 31,
+  XmlName = 40,
+  TextChunk = 41,
+  CData = 43,
+  COMMENT = 44,
+  PROCESSINGINSTRUCTION = 45,
+  PROCESSING_INSTRUCTION = 45,
+  DeckString = 46,
+  DeckNumber = 47,
+  DeckPunct = 48,
+  DeckComment = 51,
   EOF = 1023,
 }
 
 export declare enum FieldId {
+  Open = 1,
+  open = 1,
+  Children = 2,
+  children = 2,
+  EndName = 3,
+  endName = 3,
+  Name = 4,
+  name = 4,
+  Attr = 5,
+  attr = 5,
+  Value = 6,
+  value = 6,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1483,26 +1511,86 @@ export interface DocumentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Document;
 }
 export declare function isDocument(node: SyntaxNode | null | undefined): node is DocumentNode;
-export interface DeckTokenNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckToken;
+export interface ElementNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Element;
 }
-export declare function isDeckToken(node: SyntaxNode | null | undefined): node is DeckTokenNode;
-export interface DeckNumberNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckNumber;
+export declare function isElement(node: SyntaxNode | null | undefined): node is ElementNode;
+export interface TagHeadNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TagHead;
 }
-export declare function isDeckNumber(node: SyntaxNode | null | undefined): node is DeckNumberNode;
-export interface DeckStringNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckString;
+export declare function isTagHead(node: SyntaxNode | null | undefined): node is TagHeadNode;
+export interface EmptyTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.EmptyTag;
 }
-export declare function isDeckString(node: SyntaxNode | null | undefined): node is DeckStringNode;
+export declare function isEmptyTag(node: SyntaxNode | null | undefined): node is EmptyTagNode;
+export interface StartTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.StartTag;
+}
+export declare function isStartTag(node: SyntaxNode | null | undefined): node is StartTagNode;
+export interface CloseTagNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CloseTag;
+}
+export declare function isCloseTag(node: SyntaxNode | null | undefined): node is CloseTagNode;
+export interface AttributeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Attribute;
+}
+export declare function isAttribute(node: SyntaxNode | null | undefined): node is AttributeNode;
+export interface AttrValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AttrValue;
+}
+export declare function isAttrValue(node: SyntaxNode | null | undefined): node is AttrValueNode;
+export interface TextNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Text;
+}
+export declare function isText(node: SyntaxNode | null | undefined): node is TextNode;
 export interface DeckIdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckIdentifier;
 }
 export declare function isDeckIdentifier(node: SyntaxNode | null | undefined): node is DeckIdentifierNode;
+export interface DeckFirstTokenNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckFirstToken;
+}
+export declare function isDeckFirstToken(node: SyntaxNode | null | undefined): node is DeckFirstTokenNode;
+export interface DeckTokenNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckToken;
+}
+export declare function isDeckToken(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+export interface XmlNameNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.XmlName;
+}
+export declare function isXmlName(node: SyntaxNode | null | undefined): node is XmlNameNode;
+export interface TextChunkNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.TextChunk;
+}
+export declare function isTextChunk(node: SyntaxNode | null | undefined): node is TextChunkNode;
+export interface CDataNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.CData;
+}
+export declare function isCData(node: SyntaxNode | null | undefined): node is CDataNode;
+export interface COMMENTNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.COMMENT;
+}
+export declare function isCOMMENT(node: SyntaxNode | null | undefined): node is COMMENTNode;
+export interface PROCESSINGINSTRUCTIONNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.PROCESSINGINSTRUCTION;
+}
+export declare function isPROCESSINGINSTRUCTION(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
+export interface DeckStringNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckString;
+}
+export declare function isDeckString(node: SyntaxNode | null | undefined): node is DeckStringNode;
+export interface DeckNumberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckNumber;
+}
+export declare function isDeckNumber(node: SyntaxNode | null | undefined): node is DeckNumberNode;
 export interface DeckPunctNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckPunct;
 }
 export declare function isDeckPunct(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+export interface DeckCommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckComment;
+}
+export declare function isDeckComment(node: SyntaxNode | null | undefined): node is DeckCommentNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1511,29 +1599,120 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DocumentNode;
   };
-  export const DeckToken: {
+  export const Element: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+    is(node: SyntaxNode | null | undefined): node is ElementNode;
+    open(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    openList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    endName(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    endNameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    children(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    childrenList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
-  export const DeckNumber: {
+  export const TagHead: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckNumberNode;
+    is(node: SyntaxNode | null | undefined): node is TagHeadNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    attr(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    attrList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
-  export const DeckString: {
+  export const EmptyTag: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckStringNode;
+    is(node: SyntaxNode | null | undefined): node is EmptyTagNode;
+  };
+  export const StartTag: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is StartTagNode;
+  };
+  export const CloseTag: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CloseTagNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const Attribute: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AttributeNode;
+    name(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    nameList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const AttrValue: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AttrValueNode;
+  };
+  export const Text: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TextNode;
   };
   export const DeckIdentifier: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckIdentifierNode;
   };
+  export const DeckFirstToken: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckFirstTokenNode;
+  };
+  export const DeckToken: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+  };
+  export const XmlName: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is XmlNameNode;
+  };
+  export const TextChunk: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is TextChunkNode;
+  };
+  export const CData: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is CDataNode;
+  };
+  export const COMMENT: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is COMMENTNode;
+  };
+  export const PROCESSINGINSTRUCTION: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
+  };
+  export const DeckString: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckStringNode;
+  };
+  export const DeckNumber: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckNumberNode;
+  };
   export const DeckPunct: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+  };
+  export const DeckComment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckCommentNode;
   };
 }

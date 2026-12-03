@@ -159,6 +159,7 @@ export {
   type VvCaseStatus,
 } from "./DigitalThreadCaePanel";
 export { DynamicClearanceVector, type DynamicClearanceVectorProps } from "./DynamicClearanceVector";
+export { EnsembleGhostAssembly, type EnsembleGhostAssemblyProps } from "./EnsembleGhostAssembly";
 export {
   disposeGeometryPrepWorker,
   extractCreaseEdgesAsync,

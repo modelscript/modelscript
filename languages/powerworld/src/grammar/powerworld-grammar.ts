@@ -17,9 +17,15 @@ export const powerworldGrammar = language({
     folding: ["DataSection", "ScriptBlock"],
     outline: ["DataSection", "ScriptBlock"],
   },
-  conflicts: ($) => [[$.DataRow, $.StringLiteral, $.NumberLiteral, $.Identifier]],
+  conflicts: ($) => [
+    [$.DataRow, $.StringLiteral, $.NumberLiteral, $.Identifier],
+    [$.DataSection, $.CdfToken],
+    [$.ScriptBlock, $.CdfToken],
+  ],
   rules: {
-    AuxFile: ($) => repeat(choice($.DataSection, $.ScriptBlock)),
+    AuxFile: ($) => repeat(choice($.DataSection, $.ScriptBlock, $.CdfToken)),
+
+    CdfToken: ($) => choice($.StringLiteral, $.NumberLiteral, $.Identifier, "/", ",", ":", "(", ")", "[", "]"),
 
     DataSection: ($) =>
       seq(

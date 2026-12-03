@@ -3,10 +3,19 @@
 import express, { type Request, type Response, type Router } from "express";
 import type { LibraryDatabase } from "../database.js";
 import { requireAuth } from "../middleware/auth-middleware.js";
+import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 import { assertSafePublicUrl } from "../util/ssrf.js";
 
 export function pushRouter(database: LibraryDatabase): Router {
   const router = express.Router();
+
+  router.use("/push", (_req, res, next) => {
+    if (isPublicDbModeEnabled()) {
+      res.status(403).json({ error: "Web Push subscriptions are disabled in Public-Database Mode." });
+      return;
+    }
+    next();
+  });
 
   /**
    * GET /api/v1/push/vapid-key

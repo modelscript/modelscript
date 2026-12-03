@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type {
+  EnsembleConfig,
+  EnsembleDistribution,
+  EnsembleMode,
+  EnsembleParameterSpec,
+  EnsembleSampler,
+  EnsembleSetMethod,
+} from "@modelscript/simulate";
 import { SyncIcon, VersionsIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, IconButton, TextInput, ToggleSwitch } from "@primer/react";
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 import { useEditorModelingPreferences as useModelingPreferences } from "../host";
+import { buildDefaultEnsembleParamSpec, switchEnsembleMode, toggleEnsembleParameter } from "./util/ensemble-helpers";
+export { buildDefaultEnsembleParamSpec, switchEnsembleMode, toggleEnsembleParameter };
 
 export interface LiveSimulationContextValue {
   liveSimulate: boolean;
@@ -33,14 +43,20 @@ interface SimulationParametersProps {
   parameters: ParameterInfo[];
   /** Current user overrides (sparse — only contains changed values). */
   overrides: Map<string, number>;
-  /** Sweep configuration state. */
+  /** Sweep configuration state (legacy 1D linear sweep). */
   sweepState?: SweepState | null | undefined;
+  /** Unified 3-mode ensemble configuration (Deterministic / Monte Carlo / Formal Set). */
+  ensembleConfig?: EnsembleConfig | null | undefined;
+  /** Available state variables (used to pick optional STL safety threshold variable). */
+  simulationVariables?: string[] | undefined;
   /** Called when the user edits a parameter value. */
   onChange: (name: string, value: number) => void;
   /** Called when the user resets a parameter to its default. */
   onReset: (name: string) => void;
   /** Called when the sweep mode is toggled or sweep config is changed. */
   onSweepChange?: ((sweep: SweepState | null) => void) | undefined;
+  /** Called when the 3-mode ensemble config changes. */
+  onEnsembleChange?: ((config: EnsembleConfig | null) => void) | undefined;
   /** Whether parameter edits automatically re-run simulation after a 350ms debounce. */
   liveSimulate?: boolean | undefined;
   /** Called when the user toggles Live Simulation mode. */
@@ -55,17 +71,25 @@ function NumericParameterRow({
   currentValue,
   isOverridden,
   sweepState,
+  ensembleMode,
+  ensembleParam,
   onChange,
   onReset,
   onSweepChange,
+  onToggleEnsembleParam,
+  onUpdateEnsembleParam,
 }: {
   info: ParameterInfo;
   currentValue: number;
   isOverridden: boolean;
   sweepState?: SweepState | null | undefined;
+  ensembleMode?: EnsembleMode | undefined;
+  ensembleParam?: EnsembleParameterSpec | undefined;
   onChange: (name: string, value: number) => void;
   onReset: (name: string) => void;
   onSweepChange?: ((sweep: SweepState | null) => void) | undefined;
+  onToggleEnsembleParam?: ((name: string, nominalValue: number) => void) | undefined;
+  onUpdateEnsembleParam?: ((patch: Partial<EnsembleParameterSpec>) => void) | undefined;
 }) {
   const [editValue, setEditValue] = useState(String(currentValue));
 
@@ -86,22 +110,28 @@ function NumericParameterRow({
   }, [editValue, currentValue, info.name, onChange]);
 
   const unit = info.unit ? formatUnit(info.unit) : undefined;
-  const isSweeping = sweepState?.parameterName === info.name;
+  const isEnsembleActive = Boolean(ensembleParam);
+  const isLegacySweeping = !isEnsembleActive && sweepState?.parameterName === info.name;
+  const isSweeping = isEnsembleActive || isLegacySweeping;
 
   const toggleSweep = useCallback(() => {
-    if (isSweeping) {
+    if (onToggleEnsembleParam) {
+      onToggleEnsembleParam(info.name, currentValue);
+      return;
+    }
+    if (isLegacySweeping) {
       onSweepChange?.(null);
     } else {
       onSweepChange?.({ parameterName: info.name, start: currentValue, end: currentValue * 2 || 1, steps: 5 });
     }
-  }, [isSweeping, info.name, currentValue, onSweepChange]);
+  }, [onToggleEnsembleParam, isLegacySweeping, info.name, currentValue, onSweepChange]);
 
   return (
     <div
       style={{
         ...ROW_STYLE,
-        flexDirection: isSweeping && sweepState ? "column" : "row",
-        alignItems: isSweeping && sweepState ? "stretch" : "center",
+        flexDirection: isSweeping ? "column" : "row",
+        alignItems: isSweeping ? "stretch" : "center",
       }}
     >
       <div
@@ -109,8 +139,8 @@ function NumericParameterRow({
           display: "flex",
           alignItems: "center",
           gap: 4,
-          width: isSweeping && sweepState ? "100%" : undefined,
-          flex: isSweeping && sweepState ? undefined : 1,
+          width: isSweeping ? "100%" : undefined,
+          flex: isSweeping ? undefined : 1,
           minWidth: 0,
         }}
       >
@@ -118,11 +148,11 @@ function NumericParameterRow({
         <span style={labelStyle(isOverridden || isSweeping)} title={info.name}>
           {info.name}
         </span>
-        {onSweepChange && (
+        {(onToggleEnsembleParam || onSweepChange) && (
           <IconButton
             icon={VersionsIcon}
             aria-label="Toggle Sweep"
-            title={isSweeping ? "Exit parameter sweep" : "Configure parameter sweep"}
+            title={isSweeping ? "Remove from ensemble / sweep" : "Add to Sweep / Monte Carlo / Formal Set"}
             size="small"
             variant="invisible"
             onClick={toggleSweep}
@@ -136,7 +166,206 @@ function NumericParameterRow({
           />
         )}
       </div>
-      {isSweeping && sweepState ? (
+      {isEnsembleActive && ensembleParam ? (
+        ensembleMode === "monte-carlo" ? (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 1.15fr",
+              gap: 4,
+              width: "100%",
+              paddingTop: 2,
+            }}
+          >
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>Min</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} MC Min`}
+                value={String(ensembleParam.min ?? 0)}
+                onChange={(e) => onUpdateEnsembleParam?.({ min: parseFloat(e.target.value) || 0 })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>Max</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} MC Max`}
+                value={String(ensembleParam.max ?? 1)}
+                onChange={(e) => onUpdateEnsembleParam?.({ max: parseFloat(e.target.value) || 0 })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>Dist</span>
+              <select
+                aria-label={`${info.name} MC Distribution`}
+                value={ensembleParam.distribution ?? "uniform"}
+                onChange={(e) => onUpdateEnsembleParam?.({ distribution: e.target.value as EnsembleDistribution })}
+                style={{
+                  width: "100%",
+                  height: 22,
+                  fontSize: 10.5,
+                  borderRadius: 4,
+                  border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                  background: "var(--bgColor-default, transparent)",
+                  color: "inherit",
+                  padding: "0 2px",
+                }}
+              >
+                <option value="uniform">Uniform</option>
+                <option value="normal">Normal</option>
+                <option value="log-uniform">Log-Unif</option>
+                <option value="triangular">Triangular</option>
+              </select>
+            </label>
+          </div>
+        ) : ensembleMode === "reachability" ? (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 4,
+              width: "100%",
+              paddingTop: 2,
+            }}
+          >
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>Center</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} Set Center`}
+                value={String(ensembleParam.center ?? currentValue)}
+                onChange={(e) => onUpdateEnsembleParam?.({ center: parseFloat(e.target.value) || 0 })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>± Radius</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} Set Radius`}
+                value={String(ensembleParam.radius ?? 0.1)}
+                onChange={(e) => onUpdateEnsembleParam?.({ radius: Math.abs(parseFloat(e.target.value) || 0) })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 4,
+              width: "100%",
+              paddingTop: 2,
+            }}
+          >
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>Start</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} Sweep Start`}
+                value={String(ensembleParam.start ?? currentValue)}
+                onChange={(e) => onUpdateEnsembleParam?.({ start: parseFloat(e.target.value) || 0 })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>End</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} Sweep End`}
+                value={String(ensembleParam.end ?? currentValue * 2)}
+                onChange={(e) => onUpdateEnsembleParam?.({ end: parseFloat(e.target.value) || 0 })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+            <label
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 1,
+                fontSize: 10,
+                color: "var(--fgColor-muted, #656d76)",
+              }}
+            >
+              <span>Steps</span>
+              <TextInput
+                size="small"
+                block
+                aria-label={`${info.name} Sweep Steps`}
+                value={String(ensembleParam.steps ?? 5)}
+                onChange={(e) => onUpdateEnsembleParam?.({ steps: Math.max(2, parseInt(e.target.value) || 2) })}
+                style={{ width: "100%", padding: "0 4px", fontSize: 11, height: 22 }}
+              />
+            </label>
+          </div>
+        )
+      ) : isLegacySweeping && sweepState ? (
         <div
           style={{
             display: "grid",
@@ -407,9 +636,12 @@ export function SimulationParameters({
   parameters,
   overrides,
   sweepState,
+  ensembleConfig,
+  simulationVariables,
   onChange,
   onReset,
   onSweepChange,
+  onEnsembleChange,
   liveSimulate,
   onToggleLiveSimulate,
 }: SimulationParametersProps) {
@@ -427,11 +659,32 @@ export function SimulationParameters({
     onToggleLiveRef.current?.(!effectiveLiveSimulateRef.current);
   }, []);
 
+  const handleToggleEnsembleParam = useCallback(
+    (name: string, nominalValue: number) => {
+      if (!onEnsembleChange) return;
+      onEnsembleChange(toggleEnsembleParameter(ensembleConfig, name, nominalValue));
+    },
+    [onEnsembleChange, ensembleConfig],
+  );
+
+  const handleUpdateEnsembleParam = useCallback(
+    (name: string, patch: Partial<EnsembleParameterSpec>) => {
+      if (!onEnsembleChange || !ensembleConfig) return;
+      onEnsembleChange({
+        ...ensembleConfig,
+        parameters: ensembleConfig.parameters.map((p) => (p.name === name ? { ...p, ...patch } : p)),
+      });
+    },
+    [onEnsembleChange, ensembleConfig],
+  );
+
   if (parameters.length === 0) {
     return (
       <div style={{ padding: "12px", color: "var(--color-fg-muted)", fontSize: 13 }}>No parameters available.</div>
     );
   }
+
+  const activeReq = ensembleConfig?.requirements?.[0];
 
   return (
     <div style={{ paddingTop: 4, paddingBottom: 4 }}>
@@ -481,9 +734,248 @@ export function SimulationParameters({
           />
         </div>
       )}
+
+      {onEnsembleChange && ensembleConfig && ensembleConfig.parameters.length > 0 && (
+        <div
+          data-testid="ensemble-mode-panel"
+          style={{
+            margin: "4px 8px 6px",
+            padding: "6px 8px",
+            borderRadius: 6,
+            border: "1px solid var(--borderColor-accent-muted, rgba(8, 145, 178, 0.35))",
+            background: "var(--ms-brand-soft, rgba(8, 145, 178, 0.08))",
+            display: "flex",
+            flexDirection: "column",
+            gap: 6,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 4 }}>
+            <div style={{ display: "flex", gap: 2, flex: 1 }}>
+              {(
+                [
+                  ["deterministic", "Sweep"],
+                  ["monte-carlo", "Monte Carlo"],
+                  ["reachability", "Verify Set"],
+                ] as const
+              ).map(([mId, mLabel]) => {
+                const active = ensembleConfig.mode === mId;
+                return (
+                  <button
+                    key={mId}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onEnsembleChange(switchEnsembleMode(ensembleConfig, mId))}
+                    style={{
+                      flex: 1,
+                      padding: "3px 4px",
+                      fontSize: 10.5,
+                      fontWeight: active ? 700 : 500,
+                      borderRadius: 4,
+                      border: active
+                        ? "1px solid var(--borderColor-accent-muted, var(--ms-brand, #0891b2))"
+                        : "1px solid transparent",
+                      background: active ? "var(--bgColor-default, rgba(15,23,42,0.55))" : "transparent",
+                      color: active ? "var(--fgColor-accent, var(--ms-brand, #38bdf8))" : "inherit",
+                      cursor: "pointer",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {mLabel}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              title="Clear ensemble configuration"
+              onClick={() => onEnsembleChange(null)}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "var(--fgColor-muted, #8b949e)",
+                fontSize: 11,
+                cursor: "pointer",
+                padding: "0 4px",
+              }}
+            >
+              ✕
+            </button>
+          </div>
+
+          {ensembleConfig.mode === "monte-carlo" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 4, alignItems: "end" }}>
+              <label
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 1,
+                  fontSize: 10,
+                  color: "var(--fgColor-muted, #8b949e)",
+                }}
+              >
+                <span>Samples (N)</span>
+                <TextInput
+                  size="small"
+                  aria-label="Monte Carlo Sample Count"
+                  value={String(ensembleConfig.numSamples ?? 128)}
+                  onChange={(e) =>
+                    onEnsembleChange({ ...ensembleConfig, numSamples: Math.max(8, parseInt(e.target.value) || 64) })
+                  }
+                  style={{ width: "100%", height: 22, fontSize: 11, padding: "0 4px" }}
+                />
+              </label>
+              <label
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 1,
+                  fontSize: 10,
+                  color: "var(--fgColor-muted, #8b949e)",
+                }}
+              >
+                <span>Sampler</span>
+                <select
+                  aria-label="Monte Carlo Sampler"
+                  value={ensembleConfig.sampler ?? "lhs"}
+                  onChange={(e) => onEnsembleChange({ ...ensembleConfig, sampler: e.target.value as EnsembleSampler })}
+                  style={{
+                    height: 22,
+                    fontSize: 10.5,
+                    borderRadius: 4,
+                    border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                    background: "var(--bgColor-default, transparent)",
+                    color: "inherit",
+                  }}
+                >
+                  <option value="lhs">LHS</option>
+                  <option value="sobol">Sobol</option>
+                  <option value="random">Random</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                aria-pressed={ensembleConfig.preferGpu !== false}
+                title="Prefer WebGPU batched execution when available"
+                onClick={() => onEnsembleChange({ ...ensembleConfig, preferGpu: ensembleConfig.preferGpu === false })}
+                style={{
+                  height: 22,
+                  padding: "0 7px",
+                  borderRadius: 4,
+                  fontSize: 10,
+                  fontWeight: 700,
+                  border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                  background: ensembleConfig.preferGpu !== false ? "rgba(16, 185, 129, 0.18)" : "transparent",
+                  color: ensembleConfig.preferGpu !== false ? "#10b981" : "inherit",
+                  cursor: "pointer",
+                }}
+              >
+                GPU
+              </button>
+            </div>
+          )}
+
+          {ensembleConfig.mode === "reachability" && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4 }}>
+              <label
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 1,
+                  fontSize: 10,
+                  color: "var(--fgColor-muted, #8b949e)",
+                }}
+              >
+                <span>Set Method</span>
+                <select
+                  aria-label="Formal Set Method"
+                  value={ensembleConfig.setMethod ?? "zonotope"}
+                  onChange={(e) =>
+                    onEnsembleChange({ ...ensembleConfig, setMethod: e.target.value as EnsembleSetMethod })
+                  }
+                  style={{
+                    height: 22,
+                    fontSize: 10.5,
+                    borderRadius: 4,
+                    border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                    background: "var(--bgColor-default, transparent)",
+                    color: "inherit",
+                  }}
+                >
+                  <option value="zonotope">Zonotope</option>
+                  <option value="affine">Affine</option>
+                  <option value="interval">Interval</option>
+                </select>
+              </label>
+              {simulationVariables && simulationVariables.length > 0 && (
+                <label
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    fontSize: 10,
+                    color: "var(--fgColor-muted, #8b949e)",
+                  }}
+                >
+                  <span>Safety Limit</span>
+                  <div style={{ display: "flex", gap: 2 }}>
+                    <select
+                      aria-label="Safety Limit Variable"
+                      value={activeReq?.variable ?? ""}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (!v) {
+                          onEnsembleChange({ ...ensembleConfig, requirements: undefined });
+                        } else {
+                          onEnsembleChange({
+                            ...ensembleConfig,
+                            requirements: [{ variable: v, direction: "max", limit: activeReq?.limit ?? 1.0 }],
+                          });
+                        }
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        height: 22,
+                        fontSize: 10,
+                        borderRadius: 4,
+                        border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                        background: "var(--bgColor-default, transparent)",
+                        color: "inherit",
+                      }}
+                    >
+                      <option value="">None</option>
+                      {simulationVariables.slice(0, 24).map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                    {activeReq && (
+                      <TextInput
+                        size="small"
+                        aria-label="Safety Limit Value"
+                        value={String(activeReq.limit)}
+                        onChange={(e) =>
+                          onEnsembleChange({
+                            ...ensembleConfig,
+                            requirements: [{ ...activeReq, limit: parseFloat(e.target.value) || 0 }],
+                          })
+                        }
+                        style={{ width: 46, height: 22, fontSize: 10.5, padding: "0 3px" }}
+                      />
+                    )}
+                  </div>
+                </label>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {parameters.map((info) => {
         const isOverridden = overrides.has(info.name);
         const currentValue = isOverridden ? (overrides.get(info.name) ?? info.defaultValue) : info.defaultValue;
+        const ensembleParam = ensembleConfig?.parameters.find((p) => p.name === info.name);
 
         switch (info.type) {
           case "boolean":
@@ -516,9 +1008,15 @@ export function SimulationParameters({
                 currentValue={currentValue}
                 isOverridden={isOverridden}
                 sweepState={sweepState}
+                ensembleMode={ensembleConfig?.mode}
+                ensembleParam={ensembleParam}
                 onChange={onChange}
                 onReset={onReset}
                 onSweepChange={onSweepChange}
+                onToggleEnsembleParam={onEnsembleChange ? handleToggleEnsembleParam : undefined}
+                onUpdateEnsembleParam={
+                  onEnsembleChange ? (patch) => handleUpdateEnsembleParam(info.name, patch) : undefined
+                }
               />
             );
         }

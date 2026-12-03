@@ -12,6 +12,7 @@ import type {
   FiberStructureNode,
   StrandTraceHop,
 } from "../types.js";
+import { parseFiberJsonValue } from "./wasm-loader.js";
 
 export function createEmptyFiberNetwork(name = "OutsidePlantNetwork"): FiberOutsidePlantNetwork {
   const nodes = new Map<string, FiberStructureNode>();
@@ -108,7 +109,7 @@ export function createEmptyFiberNetwork(name = "OutsidePlantNetwork"): FiberOuts
 }
 
 export function parseFiberGis(geojsonContent: string | Record<string, unknown>): FiberOutsidePlantNetwork {
-  const data = typeof geojsonContent === "string" ? JSON.parse(geojsonContent) : geojsonContent;
+  const data = typeof geojsonContent === "string" ? parseFiberJsonValue(geojsonContent) : geojsonContent;
   const net = createEmptyFiberNetwork(String(data["name"] || "FiberOutsidePlant"));
 
   const features = (data["features"] || []) as Array<Record<string, unknown>>;

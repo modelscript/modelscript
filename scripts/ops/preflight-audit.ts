@@ -36,11 +36,24 @@ export interface AuditCheck {
 
 export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean; criticalPassed: boolean } {
   const checks: AuditCheck[] = [];
+  const rawEdition = (process.env["MSX_EDITION"] || "ce").toLowerCase().trim();
+  const isFlagship = rawEdition === "fe" || rawEdition === "flagship";
+  const isEnterprise = rawEdition === "ee" || rawEdition === "enterprise";
+  const isCommunity = !isFlagship && !isEnterprise;
 
   // ==========================================
   // Category 1: Untrusted Execution & Sandboxing
   // ==========================================
-  {
+  if (isCommunity) {
+    checks.push({
+      id: "SANDBOX_CE_NO_SERVER_HPC",
+      name: "Community Edition Server-Side HPC Isolation",
+      category: "sandbox",
+      level: "P1",
+      passed: true,
+      message: "MSX_EDITION=ce disables server-side HPC execution; only browser WebAssembly simulation is active.",
+    });
+  } else {
     const hpcBackend = (process.env["HPC_BACKEND"] || process.env["HPC_DRIVER"] || "local").trim().toLowerCase();
     const isContainer = process.env["MSX_PREFLIGHT_CONTAINER"] === "true";
     const sandboxEnabled = process.env["HPC_SANDBOX_ENABLED"] !== "false";
@@ -244,21 +257,52 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
     const isProd = process.env["NODE_ENV"] === "production";
     const auditHmacSecret = (process.env["AUDIT_HMAC_SECRET"] || "").trim();
     const auditHasPlaceholder = Boolean(auditHmacSecret) && isPlaceholderSecret(auditHmacSecret);
-    const auditValid = auditHmacSecret.length >= 32 && !auditHasPlaceholder;
-    checks.push({
-      id: "SEC_AUDIT_HMAC_SECRET",
-      name: "Tamper-Proof Audit Log HMAC Key",
-      category: "secrets",
-      level: isProd || auditHasPlaceholder || (Boolean(auditHmacSecret) && auditHmacSecret.length < 32) ? "P0" : "P1",
-      passed: auditValid,
-      message: auditValid
-        ? "AUDIT_HMAC_SECRET configured for cryptographic audit log sealing."
-        : auditHasPlaceholder
-          ? "AUDIT_HMAC_SECRET contains a placeholder value and must be replaced with a random secret."
-          : isProd && !auditHmacSecret
-            ? "AUDIT_HMAC_SECRET must be explicitly configured (>= 32 chars) in production mode."
-            : "AUDIT_HMAC_SECRET is recommended (>= 32 chars) to prevent tampering with historical audit ledgers.",
-    });
+    if (isFlagship) {
+      checks.push({
+        id: "SEC_AUDIT_HMAC_SECRET",
+        name: "Public-DB Audit Mode (Stdout Only)",
+        category: "secrets",
+        level: "P1",
+        passed: !auditHasPlaceholder,
+        message: auditHasPlaceholder
+          ? "AUDIT_HMAC_SECRET contains a placeholder value and should be cleared or replaced."
+          : "MSX_EDITION=fe emits structured SIEM events to stdout and skips audit.db persistence.",
+      });
+    } else {
+      const auditValid = auditHmacSecret.length >= 32 && !auditHasPlaceholder;
+      checks.push({
+        id: "SEC_AUDIT_HMAC_SECRET",
+        name: "Tamper-Proof Audit Log HMAC Key",
+        category: "secrets",
+        level: isProd || auditHasPlaceholder || (Boolean(auditHmacSecret) && auditHmacSecret.length < 32) ? "P0" : "P1",
+        passed: auditValid,
+        message: auditValid
+          ? "AUDIT_HMAC_SECRET configured for cryptographic audit log sealing."
+          : auditHasPlaceholder
+            ? "AUDIT_HMAC_SECRET contains a placeholder value and must be replaced with a random secret."
+            : isProd && !auditHmacSecret
+              ? "AUDIT_HMAC_SECRET must be explicitly configured (>= 32 chars) in production mode."
+              : "AUDIT_HMAC_SECRET is recommended (>= 32 chars) to prevent tampering with historical audit ledgers.",
+      });
+    }
+
+    if (isFlagship) {
+      const masterKey = (process.env["MSX_MASTER_KEY"] || "").trim();
+      const masterHasPlaceholder = Boolean(masterKey) && isPlaceholderSecret(masterKey);
+      const masterValid = masterKey.length >= 32 && !masterHasPlaceholder;
+      checks.push({
+        id: "SEC_MSX_MASTER_KEY",
+        name: "Flagship HKDF Actor Key Master Secret",
+        category: "secrets",
+        level: isProd ? "P0" : "P1",
+        passed: masterValid,
+        message: masterValid
+          ? "MSX_MASTER_KEY configured (>= 32 chars) for deterministic HKDF ActivityPub key derivation."
+          : masterHasPlaceholder
+            ? "MSX_MASTER_KEY contains a placeholder value and must be replaced with a random secret."
+            : "MSX_MASTER_KEY must be set to at least 32 characters in Flagship Edition (MSX_EDITION=fe).",
+      });
+    }
 
     const totpEncryptionKey = (process.env["TOTP_ENCRYPTION_KEY"] || "").trim();
     const totpHasPlaceholder = Boolean(totpEncryptionKey) && isPlaceholderSecret(totpEncryptionKey);
@@ -456,23 +500,22 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
   // Category 5: Regulatory Compliance & Edition
   // ==========================================
   {
-    const edition = process.env["MSX_EDITION"] || "ce";
     const licenseKey = (process.env["MSX_LICENSE_KEY"] || "").trim();
     const licenseHasPlaceholder = Boolean(licenseKey) && isPlaceholderSecret(licenseKey);
-    if (edition === "ee") {
+    if (isEnterprise || isFlagship) {
       const enforceLicense = process.env["MSX_LICENSE_ENFORCE"] === "true";
       const hasValidKey = Boolean(licenseKey) && !licenseHasPlaceholder;
 
       checks.push({
         id: "EE_LICENSE_ENFORCEMENT",
-        name: "Enterprise Edition License Enforcement",
+        name: "Enterprise / Flagship License Enforcement",
         category: "compliance",
         level: "P0",
         passed: !licenseHasPlaceholder && (!enforceLicense || hasValidKey),
         message: licenseHasPlaceholder
           ? "MSX_LICENSE_KEY contains a placeholder value and must be replaced with a signed token."
           : !enforceLicense || hasValidKey
-            ? "Enterprise license configuration valid."
+            ? `${isFlagship ? "Flagship" : "Enterprise"} license configuration valid.`
             : "MSX_LICENSE_ENFORCE is true but MSX_LICENSE_KEY is not provided.",
       });
     } else if (licenseHasPlaceholder) {

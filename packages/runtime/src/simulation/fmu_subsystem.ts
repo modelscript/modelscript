@@ -173,6 +173,9 @@ export interface FmuSubsystem {
    */
   getOutputs(): Map<string, number>;
 
+  /** Optional hook to set a parameter value (typically before or during initialization). */
+  setParameter?(name: string, value: number): void;
+
   /** Terminate the FMU and release resources. */
   terminate(): void;
 }

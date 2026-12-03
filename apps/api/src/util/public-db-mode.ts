@@ -24,8 +24,13 @@ export interface PublicDbAuditReport {
   violations: PublicDbViolation[];
 }
 
+export function isFlagshipEdition(): boolean {
+  const editionEnv = (process.env["MSX_EDITION"] || "").toLowerCase().trim();
+  return editionEnv === "fe" || editionEnv === "flagship";
+}
+
 export function isPublicDbModeEnabled(): boolean {
-  return process.env["MSX_PUBLIC_DB_MODE"] === "true";
+  return isFlagshipEdition();
 }
 
 export function resolvePublicDbRetentionCount(): number {
@@ -69,7 +74,7 @@ export function getMasterKeyBytes(): Buffer {
     return crypto.createHash("sha256").update(envKey, "utf8").digest();
   }
   if (process.env["NODE_ENV"] === "production" && isPublicDbModeEnabled()) {
-    throw new Error("MSX_MASTER_KEY must be set to at least 32 characters in production when MSX_PUBLIC_DB_MODE=true.");
+    throw new Error("MSX_MASTER_KEY must be set to at least 32 characters in production when MSX_EDITION=fe.");
   }
   if (!warnedDevMasterKey) {
     warnedDevMasterKey = true;
@@ -153,6 +158,15 @@ const FORBIDDEN_NON_EMPTY_TABLES = [
   "notifications",
   "audit_logs",
   "instance_invites",
+  "federated_oauth_clients",
+  "content_filters",
+  "quarantined_resources",
+  "user_referrals",
+  "space_channel_reads",
+  "ai_interaction_traces",
+  "ai_retrieval_receipts",
+  "user_rss_subscriptions",
+  "reference_library_items",
 ] as const;
 
 const FORBIDDEN_USER_NON_NULL_COLUMNS = [
@@ -164,6 +178,7 @@ const FORBIDDEN_USER_NON_NULL_COLUMNS = [
   "registration_ip",
   "bot_token_hash",
   "bot_api_key",
+  "bot_endpoint_url",
 ] as const;
 
 const FORBIDDEN_OAUTH_NON_NULL_COLUMNS = ["access_token", "refresh_token", "expires_at"] as const;
@@ -182,7 +197,75 @@ function getTableColumns(db: Database.Database, table: string): Set<string> {
   return new Set(rows.map((r) => r.name));
 }
 
-export function auditPublicDbClean(db: Database.Database): PublicDbAuditReport {
+const NON_PUBLIC_COLUMN_CHECKS: ReadonlyArray<{
+  table: string;
+  column: string;
+  whereClause: string;
+  describe: (count: number) => string;
+}> = [
+  {
+    table: "posts",
+    column: "visibility",
+    whereClause: `visibility IS NOT NULL AND visibility != 'public'`,
+    describe: (count) => `Table 'posts' contains ${count} non-public post(s).`,
+  },
+  {
+    table: "spaces",
+    column: "visibility",
+    whereClause: `visibility IS NOT NULL AND visibility != 'public'`,
+    describe: (count) => `Table 'spaces' contains ${count} non-public (unlisted, internal, or private) space(s).`,
+  },
+  {
+    table: "space_channels",
+    column: "is_private",
+    whereClause: `is_private = 1`,
+    describe: (count) => `Table 'space_channels' contains ${count} private channel(s).`,
+  },
+  {
+    table: "linked_repos",
+    column: "visibility",
+    whereClause: `visibility IS NOT NULL AND visibility != 'public'`,
+    describe: (count) => `Table 'linked_repos' contains ${count} non-public linked repository record(s).`,
+  },
+  {
+    table: "solutions",
+    column: "is_public",
+    whereClause: `is_public = 0`,
+    describe: (count) => `Table 'solutions' contains ${count} non-public solution(s).`,
+  },
+  {
+    table: "reference_collections",
+    column: "is_public",
+    whereClause: `is_public = 0`,
+    describe: (count) => `Table 'reference_collections' contains ${count} non-public reference collection(s).`,
+  },
+  {
+    table: "memory_chunks",
+    column: "tenant_scope",
+    whereClause: `tenant_scope IS NOT NULL AND tenant_scope != 'public'`,
+    describe: (count) => `Table 'memory_chunks' contains ${count} non-public tenant-scoped memory chunk(s).`,
+  },
+  {
+    table: "compiled_dataset_shards",
+    column: "tenant_scope",
+    whereClause: `tenant_scope IS NOT NULL AND tenant_scope != 'public'`,
+    describe: (count) => `Table 'compiled_dataset_shards' contains ${count} non-public tenant-scoped dataset shard(s).`,
+  },
+  {
+    table: "organizations",
+    column: "billing_email",
+    whereClause: `billing_email IS NOT NULL AND TRIM(billing_email) != ''`,
+    describe: (count) => `Table 'organizations' contains ${count} populated billing_email value(s).`,
+  },
+  {
+    table: "federation_domains",
+    column: "private_comment",
+    whereClause: `private_comment IS NOT NULL AND TRIM(private_comment) != ''`,
+    describe: (count) => `Table 'federation_domains' contains ${count} private moderation comment(s).`,
+  },
+];
+
+export function verifyPublicDbSafety(db: Database.Database): PublicDbAuditReport {
   const violations: PublicDbViolation[] = [];
   const existingTables = getExistingTables(db);
 
@@ -278,38 +361,20 @@ export function auditPublicDbClean(db: Database.Database): PublicDbAuditReport {
     }
   }
 
-  if (existingTables.has("posts")) {
-    const postCols = getTableColumns(db, "posts");
-    if (postCols.has("visibility")) {
-      const row = db
-        .prepare(`SELECT COUNT(*) AS cnt FROM posts WHERE visibility IS NOT NULL AND visibility != 'public'`)
-        .get() as { cnt: number } | undefined;
-      const count = row?.cnt ?? 0;
-      if (count > 0) {
-        violations.push({
-          table: "posts",
-          column: "visibility",
-          count,
-          reason: `Table 'posts' contains ${count} non-public post(s).`,
-        });
-      }
-    }
-  }
-
-  if (existingTables.has("spaces")) {
-    const spaceCols = getTableColumns(db, "spaces");
-    if (spaceCols.has("visibility")) {
-      const row = db.prepare(`SELECT COUNT(*) AS cnt FROM spaces WHERE visibility IN ('private', 'internal')`).get() as
-        { cnt: number } | undefined;
-      const count = row?.cnt ?? 0;
-      if (count > 0) {
-        violations.push({
-          table: "spaces",
-          column: "visibility",
-          count,
-          reason: `Table 'spaces' contains ${count} private or internal space(s).`,
-        });
-      }
+  for (const check of NON_PUBLIC_COLUMN_CHECKS) {
+    if (!existingTables.has(check.table)) continue;
+    const cols = getTableColumns(db, check.table);
+    if (!cols.has(check.column)) continue;
+    const row = db.prepare(`SELECT COUNT(*) AS cnt FROM "${check.table}" WHERE ${check.whereClause}`).get() as
+      { cnt: number } | undefined;
+    const count = row?.cnt ?? 0;
+    if (count > 0) {
+      violations.push({
+        table: check.table,
+        column: check.column,
+        count,
+        reason: check.describe(count),
+      });
     }
   }
 
@@ -326,6 +391,23 @@ export function auditPublicDbClean(db: Database.Database): PublicDbAuditReport {
     }
   }
 
+  if (existingTables.has("instance_settings")) {
+    const instanceSettingRows = db
+      .prepare(`SELECT key, value FROM instance_settings WHERE value IS NOT NULL AND TRIM(value) != ''`)
+      .all() as Array<{ key: string; value: string }>;
+    const secretInstanceKeys = instanceSettingRows.filter((r) =>
+      /(secret|token|password|private_key|encrypted)/i.test(r.key),
+    );
+    if (secretInstanceKeys.length > 0) {
+      violations.push({
+        table: "instance_settings",
+        column: "key",
+        count: secretInstanceKeys.length,
+        reason: `Table 'instance_settings' contains ${secretInstanceKeys.length} secret setting key(s): ${secretInstanceKeys.map((k) => k.key).join(", ")}.`,
+      });
+    }
+  }
+
   return {
     ok: violations.length === 0,
     checkedAt: new Date().toISOString(),
@@ -333,8 +415,8 @@ export function auditPublicDbClean(db: Database.Database): PublicDbAuditReport {
   };
 }
 
-export function assertPublicDbClean(db: Database.Database): PublicDbAuditReport {
-  const report = auditPublicDbClean(db);
+export function assertPublicDbSafe(db: Database.Database): PublicDbAuditReport {
+  const report = verifyPublicDbSafety(db);
   if (!report.ok) {
     const summary = report.violations.map((v) => `- ${v.reason}`).join("\n");
     throw new Error(

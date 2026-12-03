@@ -335,8 +335,8 @@ sqlite3 ${(latest?.fileName ?? "latest.db.gz").replace(/\.gz$/, "")} ".tables"`;
             Public Database Downloads Disabled
           </CardTitle>
           <Subtitle>
-            This instance is running without <Mono>MSX_PUBLIC_DB_MODE=true</Mono>. Raw database snapshots are withheld
-            to protect private accounts, credentials, and non-public workspaces.
+            This instance is not running in Flagship Edition (<Mono>MSX_EDITION=fe</Mono>). Raw database snapshots are
+            withheld to protect private accounts, credentials, and non-public workspaces.
           </Subtitle>
         </Card>
       )}

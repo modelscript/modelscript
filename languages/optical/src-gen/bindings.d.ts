@@ -1460,19 +1460,25 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 9,
-  DeckToken = 10,
-  DeckKeyword = 11,
-  START = 12,
-  _START = 12,
-  DeckNumber = 15,
-  DeckString = 16,
-  DeckIdentifier = 17,
-  DeckPunct = 18,
+  Document = 13,
+  JsonValue = 14,
+  JsonObject = 15,
+  JsonPair = 16,
+  JsonArray = 17,
+  JsonBoolean = 18,
+  START = 19,
+  _START = 19,
+  JsonString = 25,
+  JsonNumber = 26,
+  JsonNull = 28,
   EOF = 1023,
 }
 
 export declare enum FieldId {
+  Key = 1,
+  key = 1,
+  Value = 2,
+  value = 2,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1484,30 +1490,38 @@ export interface DocumentNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Document;
 }
 export declare function isDocument(node: SyntaxNode | null | undefined): node is DocumentNode;
-export interface DeckTokenNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckToken;
+export interface JsonValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonValue;
 }
-export declare function isDeckToken(node: SyntaxNode | null | undefined): node is DeckTokenNode;
-export interface DeckKeywordNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckKeyword;
+export declare function isJsonValue(node: SyntaxNode | null | undefined): node is JsonValueNode;
+export interface JsonObjectNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonObject;
 }
-export declare function isDeckKeyword(node: SyntaxNode | null | undefined): node is DeckKeywordNode;
-export interface DeckNumberNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckNumber;
+export declare function isJsonObject(node: SyntaxNode | null | undefined): node is JsonObjectNode;
+export interface JsonPairNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonPair;
 }
-export declare function isDeckNumber(node: SyntaxNode | null | undefined): node is DeckNumberNode;
-export interface DeckStringNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckString;
+export declare function isJsonPair(node: SyntaxNode | null | undefined): node is JsonPairNode;
+export interface JsonArrayNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonArray;
 }
-export declare function isDeckString(node: SyntaxNode | null | undefined): node is DeckStringNode;
-export interface DeckIdentifierNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckIdentifier;
+export declare function isJsonArray(node: SyntaxNode | null | undefined): node is JsonArrayNode;
+export interface JsonBooleanNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonBoolean;
 }
-export declare function isDeckIdentifier(node: SyntaxNode | null | undefined): node is DeckIdentifierNode;
-export interface DeckPunctNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.DeckPunct;
+export declare function isJsonBoolean(node: SyntaxNode | null | undefined): node is JsonBooleanNode;
+export interface JsonStringNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonString;
 }
-export declare function isDeckPunct(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+export declare function isJsonString(node: SyntaxNode | null | undefined): node is JsonStringNode;
+export interface JsonNumberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonNumber;
+}
+export declare function isJsonNumber(node: SyntaxNode | null | undefined): node is JsonNumberNode;
+export interface JsonNullNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonNull;
+}
+export declare function isJsonNull(node: SyntaxNode | null | undefined): node is JsonNullNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1516,34 +1530,48 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DocumentNode;
   };
-  export const DeckToken: {
+  export const JsonValue: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+    is(node: SyntaxNode | null | undefined): node is JsonValueNode;
   };
-  export const DeckKeyword: {
+  export const JsonObject: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckKeywordNode;
+    is(node: SyntaxNode | null | undefined): node is JsonObjectNode;
   };
-  export const DeckNumber: {
+  export const JsonPair: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckNumberNode;
+    is(node: SyntaxNode | null | undefined): node is JsonPairNode;
+    key(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    keyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
-  export const DeckString: {
+  export const JsonArray: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckStringNode;
+    is(node: SyntaxNode | null | undefined): node is JsonArrayNode;
   };
-  export const DeckIdentifier: {
+  export const JsonBoolean: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckIdentifierNode;
+    is(node: SyntaxNode | null | undefined): node is JsonBooleanNode;
   };
-  export const DeckPunct: {
+  export const JsonString: {
     readonly typeId: number;
     readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is DeckPunctNode;
+    is(node: SyntaxNode | null | undefined): node is JsonStringNode;
+  };
+  export const JsonNumber: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonNumberNode;
+  };
+  export const JsonNull: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonNullNode;
   };
 }

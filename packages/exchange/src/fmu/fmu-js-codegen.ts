@@ -67,7 +67,7 @@ function exprToJs(dae: DAEBuilder, id: number): string {
       return `${mappedName}(${args.join(", ")})`;
     }
     case ExprKind.Der: {
-      const inner = dae.getExprLeft(id);
+      const inner = dae.getExprData1(id);
       if (inner >= 0 && dae.getExprKind(inner) === ExprKind.Name) {
         const innerName = dae.interner.resolve(dae.getExprData1(inner));
         return varToJs(`der(${innerName})`);
@@ -75,7 +75,7 @@ function exprToJs(dae: DAEBuilder, id: number): string {
       return "0.0";
     }
     case ExprKind.Pre: {
-      const inner = dae.getExprLeft(id);
+      const inner = dae.getExprData1(id);
       return exprToJs(dae, inner);
     }
     case ExprKind.IfElse: {
@@ -153,7 +153,7 @@ function generateModelJs(_id: string, nVars: number, nStates: number, dae: DAEBu
       const name = dae.interner.resolve(dae.getExprData1(lhs));
       lines.push(`    ${varToJs(name)} = ${exprToJs(dae, rhs)};`);
     } else if (dae.getExprKind(lhs) === ExprKind.Der) {
-      const inner = dae.getExprLeft(lhs);
+      const inner = dae.getExprData1(lhs);
       if (inner >= 0 && dae.getExprKind(inner) === ExprKind.Name) {
         const innerName = dae.interner.resolve(dae.getExprData1(inner));
         lines.push(`    ${varToJs(`der(${innerName})`)} = ${exprToJs(dae, rhs)};`);

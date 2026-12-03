@@ -14,6 +14,7 @@ import type {
   Hec2RawCard,
   Hec2UnitSystem,
 } from "../types.js";
+import { extractHec2LinesViaWasm } from "./wasm-loader.js";
 
 const VALID_CARD_CODES = new Set([
   "T1",
@@ -150,7 +151,7 @@ function fieldVal(fields: Array<number | null>, index0: number): number | undefi
  * Parses a complete USACE HEC-2 Water Surface Profiles card deck into a structured `Hec2Deck`.
  */
 export function parseHec2Deck(text: string): Hec2Deck {
-  const lines = text.split(/\r?\n/);
+  const lines = extractHec2LinesViaWasm(text);
 
   const titles: string[] = [];
   const jobCards: Hec2RawCard[] = [];
@@ -177,10 +178,7 @@ export function parseHec2Deck(text: string): Hec2Deck {
   let pendingBridge: Hec2BridgeData | undefined;
   let currentXs: Hec2CrossSection | undefined;
 
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i] ?? "";
-    const lineNum = i + 1;
-
+  for (const { lineNum, rawLine } of lines) {
     if (rawLine.trim().length === 0) continue;
 
     // Comment cards: "C " or "C" alone or "*" or "!" in column 1

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { linearLineToText } from "@modelscript/dsl";
 import type { CurveStandard, SELRelaySettings, SettingsGroup, TransformerRatios } from "../types.js";
+import { parseSelJsonValue, parseSelLinearLines } from "./wasm-loader.js";
 
 /**
  * Strips wrapping quotes and trims whitespace.
@@ -16,7 +18,7 @@ function cleanVal(str: string): string {
  * Parses SEL ASCII settings dumps (.rcf, .sel, .txt).
  */
 export function parseSELAscii(content: string): SELRelaySettings {
-  const lines = content.split(/\r?\n/);
+  const lines = parseSelLinearLines(content);
 
   let relayType = "SEL-411L";
   let relayId = "";
@@ -44,8 +46,8 @@ export function parseSELAscii(content: string): SELRelaySettings {
   const globalEquations: Record<string, string> = {};
 
   for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i]?.trim();
-    if (!rawLine || rawLine.startsWith("#") || rawLine.startsWith("//") || rawLine.startsWith("*")) {
+    const rawLine = linearLineToText(lines[i]!);
+    if (!rawLine || rawLine.startsWith("*")) {
       continue;
     }
 
@@ -307,7 +309,7 @@ export function parseSELAscii(content: string): SELRelaySettings {
  * Parses JSON SEL settings representation (.json, .rdb).
  */
 export function parseSELJson(jsonStr: string): SELRelaySettings {
-  const parsed = JSON.parse(jsonStr) as Record<string, unknown>;
+  const parsed = parseSelJsonValue(jsonStr);
 
   const relayType = typeof parsed["relayType"] === "string" ? parsed["relayType"] : "SEL-411L";
   const relayId = typeof parsed["relayId"] === "string" ? parsed["relayId"] : "SEL_RELAY_1";

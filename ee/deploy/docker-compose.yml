@@ -51,10 +51,20 @@ services:
       - TRUST_PROXY=true
       - DATA_DIR=/app/apps/api/data
       - DB_PATH=/app/apps/api/data/modelscript.db
-      - STORAGE_DIR=/app/apps/api/data/libraries
+      - STORAGE_DIR=/app/apps/api/storage
       - GEOIP_DB_PATH=/app/apps/api/data/GeoLite2-City.mmdb
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:8080}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a cryptographically strong secret}
+      - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:?Set AUDIT_HMAC_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}
+      - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:-}
+      - OIDC_ISSUER_URL=${OIDC_ISSUER_URL:-}
+      - OIDC_CLIENT_ID=${OIDC_CLIENT_ID:-}
+      - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
+      - OIDC_REDIRECT_URI=${OIDC_REDIRECT_URI:-}
+      - HPC_BACKEND=${HPC_BACKEND:-}
+      - SLURM_REST_URL=${SLURM_REST_URL:-}
+      - SLURM_USER=${SLURM_USER:-}
+      - SLURM_JWT_TOKEN=${SLURM_JWT_TOKEN:-}
       - ADMIN_INIT_USERNAME=${ADMIN_INIT_USERNAME:-admin}
       - ADMIN_INIT_PASSWORD=${ADMIN_INIT_PASSWORD:-}
       - EMBED_FRAME_ANCESTORS=${EMBED_FRAME_ANCESTORS:-'self'}
@@ -86,7 +96,7 @@ services:
       start_period: 10s
 
   hpc-worker:
-    image: ghcr.io/modelscript/hpc-worker:0.1.0
+    image: ghcr.io/modelscript/hpc-worker:${IMAGE_TAG:-latest}
     profiles:
       - appliance-hpc
     container_name: modelscript-hpc-worker
@@ -122,7 +132,7 @@ networks:
   # and remove the host `ports:` mapping).
   appliance-net:
     driver: bridge
-    internal: true
+    # internal: true
 
 volumes:
   appliance-data:

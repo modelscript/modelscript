@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { CursorState, IndexedDataset, ViewportRange } from "@modelscript/simulate/charts";
+import type { EnsembleResult } from "@modelscript/simulate";
+import type {
+  ChartVerificationLimit,
+  CursorState,
+  EnsembleDisplayMode,
+  IndexedDataset,
+  ViewportRange,
+} from "@modelscript/simulate/charts";
 import React, { useCallback, useMemo } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { IndexedCanvasPlot } from "../../../internal/IndexedCanvasPlot";
@@ -22,6 +29,10 @@ export interface TrajectoryChartProps {
   activeVariables: string[];
   selectedVariables: string[];
   sweepResults?: { value: number; y: number[][] }[] | null | undefined;
+  ensembleResult?: EnsembleResult | null | undefined;
+  ensembleDisplayMode?: EnsembleDisplayMode | undefined;
+  syncedTime?: number | null | undefined;
+  onSelectTime?: ((time: number) => void) | undefined;
   baselineData: Record<string, number | string>[] | null;
   pinnedRunLabels?: string[] | undefined;
   colors: string[];
@@ -94,12 +105,17 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
     activeVariables,
     selectedVariables,
     sweepResults,
+    ensembleResult,
+    ensembleDisplayMode = "bands",
+    syncedTime,
+    onSelectTime,
     baselineData,
     pinnedRunLabels,
     colors,
     onChartClick,
   }) => {
     const useCanvas =
+      Boolean(ensembleResult) ||
       renderEngine === "canvas" ||
       (renderEngine !== "svg" &&
         (mergedChartData.length > 1500 ||
@@ -111,7 +127,18 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
       const seriesColors: Record<string, string> = {};
       for (const v of activeVariables) {
         const baseColor = colors[Math.max(0, selectedVariables.indexOf(v)) % colors.length] ?? "#38bdf8";
-        if (sweepResults && sweepResults.length > 0) {
+        if (ensembleResult && ensembleDisplayMode !== "curves") {
+          keys.push(v);
+          seriesColors[v] = baseColor;
+          if (ensembleResult.sampleTraces) {
+            for (const tr of ensembleResult.sampleTraces) {
+              if (!tr.isOutlier) continue;
+              const oKey = `${v} [${tr.label}]`;
+              keys.push(oKey);
+              seriesColors[oKey] = "#ef4444";
+            }
+          }
+        } else if (sweepResults && sweepResults.length > 0) {
           sweepResults.forEach((sweep, j) => {
             const key = `${v} (${sweep.value})`;
             keys.push(key);
@@ -132,10 +159,49 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
         }
       }
       return { keys, seriesColors };
-    }, [activeVariables, selectedVariables, colors, sweepResults, isComparingBaseline, pinnedRunLabels, baselineData]);
+    }, [
+      activeVariables,
+      selectedVariables,
+      colors,
+      ensembleResult,
+      ensembleDisplayMode,
+      sweepResults,
+      isComparingBaseline,
+      pinnedRunLabels,
+      baselineData,
+    ]);
 
     const canvasDataset = useMemo<IndexedDataset | null>(() => {
-      if (!useCanvas || mergedChartData.length === 0) return null;
+      if (!useCanvas) return null;
+
+      if (ensembleResult && ensembleResult.t.length > 0 && xAxisVar === "time") {
+        const xVals = [...ensembleResult.t];
+        const series: Array<{ name: string; values: number[] }> = [];
+        for (const v of activeVariables) {
+          const nomVals = ensembleResult.nominal[v];
+          if (nomVals) {
+            series.push({ name: v, values: [...nomVals] });
+          }
+          if (ensembleResult.sampleTraces) {
+            for (const tr of ensembleResult.sampleTraces) {
+              if (ensembleDisplayMode !== "curves" && !tr.isOutlier) continue;
+              const trVals = tr.values[v];
+              if (trVals) {
+                const key = `${v} [${tr.label}]`;
+                series.push({ name: key, values: [...trVals] });
+              }
+            }
+          }
+        }
+        return {
+          sourceFormat: "simulation",
+          indexAxis: { key: "time", label: "time", unit: "s", inverted: false },
+          indexValues: xVals,
+          series,
+        };
+      }
+
+      if (mergedChartData.length === 0) return null;
       const xVals = new Array<number>(mergedChartData.length);
       const seriesValues = canvasDataKeys.keys.map(() => new Array<number>(mergedChartData.length));
       const includeXVarSeries = xAxisVar !== "time" && !canvasDataKeys.keys.includes(xAxisVar);
@@ -168,7 +234,73 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
         indexValues: xVals,
         series,
       };
-    }, [useCanvas, mergedChartData, canvasDataKeys.keys, xAxisVar]);
+    }, [
+      useCanvas,
+      ensembleResult,
+      ensembleDisplayMode,
+      activeVariables,
+      mergedChartData,
+      canvasDataKeys.keys,
+      xAxisVar,
+    ]);
+
+    const ensembleOverlayProps = useMemo(() => {
+      if (!ensembleResult) return undefined;
+      const verificationLimits: ChartVerificationLimit[] = (ensembleResult.breaches ?? []).map((b) => ({
+        variable: b.variable,
+        value: b.limit,
+        label: `${b.direction === "min" ? "min" : "max"}: ${Number(b.limit.toPrecision(4))}`,
+        violated: true,
+        direction: b.direction,
+      }));
+
+      let marginalSamplesAtCursor: Record<string, number[]> | undefined;
+      if (
+        ensembleResult.mode === "monte-carlo" &&
+        cursorMode &&
+        cursor1Time !== null &&
+        ensembleResult.sampleTraces &&
+        ensembleResult.t.length > 0
+      ) {
+        let bestIdx = 0;
+        let bestDt = Infinity;
+        for (let i = 0; i < ensembleResult.t.length; i++) {
+          const dt = Math.abs(ensembleResult.t[i]! - cursor1Time);
+          if (dt < bestDt) {
+            bestDt = dt;
+            bestIdx = i;
+          }
+        }
+        marginalSamplesAtCursor = {};
+        for (const v of activeVariables) {
+          const vals: number[] = [];
+          for (const tr of ensembleResult.sampleTraces) {
+            const val = tr.values[v]?.[bestIdx];
+            if (typeof val === "number" && Number.isFinite(val)) vals.push(val);
+          }
+          if (vals.length >= 4) marginalSamplesAtCursor[v] = vals;
+        }
+      }
+
+      return {
+        bands: ensembleDisplayMode === "curves" ? undefined : ensembleResult.bands,
+        densityGrids: ensembleDisplayMode === "density" ? ensembleResult.densityGrids : undefined,
+        verificationLimits,
+        ensembleDisplayMode,
+        cursorTime: syncedTime ?? undefined,
+        marginalSamplesAtCursor,
+      };
+    }, [ensembleResult, ensembleDisplayMode, syncedTime, cursorMode, cursor1Time, activeVariables]);
+
+    const handleCanvasCursorWithSync = useCallback(
+      (cursors: CursorState) => {
+        onCursorUpdate?.(cursors);
+        if (typeof cursors.c1 === "number" && Number.isFinite(cursors.c1)) {
+          onSelectTime?.(cursors.c1);
+        }
+      },
+      [onCursorUpdate, onSelectTime],
+    );
 
     const explicitYRange = useMemo<[number, number] | undefined>(() => {
       if (yDomainOverride && typeof yDomainOverride[0] === "number" && typeof yDomainOverride[1] === "number") {
@@ -325,9 +457,9 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
               viewport={viewport}
               cursors={cursorMode ? { c1: cursor1Time, c2: cursor2Time } : undefined}
               onViewportChange={onViewportChange}
-              onCursorUpdate={onCursorUpdate}
+              onCursorUpdate={handleCanvasCursorWithSync}
               overlay={{
-                visibleSeries: canvasDataKeys.keys,
+                visibleSeries: canvasDataset.series.map((s) => s.name),
                 normalize: isNormalized,
                 logScale: isLogScale,
                 rightAxisSeries: rightAxisVariables,
@@ -335,6 +467,7 @@ export const TrajectoryChart: React.FC<TrajectoryChartProps> = React.memo(
                 seriesColors: canvasDataKeys.seriesColors,
                 yTitle: isNormalized ? "Normalized (0-100%)" : undefined,
                 rightYTitle: rightAxisVariables?.length ? rightAxisVariables.slice(0, 2).join(", ") : undefined,
+                ...ensembleOverlayProps,
               }}
               crossplot={
                 isCrossplot

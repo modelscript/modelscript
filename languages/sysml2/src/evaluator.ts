@@ -17,17 +17,45 @@
  */
 
 export type SysML2BinaryOp =
-  "implies" | "or" | "xor" | "and" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/" | "%" | "^";
+  "implies" | "or" | "xor" | "and" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "+" | "-" | "*" | "/" | "%" | "^" | "??";
+
+export interface SysML2NamedArg {
+  name?: string | undefined;
+  value: SysML2ExprAst;
+}
 
 export type SysML2ExprAst =
-  | { kind: "NumberLiteral"; value: number }
+  | { kind: "NumberLiteral"; value: number; raw?: string | undefined }
   | { kind: "BooleanLiteral"; value: boolean }
   | { kind: "StringLiteral"; value: string }
+  | { kind: "NullLiteral" }
   | { kind: "Identifier"; name: string }
   | { kind: "UnaryExpr"; op: "not" | "-" | "+"; operand: SysML2ExprAst }
   | { kind: "BinaryExpr"; op: SysML2BinaryOp; left: SysML2ExprAst; right: SysML2ExprAst }
   | { kind: "ConditionalExpr"; condition: SysML2ExprAst; thenExpr: SysML2ExprAst; elseExpr: SysML2ExprAst }
-  | { kind: "CallExpr"; callee: string; args: SysML2ExprAst[] };
+  | { kind: "CallExpr"; callee: string; args: SysML2ExprAst[]; namedArgs?: SysML2NamedArg[] | undefined }
+  | { kind: "QuantityExpr"; expr: SysML2ExprAst; unitText: string }
+  | { kind: "SequenceExpr"; items: SysML2ExprAst[] }
+  | { kind: "RangeExpr"; start: SysML2ExprAst; end: SysML2ExprAst }
+  | { kind: "LambdaExpr"; params: string[]; body: SysML2ExprAst }
+  | {
+      kind: "ArrowExpr";
+      target: SysML2ExprAst;
+      fn: string;
+      lambda?: Extract<SysML2ExprAst, { kind: "LambdaExpr" }> | undefined;
+      args?: SysML2ExprAst[] | undefined;
+    }
+  | { kind: "MemberExpr"; target: SysML2ExprAst; member: string }
+  | { kind: "IndexExpr"; target: SysML2ExprAst; index: SysML2ExprAst }
+  | { kind: "NewExpr"; typeName: string; args: SysML2NamedArg[] }
+  | {
+      kind: "TypeOpExpr";
+      op: "istype" | "hastype" | "as" | "meta" | "@" | "@@";
+      expr: SysML2ExprAst;
+      targetType: string;
+    };
+
+export type ConstraintVerdict = "satisfied" | "violated" | "undecided";
 
 export interface AtomicComparisonConstraint {
   lhs: string;
@@ -41,13 +69,38 @@ export interface AtomicComparisonConstraint {
 
 export interface EvaluatedConstraintOutcome {
   satisfied: boolean;
-  /** Quantitative robustness margin (> 0 satisfied, < 0 violated). */
+  verdict: ConstraintVerdict;
+  undecidedReason?: string | undefined;
+  /** Quantitative robustness margin (> 0 satisfied, < 0 violated, 0 when undecided). */
   margin: number;
   value: number | boolean | string;
+  exactValue?: SysML2Value | undefined;
   violatedAtoms: string[];
 }
 
+import { type QueryDB, Rational } from "@modelscript/runtime";
 import { type SysmlExprToken, tokenizeSysmlExpressionCst, unwrapSysmlConstraintBodyCst } from "./cst-utils.js";
+import { computeExactUnitScale } from "./dimensions.js";
+import {
+  addSysML2Values,
+  compareSysML2Values,
+  divSysML2Values,
+  formatSysML2Value,
+  fromJsNumber,
+  fromNumberLiteralText,
+  makeUndecided,
+  modSysML2Values,
+  mulSysML2Values,
+  negSysML2Value,
+  normalizeNumericScalar,
+  powSysML2Values,
+  projectToLegacyScalar,
+  subSysML2Values,
+  type SysML2Value,
+  toJsNumber,
+  toRational,
+  unwrapSingletonSequence,
+} from "./exact-value.js";
 
 /**
  * Strips outer `require constraint { ... }` or `assert constraint name { ... }` wrappers
@@ -61,12 +114,12 @@ export function unwrapConstraintBody(rawText: string): string {
  * Parses a SysML v2 boolean/arithmetic expression string into a typed `SysML2ExprAst`
  * using the native WebAssembly GLR parser (`@modelscript/sysml2/parser`).
  */
-export function parseSysML2Expression(exprText: string): SysML2ExprAst {
+export function parseSysML2Expression(exprText: string, kermlMode = false): SysML2ExprAst {
   const cleaned = unwrapConstraintBody(exprText);
-  const tokens: SysmlExprToken[] = tokenizeSysmlExpressionCst(cleaned);
+  const tokens: SysmlExprToken[] = tokenizeSysmlExpressionCst(cleaned, kermlMode);
   let pos = 0;
 
-  const peek = (): SysmlExprToken => tokens[pos] ?? tokens[tokens.length - 1]!;
+  const peek = (offset = 0): SysmlExprToken => tokens[pos + offset] ?? tokens[tokens.length - 1]!;
   const next = (): SysmlExprToken => {
     const t = peek();
     if (pos < tokens.length - 1) pos++;
@@ -104,8 +157,8 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
 
   function parseOr(): SysML2ExprAst {
     let left = parseAnd();
-    while (peek().text === "or" || peek().text === "xor") {
-      const op = next().text as "or" | "xor";
+    while (peek().text === "or" || peek().text === "xor" || peek().text === "??") {
+      const op = next().text as "or" | "xor" | "??";
       const right = parseAnd();
       left = { kind: "BinaryExpr", op, left, right };
     }
@@ -130,7 +183,7 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
   }
 
   function parseComparison(): SysML2ExprAst {
-    let left = parseAdditive();
+    let left = parseTypeOp();
     while (
       peek().text === "<=" ||
       peek().text === ">=" ||
@@ -140,8 +193,37 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
       peek().text === ">"
     ) {
       const op = next().text as "<=" | ">=" | "==" | "!=" | "<" | ">";
-      const right = parseAdditive();
+      const right = parseTypeOp();
       left = { kind: "BinaryExpr", op, left, right };
+    }
+    return left;
+  }
+
+  function parseTypeOp(): SysML2ExprAst {
+    let left = parseRange();
+    while (
+      kermlMode &&
+      peek().type === "op" &&
+      (peek().text === "istype" ||
+        peek().text === "hastype" ||
+        peek().text === "as" ||
+        peek().text === "meta" ||
+        peek().text === "@" ||
+        peek().text === "@@")
+    ) {
+      const op = next().text as "istype" | "hastype" | "as" | "meta" | "@" | "@@";
+      const targetTok = peek().type === "ident" ? next().text : formatSysML2Expr(parseRange());
+      left = { kind: "TypeOpExpr", op, expr: left, targetType: targetTok };
+    }
+    return left;
+  }
+
+  function parseRange(): SysML2ExprAst {
+    const left = parseAdditive();
+    if (kermlMode && peek().type === "op" && peek().text === "..") {
+      next();
+      const right = parseAdditive();
+      return { kind: "RangeExpr", start: left, end: right };
     }
     return left;
   }
@@ -185,14 +267,126 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
     if (match("not")) {
       return { kind: "UnaryExpr", op: "not", operand: parseUnary() };
     }
-    return parsePrimary();
+    return parsePostfix();
+  }
+
+  function parseCallArguments(): { args: SysML2ExprAst[]; namedArgs: SysML2NamedArg[] } {
+    const args: SysML2ExprAst[] = [];
+    const namedArgs: SysML2NamedArg[] = [];
+    while (peek().type !== "eof" && peek().text !== ")") {
+      if (kermlMode && peek().type === "ident" && peek(1).type === "op" && peek(1).text === "=") {
+        const argName = next().text;
+        next(); // consume '='
+        const val = parseImplies();
+        args.push(val);
+        namedArgs.push({ name: argName, value: val });
+      } else {
+        const val = parseImplies();
+        args.push(val);
+        namedArgs.push({ value: val });
+      }
+      if (!match(",")) break;
+    }
+    match(")");
+    return { args, namedArgs };
+  }
+
+  function parseLambdaBlock(): Extract<SysML2ExprAst, { kind: "LambdaExpr" }> {
+    match("{");
+    const params: string[] = [];
+    while (peek().type === "ident" && peek().text === "in") {
+      next();
+      if (peek().type === "ident") {
+        params.push(next().text);
+      }
+      if (peek().text === ":") {
+        next();
+        if (peek().type === "ident") next(); // skip optional param type
+      }
+      if (!match(";")) {
+        match(",");
+      }
+    }
+    const body = parseImplies();
+    match(";");
+    match("}");
+    return { kind: "LambdaExpr", params, body };
+  }
+
+  function readBracketTokensAsText(): { tokens: SysmlExprToken[]; raw: string } {
+    const inner: SysmlExprToken[] = [];
+    let depth = 1;
+    while (peek().type !== "eof" && depth > 0) {
+      const t = next();
+      if (t.text === "[") depth++;
+      else if (t.text === "]") {
+        depth--;
+        if (depth === 0) break;
+      }
+      inner.push(t);
+    }
+    const raw = inner
+      .map((t) => t.text)
+      .join(" ")
+      .replace(/\s*([*/^()])\s*/g, "$1");
+    return { tokens: inner, raw };
+  }
+
+  function parsePostfix(): SysML2ExprAst {
+    let expr = parsePrimary();
+    while (kermlMode) {
+      if (peek().type === "punct" && peek().text === "[") {
+        next();
+        const { tokens: innerToks, raw } = readBracketTokensAsText();
+        // Heuristic: numeric index if single number and not a unit name, else QuantityExpr
+        if (
+          innerToks.length === 1 &&
+          innerToks[0]!.type === "number" &&
+          expr.kind !== "NumberLiteral" &&
+          expr.kind !== "UnaryExpr"
+        ) {
+          expr = {
+            kind: "IndexExpr",
+            target: expr,
+            index: { kind: "NumberLiteral", value: Number(innerToks[0]!.text), raw: innerToks[0]!.text },
+          };
+        } else {
+          expr = { kind: "QuantityExpr", expr, unitText: raw };
+        }
+        continue;
+      }
+      if (peek().type === "op" && peek().text === "->") {
+        next();
+        const fnTok = peek().type === "ident" ? next().text : "identity";
+        if (peek().text === "{") {
+          const lambda = parseLambdaBlock();
+          expr = { kind: "ArrowExpr", target: expr, fn: fnTok, lambda };
+        } else if (match("(")) {
+          const { args } = parseCallArguments();
+          expr = { kind: "ArrowExpr", target: expr, fn: fnTok, args };
+        } else {
+          expr = { kind: "ArrowExpr", target: expr, fn: fnTok };
+        }
+        continue;
+      }
+      if (peek().type === "punct" && peek().text === ".") {
+        next();
+        if (peek().type === "ident") {
+          const member = next().text;
+          expr = { kind: "MemberExpr", target: expr, member };
+          continue;
+        }
+      }
+      break;
+    }
+    return expr;
   }
 
   function parsePrimary(): SysML2ExprAst {
     const tok = peek();
     if (tok.type === "number") {
       next();
-      return { kind: "NumberLiteral", value: Number(tok.text) };
+      return { kind: "NumberLiteral", value: Number(tok.text), raw: tok.text };
     }
     if (tok.type === "string") {
       next();
@@ -206,6 +400,17 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
       if (tok.text === "false" || tok.text === "FALSE") {
         return { kind: "BooleanLiteral", value: false };
       }
+      if (kermlMode && tok.text === "null") {
+        return { kind: "NullLiteral" };
+      }
+      if (kermlMode && tok.text === "new" && peek().type === "ident") {
+        const typeName = next().text;
+        let namedArgs: SysML2NamedArg[] = [];
+        if (match("(")) {
+          namedArgs = parseCallArguments().namedArgs;
+        }
+        return { kind: "NewExpr", typeName, args: namedArgs };
+      }
       if (tok.text === "if") {
         const cond = parseImplies();
         if (peek().text === "then") next();
@@ -215,26 +420,39 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
         return { kind: "ConditionalExpr", condition: cond, thenExpr, elseExpr };
       }
       if (match("(")) {
-        const args: SysML2ExprAst[] = [];
-        while (peek().type !== "eof" && peek().text !== ")") {
-          args.push(parseImplies());
-          if (!match(",")) break;
-        }
-        match(")");
-        return { kind: "CallExpr", callee: tok.text, args };
+        const { args, namedArgs } = parseCallArguments();
+        return { kind: "CallExpr", callee: tok.text, args, ...(kermlMode ? { namedArgs } : {}) };
       }
       return { kind: "Identifier", name: tok.text };
     }
     if (match("(")) {
-      const inner = parseImplies();
+      if (kermlMode && peek().text === ")") {
+        next();
+        return { kind: "SequenceExpr", items: [] };
+      }
+      const first = parseImplies();
+      if (kermlMode && peek().text === ",") {
+        const items: SysML2ExprAst[] = [first];
+        while (match(",")) {
+          if (peek().text === ")") break;
+          items.push(parseImplies());
+        }
+        match(")");
+        return { kind: "SequenceExpr", items };
+      }
       match(")");
-      return inner;
+      return first;
     }
     next();
-    return { kind: "NumberLiteral", value: 0 };
+    return { kind: "NumberLiteral", value: 0, raw: "0" };
   }
 
   return parseImplies();
+}
+
+/** Parses a full KerML/SysML v2 expression preserving quantity brackets, sequences, ranges, and lambdas. */
+export function parseKermlExpression(exprText: string): SysML2ExprAst {
+  return parseSysML2Expression(exprText, true);
 }
 
 /**
@@ -243,11 +461,13 @@ export function parseSysML2Expression(exprText: string): SysML2ExprAst {
 export function formatSysML2Expr(ast: SysML2ExprAst): string {
   switch (ast.kind) {
     case "NumberLiteral":
-      return String(ast.value);
+      return ast.raw ?? String(ast.value);
     case "BooleanLiteral":
       return String(ast.value);
     case "StringLiteral":
       return `"${ast.value}"`;
+    case "NullLiteral":
+      return "null";
     case "Identifier":
       return ast.name;
     case "UnaryExpr":
@@ -257,7 +477,30 @@ export function formatSysML2Expr(ast: SysML2ExprAst): string {
     case "ConditionalExpr":
       return `if ${formatSysML2Expr(ast.condition)} then ${formatSysML2Expr(ast.thenExpr)} else ${formatSysML2Expr(ast.elseExpr)}`;
     case "CallExpr":
+      if (ast.namedArgs && ast.namedArgs.some((a) => a.name)) {
+        return `${ast.callee}(${ast.namedArgs.map((a) => (a.name ? `${a.name} = ${formatSysML2Expr(a.value)}` : formatSysML2Expr(a.value))).join(", ")})`;
+      }
       return `${ast.callee}(${ast.args.map(formatSysML2Expr).join(", ")})`;
+    case "QuantityExpr":
+      return `${formatSysML2Expr(ast.expr)} [${ast.unitText}]`;
+    case "SequenceExpr":
+      return `(${ast.items.map(formatSysML2Expr).join(", ")})`;
+    case "RangeExpr":
+      return `${formatSysML2Expr(ast.start)}..${formatSysML2Expr(ast.end)}`;
+    case "LambdaExpr":
+      return `{ ${ast.params.map((p) => `in ${p}; `).join("")}${formatSysML2Expr(ast.body)} }`;
+    case "ArrowExpr":
+      if (ast.lambda) return `${formatSysML2Expr(ast.target)}->${ast.fn} ${formatSysML2Expr(ast.lambda)}`;
+      if (ast.args) return `${formatSysML2Expr(ast.target)}->${ast.fn}(${ast.args.map(formatSysML2Expr).join(", ")})`;
+      return `${formatSysML2Expr(ast.target)}->${ast.fn}`;
+    case "MemberExpr":
+      return `${formatSysML2Expr(ast.target)}.${ast.member}`;
+    case "IndexExpr":
+      return `${formatSysML2Expr(ast.target)}[${formatSysML2Expr(ast.index)}]`;
+    case "NewExpr":
+      return `new ${ast.typeName}(${ast.args.map((a) => (a.name ? `${a.name} = ${formatSysML2Expr(a.value)}` : formatSysML2Expr(a.value))).join(", ")})`;
+    case "TypeOpExpr":
+      return `${formatSysML2Expr(ast.expr)} ${ast.op} ${ast.targetType}`;
   }
 }
 
@@ -268,9 +511,25 @@ export function sysmlAstSome(ast: SysML2ExprAst, predicate: (node: SysML2ExprAst
   if (predicate(ast)) return true;
   switch (ast.kind) {
     case "UnaryExpr":
-      return sysmlAstSome(ast.operand, predicate);
+    case "QuantityExpr":
+    case "MemberExpr":
+    case "TypeOpExpr":
+      return sysmlAstSome(
+        ast.kind === "UnaryExpr"
+          ? ast.operand
+          : ast.kind === "QuantityExpr"
+            ? ast.expr
+            : ast.kind === "MemberExpr"
+              ? ast.target
+              : ast.expr,
+        predicate,
+      );
     case "BinaryExpr":
       return sysmlAstSome(ast.left, predicate) || sysmlAstSome(ast.right, predicate);
+    case "RangeExpr":
+      return sysmlAstSome(ast.start, predicate) || sysmlAstSome(ast.end, predicate);
+    case "IndexExpr":
+      return sysmlAstSome(ast.target, predicate) || sysmlAstSome(ast.index, predicate);
     case "ConditionalExpr":
       return (
         sysmlAstSome(ast.condition, predicate) ||
@@ -279,6 +538,18 @@ export function sysmlAstSome(ast: SysML2ExprAst, predicate: (node: SysML2ExprAst
       );
     case "CallExpr":
       return ast.args.some((a) => sysmlAstSome(a, predicate));
+    case "SequenceExpr":
+      return ast.items.some((i) => sysmlAstSome(i, predicate));
+    case "LambdaExpr":
+      return sysmlAstSome(ast.body, predicate);
+    case "ArrowExpr":
+      return (
+        sysmlAstSome(ast.target, predicate) ||
+        (ast.lambda ? sysmlAstSome(ast.lambda, predicate) : false) ||
+        (ast.args ? ast.args.some((a) => sysmlAstSome(a, predicate)) : false)
+      );
+    case "NewExpr":
+      return ast.args.some((a) => sysmlAstSome(a.value, predicate));
     default:
       return false;
   }
@@ -301,6 +572,31 @@ export function collectExpressionIdentifiers(node: SysML2ExprAst, out = new Set<
     collectExpressionIdentifiers(node.elseExpr, out);
   } else if (node.kind === "CallExpr") {
     for (const a of node.args) collectExpressionIdentifiers(a, out);
+  } else if (node.kind === "QuantityExpr" || node.kind === "TypeOpExpr") {
+    collectExpressionIdentifiers(node.expr, out);
+  } else if (node.kind === "MemberExpr") {
+    collectExpressionIdentifiers(node.target, out);
+  } else if (node.kind === "IndexExpr") {
+    collectExpressionIdentifiers(node.target, out);
+    collectExpressionIdentifiers(node.index, out);
+  } else if (node.kind === "SequenceExpr") {
+    for (const item of node.items) collectExpressionIdentifiers(item, out);
+  } else if (node.kind === "RangeExpr") {
+    collectExpressionIdentifiers(node.start, out);
+    collectExpressionIdentifiers(node.end, out);
+  } else if (node.kind === "LambdaExpr") {
+    const inner = collectExpressionIdentifiers(node.body, new Set());
+    for (const id of inner) {
+      if (!node.params.includes(id)) out.add(id);
+    }
+  } else if (node.kind === "ArrowExpr") {
+    collectExpressionIdentifiers(node.target, out);
+    if (node.lambda) collectExpressionIdentifiers(node.lambda, out);
+    if (node.args) {
+      for (const a of node.args) collectExpressionIdentifiers(a, out);
+    }
+  } else if (node.kind === "NewExpr") {
+    for (const a of node.args) collectExpressionIdentifiers(a.value, out);
   }
   return out;
 }
@@ -343,16 +639,76 @@ export function rewriteExpressionIdentifiers(
         kind: "CallExpr",
         callee: node.callee,
         args: node.args.map((a) => rewriteExpressionIdentifiers(a, renames)),
+        ...(node.namedArgs
+          ? {
+              namedArgs: node.namedArgs.map((a) => ({
+                ...a,
+                value: rewriteExpressionIdentifiers(a.value, renames),
+              })),
+            }
+          : {}),
       };
+    case "QuantityExpr":
+      return { ...node, expr: rewriteExpressionIdentifiers(node.expr, renames) };
+    case "SequenceExpr":
+      return { kind: "SequenceExpr", items: node.items.map((i) => rewriteExpressionIdentifiers(i, renames)) };
+    case "RangeExpr":
+      return {
+        kind: "RangeExpr",
+        start: rewriteExpressionIdentifiers(node.start, renames),
+        end: rewriteExpressionIdentifiers(node.end, renames),
+      };
+    case "MemberExpr":
+      return { ...node, target: rewriteExpressionIdentifiers(node.target, renames) };
+    case "IndexExpr":
+      return {
+        kind: "IndexExpr",
+        target: rewriteExpressionIdentifiers(node.target, renames),
+        index: rewriteExpressionIdentifiers(node.index, renames),
+      };
+    case "LambdaExpr": {
+      const filtered = renames.filter(([src]) => !node.params.includes(src));
+      return { ...node, body: rewriteExpressionIdentifiers(node.body, filtered) };
+    }
+    case "ArrowExpr":
+      return {
+        ...node,
+        target: rewriteExpressionIdentifiers(node.target, renames),
+        ...(node.lambda
+          ? {
+              lambda: rewriteExpressionIdentifiers(node.lambda, renames) as Extract<
+                SysML2ExprAst,
+                { kind: "LambdaExpr" }
+              >,
+            }
+          : {}),
+        ...(node.args ? { args: node.args.map((a) => rewriteExpressionIdentifiers(a, renames)) } : {}),
+      };
+    case "NewExpr":
+      return {
+        ...node,
+        args: node.args.map((a) => ({ ...a, value: rewriteExpressionIdentifiers(a.value, renames) })),
+      };
+    case "TypeOpExpr":
+      return { ...node, expr: rewriteExpressionIdentifiers(node.expr, renames) };
     default:
       return node;
   }
 }
 
-function resolveIdentifierInEnv(
-  name: string,
-  env: Readonly<Record<string, number | boolean | string>>,
-): number | boolean | string | undefined {
+export type SysML2Env = Readonly<Record<string, number | boolean | string | SysML2Value>>;
+
+function resolveValueInEnv(name: string, env: SysML2Env): SysML2Value | undefined {
+  const raw = resolveIdentifierInEnv(name, env);
+  if (raw === undefined) return undefined;
+  if (typeof raw === "object" && raw !== null && "kind" in raw) return raw;
+  if (typeof raw === "boolean") return { kind: "boolean", value: raw };
+  if (typeof raw === "string") return { kind: "string", value: raw };
+  if (typeof raw === "number") return fromJsNumber(raw);
+  return undefined;
+}
+
+function resolveIdentifierInEnv(name: string, env: SysML2Env): number | boolean | string | SysML2Value | undefined {
   if (name in env) return env[name];
   // Fallback: try unqualified leaf name (`sled.mass` -> `mass`) or vice-versa
   const dotIdx = name.lastIndexOf(".");
@@ -367,14 +723,428 @@ function resolveIdentifierInEnv(
   return undefined;
 }
 
+function evalBuiltinCallValue(
+  callee: string,
+  args: SysML2Value[],
+  lambda?: { params: string[]; body: SysML2ExprAst },
+  evalWithEnv?: (node: SysML2ExprAst, extra: Record<string, SysML2Value>) => SysML2Value,
+): SysML2Value {
+  const calleeIdx = callee.lastIndexOf("::");
+  const fnName = (calleeIdx !== -1 ? callee.slice(calleeIdx + 2) : callee).toLowerCase();
+
+  // Lambda-bodied sequence control functions
+  if (lambda && evalWithEnv && args.length >= 1) {
+    const seqVal = args[0]!;
+    if (seqVal.kind === "undecided") return seqVal;
+    const items = seqVal.kind === "sequence" ? seqVal.items : [seqVal];
+    const paramName = lambda.params[0] ?? "x";
+    if (fnName === "select" || fnName === "reject") {
+      const kept: SysML2Value[] = [];
+      for (const item of items) {
+        const res = unwrapSingletonSequence(evalWithEnv(lambda.body, { [paramName]: item }));
+        if (res.kind === "undecided") return res;
+        if (res.kind !== "boolean") {
+          return makeUndecided("unsupported_construct", `${fnName} predicate did not evaluate to Boolean`);
+        }
+        if ((fnName === "select" && res.value) || (fnName === "reject" && !res.value)) {
+          kept.push(item);
+        }
+      }
+      return { kind: "sequence", items: kept };
+    }
+    if (fnName === "collect") {
+      return {
+        kind: "sequence",
+        items: items.map((item) => evalWithEnv(lambda.body, { [paramName]: item })),
+      };
+    }
+    if (fnName === "forall") {
+      let hasUndecided: SysML2Value | null = null;
+      for (const item of items) {
+        const res = unwrapSingletonSequence(evalWithEnv(lambda.body, { [paramName]: item }));
+        if (res.kind === "boolean" && !res.value) return { kind: "boolean", value: false };
+        if (res.kind === "undecided") hasUndecided = res;
+      }
+      return hasUndecided ?? { kind: "boolean", value: true };
+    }
+    if (fnName === "exists") {
+      let hasUndecided: SysML2Value | null = null;
+      for (const item of items) {
+        const res = unwrapSingletonSequence(evalWithEnv(lambda.body, { [paramName]: item }));
+        if (res.kind === "boolean" && res.value) return { kind: "boolean", value: true };
+        if (res.kind === "undecided") hasUndecided = res;
+      }
+      return hasUndecided ?? { kind: "boolean", value: false };
+    }
+    if (fnName === "reduce") {
+      if (items.length === 0) return { kind: "sequence", items: [] };
+      const p1 = lambda.params[0] ?? "acc";
+      const p2 = lambda.params[1] ?? "x";
+      let acc = items[0]!;
+      for (let i = 1; i < items.length; i++) {
+        acc = evalWithEnv(lambda.body, { [p1]: acc, [p2]: items[i]! });
+        if (acc.kind === "undecided") return acc;
+      }
+      return acc;
+    }
+  }
+
+  // Sequence aggregations
+  const flatItems = (v: SysML2Value): readonly SysML2Value[] => (v.kind === "sequence" ? v.items : [v]);
+  if (fnName === "sum") {
+    const items = args.length === 1 ? flatItems(args[0]!) : args;
+    if (items.length === 0) return { kind: "integer", value: 0n };
+    let acc = items[0]!;
+    for (let i = 1; i < items.length; i++) acc = addSysML2Values(acc, items[i]!);
+    return acc;
+  }
+  if (fnName === "product") {
+    const items = args.length === 1 ? flatItems(args[0]!) : args;
+    if (items.length === 0) return { kind: "integer", value: 1n };
+    let acc = items[0]!;
+    for (let i = 1; i < items.length; i++) acc = mulSysML2Values(acc, items[i]!);
+    return acc;
+  }
+  if (fnName === "size") {
+    const arg = args[0];
+    if (!arg) return { kind: "integer", value: 0n };
+    if (arg.kind === "undecided") return arg;
+    return { kind: "integer", value: BigInt(arg.kind === "sequence" ? arg.items.length : 1) };
+  }
+  if (fnName === "isempty") {
+    const arg = args[0];
+    if (!arg) return { kind: "boolean", value: true };
+    if (arg.kind === "undecided") return arg;
+    return { kind: "boolean", value: arg.kind === "sequence" ? arg.items.length === 0 : false };
+  }
+  if (fnName === "notempty") {
+    const arg = args[0];
+    if (!arg) return { kind: "boolean", value: false };
+    if (arg.kind === "undecided") return arg;
+    return { kind: "boolean", value: arg.kind === "sequence" ? arg.items.length > 0 : true };
+  }
+  if (fnName === "tostring") {
+    const arg = args[0];
+    if (!arg) return { kind: "string", value: "" };
+    if (arg.kind === "undecided") return arg;
+    return { kind: "string", value: arg.kind === "string" ? arg.value : formatSysML2Value(arg) };
+  }
+
+  for (const a of args) {
+    if (a.kind === "undecided") return a;
+  }
+
+  if (fnName === "min" || fnName === "max") {
+    const items = args.length === 1 && args[0]!.kind === "sequence" ? args[0]!.items : args;
+    if (items.length === 0) return { kind: "sequence", items: [] };
+    let best = items[0]!;
+    for (let i = 1; i < items.length; i++) {
+      const cmp = compareSysML2Values(fnName === "min" ? "<" : ">", items[i]!, best);
+      if (cmp.verdict === "undecided") return makeUndecided("unsupported_construct", cmp.reason ?? "Incomparable");
+      if (cmp.verdict === "satisfied") best = items[i]!;
+    }
+    return best;
+  }
+
+  if (fnName === "abs") {
+    const a = args[0];
+    if (!a) return makeUndecided("unsupported_construct", "abs() requires an argument");
+    if (a.kind === "integer") return { kind: "integer", value: a.value < 0n ? -a.value : a.value };
+    if (a.kind === "rational") return { kind: "rational", value: a.value.abs() };
+    if (a.kind === "approx") return { kind: "approx", value: Math.abs(a.value) };
+    if (a.kind === "quantity") {
+      return {
+        ...a,
+        magnitude: typeof a.magnitude === "number" ? Math.abs(a.magnitude) : a.magnitude.abs(),
+      };
+    }
+  }
+
+  if (fnName === "floor" || fnName === "ceil" || fnName === "round" || fnName === "sign") {
+    const a = args[0];
+    if (!a) return makeUndecided("unsupported_construct", `${fnName}() requires an argument`);
+    const r = toRational(a);
+    if (r) {
+      if (fnName === "floor") return { kind: "integer", value: r.floor() };
+      if (fnName === "ceil") return { kind: "integer", value: r.ceil() };
+      if (fnName === "sign") return { kind: "integer", value: r.isPositive() ? 1n : r.isNegative() ? -1n : 0n };
+      const half = new Rational(1n, 2n, true);
+      const fl = r.floor();
+      const frac = r.frac();
+      return { kind: "integer", value: frac.cmp(half) >= 0 ? fl + 1n : fl };
+    }
+  }
+
+  const x = args[0] ? (toJsNumber(args[0]) ?? Number.NaN) : 0;
+  const y = args[1] ? (toJsNumber(args[1]) ?? Number.NaN) : 0;
+  switch (fnName) {
+    case "sqrt": {
+      const r = args[0] ? toRational(args[0]) : null;
+      if (r && !r.isNegative()) {
+        const sn = Math.round(Math.sqrt(Number(r.num)));
+        const sd = Math.round(Math.sqrt(Number(r.den)));
+        if (BigInt(sn) * BigInt(sn) === r.num && BigInt(sd) * BigInt(sd) === r.den) {
+          return normalizeNumericScalar(new Rational(BigInt(sn), BigInt(sd)));
+        }
+      }
+      return { kind: "approx", value: Math.sqrt(x) };
+    }
+    case "pow":
+      return powSysML2Values(args[0] ?? { kind: "integer", value: 0n }, args[1] ?? { kind: "integer", value: 1n });
+    case "sin":
+      return { kind: "approx", value: Math.sin(x) };
+    case "cos":
+      return { kind: "approx", value: Math.cos(x) };
+    case "tan":
+      return { kind: "approx", value: Math.tan(x) };
+    case "asin":
+      return { kind: "approx", value: Math.asin(x) };
+    case "acos":
+      return { kind: "approx", value: Math.acos(x) };
+    case "atan":
+      return { kind: "approx", value: Math.atan(x) };
+    case "atan2":
+      return { kind: "approx", value: Math.atan2(x, y) };
+    case "exp":
+      return { kind: "approx", value: Math.exp(x) };
+    case "ln":
+    case "log":
+      return { kind: "approx", value: Math.log(x) };
+    case "floor":
+      return fromJsNumber(Math.floor(x));
+    case "ceil":
+      return fromJsNumber(Math.ceil(x));
+    case "round":
+      return fromJsNumber(Math.round(x));
+    case "sign":
+      return fromJsNumber(Math.sign(x));
+    default:
+      return makeUndecided("unsupported_construct", `Unknown function '${callee}'`);
+  }
+}
+
 /**
- * Evaluates a `SysML2ExprAst` or expression string within `env`.
+ * Evaluates a `SysML2ExprAst` or expression string into an exact `SysML2Value`
+ * using exact Rational/BigInt arithmetic, unit conversion, and 3-valued soundness.
+ */
+export function evaluateSysML2Value(
+  exprOrAst: string | SysML2ExprAst,
+  env: SysML2Env = {},
+  options?: { db?: QueryDB | undefined; kermlMode?: boolean | undefined },
+): SysML2Value {
+  const ast = typeof exprOrAst === "string" ? parseSysML2Expression(exprOrAst, options?.kermlMode ?? true) : exprOrAst;
+
+  const evalNode = (node: SysML2ExprAst, localEnv: SysML2Env): SysML2Value => {
+    switch (node.kind) {
+      case "NumberLiteral":
+        return node.raw ? fromNumberLiteralText(node.raw) : fromJsNumber(node.value);
+      case "BooleanLiteral":
+        return { kind: "boolean", value: node.value };
+      case "StringLiteral":
+        return { kind: "string", value: node.value };
+      case "NullLiteral":
+        return { kind: "sequence", items: [] };
+      case "Identifier": {
+        const resolved = resolveValueInEnv(node.name, localEnv);
+        return resolved ?? makeUndecided("unbound_feature", `Unbound feature '${node.name}'`, node.name);
+      }
+      case "UnaryExpr": {
+        const val = unwrapSingletonSequence(evalNode(node.operand, localEnv));
+        if (node.op === "not") {
+          if (val.kind === "undecided") return val;
+          if (val.kind === "boolean") return { kind: "boolean", value: !val.value };
+          return makeUndecided("unsupported_construct", `Cannot negate non-boolean '${val.kind}'`);
+        }
+        if (node.op === "-") return negSysML2Value(val);
+        return val;
+      }
+      case "ConditionalExpr": {
+        const cond = unwrapSingletonSequence(evalNode(node.condition, localEnv));
+        if (cond.kind === "undecided") return cond;
+        if (cond.kind !== "boolean") {
+          return makeUndecided("unsupported_construct", `Condition evaluated to non-boolean '${cond.kind}'`);
+        }
+        return cond.value ? evalNode(node.thenExpr, localEnv) : evalNode(node.elseExpr, localEnv);
+      }
+      case "QuantityExpr": {
+        const mag = unwrapSingletonSequence(evalNode(node.expr, localEnv));
+        if (mag.kind === "undecided") return mag;
+        const unitInfo = computeExactUnitScale(node.unitText, options?.db);
+        if (!unitInfo) {
+          return makeUndecided("unsupported_construct", `Unknown measurement unit '${node.unitText}'`);
+        }
+        const rat = toRational(mag);
+        const num = rat ?? toJsNumber(mag);
+        if (num === null) {
+          return makeUndecided("unsupported_construct", `Quantity magnitude must be numeric, got '${mag.kind}'`);
+        }
+        return {
+          kind: "quantity",
+          magnitude: num,
+          dimension: unitInfo.dimension,
+          scale: unitInfo.scale,
+          unitDisplay: unitInfo.display,
+        };
+      }
+      case "SequenceExpr":
+        return { kind: "sequence", items: node.items.map((i) => evalNode(i, localEnv)) };
+      case "RangeExpr": {
+        const sVal = unwrapSingletonSequence(evalNode(node.start, localEnv));
+        const eVal = unwrapSingletonSequence(evalNode(node.end, localEnv));
+        if (sVal.kind === "undecided") return sVal;
+        if (eVal.kind === "undecided") return eVal;
+        if (sVal.kind !== "integer" || eVal.kind !== "integer") {
+          return makeUndecided("unsupported_construct", "Range bounds must be integers");
+        }
+        const diff = eVal.value - sVal.value;
+        if (diff > 10_000n) {
+          return makeUndecided("unsupported_construct", "Range exceeds evaluation limit (10,000 elements)");
+        }
+        const items: SysML2Value[] = [];
+        for (let k = sVal.value; k <= eVal.value; k += 1n) {
+          items.push({ kind: "integer", value: k });
+        }
+        return { kind: "sequence", items };
+      }
+      case "CallExpr": {
+        const argVals = node.args.map((a) => evalNode(a, localEnv));
+        return evalBuiltinCallValue(node.callee, argVals);
+      }
+      case "ArrowExpr": {
+        const targetVal = evalNode(node.target, localEnv);
+        const argVals = (node.args ?? []).map((a) => evalNode(a, localEnv));
+        return evalBuiltinCallValue(node.fn, [targetVal, ...argVals], node.lambda, (body, extra) =>
+          evalNode(body, { ...localEnv, ...extra }),
+        );
+      }
+      case "MemberExpr": {
+        const targetVal = unwrapSingletonSequence(evalNode(node.target, localEnv));
+        if (targetVal.kind === "undecided") return targetVal;
+        if (targetVal.kind === "instance") {
+          return (
+            targetVal.fields.get(node.member) ??
+            makeUndecided("unbound_feature", `Unknown field '${node.member}'`, node.member)
+          );
+        }
+        if (targetVal.kind === "sequence") {
+          return {
+            kind: "sequence",
+            items: targetVal.items.map((item) =>
+              item.kind === "instance"
+                ? (item.fields.get(node.member) ??
+                  makeUndecided("unbound_feature", `Unknown field '${node.member}'`, node.member))
+                : makeUndecided("unsupported_construct", `Cannot access member '.${node.member}' on '${item.kind}'`),
+            ),
+          };
+        }
+        return makeUndecided("unsupported_construct", `Cannot access member '.${node.member}' on '${targetVal.kind}'`);
+      }
+      case "IndexExpr": {
+        const targetVal = evalNode(node.target, localEnv);
+        const idxVal = unwrapSingletonSequence(evalNode(node.index, localEnv));
+        if (targetVal.kind === "undecided") return targetVal;
+        if (idxVal.kind === "undecided") return idxVal;
+        if (idxVal.kind !== "integer") {
+          return makeUndecided("unsupported_construct", "Sequence index must be an integer");
+        }
+        const items = targetVal.kind === "sequence" ? targetVal.items : [targetVal];
+        const idx = Number(idxVal.value) - 1; // KerML indexing is 1-based
+        if (idx < 0 || idx >= items.length) return { kind: "sequence", items: [] };
+        return items[idx]!;
+      }
+      case "BinaryExpr": {
+        if (node.op === "??") {
+          const l = evalNode(node.left, localEnv);
+          if (l.kind === "sequence" && l.items.length === 0) return evalNode(node.right, localEnv);
+          return l;
+        }
+        if (node.op === "and") {
+          const l = unwrapSingletonSequence(evalNode(node.left, localEnv));
+          if (l.kind === "boolean" && !l.value) return { kind: "boolean", value: false };
+          const r = unwrapSingletonSequence(evalNode(node.right, localEnv));
+          if (r.kind === "boolean" && !r.value) return { kind: "boolean", value: false };
+          if (l.kind === "undecided") return l;
+          if (r.kind === "undecided") return r;
+          if (l.kind === "boolean" && r.kind === "boolean") return { kind: "boolean", value: true };
+          return makeUndecided("unsupported_construct", "Logical 'and' requires boolean operands");
+        }
+        if (node.op === "or") {
+          const l = unwrapSingletonSequence(evalNode(node.left, localEnv));
+          if (l.kind === "boolean" && l.value) return { kind: "boolean", value: true };
+          const r = unwrapSingletonSequence(evalNode(node.right, localEnv));
+          if (r.kind === "boolean" && r.value) return { kind: "boolean", value: true };
+          if (l.kind === "undecided") return l;
+          if (r.kind === "undecided") return r;
+          if (l.kind === "boolean" && r.kind === "boolean") return { kind: "boolean", value: false };
+          return makeUndecided("unsupported_construct", "Logical 'or' requires boolean operands");
+        }
+        if (node.op === "xor") {
+          const l = unwrapSingletonSequence(evalNode(node.left, localEnv));
+          if (l.kind === "undecided") return l;
+          const r = unwrapSingletonSequence(evalNode(node.right, localEnv));
+          if (r.kind === "undecided") return r;
+          if (l.kind === "boolean" && r.kind === "boolean") return { kind: "boolean", value: l.value !== r.value };
+          return makeUndecided("unsupported_construct", "Logical 'xor' requires boolean operands");
+        }
+        if (node.op === "implies") {
+          const l = unwrapSingletonSequence(evalNode(node.left, localEnv));
+          if (l.kind === "boolean" && !l.value) return { kind: "boolean", value: true };
+          const r = unwrapSingletonSequence(evalNode(node.right, localEnv));
+          if (r.kind === "boolean" && r.value) return { kind: "boolean", value: true };
+          if (l.kind === "undecided") return l;
+          if (r.kind === "undecided") return r;
+          if (l.kind === "boolean" && r.kind === "boolean") return { kind: "boolean", value: r.value };
+          return makeUndecided("unsupported_construct", "Logical 'implies' requires boolean operands");
+        }
+
+        const lv = evalNode(node.left, localEnv);
+        const rv = evalNode(node.right, localEnv);
+        switch (node.op) {
+          case "+":
+            return addSysML2Values(lv, rv);
+          case "-":
+            return subSysML2Values(lv, rv);
+          case "*":
+            return mulSysML2Values(lv, rv);
+          case "/":
+            return divSysML2Values(lv, rv);
+          case "%":
+            return modSysML2Values(lv, rv);
+          case "^":
+            return powSysML2Values(lv, rv);
+          case "<=":
+          case ">=":
+          case "<":
+          case ">":
+          case "==":
+          case "!=": {
+            const cmp = compareSysML2Values(node.op, lv, rv);
+            if (cmp.verdict === "undecided") {
+              return makeUndecided("unbound_feature", cmp.reason ?? "Indeterminate comparison");
+            }
+            return { kind: "boolean", value: cmp.verdict === "satisfied" };
+          }
+        }
+        return makeUndecided("unsupported_construct", `Unsupported binary operator '${node.op}'`);
+      }
+      case "LambdaExpr":
+      case "NewExpr":
+      case "TypeOpExpr":
+        return makeUndecided("unsupported_construct", `Model-level evaluator required for '${node.kind}'`);
+    }
+  };
+
+  return evalNode(ast, env);
+}
+
+/**
+ * Evaluates a `SysML2ExprAst` or expression string within `env` (legacy IEEE-754 scalar semantics).
  */
 export function evaluateSysML2Expression(
   exprOrAst: string | SysML2ExprAst,
-  env: Readonly<Record<string, number | boolean | string>> = {},
+  env: SysML2Env = {},
 ): number | boolean | string {
-  const ast = typeof exprOrAst === "string" ? parseSysML2Expression(exprOrAst) : exprOrAst;
+  const ast = typeof exprOrAst === "string" ? parseSysML2Expression(exprOrAst, false) : exprOrAst;
 
   switch (ast.kind) {
     case "NumberLiteral":
@@ -385,7 +1155,11 @@ export function evaluateSysML2Expression(
       return ast.value;
     case "Identifier": {
       const resolved = resolveIdentifierInEnv(ast.name, env);
-      return resolved !== undefined ? resolved : Number.NaN;
+      if (resolved === undefined) return Number.NaN;
+      if (typeof resolved === "object" && resolved !== null && "kind" in resolved) {
+        return projectToLegacyScalar(resolved);
+      }
+      return resolved;
     }
     case "UnaryExpr": {
       const val = evaluateSysML2Expression(ast.operand, env);
@@ -467,12 +1241,10 @@ export function evaluateSysML2Expression(
         if (!l) return true;
         return Boolean(evaluateSysML2Expression(ast.right, env));
       }
-
       const lv = evaluateSysML2Expression(ast.left, env);
       const rv = evaluateSysML2Expression(ast.right, env);
       const ln = Number(lv);
       const rn = Number(rv);
-
       switch (ast.op) {
         case "+":
           return typeof lv === "string" || typeof rv === "string" ? `${lv}${rv}` : ln + rn;
@@ -495,16 +1267,19 @@ export function evaluateSysML2Expression(
         case ">":
           return ln > rn;
         case "==":
-          if (typeof lv === "number" && typeof rv === "number") {
-            return Math.abs(ln - rn) <= 1e-9;
-          }
+          if (typeof lv === "number" && typeof rv === "number") return Math.abs(ln - rn) <= 1e-9;
           return lv === rv;
         case "!=":
-          if (typeof lv === "number" && typeof rv === "number") {
-            return Math.abs(ln - rn) > 1e-9;
-          }
+          if (typeof lv === "number" && typeof rv === "number") return Math.abs(ln - rn) > 1e-9;
           return lv !== rv;
+        case "??":
+          return lv;
       }
+      return projectToLegacyScalar(evaluateSysML2Value(ast, env, { kermlMode: true }));
+    }
+    default: {
+      const val = evaluateSysML2Value(ast, env, { kermlMode: true });
+      return projectToLegacyScalar(val);
     }
   }
 }
@@ -521,59 +1296,127 @@ export function evaluateSysML2Expression(
  */
 export function evaluateSysML2Constraint(
   exprOrAst: string | SysML2ExprAst,
-  env: Readonly<Record<string, number | boolean | string>> = {},
+  env: SysML2Env = {},
+  options?: { db?: QueryDB | undefined; kermlMode?: boolean | undefined },
 ): EvaluatedConstraintOutcome {
-  const ast = typeof exprOrAst === "string" ? parseSysML2Expression(exprOrAst) : exprOrAst;
+  const ast = typeof exprOrAst === "string" ? parseSysML2Expression(exprOrAst, options?.kermlMode ?? true) : exprOrAst;
   const violatedAtoms: string[] = [];
 
-  function evalMargin(node: SysML2ExprAst): { sat: boolean; margin: number } {
+  function evalMargin(node: SysML2ExprAst): {
+    verdict: ConstraintVerdict;
+    margin: number;
+    reason?: string | undefined;
+    value?: SysML2Value | undefined;
+  } {
     if (node.kind === "BooleanLiteral") {
-      return { sat: node.value, margin: node.value ? Infinity : -Infinity };
+      return {
+        verdict: node.value ? "satisfied" : "violated",
+        margin: node.value ? Infinity : -Infinity,
+        value: { kind: "boolean", value: node.value },
+      };
     }
     if (node.kind === "Identifier") {
-      const v = resolveIdentifierInEnv(node.name, env);
-      const b = Boolean(v);
-      return { sat: b, margin: b ? 1 : -1 };
+      const v = resolveValueInEnv(node.name, env);
+      if (!v) {
+        return {
+          verdict: "undecided",
+          margin: 0,
+          reason: `Unbound feature '${node.name}'`,
+          value: makeUndecided("unbound_feature", `Unbound feature '${node.name}'`, node.name),
+        };
+      }
+      if (v.kind === "undecided") {
+        return { verdict: "undecided", margin: 0, reason: v.message, value: v };
+      }
+      if (v.kind === "boolean") {
+        return { verdict: v.value ? "satisfied" : "violated", margin: v.value ? 1 : -1, value: v };
+      }
+      const b = Boolean(projectToLegacyScalar(v));
+      return { verdict: b ? "satisfied" : "violated", margin: b ? 1 : -1, value: v };
     }
     if (node.kind === "UnaryExpr" && node.op === "not") {
       const prevLen = violatedAtoms.length;
       const inner = evalMargin(node.operand);
-      const sat = !inner.sat;
+      if (inner.verdict === "undecided") {
+        violatedAtoms.length = prevLen;
+        return { verdict: "undecided", margin: 0, reason: inner.reason };
+      }
+      const verdict: ConstraintVerdict = inner.verdict === "satisfied" ? "violated" : "satisfied";
       violatedAtoms.length = prevLen;
-      if (!sat) violatedAtoms.push(formatSysML2Expr(node));
-      return { sat, margin: -inner.margin };
+      if (verdict === "violated") violatedAtoms.push(formatSysML2Expr(node));
+      return { verdict, margin: -inner.margin };
     }
     if (node.kind === "BinaryExpr") {
       if (node.op === "and") {
         const l = evalMargin(node.left);
         const r = evalMargin(node.right);
-        return { sat: l.sat && r.sat, margin: Math.min(l.margin, r.margin) };
+        if (l.verdict === "violated" || r.verdict === "violated") {
+          const margin =
+            l.verdict === "violated" && r.verdict === "violated"
+              ? Math.min(l.margin, r.margin)
+              : l.verdict === "violated"
+                ? l.margin
+                : r.margin;
+          return { verdict: "violated", margin };
+        }
+        if (l.verdict === "undecided" || r.verdict === "undecided") {
+          return { verdict: "undecided", margin: 0, reason: l.reason ?? r.reason };
+        }
+        return { verdict: "satisfied", margin: Math.min(l.margin, r.margin) };
       }
       if (node.op === "or") {
         const prevLen = violatedAtoms.length;
         const l = evalMargin(node.left);
         const r = evalMargin(node.right);
-        const sat = l.sat || r.sat;
-        if (sat) violatedAtoms.length = prevLen;
-        return { sat, margin: Math.max(l.margin, r.margin) };
+        if (l.verdict === "satisfied" || r.verdict === "satisfied") {
+          violatedAtoms.length = prevLen;
+          const margin =
+            l.verdict === "satisfied" && r.verdict === "satisfied"
+              ? Math.max(l.margin, r.margin)
+              : l.verdict === "satisfied"
+                ? l.margin
+                : r.margin;
+          return { verdict: "satisfied", margin };
+        }
+        if (l.verdict === "undecided" || r.verdict === "undecided") {
+          return { verdict: "undecided", margin: 0, reason: l.reason ?? r.reason };
+        }
+        return { verdict: "violated", margin: Math.max(l.margin, r.margin) };
       }
       if (node.op === "xor") {
         const prevLen = violatedAtoms.length;
         const l = evalMargin(node.left);
         const r = evalMargin(node.right);
-        const sat = l.sat !== r.sat;
+        if (l.verdict === "undecided" || r.verdict === "undecided") {
+          violatedAtoms.length = prevLen;
+          return { verdict: "undecided", margin: 0, reason: l.reason ?? r.reason };
+        }
+        const sat = (l.verdict === "satisfied") !== (r.verdict === "satisfied");
         if (sat) violatedAtoms.length = prevLen;
-        return { sat, margin: sat ? Math.abs(l.margin - r.margin) || 1 : -1 };
+        return {
+          verdict: sat ? "satisfied" : "violated",
+          margin: sat ? Math.abs(l.margin - r.margin) || 1 : -1,
+        };
       }
       if (node.op === "implies") {
         const prevLen = violatedAtoms.length;
         const l = evalMargin(node.left);
         const r = evalMargin(node.right);
-        const sat = !l.sat || r.sat;
-        if (sat) {
+        if (l.verdict === "violated") {
           violatedAtoms.length = prevLen;
+          const margin = r.verdict === "undecided" ? -l.margin : Math.max(-l.margin, r.margin);
+          return { verdict: "satisfied", margin };
         }
-        return { sat, margin: Math.max(-l.margin, r.margin) };
+        if (r.verdict === "satisfied") {
+          violatedAtoms.length = prevLen;
+          const margin = l.verdict === "undecided" ? r.margin : Math.max(-l.margin, r.margin);
+          return { verdict: "satisfied", margin };
+        }
+        if (l.verdict === "undecided" || r.verdict === "undecided") {
+          violatedAtoms.length = prevLen;
+          return { verdict: "undecided", margin: 0, reason: l.reason ?? r.reason };
+        }
+        return { verdict: "violated", margin: Math.max(-l.margin, r.margin) };
       }
 
       if (
@@ -584,59 +1427,40 @@ export function evaluateSysML2Constraint(
         node.op === "==" ||
         node.op === "!="
       ) {
-        const lv = evaluateSysML2Expression(node.left, env);
-        const rv = evaluateSysML2Expression(node.right, env);
-        const ln = Number(lv);
-        const rn = Number(rv);
-        if (Number.isNaN(ln) || Number.isNaN(rn)) {
-          const eqSat = node.op === "==" ? lv === rv : node.op === "!=" ? lv !== rv : false;
-          if (!eqSat) violatedAtoms.push(formatSysML2Expr(node));
-          return { sat: eqSat, margin: eqSat ? 0 : -1 };
-        }
-        let margin = 0;
-        let sat = false;
-        switch (node.op) {
-          case "<=":
-            margin = rn - ln;
-            sat = margin >= -1e-9;
-            break;
-          case "<":
-            margin = rn - ln;
-            sat = margin > 0;
-            break;
-          case ">=":
-            margin = ln - rn;
-            sat = margin >= -1e-9;
-            break;
-          case ">":
-            margin = ln - rn;
-            sat = margin > 0;
-            break;
-          case "==":
-            margin = -Math.abs(ln - rn);
-            sat = Math.abs(ln - rn) <= 1e-9;
-            break;
-          case "!=":
-            margin = Math.abs(ln - rn);
-            sat = margin > 1e-9;
-            break;
-        }
-        if (!sat) violatedAtoms.push(formatSysML2Expr(node));
-        return { sat, margin };
+        const lv = evaluateSysML2Value(node.left, env, options);
+        const rv = evaluateSysML2Value(node.right, env, options);
+        const cmp = compareSysML2Values(node.op, lv, rv);
+        if (cmp.verdict === "violated") violatedAtoms.push(formatSysML2Expr(node));
+        return {
+          verdict: cmp.verdict,
+          margin: cmp.margin,
+          ...(cmp.reason ? { reason: cmp.reason } : {}),
+        };
       }
     }
 
-    const v = evaluateSysML2Expression(node, env);
-    const sat = Boolean(v);
+    const v = unwrapSingletonSequence(evaluateSysML2Value(node, env, options));
+    if (v.kind === "undecided") {
+      return { verdict: "undecided", margin: 0, reason: v.message, value: v };
+    }
+    if (v.kind === "boolean") {
+      if (!v.value) violatedAtoms.push(formatSysML2Expr(node));
+      return { verdict: v.value ? "satisfied" : "violated", margin: v.value ? 1 : -1, value: v };
+    }
+    const sat = Boolean(projectToLegacyScalar(v));
     if (!sat) violatedAtoms.push(formatSysML2Expr(node));
-    return { sat, margin: sat ? 1 : -1 };
+    return { verdict: sat ? "satisfied" : "violated", margin: sat ? 1 : -1, value: v };
   }
 
-  const { sat, margin } = evalMargin(ast);
+  const res = evalMargin(ast);
+  const satisfied = res.verdict === "satisfied";
   return {
-    satisfied: sat,
-    margin,
-    value: sat,
+    satisfied,
+    verdict: res.verdict,
+    ...(res.reason ? { undecidedReason: res.reason } : {}),
+    margin: res.margin,
+    value: res.verdict === "undecided" ? "undecided" : satisfied,
+    ...(res.value ? { exactValue: res.value } : {}),
     violatedAtoms,
   };
 }

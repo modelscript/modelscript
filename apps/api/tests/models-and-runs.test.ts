@@ -15,7 +15,7 @@ process.env["NODE_ENV"] = "test";
 import type { FormalModelEvalReport } from "@modelscript/runtime";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
-import { trainingRunsAndModelRegistryMigration } from "../src/migrations/0011_training_runs_and_model_registry.js";
+import { baselineMigration } from "../src/migrations/0001_baseline.js";
 import { SqliteMigrationRunner } from "../src/migrations/runner.js";
 import { modelsRouter, runsRouter, verifyPromotionAttestationEd25519 } from "../src/routes/models-and-runs.js";
 
@@ -71,7 +71,7 @@ test("Model Registry, Live Training Runs Telemetry, Formal-Proof-Gated Promotion
 
   // Apply migration 0011 directly so this test is self-contained before app.ts/index.ts wiring
   const migrationRunner = new SqliteMigrationRunner(db.db);
-  migrationRunner.runPendingSync([trainingRunsAndModelRegistryMigration]);
+  migrationRunner.runPendingSync([baselineMigration]);
 
   setAuthDatabase(db);
 

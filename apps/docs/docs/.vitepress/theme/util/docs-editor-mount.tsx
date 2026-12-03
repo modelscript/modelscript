@@ -2,12 +2,14 @@
 
 import { EditorHostProvider, registerEditorLanguageUi, type EditorHostAdapter } from "@modelscript/editor";
 import ModelScriptEditor from "@modelscript/editor/workbench/ModelScriptEditor";
+import { uint8ArrayToBase64 } from "@modelscript/editor/workbench/util/file-drop-utils";
 import {
   didChange,
   didClose,
   didOpen,
   getOpenedDocumentText,
   getOpenedDocumentUris,
+  importFmuArchive,
   verifyAllInLsp,
 } from "@modelscript/editor/workbench/util/lsp-bridge";
 import {
@@ -57,7 +59,7 @@ export interface DocsEditorMountProps {
   editorKey?: string | number | undefined;
   simulateTriggerCount?: number | undefined;
   onCodeChange?: ((code: string) => void) | undefined;
-  onUpdateProjectFile?: ((fileName: string, content: string) => void) | undefined;
+  onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
   onDialectChange?: ((dialect: string) => void) | undefined;
   onActiveViewChange?: ((view: string) => void) | undefined;
@@ -393,6 +395,8 @@ export interface SharedLspDiagnostic {
   message: string;
   data?: unknown;
 }
+
+export { importFmuArchive, uint8ArrayToBase64 };
 
 export async function ensureSharedDocsLsp(initialLang = "modelica", lspBasePath?: string) {
   const { setActiveEditorLspHostConfig } = await import("@modelscript/editor");

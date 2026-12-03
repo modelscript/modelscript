@@ -42,141 +42,14 @@ import type {
   KiCadVia,
   KiCadWire,
   KiCadZone,
-  SExprAtom,
   SExprList,
-  SExprNode,
 } from "../types.js";
+import { parseKiCadSExprViaWasm } from "./wasm-loader.js";
 
-// ── S-Expression Tokenizer & Parser ──
+// ── S-Expression Parser (WASM GLR + Zero-Allocation Linear CST) ──
 
 export function parseKiCadSExpr(source: string): { roots: SExprList[]; diagnostics: KiCadDiagnostic[] } {
-  const diagnostics: KiCadDiagnostic[] = [];
-  const roots: SExprList[] = [];
-  const stack: { list: SExprList; hasHead: boolean }[] = [];
-  const len = source.length;
-  let i = 0;
-
-  const pushNode = (node: SExprNode) => {
-    if (stack.length === 0) {
-      if (node.kind === "list") {
-        roots.push(node);
-      } else {
-        diagnostics.push({
-          code: "K1001",
-          severity: "error",
-          message: `Unexpected top-level atom '${node.value}' outside S-expression.`,
-          span: node.span,
-        });
-      }
-      return;
-    }
-    const top = stack[stack.length - 1]!;
-    if (!top.hasHead && node.kind === "atom") {
-      top.list.head = node.value;
-      top.hasHead = true;
-    } else {
-      top.list.items.push(node);
-    }
-  };
-
-  while (i < len) {
-    const ch = source.charCodeAt(i);
-    // Skip whitespace
-    if (ch === 32 || ch === 9 || ch === 10 || ch === 13) {
-      i++;
-      continue;
-    }
-    // Open paren '('
-    if (ch === 40) {
-      const list: SExprList = { kind: "list", head: "", items: [], span: { startOffset: i, endOffset: i + 1 } };
-      stack.push({ list, hasHead: false });
-      i++;
-      continue;
-    }
-    // Close paren ')'
-    if (ch === 41) {
-      if (stack.length === 0) {
-        diagnostics.push({
-          code: "K1001",
-          severity: "error",
-          message: "Unexpected closing parenthesis ')'.",
-          span: { startOffset: i, endOffset: i + 1 },
-        });
-        i++;
-        continue;
-      }
-      const finished = stack.pop()!;
-      finished.list.span.endOffset = i + 1;
-      pushNode(finished.list);
-      i++;
-      continue;
-    }
-    // Quoted string "..."
-    if (ch === 34) {
-      const start = i;
-      i++;
-      let out = "";
-      let closed = false;
-      while (i < len) {
-        const c = source.charCodeAt(i);
-        if (c === 92 && i + 1 < len) {
-          const next = source[i + 1]!;
-          if (next === "n") out += "\n";
-          else if (next === "r") out += "\r";
-          else if (next === "t") out += "\t";
-          else out += next;
-          i += 2;
-          continue;
-        }
-        if (c === 34) {
-          closed = true;
-          i++;
-          break;
-        }
-        out += source[i]!;
-        i++;
-      }
-      if (!closed) {
-        diagnostics.push({
-          code: "K1001",
-          severity: "error",
-          message: "Unterminated string literal.",
-          span: { startOffset: start, endOffset: i },
-        });
-      }
-      const atom: SExprAtom = { kind: "atom", value: out, quoted: true, span: { startOffset: start, endOffset: i } };
-      pushNode(atom);
-      continue;
-    }
-    // Unquoted atom
-    const start = i;
-    while (i < len) {
-      const c = source.charCodeAt(i);
-      if (c === 32 || c === 9 || c === 10 || c === 13 || c === 40 || c === 41 || c === 34) break;
-      i++;
-    }
-    const atom: SExprAtom = {
-      kind: "atom",
-      value: source.slice(start, i),
-      quoted: false,
-      span: { startOffset: start, endOffset: i },
-    };
-    pushNode(atom);
-  }
-
-  while (stack.length > 0) {
-    const unclosed = stack.pop()!;
-    unclosed.list.span.endOffset = len;
-    diagnostics.push({
-      code: "K1001",
-      severity: "error",
-      message: `Unclosed S-expression '(${unclosed.list.head}'.`,
-      span: unclosed.list.span,
-    });
-    if (stack.length === 0) roots.push(unclosed.list);
-  }
-
-  return { roots, diagnostics };
+  return parseKiCadSExprViaWasm(source);
 }
 
 // ── S-Expr Navigation Helpers ──

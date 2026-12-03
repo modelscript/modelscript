@@ -5,6 +5,7 @@ import { Router as createRouter, type NextFunction, type Request, type Response,
 import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
+import { isEnterpriseEditionActive } from "../../ee-loader.js";
 import { isAccountBlocked, JWT_SECRET, optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
@@ -91,7 +92,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         mailerConfigured,
         oauthProviders,
         oidcEnabled: defaultOidcService.isConfigured(),
-        publicDbMode: isPublicDbModeEnabled(),
+        edition: isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce",
         passwordAuthEnabled: !isPublicDbModeEnabled(),
       });
     } catch (err: unknown) {

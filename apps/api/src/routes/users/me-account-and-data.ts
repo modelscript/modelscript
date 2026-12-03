@@ -12,6 +12,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { ArchiveQueue, defaultArchiveQueue } from "../../services/archive-queue.js";
 import type { FederationWorker } from "../../services/federation-worker.js";
 import { gatherUserDataBundle, generateUserArchiveZip } from "../../services/user-archive.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { verifyTotpCode } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
@@ -1575,6 +1576,10 @@ export function createMeAccountAndDataRouter(
         return;
       }
 
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "In-database moderation appeals are disabled in Public-Database Mode." });
+        return;
+      }
       const report = database.createContentReport(user.id, {
         postId: typeof postId === "number" ? postId : undefined,
         targetUserId: user.id,

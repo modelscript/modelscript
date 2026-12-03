@@ -45,8 +45,8 @@ test("RLVR Hub SQLite migration 0018, SQL persistence across app reopens, and /b
     try {
       const migRow = db.db
         .prepare(`SELECT name FROM _modelscript_migrations WHERE name = ?`)
-        .get("0018_rlvr_hub_tables") as { name?: string } | undefined;
-      assert.equal(migRow?.name, "0018_rlvr_hub_tables");
+        .get("0001_baseline_schema") as { name?: string } | undefined;
+      assert.equal(migRow?.name, "0001_baseline_schema");
 
       const tables = db.db
         .prepare(

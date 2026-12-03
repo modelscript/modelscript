@@ -13,6 +13,7 @@ import {
   parseAdfToMarkdown,
 } from "../services/integrations/jira-connector.js";
 import type { LibraryStorage } from "../storage.js";
+import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 
 function verifyGitHubSignature(secret: string, signature: string | undefined, payload: string): boolean {
   if (!signature) return false;
@@ -30,6 +31,14 @@ function verifyGitHubSignature(secret: string, signature: string | undefined, pa
 
 export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, storage?: LibraryStorage): Router {
   const router = createRouter();
+
+  router.use((_req, res, next) => {
+    if (isPublicDbModeEnabled()) {
+      res.status(403).json({ error: "Repository webhooks are disabled in Public-Database Mode." });
+      return;
+    }
+    next();
+  });
 
   /**
    * POST /api/v1/webhooks/incoming/jira

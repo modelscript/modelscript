@@ -1460,23 +1460,32 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 16,
-  Element = 17,
-  TagHead = 18,
-  EmptyTag = 19,
-  StartTag = 20,
-  CloseTag = 21,
-  Attribute = 22,
-  Text = 23,
-  START = 24,
-  _START = 24,
-  XmlName = 30,
-  AttrValue = 31,
-  TextChunk = 32,
-  CData = 34,
-  COMMENT = 35,
-  PROCESSINGINSTRUCTION = 36,
-  PROCESSING_INSTRUCTION = 36,
+  Document = 27,
+  Element = 28,
+  TagHead = 29,
+  EmptyTag = 30,
+  StartTag = 31,
+  CloseTag = 32,
+  Attribute = 33,
+  AttrValue = 34,
+  Text = 35,
+  JsonValue = 36,
+  JsonObject = 37,
+  JsonPair = 38,
+  JsonArray = 39,
+  JsonBoolean = 40,
+  START = 41,
+  _START = 41,
+  XmlName = 49,
+  TextChunk = 51,
+  CData = 53,
+  COMMENT = 54,
+  PROCESSINGINSTRUCTION = 55,
+  PROCESSING_INSTRUCTION = 55,
+  JsonString = 61,
+  JsonNumber = 62,
+  JsonNull = 64,
+  SingleQuotedAttr = 65,
   EOF = 1023,
 }
 
@@ -1493,6 +1502,8 @@ export declare enum FieldId {
   attr = 5,
   Value = 6,
   value = 6,
+  Key = 7,
+  key = 7,
 }
 
 /** Strips quotes from parser token strings (e.g. '"der"' -> 'der', '":' -> ':') */
@@ -1528,18 +1539,38 @@ export interface AttributeNode extends SyntaxNode {
   readonly typeId: SyntaxKind.Attribute;
 }
 export declare function isAttribute(node: SyntaxNode | null | undefined): node is AttributeNode;
-export interface TextNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.Text;
-}
-export declare function isText(node: SyntaxNode | null | undefined): node is TextNode;
-export interface XmlNameNode extends SyntaxNode {
-  readonly typeId: SyntaxKind.XmlName;
-}
-export declare function isXmlName(node: SyntaxNode | null | undefined): node is XmlNameNode;
 export interface AttrValueNode extends SyntaxNode {
   readonly typeId: SyntaxKind.AttrValue;
 }
 export declare function isAttrValue(node: SyntaxNode | null | undefined): node is AttrValueNode;
+export interface TextNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.Text;
+}
+export declare function isText(node: SyntaxNode | null | undefined): node is TextNode;
+export interface JsonValueNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonValue;
+}
+export declare function isJsonValue(node: SyntaxNode | null | undefined): node is JsonValueNode;
+export interface JsonObjectNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonObject;
+}
+export declare function isJsonObject(node: SyntaxNode | null | undefined): node is JsonObjectNode;
+export interface JsonPairNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonPair;
+}
+export declare function isJsonPair(node: SyntaxNode | null | undefined): node is JsonPairNode;
+export interface JsonArrayNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonArray;
+}
+export declare function isJsonArray(node: SyntaxNode | null | undefined): node is JsonArrayNode;
+export interface JsonBooleanNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonBoolean;
+}
+export declare function isJsonBoolean(node: SyntaxNode | null | undefined): node is JsonBooleanNode;
+export interface XmlNameNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.XmlName;
+}
+export declare function isXmlName(node: SyntaxNode | null | undefined): node is XmlNameNode;
 export interface TextChunkNode extends SyntaxNode {
   readonly typeId: SyntaxKind.TextChunk;
 }
@@ -1556,6 +1587,22 @@ export interface PROCESSINGINSTRUCTIONNode extends SyntaxNode {
   readonly typeId: SyntaxKind.PROCESSINGINSTRUCTION;
 }
 export declare function isPROCESSINGINSTRUCTION(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
+export interface JsonStringNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonString;
+}
+export declare function isJsonString(node: SyntaxNode | null | undefined): node is JsonStringNode;
+export interface JsonNumberNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonNumber;
+}
+export declare function isJsonNumber(node: SyntaxNode | null | undefined): node is JsonNumberNode;
+export interface JsonNullNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.JsonNull;
+}
+export declare function isJsonNull(node: SyntaxNode | null | undefined): node is JsonNullNode;
+export interface SingleQuotedAttrNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.SingleQuotedAttr;
+}
+export declare function isSingleQuotedAttr(node: SyntaxNode | null | undefined): node is SingleQuotedAttrNode;
 export declare namespace Cst {
   export function kind(node: SyntaxNode | null | undefined): string;
   export function normalize(token: string | null | undefined): string;
@@ -1610,20 +1657,49 @@ export declare namespace Cst {
     value(node: SyntaxNode | null | undefined): SyntaxNode | null;
     valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
   };
+  export const AttrValue: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AttrValueNode;
+  };
   export const Text: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is TextNode;
   };
+  export const JsonValue: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonValueNode;
+  };
+  export const JsonObject: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonObjectNode;
+  };
+  export const JsonPair: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonPairNode;
+    key(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    keyList(node: SyntaxNode | null | undefined): SyntaxNode[];
+    value(node: SyntaxNode | null | undefined): SyntaxNode | null;
+    valueList(node: SyntaxNode | null | undefined): SyntaxNode[];
+  };
+  export const JsonArray: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonArrayNode;
+  };
+  export const JsonBoolean: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonBooleanNode;
+  };
   export const XmlName: {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is XmlNameNode;
-  };
-  export const AttrValue: {
-    readonly typeId: number;
-    readonly type: string;
-    is(node: SyntaxNode | null | undefined): node is AttrValueNode;
   };
   export const TextChunk: {
     readonly typeId: number;
@@ -1644,5 +1720,25 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is PROCESSINGINSTRUCTIONNode;
+  };
+  export const JsonString: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonStringNode;
+  };
+  export const JsonNumber: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonNumberNode;
+  };
+  export const JsonNull: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is JsonNullNode;
+  };
+  export const SingleQuotedAttr: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is SingleQuotedAttrNode;
   };
 }

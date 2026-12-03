@@ -96,6 +96,7 @@ import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { FeatureFlagService } from "./services/feature-flag-service.js";
 import { FederationWorker } from "./services/federation-worker.js";
 import { createLivePowerGridEvaluator } from "./services/gatekeeper-live-evaluator.js";
+import { defaultGitHubSponsorsQuotaService } from "./services/hpc/github-sponsors-quota.js";
 import { locationService } from "./services/location.js";
 import { defaultMailer } from "./services/mailer.js";
 import { preloadOpenAlexS3Slice } from "./services/openalex.js";
@@ -103,7 +104,7 @@ import { SysML2OmgService } from "./services/sysml2-omg-service.js";
 import { LibraryStorage } from "./storage.js";
 import { SANCTIONED_COUNTRIES, SANCTIONED_REGIONS } from "./util/compliance.js";
 import { PeriodicWorker } from "./util/periodic-worker.js";
-import { auditPublicDbClean, isPublicDbModeEnabled, resolvePublicDbIntervalHours } from "./util/public-db-mode.js";
+import { isPublicDbModeEnabled, resolvePublicDbIntervalHours, verifyPublicDbSafety } from "./util/public-db-mode.js";
 import { seedInitialAdmin } from "./util/seed-admin.js";
 import { seedPrepackagedLibraries } from "./util/seed-examples.js";
 import { seedMlArenaDemoData } from "./util/seed-ml-arena.js";
@@ -339,7 +340,7 @@ export function createApp(options?: AppOptions): express.Express {
   );
 
   if (isPublicDbModeEnabled()) {
-    const publicDbReport = auditPublicDbClean(database.db);
+    const publicDbReport = verifyPublicDbSafety(database.db);
     if (!publicDbReport.ok) {
       console.error(
         `[PublicDbMode] Boot schema/data audit failed with ${publicDbReport.violations.length} violation(s):`,
@@ -349,7 +350,7 @@ export function createApp(options?: AppOptions): express.Express {
       }
       if (process.env["MSX_PUBLIC_DB_STRICT"] === "true" || process.env["NODE_ENV"] === "production") {
         throw new Error(
-          `Refusing to boot with MSX_PUBLIC_DB_MODE=true due to ${publicDbReport.violations.length} privacy/secret violation(s).`,
+          `Refusing to boot with MSX_EDITION=fe due to ${publicDbReport.violations.length} privacy/secret violation(s).`,
         );
       }
     } else {
@@ -622,6 +623,20 @@ export function createApp(options?: AppOptions): express.Express {
       });
       publicDbSnapshotWorker.start();
       periodicWorkers.push(publicDbSnapshotWorker);
+
+      if (process.env["GITHUB_SPONSORS_TOKEN"]?.trim()) {
+        const sponsorsSyncWorker = new PeriodicWorker({
+          name: "GitHubSponsorsSyncWorker",
+          intervalMs: 15 * 60 * 1000,
+          shouldSkip: () => !database.isOpen(),
+          runImmediately: true,
+          task: async () => {
+            await defaultGitHubSponsorsQuotaService.syncFromGitHub();
+          },
+        });
+        sponsorsSyncWorker.start();
+        periodicWorkers.push(sponsorsSyncWorker);
+      }
     }
 
     app.locals["periodicWorkers"] = periodicWorkers;
@@ -978,6 +993,9 @@ export function createApp(options?: AppOptions): express.Express {
         caeRouter: caeRouter(jobQueue, database),
         cloudRouter: cloudRouter(libraryStorage, jobQueue, database),
         billingRouter: billingRouter(database),
+        simulateRouter: simulateRouter(libraryStorage, jobQueue, database),
+        physicsRouter: physicsRouter(jobQueue, database),
+        scriptsRouter: scriptsRouter(database),
       },
       twins: {
         optionalAuthMiddleware: optionalAuth,
@@ -1064,12 +1082,8 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/libraries", mountedGraphqlRouter);
   app.use("/api/v1/libraries", mountedPackagesRouter);
   app.use("/api/v1/libraries", mountedPublishRouter);
-  app.use("/api/v1", simulateRouter(libraryStorage, jobQueue, database));
-  app.use("/api/v1", physicsRouter(jobQueue, database));
   app.use("/api/v1/ai", modelScriptAiFeatureGuard);
   app.use("/api/v1", aiRouter(database, libraryStorage.dataDir));
-
-  app.use("/api/v1/jobs", scriptsRouter(database));
 
   // Artifact viewer routes (query artifact metadata, viewer configs)
   app.use("/api/v1", artifactViewerRouter(database));

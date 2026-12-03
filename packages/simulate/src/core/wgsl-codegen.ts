@@ -40,7 +40,9 @@ const BINOP_WGSL: Record<number, string> = {
  * Emit a WGSL expression string for an arena expression node.
  * Recursively traverses the expression tree and produces inlined WGSL code.
  */
-export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
+export function emitExprWGSL(arena: DAEBuilder, exprId: number, batchBaseExpr?: string): string {
+  const stateAt = (offsetExpr: string) =>
+    batchBaseExpr ? `state[${batchBaseExpr} + ${offsetExpr}]` : `state[${offsetExpr}]`;
   if (exprId < 0) return "vec2<f32>(0.0, 0.0)";
   const kind = arena.getExprKind(exprId);
 
@@ -66,7 +68,7 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
       const varIdx = resolveVarIdx(arena, nameId);
       if (varIdx >= 0) {
         const offset = arena.getVarOffsets?.()[varIdx] ?? varIdx;
-        return `state[${offset}u]`;
+        return stateAt(`${offset}u`);
       }
       // Unresolved name — could be loop variable or time
       const name = arena.interner.resolve(nameId);
@@ -83,7 +85,7 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
           const derIdx = arena.getVarIdxByName(`der(${innerName})`);
           if (derIdx >= 0) {
             const offset = arena.getVarOffsets?.()[derIdx] ?? derIdx;
-            return `state[${offset}u]`;
+            return stateAt(`${offset}u`);
           }
         }
       }
@@ -92,14 +94,14 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
 
     case ExprKind.Pre:
       // pre(x) → current value (pre-values updated between steps)
-      return emitExprWGSL(arena, arena.getExprData1(exprId));
+      return emitExprWGSL(arena, arena.getExprData1(exprId), batchBaseExpr);
 
     case ExprKind.Negate:
-      return `ds_sub(vec2<f32>(0.0, 0.0), ${emitExprWGSL(arena, arena.getExprLeft(exprId))})`;
+      return `ds_sub(vec2<f32>(0.0, 0.0), ${emitExprWGSL(arena, arena.getExprLeft(exprId), batchBaseExpr)})`;
 
     case ExprKind.Unary: {
       const op = arena.getExprData1(exprId) as UnaryOp;
-      const operand = emitExprWGSL(arena, arena.getExprLeft(exprId));
+      const operand = emitExprWGSL(arena, arena.getExprLeft(exprId), batchBaseExpr);
       if (op === UnaryOp.Negate) return `ds_sub(vec2<f32>(0.0, 0.0), ${operand})`;
       if (op === UnaryOp.Not) return `select(vec2<f32>(1.0, 0.0), vec2<f32>(0.0, 0.0), ${operand}.x != 0.0)`;
       return operand;
@@ -107,8 +109,8 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
 
     case ExprKind.Binary: {
       const op = arena.getExprData1(exprId) as BinOp;
-      const l = emitExprWGSL(arena, arena.getExprLeft(exprId));
-      const r = emitExprWGSL(arena, arena.getExprRight(exprId));
+      const l = emitExprWGSL(arena, arena.getExprLeft(exprId), batchBaseExpr);
+      const r = emitExprWGSL(arena, arena.getExprRight(exprId), batchBaseExpr);
 
       // Power uses WGSL pow() - fallback to f32 for now
       if (op === BinOp.Pow || op === BinOp.ElemPow) return `ds_from_f32(pow(${l}.x, ${r}.x))`;
@@ -129,14 +131,14 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
     }
 
     case ExprKind.IfElse: {
-      const cond = emitExprWGSL(arena, arena.getExprData1(exprId));
-      const then_ = emitExprWGSL(arena, arena.getExprLeft(exprId));
-      const else_ = emitExprWGSL(arena, arena.getExprRight(exprId));
+      const cond = emitExprWGSL(arena, arena.getExprData1(exprId), batchBaseExpr);
+      const then_ = emitExprWGSL(arena, arena.getExprLeft(exprId), batchBaseExpr);
+      const else_ = emitExprWGSL(arena, arena.getExprRight(exprId), batchBaseExpr);
       return `select(${else_}, ${then_}, ${cond}.x != 0.0)`;
     }
 
     case ExprKind.Call:
-      return emitCallWGSL(arena, exprId);
+      return emitCallWGSL(arena, exprId, batchBaseExpr);
 
     case ExprKind.Subscript: {
       const baseId = arena.getExprData1(exprId);
@@ -152,11 +154,11 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
             const subIdx = arena.getVarIdxByName(`${baseName}[${idx}]`);
             if (subIdx >= 0) {
               const offset = varOffsets?.[subIdx] ?? subIdx;
-              return `state[${offset}u]`;
+              return stateAt(`${offset}u`);
             }
           }
 
-          const idxExpr = emitExprWGSL(arena, idxNode);
+          const idxExpr = emitExprWGSL(arena, idxNode, batchBaseExpr);
 
           // 2. Tensor variable with contiguous scalar elements
           const baseVarIdx = arena.getVarIdxByName(baseName);
@@ -164,7 +166,9 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
             const elemCount = arena.getVarShapeElementCount?.(baseVarIdx) ?? 1;
             const baseOffset = varOffsets?.[baseVarIdx] ?? baseVarIdx;
             if (elemCount > 1) {
-              return `state[${baseOffset}u + clamp(u32(max(0.0, round((${idxExpr}).x) - 1.0)), 0u, ${elemCount - 1}u)]`;
+              return stateAt(
+                `${baseOffset}u + clamp(u32(max(0.0, round((${idxExpr}).x) - 1.0)), 0u, ${elemCount - 1}u)`,
+              );
             }
           }
 
@@ -181,17 +185,17 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
           }
 
           if (elementOffsets.length > 0) {
-            let selectChain = `state[${elementOffsets[0]!.offset}u]`;
+            let selectChain = stateAt(`${elementOffsets[0]!.offset}u`);
             for (let k = 1; k < elementOffsets.length; k++) {
               const entry = elementOffsets[k]!;
-              selectChain = `select(${selectChain}, state[${entry.offset}u], i32(round((${idxExpr}).x)) == ${entry.index})`;
+              selectChain = `select(${selectChain}, ${stateAt(`${entry.offset}u`)}, i32(round((${idxExpr}).x)) == ${entry.index})`;
             }
             return selectChain;
           }
 
           if (baseVarIdx >= 0) {
             const baseOffset = varOffsets?.[baseVarIdx] ?? baseVarIdx;
-            return `state[${baseOffset}u]`;
+            return stateAt(`${baseOffset}u`);
           }
         } else if (idxCount > 1 && baseName) {
           // Multi-dimensional subscript
@@ -216,7 +220,7 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
                 : arena.getVarIdxByName(bracketName);
             if (subIdx >= 0) {
               const offset = varOffsets?.[subIdx] ?? subIdx;
-              return `state[${offset}u]`;
+              return stateAt(`${offset}u`);
             }
           }
         }
@@ -229,7 +233,9 @@ export function emitExprWGSL(arena: DAEBuilder, exprId: number): string {
   }
 }
 
-function emitCallWGSL(arena: DAEBuilder, exprId: number): string {
+function emitCallWGSL(arena: DAEBuilder, exprId: number, batchBaseExpr?: string): string {
+  const stateAt = (offsetExpr: string) =>
+    batchBaseExpr ? `state[${batchBaseExpr} + ${offsetExpr}]` : `state[${offsetExpr}]`;
   const rawFuncName = arena.interner.resolve(arena.getExprData1(exprId)) ?? "";
   const funcName = rawFuncName.replace(/^(Modelica\.(Math|ComplexMath|SIunits\.Conversions)\.|Math\.)/, "");
   const argCount = arena.getExprRight(exprId);
@@ -239,7 +245,7 @@ function emitCallWGSL(arena: DAEBuilder, exprId: number): string {
   const args: string[] = [];
   for (let i = 0; i < argCount; i++) {
     const argExprId = i === 0 ? firstArgId : arena.getExprLeft(exprId + i);
-    args.push(emitExprWGSL(arena, argExprId));
+    args.push(emitExprWGSL(arena, argExprId, batchBaseExpr));
   }
 
   const z = "vec2<f32>(0.0, 0.0)";
@@ -354,7 +360,7 @@ function emitCallWGSL(arena: DAEBuilder, exprId: number): string {
           const derIdx = arena.getVarIdxByName(`der(${varName})`);
           if (derIdx >= 0) {
             const offset = arena.getVarOffsets?.()[derIdx] ?? derIdx;
-            return `state[${offset}u]`;
+            return stateAt(`${offset}u`);
           }
         }
       }
@@ -495,6 +501,8 @@ export interface WGSLCodegenOptions {
   workgroupSize?: number | undefined;
   /** Whether to emit debug comments in the shader (default: false). */
   debugComments?: boolean | undefined;
+  /** Emit batched ensemble kernels (`evaluate_blocks_batched`, `rk4_batch_step`, `tsit5_batch_step`). */
+  batched?: boolean | undefined;
 }
 
 /**
@@ -513,6 +521,9 @@ export interface WGSLCodegenOptions {
 export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, options?: WGSLCodegenOptions): string {
   const workgroupSize = options?.workgroupSize ?? 64;
   const debug = options?.debugComments ?? false;
+  const batched = options?.batched ?? false;
+  const batchBaseExpr = batched ? "batch_base" : undefined;
+  const stateAt = (offsetExpr: string) => (batched ? `state[batch_base + ${offsetExpr}]` : `state[${offsetExpr}]`);
   const plan = gpuBuffers.blockPlan;
   const lines: string[] = [];
 
@@ -562,6 +573,10 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("@group(0) @binding(5) var<storage, read_write> y0: array<vec2<f32>>;");
   lines.push("@group(0) @binding(6) var<storage, read_write> y_acc: array<vec2<f32>>;");
   lines.push("@group(0) @binding(7) var<storage, read_write> stage_scratch: array<vec2<f32>>;");
+  if (batched) {
+    lines.push("@group(0) @binding(8) var<storage, read> batch_param_values: array<vec2<f32>>;");
+    lines.push("@group(0) @binding(9) var<storage, read> batch_param_var_indices: array<u32>;");
+  }
   lines.push("");
   lines.push("struct SimParams {");
   lines.push("  time: vec2<f32>,");
@@ -571,7 +586,13 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("  rk4_stage: u32,");
   lines.push("  solver_type: u32,");
   lines.push("  sub_stage: u32,");
-  lines.push("  pad: u32,");
+  if (batched) {
+    lines.push("  batch_size: u32,");
+    lines.push("  var_count: u32,");
+    lines.push("  param_override_count: u32,");
+  } else {
+    lines.push("  pad: u32,");
+  }
   lines.push("};");
   lines.push("");
 
@@ -598,10 +619,14 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
         lines.push(`// Equation ${eqIdx} (block ${b}, ${isLoop ? "loop" : "scalar"})`);
       }
 
-      const lhsCode = emitExprWGSL(arena, lhsId);
-      const rhsCode = emitExprWGSL(arena, rhsId);
+      const lhsCode = emitExprWGSL(arena, lhsId, batchBaseExpr);
+      const rhsCode = emitExprWGSL(arena, rhsId, batchBaseExpr);
 
-      lines.push(`fn residual_${eqIdx}(time: vec2<f32>) -> vec2<f32> {`);
+      lines.push(
+        batched
+          ? `fn residual_${eqIdx}(time: vec2<f32>, batch_base: u32) -> vec2<f32> {`
+          : `fn residual_${eqIdx}(time: vec2<f32>) -> vec2<f32> {`,
+      );
       lines.push(`  return ds_sub(${lhsCode}, (${rhsCode}));`);
       lines.push("}");
       lines.push("");
@@ -609,7 +634,11 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   }
 
   // ── Scalar block evaluator ──
-  lines.push("fn evaluate_scalar_block(block_id: u32, time: vec2<f32>) {");
+  lines.push(
+    batched
+      ? "fn evaluate_scalar_block(block_id: u32, time: vec2<f32>, batch_base: u32) {"
+      : "fn evaluate_scalar_block(block_id: u32, time: vec2<f32>) {",
+  );
   lines.push("  switch block_id {");
 
   for (let b = 0; b < plan.blockCount; b++) {
@@ -635,19 +664,20 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
     const rhsKind = arena.getExprKind(rhsId);
 
     if (lhsKind === ExprKind.Name || lhsKind === ExprKind.Der) {
-      assignExpr = emitExprWGSL(arena, rhsId);
+      assignExpr = emitExprWGSL(arena, rhsId, batchBaseExpr);
     } else if (rhsKind === ExprKind.Name || rhsKind === ExprKind.Der) {
-      assignExpr = emitExprWGSL(arena, lhsId);
+      assignExpr = emitExprWGSL(arena, lhsId, batchBaseExpr);
     } else {
-      assignExpr = `ds_sub(state[${offset}u], residual_${eqIdx}(time))`;
+      const resCall = batched ? `residual_${eqIdx}(time, batch_base)` : `residual_${eqIdx}(time)`;
+      assignExpr = `ds_sub(${stateAt(`${offset}u`)}, ${resCall})`;
     }
 
     if (elemCount <= 1) {
-      lines.push(`    case ${b}u { state[${offset}u] = ${assignExpr}; }`);
+      lines.push(`    case ${b}u { ${stateAt(`${offset}u`)} = ${assignExpr}; }`);
     } else {
       lines.push(`    case ${b}u {`);
       lines.push(`      for (var k = 0u; k < ${elemCount}u; k = k + 1u) {`);
-      lines.push(`        state[${offset}u + k] = ${assignExpr};`);
+      lines.push(`        ${stateAt(`${offset}u + k`)} = ${assignExpr};`);
       lines.push(`      }`);
       lines.push(`    }`);
     }
@@ -659,7 +689,11 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("");
 
   // ── Block residual evaluator (for algebraic loops) ──
-  lines.push("fn evaluate_block_residual(eq_local: u32, block_id: u32, time: vec2<f32>) -> vec2<f32> {");
+  lines.push(
+    batched
+      ? "fn evaluate_block_residual(eq_local: u32, block_id: u32, time: vec2<f32>, batch_base: u32) -> vec2<f32> {"
+      : "fn evaluate_block_residual(eq_local: u32, block_id: u32, time: vec2<f32>) -> vec2<f32> {",
+  );
   lines.push("  switch block_id {");
 
   for (let b = 0; b < plan.blockCount; b++) {
@@ -671,7 +705,8 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
     lines.push("      switch eq_local {");
     for (let e = eqStart; e < eqEnd; e++) {
       const eqIdx = plan.sortedEqs[e] ?? 0;
-      lines.push(`        case ${e - eqStart}u { return residual_${eqIdx}(time); }`);
+      const resCall = batched ? `residual_${eqIdx}(time, batch_base)` : `residual_${eqIdx}(time)`;
+      lines.push(`        case ${e - eqStart}u { return ${resCall}; }`);
     }
     lines.push("        default { return vec2<f32>(0.0, 0.0); }");
     lines.push("      }");
@@ -684,7 +719,11 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("");
 
   // ── Newton-Raphson solver for algebraic loops (coupled dense Jacobian + Gaussian elimination) ──
-  lines.push("fn evaluate_loop_block(block_id: u32, time: vec2<f32>) {");
+  lines.push(
+    batched
+      ? "fn evaluate_loop_block(block_id: u32, time: vec2<f32>, batch_base: u32) {"
+      : "fn evaluate_loop_block(block_id: u32, time: vec2<f32>) {",
+  );
   lines.push("  switch block_id {");
 
   for (let b = 0; b < plan.blockCount; b++) {
@@ -711,7 +750,11 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
       lines.push(`        var rhs: array<f32, ${m}>;`);
       lines.push("        var max_r: f32 = 0.0;");
       lines.push(`        for (var i = 0u; i < ${m}u; i = i + 1u) {`);
-      lines.push(`          let res_i = evaluate_block_residual(i, ${b}u, time);`);
+      lines.push(
+        batched
+          ? `          let res_i = evaluate_block_residual(i, ${b}u, time, batch_base);`
+          : `          let res_i = evaluate_block_residual(i, ${b}u, time);`,
+      );
       lines.push("          let rv = res_i.x + res_i.y;");
       lines.push("          r0[i] = rv;");
       lines.push("          rhs[i] = -rv;");
@@ -722,15 +765,19 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
       lines.push(`        var J: array<f32, ${m * m}>;`);
       lines.push(`        for (var j = 0u; j < ${m}u; j = j + 1u) {`);
       lines.push("          let v_off = var_offsets[j];");
-      lines.push("          let x0 = state[v_off];");
+      lines.push(`          let x0 = ${stateAt("v_off")};`);
       lines.push("          let step_h = max(1e-5, abs(x0.x) * 1e-5);");
-      lines.push("          state[v_off] = ds_add(x0, ds_from_f32(step_h));");
+      lines.push(`          ${stateAt("v_off")} = ds_add(x0, ds_from_f32(step_h));`);
       lines.push(`          for (var i = 0u; i < ${m}u; i = i + 1u) {`);
-      lines.push(`            let r_pert = evaluate_block_residual(i, ${b}u, time);`);
+      lines.push(
+        batched
+          ? `            let r_pert = evaluate_block_residual(i, ${b}u, time, batch_base);`
+          : `            let r_pert = evaluate_block_residual(i, ${b}u, time);`,
+      );
       lines.push("            let rv_pert = r_pert.x + r_pert.y;");
       lines.push(`            J[i * ${m}u + j] = (rv_pert - r0[i]) / step_h;`);
       lines.push("          }");
-      lines.push("          state[v_off] = x0;");
+      lines.push(`          ${stateAt("v_off")} = x0;`);
       lines.push("        }");
       // Gaussian elimination with partial pivoting
       lines.push(`        for (var k = 0u; k < ${m}u; k = k + 1u) {`);
@@ -775,7 +822,7 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
       lines.push("        }");
       lines.push(`        for (var j = 0u; j < ${m}u; j = j + 1u) {`);
       lines.push("          let v_off = var_offsets[j];");
-      lines.push("          state[v_off] = ds_add(state[v_off], ds_from_f32(dx[j]));");
+      lines.push(`          ${stateAt("v_off")} = ds_add(${stateAt("v_off")}, ds_from_f32(dx[j]));`);
       lines.push("        }");
       lines.push("      }");
     } else {
@@ -786,17 +833,25 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
         const varIdx = plan.blockVars[varStart + k] ?? 0;
         const offset = varOffsets[varIdx] ?? varIdx;
         lines.push(`        {`);
-        lines.push(`          let r0 = evaluate_block_residual(${k}u, ${b}u, time);`);
+        lines.push(
+          batched
+            ? `          let r0 = evaluate_block_residual(${k}u, ${b}u, time, batch_base);`
+            : `          let r0 = evaluate_block_residual(${k}u, ${b}u, time);`,
+        );
         lines.push(`          let ar = abs(r0.x);`);
         lines.push(`          if (ar > max_r) { max_r = ar; }`);
-        lines.push(`          let x0 = state[${offset}u];`);
-        lines.push(`          state[${offset}u] = ds_add(x0, eps);`);
-        lines.push(`          let r1 = evaluate_block_residual(${k}u, ${b}u, time);`);
+        lines.push(`          let x0 = ${stateAt(`${offset}u`)};`);
+        lines.push(`          ${stateAt(`${offset}u`)} = ds_add(x0, eps);`);
+        lines.push(
+          batched
+            ? `          let r1 = evaluate_block_residual(${k}u, ${b}u, time, batch_base);`
+            : `          let r1 = evaluate_block_residual(${k}u, ${b}u, time);`,
+        );
         lines.push(`          let df = ds_div(ds_sub(r1, r0), eps);`);
         lines.push(`          if (abs(df.x) > 1e-12) {`);
-        lines.push(`            state[${offset}u] = ds_sub(x0, ds_div(r0, df));`);
+        lines.push(`            ${stateAt(`${offset}u`)} = ds_sub(x0, ds_div(r0, df));`);
         lines.push(`          } else {`);
-        lines.push(`            state[${offset}u] = x0;`);
+        lines.push(`            ${stateAt(`${offset}u`)} = x0;`);
         lines.push(`          }`);
         lines.push(`        }`);
       }
@@ -810,6 +865,70 @@ export function generateWGSL(arena: DAEBuilder, gpuBuffers: GPUArenaBuffers, opt
   lines.push("  }");
   lines.push("}");
   lines.push("");
+
+  if (batched) {
+    lines.push(`@compute @workgroup_size(${workgroupSize})`);
+    lines.push("fn init_batch_params(@builtin(global_invocation_id) gid: vec3<u32>) {");
+    lines.push("  let batch_idx = gid.x;");
+    lines.push("  if (batch_idx >= sim_params.batch_size) { return; }");
+    lines.push("  let batch_base = batch_idx * sim_params.var_count;");
+    lines.push("  let p_count = sim_params.param_override_count;");
+    lines.push("  for (var p = 0u; p < p_count; p = p + 1u) {");
+    lines.push("    let v_off = batch_param_var_indices[p];");
+    lines.push("    state[batch_base + v_off] = batch_param_values[batch_idx * p_count + p];");
+    lines.push("  }");
+    lines.push("}");
+    lines.push("");
+
+    lines.push(`@compute @workgroup_size(${workgroupSize})`);
+    lines.push("fn evaluate_blocks_batched(@builtin(global_invocation_id) gid: vec3<u32>) {");
+    lines.push("  let batch_idx = gid.x;");
+    lines.push("  if (batch_idx >= sim_params.batch_size) { return; }");
+    lines.push("  let batch_base = batch_idx * sim_params.var_count;");
+    lines.push("  let time = sim_params.time;");
+    lines.push("  for (var block_id = 0u; block_id < sim_params.block_count; block_id = block_id + 1u) {");
+    lines.push("    evaluate_scalar_block(block_id, time, batch_base);");
+    lines.push("    evaluate_loop_block(block_id, time, batch_base);");
+    lines.push("  }");
+    lines.push("}");
+    lines.push("");
+
+    lines.push(`@compute @workgroup_size(${workgroupSize})`);
+    lines.push("fn rk4_batch_step(@builtin(global_invocation_id) gid: vec3<u32>) {");
+    lines.push("  let batch_idx = gid.x;");
+    lines.push("  if (batch_idx >= sim_params.batch_size) { return; }");
+    lines.push("  let batch_base = batch_idx * sim_params.var_count;");
+    lines.push("  let N = sim_params.num_states;");
+    lines.push("  let state_base = batch_idx * N;");
+    lines.push("  let dt = sim_params.dt;");
+    lines.push("  let dt_6 = ds_div(dt, ds_from_f32(6.0));");
+    lines.push("  let dt_3 = ds_div(dt, ds_from_f32(3.0));");
+    lines.push("  let dt_2 = ds_div(dt, ds_from_f32(2.0));");
+    lines.push("  for (var idx = 0u; idx < N; idx = idx + 1u) {");
+    lines.push("    let state_idx = batch_base + state_var_indices[idx];");
+    lines.push("    let deriv_idx = batch_base + deriv_var_indices[idx];");
+    lines.push("    let k = state[deriv_idx];");
+    lines.push("    let s_off = state_base + idx;");
+    lines.push("    if (sim_params.rk4_stage == 0u) {");
+    lines.push("      let y = state[state_idx];");
+    lines.push("      y0[s_off] = y;");
+    lines.push("      y_acc[s_off] = ds_add(y, ds_mul(dt_6, k));");
+    lines.push("      state[state_idx] = ds_add(y, ds_mul(dt_2, k));");
+    lines.push("    } else if (sim_params.rk4_stage == 1u) {");
+    lines.push("      y_acc[s_off] = ds_add(y_acc[s_off], ds_mul(dt_3, k));");
+    lines.push("      state[state_idx] = ds_add(y0[s_off], ds_mul(dt_2, k));");
+    lines.push("    } else if (sim_params.rk4_stage == 2u) {");
+    lines.push("      y_acc[s_off] = ds_add(y_acc[s_off], ds_mul(dt_3, k));");
+    lines.push("      state[state_idx] = ds_add(y0[s_off], ds_mul(dt, k));");
+    lines.push("    } else if (sim_params.rk4_stage == 3u) {");
+    lines.push("      state[state_idx] = ds_add(y_acc[s_off], ds_mul(dt_6, k));");
+    lines.push("    }");
+    lines.push("  }");
+    lines.push("}");
+    lines.push("");
+
+    return lines.join("\n");
+  }
 
   // ── Main dispatch kernel (executes independent BLT blocks in parallel across threads per wavefront level) ──
   const wavefrontLevels = computeBlockWavefrontLevels(arena, plan);

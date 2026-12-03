@@ -601,6 +601,9 @@ export const definitionStructuralQueries = {
   },
 };
 
+const isResolvableDecl = (c: SymbolEntry): boolean =>
+  c.kind !== "Import" && c.kind !== "Reference" && c.kind !== "Specialization";
+
 /**
  * Helper to resolve a multi-segment qualified path A::B::C::D.
  */
@@ -611,7 +614,7 @@ export function resolveQualifiedPath(db: QueryDB, roots: SymbolEntry[], segments
     for (const curr of currentSet) {
       // 1. Direct children
       for (const child of db.childrenOf(curr.id)) {
-        if (child.name === seg) {
+        if (isResolvableDecl(child) && child.name === seg) {
           nextSet.push(child);
         }
       }
@@ -620,8 +623,9 @@ export function resolveQualifiedPath(db: QueryDB, roots: SymbolEntry[], segments
         if (scChild.ruleName === "OwnedSubclassification" && scChild.name) {
           const superTargets = db.byName(scChild.name);
           for (const st of superTargets) {
+            if (!isResolvableDecl(st)) continue;
             for (const child of db.childrenOf(st.id)) {
-              if (child.name === seg) nextSet.push(child);
+              if (isResolvableDecl(child) && child.name === seg) nextSet.push(child);
             }
           }
         }
@@ -653,7 +657,7 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
         const p = db.symbol(cur);
         if (!p) break;
         for (const ch of db.childrenOf(p.id)) {
-          if (ch.name === rootName) rootCandidates.push(ch);
+          if (isResolvableDecl(ch) && ch.name === rootName) rootCandidates.push(ch);
         }
         cur = p.parentId;
       }
@@ -661,7 +665,7 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
 
     // Also include top-level packages matching rootName
     for (const cand of db.byName(rootName)) {
-      if (!rootCandidates.some((r) => r.id === cand.id)) {
+      if (isResolvableDecl(cand) && !rootCandidates.some((r) => r.id === cand.id)) {
         rootCandidates.push(cand);
       }
     }
@@ -677,7 +681,7 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
     if (!curr) return null;
     for (let i = 1; i < segments.length; i++) {
       const seg = segments[i]!;
-      let next: SymbolEntry | null = db.childrenOf(curr.id).find((c) => c.name === seg) ?? null;
+      let next: SymbolEntry | null = db.childrenOf(curr.id).find((c) => isResolvableDecl(c) && c.name === seg) ?? null;
       if (!next) {
         const typeDef = resolveTypeOf(db, curr);
         if (typeDef) {
@@ -698,9 +702,9 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
       if (!parent) break;
       const children = db.childrenOf(parent.id);
 
-      // (a) Search direct non-import children
+      // (a) Search direct non-import declarations
       for (const child of children) {
-        if (child.kind !== "Import" && child.name === name) return child;
+        if (isResolvableDecl(child) && child.name === name) return child;
       }
 
       // (b) Search inherited members from superclassifiers (:>)
@@ -718,8 +722,9 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
 
         const superTargets = db.byName(superName);
         for (const st of superTargets) {
+          if (!isResolvableDecl(st)) continue;
           for (const member of db.childrenOf(st.id)) {
-            if (member.kind !== "Import" && member.name === name) return member;
+            if (isResolvableDecl(member) && member.name === name) return member;
           }
           // Transitive inheritance
           for (const grandChild of db.childrenOf(st.id)) {
@@ -741,8 +746,9 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
             const pkgBaseName = rawPkg.split("::").pop() || rawPkg;
             const pkgs = db.byName(pkgBaseName);
             for (const p of pkgs) {
+              if (!isResolvableDecl(p)) continue;
               for (const member of db.childrenOf(p.id)) {
-                if (member.name === name) return member;
+                if (isResolvableDecl(member) && member.name === name) return member;
               }
             }
           }
@@ -754,12 +760,13 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
               const pkgName = parts[parts.length - 2]!;
               const pkgs = db.byName(pkgName);
               for (const p of pkgs) {
+                if (!isResolvableDecl(p)) continue;
                 for (const member of db.childrenOf(p.id)) {
-                  if (member.name === name) return member;
+                  if (isResolvableDecl(member) && member.name === name) return member;
                 }
               }
             } else {
-              const candidates = db.byName(name);
+              const candidates = db.byName(name)?.filter(isResolvableDecl);
               if (candidates && candidates.length > 0) return candidates[0]!;
             }
           }
@@ -771,7 +778,7 @@ export const resolveFeatureInScope = (db: QueryDB, scopeId: number | null, name:
   }
 
   // 3. Fallback: global name lookup (restricted to root definitions and standard types)
-  const globals = db.byName(name);
+  const globals = db.byName(name)?.filter(isResolvableDecl);
   if (!globals || globals.length === 0) return null;
 
   if (scopeId === null) return globals[0]!;

@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
+import {
+  choice,
+  language,
+  optional,
+  repeat,
+  semanticToken,
+  seq,
+  xmlRules,
+  type ActionExecutionContext,
+} from "@modelscript/dsl";
 import { registerBuiltInCymeLibrarySync } from "./catalog/library-package-adapter.js";
 import { lowerCymeToDae } from "./dae/cyme-to-dae.js";
 import { canIndexCyme, indexCymeDocument } from "./indexing.js";
@@ -8,6 +17,8 @@ import { lintCymeNetwork } from "./lints/index.js";
 import { parseCyme } from "./parser/cyme-parser.js";
 import { projectCymeToOpenDss } from "./projections/cyme-to-opendss.js";
 import { cymePolyglotConfig } from "./tgg/index.js";
+
+const { Document: _xmlDoc, ...cymeXmlRules } = xmlRules;
 
 export const cymeLanguage = language({
   polyglot: cymePolyglotConfig,
@@ -97,13 +108,40 @@ export const cymeLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [
+    /[ \t\r\n]+/,
+    semanticToken("comment", $["COMMENT"]!),
+    semanticToken("macro", $["PROCESSING_INSTRUCTION"]!),
+    $["DeckComment"]!,
+  ],
   rules: {
-    ...cardDeckRules,
+    Document: ($) =>
+      optional(choice(seq($["Element"]!, repeat($["Element"]!)), seq($["DeckFirstToken"]!, repeat($["DeckToken"]!)))),
+    ...cymeXmlRules,
+    XmlName: () => /[A-Za-z_][A-Za-z0-9_.:-]*/,
+    DeckString: () => semanticToken("string", /"[^"<]*"|'[^'<]*'/),
+    AttrValue: ($) => $["DeckString"]!,
     DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
-    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
-    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
-    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    DeckIdentifier: ($) => $["XmlName"]!,
+    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*~#%&$^|\\?-]+/),
+    TextChunk: () => /[^<>"'=/\s,;()[\]{}=+*%&$^|\\?-]+/,
+    Text: ($) =>
+      choice(
+        $["TextChunk"]!,
+        $["XmlName"]!,
+        $["DeckString"]!,
+        $["DeckNumber"]!,
+        $["DeckPunct"]!,
+        "=",
+        ">",
+        "/>",
+        "/",
+        '"',
+        "'",
+      ),
+    DeckFirstToken: ($) => choice($["DeckNumber"]!, $["DeckString"]!, $["DeckIdentifier"]!, $["DeckPunct"]!),
+    DeckToken: ($) => choice($["DeckFirstToken"]!, "/"),
+    DeckComment: () => semanticToken("comment", /\/\/[^\r\n]*/),
   },
 });
 

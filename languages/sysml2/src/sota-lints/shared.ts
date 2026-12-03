@@ -9,12 +9,20 @@ import {
   parseSysmlSource,
   readDottedChainFromLeaves,
   stripLeadingTilde,
+  stripNamespaceWildcard,
+  stripSurroundingQuotes,
   type CstLeaf,
   type SysmlCstNode,
 } from "../cst-utils.js";
 import { createSysML2Diagnostic, type ErrorCodeDef } from "../errors.js";
 import { getRelationshipTargetName, metaStr, resolveFeatureInScope, resolveTypeOf } from "../queries.js";
-import { isStdlibOrBuiltinSymbol, normalizeTypeName, resolvePathInScope } from "../type-checker.js";
+import {
+  getVerifiedShortName,
+  isStdlibOrBuiltinSymbol,
+  isTypeFeaturingTypingChild,
+  normalizeTypeName,
+  resolvePathInScope,
+} from "../type-checker.js";
 
 export type SysML2LintFn = (db: QueryDB, self: SymbolEntry) => LintResult | LintResult[] | null;
 
@@ -261,11 +269,34 @@ export function getFeatureDeclaredTypeRaw(
 ): { raw: string; refChild?: SymbolEntry } | null {
   for (const child of db.childrenOf(entry.id)) {
     if ((child.ruleName === "OwnedFeatureTyping" || child.ruleName === "ConjugatedPortTyping") && child.name) {
+      if (isTypeFeaturingTypingChild(db, entry, child)) continue;
       return { raw: stripLeadingTilde(child.name), refChild: child };
     }
   }
   if (entry.metadata?.["typeSpecifier"]) {
+    const { leaves } = getHeaderLeavesBeforeBody(db, entry);
+    let hasFeaturedBy = false;
+    let hasExplicitTyping = false;
+    for (let i = 0; i < leaves.length; i++) {
+      const t = leaves[i]!.text;
+      if (t === ":" || (t === "typed" && leaves[i + 1]?.text === "by")) hasExplicitTyping = true;
+      if (t === "featured" && leaves[i + 1]?.text === "by") hasFeaturedBy = true;
+    }
+    if (hasFeaturedBy && !hasExplicitTyping) {
+      return null;
+    }
     return { raw: stripLeadingTilde(String(entry.metadata["typeSpecifier"])) };
+  }
+  if (entry.resourceId?.startsWith("sysml2://stdlib/")) {
+    const rawOrdered = entry.metadata?.["isOrdered"];
+    if (
+      typeof rawOrdered === "string" &&
+      rawOrdered !== "ordered" &&
+      rawOrdered !== "nonunique" &&
+      /^[A-Za-z_][A-Za-z0-9_:]*$/.test(rawOrdered.trim())
+    ) {
+      return { raw: stripLeadingTilde(rawOrdered.trim()) };
+    }
   }
   return null;
 }
@@ -295,14 +326,24 @@ export const EXCLUDED_REFERENCE_SUBSETTING_OWNERS = new Set<string>([
   "FlowUsage",
   "SuccessionFlowUsage",
   "InterfaceUsage",
+  "KermlConnectorUsage",
+  "KermlSuccessionUsage",
+  "KermlFlowUsage",
+  "KermlBindingConnectorUsage",
   "PerformActionUsage",
   "ExhibitStateUsage",
   "IncludeUseCaseUsage",
   "AssertConstraintUsage",
   "RequirementConstraintUsage",
   "TransitionUsage",
+  "TargetTransitionUsage",
   "AcceptActionNode",
   "SendActionNode",
+  "ControlNode",
+  "MergeNode",
+  "DecisionNode",
+  "ForkNode",
+  "JoinNode",
   "ConnectorEnd",
   "FlowEnd",
   "MetadataUsage",
@@ -318,8 +359,8 @@ export function resolveTypeOrClassifierByName(
   if (!clean || clean === "<anonymous>") return null;
   const scoped = resolvePathInScope(db, scopeId, clean) ?? resolveFeatureInScope(db, scopeId, clean);
   if (scoped && isDeclarationEntry(scoped)) return scoped;
-  const short = normalizeTypeName(clean);
-  const cands = db.byName(short);
+  const short = stripSurroundingQuotes(normalizeTypeName(clean));
+  const cands = [...db.byName(short), ...db.byName(`'${short}'`)];
   return cands.find((c) => isTypeLikeSymbol(c)) ?? cands.find(isDeclarationEntry) ?? null;
 }
 
@@ -359,6 +400,9 @@ export function hasExternalOrStdlibBaseInHierarchy(
       child.ruleName === "OwnedRedefinition" ||
       child.ruleName === "OwnedReferenceSubsetting"
     ) {
+      if (child.ruleName === "OwnedFeatureTyping" && isTypeFeaturingTypingChild(db, owner, child)) {
+        continue;
+      }
       const raw = stripLeadingTilde((child.name || db.cstText(child.startOffset, child.endOffset, child) || "").trim());
       if (!raw || raw === "<anonymous>") continue;
       if (isStdlibOrBuiltinSymbol(raw)) return true;
@@ -382,6 +426,153 @@ export function hasExternalOrStdlibBaseInHierarchy(
   return false;
 }
 
+function findMetadataDefForTag(db: QueryDB, container: SymbolEntry, rawTag: string): SymbolEntry | null {
+  const normTag = normalizeTypeName(rawTag);
+  const direct = db.byName(normTag).find((s) => s.ruleName === "MetadataDefinition");
+  if (direct) return direct;
+
+  const matchesShortName = (s: SymbolEntry): boolean => {
+    if (s.ruleName !== "MetadataDefinition") return false;
+    const sn = metaStr(s, "shortName") ?? metaStr(s, "declaredShortName");
+    return sn === rawTag || sn === normTag;
+  };
+
+  let curId: number | null = container.parentId;
+  const visitedScopes = new Set<number>();
+  while (curId !== null && !visitedScopes.has(curId)) {
+    visitedScopes.add(curId);
+    const scopeSym = db.symbol(curId);
+    if (!scopeSym) break;
+    const children = db.childrenOf(scopeSym.id);
+    for (const ch of children) {
+      if (matchesShortName(ch)) return ch;
+    }
+    for (const ch of children) {
+      if (ch.kind !== "Import" || !ch.name) continue;
+      const pkgBase = stripNamespaceWildcard(ch.name).split("::").pop() || ch.name;
+      for (const pkgSym of db.byName(pkgBase)) {
+        if (pkgSym.kind !== "Package") continue;
+        for (const mem of db.childrenOf(pkgSym.id)) {
+          if (matchesShortName(mem)) return mem;
+        }
+      }
+    }
+    curId = scopeSym.parentId;
+  }
+  return null;
+}
+
+function resolveSemanticMetadataBaseTarget(
+  db: QueryDB,
+  metaDef: SymbolEntry,
+  visited = new Set<number>(),
+): SymbolEntry | null {
+  if (visited.has(metaDef.id)) return null;
+  visited.add(metaDef.id);
+
+  for (const ch of db.childrenOf(metaDef.id)) {
+    const isBaseTypeRedef =
+      ch.name === "baseType" ||
+      db.childrenOf(ch.id).some((sub) => sub.ruleName === "OwnedRedefinition" && sub.name === "baseType");
+    if (isBaseTypeRedef) {
+      const { leaves } = getSymbolLeavesFast(db, ch);
+      const eqIdx = leaves.findIndex((l) => l.text === "=" || l.text === "default");
+      if (eqIdx !== -1) {
+        let startIdx = eqIdx + 1;
+        if (leaves[startIdx]?.text === "=" || leaves[startIdx]?.text === "default") startIdx++;
+        const chain = readDottedChainFromLeaves(leaves, startIdx);
+        if (chain?.text) {
+          const target =
+            resolvePathInScope(db, metaDef.parentId, chain.text) ??
+            resolveFeatureInScope(db, metaDef.parentId, chain.text);
+          if (target) {
+            return resolveTypeOf(db, target) ?? target;
+          }
+        }
+      }
+    }
+  }
+
+  for (const ch of db.childrenOf(metaDef.id)) {
+    if ((ch.ruleName === "OwnedSubclassification" || ch.ruleName === "Subclassification") && ch.name) {
+      const supMeta = findMetadataDefForTag(db, metaDef, ch.name);
+      if (supMeta) {
+        const hit = resolveSemanticMetadataBaseTarget(db, supMeta, visited);
+        if (hit) return hit;
+      }
+    }
+  }
+  return null;
+}
+
+function getImplicitStdlibBasesForSymbol(db: QueryDB, entry: SymbolEntry): string[] {
+  switch (entry.ruleName) {
+    case "PartDefinition":
+    case "PartUsage":
+      return ["Part", "Item", "Object", "Occurrence"];
+    case "ItemDefinition":
+    case "ItemUsage":
+      return ["Item", "Object", "Occurrence"];
+    case "PortDefinition":
+    case "PortUsage":
+      return ["Port", "Object", "Occurrence"];
+    case "OccurrenceDefinition":
+    case "OccurrenceUsage":
+    case "KermlClassDefinition":
+    case "KermlStructureDefinition":
+    case "KermlAssociationStructureDefinition":
+      return ["Object", "Occurrence"];
+    case "ActionDefinition":
+    case "ActionUsage":
+    case "PerformActionUsage":
+    case "KermlBehaviorDefinition":
+    case "KermlStepUsage":
+    case "CalculationDefinition":
+    case "CalculationUsage":
+    case "StateDefinition":
+    case "StateUsage":
+    case "ExhibitStateUsage":
+    case "CaseDefinition":
+    case "CaseUsage":
+    case "AnalysisCaseDefinition":
+    case "AnalysisCaseUsage":
+    case "VerificationCaseDefinition":
+    case "VerificationCaseUsage":
+    case "UseCaseDefinition":
+    case "UseCaseUsage":
+      return ["Performance", "Action", "Occurrence"];
+    case "TransitionUsage":
+      return ["TransitionAction", "TransitionPerformance", "Action", "Performance", "Occurrence"];
+    case "FlowUsage":
+    case "SuccessionFlowUsage":
+    case "KermlFlowUsage":
+      return ["Message", "Transfer", "Occurrence"];
+    case "ConnectionDefinition":
+    case "ConnectionUsage":
+    case "InterfaceDefinition":
+    case "InterfaceUsage":
+    case "BindingConnectorAsUsage":
+    case "SuccessionAsUsage":
+    case "KermlConnectorUsage":
+    case "KermlAssociationDefinition":
+      return ["Link", "Occurrence"];
+    case "DefaultReferenceUsage":
+    case "KermlFeatureUsage":
+    case "ReferenceUsage": {
+      if (
+        hasHeaderKeyword(db, entry, "portion") ||
+        hasHeaderKeyword(db, entry, "timeslice") ||
+        hasHeaderKeyword(db, entry, "snapshot")
+      ) {
+        return ["Occurrence"];
+      }
+      return [];
+    }
+    default:
+      return [];
+  }
+}
+
 export function findInheritedMemberOnSymbol(
   db: QueryDB,
   container: SymbolEntry,
@@ -391,30 +582,43 @@ export function findInheritedMemberOnSymbol(
 ): SymbolEntry | null {
   if (visited.has(container.id)) return null;
   visited.add(container.id);
+  const cleanTargetName = stripSurroundingQuotes(memberName.trim());
 
   for (const child of db.childrenOf(container.id)) {
-    if (child.id === excludeId || !isDeclarationEntry(child)) continue;
-    if (child.name === memberName) return child;
-    for (const sub of db.childrenOf(child.id)) {
-      if ((sub.ruleName === "OwnedRedefinition" || sub.ruleName === "OwnedSubsetting") && sub.name) {
-        const last = sub.name.split("::").pop()?.split(".").pop()?.trim();
-        if (last === memberName) return child;
+    if (child.id === excludeId) continue;
+    if (child.ruleName === "TransitionUsage") {
+      const head = db.cstText(child.startOffset, Math.min(child.endOffset, child.startOffset + 80), child) ?? "";
+      const trMatch = /^\s*(?:[a-z]+\s+)*transition\s+(?:'([^']+)'|([A-Za-z_][A-Za-z0-9_]*))\b/.exec(head);
+      const trName = trMatch?.[1] || trMatch?.[2];
+      if (trName && trName === cleanTargetName) return child;
+    }
+    if (!isDeclarationEntry(child)) continue;
+    if (stripSurroundingQuotes(child.name.trim()) === cleanTargetName) return child;
+    const childShort = getVerifiedShortName(db, child);
+    if (childShort && childShort === cleanTargetName) return child;
+    if (child.name === "<anonymous>" || child.name === child.ruleName) {
+      for (const sub of db.childrenOf(child.id)) {
+        if (sub.ruleName === "OwnedRedefinition" && sub.name) {
+          const last = stripSurroundingQuotes(sub.name.split("::").pop()?.split(".").pop()?.trim() ?? "");
+          if (last === cleanTargetName) return child;
+        }
       }
     }
   }
 
-  if (container.ruleName === "MetadataUsage") {
-    const metaRef = db.childrenOf(container.id).find((c) => c.ruleName === "MetadataTyping");
-    const rawMeta = (
-      metaRef?.name ||
-      (metaRef ? db.cstText(metaRef.startOffset, metaRef.endOffset, metaRef) : "") ||
-      ""
-    ).trim();
+  const metaRefs = db.childrenOf(container.id).filter((c) => c.ruleName === "MetadataTyping");
+  for (const metaRef of metaRefs) {
+    const rawMeta = (metaRef.name || db.cstText(metaRef.startOffset, metaRef.endOffset, metaRef) || "").trim();
     if (rawMeta) {
-      const metaDef = db.byName(normalizeTypeName(rawMeta)).find((s) => s.ruleName === "MetadataDefinition");
+      const metaDef = findMetadataDefForTag(db, container, rawMeta);
       if (metaDef) {
-        const hit = findInheritedMemberOnSymbol(db, metaDef, memberName, excludeId, visited);
-        if (hit) return hit;
+        const metaHit = findInheritedMemberOnSymbol(db, metaDef, memberName, excludeId, visited);
+        if (metaHit) return metaHit;
+        const baseTarget = resolveSemanticMetadataBaseTarget(db, metaDef);
+        if (baseTarget) {
+          const baseHit = findInheritedMemberOnSymbol(db, baseTarget, memberName, excludeId, visited);
+          if (baseHit) return baseHit;
+        }
       }
     }
   }
@@ -442,18 +646,92 @@ export function findInheritedMemberOnSymbol(
       child.ruleName === "OwnedRedefinition" ||
       child.ruleName === "OwnedReferenceSubsetting"
     ) {
+      if (child.ruleName === "OwnedFeatureTyping" && isTypeFeaturingTypingChild(db, container, child)) {
+        continue;
+      }
       const raw = stripLeadingTilde((child.name || db.cstText(child.startOffset, child.endOffset, child) || "").trim());
       if (!raw || raw === "<anonymous>") continue;
-      const baseSym = resolveTypeOrClassifierByName(db, container.parentId, raw);
-      if (baseSym) {
+      const baseSym =
+        child.ruleName === "OwnedSubsetting" ||
+        child.ruleName === "OwnedRedefinition" ||
+        child.ruleName === "OwnedReferenceSubsetting"
+          ? (resolveSpecializationTarget(db, container, raw, child.ruleName) ??
+            resolveTypeOrClassifierByName(db, container.parentId, raw))
+          : resolveTypeOrClassifierByName(db, container.parentId, raw);
+      if (baseSym && baseSym.id !== container.id) {
         const hit = findInheritedMemberOnSymbol(db, baseSym, memberName, excludeId, visited);
         if (hit) return hit;
         const baseType = resolveTypeOf(db, baseSym);
-        if (baseType) {
+        if (baseType && baseType.id !== container.id) {
           const typeHit = findInheritedMemberOnSymbol(db, baseType, memberName, excludeId, visited);
           if (typeHit) return typeHit;
         }
       }
+    }
+  }
+
+  // Follow declared type from stdlib metadata fallback (e.g. `startShot : Occurrence`, `localClock : Clock`)
+  if (container.resourceId?.startsWith("sysml2://stdlib/")) {
+    const stdType = getFeatureDeclaredTypeRaw(db, container);
+    if (stdType?.raw) {
+      const rawType = stdType.raw.trim();
+      const typeSym = resolveTypeOrClassifierByName(db, container.parentId, rawType);
+      if (typeSym && typeSym.id !== container.id) {
+        const hit = findInheritedMemberOnSymbol(db, typeSym, memberName, excludeId, visited);
+        if (hit) return hit;
+      }
+      if (!rawType.includes("::") && !rawType.includes(".")) {
+        const allCands = db
+          .byName(stripSurroundingQuotes(rawType))
+          .filter((c) => c.id !== container.id && isTypeLikeSymbol(c))
+          .sort((a, b) => {
+            const aK = a.resourceId?.includes("Kernel Libraries") ? 0 : 1;
+            const bK = b.resourceId?.includes("Kernel Libraries") ? 0 : 1;
+            return aK - bK;
+          });
+        for (const cand of allCands) {
+          if (typeSym && cand.id === typeSym.id) continue;
+          const hit = findInheritedMemberOnSymbol(db, cand, memberName, excludeId, visited);
+          if (hit) return hit;
+        }
+      }
+    }
+  }
+
+  // Follow Import children inside container (e.g. `public import selectedProduct::selectedProduct1;`, `public import 'Event Occurrence Example'::*;`)
+  for (const imp of db.childrenOf(container.id)) {
+    if (imp.kind !== "Import") continue;
+    const rawImp = (
+      (imp.name && imp.name !== "<anonymous>" ? imp.name : "") ||
+      db.childrenOf(imp.id).find((c) => c.kind === "Reference" && c.name)?.name ||
+      ""
+    ).trim();
+    if (!rawImp) continue;
+    const isWildcard = imp.ruleName === "NamespaceImport" || rawImp.endsWith("::*") || rawImp.endsWith("::**");
+    const cleanImp = rawImp.replace(/::\*+$/, "").trim();
+    if (!cleanImp) continue;
+    if (isWildcard) {
+      const pkgSym =
+        resolvePathInScope(db, container.id, cleanImp) ?? resolveTypeOrClassifierByName(db, container.id, cleanImp);
+      if (pkgSym && pkgSym.id !== container.id) {
+        const hit = findInheritedMemberOnSymbol(db, pkgSym, memberName, excludeId, visited);
+        if (hit) return hit;
+      }
+    } else {
+      const tail = stripSurroundingQuotes(cleanImp.split("::").pop()?.trim() ?? "");
+      if (tail === cleanTargetName) {
+        const memSym = resolvePathInScope(db, container.id, cleanImp, excludeId);
+        if (memSym && memSym.id !== excludeId) return memSym;
+      }
+    }
+  }
+
+  // Fallback to implicit KerML / SysML standard library base classifiers (Occurrence, Message, Performance, etc.)
+  for (const baseName of getImplicitStdlibBasesForSymbol(db, container)) {
+    const baseCandidates = db.byName(baseName).filter((c) => c.kind === "Definition" && isTypeLikeSymbol(c));
+    for (const baseDef of baseCandidates) {
+      const hit = findInheritedMemberOnSymbol(db, baseDef, memberName, excludeId, visited);
+      if (hit) return hit;
     }
   }
 
@@ -471,7 +749,7 @@ export function resolveSpecializationTarget(
 
   const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
 
-  // 1. Dotted feature chain: e.g. `engine.power` or `subPart.portA`
+  // 1. Dotted feature chain: e.g. `engine.power`, `presidentOfCountry.asPresident`, `objectToFinish.beforePaint.startShot.timeCoincidentOccurrences`
   if (clean.includes(".")) {
     const segments = clean
       .split(".")
@@ -479,6 +757,21 @@ export function resolveSpecializationTarget(
       .filter(Boolean);
     if (segments.length === 0) return null;
     let curr = resolveSpecializationTarget(db, self, segments[0]!, specRule);
+    if (!curr && segments.length >= 2) {
+      const seg0 = stripSurroundingQuotes(segments[0]!);
+      if (
+        stripSurroundingQuotes(self.name.trim()) === seg0 ||
+        db
+          .childrenOf(self.id)
+          .some(
+            (c) =>
+              c.ruleName === "OwnedRedefinition" &&
+              stripSurroundingQuotes((c.name || "").split("::").pop()?.split(".").pop()?.trim() ?? "") === seg0,
+          )
+      ) {
+        curr = self;
+      }
+    }
     if (!curr) return null;
     for (let i = 1; i < segments.length; i++) {
       const seg = segments[i]!;
@@ -491,7 +784,8 @@ export function resolveSpecializationTarget(
 
   // 2. Qualified path `Pkg::Classifier::feature`
   if (clean.includes("::")) {
-    const resolved = resolvePathInScope(db, self.parentId, clean) ?? resolveFeatureInScope(db, self.parentId, clean);
+    const resolved =
+      resolvePathInScope(db, self.parentId, clean, self.id) ?? resolveFeatureInScope(db, self.parentId, clean);
     if (resolved && resolved.id !== self.id && isDeclarationEntry(resolved)) return resolved;
     return null;
   }
@@ -511,10 +805,19 @@ export function resolveSpecializationTarget(
           rel.ruleName === "OwnedReferenceSubsetting" ||
           rel.ruleName === "MetadataTyping"
         ) {
+          if (rel.ruleName === "OwnedFeatureTyping" && isTypeFeaturingTypingChild(db, parentSym, rel)) {
+            continue;
+          }
           const raw = stripLeadingTilde((rel.name || db.cstText(rel.startOffset, rel.endOffset, rel) || "").trim());
           if (!raw) continue;
-          const baseSym = resolveTypeOrClassifierByName(db, parentSym.parentId, raw);
-          if (baseSym) {
+          const baseSym =
+            rel.ruleName === "OwnedSubsetting" ||
+            rel.ruleName === "OwnedRedefinition" ||
+            rel.ruleName === "OwnedReferenceSubsetting"
+              ? (resolveSpecializationTarget(db, parentSym, raw, rel.ruleName) ??
+                resolveTypeOrClassifierByName(db, parentSym.parentId, raw))
+              : resolveTypeOrClassifierByName(db, parentSym.parentId, raw);
+          if (baseSym && baseSym.id !== parentSym.id) {
             const hit = findInheritedMemberOnSymbol(db, baseSym, clean, self.id);
             if (hit) return hit;
           }
@@ -551,7 +854,8 @@ export function resolveSpecializationTarget(
   }
 
   // 5. Fallback via general scope/import lookup (if not resolving to `self`)
-  const fallback = resolveFeatureInScope(db, self.parentId, clean);
+  const fallback =
+    resolvePathInScope(db, self.parentId, clean, self.id) ?? resolveFeatureInScope(db, self.parentId, clean);
   if (fallback && fallback.id !== self.id && isDeclarationEntry(fallback)) {
     return fallback;
   }
@@ -565,6 +869,111 @@ export interface SpecializationClauseInfo {
   kindLabel: string;
   targetPath: string;
   range: LintRangeOptions;
+}
+
+const NON_SPECIALIZATION_INTRO_KEYWORDS = new Set<string>([
+  "unions",
+  "intersects",
+  "differences",
+  "chains",
+  "inverse",
+  "from",
+  "to",
+  "connect",
+  "allocate",
+  "render",
+  "expose",
+  "satisfy",
+  "verify",
+  "via",
+  "after",
+  "when",
+  "then",
+  "first",
+  "accept",
+  "send",
+  "perform",
+  "exhibit",
+  "include",
+  "assert",
+  "(",
+]);
+
+function isNonSpecializationClauseChild(
+  db: QueryDB,
+  self: SymbolEntry,
+  child: SymbolEntry,
+  headerLeaves: readonly CstLeaf[],
+  baseOffset: number,
+): boolean {
+  if (headerLeaves.length > 0) {
+    const headerEnd = baseOffset + headerLeaves[headerLeaves.length - 1]!.end;
+    if (child.startOffset > headerEnd) {
+      return true;
+    }
+    const relStart = child.startOffset - baseOffset;
+    let idxBefore = -1;
+    for (let i = 0; i < headerLeaves.length; i++) {
+      if (headerLeaves[i]!.start < relStart) {
+        idxBefore = i;
+      } else {
+        break;
+      }
+    }
+    // Walk backwards across `,` separated list items and dotted/qualified segments to find introducing keyword
+    let k = idxBefore;
+    let parenDepth = 0;
+    while (k >= 0) {
+      const tok = headerLeaves[k]!.text;
+      if (tok === ")") {
+        parenDepth++;
+        k--;
+        continue;
+      }
+      if (tok === "(") {
+        if (parenDepth > 0) {
+          parenDepth--;
+          k--;
+          continue;
+        }
+        return true;
+      }
+      if (parenDepth > 0) {
+        k--;
+        continue;
+      }
+      if (
+        tok === ":>" ||
+        tok === "subsets" ||
+        tok === "subset" ||
+        tok === ":>>" ||
+        tok === "redefines" ||
+        tok === "redefine" ||
+        tok === "::>" ||
+        tok === "references" ||
+        tok === "reference" ||
+        tok === "=>" ||
+        tok === "crosses"
+      ) {
+        return false;
+      }
+      if (tok === "of" && k > 0 && headerLeaves[k - 1]!.text === "inverse") {
+        return true;
+      }
+      if (NON_SPECIALIZATION_INTRO_KEYWORDS.has(tok)) {
+        return true;
+      }
+      if (tok === "{" || tok === ";") {
+        return true;
+      }
+      k--;
+    }
+  }
+  const before = db.cstText(Math.max(self.startOffset, child.startOffset - 24), child.startOffset, self);
+  if (before && /\b(?:unions|intersects|differences|chains|inverse\s+of|from|to|render)\s*$/i.test(before)) {
+    return true;
+  }
+  return false;
 }
 
 export function extractSpecializationClauses(db: QueryDB, self: SymbolEntry): SpecializationClauseInfo[] {
@@ -605,6 +1014,8 @@ export function extractSpecializationClauses(db: QueryDB, self: SymbolEntry): Sp
     }
   };
 
+  const { leaves, baseOffset } = getHeaderLeavesBeforeBody(db, self);
+
   for (const child of db.childrenOf(self.id)) {
     if (
       child.ruleName === "OwnedRedefinition" ||
@@ -613,6 +1024,9 @@ export function extractSpecializationClauses(db: QueryDB, self: SymbolEntry): Sp
       child.ruleName === "OwnedCrossSubsetting"
     ) {
       if (child.ruleName === "OwnedReferenceSubsetting" && EXCLUDED_REFERENCE_SUBSETTING_OWNERS.has(self.ruleName)) {
+        continue;
+      }
+      if (isNonSpecializationClauseChild(db, self, child, leaves, baseOffset)) {
         continue;
       }
       const chainParts = db
@@ -637,7 +1051,6 @@ export function extractSpecializationClauses(db: QueryDB, self: SymbolEntry): Sp
   }
 
   // CST header scan for OwnedFeatureChain specializations (`:>> a.b`, `:> a.b`, `=> a.b`) where ref was nested
-  const { leaves, baseOffset } = getHeaderLeavesBeforeBody(db, self);
   for (let i = 0; i < leaves.length; i++) {
     const tok = leaves[i]!.text;
     let ruleName: "OwnedRedefinition" | "OwnedSubsetting" | "OwnedReferenceSubsetting" | "OwnedCrossSubsetting" | null =

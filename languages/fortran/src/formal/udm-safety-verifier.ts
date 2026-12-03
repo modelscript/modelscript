@@ -1181,7 +1181,14 @@ export function verifyFortranUdmSafety(source: string, options: UdmVerificationO
         isUdmStateTarget = true;
       } else if (st.target.type === "array") {
         targetVar = st.target.name.toUpperCase();
-        if (targetVar === "STATE" || targetVar === "DSTATE" || targetVar === "VAR" || targetVar === "CON") {
+        if (
+          targetVar === "STATE" ||
+          targetVar === "DSTATE" ||
+          targetVar === "VAR" ||
+          targetVar === "CON" ||
+          targetVar === "S" ||
+          targetVar === "SD"
+        ) {
           targetPrec = "float64";
           isUdmStateTarget = true;
         } else if (targetVar === "ICON") {

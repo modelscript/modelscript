@@ -11,6 +11,7 @@ import {
 import { pinRemoteActorSigningKeys, verifyInboundNoteProof } from "../../services/git-sync/federation-signing.js";
 import { sendSignedRequest } from "../../util/activitypub-crypto.js";
 import { sanitizeRemoteHtml } from "../../util/html-sanitizer.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl } from "../../util/ssrf.js";
 import {
   inferVisibilityFromAddressing,
@@ -392,13 +393,17 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
             }
           }
         } else if (activity.object && activity.object.type === "Block" && fullLocalUser) {
-          db.unblockUser(remoteUser.id, fullLocalUser.id as number);
+          if (!isPublicDbModeEnabled()) {
+            db.unblockUser(remoteUser.id, fullLocalUser.id as number);
+          }
         }
       } else if (activity.type === "Block") {
-        const targetUri = typeof activity.object === "string" ? activity.object : activity.object?.id;
-        const targetUser = fullLocalUser || (targetUri ? db.getUserByActorUrl(targetUri) : undefined);
-        if (targetUser) {
-          db.blockUser(remoteUser.id, targetUser.id as number);
+        if (!isPublicDbModeEnabled()) {
+          const targetUri = typeof activity.object === "string" ? activity.object : activity.object?.id;
+          const targetUser = fullLocalUser || (targetUri ? db.getUserByActorUrl(targetUri) : undefined);
+          if (targetUser) {
+            db.blockUser(remoteUser.id, targetUser.id as number);
+          }
         }
       } else if (activity.type === "Move") {
         const rawTarget = activity.target || activity.object;
@@ -592,6 +597,10 @@ export function createInboxActivityHandler(db: LibraryDatabase, publicUrl: strin
           }
         }
       } else if (activity.type === "Flag") {
+        if (isPublicDbModeEnabled()) {
+          res.status(202).send();
+          return;
+        }
         // Respect domain-level reject_reports policy
         const domainPolicy = db.getDomainTier(remoteDomain);
         if (domainPolicy.rejectReports) {

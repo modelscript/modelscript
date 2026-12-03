@@ -428,7 +428,44 @@ equation
     experiment(StartTime = 0.0, StopTime = 4.0, Interval = 0.02),
     uses(Modelica(version = "4.1.0")));
 end RoboticArmMultiBody;`,
+  companionFiles: [
+    {
+      filename: "README.md",
+      langSlug: "markdown",
+      code: `# 2-DOF MultiBody Robotic Arm with Animated 3D Visualizers (MSL 4.1)
+
+Closed-loop 2-DOF articulated robotic arm combining Modelica Standard Library PID servo drives, rotational mechanics, and live-animated Modelica.Mechanics.MultiBody 3D visualizers.
+
+## Workspace Files
+
+- \`RoboticArmMultiBody.mo\` — Primary Modelica model (MSL MultiBody Robotic Arm & Live 3D Animation)
+- \`README.md\` — Project overview and example documentation
+
+## Language Overview
+
+- **Language:** Modelica (\`.mo\`)
+- **Role:** Acausal multi-domain physics
+- **Primary View:** MSL MultiBody Robotic Arm & Live 3D Animation
+`,
+    },
+  ],
 };
+
+function isReadmeFilename(name: string): boolean {
+  const base = name.trim().replace(/^\/+/, "").split("/").pop() ?? name;
+  return base.toLowerCase() === "readme.md";
+}
+
+function extractReadmeSidecars(companionFiles?: CompanionFileEntry[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!Array.isArray(companionFiles)) return out;
+  for (const cf of companionFiles) {
+    if (isReadmeFilename(cf.filename)) {
+      out[cf.filename] = cf.code;
+    }
+  }
+  return out;
+}
 
 const examplesBySlug = shallowRef(new Map<string, LanguageExampleEntry>([["modelica", DEFAULT_MODELICA_EXAMPLE]]));
 let examplesLoadPromise: Promise<void> | null = null;
@@ -731,7 +768,9 @@ function fallbackViewForActiveLang(): WorkbenchView {
   return "code";
 }
 
-const sidecarFiles = ref<Record<string, string>>({});
+const sidecarFiles = ref<Record<string, string>>(
+  extractReadmeSidecars(DEFAULT_MODELICA_EXAMPLE.companionFiles),
+);
 
 const projectFilesMap = computed<Record<string, string>>(() => {
   const out: Record<string, string> = { ...sidecarFiles.value };
@@ -1280,25 +1319,58 @@ function handleCodeChange(nextCode: string): void {
   scheduleAutoVerify(350);
 }
 
-function handleUpdateProjectFile(fileName: string, nextContent: string): void {
+function handleUpdateProjectFile(fileName: string, nextContent: string, options?: { select?: boolean }): void {
   if (fileName.endsWith(".layout")) {
     if (sidecarFiles.value[fileName] !== nextContent) {
       sidecarFiles.value = { ...sidecarFiles.value, [fileName]: nextContent };
     }
     return;
   }
-  const tab = tabs.value.find((t) => t.fileName === fileName);
-  if (tab && tab.code !== nextContent) {
-    tab.code = nextContent;
-    clearStaleSyntaxStageFromVerifyResult();
-    scheduleAutoVerify(80);
+  const existing = tabs.value.find((t) => t.fileName === fileName);
+  if (existing) {
+    if (existing.code !== nextContent) {
+      existing.code = nextContent;
+      clearStaleSyntaxStageFromVerifyResult();
+      scheduleAutoVerify(80);
+    }
+    if (options?.select && existing.id !== activeTabId.value) {
+      selectTab(existing);
+    }
+    return;
   }
+  const isMo = fileName.toLowerCase().endsWith(".mo");
+  const match = detectPolyglotLanguage(nextContent, fileName);
+  const langSlug = isMo ? "modelica" : (match?.slug ?? selectedLangSlug.value);
+  const created = createTabForLang(langSlug, tabs.value.length + 1, nextContent, fileName, false);
+  tabs.value.push(created);
+  if (options?.select) {
+    activeTabId.value = created.id;
+    selectedLangSlug.value = created.langSlug;
+  }
+  void nextTick(() => {
+    scrollActiveTabIntoView();
+    updateTabsScrollIndicator();
+  });
+  scheduleAutoVerify(100);
 }
 
 function handleSelectProjectFile(fileName: string): void {
-  const tab = tabs.value.find((t) => t.fileName === fileName);
-  if (tab && tab.id !== activeTabId.value) {
-    selectTab(tab);
+  const existing = tabs.value.find((t) => t.fileName === fileName);
+  if (existing) {
+    if (existing.id !== activeTabId.value) {
+      selectTab(existing);
+    }
+    return;
+  }
+  if (fileName in sidecarFiles.value) {
+    const langSlug = fileName.toLowerCase().endsWith(".md") ? "markdown" : selectedLangSlug.value;
+    const created = createTabForLang(langSlug, tabs.value.length + 1, sidecarFiles.value[fileName]!, fileName, false);
+    tabs.value.push(created);
+    selectTab(created);
+    void nextTick(() => {
+      scrollActiveTabIntoView();
+      updateTabsScrollIndicator();
+    });
   }
 }
 
@@ -1640,6 +1712,7 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
       tab.originalCode = tab.code;
       tab.expectedFaultedCode = tab.code;
       tab.activeFaultIds = [];
+      sidecarFiles.value = extractReadmeSidecars(ex?.companionFiles);
     } else {
       const stem = tab.fileName.includes(".") ? tab.fileName.slice(0, tab.fileName.lastIndexOf(".")) : tab.fileName;
       tab.fileName = `${stem}${ext}`;
@@ -1680,15 +1753,23 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     if (seq !== languageSwitchSeq) return;
     const freshTab = createTabForLang(meta.slug, 1);
     const ex = examplesBySlug.value.get(meta.slug);
+    const nextSidecars: Record<string, string> = {};
     const companionTabs: SandboxTab[] = [];
     if (Array.isArray(ex?.companionFiles)) {
       for (let i = 0; i < ex.companionFiles.length; i++) {
         const cf = ex.companionFiles[i]!;
-        companionTabs.push(createTabForLang(cf.langSlug || meta.slug, i + 2, cf.code, cf.filename, false));
+        if (isReadmeFilename(cf.filename)) {
+          nextSidecars[cf.filename] = cf.code;
+        } else {
+          companionTabs.push(
+            createTabForLang(cf.langSlug || meta.slug, companionTabs.length + 2, cf.code, cf.filename, false),
+          );
+        }
       }
     }
     // Replace existing file tabs before switching to the new language example (+ companion stdlib/digital-thread tabs)
     suppressNextTabVerify = true;
+    sidecarFiles.value = nextSidecars;
     tabs.value = [freshTab, ...companionTabs];
     activeTabId.value = freshTab.id;
     selectedLangSlug.value = meta.slug;
@@ -1745,10 +1826,31 @@ async function onDropFiles(ev: DragEvent): Promise<void> {
   const newTabs: SandboxTab[] = [];
   let idx = tabs.value.length + 1;
   for (const file of dropped.slice(0, 8)) {
-    if (file.size > 1024 * 1024) continue;
+    const isFmu = file.name.trim().toLowerCase().endsWith(".fmu");
+    if (isFmu) {
+      if (file.size > 50 * 1024 * 1024) continue;
+      try {
+        const mod = await loadDocsEditorModule();
+        await mod.ensureSharedDocsLsp("modelica");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const base64 = mod.uint8ArrayToBase64(bytes);
+        const cleanName = file.name.replace(/\.fmu$/i, "") || `ImportedFmu_${idx}`;
+        const res = await mod.importFmuArchive(cleanName, base64);
+        if (res.ok && res.source) {
+          const leafName = (res.className || res.modelName || cleanName).split(".").pop() || cleanName;
+          newTabs.push(createTabForLang("modelica", idx++, res.source, `${leafName}.mo`, true));
+        }
+      } catch {
+        // Ignore failed FMU drop on outer container
+      }
+      continue;
+    }
+    if (file.size > 5 * 1024 * 1024) continue;
     const text = await file.text();
     const match = detectPolyglotLanguage(text, file.name);
-    const slug = match?.slug ?? activeTab.value?.langSlug ?? selectedLangSlug.value;
+    const slug = file.name.trim().toLowerCase().endsWith(".mo")
+      ? "modelica"
+      : (match?.slug ?? activeTab.value?.langSlug ?? selectedLangSlug.value);
     newTabs.push(createTabForLang(slug, idx++, text, file.name, true));
   }
   if (newTabs.length > 0) {

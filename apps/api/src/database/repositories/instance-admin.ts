@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type { LibraryDatabase } from "../../database.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { decryptSecretAtRest, encryptSecretAtRest, maskSecretPreview } from "../../util/totp.js";
 import type { AccountWarningRow, AdminUserSummaryRow, AuditLogRow, StaffNoteRow } from "../types.js";
 import { BaseRepository } from "./base.js";
@@ -11,13 +12,17 @@ const DEFAULT_AUDIT_HMAC_SECRET = "msx-audit-chain-v1";
 
 function resolveAuditHmacSecret(): string {
   const configured = process.env["AUDIT_HMAC_SECRET"]?.trim();
-  if (process.env["NODE_ENV"] === "production" && (!configured || configured === DEFAULT_AUDIT_HMAC_SECRET)) {
+  if (
+    process.env["NODE_ENV"] === "production" &&
+    !isPublicDbModeEnabled() &&
+    (!configured || configured === DEFAULT_AUDIT_HMAC_SECRET)
+  ) {
     throw new Error("FATAL: AUDIT_HMAC_SECRET must be explicitly configured with a secure key in production mode.");
   }
   return configured || DEFAULT_AUDIT_HMAC_SECRET;
 }
 
-if (process.env["NODE_ENV"] === "production") {
+if (process.env["NODE_ENV"] === "production" && !isPublicDbModeEnabled()) {
   resolveAuditHmacSecret();
 }
 
@@ -237,6 +242,21 @@ export class InstanceAdminRepository extends BaseRepository {
     ipAddress?: string | null | undefined;
     details?: Record<string, unknown> | string | undefined;
   }): void {
+    if (isPublicDbModeEnabled()) {
+      if (process.env["MSX_AUDIT_STDOUT"] === "true") {
+        console.log(
+          JSON.stringify({
+            type: "audit_event",
+            timestamp: new Date().toISOString(),
+            actorId: data.actorId ?? null,
+            action: data.action,
+            resourceType: data.resourceType,
+            resourceId: data.resourceId ?? null,
+          }),
+        );
+      }
+      return;
+    }
     const detailsStr = typeof data.details === "object" ? JSON.stringify(data.details) : (data.details ?? null);
     const auditTarget = this.facade.auditDb ?? this.db;
     const auditSecret = resolveAuditHmacSecret();
@@ -966,13 +986,36 @@ export class InstanceAdminRepository extends BaseRepository {
     clientSecret: string;
     baseUrl: string;
   } {
+    const normalized = provider.trim().toLowerCase();
+    if (isPublicDbModeEnabled()) {
+      if (normalized === "github") {
+        return {
+          clientId: (process.env["GITHUB_CLIENT_ID"] || process.env["OAUTH_GITHUB_CLIENT_ID"] || "").trim(),
+          clientSecret: (process.env["GITHUB_CLIENT_SECRET"] || process.env["OAUTH_GITHUB_CLIENT_SECRET"] || "").trim(),
+          baseUrl: "https://github.com",
+        };
+      }
+      if (normalized === "gitlab") {
+        return {
+          clientId: (process.env["GITLAB_CLIENT_ID"] || process.env["OAUTH_GITLAB_CLIENT_ID"] || "").trim(),
+          clientSecret: (process.env["GITLAB_CLIENT_SECRET"] || process.env["OAUTH_GITLAB_CLIENT_SECRET"] || "").trim(),
+          baseUrl: (process.env["GITLAB_URL"] || "https://gitlab.com").trim().replace(/\/$/, ""),
+        };
+      }
+      const envPrefix = normalized.toUpperCase();
+      return {
+        clientId: (process.env[`${envPrefix}_CLIENT_ID`] || "").trim(),
+        clientSecret: (process.env[`${envPrefix}_CLIENT_SECRET`] || "").trim(),
+        baseUrl: "",
+      };
+    }
+
     const rows = this.db
       .prepare(
         `SELECT key, value FROM instance_settings WHERE key IN ('githubClientId', 'githubClientSecretEncrypted', 'gitlabClientId', 'gitlabClientSecretEncrypted', 'gitlabUrl')`,
       )
       .all() as { key: string; value: string }[];
     const map = new Map<string, string>(rows.map((r) => [r.key, r.value]));
-    const normalized = provider.trim().toLowerCase();
 
     if (normalized === "github") {
       return {
@@ -1180,6 +1223,7 @@ export class InstanceAdminRepository extends BaseRepository {
       if (normalizedPatch["clearGithubClientSecret"] === true) {
         deleteStmt.run("githubClientSecretEncrypted");
       } else if (
+        !isPublicDbModeEnabled() &&
         typeof normalizedPatch["githubClientSecret"] === "string" &&
         normalizedPatch["githubClientSecret"].trim().length > 0
       ) {
@@ -1192,6 +1236,7 @@ export class InstanceAdminRepository extends BaseRepository {
       if (normalizedPatch["clearGitlabClientSecret"] === true) {
         deleteStmt.run("gitlabClientSecretEncrypted");
       } else if (
+        !isPublicDbModeEnabled() &&
         typeof normalizedPatch["gitlabClientSecret"] === "string" &&
         normalizedPatch["gitlabClientSecret"].trim().length > 0
       ) {
@@ -1455,6 +1500,7 @@ export class InstanceAdminRepository extends BaseRepository {
   }
 
   isInstanceInitialized(): boolean {
+    if (isPublicDbModeEnabled()) return true;
     if (this.isSetupForceReopened()) return false;
     return this.facade.hasAdminUser() || this.isSetupCompleted();
   }
@@ -1469,6 +1515,17 @@ export class InstanceAdminRepository extends BaseRepository {
     preflight: ReturnType<LibraryDatabase["getPreflightChecks"]>;
   } {
     const hasAdmin = this.facade.hasAdminUser();
+    if (isPublicDbModeEnabled()) {
+      return {
+        needsSetup: false,
+        hasAdmin,
+        setupCompleted: true,
+        reopened: false,
+        userCount: this.facade.getTotalUsersCount(),
+        settings: this.getInstanceSettings(),
+        preflight: this.getPreflightChecks(),
+      };
+    }
     const explicitSetupCompleted = this.isSetupCompleted();
     const reopened = this.isSetupForceReopened();
     const needsSetup = reopened || (!hasAdmin && !explicitSetupCompleted);

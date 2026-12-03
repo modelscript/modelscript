@@ -239,14 +239,13 @@ export function runCoordinator() {
   if (shardIndex !== null && totalShards !== null) {
     const effectiveMode = mode || "affected";
     const effectiveTarget = target || "build";
-    const showFilterArgs = passThroughArgs.filter(
-      (a) => a.startsWith("--base=") || a.startsWith("--head=") || a.startsWith("--exclude="),
-    );
-    if (!showFilterArgs.some((a) => a.startsWith("--base=")) && process.env.NX_BASE) {
-      showFilterArgs.push(`--base=${process.env.NX_BASE}`);
+    const excludeArgs = passThroughArgs.filter((a) => a.startsWith("--exclude="));
+    const affectedArgs = passThroughArgs.filter((a) => a.startsWith("--base=") || a.startsWith("--head="));
+    if (!affectedArgs.some((a) => a.startsWith("--base=")) && process.env.NX_BASE) {
+      affectedArgs.push(`--base=${process.env.NX_BASE}`);
     }
-    if (!showFilterArgs.some((a) => a.startsWith("--head=")) && process.env.NX_HEAD) {
-      showFilterArgs.push(`--head=${process.env.NX_HEAD}`);
+    if (!affectedArgs.some((a) => a.startsWith("--head=")) && process.env.NX_HEAD) {
+      affectedArgs.push(`--head=${process.env.NX_HEAD}`);
     }
 
     const showProjects = (useAffected) => {
@@ -254,9 +253,9 @@ export function runCoordinator() {
         nxBin,
         "show",
         "projects",
-        ...(useAffected ? ["--affected"] : []),
+        ...(useAffected ? ["--affected", ...affectedArgs] : []),
         `--with-target=${effectiveTarget}`,
-        ...showFilterArgs,
+        ...excludeArgs,
       ];
       const res = spawnSync(process.execPath, showArgs, { cwd: repoRoot, encoding: "utf-8", timeout: 30000 });
       if (res.status !== 0 || res.stdout === null) return null;
@@ -281,7 +280,7 @@ export function runCoordinator() {
       candidateProjects = showProjects(effectiveMode === "affected");
 
       // Safeguard: If CI workflows or core test infra changed on affected runs, build all projects with the target
-      const baseSha = process.env.NX_BASE || showFilterArgs.find((a) => a.startsWith("--base="))?.split("=")[1];
+      const baseSha = process.env.NX_BASE || affectedArgs.find((a) => a.startsWith("--base="))?.split("=")[1];
       if (effectiveMode === "affected" && baseSha) {
         try {
           const diffCheck = spawnSync("git", ["diff", "--name-only", baseSha, "HEAD"], {
@@ -307,6 +306,18 @@ export function runCoordinator() {
             }
           }
         } catch {}
+      }
+      if (candidateProjects === null && effectiveMode === "run-many") {
+        const excluded = new Set(
+          excludeArgs.flatMap((a) =>
+            a
+              .slice("--exclude=".length)
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean),
+          ),
+        );
+        candidateProjects = Array.from(projectDirMap.keys()).filter((name) => !excluded.has(name));
       }
     }
 

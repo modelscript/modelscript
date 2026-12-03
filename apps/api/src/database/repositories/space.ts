@@ -36,6 +36,7 @@ import {
   tagSpaceGitCommit,
 } from "../../services/spaces/space-git-vault.js";
 import { discoverWorkflowsInRepo, executeWorkflowManifestAsync } from "../../services/workflows/index.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { BaseRepository } from "./base.js";
 export class SpaceRepository extends BaseRepository {
   // =========================================================================
@@ -959,7 +960,7 @@ export class SpaceRepository extends BaseRepository {
         params.topic?.trim() ?? null,
         params.kind ?? "text",
         existingList.length,
-        params.isPrivate ? 1 : 0,
+        isPublicDbModeEnabled() ? 0 : params.isPrivate ? 1 : 0,
       );
     return this.getSpaceChannelById(id)!;
   }
@@ -1136,6 +1137,9 @@ export class SpaceRepository extends BaseRepository {
   }
 
   markSpaceChannelRead(channelId: string, userId: number, lastMessageId?: string): void {
+    if (isPublicDbModeEnabled()) {
+      return;
+    }
     this.db
       .prepare(
         `INSERT INTO space_channel_reads (channel_id, user_id, last_read_message_id, unread_mentions_count, last_read_at)

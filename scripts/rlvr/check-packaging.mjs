@@ -122,7 +122,7 @@ function checkCliPkg() {
 }
 
 function checkDockerfile() {
-  const relPath = "Dockerfile.rlvr-sandbox";
+  const relPath = "docker/rlvr/Dockerfile.rlvr-sandbox";
   const text = readText(relPath);
   const errors = [];
 
@@ -157,13 +157,13 @@ function checkDockerfile() {
 }
 
 function checkDockerCompose() {
-  const relPath = "docker-compose.rlvr.yml";
+  const relPath = "docker/rlvr/docker-compose.rlvr.yml";
   const text = readText(relPath);
   const errors = [];
 
   const requiredPatterns = [
     { label: "rlvr-sandbox service", re: /^\s*rlvr-sandbox:\s*$/m },
-    { label: "Dockerfile.rlvr-sandbox build", re: /dockerfile:\s*Dockerfile\.rlvr-sandbox/ },
+    { label: "Dockerfile.rlvr-sandbox build", re: /dockerfile:\s*docker\/rlvr\/Dockerfile\.rlvr-sandbox/ },
     { label: "read_only: true", re: /^\s*read_only:\s*true\s*$/m },
     { label: "cap_drop ALL", re: /cap_drop:\s*\n\s*-\s*ALL|cap_drop:\s*\[\s*"?ALL"?\s*\]/ },
     { label: "no-new-privileges:true", re: /no-new-privileges:true/ },

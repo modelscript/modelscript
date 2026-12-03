@@ -6,7 +6,7 @@ on:
     paths:
       - "languages/kicad/**"
       - "packages/cad/src/ecad/**"
-      - "Dockerfile.kicad-oracle"
+      - "docker/kicad-oracle/Dockerfile.kicad-oracle"
       - "scripts/ci/run-kicad-oracle.sh"
       - ".github/workflows/kicad-oracle.yml"
   pull_request:
@@ -14,7 +14,7 @@ on:
     paths:
       - "languages/kicad/**"
       - "packages/cad/src/ecad/**"
-      - "Dockerfile.kicad-oracle"
+      - "docker/kicad-oracle/Dockerfile.kicad-oracle"
       - "scripts/ci/run-kicad-oracle.sh"
       - ".github/workflows/kicad-oracle.yml"
   schedule:
@@ -40,7 +40,7 @@ jobs:
       - name: Build KiCad Oracle Docker Image
         env:
           DOCKER_BUILDKIT: 1
-        run: docker build -f Dockerfile.kicad-oracle -t modelscript/kicad-oracle:latest .
+        run: docker build -f docker/kicad-oracle/Dockerfile.kicad-oracle -t modelscript/kicad-oracle:latest .
 
       - name: Run KiCad Oracle Parity Suite
         run: |

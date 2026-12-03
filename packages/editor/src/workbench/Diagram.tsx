@@ -152,6 +152,7 @@ interface DiagramEditorProps {
   onZoomChange?: ((zoom: number) => void) | undefined;
   onSelect?: ((componentName: string | null) => void) | undefined;
   onDrop?: ((className: string, x: number, y: number, iconSvg?: string | null) => void) | undefined;
+  onFileDrop?: ((files: File[], x: number, y: number) => void) | undefined;
   onConnect?: ((source: string, target: string, points?: { x: number; y: number }[]) => void) | undefined;
   onMove?:
     | ((
@@ -402,6 +403,7 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
 
   const [embeddedPortals, setEmbeddedPortals] = useState<EmbeddedPortalOverlayState[]>([]);
   const [focusedPortalId, setFocusedPortalId] = useState<string | null>(null);
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [fetchedVtkBuffers, setFetchedVtkBuffers] = useState<Record<string, Uint8Array>>({});
   const [simPlayback, setSimPlayback] = useState<SimulationPlaybackState | null>(null);
   const [scrubbedPoint, setScrubbedPoint] = useState<{
@@ -1965,6 +1967,13 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
           }
           tabIndex={0}
           onDragOver={(e) => {
+            if (e.dataTransfer?.types?.includes("Files")) {
+              e.preventDefault();
+              e.stopPropagation();
+              e.dataTransfer.dropEffect = "copy";
+              setIsFileDragOver(true);
+              return;
+            }
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
             const g = getGraphFor(containerRef.current);
@@ -1973,7 +1982,22 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
               movePlacementGhost(p.x, p.y);
             }
           }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setIsFileDragOver(false);
+            }
+          }}
           onDrop={(e) => {
+            if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              setIsFileDragOver(false);
+              const droppedFiles = Array.from(e.dataTransfer.files);
+              const g = containerRef.current ? getGraphFor(containerRef.current) : null;
+              const p = g ? g.clientToLocal(e.clientX, e.clientY) : { x: 0, y: 0 };
+              props.onFileDrop?.(droppedFiles, p.x, p.y);
+              return;
+            }
             e.preventDefault();
             let className = e.dataTransfer.getData("application/vnd.modelscript.classname");
             let iconSvg = e.dataTransfer.getData("application/vnd.modelscript.iconsvg");
@@ -2010,6 +2034,38 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
             }
           }}
         />
+        {isFileDragOver && (
+          <div
+            data-testid="diagram-file-drop-overlay"
+            style={{
+              position: "absolute",
+              inset: 10,
+              zIndex: 45,
+              pointerEvents: "none",
+              borderRadius: 10,
+              border: "2px dashed var(--ms-brand, #0891b2)",
+              backgroundColor: props.theme === "vs-dark" ? "rgba(8, 145, 178, 0.10)" : "rgba(8, 145, 178, 0.08)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <div
+              style={{
+                padding: "8px 14px",
+                borderRadius: 8,
+                fontSize: 13,
+                fontWeight: 600,
+                backgroundColor: props.theme === "vs-dark" ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.94)",
+                color: props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+                border: "1px solid rgba(8, 145, 178, 0.45)",
+                boxShadow: "0 8px 24px rgba(0, 0, 0, 0.18)",
+              }}
+            >
+              Drop .mo, .fmu, or model files
+            </div>
+          </div>
+        )}
         {embeddedPortals.map((p) => {
           const isFocused = focusedPortalId === p.portalId;
           return (

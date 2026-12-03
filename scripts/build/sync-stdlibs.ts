@@ -210,6 +210,7 @@ export async function main(): Promise<void> {
   const args = process.argv.slice(2);
   let pack: StdlibPackId | "all" = "core";
   let lang: string | undefined;
+  let libFilter: string | undefined;
   let outDir: string | undefined;
   let verify = false;
   let force = false;
@@ -219,6 +220,8 @@ export async function main(): Promise<void> {
       pack = arg.split("=")[1]?.trim() as StdlibPackId | "all";
     } else if (arg.startsWith("--lang=")) {
       lang = arg.split("=")[1]?.trim();
+    } else if (arg.startsWith("--lib=") || arg.startsWith("--id=")) {
+      libFilter = arg.split("=")[1]?.trim();
     } else if (arg.startsWith("--outDir=")) {
       outDir = arg.split("=")[1]?.trim();
     } else if (arg === "--verify") {
@@ -232,7 +235,14 @@ export async function main(): Promise<void> {
   console.log(`[sync-stdlibs] Polyglot Catalog v${catalog.version} (${catalog.libraries.length} libraries total)`);
 
   let targets: StdlibEntry[] = [];
-  if (lang) {
+  if (libFilter) {
+    const key = libFilter.toLowerCase();
+    targets = catalog.libraries.filter((l) => l.id.toLowerCase() === key || l.packageName.toLowerCase() === key);
+    if (targets.length === 0) {
+      console.error(`[sync-stdlibs] No standard library matched --lib=${libFilter}`);
+      process.exit(1);
+    }
+  } else if (lang) {
     targets = getStdlibsForLanguage(lang);
   } else {
     targets = getStdlibsByPack(pack);

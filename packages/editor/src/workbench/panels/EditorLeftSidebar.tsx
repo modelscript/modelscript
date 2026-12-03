@@ -3,6 +3,7 @@
 import { CadComponentTree, type CadComponentTreeProps } from "@modelscript/cad-viewer/CadComponentTree";
 import { countCadFeatureNodes, formatCadPartDisplayName } from "@modelscript/cad-viewer/scad-feature-tree";
 import type { DiagramData } from "@modelscript/diagram/protocol";
+import type { EnsembleConfig } from "@modelscript/simulate";
 import {
   ChevronDownIcon,
   ChevronRightIcon,
@@ -79,6 +80,8 @@ export interface EditorLeftSidebarProps {
   onParameterReset: (name: string) => void;
   sweepState: SweepState | null;
   onSweepChange: (s: SweepState | null) => void;
+  ensembleConfig?: EnsembleConfig | null | undefined;
+  onEnsembleChange?: ((config: EnsembleConfig | null) => void) | undefined;
   experimentOverrides: ExperimentOverrides;
   onExperimentOverrideChange: <K extends keyof ExperimentOverrides>(name: K, value: ExperimentOverrides[K]) => void;
   onExperimentOverrideReset: (name: keyof ExperimentOverrides) => void;
@@ -174,6 +177,8 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
   onParameterReset,
   sweepState,
   onSweepChange,
+  ensembleConfig,
+  onEnsembleChange,
   experimentOverrides,
   onExperimentOverrideChange,
   onExperimentOverrideReset,
@@ -1366,9 +1371,12 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                     parameters={simulationParameters}
                     overrides={parameterOverrides}
                     sweepState={sweepState}
+                    ensembleConfig={ensembleConfig}
+                    simulationVariables={simulationVariables}
                     onChange={onParameterChange}
                     onReset={onParameterReset}
                     onSweepChange={onSweepChange}
+                    onEnsembleChange={onEnsembleChange}
                   />
                 ) : (
                   <div

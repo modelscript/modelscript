@@ -54,6 +54,7 @@ watch(
     :preview-svg-dark="example.svgDark"
     :preview-svg-light="example.svgLight"
     :preview-view-label="example.viewLabel"
+    :companion-files="example.companionFiles"
     :editor-key="`lang-ex-${example.slug}`"
     badge="Live Example"
     height="560px"

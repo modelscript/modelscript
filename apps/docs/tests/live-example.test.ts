@@ -601,4 +601,164 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it("loads multi-file PSCAD companion bundle (RAW + SysML v2 + Markdown report) and fault injection on / and /languages/pscad", async (t) => {
+    const pscadHtml = path.join(DIST_DIR, "languages/pscad.html");
+    const indexHtml = path.join(DIST_DIR, "index.html");
+    if (!fs.existsSync(pscadHtml) || !fs.existsSync(indexHtml)) {
+      t.skip("VitePress dist/pages not built; run pnpm --filter @modelscript/docs build first");
+      return;
+    }
+
+    const { chromium } = await import("playwright");
+    const candidates = [
+      chromium.executablePath(),
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome",
+    ];
+    const executablePath = candidates.find((p) => p && fs.existsSync(p));
+    if (!executablePath) {
+      t.skip(`Playwright Chromium binary not found in ${candidates.join(", ")}`);
+      return;
+    }
+
+    const verifyMarkdownReport = async (container: any, contextLabel: string) => {
+      const report = container.locator('[data-testid="markdown-report-panel"]');
+      await report.waitFor({ state: "visible", timeout: 25000 });
+      await container.page().waitForFunction(
+        (el: Element | null) => {
+          if (!el) return false;
+          const text = el.textContent ?? "";
+          return (
+            !text.includes("{{") &&
+            el.querySelectorAll("svg").length >= 2 &&
+            text.includes("VoltageBoundsReq") &&
+            text.includes("Download COMTRADE")
+          );
+        },
+        await report.elementHandle(),
+        { timeout: 35000 },
+      );
+
+      const reportText = (await report.textContent()) ?? "";
+      assert.ok(!reportText.includes("{{"), `${contextLabel}: unresolved '{{' in Markdown report`);
+      assert.ok(!reportText.includes("}}"), `${contextLabel}: unresolved '}}' in Markdown report`);
+      const svgCount = await report.locator("svg").count();
+      assert.ok(svgCount >= 2, `${contextLabel}: expected >= 2 SVGs in Markdown report, found ${svgCount}`);
+      const reqRows = await report.locator("table tbody tr, [data-testid='requirement-row']").count();
+      assert.ok(reqRows >= 4, `${contextLabel}: expected >= 4 requirement rows, found ${reqRows}`);
+      assert.strictEqual(
+        await report.locator("button:has-text('Download COMTRADE')").count(),
+        1,
+        `${contextLabel}: expected Download COMTRADE button`,
+      );
+    };
+
+    const { server, port } = await startStaticServer(DIST_DIR);
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+
+    try {
+      browser = await chromium.launch({ headless: true, executablePath });
+      const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+      const pageErrors: string[] = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
+
+      // 1. Landing page (#polyglot-sandbox) PSCAD multi-file workflow
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle", timeout: 45000 });
+      const sandbox = page.locator("#polyglot-sandbox");
+      await sandbox.waitFor({ state: "visible", timeout: 15000 });
+      const langTrigger = sandbox.locator("button.sb-lang-trigger, button[aria-haspopup='listbox']").first();
+      await langTrigger.click();
+      const searchInput = sandbox
+        .locator("input[type='search'], input[placeholder*='Search'], .sb-lang-search input")
+        .first();
+      if (await searchInput.isVisible().catch(() => false)) {
+        await searchInput.fill("pscad");
+      }
+      const pscadOption = sandbox.locator("button:has-text('PSCAD')").first();
+      await pscadOption.waitFor({ state: "visible", timeout: 10000 });
+      await pscadOption.click();
+
+      await sandbox
+        .locator(".sb-tab:has-text('SyriaReconstructionStudy.sysml')")
+        .waitFor({ state: "visible", timeout: 15000 });
+      const homeTabs = (await sandbox.locator(".sb-tab").allTextContents()).map((x) => x.trim());
+      for (const expected of [
+        "SyriaBadiaSolarIbr.pscx",
+        "SyriaGrid400kV.raw",
+        "SyriaReconstructionStudy.sysml",
+        "ReconstructionReport.md",
+      ]) {
+        assert.ok(
+          homeTabs.some((t) => t.includes(expected)),
+          `Landing sandbox missing tab ${expected}`,
+        );
+      }
+
+      await sandbox.locator(".sb-tab:has-text('SyriaReconstructionStudy.sysml')").click();
+      await sandbox.locator("button[role='tab']:has-text('Code'), .sb-view-btn:has-text('Code')").first().click();
+      await page.waitForFunction(
+        () => document.querySelector("#polyglot-sandbox")?.textContent?.includes("SyriaReconstructionStudy"),
+        undefined,
+        { timeout: 15000 },
+      );
+
+      await sandbox.locator(".sb-tab:has-text('ReconstructionReport.md')").click();
+      await verifyMarkdownReport(sandbox, "Landing Page / PSCAD");
+
+      // 2. Language docs page (/languages/pscad) multi-file workflow + fault injection
+      await page.goto(`http://127.0.0.1:${port}/languages/pscad`, { waitUntil: "networkidle", timeout: 45000 });
+      const card = page.locator(".lang-example-card").first();
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      await card.locator(".dwb-file-tabs .dwb-file-tab").first().waitFor({ state: "visible", timeout: 15000 });
+      const docTabs = (await card.locator(".dwb-file-tabs .dwb-file-tab").allTextContents()).map((x) => x.trim());
+      for (const expected of [
+        "SyriaBadiaSolarIbr.pscx",
+        "SyriaGrid400kV.raw",
+        "SyriaReconstructionStudy.sysml",
+        "ReconstructionReport.md",
+      ]) {
+        assert.ok(
+          docTabs.some((t) => t.includes(expected)),
+          `/languages/pscad missing tab ${expected}`,
+        );
+      }
+
+      await card.locator(".dwb-file-tab:has-text('SyriaReconstructionStudy.sysml')").click();
+      await card.locator(".dwb-view-btn:has-text('Code')").click();
+      await page.waitForFunction(
+        () => document.querySelector(".lang-example-card")?.textContent?.includes("SyriaReconstructionStudy"),
+        undefined,
+        { timeout: 20000 },
+      );
+      await card.locator(".dwb-view-btn:has-text('Diagram')").click();
+      await page.waitForFunction(
+        () => {
+          const el = document.querySelector(".lang-example-card");
+          return Boolean(el && el.querySelectorAll("svg").length > 0 && !el.textContent?.includes("Select a file"));
+        },
+        undefined,
+        { timeout: 20000 },
+      );
+
+      await card.locator(".dwb-file-tab:has-text('ReconstructionReport.md')").click();
+      await verifyMarkdownReport(card, "/languages/pscad");
+
+      // Switch back to primary .pscx and verify fault injection + clean reset
+      await card.locator(".dwb-file-tab:has-text('SyriaBadiaSolarIbr.pscx')").click();
+      await card.locator(".dwb-fault-trigger").click();
+      await card.locator(".dwb-popover").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".dwb-fault-option").first().click();
+      await card.locator(".dwb-fault-banner").waitFor({ state: "visible", timeout: 10000 });
+      await card.locator(".dwb-diag-drawer").waitFor({ state: "visible", timeout: 10000 });
+      await card.locator(".dwb-banner-reset").click();
+      assert.strictEqual(await card.locator(".dwb-fault-banner").count(), 0);
+
+      assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
+    } finally {
+      await browser?.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });

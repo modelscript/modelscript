@@ -2,6 +2,12 @@
 
 import { withBase } from "vitepress";
 
+export interface LanguageExampleCompanionFile {
+  filename: string;
+  langSlug: string;
+  code: string;
+}
+
 export interface LanguageExampleItem {
   slug: string;
   name: string;
@@ -16,6 +22,7 @@ export interface LanguageExampleItem {
   permalinkToken: string;
   svgDark: string;
   svgLight: string;
+  companionFiles?: LanguageExampleCompanionFile[];
 }
 
 const exampleCache = new Map<string, Promise<LanguageExampleItem | undefined>>();

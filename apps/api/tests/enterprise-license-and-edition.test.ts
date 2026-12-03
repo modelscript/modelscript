@@ -13,7 +13,9 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { isEnterpriseEditionActive } from "../src/ee-loader.js";
 import { OidcService as BridgeOidcService } from "../src/services/oidc.js";
+import { isPublicDbModeEnabled } from "../src/util/public-db-mode.js";
 // eslint-disable-next-line no-restricted-imports
 import {
   ALL_ENTERPRISE_FEATURES,
@@ -501,7 +503,11 @@ describe("Enterprise Edition (ee/) Subsystems (Batches A–I) & CE/EE Isolation"
       "/api/v1/compliance/readiness",
       "/api/v1/organizations/my",
       "/api/v1/cloud/profiles",
+      "/api/v1/hpc/status",
       "/api/v1/billing/wallet",
+      "/api/v1/simulate/test-id",
+      "/api/v1/physics/test-id",
+      "/api/v1/jobs",
       "/api/v1/cosim/sessions",
       "/api/v1/mqtt/participants",
       "/api/v1/twins",
@@ -524,5 +530,19 @@ describe("Enterprise Edition (ee/) Subsystems (Batches A–I) & CE/EE Isolation"
       assert.equal(res.body.edition, "ce");
       assert.equal(res.body.licenseSpdx, "AGPL-3.0-or-later");
     }
+  });
+
+  it("5. activates public-DB mode + EE HPC when MSX_EDITION=fe and disables public-DB mode on ee/ce", () => {
+    process.env["MSX_EDITION"] = "fe";
+    assert.equal(isPublicDbModeEnabled(), true);
+    assert.equal(isEnterpriseEditionActive(), true);
+
+    process.env["MSX_EDITION"] = "ee";
+    assert.equal(isPublicDbModeEnabled(), false);
+    assert.equal(isEnterpriseEditionActive(), true);
+
+    process.env["MSX_EDITION"] = "ce";
+    assert.equal(isPublicDbModeEnabled(), false);
+    assert.equal(isEnterpriseEditionActive(), false);
   });
 });

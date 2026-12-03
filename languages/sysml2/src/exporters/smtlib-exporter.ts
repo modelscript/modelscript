@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { QueryDB } from "@modelscript/runtime";
+import { Rational, type QueryDB, type SymbolEntry } from "@modelscript/runtime";
 import { extractSysML2Constraints, type ExtractedConstraint } from "../constraint-extractor.js";
 import {
   collectCstLeaves,
@@ -16,7 +16,29 @@ import {
   trimTrailingSemicolon,
   type SysmlCstNode,
 } from "../cst-utils.js";
-import { parseSysML2Expression, type SysML2ExprAst } from "../evaluator.js";
+import {
+  addDimensions,
+  areDimensionsEqual,
+  computeExactUnitScale,
+  formatDimension,
+  isDimensionless,
+  subtractDimensions,
+  type DimensionVector,
+} from "../dimensions.js";
+import {
+  formatSysML2Expr,
+  parseKermlExpression,
+  parseSysML2Expression,
+  type SysML2ExprAst,
+  type SysML2NamedArg,
+} from "../evaluator.js";
+import { fromNumberLiteralText, toRational } from "../exact-value.js";
+import type { PropagatedDomain } from "../interval-propagator.js";
+import {
+  extractBodyResultExpressionText,
+  extractFeatureValueExpressionText,
+  SysML2ModelEvaluator,
+} from "../model-evaluator.js";
 
 export interface SmtFunctionDef {
   name: string;
@@ -106,6 +128,10 @@ function evalAstToSmt(node: SysML2ExprAst): string {
         ? `(${node.callee.replaceAll(".", "_")} ${args.join(" ")})`
         : node.callee.replaceAll(".", "_");
     }
+    case "QuantityExpr":
+      return evalAstToSmt(node.expr);
+    default:
+      return formatSysML2Expr(node);
   }
 }
 
@@ -471,10 +497,42 @@ export function exportToSmtLib(db: QueryDB, options: SmtLibExportOptions = {}): 
     }
   }
 
-  // Declare constants
+  // Declare constants with inferred sorts (Bool, Int, Natural, Positive, Enum, Real)
+  const sortedVars = Array.from(variables).sort();
+  const enumDecls = new Map<string, string[]>();
+  const varSorts = new Map<string, InferredSmtSort>();
+  for (const v of sortedVars) {
+    const inferred = inferSymbolSmtSort(db, v);
+    varSorts.set(v, inferred);
+    if (inferred.kind === "enum") {
+      enumDecls.set(inferred.enumTypeName, inferred.literals);
+    }
+  }
+  if (enumDecls.size > 0) {
+    lines.push("; Enumeration Datatypes");
+    for (const [enumName, lits] of enumDecls) {
+      const safeName = sanitizeSmtSym(enumName);
+      const constructors = lits.map((l) => `(${sanitizeSmtSym(`${enumName}_${l}`)})`).join(" ");
+      lines.push(`(declare-datatypes ((${safeName} 0)) ((${constructors})))`);
+    }
+    lines.push("");
+  }
+
   lines.push("; Variable Declarations");
-  for (const v of Array.from(variables).sort()) {
-    lines.push(`(declare-const ${v} Real)`);
+  for (const v of sortedVars) {
+    const sort = varSorts.get(v)!;
+    const smtSort =
+      sort.kind === "bool"
+        ? "Bool"
+        : sort.kind === "int"
+          ? "Int"
+          : sort.kind === "enum"
+            ? sanitizeSmtSym(sort.enumTypeName)
+            : "Real";
+    lines.push(`(declare-const ${v} ${smtSort})`);
+    if (sort.kind === "int" && sort.lowerBound !== undefined) {
+      lines.push(`(assert (>= ${v} ${sort.lowerBound}))`);
+    }
   }
   lines.push("");
 
@@ -510,4 +568,572 @@ export function exportToSmtLib(db: QueryDB, options: SmtLibExportOptions = {}): 
   }
 
   return lines.join("\n");
+}
+
+export type InferredSmtSort =
+  | { kind: "bool" }
+  | { kind: "int"; lowerBound?: number | undefined }
+  | { kind: "real" }
+  | { kind: "enum"; enumTypeName: string; literals: string[] };
+
+export interface SmtFreeVarInfo {
+  display: string;
+  smtSym: string;
+  sort: InferredSmtSort;
+  unitDisplay?: string | undefined;
+  unitScale?: Rational | undefined;
+  writtenUnitDisplay?: string | undefined;
+  writtenUnitScale?: Rational | undefined;
+  unitDimension?: DimensionVector | undefined;
+}
+
+function makeSiUnitDisplay(dim: DimensionVector): string {
+  const labels = ["m", "kg", "s", "A", "K", "mol", "cd"];
+  const parts: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const exp = dim[i]!;
+    if (exp === 0) continue;
+    parts.push(exp === 1 ? labels[i]! : `${labels[i]}^${exp}`);
+  }
+  return parts.length > 0 ? parts.join("*") : "1";
+}
+
+export interface SmtTranslatedConstraint {
+  ok: true;
+  smtAssertion: string;
+  vars: SmtFreeVarInfo[];
+  enumValueMap: Map<string, string>;
+  hasOverApproximatedVar: boolean;
+  overApproximatedVarNames: Set<string>;
+  requiresNonlinear: boolean;
+  requiresInt: boolean;
+  buildScript: (
+    mode: "validity" | "satisfiability",
+    timeoutMs?: number,
+    propagatedBounds?: ReadonlyMap<string, PropagatedDomain>,
+  ) => string;
+}
+
+export interface SmtTranslateError {
+  ok: false;
+  reason: string;
+}
+
+function sanitizeSmtSym(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_]/g, "_");
+}
+
+/** Infers the SMT sort (`Bool`, `Int` + bounds, `Real`, `Enum`) of a declared symbol or variable name. */
+export function inferSymbolSmtSort(db: QueryDB, varOrSym: string | SymbolEntry): InferredSmtSort {
+  const evaluator = new SysML2ModelEvaluator(db);
+  const sym =
+    typeof varOrSym === "string"
+      ? (evaluator.resolveQualified(varOrSym.replaceAll("_", "::")) ??
+        db.byName(varOrSym.split(/[._:]/).pop() ?? varOrSym)[0])
+      : varOrSym;
+  if (!sym) return { kind: "real" };
+
+  const chain = evaluator.collectTypeChain(sym);
+  for (const t of chain) {
+    const short = t.name.split("::").pop() ?? t.name;
+    if (short === "Boolean") return { kind: "bool" };
+    if (short === "Positive") return { kind: "int", lowerBound: 1 };
+    if (short === "Natural") return { kind: "int", lowerBound: 0 };
+    if (short === "Integer") return { kind: "int" };
+    if (short === "Real" || short === "Rational" || short === "Number") return { kind: "real" };
+    if (t.ruleName === "EnumerationDefinition") {
+      const literals = db
+        .childrenOf(t.id)
+        .filter((c) => (c.ruleName === "EnumeratedValue" || c.ruleName === "EnumerationUsage") && c.name)
+        .map((c) => c.name);
+      if (literals.length > 0) {
+        return { kind: "enum", enumTypeName: t.name, literals };
+      }
+    }
+  }
+  return { kind: "real" };
+}
+
+interface UnitTag {
+  dimension: DimensionVector;
+  scale: Rational;
+  display: string;
+}
+
+interface TranslatedExpr {
+  smt: string;
+  sort: "Bool" | "Int" | "Real" | string;
+  unit?: UnitTag | undefined;
+}
+
+function rationalToSmtReal(r: Rational): string {
+  if (r.den === 1n) {
+    return r.num < 0n ? `(- ${(-r.num).toString()}.0)` : `${r.num.toString()}.0`;
+  }
+  const n = r.num < 0n ? `(- ${(-r.num).toString()}.0)` : `${r.num.toString()}.0`;
+  return `(/ ${n} ${r.den.toString()}.0)`;
+}
+
+function rationalToSmtInt(n: bigint): string {
+  return n < 0n ? `(- ${(-n).toString()})` : n.toString();
+}
+
+/**
+ * Translates a SysML v2 constraint expression into an SMT-LIB 2 assertion against `QueryDB`,
+ * inlining bound feature values and non-recursive `calc def` bodies, propagating unit scales,
+ * inferring Bool/Int/Real/Enum sorts, and tracking over-approximated defining expressions.
+ */
+export function translateConstraintToSmtLib(
+  db: QueryDB,
+  exprText: string,
+  scope?: SymbolEntry | null,
+): SmtTranslatedConstraint | SmtTranslateError {
+  const evaluator = new SysML2ModelEvaluator(db);
+  const ast = parseKermlExpression(exprText);
+
+  const vars = new Map<string, SmtFreeVarInfo>();
+  const enumDefs = new Map<string, string[]>();
+  const enumValueMap = new Map<string, string>();
+  const visitingFeatures = new Set<number>();
+  let hasOverApproximatedVar = false;
+  const overApproximatedVarNames = new Set<string>();
+  let requiresNonlinear = false;
+  let requiresInt = false;
+
+  const ensureVar = (
+    display: string,
+    sym?: SymbolEntry | null,
+    demandedSort?: "Bool" | "Int" | "Real",
+  ): SmtFreeVarInfo => {
+    const existing = vars.get(display);
+    if (existing) {
+      if (demandedSort === "Int" && existing.sort.kind === "real") {
+        existing.sort = { kind: "int" };
+        requiresInt = true;
+      } else if (demandedSort === "Bool" && existing.sort.kind === "real") {
+        existing.sort = { kind: "bool" };
+      }
+      return existing;
+    }
+    let sort = sym ? inferSymbolSmtSort(db, sym) : inferSymbolSmtSort(db, display);
+    if (sort.kind === "real" && demandedSort === "Bool") sort = { kind: "bool" };
+    if (sort.kind === "real" && demandedSort === "Int") sort = { kind: "int" };
+    if (sort.kind === "int") requiresInt = true;
+    if (sort.kind === "enum") {
+      enumDefs.set(sort.enumTypeName, sort.literals);
+      for (const lit of sort.literals) {
+        enumValueMap.set(sanitizeSmtSym(`${sort.enumTypeName}_${lit}`), `${sort.enumTypeName}::${lit}`);
+      }
+    }
+    const info: SmtFreeVarInfo = {
+      display,
+      smtSym: sanitizeSmtSym(display),
+      sort,
+    };
+    vars.set(display, info);
+    return info;
+  };
+
+  const toRealSmt = (t: TranslatedExpr): string => {
+    if (t.sort === "Int") return `(to_real ${t.smt})`;
+    return t.smt;
+  };
+
+  const translateNode = (
+    node: SysML2ExprAst,
+    localSubs: ReadonlyMap<string, TranslatedExpr>,
+    curScopeId: number | null,
+  ): TranslatedExpr | { err: string } => {
+    switch (node.kind) {
+      case "BooleanLiteral":
+        return { smt: node.value ? "true" : "false", sort: "Bool" };
+      case "NumberLiteral": {
+        const v = node.raw ? fromNumberLiteralText(node.raw) : null;
+        if (v?.kind === "integer") {
+          return { smt: rationalToSmtInt(v.value), sort: "Int" };
+        }
+        const r = v ? toRational(v) : Rational.fromNumber(node.value);
+        if (!r) return { err: `Non-finite literal '${node.raw ?? node.value}'` };
+        return { smt: rationalToSmtReal(r), sort: "Real" };
+      }
+      case "Identifier": {
+        if (localSubs.has(node.name)) return localSubs.get(node.name)!;
+        const sym = evaluator.resolveQualified(node.name, curScopeId);
+        if (sym) {
+          if (sym.ruleName === "EnumeratedValue" || sym.ruleName === "EnumerationUsage") {
+            const p = sym.parentId !== null ? db.symbol(sym.parentId) : undefined;
+            if (p) {
+              const sort = inferSymbolSmtSort(db, p);
+              if (sort.kind === "enum") {
+                enumDefs.set(sort.enumTypeName, sort.literals);
+                const ctor = sanitizeSmtSym(`${sort.enumTypeName}_${sym.name}`);
+                enumValueMap.set(ctor, `${sort.enumTypeName}::${sym.name}`);
+                return { smt: ctor, sort: sanitizeSmtSym(sort.enumTypeName) };
+              }
+            }
+          }
+          // Inline bound feature defining expression if possible
+          const exprBody = extractFeatureValueExpressionText(db, sym);
+          if (exprBody && !visitingFeatures.has(sym.id)) {
+            visitingFeatures.add(sym.id);
+            const inlined = translateNode(parseKermlExpression(exprBody), new Map(), sym.parentId);
+            visitingFeatures.delete(sym.id);
+            if (!("err" in inlined)) return inlined;
+            // Sound over-approximation: relax unencodable definition to free variable
+            hasOverApproximatedVar = true;
+            overApproximatedVarNames.add(node.name);
+          }
+        }
+        const info = ensureVar(node.name, sym);
+        const sortStr =
+          info.sort.kind === "bool"
+            ? "Bool"
+            : info.sort.kind === "int"
+              ? "Int"
+              : info.sort.kind === "enum"
+                ? sanitizeSmtSym(info.sort.enumTypeName)
+                : "Real";
+        return {
+          smt: info.smtSym,
+          sort: sortStr,
+          ...(info.unitScale && info.unitDisplay
+            ? {
+                unit: {
+                  dimension: info.unitDimension ?? [0, 0, 0, 0, 0, 0, 0],
+                  scale: info.unitScale,
+                  display: info.unitDisplay,
+                },
+              }
+            : {}),
+        };
+      }
+      case "QuantityExpr": {
+        const inner = translateNode(node.expr, localSubs, curScopeId);
+        if ("err" in inner) return inner;
+        const unitInfo = computeExactUnitScale(node.unitText, db);
+        if (!unitInfo) return { err: `Unknown measurement unit '${node.unitText}'` };
+        if (node.expr.kind === "Identifier") {
+          const info = vars.get(node.expr.name);
+          if (info) {
+            if (!info.unitDisplay) {
+              info.unitDisplay = unitInfo.display;
+              info.unitScale = unitInfo.scale;
+            }
+            if (!info.writtenUnitDisplay) {
+              info.writtenUnitDisplay = unitInfo.display;
+              info.writtenUnitScale = unitInfo.scale;
+            }
+            if (!info.unitDimension) {
+              info.unitDimension = unitInfo.dimension;
+            }
+          }
+        }
+        return {
+          smt: inner.smt,
+          sort: inner.sort,
+          unit: { dimension: unitInfo.dimension, scale: unitInfo.scale, display: unitInfo.display },
+        };
+      }
+      case "UnaryExpr": {
+        const sub = translateNode(node.operand, localSubs, curScopeId);
+        if ("err" in sub) return sub;
+        if (node.op === "not") return { smt: `(not ${sub.smt})`, sort: "Bool" };
+        if (node.op === "-") return { smt: `(- ${sub.smt})`, sort: sub.sort, ...(sub.unit ? { unit: sub.unit } : {}) };
+        return sub;
+      }
+      case "ConditionalExpr": {
+        const c = translateNode(node.condition, localSubs, curScopeId);
+        if ("err" in c) return c;
+        const t = translateNode(node.thenExpr, localSubs, curScopeId);
+        if ("err" in t) return t;
+        const e = translateNode(node.elseExpr, localSubs, curScopeId);
+        if ("err" in e) return e;
+        const useReal = t.sort === "Real" || e.sort === "Real";
+        return {
+          smt: `(ite ${c.smt} ${useReal ? toRealSmt(t) : t.smt} ${useReal ? toRealSmt(e) : e.smt})`,
+          sort: useReal ? "Real" : t.sort,
+          ...(t.unit ? { unit: t.unit } : {}),
+        };
+      }
+      case "CallExpr": {
+        const calcSym = evaluator.resolveQualified(node.callee, curScopeId);
+        if (calcSym && (calcSym.ruleName === "CalculationDefinition" || calcSym.ruleName === "CalculationUsage")) {
+          const params = db
+            .childrenOf(calcSym.id)
+            .filter((c) => /^\s*in\b/.test(db.cstText(c.startOffset, c.endOffset, c) ?? ""));
+          const subMap = new Map<string, TranslatedExpr>();
+          const args: SysML2NamedArg[] = node.namedArgs ?? node.args.map((v) => ({ value: v }));
+          let idx = 0;
+          for (const a of args) {
+            const tr = translateNode(a.value, localSubs, curScopeId);
+            if ("err" in tr) return tr;
+            const pName = a.name ?? params[idx++]?.name;
+            if (pName) subMap.set(pName, tr);
+          }
+          const bodyExpr = extractBodyResultExpressionText(db, calcSym);
+          if (bodyExpr) {
+            return translateNode(parseKermlExpression(bodyExpr), subMap, calcSym.id);
+          }
+        }
+        return { err: `Unsupported function call '${node.callee}' in SMT fragment` };
+      }
+      case "BinaryExpr": {
+        if (node.op === "and" || node.op === "or" || node.op === "implies" || node.op === "xor") {
+          const l = translateNode(node.left, localSubs, curScopeId);
+          if ("err" in l) return l;
+          const r = translateNode(node.right, localSubs, curScopeId);
+          if ("err" in r) return r;
+          const smtOp = node.op === "implies" ? "=>" : node.op;
+          return { smt: `(${smtOp} ${l.smt} ${r.smt})`, sort: "Bool" };
+        }
+        const l = translateNode(node.left, localSubs, curScopeId);
+        if ("err" in l) return l;
+        const r = translateNode(node.right, localSubs, curScopeId);
+        if ("err" in r) return r;
+
+        if (
+          node.op === "+" ||
+          node.op === "-" ||
+          node.op === "<=" ||
+          node.op === "<" ||
+          node.op === ">=" ||
+          node.op === ">" ||
+          node.op === "==" ||
+          node.op === "!="
+        ) {
+          let lSmt = l.smt;
+          let lSort = l.sort;
+          let rSmt = r.smt;
+          let rSort = r.sort;
+          let resultUnit = l.unit ?? r.unit;
+          const isCompare =
+            node.op === "<=" ||
+            node.op === "<" ||
+            node.op === ">=" ||
+            node.op === ">" ||
+            node.op === "==" ||
+            node.op === "!=";
+
+          const recordVarSiUnitFromOther = (varName: string, otherUnit: UnitTag): UnitTag => {
+            const siDisplay = makeSiUnitDisplay(otherUnit.dimension);
+            const info = vars.get(varName);
+            if (info) {
+              if (!info.unitDisplay) {
+                info.unitDisplay = siDisplay;
+                info.unitScale = Rational.ONE;
+                info.unitDimension = otherUnit.dimension;
+              }
+              if (
+                !info.writtenUnitDisplay &&
+                (!otherUnit.scale.equals(Rational.ONE) || otherUnit.display !== siDisplay)
+              ) {
+                info.writtenUnitDisplay = otherUnit.display;
+                info.writtenUnitScale = otherUnit.scale;
+              }
+              if (!info.unitDimension) {
+                info.unitDimension = otherUnit.dimension;
+              }
+            }
+            return { dimension: otherUnit.dimension, scale: Rational.ONE, display: siDisplay };
+          };
+
+          let lUnit = l.unit;
+          let rUnit = r.unit;
+          if (!lUnit && rUnit && node.left.kind === "Identifier") {
+            lUnit = recordVarSiUnitFromOther(node.left.name, rUnit);
+          } else if (lUnit && !rUnit && node.right.kind === "Identifier") {
+            rUnit = recordVarSiUnitFromOther(node.right.name, lUnit);
+          }
+
+          if (lUnit && rUnit) {
+            if (!areDimensionsEqual(lUnit.dimension, rUnit.dimension)) {
+              return {
+                err: `Incompatible dimensions: ${formatDimension(lUnit.dimension)} vs ${formatDimension(rUnit.dimension)}`,
+              };
+            }
+            if (!lUnit.scale.equals(rUnit.scale)) {
+              const factor = rUnit.scale.div(lUnit.scale);
+              rSmt = `(* ${rationalToSmtReal(factor)} ${toRealSmt(r)})`;
+              rSort = "Real";
+            }
+            if (node.left.kind === "Identifier") {
+              const info = vars.get(node.left.name);
+              const siDisplay = makeSiUnitDisplay(rUnit.dimension);
+              if (
+                info &&
+                !info.writtenUnitDisplay &&
+                (!rUnit.scale.equals(Rational.ONE) || rUnit.display !== siDisplay)
+              ) {
+                info.writtenUnitDisplay = rUnit.display;
+                info.writtenUnitScale = rUnit.scale;
+              }
+            }
+            if (node.right.kind === "Identifier") {
+              const info = vars.get(node.right.name);
+              const siDisplay = makeSiUnitDisplay(lUnit.dimension);
+              if (
+                info &&
+                !info.writtenUnitDisplay &&
+                (!lUnit.scale.equals(Rational.ONE) || lUnit.display !== siDisplay)
+              ) {
+                info.writtenUnitDisplay = lUnit.display;
+                info.writtenUnitScale = lUnit.scale;
+              }
+            }
+            resultUnit = lUnit;
+          } else if (lUnit && !rUnit) {
+            if (node.op === "+" || node.op === "-") {
+              return { err: "Cannot add or subtract a quantity and a dimensionless expression" };
+            }
+            if (isCompare && !lUnit.scale.equals(Rational.ONE)) {
+              const siDisplay = makeSiUnitDisplay(lUnit.dimension);
+              lSmt = `(* ${rationalToSmtReal(lUnit.scale)} ${toRealSmt(l)})`;
+              lSort = "Real";
+              resultUnit = { dimension: lUnit.dimension, scale: Rational.ONE, display: siDisplay };
+            }
+          } else if (!lUnit && rUnit) {
+            if (isCompare && !rUnit.scale.equals(Rational.ONE)) {
+              const siDisplay = makeSiUnitDisplay(rUnit.dimension);
+              rSmt = `(* ${rationalToSmtReal(rUnit.scale)} ${toRealSmt(r)})`;
+              rSort = "Real";
+              resultUnit = { dimension: rUnit.dimension, scale: Rational.ONE, display: siDisplay };
+            }
+          }
+
+          const isNumeric = lSort === "Int" || lSort === "Real" || rSort === "Int" || rSort === "Real";
+          const useReal = isNumeric && (lSort === "Real" || rSort === "Real");
+          const lFin = useReal ? (lSort === "Int" ? `(to_real ${lSmt})` : lSmt) : lSmt;
+          const rFin = useReal ? (rSort === "Int" ? `(to_real ${rSmt})` : rSmt) : rSmt;
+          if (isCompare) {
+            const smtOp = node.op === "==" ? "=" : node.op === "!=" ? "distinct" : node.op;
+            return { smt: `(${smtOp} ${lFin} ${rFin})`, sort: "Bool" };
+          }
+          return {
+            smt: `(${node.op} ${lFin} ${rFin})`,
+            sort: useReal ? "Real" : lSort,
+            ...(resultUnit ? { unit: resultUnit } : {}),
+          };
+        }
+
+        if (node.op === "*" || node.op === "/") {
+          if (node.left.kind !== "NumberLiteral" && node.right.kind !== "NumberLiteral") {
+            requiresNonlinear = true;
+          }
+          if (node.op === "/") requiresNonlinear = true;
+          const useReal = node.op === "/" || l.sort === "Real" || r.sort === "Real";
+          const lFin = useReal ? toRealSmt(l) : l.smt;
+          const rFin = useReal ? toRealSmt(r) : r.smt;
+          let resultUnit: UnitTag | undefined;
+          if (l.unit && r.unit) {
+            const dim =
+              node.op === "*"
+                ? addDimensions(l.unit.dimension, r.unit.dimension)
+                : subtractDimensions(l.unit.dimension, r.unit.dimension);
+            if (!isDimensionless(dim)) {
+              const scale = node.op === "*" ? l.unit.scale.mul(r.unit.scale) : l.unit.scale.div(r.unit.scale);
+              resultUnit = { dimension: dim, scale, display: `${l.unit.display}${node.op}${r.unit.display}` };
+            }
+          } else {
+            resultUnit = l.unit ?? r.unit;
+          }
+          return {
+            smt: `(${node.op} ${lFin} ${rFin})`,
+            sort: useReal ? "Real" : "Int",
+            ...(resultUnit ? { unit: resultUnit } : {}),
+          };
+        }
+        return { err: `Unsupported operator '${node.op}' in SMT fragment` };
+      }
+      default:
+        return { err: `Construct '${node.kind}' is outside the decidable SMT fragment` };
+    }
+  };
+
+  const translated = translateNode(ast, new Map(), scope?.id ?? null);
+  if ("err" in translated) {
+    return { ok: false, reason: translated.err };
+  }
+
+  const varList = Array.from(vars.values());
+
+  const buildScript = (
+    mode: "validity" | "satisfiability",
+    timeoutMs = 4000,
+    propagatedBounds?: ReadonlyMap<string, PropagatedDomain>,
+  ): string => {
+    const out: string[] = [];
+    const logic =
+      enumDefs.size > 0
+        ? "ALL"
+        : requiresNonlinear
+          ? requiresInt
+            ? "QF_NIA"
+            : "QF_NRA"
+          : requiresInt
+            ? "QF_LIA"
+            : "QF_LRA";
+    out.push(`(set-logic ${logic})`);
+    out.push(`(set-option :timeout ${timeoutMs})`);
+    for (const [enumName, lits] of enumDefs) {
+      const safeName = sanitizeSmtSym(enumName);
+      const constructors = lits.map((l) => `(${sanitizeSmtSym(`${enumName}_${l}`)})`).join(" ");
+      out.push(`(declare-datatypes ((${safeName} 0)) ((${constructors})))`);
+    }
+    for (const v of varList) {
+      const smtSort =
+        v.sort.kind === "bool"
+          ? "Bool"
+          : v.sort.kind === "int"
+            ? "Int"
+            : v.sort.kind === "enum"
+              ? sanitizeSmtSym(v.sort.enumTypeName)
+              : "Real";
+      out.push(`(declare-const ${v.smtSym} ${smtSort})`);
+      if (v.sort.kind === "int" && v.sort.lowerBound !== undefined) {
+        out.push(`(assert (>= ${v.smtSym} ${v.sort.lowerBound}))`);
+      }
+    }
+
+    if (mode === "satisfiability" && propagatedBounds) {
+      for (const v of varList) {
+        const dom = propagatedBounds.get(v.display);
+        if (!dom) continue;
+        if (dom.kind === "int") {
+          if (dom.lo !== null) out.push(`(assert (>= ${v.smtSym} ${rationalToSmtInt(dom.lo)}))`);
+          if (dom.hi !== null) out.push(`(assert (<= ${v.smtSym} ${rationalToSmtInt(dom.hi)}))`);
+        } else if (dom.kind === "real") {
+          const scale = v.unitScale && !v.unitScale.equals(Rational.ONE) ? v.unitScale : null;
+          const loOp = (dom as { loOpen?: boolean }).loOpen ? ">" : ">=";
+          const hiOp = (dom as { hiOpen?: boolean }).hiOpen ? "<" : "<=";
+          if (dom.lo.kind === "fin") {
+            const loVal = scale ? dom.lo.value.div(scale) : dom.lo.value;
+            out.push(`(assert (${loOp} ${v.smtSym} ${rationalToSmtReal(loVal)}))`);
+          }
+          if (dom.hi.kind === "fin") {
+            const hiVal = scale ? dom.hi.value.div(scale) : dom.hi.value;
+            out.push(`(assert (${hiOp} ${v.smtSym} ${rationalToSmtReal(hiVal)}))`);
+          }
+        }
+      }
+    }
+
+    out.push(mode === "validity" ? `(assert (not ${translated.smt}))` : `(assert ${translated.smt})`);
+    out.push("(check-sat)");
+    if (mode === "satisfiability" && varList.length > 0) {
+      out.push(`(get-value (${varList.map((v) => v.smtSym).join(" ")}))`);
+    }
+    return out.join("\n");
+  };
+
+  return {
+    ok: true,
+    smtAssertion: translated.smt,
+    vars: varList,
+    enumValueMap,
+    hasOverApproximatedVar,
+    overApproximatedVarNames,
+    requiresNonlinear,
+    requiresInt,
+    buildScript,
+  };
 }

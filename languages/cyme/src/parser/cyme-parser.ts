@@ -2,18 +2,48 @@
 
 /**
  * @modelscript/cyme — Parser for CYME .sxst XML & Self-Contained ASCII Formats.
+ *
+ * Uses `parser.wasm` + zero-allocation linear CST for both XML and ASCII inputs.
  */
 
+import { linearLineToCommaFields, linearLineToText } from "@modelscript/dsl";
+import type { XmlElement } from "@modelscript/dsl/xml";
 import type { CymeLoad, CymeNetwork, CymeNode, CymeSection, CymeSource } from "../types.js";
+import { parseCymeLinearLines, parseCymeXmlDocument } from "./wasm-loader.js";
 
-function extractTag(block: string, tag: string): string | undefined {
-  const m = new RegExp(`<${tag}>([^<]*)</${tag}>`, "i").exec(block);
-  return m ? m[1]!.trim() : undefined;
+function localName(name: string): string {
+  const idx = name.indexOf(":");
+  return idx >= 0 ? name.slice(idx + 1) : name;
 }
 
-function extractAttr(tagHeader: string, attr: string): string | undefined {
-  const m = new RegExp(`${attr}\\s*=\\s*["']([^"']*)["']`, "i").exec(tagHeader);
-  return m ? m[1]!.trim() : undefined;
+function getAttr(el: XmlElement, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const exact = el.attributes.find((a) => a.name === name);
+    if (exact) return exact.value;
+    const local = el.attributes.find((a) => localName(a.name).toLowerCase() === name.toLowerCase());
+    if (local) return local.value;
+  }
+  return undefined;
+}
+
+function findChildText(el: XmlElement, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const target = name.toLowerCase();
+    for (const child of el.children) {
+      if (localName(child.name).toLowerCase() === target) {
+        const txt = child.text.trim();
+        if (txt) return txt;
+      }
+    }
+  }
+  return undefined;
+}
+
+function walkElements(el: XmlElement, visitor: (node: XmlElement, tagLower: string) => void): void {
+  visitor(el, localName(el.name).toLowerCase());
+  for (const child of el.children) {
+    walkElements(child, visitor);
+  }
 }
 
 function num(val: string | undefined, fallback = 0): number {
@@ -23,7 +53,7 @@ function num(val: string | undefined, fallback = 0): number {
 }
 
 /**
- * Parse a CYME .sxst XML or ASCII network file into a CymeNetwork.
+ * Parse a CYME .sxst XML or ASCII network file into a CymeNetwork via `parser.wasm`.
  */
 export function parseCyme(source: string): CymeNetwork {
   const trimmed = source.trim();
@@ -35,85 +65,90 @@ export function parseCyme(source: string): CymeNetwork {
   let frequencyHz = 60;
 
   if (trimmed.startsWith("<")) {
-    const netIdMatch = /<NetworkID>([^<]+)<\/NetworkID>/i.exec(trimmed);
-    if (netIdMatch) networkId = netIdMatch[1]!.trim();
+    const xmlDoc = parseCymeXmlDocument(trimmed);
+    if (xmlDoc.root) {
+      walkElements(xmlDoc.root, (el, tag) => {
+        if (tag === "networkid" && el.text.trim()) {
+          networkId = el.text.trim();
+        } else if (tag === "frequency" && el.text.trim()) {
+          frequencyHz = num(el.text.trim(), 60);
+        } else if (tag === "node") {
+          const id = findChildText(el, "NodeID") ?? getAttr(el, "ID", "NodeID");
+          if (!id) return;
+          const xRaw = findChildText(el, "X");
+          const yRaw = findChildText(el, "Y");
+          const kvRaw = findChildText(el, "NominalKV", "NominalVoltageKVLL");
+          nodes.push({
+            nodeId: id,
+            x: xRaw !== undefined ? num(xRaw) : undefined,
+            y: yRaw !== undefined ? num(yRaw) : undefined,
+            nominalKv: kvRaw !== undefined ? num(kvRaw) : undefined,
+          });
+        } else if (tag === "source") {
+          const sourceId = findChildText(el, "SourceID") ?? getAttr(el, "ID") ?? "SRC_1";
+          const nodeId = findChildText(el, "NodeID", "SourceNodeID") ?? "";
+          const nominalKv = num(findChildText(el, "NominalKV", "DesiredVoltageKVLL"), 12.47);
+          const operatingKv = num(findChildText(el, "OperatingKV", "DesiredVoltageKVLL"), nominalKv);
+          if (nodeId) sources.push({ sourceId, nodeId, nominalKv, operatingKv });
+        } else if (tag === "section") {
+          const sectionId = findChildText(el, "SectionID") ?? getAttr(el, "ID") ?? "";
+          const fromNodeId = findChildText(el, "FromNodeID") ?? "";
+          const toNodeId = findChildText(el, "ToNodeID") ?? "";
+          const phase = findChildText(el, "Phase") ?? "ABC";
+          const lengthMeters = num(findChildText(el, "Length", "LengthMeters"), 100);
+          const devRaw = (findChildText(el, "DeviceType") ?? "OverheadLine").toLowerCase();
+          let deviceType: CymeSection["deviceType"] = "OverheadLine";
+          if (devRaw.includes("cable") || devRaw.includes("underground")) deviceType = "UndergroundCable";
+          else if (devRaw.includes("transformer")) deviceType = "Transformer";
+          else if (devRaw.includes("switch")) deviceType = "Switch";
+          else if (devRaw.includes("fuse")) deviceType = "Fuse";
 
-    const freqMatch = /<Frequency>([^<]+)<\/Frequency>/i.exec(trimmed);
-    if (freqMatch) frequencyHz = num(freqMatch[1], 60);
-
-    for (const m of trimmed.matchAll(/<Node\b([^>]*)>([\s\S]*?)<\/Node>/gi)) {
-      const id = extractTag(m[2]!, "NodeID") ?? extractAttr(m[1]!, "ID") ?? extractAttr(m[1]!, "NodeID");
-      if (!id) continue;
-      const xRaw = extractTag(m[2]!, "X");
-      const yRaw = extractTag(m[2]!, "Y");
-      const kvRaw = extractTag(m[2]!, "NominalKV") ?? extractTag(m[2]!, "NominalVoltageKVLL");
-      nodes.push({
-        nodeId: id,
-        x: xRaw !== undefined ? num(xRaw) : undefined,
-        y: yRaw !== undefined ? num(yRaw) : undefined,
-        nominalKv: kvRaw !== undefined ? num(kvRaw) : undefined,
+          const r1Raw = findChildText(el, "R1");
+          const x1Raw = findChildText(el, "X1");
+          const priRaw = findChildText(el, "PrimaryKV");
+          const secRaw = findChildText(el, "SecondaryKV");
+          const kvaRaw = findChildText(el, "RatingKVA");
+          sections.push({
+            sectionId: sectionId || `SEC_${sections.length + 1}`,
+            fromNodeId,
+            toNodeId,
+            phase,
+            lengthMeters,
+            deviceType,
+            rOhmPerKm: r1Raw !== undefined ? num(r1Raw) : undefined,
+            xOhmPerKm: x1Raw !== undefined ? num(x1Raw) : undefined,
+            primaryKv: priRaw !== undefined ? num(priRaw) : undefined,
+            secondaryKv: secRaw !== undefined ? num(secRaw) : undefined,
+            ratingKva: kvaRaw !== undefined ? num(kvaRaw) : undefined,
+          });
+        } else if (tag === "spotload") {
+          const loadId = findChildText(el, "LoadID") ?? getAttr(el, "ID") ?? `LOAD_${loads.length + 1}`;
+          const nodeId = findChildText(el, "NodeID") ?? "";
+          const sectionId = findChildText(el, "SectionID");
+          const phase = findChildText(el, "Phase") ?? "ABC";
+          const kw = num(findChildText(el, "KW", "ActivePowerKW"));
+          const kvar = num(findChildText(el, "KVAR", "ReactivePowerKVAR"));
+          if (nodeId) loads.push({ loadId, sectionId, nodeId, phase, kw, kvar });
+        }
       });
-    }
-
-    for (const m of trimmed.matchAll(/<Source\b([^>]*)>([\s\S]*?)<\/Source>/gi)) {
-      const sourceId = extractTag(m[2]!, "SourceID") ?? extractAttr(m[1]!, "ID") ?? "SRC_1";
-      const nodeId = extractTag(m[2]!, "NodeID") ?? extractTag(m[2]!, "SourceNodeID") ?? "";
-      const nominalKv = num(extractTag(m[2]!, "NominalKV") ?? extractTag(m[2]!, "DesiredVoltageKVLL"), 12.47);
-      const operatingKv = num(extractTag(m[2]!, "OperatingKV") ?? extractTag(m[2]!, "DesiredVoltageKVLL"), nominalKv);
-      if (nodeId) sources.push({ sourceId, nodeId, nominalKv, operatingKv });
-    }
-
-    for (const m of trimmed.matchAll(/<Section\b([^>]*)>([\s\S]*?)<\/Section>/gi)) {
-      const sectionId = extractTag(m[2]!, "SectionID") ?? extractAttr(m[1]!, "ID") ?? "";
-      const fromNodeId = extractTag(m[2]!, "FromNodeID") ?? "";
-      const toNodeId = extractTag(m[2]!, "ToNodeID") ?? "";
-      const phase = extractTag(m[2]!, "Phase") ?? "ABC";
-      const lengthMeters = num(extractTag(m[2]!, "Length") ?? extractTag(m[2]!, "LengthMeters"), 100);
-      const devRaw = (extractTag(m[2]!, "DeviceType") ?? "OverheadLine").toLowerCase();
-      let deviceType: CymeSection["deviceType"] = "OverheadLine";
-      if (devRaw.includes("cable") || devRaw.includes("underground")) deviceType = "UndergroundCable";
-      else if (devRaw.includes("transformer")) deviceType = "Transformer";
-      else if (devRaw.includes("switch")) deviceType = "Switch";
-      else if (devRaw.includes("fuse")) deviceType = "Fuse";
-
-      sections.push({
-        sectionId: sectionId || `SEC_${sections.length + 1}`,
-        fromNodeId,
-        toNodeId,
-        phase,
-        lengthMeters,
-        deviceType,
-        rOhmPerKm: extractTag(m[2]!, "R1") !== undefined ? num(extractTag(m[2]!, "R1")) : undefined,
-        xOhmPerKm: extractTag(m[2]!, "X1") !== undefined ? num(extractTag(m[2]!, "X1")) : undefined,
-        primaryKv: extractTag(m[2]!, "PrimaryKV") !== undefined ? num(extractTag(m[2]!, "PrimaryKV")) : undefined,
-        secondaryKv: extractTag(m[2]!, "SecondaryKV") !== undefined ? num(extractTag(m[2]!, "SecondaryKV")) : undefined,
-        ratingKva: extractTag(m[2]!, "RatingKVA") !== undefined ? num(extractTag(m[2]!, "RatingKVA")) : undefined,
-      });
-    }
-
-    for (const m of trimmed.matchAll(/<SpotLoad\b([^>]*)>([\s\S]*?)<\/SpotLoad>/gi)) {
-      const loadId = extractTag(m[2]!, "LoadID") ?? extractAttr(m[1]!, "ID") ?? `LOAD_${loads.length + 1}`;
-      const nodeId = extractTag(m[2]!, "NodeID") ?? "";
-      const sectionId = extractTag(m[2]!, "SectionID");
-      const phase = extractTag(m[2]!, "Phase") ?? "ABC";
-      const kw = num(extractTag(m[2]!, "KW") ?? extractTag(m[2]!, "ActivePowerKW"));
-      const kvar = num(extractTag(m[2]!, "KVAR") ?? extractTag(m[2]!, "ReactivePowerKVAR"));
-      if (nodeId) loads.push({ loadId, sectionId, nodeId, phase, kw, kvar });
     }
   } else {
     // CYME ASCII section format: [NODES], [SOURCES], [SECTIONS], [LOADS]
     let currentSection = "";
-    for (const rawLine of source.split(/\r?\n/)) {
-      const line = rawLine
-        .replace(/\/\/.*$/, "")
-        .replace(/;.*$/, "")
-        .trim();
-      if (!line) continue;
-      if (line.startsWith("[") && line.endsWith("]")) {
-        currentSection = line.slice(1, -1).toUpperCase();
+    for (const lineObj of parseCymeLinearLines(source)) {
+      // Strip semicolon inline comments if any
+      const semiIdx = lineObj.tokens.findIndex((t) => t.text.startsWith(";"));
+      const activeTokens = semiIdx >= 0 ? lineObj.tokens.slice(0, semiIdx) : lineObj.tokens;
+      if (activeTokens.length === 0) continue;
+      const trimmedLine = linearLineToText({ row: lineObj.row, tokens: activeTokens });
+      if (!trimmedLine) continue;
+      if (trimmedLine.startsWith("[") && trimmedLine.endsWith("]")) {
+        currentSection = trimmedLine.slice(1, -1).toUpperCase();
         continue;
       }
-      const cols = line.split(/[,\s]+/).filter(Boolean);
+      const cols = linearLineToCommaFields({ row: lineObj.row, tokens: activeTokens })
+        .flatMap((field) => field.split(/\s+/))
+        .filter(Boolean);
       if (currentSection === "NODES" && cols.length >= 1) {
         nodes.push({
           nodeId: cols[0]!,

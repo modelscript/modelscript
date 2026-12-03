@@ -9,6 +9,7 @@ import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { ComposerAIService, type ComposerDraftTone, type ComposerPolishMode } from "../../services/ai/composer-ai.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { canAttachArtifactView, createFeedsGuard } from "./social-helpers.js";
@@ -627,6 +628,10 @@ export function createFeedsAiAndFiltersRouter(
       },
     },
     ({ req, body, res, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({ error: "Server-side content filters are disabled in Public-Database Mode." });
+        return;
+      }
       const { title, context, filter_action, filterAction, keywords, keywords_attributes, expires_at, expiresAt } =
         body ?? {};
       if (!title || typeof title !== "string") {

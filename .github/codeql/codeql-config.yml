@@ -14,6 +14,13 @@ paths-ignore:
   - "**/vendor/**"
   - "packages/examples/**"
   - "languages/*/build.js"
+  - "**/src-gen/**"
+  - "**/generated/**"
+  - "**/as-gen/**"
+  - "**/stdlib/**"
+  - "**/public/**"
+  - "apps/docs/**"
+  - "scripts/automations/**"
 
 query-filters:
   - exclude:

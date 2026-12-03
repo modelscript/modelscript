@@ -8,6 +8,7 @@ import { requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { isValidIpOrCidr, parseIpAllowlist } from "../../util/cidr-matcher.js";
 import { getClientIp } from "../../util/client-ip.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { isScopedApiToken } from "./auth-helpers.js";
 
@@ -274,6 +275,12 @@ export function createKeysAndTokensRouter(database: LibraryDatabase): Router {
       },
     },
     ({ req, res, body, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "Personal access tokens are disabled in Public-Database Mode. Use Ed25519 signing keys instead.",
+        });
+        return;
+      }
       if (req.tokenScopes && !req.tokenScopes.includes("*") && !req.tokenScopes.includes("admin")) {
         res.status(403).json({ error: "Personal access tokens cannot mint new API tokens without admin scope" });
         return;

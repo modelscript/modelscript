@@ -318,10 +318,9 @@ export const sysml2Language = language({
 
   primitives: {
     nestedComment: { open: "/*", close: "*/" },
-    lineComment: "//",
   },
 
-  extras: (_$) => [/\s/],
+  extras: ($) => [/\s/, $["ML_NOTE"]!, $["SL_NOTE"]!],
 
   conflicts: ($) => [
     [$["LiteralInteger"]!, $["RealValue"]!],
@@ -390,6 +389,25 @@ export const sysml2Language = language({
       $["RenderingDefinition"]!,
       $["RenderingUsage"]!,
       $["MetadataDefinition"]!,
+      $["UserDefinedDefinition"]!,
+      $["IndividualDefinition"]!,
+      $["EventOccurrenceUsage"]!,
+      $["KermlClassifierDefinition"]!,
+      $["KermlTypeDefinition"]!,
+      $["KermlDataTypeDefinition"]!,
+      $["KermlClassDefinition"]!,
+      $["KermlStructureDefinition"]!,
+      $["KermlAssociationDefinition"]!,
+      $["KermlInteractionDefinition"]!,
+      $["KermlBehaviorDefinition"]!,
+      $["KermlFunctionDefinition"]!,
+      $["KermlPredicateDefinition"]!,
+      $["KermlMetaclassDefinition"]!,
+      $["KermlMultiplicityDefinition"]!,
+      $["KermlFeatureUsage"]!,
+      $["KermlConnectorUsage"]!,
+      $["KermlStepUsage"]!,
+      $["KermlExprUsage"]!,
       $["MergeNode"]!,
       $["DecisionNode"]!,
       $["JoinNode"]!,
@@ -397,6 +415,7 @@ export const sysml2Language = language({
       $["AcceptActionNode"]!,
       $["SendActionNode"]!,
       $["AssignActionNode"]!,
+      $["TerminateActionNode"]!,
       $["VerifyRequirementUsage"]!,
       $["ObjectiveRequirementUsage"]!,
     ],
@@ -555,7 +574,18 @@ export const sysml2Language = language({
     RootNamespace: ($) => repeat($["_PackageBodyElement"]!),
 
     _PackageBodyElement: ($) =>
-      choice($["PackageMember"]!, $["ElementFilterMember"]!, $["AliasMember"]!, $["Import"]!, $["AnnotatingMember"]!),
+      choice(
+        $["PackageMember"]!,
+        $["ElementFilterMember"]!,
+        $["AliasMember"]!,
+        $["Import"]!,
+        $["AnnotatingMember"]!,
+        $["KermlDisjoining"]!,
+        $["KermlSpecialization"]!,
+        $["KermlConjugation"]!,
+        $["KermlFeatureInverting"]!,
+        $["KermlTypeFeaturing"]!,
+      ),
 
     // =====================================================================
     // BASIC ELEMENTS
@@ -568,6 +598,9 @@ export const sysml2Language = language({
       ),
 
     _RelationshipBody: ($) => choice(";", seq("{", repeat($["OwnedAnnotation"]!), "}")),
+
+    _KermlRelationshipBody: ($) =>
+      choice(";", seq("{", repeat(choice($["OwnedAnnotation"]!, $["PackageMember"]!)), "}")),
 
     // =====================================================================
     // VISIBILITY
@@ -595,7 +628,7 @@ export const sysml2Language = language({
         "to",
         field("supplier", $["QualifiedName"]!),
         repeat(seq(",", field("supplier", $["QualifiedName"]!))),
-        $["_RelationshipBody"]!,
+        $["_KermlRelationshipBody"]!,
       ),
 
     // =====================================================================
@@ -628,9 +661,11 @@ export const sysml2Language = language({
             optional(field("body", choice($["REGULAR_COMMENT"]!, $["STRING_VALUE"]!))),
           ),
           seq(
-            optional(seq("locale", field("locale", $["STRING_VALUE"]!))),
-            field("body", choice($["REGULAR_COMMENT"]!, $["STRING_VALUE"]!)),
+            "locale",
+            field("locale", $["STRING_VALUE"]!),
+            optional(field("body", choice($["REGULAR_COMMENT"]!, $["STRING_VALUE"]!))),
           ),
+          field("body", choice($["REGULAR_COMMENT"]!, $["STRING_VALUE"]!)),
         ),
         optional(";"),
       ),
@@ -644,7 +679,7 @@ export const sysml2Language = language({
             optional(seq("locale", field("locale", $["STRING_VALUE"]!))),
             field("body", choice($["REGULAR_COMMENT"]!, $["STRING_VALUE"]!)),
           ),
-          seq("doc", $["_OptShortName"]!, optional(seq("locale", field("locale", $["STRING_VALUE"]!)))),
+          seq("doc", optional($["_Identification"]!), optional(seq("locale", field("locale", $["STRING_VALUE"]!)))),
         ),
         optional(";"),
       ),
@@ -925,6 +960,20 @@ export const sysml2Language = language({
         $["ViewDefinition"]!,
         $["ViewpointDefinition"]!,
         $["RenderingDefinition"]!,
+        $["IndividualDefinition"]!,
+        $["UserDefinedDefinition"]!,
+        $["KermlClassifierDefinition"]!,
+        $["KermlTypeDefinition"]!,
+        $["KermlDataTypeDefinition"]!,
+        $["KermlClassDefinition"]!,
+        $["KermlStructureDefinition"]!,
+        $["KermlAssociationDefinition"]!,
+        $["KermlInteractionDefinition"]!,
+        $["KermlBehaviorDefinition"]!,
+        $["KermlFunctionDefinition"]!,
+        $["KermlPredicateDefinition"]!,
+        $["KermlMetaclassDefinition"]!,
+        $["KermlMultiplicityDefinition"]!,
       ),
 
     _UsageElement: ($) => choice($["_NonOccurrenceUsageElement"]!, $["_OccurrenceUsageElement"]!),
@@ -937,6 +986,10 @@ export const sysml2Language = language({
         $["EnumerationUsage"]!,
         $["BindingConnectorAsUsage"]!,
         $["SuccessionAsUsage"]!,
+        $["KermlFeatureUsage"]!,
+        $["KermlConnectorUsage"]!,
+        $["KermlStepUsage"]!,
+        $["KermlExprUsage"]!,
       ),
 
     _OccurrenceUsageElement: ($) => choice($["_StructureUsageElement"]!, $["_BehaviorUsageElement"]!),
@@ -944,6 +997,7 @@ export const sysml2Language = language({
     _StructureUsageElement: ($) =>
       choice(
         $["OccurrenceUsage"]!,
+        $["EventOccurrenceUsage"]!,
         $["ItemUsage"]!,
         $["PartUsage"]!,
         $["PortUsage"]!,
@@ -1019,14 +1073,41 @@ export const sysml2Language = language({
       ),
 
     _FeatureSpecialization: ($) =>
-      choice($["_Typings"]!, $["_Subsettings"]!, $["_References"]!, $["_Crosses"]!, $["_Redefinitions"]!),
+      choice(
+        $["_Typings"]!,
+        $["_Subsettings"]!,
+        $["_References"]!,
+        $["_Crosses"]!,
+        $["_Redefinitions"]!,
+        $["_Chains"]!,
+        $["_Inverting"]!,
+        $["_Featuring"]!,
+        $["_FeatureConjugation"]!,
+        $["_FeatureTypeRelationships"]!,
+      ),
 
-    _Typings: ($) => seq(choice(":", seq("defined", "by")), $["FeatureTyping"]!, repeat(seq(",", $["FeatureTyping"]!))),
+    _Chains: ($) => seq("chains", $["OwnedSubsetting"]!, repeat(seq(",", $["OwnedSubsetting"]!))),
+    _Inverting: ($) => seq("inverse", "of", $["OwnedReferenceSubsetting"]!),
+    _Featuring: ($) => seq("featured", "by", $["FeatureTyping"]!, repeat(seq(",", $["FeatureTyping"]!))),
+    _FeatureConjugation: ($) => seq(choice("conjugates", "~"), $["OwnedSubsetting"]!),
+    _FeatureTypeRelationships: ($) =>
+      seq(
+        choice("unions", "intersects", "differences", seq("disjoint", "from")),
+        $["OwnedSubsetting"]!,
+        repeat(seq(",", $["OwnedSubsetting"]!)),
+      ),
+
+    _Typings: ($) =>
+      seq(
+        choice(":", seq("defined", "by"), seq("typed", "by")),
+        $["FeatureTyping"]!,
+        repeat(seq(",", $["FeatureTyping"]!)),
+      ),
 
     _Subsettings: ($) =>
       seq(choice(":>", "subsets", "subset"), $["OwnedSubsetting"]!, repeat(seq(",", $["OwnedSubsetting"]!))),
 
-    _References: ($) => seq(choice("::>", "references", "reference"), $["OwnedReferenceSubsetting"]!),
+    _References: ($) => seq(choice("::>", "references"), $["OwnedReferenceSubsetting"]!),
 
     _Crosses: ($) => seq(choice("=>", "crosses"), $["OwnedCrossSubsetting"]!),
 
@@ -1129,6 +1210,11 @@ export const sysml2Language = language({
         $["AliasMember"]!,
         $["Import"]!,
         $["AnnotatingMember"]!,
+        $["KermlDisjoining"]!,
+        $["KermlSpecialization"]!,
+        $["KermlConjugation"]!,
+        $["KermlFeatureInverting"]!,
+        $["KermlTypeFeaturing"]!,
       ),
 
     DefinitionMember: ($) => seq($["_OptVisibility"]!, field("ownedRelatedElement", $["_DefinitionElement"]!)),
@@ -1147,7 +1233,7 @@ export const sysml2Language = language({
     // Single shared modifier rule — avoids per-rule repeat() conflicts
     _usage_modifier: ($) =>
       choice(
-        field("isEnd", "end"),
+        seq(field("isEnd", "end"), optional(seq(optional($["Name"]!), $["_FeatureSpecializationPart"]!))),
         field("direction", "in"),
         field("direction", "out"),
         field("direction", "inout"),
@@ -1155,11 +1241,19 @@ export const sysml2Language = language({
         field("isAbstract", "abstract"),
         field("isVariation", "variation"),
         field("isConstant", "constant"),
+        field("isConstant", "const"),
+        field("isConstant", "readonly"),
+        field("isOrdered", "ordered"),
+        field("isNonunique", "nonunique"),
         field("isRef", "ref"),
         field("isRedefine", "redefine"),
         field("isRedefine", "redefines"),
         field("isSubsetting", "subset"),
         field("isSubsetting", "subsets"),
+        "var",
+        "composite",
+        "portion",
+        "member",
         "individual",
         "snapshot",
         "timeslice",
@@ -1204,7 +1298,18 @@ export const sysml2Language = language({
 
     ReferenceUsage: ($) =>
       def({
-        syntax: seq($["_OptUsageModifiers"]!, "ref", $["_Usage"]!),
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "ref",
+          optional($["_UsageDeclaration"]!),
+          optional(
+            choice(
+              seq($["_ValuePart"]!, optional($["_ParameterList"]!)),
+              seq($["_ParameterList"]!, optional($["_FeatureSpecializationPart"]!), optional($["_ValuePart"]!)),
+            ),
+          ),
+          $["_DefinitionBody"]!,
+        ),
         symbol: usageAttrs("ref"),
         queries: usageQueries,
         model: usageModel,
@@ -1306,12 +1411,323 @@ export const sysml2Language = language({
         graphics: () => sysmlNodeGraphics({ stereotype: "occurrence def", fill: "#f5f5f5", stroke: "#616161" }),
       }),
 
+    IndividualDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "individual", "def", $["_Definition"]!),
+        symbol: defAttrs("occurrence"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    UserDefinedDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "def", $["_Definition"]!),
+        symbol: defAttrs("part"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
     OccurrenceUsage: ($) =>
       def({
-        syntax: seq($["_OptUsageModifiers"]!, "occurrence", $["_Usage"]!),
+        syntax: seq($["_OptUsageModifiers"]!, choice("occurrence", "timeslice", "snapshot"), $["_Usage"]!),
         symbol: usageAttrs("occurrence"),
         queries: usageQueries,
         model: usageModel,
+        lints: usageLints,
+      }),
+
+    EventOccurrenceUsage: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "event",
+          choice(
+            seq("occurrence", optional($["_UsageDeclaration"]!)),
+            seq($["OwnedReferenceSubsetting"]!, optional($["_FeatureSpecializationPart"]!)),
+            $["_UsageDeclaration"]!,
+          ),
+          optional($["_ValuePart"]!),
+          $["_DefinitionBody"]!,
+        ),
+        symbol: usageAttrs("occurrence"),
+        queries: usageQueries,
+        model: usageModel,
+        lints: usageLints,
+      }),
+
+    // =====================================================================
+    // KERML CLASSIFIERS, FEATURES & CONNECTORS
+    // =====================================================================
+
+    _KermlTypeRelationship: ($) =>
+      choice(
+        $["_SubclassificationPart"]!,
+        seq("disjoint", "from", $["OwnedSubclassification"]!, repeat(seq(",", $["OwnedSubclassification"]!))),
+        seq("unions", $["OwnedSubclassification"]!, repeat(seq(",", $["OwnedSubclassification"]!))),
+        seq("intersects", $["OwnedSubclassification"]!, repeat(seq(",", $["OwnedSubclassification"]!))),
+        seq("differences", $["OwnedSubclassification"]!, repeat(seq(",", $["OwnedSubclassification"]!))),
+        seq(choice("conjugates", "~"), $["OwnedSubclassification"]!),
+      ),
+
+    _KermlDefinitionHeader: ($) =>
+      seq(
+        optional(field("isSufficient", "all")),
+        optional(semanticToken("class", $["_Identification"]!, ["declaration"])),
+        optional($["OwnedMultiplicity"]!),
+        repeat($["_KermlTypeRelationship"]!),
+      ),
+
+    KermlClassifierDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "classifier", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("classifier"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlTypeDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "type", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("type"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlDataTypeDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "datatype", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("datatype"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlClassDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "class", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("class"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlStructureDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "struct", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("struct"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlAssociationDefinition: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "assoc",
+          optional("struct"),
+          $["_KermlDefinitionHeader"]!,
+          $["_DefinitionBody"]!,
+        ),
+        symbol: defAttrs("assoc"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlInteractionDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "interaction", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("interaction"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlBehaviorDefinition: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "behavior",
+          $["_KermlDefinitionHeader"]!,
+          optional($["_ParameterList"]!),
+          $["_CalculationBody"]!,
+        ),
+        symbol: defAttrs("behavior"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlFunctionDefinition: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "function",
+          $["_KermlDefinitionHeader"]!,
+          optional($["_ParameterList"]!),
+          $["_CalculationBody"]!,
+        ),
+        symbol: defAttrs("function"),
+        queries: calculationQueries,
+        model: calculationDefinitionModel,
+        lints: calculationDefinitionLints,
+      }),
+
+    KermlPredicateDefinition: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "predicate",
+          $["_KermlDefinitionHeader"]!,
+          optional($["_ParameterList"]!),
+          $["_CalculationBody"]!,
+        ),
+        symbol: defAttrs("predicate"),
+        queries: constraintDefinitionQueries,
+        model: constraintDefinitionModel,
+        lints: constraintDefinitionLints,
+      }),
+
+    KermlMetaclassDefinition: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "metaclass", $["_KermlDefinitionHeader"]!, $["_DefinitionBody"]!),
+        symbol: defAttrs("metaclass"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlMultiplicityDefinition: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "multiplicity",
+          optional($["_Identification"]!),
+          optional($["OwnedMultiplicity"]!),
+          optional($["_SubclassificationPart"]!),
+          $["_DefinitionBody"]!,
+        ),
+        symbol: defAttrs("multiplicity"),
+        queries: definitionStructuralQueries,
+        model: definitionModel,
+        lints: definitionLints,
+      }),
+
+    KermlFeatureUsage: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "feature", optional(field("isSufficient", "all")), $["_Usage"]!),
+        symbol: usageAttrs("feature"),
+        queries: usageQueries,
+        model: usageModel,
+        lints: usageLints,
+      }),
+
+    KermlConnectorUsage: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          "connector",
+          optional(field("isSufficient", "all")),
+          optional($["_UsageDeclaration"]!),
+          optional($["_ValuePart"]!),
+          optional(seq(optional(choice("from", "connect")), $["_ConnectorPart"]!)),
+          $["_DefinitionBody"]!,
+        ),
+        symbol: usageAttrs("connector"),
+        queries: usageQueries,
+        model: usageModel,
+        lints: connectionLints,
+      }),
+
+    KermlDisjoining: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        optional(seq("disjoining", optional($["_Identification"]!))),
+        "disjoint",
+        $["OwnedSubsetting"]!,
+        "from",
+        $["OwnedSubsetting"]!,
+        $["_KermlRelationshipBody"]!,
+      ),
+
+    KermlSpecialization: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        optional(seq("specialization", optional($["_Identification"]!))),
+        choice(
+          seq(
+            choice("subtype", "subclassifier"),
+            $["OwnedSubsetting"]!,
+            choice(":>", "specializes"),
+            $["OwnedSubsetting"]!,
+          ),
+          seq("typing", $["OwnedSubsetting"]!, choice(":", seq("typed", "by")), $["FeatureTyping"]!),
+          seq("subset", $["OwnedSubsetting"]!, choice(":>", "subsets"), $["OwnedSubsetting"]!),
+          seq("redefinition", $["OwnedSubsetting"]!, choice(":>>", "redefines"), $["OwnedRedefinition"]!),
+        ),
+        $["_KermlRelationshipBody"]!,
+      ),
+
+    KermlConjugation: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        optional(seq("conjugation", optional($["_Identification"]!))),
+        "conjugate",
+        $["OwnedSubsetting"]!,
+        choice("conjugates", "~"),
+        $["OwnedSubsetting"]!,
+        $["_KermlRelationshipBody"]!,
+      ),
+
+    KermlFeatureInverting: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        optional(seq("inverting", optional($["_Identification"]!))),
+        "inverse",
+        $["OwnedSubsetting"]!,
+        "of",
+        $["OwnedSubsetting"]!,
+        $["_KermlRelationshipBody"]!,
+      ),
+
+    KermlTypeFeaturing: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        "featuring",
+        optional(seq(optional($["_Identification"]!), "of")),
+        $["OwnedSubsetting"]!,
+        "by",
+        $["FeatureTyping"]!,
+        $["_KermlRelationshipBody"]!,
+      ),
+
+    KermlStepUsage: ($) =>
+      def({
+        syntax: seq($["_OptUsageModifiers"]!, "step", optional(field("isSufficient", "all")), $["_Usage"]!),
+        symbol: usageAttrs("step"),
+        queries: usageQueries,
+        model: usageModel,
+        lints: usageLints,
+      }),
+
+    KermlExprUsage: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          choice("expr", "bool", "inv"),
+          optional(field("isSufficient", "all")),
+          optional($["_UsageDeclaration"]!),
+          optional($["_ValuePart"]!),
+          $["_CalculationBody"]!,
+        ),
+        symbol: usageAttrs("expr"),
+        queries: calculationUsageQueries,
+        model: calculationUsageModel,
         lints: usageLints,
       }),
 
@@ -1437,7 +1853,10 @@ export const sysml2Language = language({
       seq(
         optional(field("ownedRelationship", $["OwnedMultiplicity"]!)),
         $["_OptConnectorEndName"]!,
-        $["OwnedReferenceSubsetting"]!,
+        choice(
+          $["OwnedReferenceSubsetting"]!,
+          seq(choice("do", "accept"), repeat(seq(".", $["OwnedFeatureChaining"]!))),
+        ),
       ),
 
     ConnectionDefinition: ($) =>
@@ -1493,11 +1912,15 @@ export const sysml2Language = language({
       def({
         syntax: seq(
           $["_OptUsageModifiers"]!,
-          optional(seq("binding", optional($["_UsageDeclaration"]!))),
-          "bind",
-          $["ConnectorEndMember"]!,
-          "=",
-          $["ConnectorEndMember"]!,
+          choice(
+            seq(
+              "binding",
+              optional(field("isSufficient", "all")),
+              optional($["_UsageDeclaration"]!),
+              optional(seq(optional(choice("of", "bind")), $["ConnectorEndMember"]!, "=", $["ConnectorEndMember"]!)),
+            ),
+            seq("bind", $["ConnectorEndMember"]!, "=", $["ConnectorEndMember"]!),
+          ),
           $["_DefinitionBody"]!,
         ),
         symbol: usageAttrs("binding"),
@@ -1507,18 +1930,38 @@ export const sysml2Language = language({
         graphics: () => sysmlEdgeGraphics({ label: "«bind»", stroke: "#37474f", connector: "jumpover" }),
       }),
 
-    _OptSuccessionDecl: ($) => optional(seq("succession", optional($["_UsageDeclaration"]!))),
+    _OptSuccessionDecl: ($) =>
+      optional(seq("succession", optional(field("isSufficient", "all")), optional($["_UsageDeclaration"]!))),
 
     SuccessionAsUsage: ($) =>
       def({
         syntax: seq(
           $["_OptUsageModifiers"]!,
-          $["_OptSuccessionDecl"]!,
-          optional("first"),
-          $["ConnectorEndMember"]!,
-          "then",
-          $["ConnectorEndMember"]!,
-          optional(seq("if", field("guard", $["OwnedExpression"]!))),
+          choice(
+            seq(
+              "succession",
+              optional(field("isSufficient", "all")),
+              optional($["_UsageDeclaration"]!),
+              optional(
+                seq(
+                  optional("first"),
+                  $["ConnectorEndMember"]!,
+                  optional(seq("if", field("guard", $["OwnedExpression"]!))),
+                  "then",
+                  $["ConnectorEndMember"]!,
+                  optional(seq("if", field("guard", $["OwnedExpression"]!))),
+                ),
+              ),
+            ),
+            seq(
+              optional("first"),
+              $["ConnectorEndMember"]!,
+              optional(seq("if", field("guard", $["OwnedExpression"]!))),
+              "then",
+              $["ConnectorEndMember"]!,
+              optional(seq("if", field("guard", $["OwnedExpression"]!))),
+            ),
+          ),
           $["_DefinitionBody"]!,
         ),
         symbol: (self: SysmlRuleSelf) => ({
@@ -1561,7 +2004,8 @@ export const sysml2Language = language({
           $["_OptUsageModifiers"]!,
           "interface",
           optional($["_UsageDeclaration"]!),
-          optional(seq("connect", $["_ConnectorPart"]!)),
+          optional($["_ValuePart"]!),
+          optional(seq(optional("connect"), $["_ConnectorPart"]!)),
           $["_DefinitionBody"]!,
         ),
         symbol: usageAttrs("interface"),
@@ -1620,7 +2064,7 @@ export const sysml2Language = language({
       def({
         syntax: seq(
           $["_OptUsageModifiers"]!,
-          "flow",
+          choice("flow", "message"),
           choice(
             seq($["FlowEndMember"]!, "to", $["FlowEndMember"]!),
             seq(
@@ -1726,13 +2170,25 @@ export const sysml2Language = language({
         $["VariantUsageMember"]!,
         $["NonOccurrenceUsageMember"]!,
         $["OccurrenceUsageMember"]!,
-        seq($["_OptEmptySuccession"]!, $["_OccurrenceUsageElement"]!),
-        $["ActionNodeMember"]!,
+        seq($["_OptEmptySuccession"]!, $["OccurrenceUsageMember"]!),
+        seq($["_OptEmptySuccession"]!, $["ActionNodeMember"]!),
+        $["TargetSuccessionMember"]!,
         $["ReturnParameterMember"]!,
         $["AnnotatingMember"]!,
       ),
 
-    EmptySuccessionMember: ($) => seq("then", field("ownedRelatedElement", $["MultiplicitySourceEnd"]!)),
+    TargetSuccessionMember: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        choice(
+          seq("first", $["ConnectorEndMember"]!, ";"),
+          seq("then", $["ConnectorEndMember"]!, ";"),
+          seq("if", field("guard", $["OwnedExpression"]!), "then", $["ConnectorEndMember"]!, ";"),
+          seq("else", $["ConnectorEndMember"]!, ";"),
+        ),
+      ),
+
+    EmptySuccessionMember: ($) => seq("then", optional(field("ownedRelatedElement", $["MultiplicitySourceEnd"]!))),
 
     MultiplicitySourceEnd: ($) => field("ownedRelationship", $["OwnedMultiplicity"]!),
 
@@ -1749,6 +2205,7 @@ export const sysml2Language = language({
         $["AcceptActionNode"]!,
         $["SendActionNode"]!,
         $["AssignActionNode"]!,
+        $["TerminateActionNode"]!,
       ),
 
     IfNode: ($) =>
@@ -1893,8 +2350,12 @@ export const sysml2Language = language({
           $["_OptUsageModifiers"]!,
           "action",
           optional($["_UsageDeclaration"]!),
-          optional($["_ValuePart"]!),
-          optional($["_ParameterList"]!),
+          optional(
+            choice(
+              seq($["_ValuePart"]!, optional($["_ParameterList"]!)),
+              seq($["_ParameterList"]!, optional($["_FeatureSpecializationPart"]!), optional($["_ValuePart"]!)),
+            ),
+          ),
           $["_ActionBody"]!,
         ),
         symbol: usageAttrs("action"),
@@ -1908,14 +2369,21 @@ export const sysml2Language = language({
     // ACCEPT / SEND / ASSIGN action nodes
     // -----------------------------------------------------------------
 
+    _AcceptParameterPart: ($) =>
+      choice(
+        seq(optional($["Name"]!), "at", field("timeInstant", $["OwnedExpression"]!)),
+        seq(optional($["Name"]!), "after", field("timeDelay", $["OwnedExpression"]!)),
+        seq(optional($["Name"]!), "when", field("changeCondition", $["OwnedExpression"]!)),
+        seq($["PayloadFeatureMember"]!, optional(seq("via", $["OwnedReferenceSubsetting"]!))),
+      ),
+
     AcceptActionNode: ($) =>
       def({
         syntax: seq(
           $["_OptUsageModifiers"]!,
           $["_OptActionPrefix"]!,
           "accept",
-          $["PayloadFeatureMember"]!,
-          optional(seq("via", $["OwnedReferenceSubsetting"]!)),
+          $["_AcceptParameterPart"]!,
           $["_ActionBody"]!,
         ),
         symbol: usageAttrs("action"),
@@ -1963,9 +2431,17 @@ export const sysml2Language = language({
           $["_OptUsageModifiers"]!,
           $["_OptActionPrefix"]!,
           "send",
-          field("sentItem", $["OwnedExpression"]!),
-          optional(seq("via", $["OwnedReferenceSubsetting"]!)),
-          optional(seq("to", field("receiver", $["OwnedExpression"]!))),
+          optional(
+            choice(
+              seq(
+                field("sentItem", $["OwnedExpression"]!),
+                optional(seq("via", $["OwnedReferenceSubsetting"]!)),
+                optional(seq("to", field("receiver", $["OwnedExpression"]!))),
+              ),
+              seq("via", $["OwnedReferenceSubsetting"]!, optional(seq("to", field("receiver", $["OwnedExpression"]!)))),
+              seq("to", field("receiver", $["OwnedExpression"]!)),
+            ),
+          ),
           $["_ActionBody"]!,
         ),
         symbol: usageAttrs("action"),
@@ -2025,6 +2501,21 @@ export const sysml2Language = language({
         lints: usageLints,
       }),
 
+    TerminateActionNode: ($) =>
+      def({
+        syntax: seq(
+          $["_OptUsageModifiers"]!,
+          $["_OptActionPrefix"]!,
+          "terminate",
+          optional(field("terminatedOccurrence", $["OwnedExpression"]!)),
+          $["_ActionBody"]!,
+        ),
+        symbol: usageAttrs("action"),
+        queries: usageQueries,
+        model: usageModel,
+        lints: usageLints,
+      }),
+
     PerformActionUsage: ($) =>
       def({
         syntax: seq(
@@ -2034,7 +2525,12 @@ export const sysml2Language = language({
             seq($["OwnedReferenceSubsetting"]!, optional($["_FeatureSpecializationPart"]!)),
             seq("action", optional($["_UsageDeclaration"]!)),
           ),
-          optional($["_ValuePart"]!),
+          optional(
+            choice(
+              seq($["_ValuePart"]!, optional($["_ParameterList"]!)),
+              seq($["_ParameterList"]!, optional($["_FeatureSpecializationPart"]!), optional($["_ValuePart"]!)),
+            ),
+          ),
           $["_ActionBody"]!,
         ),
         symbol: usageAttrs("action"),
@@ -2212,8 +2708,22 @@ export const sysml2Language = language({
         $["_DefinitionBodyItem"]!,
         $["SubjectMember"]!,
         $["RequirementConstraintMember"]!,
+        $["FramedConcernMember"]!,
+        $["VerifyRequirementUsageMember"]!,
         $["ActorMember"]!,
         $["StakeholderMember"]!,
+      ),
+
+    FramedConcernMember: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        "frame",
+        choice(
+          seq($["OwnedReferenceSubsetting"]!, optional($["_FeatureSpecializationPart"]!)),
+          seq("concern", optional($["_UsageDeclaration"]!)),
+        ),
+        optional($["_ValuePart"]!),
+        $["_RequirementBody"]!,
       ),
 
     SubjectMember: ($) => seq($["_OptVisibility"]!, field("ownedRelatedElement", $["SubjectUsage"]!)),
@@ -2512,7 +3022,15 @@ export const sysml2Language = language({
       choice(";", seq("{", repeat($["_VerificationBodyItem"]!), optional($["ResultExpressionMember"]!), "}")),
 
     _VerificationBodyItem: ($) =>
-      choice($["_ActionBodyItem"]!, $["VerifyRequirementUsageMember"]!, $["ObjectiveMember"]!, $["AnnotatingMember"]!),
+      choice(
+        $["_ActionBodyItem"]!,
+        $["VerifyRequirementUsageMember"]!,
+        $["ObjectiveMember"]!,
+        $["SubjectMember"]!,
+        $["ActorMember"]!,
+        $["StakeholderMember"]!,
+        $["AnnotatingMember"]!,
+      ),
 
     VerifyRequirementUsageMember: ($) =>
       seq($["_OptVisibility"]!, field("ownedRelatedElement", $["VerifyRequirementUsage"]!)),
@@ -2764,8 +3282,10 @@ export const sysml2Language = language({
         $["VariantUsageMember"]!,
         $["NonOccurrenceUsageMember"]!,
         $["OccurrenceUsageMember"]!,
-        seq($["_OptEmptySuccession"]!, $["_OccurrenceUsageElement"]!),
+        seq($["_OptEmptySuccession"]!, $["OccurrenceUsageMember"]!),
         $["TransitionUsageMember"]!,
+        $["TargetTransitionUsageMember"]!,
+        $["TargetSuccessionMember"]!,
         $["EntryActionMember"]!,
         $["DoActionMember"]!,
         $["ExitActionMember"]!,
@@ -2785,7 +3305,15 @@ export const sysml2Language = language({
     ExitActionMember: ($) => seq($["_OptVisibility"]!, "exit", field("ownedRelatedElement", $["StateActionUsage"]!)),
 
     StateActionUsage: ($) =>
-      choice(";", seq(optional($["_UsageDeclaration"]!), optional($["_ValuePart"]!), $["_ActionBody"]!)),
+      choice(
+        ";",
+        $["SendActionNode"]!,
+        $["AcceptActionNode"]!,
+        $["AssignActionNode"]!,
+        $["PerformActionUsage"]!,
+        seq("action", optional($["_UsageDeclaration"]!), optional($["_ValuePart"]!), $["_ActionBody"]!),
+        seq(optional($["_UsageDeclaration"]!), optional($["_ValuePart"]!), $["_ActionBody"]!),
+      ),
 
     StateUsage: ($) =>
       def({
@@ -2836,22 +3364,98 @@ export const sysml2Language = language({
         lints: stateUsageLints,
       }),
 
+    _TransitionEffectAction: ($) =>
+      choice(
+        seq(
+          "send",
+          field("sentItem", $["OwnedExpression"]!),
+          optional(seq("via", $["OwnedReferenceSubsetting"]!)),
+          optional(seq("to", field("receiver", $["OwnedExpression"]!))),
+        ),
+        seq("accept", $["_AcceptParameterPart"]!),
+        seq(
+          "assign",
+          choice(
+            seq(field("targetFeature", $["OwnedExpression"]!), ":=", field("assignedValue", $["OwnedExpression"]!)),
+            seq(field("assignedValue", $["OwnedExpression"]!), "=:", field("targetFeature", $["OwnedExpression"]!)),
+          ),
+        ),
+        seq("perform", $["OwnedReferenceSubsetting"]!),
+        seq(
+          "action",
+          optional($["_UsageDeclaration"]!),
+          optional($["_ValuePart"]!),
+          optional(seq("{", repeat($["_ActionBodyItem"]!), "}")),
+        ),
+        seq($["OwnedReferenceSubsetting"]!, optional(seq("{", repeat($["_ActionBodyItem"]!), "}"))),
+      ),
+
     TransitionUsageMember: ($) => seq($["_OptVisibility"]!, field("ownedRelatedElement", $["TransitionUsage"]!)),
+
+    TargetTransitionUsageMember: ($) =>
+      seq($["_OptVisibility"]!, field("ownedRelatedElement", $["TargetTransitionUsage"]!)),
+
+    TargetTransitionUsage: ($) =>
+      def({
+        syntax: seq(
+          optional("transition"),
+          choice(
+            seq(
+              "accept",
+              field("trigger", $["_AcceptParameterPart"]!),
+              optional(seq("if", field("guard", $["OwnedExpression"]!))),
+              optional(seq("do", field("effect", $["_TransitionEffectAction"]!))),
+            ),
+            seq(
+              "if",
+              field("guard", $["OwnedExpression"]!),
+              optional(seq("do", field("effect", $["_TransitionEffectAction"]!))),
+            ),
+            seq("do", field("effect", $["_TransitionEffectAction"]!)),
+          ),
+          "then",
+          $["ConnectorEndMember"]!,
+          $["_ActionBody"]!,
+        ),
+        symbol: (self: SysmlRuleSelf) => ({
+          ...usageAttrs("transition")(self),
+          attributes: {
+            ...usageAttrs("transition")(self).attributes,
+            trigger: self.trigger,
+            guard: self.guard,
+            effect: self.effect,
+          },
+        }),
+        queries: usageQueries,
+        model: usageModel,
+        lints: transitionUsageLints,
+        graphics: () =>
+          sysmlEdgeGraphics({
+            label: "«transition»",
+            stroke: "#f9a825",
+            targetMarker: "classic",
+            router: "manhattan",
+            connector: "rounded",
+          }),
+      }),
 
     TransitionUsage: ($) =>
       def({
         syntax: seq(
           "transition",
           optional(seq(optional($["_UsageDeclaration"]!), "first")),
-          ref({
-            syntax: field("source", $["QualifiedName"]!),
-            name: (self: SysmlRuleSelf) => self["source"],
-            targetKinds: ["Feature"],
-            resolve: "qualified",
-          }),
-          optional(seq("accept", field("trigger", $["PayloadFeatureMember"]!))),
+          choice(
+            ref({
+              syntax: field("source", $["QualifiedName"]!),
+              name: (self: SysmlRuleSelf) => self["source"],
+              targetKinds: ["Feature"],
+              resolve: "qualified",
+            }),
+            field("source", $["OwnedFeatureChain"]!),
+          ),
+          optional(seq("accept", field("trigger", $["_AcceptParameterPart"]!))),
           optional(seq("if", field("guard", $["OwnedExpression"]!))),
-          optional(seq("do", field("effect", $["StateActionUsage"]!))),
+          optional(seq("do", field("effect", $["_TransitionEffectAction"]!))),
           "then",
           $["ConnectorEndMember"]!,
           $["_ActionBody"]!,
@@ -2882,6 +3486,25 @@ export const sysml2Language = language({
     // VIEWS
     // =====================================================================
 
+    ExposeMember: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        "expose",
+        choice($["_ImportedNamespace"]!, $["_ImportedMembership"]!, field("ownedRelatedElement", $["FilterPackage"]!)),
+        $["_RelationshipBody"]!,
+      ),
+
+    ViewRenderingMember: ($) =>
+      seq(
+        $["_OptVisibility"]!,
+        "render",
+        choice(
+          seq("rendering", optional($["_UsageDeclaration"]!)),
+          seq($["OwnedReferenceSubsetting"]!, optional($["_FeatureSpecializationPart"]!)),
+        ),
+        $["_DefinitionBody"]!,
+      ),
+
     ViewDefinition: ($) =>
       def({
         syntax: seq(
@@ -2890,7 +3513,21 @@ export const sysml2Language = language({
           "def",
           optional($["_Identification"]!),
           optional($["_SubclassificationPart"]!),
-          choice(";", seq("{", repeat(choice($["_DefinitionBodyItem"]!, $["ElementFilterMember"]!)), "}")),
+          choice(
+            ";",
+            seq(
+              "{",
+              repeat(
+                choice(
+                  $["_DefinitionBodyItem"]!,
+                  $["ElementFilterMember"]!,
+                  $["ExposeMember"]!,
+                  $["ViewRenderingMember"]!,
+                ),
+              ),
+              "}",
+            ),
+          ),
         ),
         symbol: defAttrs("view"),
         queries: definitionStructuralQueries,
@@ -2906,7 +3543,21 @@ export const sysml2Language = language({
           "view",
           optional($["_UsageDeclaration"]!),
           optional($["_ValuePart"]!),
-          choice(";", seq("{", repeat(choice($["_DefinitionBodyItem"]!, $["ElementFilterMember"]!)), "}")),
+          choice(
+            ";",
+            seq(
+              "{",
+              repeat(
+                choice(
+                  $["_DefinitionBodyItem"]!,
+                  $["ElementFilterMember"]!,
+                  $["ExposeMember"]!,
+                  $["ViewRenderingMember"]!,
+                ),
+              ),
+              "}",
+            ),
+          ),
         ),
         symbol: usageAttrs("view"),
         queries: usageQueries,
@@ -3183,6 +3834,7 @@ export const sysml2Language = language({
 
     _postfix_operation: ($) =>
       choice(
+        seq(".", field("featureChain", $["FeatureChainMember"]!)),
         seq("#", "(", field("indexOperand", $["SequenceExpression"]!), ")"),
         seq(field("operator", "["), field("filterOperand", $["SequenceExpression"]!), "]"),
         seq(
@@ -3232,17 +3884,7 @@ export const sysml2Language = language({
     _UnitPrimaryExpression: ($) => choice($["FeatureReferenceExpression"]!, seq("(", $["_UnitExpression"]!, ")")),
 
     PrimaryExpression: ($) =>
-      prec.left(
-        PREC.PRIMARY,
-        choice(
-          seq(
-            field("base", $["_BaseExpression"]!),
-            seq(".", field("featureChain", $["FeatureChainMember"]!)),
-            repeat($["_postfix_operation"]!),
-          ),
-          seq(field("base", $["_BaseExpression"]!), repeat1($["_postfix_operation"]!)),
-        ),
-      ),
+      prec.left(PREC.PRIMARY, seq(field("base", $["_BaseExpression"]!), repeat1($["_postfix_operation"]!))),
 
     FunctionReferenceExpression: ($) => field("ownedRelationship", $["FunctionReferenceMember"]!),
     FunctionReferenceMember: ($) => field("ownedRelatedElement", $["FunctionReference"]!),
@@ -3393,8 +4035,8 @@ export const sysml2Language = language({
     UNRESTRICTED_NAME: () => semanticToken("variable", token(/'(?:[^'\\]|\\.)*'/)),
     STRING_VALUE: () => semanticToken("string", token(/"(?:[^"\\]|\\.)*"/)),
     REGULAR_COMMENT: () => semanticToken("comment", token(/\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
-    ML_NOTE: () => semanticToken("comment", token(/\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
-    SL_NOTE: () => semanticToken("comment", token(/\/\/[^\r\n]*/)),
+    ML_NOTE: () => semanticToken("comment", token(/\/\/\*[^*]*\*+([^/*][^*]*\*+)*\//)),
+    SL_NOTE: () => semanticToken("comment", token(/\/\/(?:[^*\r\n][^\r\n]*)?/)),
   },
 
   polyglot: sysml2PolyglotConfig,

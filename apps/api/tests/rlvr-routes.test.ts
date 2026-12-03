@@ -14,7 +14,7 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
-import { rlvrHubTablesMigration } from "../src/migrations/0018_rlvr_hub_tables.js";
+import { baselineMigration } from "../src/migrations/0001_baseline.js";
 import type { MigrationContext } from "../src/migrations/types.js";
 import { canonicalizeCertificatePayload, rlvrRouter, verifyRlvrCertificateSignature } from "../src/routes/rlvr.js";
 
@@ -490,7 +490,12 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
         }),
       };
 
-      await rlvrHubTablesMigration.up(ctx);
+      db.dropMultiDbAttachedViews();
+      try {
+        await baselineMigration.up(ctx);
+      } finally {
+        db.setupMultiDbAttached();
+      }
 
       const tables = db.db
         .prepare(

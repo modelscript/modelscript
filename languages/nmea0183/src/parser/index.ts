@@ -24,6 +24,15 @@ import type {
   NmeaSentence,
   NmeaVtgPayload,
 } from "../types.js";
+import { extractNmea0183LinesViaWasm } from "./wasm-loader.js";
+
+export {
+  createNmea0183WasmParser,
+  extractNmea0183LinesViaWasm,
+  getNmea0183WasmParser,
+  getNmea0183WasmPath,
+  setNmea0183WasmParser,
+} from "./wasm-loader.js";
 
 export const KNOWN_NMEA_TALKERS: Readonly<Record<string, string>> = {
   GP: "Global Positioning System (GPS)",
@@ -399,18 +408,9 @@ export function parseNmea0183(source: string): Nmea0183Document {
   const talkerSet = new Set<string>();
   const formatterSet = new Set<string>();
 
-  let offset = 0;
-  const rawLines = source.split(/\r?\n/);
+  const rawLines = extractNmea0183LinesViaWasm(source);
 
-  for (let i = 0; i < rawLines.length; i++) {
-    const rawLine = rawLines[i] ?? "";
-    const lineNum = i + 1;
-    const lineStart = offset;
-    // Account for newline length in original source
-    const nextNewlineIdx = source.indexOf("\n", offset);
-    const lineEnd = nextNewlineIdx === -1 ? source.length : nextNewlineIdx;
-    offset = nextNewlineIdx === -1 ? source.length : nextNewlineIdx + 1;
-
+  for (const { lineNum, rawLine, lineStart, lineEnd } of rawLines) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
 

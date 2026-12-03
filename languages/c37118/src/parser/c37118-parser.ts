@@ -4,6 +4,7 @@
  * @modelscript/c37118 — Parser for IEEE C37.118 PMU Configurations & Synchrophasor Frames.
  */
 
+import { linearLineToWords } from "@modelscript/dsl";
 import type {
   C37118AnalogChannel,
   C37118DataFrame,
@@ -11,14 +12,16 @@ import type {
   C37118PhasorChannel,
   C37118PmuConfig,
 } from "../types.js";
+import { parseC37118JsonValue, parseC37118LinearLines } from "./wasm-loader.js";
 
 /**
- * Parse an IEEE C37.118 PMU configuration from JSON or line-based .c37118 / .pmu text.
+ * Parse an IEEE C37.118 PMU configuration from JSON or line-based .c37118 / .pmu text
+ * via the native `c37118` WASM GLR parser.
  */
 export function parseC37118(source: string): C37118PmuConfig {
   const trimmed = source.trim();
   if (trimmed.startsWith("{")) {
-    const raw = JSON.parse(trimmed) as Partial<C37118PmuConfig>;
+    const raw = parseC37118JsonValue(trimmed) as Partial<C37118PmuConfig>;
     return {
       idcode: Number(raw.idcode ?? 1),
       stn: String(raw.stn ?? "PMU_1"),
@@ -55,13 +58,9 @@ export function parseC37118(source: string): C37118PmuConfig {
   const digitals: C37118DigitalChannel[] = [];
   const frames: C37118DataFrame[] = [];
 
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine
-      .replace(/#.*$/, "")
-      .replace(/\/\/.*$/, "")
-      .trim();
-    if (!line) continue;
-    const parts = line.split(/\s+/);
+  for (const lineObj of parseC37118LinearLines(source)) {
+    const parts = linearLineToWords(lineObj);
+    if (parts.length === 0) continue;
     const cmd = parts[0]?.toLowerCase();
 
     if (cmd === "pmu") {

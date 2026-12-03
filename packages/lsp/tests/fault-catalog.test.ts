@@ -28,12 +28,12 @@ interface GeneratedExample {
   code: string;
 }
 
-describe("CST/Unparser Multi-Fault Catalog & Stacking Engine (All 169 Languages)", () => {
+describe("CST/Unparser Multi-Fault Catalog & Stacking Engine (All Languages)", () => {
   const allLanguages = JSON.parse(fs.readFileSync(LANGUAGES_JSON, "utf8")) as GeneratedLang[];
   const allExamples = JSON.parse(fs.readFileSync(EXAMPLES_JSON, "utf8")) as GeneratedExample[];
   const exampleBySlug = new Map(allExamples.map((ex) => [ex.slug, ex]));
 
-  it("provides dedicated catalogs with >= 3 unique faults for every one of the 169 languages plus modelscript", () => {
+  it("provides dedicated catalogs with >= 3 unique faults for every language plus modelscript", () => {
     const slugs = new Set<string>(["modelscript", ...allLanguages.map((l) => l.slug)]);
     for (const slug of slugs) {
       assert.equal(hasDedicatedFaultCatalog(slug), true, `Missing dedicated fault catalog for '${slug}'`);
@@ -50,8 +50,13 @@ describe("CST/Unparser Multi-Fault Catalog & Stacking Engine (All 169 Languages)
     assert.ok(catalog.length >= 3);
   });
 
-  it("mutates every real language example and stacks all faults commutatively across all 169 languages", () => {
-    assert.equal(allExamples.length, 169, `Expected 169 generated examples, got ${allExamples.length}`);
+  it("mutates every real language example and stacks all faults commutatively across all languages", () => {
+    assert.ok(allExamples.length >= 173, `Expected >= 173 generated examples, got ${allExamples.length}`);
+    assert.equal(
+      allExamples.length,
+      allLanguages.length,
+      `Expected one example per language (${allLanguages.length}), got ${allExamples.length}`,
+    );
     for (const ex of allExamples) {
       const catalog = getFaultCatalogForLanguage(ex.slug);
 

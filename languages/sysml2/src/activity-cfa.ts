@@ -144,6 +144,9 @@ export interface ActivityNodeInfo {
   kind: "action" | "merge" | "decide" | "fork" | "join" | "initial" | "final";
   calleeTypeName?: string | undefined;
   isInvocation?: boolean | undefined;
+  isPerformInvocation?: boolean | undefined;
+  hasInternalBehavior?: boolean | undefined;
+  anonymousInputCount?: number | undefined;
   inputs: ActionPinInfo[];
   outputs: ActionPinInfo[];
   assignments: ActionAssignmentInfo[];
@@ -161,10 +164,18 @@ export interface ActivityFlowInfo {
   endOffset?: number | undefined;
 }
 
+export interface ActivityBindingInfo {
+  lhs: string;
+  rhs: string;
+  startOffset?: number | undefined;
+  endOffset?: number | undefined;
+}
+
 export interface ActivityGraph {
   name: string;
   nodes: ActivityNodeInfo[];
   flows: ActivityFlowInfo[];
+  bindings?: ActivityBindingInfo[] | undefined;
   declaredOutputs: ActionPinInfo[];
   enclosingOutputs?: ActionPinInfo[] | undefined;
   topLevelAssignments?: ActionAssignmentInfo[] | undefined;
@@ -562,6 +573,60 @@ function extractSuccessionsFromLeaves(
   return out;
 }
 
+const PIN_KIND_PREFIXES = new Set(["item", "attribute", "ref", "part", "port", "occurrence"]);
+
+function extractBindingsFromLeaves(leaves: readonly CstLeaf[], sourceText: string): ActivityBindingInfo[] {
+  const out: ActivityBindingInfo[] = [];
+  let braceDepth = 0;
+
+  for (let i = 0; i < leaves.length; i++) {
+    const t = leaves[i]!.text;
+    if (t === "{") {
+      braceDepth++;
+      continue;
+    }
+    if (t === "}") {
+      braceDepth = Math.max(0, braceDepth - 1);
+      continue;
+    }
+    if (braceDepth > 0) continue;
+
+    if (t === "bind") {
+      const lhsChain = readDottedChainFromLeaves(leaves, i + 1);
+      if (!lhsChain) continue;
+      if (leaves[lhsChain.nextIdx]?.text !== "=") continue;
+      const eqIdx = lhsChain.nextIdx;
+      const rhsChain = readDottedChainFromLeaves(leaves, eqIdx + 1);
+      let semiIdx = -1;
+      for (let s = eqIdx + 1; s < leaves.length; s++) {
+        const st = leaves[s]!.text;
+        if (st === ";") {
+          semiIdx = s;
+          break;
+        }
+        if (st === "{" || st === "}") break;
+      }
+      const rhsText =
+        rhsChain && (semiIdx === -1 || rhsChain.nextIdx === semiIdx)
+          ? rhsChain.text
+          : semiIdx > eqIdx + 1
+            ? sliceBetweenLeaves(sourceText, leaves[eqIdx]!, leaves[semiIdx]!)
+            : rhsChain?.text;
+      if (rhsText) {
+        const endOff =
+          semiIdx !== -1 ? leaves[semiIdx]!.end : rhsChain ? leaves[rhsChain.nextIdx - 1]!.end : leaves[eqIdx]!.end;
+        out.push({
+          lhs: lhsChain.text,
+          rhs: rhsText,
+          startOffset: leaves[i]!.start,
+          endOffset: endOff,
+        });
+      }
+    }
+  }
+  return out;
+}
+
 function collectPinsFromLeaves(leaves: readonly CstLeaf[], allowKindPrefix: boolean): ActionPinInfo[] {
   const pins: ActionPinInfo[] = [];
   for (let i = 0; i < leaves.length; i++) {
@@ -585,7 +650,8 @@ function collectPinsFromLeaves(leaves: readonly CstLeaf[], allowKindPrefix: bool
     let p = i + 1;
     if (
       allowKindPrefix &&
-      (leaves[p]?.text === "item" || leaves[p]?.text === "attribute" || leaves[p]?.text === "ref") &&
+      leaves[p]?.text &&
+      PIN_KIND_PREFIXES.has(leaves[p]!.text) &&
       isSysmlIdentLeaf(leaves[p + 1]?.text)
     ) {
       p++;
@@ -754,6 +820,7 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
   }
 
   const topLevelAssignments = collectAssignmentsFromLeaves(topLevelLeaves, sysmlSource);
+  const bindings = extractBindingsFromLeaves(topLevelLeaves, sysmlSource);
 
   // 2. Extract action usages: action [name] { ... } or action [name]; or perform [action] [name]
   for (let k = 0; k < searchLeaves.length; k++) {
@@ -826,6 +893,19 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
       kind: "action",
       calleeTypeName,
       isInvocation,
+      isPerformInvocation: isPerform,
+      hasInternalBehavior: bodyLeaves.some(
+        (l) =>
+          l.text === "action" ||
+          l.text === "perform" ||
+          l.text === "assign" ||
+          l.text === "decide" ||
+          l.text === "merge" ||
+          l.text === "fork" ||
+          l.text === "join" ||
+          l.text === "first" ||
+          l.text === "flow",
+      ),
       inputs,
       outputs,
       assignments,
@@ -978,6 +1058,7 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
     name: containerName,
     nodes,
     flows,
+    bindings,
     declaredOutputs,
     enclosingOutputs,
     topLevelAssignments,
@@ -992,6 +1073,7 @@ export function extractActivityGraphFromText(sysmlSource: string): ActivityGraph
 export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: SymbolEntry): ActivityGraph {
   const nodes: ActivityNodeInfo[] = [];
   const flows: ActivityFlowInfo[] = [];
+  const bindings: ActivityBindingInfo[] = [];
   const declaredOutputs: ActionPinInfo[] = [];
   const enclosingOutputs: ActionPinInfo[] = [];
   const topLevelAssignments: ActionAssignmentInfo[] = [];
@@ -1018,6 +1100,20 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
           target: match.target,
           kind: rule === "SuccessionFlowUsage" || rule === "FlowUsage" ? "object" : "control",
           guard: match.guard,
+          startOffset: child.startOffset,
+          endOffset: child.endOffset,
+        });
+      }
+      continue;
+    }
+
+    // Handle top-level BindingConnectorAsUsage (`bind ack = success;`, `bind wheelTorque1 = 'distribute torque'.wheelTorque1;`)
+    if (rule === "BindingConnectorAsUsage") {
+      const bindText = db.cstText(child.startOffset, child.endOffset, child) || "";
+      const parsedBinds = extractBindingsFromLeaves(collectCstLeaves(parseSysmlSource(bindText)), bindText);
+      for (const b of parsedBinds) {
+        bindings.push({
+          ...b,
           startOffset: child.startOffset,
           endOffset: child.endOffset,
         });
@@ -1091,9 +1187,23 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
       const inputs: ActionPinInfo[] = [];
       const outputs: ActionPinInfo[] = [];
       const assignments: ActionAssignmentInfo[] = [];
+      let anonymousInputCount = 0;
 
       // Check child parameters / pin usages
       const childSymbols = db.childrenOf(child.id);
+      const hasInternalBehavior = childSymbols.some(
+        (c) =>
+          c.ruleName === "ActionUsage" ||
+          c.ruleName === "PerformActionUsage" ||
+          c.ruleName === "AssignActionNode" ||
+          c.ruleName === "DecisionNode" ||
+          c.ruleName === "MergeNode" ||
+          c.ruleName === "ForkNode" ||
+          c.ruleName === "JoinNode" ||
+          c.ruleName === "SuccessionAsUsage" ||
+          c.ruleName === "FlowUsage" ||
+          c.ruleName === "SuccessionFlowUsage",
+      );
       for (const pin of childSymbols) {
         if (!pin.name || pin.name === "<anonymous>") continue;
         const text = (db.cstText(pin.startOffset, pin.endOffset, pin) || "").trim();
@@ -1102,6 +1212,22 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
         const parsedPin = parsePinMetadataFromText(text);
         const isParamRule = pin.ruleName === "ParameterMember" || pin.ruleName === "ReturnParameterMember";
         if (!isParamRule && !metaDir && !parsedPin.direction) continue;
+
+        let effectivePinName = pin.name;
+        if (effectivePinName === pin.ruleName) {
+          const redefChild = db.childrenOf(pin.id).find((c) => c.ruleName === "OwnedRedefinition" && c.name);
+          if (redefChild?.name) {
+            effectivePinName = redefChild.name;
+          } else {
+            const effDir = metaDir || parsedPin.direction;
+            const hasVal =
+              parsedPin.hasDefault || Boolean(pin.metadata?.["value"]) || Boolean(pin.metadata?.["expression"]);
+            if (effDir === "in" && hasVal) {
+              anonymousInputCount++;
+            }
+            continue;
+          }
+        }
 
         const pinTyping = db.childrenOf(pin.id).find((c) => c.ruleName === "OwnedFeatureTyping" && c.name);
         const rawPinMetaType = pin.metadata?.["typeSpecifier"];
@@ -1116,7 +1242,7 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
           parsedPin.direction === "inout" ||
           parsedPin.direction === "return";
         const pinInfo: ActionPinInfo = {
-          name: pin.name,
+          name: effectivePinName,
           direction: isOut ? "out" : "in",
           type: pinType,
           hasDefault: parsedPin.hasDefault,
@@ -1245,19 +1371,28 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
         headerLeaves[0]?.text === "perform" &&
         headerLeaves[1]?.text !== "action" &&
         isSysmlIdentLeaf(headerLeaves[1]?.text);
+      const isPerformInvocation = rule === "PerformActionUsage" || headerLeaves[0]?.text === "perform";
+      const isRefAction =
+        rule === "ActionUsage" &&
+        (child.metadata?.["isRef"] === "ref" ||
+          child.metadata?.["isReference"] === true ||
+          child.metadata?.["isReference"] === "true" ||
+          headerLeaves[0]?.text === "ref");
 
-      const calleeTypeName =
-        (child as { typeName?: string | undefined }).typeName ||
-        typingChild?.name ||
-        typeMatchVal ||
-        refSubsetChild?.name ||
-        (performWithoutActionKw ? name : undefined);
+      const calleeTypeName = isRefAction
+        ? undefined
+        : (child as { typeName?: string | undefined }).typeName ||
+          typingChild?.name ||
+          typeMatchVal ||
+          refSubsetChild?.name ||
+          (performWithoutActionKw ? name : undefined);
       const isInvocation = Boolean(calleeTypeName);
 
       // Extract inline pins from masked bodySlice so `doc /* ... in ... out ... */` never synthesizes phantom pins
       const bodyStartIdx = maskedActionText.indexOf("{");
       if (bodyStartIdx !== -1) {
         const bodySlice = maskedActionText.slice(bodyStartIdx + 1);
+        const hadAnonInputFromSymbols = anonymousInputCount > 0;
         let bi = 0;
         const bLen = bodySlice.length;
         while (bi < bLen) {
@@ -1290,16 +1425,37 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
             const pStart = bi;
             bi += kwLen;
             while (bi < bLen && isSpace(bodySlice[bi])) bi++;
-            for (const prefix of ["item", "attribute", "ref"]) {
+            for (const prefix of PIN_KIND_PREFIXES) {
               if (bodySlice.startsWith(prefix, bi) && !isIdentChar(bodySlice[bi + prefix.length])) {
-                bi += prefix.length;
-                while (bi < bLen && isSpace(bodySlice[bi])) bi++;
+                let afterPrefix = bi + prefix.length;
+                while (afterPrefix < bLen && isSpace(bodySlice[afterPrefix])) afterPrefix++;
+                if (
+                  afterPrefix < bLen &&
+                  (isIdentChar(bodySlice[afterPrefix]) ||
+                    bodySlice[afterPrefix] === "'" ||
+                    bodySlice[afterPrefix] === ":" ||
+                    bodySlice[afterPrefix] === "=")
+                ) {
+                  if (bodySlice[afterPrefix] !== ":" || bodySlice[afterPrefix + 1] === ">") {
+                    bi = afterPrefix;
+                  }
+                }
                 break;
               }
+            }
+            if (bodySlice.startsWith(":>>", bi)) {
+              bi += 3;
+              while (bi < bLen && isSpace(bodySlice[bi])) bi++;
             }
             const idStart = bi;
             while (bi < bLen && isIdentChar(bodySlice[bi])) bi++;
             const pName = bodySlice.slice(idStart, bi);
+            if (!pName && dir === "in" && (bodySlice[bi] === "=" || bodySlice.startsWith(":=", bi))) {
+              if (!hadAnonInputFromSymbols) {
+                anonymousInputCount++;
+              }
+              continue;
+            }
             if (pName && !PIN_FORBIDDEN_NAMES.has(pName)) {
               while (bi < bLen && isSpace(bodySlice[bi])) bi++;
               let pType: string | undefined = undefined;
@@ -1403,6 +1559,9 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
         kind: "action",
         calleeTypeName,
         isInvocation,
+        isPerformInvocation,
+        hasInternalBehavior,
+        ...(anonymousInputCount > 0 ? { anonymousInputCount } : {}),
         inputs,
         outputs,
         assignments,
@@ -1477,6 +1636,16 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
           });
         }
       }
+      for (const extraBind of extractBindingsFromLeaves(innerLeaves, containerText)) {
+        const duplicate = bindings.some((b) => b.lhs === extraBind.lhs && b.rhs === extraBind.rhs);
+        if (!duplicate) {
+          bindings.push({
+            ...extraBind,
+            startOffset: actionSymbol.startOffset + (extraBind.startOffset ?? 0),
+            endOffset: actionSymbol.startOffset + (extraBind.endOffset ?? containerText.length),
+          });
+        }
+      }
     }
   }
 
@@ -1484,6 +1653,7 @@ export function extractActivityGraphFromQueryDB(db: QueryDB, actionSymbol: Symbo
     name: actionSymbol.name || "Activity",
     nodes,
     flows,
+    bindings,
     declaredOutputs,
     enclosingOutputs,
     topLevelAssignments,
@@ -1718,12 +1888,31 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
   for (const p of declaredOutputs) allVars.add(p.name);
   for (const a of topLevelAssignments) allVars.add(a.target);
 
+  const bindings = graph.bindings ?? [];
+
+  const isBlackBoxLeafOutputConsumed = (node: ActivityNodeInfo, outPinName: string): boolean => {
+    if (node.hasInternalBehavior || node.assignments.length > 0) return false;
+    const qualified = `${node.name}.${outPinName}`;
+    if (flows.some((f) => f.source === qualified || f.target === qualified)) return true;
+    if (bindings.some((b) => b.lhs === qualified || b.rhs === qualified)) return true;
+    if (nodes.some((other) => other !== node && other.assignments.some((a) => a.expr.includes(qualified)))) {
+      return true;
+    }
+    return false;
+  };
+
   const computeGen = (n: ActivityNodeInfo): Set<string> => {
     const gen = new Set<string>();
     for (const pin of n.inputs) gen.add(pin.name);
     for (const asgn of n.assignments) gen.add(asgn.target);
     if (n.isInvocation) {
       for (const outPin of n.outputs) gen.add(outPin.name);
+    } else {
+      for (const outPin of n.outputs) {
+        if (isBlackBoxLeafOutputConsumed(n, outPin.name)) {
+          gen.add(outPin.name);
+        }
+      }
     }
     const flowPins = incomingFlowPinsByNode.get(n.name);
     if (flowPins) {
@@ -1937,8 +2126,10 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
   }
 
   // (c) Enclosing ActionDefinition / container `out` parameters must be definitely assigned across all exit paths
-  //     (even when there is no `merge` node), whenever the activity has an executable body.
-  const hasExecutableBody = nodes.length > 0 || flows.length > 0 || topLevelAssignments.length > 0;
+  //     (even when there is no `merge` node), whenever the activity uses imperative assignments or partial-path output assignments.
+  const hasImperativeAssignments = topLevelAssignments.length > 0 || nodes.some((n) => n.assignments.length > 0);
+  const hasExecutableBody =
+    nodes.length > 0 || flows.length > 0 || topLevelAssignments.length > 0 || bindings.length > 0;
   if (hasExecutableBody && enclosingOutputs.length > 0) {
     const reachableExitNodes = nodes.filter(
       (n) => reachable.has(n.name) && (outgoing.get(n.name) || []).filter((t) => reachable.has(t)).length === 0,
@@ -1948,6 +2139,7 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
       if (outPin.hasDefault || outPin.direction === "in") continue;
 
       const assignedAtTopLevel = topLevelAssignments.some((a) => a.target === outPin.name);
+      const boundAtTopLevel = bindings.some((b) => b.lhs === outPin.name || b.rhs === outPin.name);
       const fedByReachableFlow = flows.some((f) => {
         if (f.target !== outPin.name) return false;
         const srcNode = resolveFlowNodeName(f.source, nodeMap);
@@ -1955,9 +2147,16 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
         const srcRoot = f.source.includes(".") ? f.source.split(".")[0]! : f.source;
         return enclosingInVars.has(f.source) || enclosingInVars.has(srcRoot);
       });
+      const assignedOnSomeReachableNode = nodes.some(
+        (n) => reachable.has(n.name) && Boolean(outSets.get(n.name)?.has(outPin.name)),
+      );
+
+      if (!hasImperativeAssignments && !assignedOnSomeReachableNode) {
+        continue;
+      }
 
       let assignedAcrossAllExits = false;
-      if (assignedAtTopLevel || fedByReachableFlow) {
+      if (assignedAtTopLevel || boundAtTopLevel || fedByReachableFlow) {
         assignedAcrossAllExits = true;
       } else if (nodes.length > 0) {
         if (reachableExitNodes.length > 0) {
@@ -1965,9 +2164,7 @@ export function analyzeActivityCfa(graph: ActivityGraph): ActivityCfaResult {
             Boolean(outSets.get(exitNode.name)?.has(outPin.name)),
           );
         } else {
-          assignedAcrossAllExits = nodes.some(
-            (n) => reachable.has(n.name) && Boolean(outSets.get(n.name)?.has(outPin.name)),
-          );
+          assignedAcrossAllExits = assignedOnSomeReachableNode;
         }
       }
 
@@ -2303,10 +2500,19 @@ export function analyzeInterproceduralCfa(
       if (!visited.has(callee)) {
         if (detectCycle(callee)) return true;
       } else if (recStack.has(callee)) {
+        const currGraph = activityMap.get(curr);
+        const isDeclarativeSelfTyping =
+          callee === curr &&
+          currGraph !== undefined &&
+          currGraph.flows.length === 0 &&
+          (currGraph.topLevelAssignments?.length ?? 0) === 0 &&
+          !currGraph.nodes.some((n) => n.isPerformInvocation || n.assignments.length > 0);
+        if (isDeclarativeSelfTyping) {
+          continue;
+        }
         path.push(callee);
         const cycleStart = path.indexOf(callee);
         const cyclePath = path.slice(cycleStart);
-        const currGraph = activityMap.get(curr);
         const calleeGraph = activityMap.get(callee);
         diagnostics.push({
           severity: "error",
@@ -2407,13 +2613,34 @@ export function analyzeInterproceduralCfa(
         if (!uniqueCalleeInputs.has(pin.name)) uniqueCalleeInputs.set(pin.name, pin);
       }
 
+      let remainingAnonInputs = node.anonymousInputCount ?? 0;
       for (const [pinName, pin] of uniqueCalleeInputs) {
         if (pin.hasDefault) continue;
 
         const hasFlow = graph.flows.some((f) => f.target === node.name || f.target === `${node.name}.${pinName}`);
         const hasNodeInput = node.inputs.some((p) => p.name === pinName);
+        const hasBinding = (graph.bindings ?? []).some(
+          (b) =>
+            b.lhs === `${node.name}.${pinName}` ||
+            b.rhs === `${node.name}.${pinName}` ||
+            b.lhs === node.name ||
+            b.rhs === node.name,
+        );
+        const hasCaseInsensitiveMatch = node.inputs.some(
+          (p) =>
+            p.name.toLowerCase() === pinName.toLowerCase() &&
+            (p.hasDefault ||
+              graph.flows.some((f) => f.target === `${node.name}.${p.name}`) ||
+              (graph.bindings ?? []).some(
+                (b) => b.lhs === `${node.name}.${p.name}` || b.rhs === `${node.name}.${p.name}`,
+              )),
+        );
 
-        if (!hasFlow && !hasNodeInput) {
+        if (!hasFlow && !hasNodeInput && !hasBinding && !hasCaseInsensitiveMatch) {
+          if (remainingAnonInputs > 0) {
+            remainingAnonInputs--;
+            continue;
+          }
           diagnostics.push({
             severity: "error",
             rule: "unfulfilled-callee-input",
@@ -2444,6 +2671,9 @@ export function analyzeInterproceduralCfa(
       );
       for (const n of callee.nodes) {
         for (const out of n.outputs) calleeOutputs.add(out.name);
+      }
+      for (const out of node.outputs) {
+        calleeOutputs.add(out.name);
       }
 
       for (const flow of graph.flows) {

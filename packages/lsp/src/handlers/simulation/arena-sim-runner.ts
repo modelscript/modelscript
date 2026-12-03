@@ -3,12 +3,13 @@
 import type { Orchestrator } from "@modelscript/exchange/cosim";
 import { isSecondaryOutputName } from "@modelscript/modelica/factory";
 import type { DAEBuilder } from "@modelscript/runtime";
-import { simulateArenaAsync } from "@modelscript/simulate";
+import { runEnsembleArena, simulateArenaAsync } from "@modelscript/simulate";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LspContext } from "../../lsp-context.js";
 import { dispatchPolyglotSimulation, type PolyglotSimResult } from "../../services/polyglot-sim-dispatcher.js";
 import { getArenaOutputStringIds, getArenaParameterInfo, getArenaVariableMetadata } from "../../utils/arena-utils.js";
 import { tryRunStandaloneDomainSimulation } from "./domain-simulators.js";
+import { buildFmuRegistryForArena } from "./fmu-registry-builder.js";
 import { runProcessCosimulation } from "./process-cosim.js";
 import { flattenTargetClass } from "./target-resolution.js";
 import type { SimSolverOption, SimulateExperimentMeta, SimulateRequestParams, SimulateResponse } from "./types.js";
@@ -147,7 +148,40 @@ export async function executeSimulateRequest(
     context.connection.console.info(`[simulate] startTime=${startTime}, stopTime=${stopTime}, step=${step}`);
 
     const outputStringIds = getArenaOutputStringIds(arena, { isSecondaryName: isSecondaryOutputName });
+    const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
     const t0 = Date.now();
+    if (params.ensembleConfig) {
+      const ensembleResult = await runEnsembleArena(arena, params.ensembleConfig, {
+        startTime,
+        stopTime,
+        step,
+        numberOfIntervals: params.numberOfIntervals,
+        solver: effectiveSolver,
+        rtol: params.rtol,
+        atol: params.atol,
+        steadyStateOnly: params.steadyStateOnly,
+        outputStringIds,
+        parameterOverrides: params.parameterOverrides ? new Map(Object.entries(params.parameterOverrides)) : undefined,
+        fmuRegistry,
+        fmuLoader,
+      });
+
+      const nominalY = ensembleResult.t.map((_, ti) =>
+        ensembleResult.states.map((s) => ensembleResult.nominal[s]?.[ti] ?? 0),
+      );
+      const executionTimeMs = Date.now() - t0;
+      return {
+        t: ensembleResult.t,
+        y: nominalY,
+        states: ensembleResult.states,
+        parameters: getArenaParameterInfo(arena),
+        variableMetadata: getArenaVariableMetadata(arena, ensembleResult.states),
+        experiment: effectiveExp,
+        ...(ensembleResult.sweepResults ? { sweepResults: ensembleResult.sweepResults } : {}),
+        ensembleResult,
+        telemetry: { executionTimeMs, stepCount: ensembleResult.t.length },
+      };
+    }
     if (params.sweepConfig) {
       const { parameterName, start, end, steps } = params.sweepConfig;
       const sweepResults: { value: number; y: number[][] }[] = [];
@@ -170,6 +204,8 @@ export async function executeSimulateRequest(
           steadyStateOnly: params.steadyStateOnly,
           outputStringIds,
           parameterOverrides: new Map(Object.entries(overrides)),
+          fmuRegistry,
+          fmuLoader,
         });
 
         if (i === 0) {
@@ -205,6 +241,8 @@ export async function executeSimulateRequest(
         steadyStateOnly: params.steadyStateOnly,
         outputStringIds,
         parameterOverrides: params.parameterOverrides ? new Map(Object.entries(params.parameterOverrides)) : undefined,
+        fmuRegistry,
+        fmuLoader,
       });
     } catch (simErr) {
       if (polyglotFallbackResult) {

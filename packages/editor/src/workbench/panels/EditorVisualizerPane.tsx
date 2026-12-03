@@ -30,6 +30,7 @@ import {
   type RotundaModelEntry,
   type RotundaModelKind,
 } from "@modelscript/rotunda/types";
+import type { EnsembleResult } from "@modelscript/simulate";
 import { PulseIcon, StackIcon, TableIcon, WorkflowIcon, type Icon } from "@primer/octicons-react";
 import { Breadcrumbs, UnderlineNav } from "@primer/react";
 import type { editor } from "monaco-editor";
@@ -203,6 +204,10 @@ export interface EditorVisualizerPaneProps {
   pscadComplianceReport?: unknown;
   pscadExports?: Record<string, unknown> | null | undefined;
   sweepResults: { value: number; y: number[][] }[] | null;
+  ensembleResult?: EnsembleResult | null | undefined;
+  syncedTime?: number | null | undefined;
+  onSelectTime?: ((time: number) => void) | undefined;
+  onApplyWorstParams?: ((params: Record<string, number>) => void) | undefined;
   simulationStatus: {
     status: "pending" | "processing" | "completed" | "failed" | "running" | "error" | "idle";
     error?: string | null | undefined;
@@ -255,7 +260,8 @@ export interface EditorVisualizerPaneProps {
   projectFiles?: Record<string, string> | undefined;
   activeFileName?: string | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
-  onUpdateProjectFile?: ((fileName: string, content: string) => void) | undefined;
+  onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
+  onFileDrop?: ((files: File[], x: number, y: number) => void) | undefined;
   psseDiagramOptions?:
     | {
         focusBus?: number | undefined;
@@ -379,6 +385,10 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   pscadComplianceReport,
   pscadExports,
   sweepResults,
+  ensembleResult,
+  syncedTime,
+  onSelectTime,
+  onApplyWorstParams,
   simulationStatus,
   handleVariablesLoaded,
   treeVisible,
@@ -413,6 +423,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   activeFileName,
   onSelectProjectFile,
   onUpdateProjectFile,
+  onFileDrop,
   psseDiagramOptions,
   onPsseDiagramOptionsChange,
   showHypergraphOverlay = false,
@@ -2218,6 +2229,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                   }}
                   onShowProperties={handleSelectComponent}
                   onNodeDoubleClick={onNodeDoubleClick}
+                  onFileDrop={onFileDrop}
                   onDrop={async (className, x, y) => {
                     setIsEmptyStateDismissed(true);
                     if (dialect === "sysml2") {
@@ -2480,6 +2492,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             diagramData={diagramData}
             onAutoLayout={onAutoLayout}
             onSimulate={onSimulate}
+            ensembleResult={ensembleResult}
+            onSelectEnsembleTime={onSelectTime}
             scadSource={isScadActive ? editorValue : undefined}
             onScadParamChange={isScadActive ? handleScadParamChange : undefined}
             onScadReset={isScadActive ? handleScadReset : undefined}
@@ -2544,6 +2558,10 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
           pscadComplianceReport={pscadComplianceReport}
           pscadExports={pscadExports}
           sweepResults={sweepResults}
+          ensembleResult={ensembleResult}
+          syncedTime={syncedTime}
+          onSelectTime={onSelectTime}
+          onApplyWorstParams={onApplyWorstParams}
           availableInspectorSubtabs={availableInspectorSubtabs}
           inspectorSubtab={inspectorSubtab}
           setInspectorSubtab={setInspectorSubtab}

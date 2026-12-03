@@ -15,6 +15,7 @@ import type {
   OperationLogEvent,
   Verification3DOverlayPayload,
 } from "@modelscript/cad";
+import type { Ensemble3DTube, GhostPoseSample } from "@modelscript/simulate";
 import { Canvas } from "@react-three/fiber";
 import { XR } from "@react-three/xr";
 import type React from "react";
@@ -116,7 +117,7 @@ import {
   type VtkSlicePlane,
 } from "./VtkRenderer";
 import { enterXrSession, getSharedXrStore, useXrCapabilities } from "./xr-session";
-import type { WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
+import type { EnsembleTubeColorMode, WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
 import type { LinearConstraintSpec, ZonotopePendingOverride, ZonotopeWorkbenchState } from "./zonotope-workbench-state";
 
 // ── Re-exported Types & Helpers (100% backward-compatible public surface) ───
@@ -274,6 +275,20 @@ export interface CadViewerProps {
   onScadReset?: (() => void) | undefined;
   /** Optional custom icon renderer for assembly parts in the 3D inspector drawer */
   renderPartIcon?: ((comp: CadComponent, context: { selected: boolean; dark: boolean }) => React.ReactNode) | undefined;
+  /** Optional 3D ensemble path tubes (deterministic ribbons, MC ellipsoid tubes, formal zonotope flowpipes) */
+  ensembleTubes?: Ensemble3DTube[] | undefined;
+  /** Color mapping mode for 3D ensemble tubes */
+  ensembleTubeColorMode?: EnsembleTubeColorMode | undefined;
+  /** Representative / counterexample ghost poses for articulated multibody assemblies */
+  ghostPoseSamples?: GhostPoseSample[] | undefined;
+  /** State variable names matching ghostPoseSamples[k].y columns */
+  ensembleStates?: string[] | undefined;
+  /** Toggle visibility of 3D ensemble path tubes */
+  showEnsembleTubes?: boolean | undefined;
+  /** Toggle visibility of 3D ghost poses */
+  showGhostPoses?: boolean | undefined;
+  /** Callback when user clicks a point on a 3D ensemble tube */
+  onSelectEnsembleTime?: ((time: number) => void) | undefined;
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -341,6 +356,13 @@ export default function CadViewer({
   onScadExport,
   onScadReset,
   renderPartIcon,
+  ensembleTubes,
+  ensembleTubeColorMode = "robustness",
+  ghostPoseSamples,
+  ensembleStates,
+  showEnsembleTubes = true,
+  showGhostPoses = true,
+  onSelectEnsembleTime,
 }: CadViewerProps) {
   const scadParams = useMemo(() => (scadSource ? parseScadCustomizerBounds(scadSource) : []), [scadSource]);
   const scadParamValues = useMemo(() => {
@@ -1727,6 +1749,13 @@ export default function CadViewer({
             onTourStopChange: setActiveTourStopIndex,
             onTourFinish: handleStopTour,
             onUserCameraInteract: handleStopTour,
+            ensembleTubes,
+            ensembleTubeColorMode,
+            ghostPoseSamples,
+            ensembleStates,
+            showEnsembleTubes,
+            showGhostPoses,
+            onSelectEnsembleTime,
           };
           return (
             <Suspense fallback={null}>

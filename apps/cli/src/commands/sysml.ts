@@ -3,12 +3,19 @@
 import {
   SysML2ContainerExporter,
   SysML2EnterpriseSyncGateway,
+  SysML2ModelEvaluator,
   SysML2ModelInterchange,
+  buildSysML2DiagramData,
   createSysML2QueryEngine,
   createSysML2WorkspaceIndex,
+  formatPropagatedDomain,
+  formatSysML2Value,
   getSysML2ErrorCodeDef,
   getSysmlParser,
   loadEmbeddedKerMLStdlib,
+  renderSysML2DiagramText,
+  verifyModelConstraints,
+  type SysML2TextDiagramFormat,
 } from "@modelscript/sysml2";
 import fs from "node:fs";
 import path from "node:path";
@@ -702,6 +709,456 @@ const SysMLSyncPushCommand: CommandModule<{}, SysMLSyncPushArgs> = {
   },
 };
 
+async function buildWorkspaceForSysmlFiles(files: readonly string[]) {
+  const parser = getSysmlParser();
+  const ws = createSysML2WorkspaceIndex();
+  loadEmbeddedKerMLStdlib(ws, parser ?? undefined);
+
+  const sourceTexts = new Map<string, string>();
+  const astMap = new Map<string, SysMLAstNode>();
+  const missingFiles: string[] = [];
+
+  for (const f of files) {
+    const filePath = path.resolve(process.cwd(), f);
+    if (!fs.existsSync(filePath)) {
+      missingFiles.push(filePath);
+      continue;
+    }
+    const text = fs.readFileSync(filePath, "utf-8");
+    const uri = `file://${filePath}`;
+    sourceTexts.set(uri, text);
+    const tree = parser ? parser.parse(text) : null;
+    const ast = tree ? (tree.rootNode as unknown as SysMLAstNode) : null;
+    if (ast) astMap.set(uri, ast);
+    ws.register(uri, () => ast as unknown as ReturnType<NonNullable<Parameters<typeof ws.register>[1]>>, text);
+  }
+
+  const unified = await ws.getIndexAsync();
+  const cstProvider = {
+    getText: (startOffset: number, endOffset: number, entry?: { resourceId?: string | undefined }) => {
+      if (!entry || !entry.resourceId) return null;
+      const text = sourceTexts.get(entry.resourceId);
+      return text ? text.slice(startOffset, endOffset) : null;
+    },
+    getNode: (startOffset: number, endOffset: number, entry?: { resourceId?: string | undefined }) => {
+      if (!entry || !entry.resourceId) return null;
+      const ast = astMap.get(entry.resourceId);
+      if (!ast || typeof ast.descendantForIndex !== "function") return null;
+      return ast.descendantForIndex(startOffset, Math.max(startOffset, endOffset - 1));
+    },
+  };
+  const qe = createSysML2QueryEngine(unified, cstProvider as unknown as Parameters<typeof createSysML2QueryEngine>[1]);
+  return { qe, qdb: qe.toQueryDB(), unified, sourceTexts, missingFiles };
+}
+
+interface SysMLEvalArgs {
+  files: string[];
+  target?: string[] | undefined;
+  all?: boolean | undefined;
+  "number-format": "exact" | "decimal" | "approx" | "mixed" | "parens" | "overline" | "unicode";
+  format: "terminal" | "json";
+}
+
+const NUMBER_FORMAT_CHOICES = ["exact", "decimal", "approx", "mixed", "parens", "overline", "unicode"] as const;
+
+const SysMLEvalCommand: CommandModule<{}, SysMLEvalArgs> = {
+  command: "eval <files..>",
+  describe: "Evaluate bound SysML v2 / KerML feature values with exact rational arithmetic and SI unit conversions",
+  builder: (yargs) => {
+    return yargs
+      .positional("files", {
+        array: true,
+        demandOption: true,
+        description: "One or more .sysml / .kerml files",
+        type: "string",
+      })
+      .option("target", {
+        alias: "t",
+        array: true,
+        description: "Qualified feature name(s) to evaluate (e.g. Demo::carTotal)",
+        type: "string",
+      })
+      .option("all", {
+        description: "Evaluate all bound features in the model",
+        type: "boolean",
+        default: true,
+      })
+      .option("number-format", {
+        description: "Number display style",
+        choices: NUMBER_FORMAT_CHOICES,
+        default: "exact" as const,
+      })
+      .option("format", {
+        alias: "f",
+        description: "Output format",
+        choices: ["terminal", "json"] as const,
+        default: "terminal" as const,
+      }) as unknown as Argv<SysMLEvalArgs>;
+  },
+  handler: async (args) => {
+    const { qdb, missingFiles } = await buildWorkspaceForSysmlFiles(args.files);
+    if (missingFiles.length > 0) {
+      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
+      process.exit(1);
+    }
+    const evaluator = new SysML2ModelEvaluator(qdb);
+    const fmtOpts = { style: args["number-format"] };
+
+    const items: Array<{ name: string; value: string; kind: string }> = [];
+    if (args.target && args.target.length > 0) {
+      for (const fqn of args.target) {
+        const sym = evaluator.resolveQualified(fqn);
+        if (!sym) {
+          items.push({ name: fqn, value: `<unresolved: ${fqn}>`, kind: "undecided" });
+          continue;
+        }
+        const stack =
+          sym.parentId !== null
+            ? [qdb.symbol(sym.parentId)!].filter(
+                (p) => p && p.ruleName !== "Package" && p.ruleName !== "LibraryPackage",
+              )
+            : [];
+        const val = evaluator.evaluateFeature(sym, evaluator.createContext(stack));
+        items.push({ name: fqn, value: formatSysML2Value(val, fmtOpts), kind: val.kind });
+      }
+    } else {
+      for (const entry of evaluator.evaluateAllFeatures()) {
+        items.push({
+          name: entry.fqn,
+          value: formatSysML2Value(entry.value, fmtOpts),
+          kind: entry.value.kind,
+        });
+      }
+    }
+
+    if (args.format === "json") {
+      console.log(JSON.stringify({ results: items }, null, 2));
+    } else {
+      for (const item of items) {
+        console.log(`${item.name} = ${item.value}`);
+      }
+    }
+  },
+};
+
+interface SysMLVerifyArgs {
+  files: string[];
+  ranges?: boolean | undefined;
+  solve?: boolean | undefined;
+  z3?: string | undefined;
+  timeout?: number | undefined;
+  "value-units": "si" | "as-written";
+  "number-format": "exact" | "decimal" | "approx" | "mixed" | "parens" | "overline" | "unicode";
+  format: "terminal" | "json";
+}
+
+const SysMLVerifyCommand: CommandModule<{}, SysMLVerifyArgs> = {
+  command: "verify <files..>",
+  describe: "Verify SysML v2 constraints & satisfy claims (3-valued evaluation, --ranges propagation, --solve SMT/Z3)",
+  builder: (yargs) => {
+    return yargs
+      .positional("files", {
+        array: true,
+        demandOption: true,
+        description: "One or more .sysml / .kerml files",
+        type: "string",
+      })
+      .option("ranges", {
+        description: "Run exact-rational bidirectional interval propagation",
+        type: "boolean",
+        default: false,
+      })
+      .option("solve", {
+        description: "Run interval propagation and dispatch residual undecided constraints to SMT",
+        type: "boolean",
+        default: false,
+      })
+      .option("z3", {
+        description: "Use external Z3 subprocess (optional path to z3 binary; implies --solve)",
+        type: "string",
+      })
+      .option("timeout", {
+        description: "Per-query solver timeout in milliseconds",
+        type: "number",
+        default: 4000,
+      })
+      .option("value-units", {
+        description: "Display unit mode for witnesses and narrowed ranges",
+        choices: ["si", "as-written"] as const,
+        default: "si" as const,
+      })
+      .option("number-format", {
+        description: "Number display style",
+        choices: NUMBER_FORMAT_CHOICES,
+        default: "exact" as const,
+      })
+      .option("format", {
+        alias: "f",
+        description: "Output format",
+        choices: ["terminal", "json"] as const,
+        default: "terminal" as const,
+      }) as unknown as Argv<SysMLVerifyArgs>;
+  },
+  handler: async (args) => {
+    const { qdb, sourceTexts, missingFiles } = await buildWorkspaceForSysmlFiles(args.files);
+    if (missingFiles.length > 0) {
+      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
+      process.exit(1);
+    }
+
+    const useZ3 = args.z3 !== undefined;
+    const z3Path = typeof args.z3 === "string" && args.z3.trim().length > 0 ? args.z3.trim() : undefined;
+    const solveEnabled = Boolean(args.solve || useZ3);
+    const report = await verifyModelConstraints(qdb, {
+      ranges: Boolean(args.ranges || solveEnabled),
+      solve: solveEnabled,
+      backend: useZ3 ? "z3" : "in-process",
+      ...(z3Path ? { z3Path } : {}),
+      timeoutMs: args.timeout ?? 4000,
+      valueUnits: args["value-units"],
+    });
+
+    const fmtOpts = { style: args["number-format"] };
+    const locFor = (sym: { resourceId?: string | undefined; startOffset: number }) => {
+      const uri = sym.resourceId ?? "";
+      const text = sourceTexts.get(uri);
+      const file = uri.startsWith("file://")
+        ? path.relative(process.cwd(), uri.slice(7))
+        : (args.files[0] ?? "<model>");
+      if (!text) return `${file}:1:1`;
+      const pos = byteToLineCol(text, sym.startOffset);
+      return `${file}:${pos.line}:${pos.col}`;
+    };
+
+    if (args.format === "json") {
+      const serialized = {
+        satisfiedCount: report.satisfiedCount,
+        violatedCount: report.violatedCount,
+        undecidedCount: report.undecidedCount,
+        constraints: report.constraints.map((c) => ({
+          ...c,
+          bindings: Object.fromEntries(Object.entries(c.bindings).map(([k, v]) => [k, formatSysML2Value(v, fmtOpts)])),
+          ...(c.solve && c.solve.status === "satisfiable"
+            ? {
+                solve: {
+                  status: "satisfiable",
+                  witness: Object.fromEntries(
+                    Object.entries(c.solve.witness).map(([k, v]) => [k, formatSysML2Value(v, fmtOpts)]),
+                  ),
+                },
+              }
+            : {}),
+        })),
+        claims: report.claims.map((cl) => ({
+          requirementName: cl.requirementName,
+          subjectName: cl.subjectName,
+          negated: cl.negated,
+          verdict: cl.verdict,
+          vacuous: cl.vacuous,
+          traces: cl.traces.map((t) => ({
+            expression: t.expression,
+            verdict: t.verdict,
+            bindings: Object.fromEntries(
+              Object.entries(t.bindings).map(([k, v]) => [k, formatSysML2Value(v, fmtOpts)]),
+            ),
+            ...(t.reason ? { reason: t.reason } : {}),
+          })),
+        })),
+        narrowedRanges: Object.fromEntries(
+          Array.from(report.narrowedRanges.entries()).map(([k, d]) => [
+            k,
+            formatPropagatedDomain(d, args["number-format"]),
+          ]),
+        ),
+      };
+      console.log(JSON.stringify(serialized, null, 2));
+    } else {
+      for (const c of report.constraints) {
+        const sym = qdb.symbol(Number(c.id.replace(/^c_/, "")));
+        const loc = sym ? locFor(sym) : "<model>";
+        const vLabel = c.verdict === "violated" ? "VIOLATED" : c.verdict;
+        let suffix = c.reason ? ` (${c.reason})` : "";
+        if (c.solve) {
+          if (c.solve.status === "valid") suffix += " — solver: valid";
+          else if (c.solve.status === "unsatisfiable") suffix += " — solver: unsatisfiable";
+          else if (c.solve.status === "satisfiable") {
+            const wStr = Object.entries(c.solve.witness)
+              .map(([k, v]) => `${k} = ${formatSysML2Value(v, fmtOpts)}`)
+              .join(", ");
+            suffix += ` — solver: satisfiable${wStr ? `, e.g. ${wStr}` : ""}`;
+          } else {
+            suffix += ` — solver: unknown (${c.solve.reason})`;
+          }
+        }
+        console.log(`${loc}  ${c.name} (${c.elementType}): ${vLabel}${suffix}`);
+      }
+
+      for (const cl of report.claims) {
+        const loc = locFor(cl.claimSymbol);
+        const vLabel = cl.verdict === "violated" ? "VIOLATED" : cl.verdict;
+        console.log(`${loc}  satisfies ${cl.requirementName} by ${cl.subjectName}: ${vLabel}`);
+        if (cl.verdict !== "satisfied") {
+          for (const tr of cl.traces) {
+            if (tr.verdict === "satisfied") continue;
+            const bStr = Object.entries(tr.bindings)
+              .map(([k, v]) => `${k} = ${formatSysML2Value(v, fmtOpts)}`)
+              .join(", ");
+            console.log(
+              `  ${locFor(tr.symbol)}  ${tr.expression}: ${tr.verdict.toUpperCase()}${bStr ? ` (with ${bStr})` : ""}`,
+            );
+          }
+        }
+      }
+
+      console.log(
+        `${report.satisfiedCount} satisfied, ${report.violatedCount} violated, ${report.undecidedCount} undecided`,
+      );
+
+      if (args.ranges && report.narrowedRanges.size > 0) {
+        console.log("\nnarrowed ranges:");
+        for (const [k, d] of report.narrowedRanges) {
+          console.log(`  ${k} ∈ ${formatPropagatedDomain(d, args["number-format"])}`);
+        }
+      }
+    }
+
+    if (report.violatedCount > 0) {
+      process.exit(1);
+    }
+  },
+};
+
+interface SysMLQueryArgs {
+  expr: string;
+  files: string[];
+  "number-format": "exact" | "decimal" | "approx" | "mixed" | "parens" | "overline" | "unicode";
+  format: "terminal" | "json";
+}
+
+const SysMLQueryCommand: CommandModule<{}, SysMLQueryArgs> = {
+  command: "query <expr> <files..>",
+  describe:
+    "Evaluate a KerML/SysML v2 model query expression (e.g. 'ownedFeature(Demo::Vehicle)->select { in p; p istype Demo::Wheel }')",
+  builder: (yargs) => {
+    return yargs
+      .positional("expr", {
+        demandOption: true,
+        description: "KerML/SysML v2 query expression",
+        type: "string",
+      })
+      .positional("files", {
+        array: true,
+        demandOption: true,
+        description: "One or more .sysml / .kerml files",
+        type: "string",
+      })
+      .option("number-format", {
+        description: "Number display style",
+        choices: NUMBER_FORMAT_CHOICES,
+        default: "exact" as const,
+      })
+      .option("format", {
+        alias: "f",
+        description: "Output format",
+        choices: ["terminal", "json"] as const,
+        default: "terminal" as const,
+      }) as unknown as Argv<SysMLQueryArgs>;
+  },
+  handler: async (args) => {
+    const { qdb, missingFiles } = await buildWorkspaceForSysmlFiles(args.files);
+    if (missingFiles.length > 0) {
+      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
+      process.exit(1);
+    }
+    const evaluator = new SysML2ModelEvaluator(qdb);
+    const report = evaluator.evaluateExpressionReport(args.expr);
+    const fmtOpts = { style: args["number-format"] };
+    const formatted = formatSysML2Value(report.value, fmtOpts);
+    if (args.format === "json") {
+      console.log(
+        JSON.stringify(
+          {
+            expression: args.expr,
+            kind: report.value.kind,
+            value: formatted,
+            dependencies: report.dependencies,
+            hiddenDefaultFailures: report.hiddenDefaultFailures,
+          },
+          null,
+          2,
+        ),
+      );
+    } else {
+      console.log(formatted);
+    }
+  },
+};
+
+interface SysMLRenderArgs {
+  file: string;
+  view: string;
+  format: SysML2TextDiagramFormat | "json";
+  output?: string | undefined;
+}
+
+const SysMLRenderCommand: CommandModule<{}, SysMLRenderArgs> = {
+  command: "render <file>",
+  describe: "Render a SysML v2 view to Mermaid, Graphviz DOT, PlantUML, D2, or diagram JSON",
+  builder: (yargs) => {
+    return yargs
+      .positional("file", {
+        demandOption: true,
+        description: "Path to .sysml or .kerml source file",
+        type: "string",
+      })
+      .option("view", {
+        alias: "V",
+        description:
+          "SysML v2 diagram view (BDD, IBD, StateMachine, Activity, UseCase, Requirement, Parametric, Package, All)",
+        default: "BDD",
+        type: "string",
+      })
+      .option("format", {
+        alias: "f",
+        description: "Output diagram format",
+        choices: ["mermaid", "dot", "plantuml", "d2", "json"] as const,
+        default: "mermaid" as const,
+      })
+      .option("output", {
+        alias: "o",
+        description: "Optional output file path (prints to stdout when omitted)",
+        type: "string",
+      }) as unknown as Argv<SysMLRenderArgs>;
+  },
+  handler: async (args) => {
+    const { unified, sourceTexts, missingFiles } = await buildWorkspaceForSysmlFiles([args.file]);
+    if (missingFiles.length > 0) {
+      console.error(`\x1b[31mError:\x1b[0m file not found: ${missingFiles[0]}`);
+      process.exit(1);
+    }
+    const docUri = Array.from(sourceTexts.keys())[0] ?? `file://${path.resolve(process.cwd(), args.file)}`;
+    const diagram = buildSysML2DiagramData(
+      unified as unknown as Parameters<typeof buildSysML2DiagramData>[0],
+      docUri,
+      undefined,
+      args.view,
+    );
+    const rendered =
+      args.format === "json"
+        ? JSON.stringify(diagram, null, 2)
+        : renderSysML2DiagramText(diagram, args.format, args.view);
+
+    if (args.output) {
+      const outAbs = path.resolve(process.cwd(), args.output);
+      fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+      fs.writeFileSync(outAbs, `${rendered}\n`, "utf8");
+      console.log(`Rendered ${args.view} (${args.format}) -> ${outAbs}`);
+    } else {
+      console.log(rendered);
+    }
+  },
+};
+
 const SysMLSyncCommand: CommandModule = {
   command: "sync <action>",
   describe:
@@ -723,9 +1180,13 @@ export const SysML: CommandModule = {
       .command(SysMLExportCommand)
       .command(SysMLImportCommand)
       .command(SysMLCheckCommand)
+      .command(SysMLEvalCommand)
+      .command(SysMLVerifyCommand)
+      .command(SysMLQueryCommand)
       .command(SysMLInfoCommand)
+      .command(SysMLRenderCommand)
       .command(SysMLSyncCommand)
-      .demandCommand(1, "Please specify an action (export, import, check, info, or sync)");
+      .demandCommand(1, "Please specify an action (export, import, check, eval, verify, query, info, render, or sync)");
   },
   handler: () => {},
 };

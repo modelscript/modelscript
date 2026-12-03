@@ -13,7 +13,7 @@ process.env["NODE_ENV"] = "test";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
-import { annotationCampaignsAndConsensusMigration } from "../src/migrations/0012_annotation_campaigns_and_consensus.js";
+import { baselineMigration } from "../src/migrations/0001_baseline.js";
 import { SqliteMigrationRunner } from "../src/migrations/runner.js";
 import { verifyDatasetManifestEd25519 } from "../src/services/federated-diskann.js";
 import { LibraryStorage } from "../src/storage.js";
@@ -34,7 +34,7 @@ test("Wave A3: RLHF Priority Queue, Blind A/B, Set-Aware Consensus/Adjudication,
 
   // Apply Migration 0012 directly on the test DB before mounting routes (so test runs cleanly pre-registration)
   const migrationRunner = new SqliteMigrationRunner(db.db);
-  migrationRunner.runPendingSync([annotationCampaignsAndConsensusMigration]);
+  migrationRunner.runPendingSync([baselineMigration]);
 
   // Verify idempotency & schema created by Migration 0012
   await t.test("Migration 0012 creates campaigns/skips tables and adds rlhf_challenges columns idempotently", () => {
@@ -59,19 +59,24 @@ test("Wave A3: RLHF Priority Queue, Blind A/B, Set-Aware Consensus/Adjudication,
     }
 
     // Re-running up() directly must be completely idempotent
-    annotationCampaignsAndConsensusMigration.up({
-      dialect: "sqlite",
-      execute: (sql: string) => {
-        db.db.exec(sql);
-      },
-      query: <T = unknown>(sql: string) => db.db.prepare(sql).all() as T[],
-      getTableColumns: (table: string) =>
-        (db.db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((r) => r.name),
-      addColumnIfNotExists: () => {},
-      dropColumnIfExists: () => {},
-      recreateTable: () => {},
-      archiveTable: () => ({ archiveTable: "", rowCount: 0, archivedAt: "" }),
-    });
+    db.dropMultiDbAttachedViews();
+    try {
+      baselineMigration.up({
+        dialect: "sqlite",
+        execute: (sql: string) => {
+          db.db.exec(sql);
+        },
+        query: <T = unknown>(sql: string) => db.db.prepare(sql).all() as T[],
+        getTableColumns: (table: string) =>
+          (db.db.prepare(`PRAGMA table_info("${table}")`).all() as { name: string }[]).map((r) => r.name),
+        addColumnIfNotExists: () => {},
+        dropColumnIfExists: () => {},
+        recreateTable: () => {},
+        archiveTable: () => ({ archiveTable: "", rowCount: 0, archivedAt: "" }),
+      });
+    } finally {
+      db.setupMultiDbAttached();
+    }
   });
 
   const app = createApp({ database: db, storage });

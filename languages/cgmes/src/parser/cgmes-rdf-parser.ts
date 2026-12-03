@@ -10,8 +10,9 @@
  * - State Variables (SV)
  */
 
-import { offsetToLspPosition, parseXml, type XmlElement } from "@modelscript/dsl/xml";
+import { offsetToLspPosition, type XmlElement } from "@modelscript/dsl/xml";
 import type { CgmesModel, CgmesSourceLocation } from "../types.js";
+import { parseCgmesXmlDocument } from "./wasm-loader.js";
 
 /** Creates a fresh empty CGMES model. */
 export function createEmptyCgmesModel(): CgmesModel {
@@ -114,7 +115,7 @@ function getPropertyFloat(element: XmlElement, propertyName: string, defaultValu
  */
 export function parseCgmesRdf(xmlSource: string, targetModel?: CgmesModel): CgmesModel {
   const model = targetModel ?? createEmptyCgmesModel();
-  const doc = parseXml(xmlSource);
+  const doc = parseCgmesXmlDocument(xmlSource);
   if (!doc.root) return model;
 
   const toLoc = (startOffset: number, endOffset: number): CgmesSourceLocation => {

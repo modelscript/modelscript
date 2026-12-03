@@ -150,6 +150,22 @@ export function unwrapArgOwnedExpr(node: SysmlCstNode | null | undefined): Sysml
   return findFirstDescendant(node, "OwnedExpression");
 }
 
+function hasDefaultOrValueParam(db: QueryDB, paramSym: SymbolEntry): boolean {
+  if (hasFeatureValueInfo(db, paramSym).hasValue) return true;
+  if (hasHeaderKeyword(db, paramSym, "default")) return true;
+  const { leaves } = getHeaderLeavesBeforeBody(db, paramSym);
+  if (leaves.some((l) => l.text === "default" || l.text === "=" || l.text === ":=")) return true;
+  // Embedded stdlib snapshot symbols have no CST text and omit `default <expr>` metadata (e.g. `Time::TimeOf(..., clock default localClock)`).
+  if (
+    paramSym.resourceId?.startsWith("sysml2://stdlib/") &&
+    !db.cstNode(paramSym.id) &&
+    db.cstText(paramSym.startOffset, paramSym.endOffset, paramSym) == null
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Validates S3015 (`invocation-signature-mismatch`) and S3016 (`trigger-expression-type-mismatch`).
  */
@@ -159,16 +175,33 @@ export function checkInvocationAndTriggers(db: QueryDB, self: SymbolEntry): Lint
 
   const diagnostics: LintResult[] = [];
   const evalScopeId = self.kind === "Definition" || self.kind === "Package" ? self.id : (self.parentId ?? self.id);
+  let bodyBraceOffset: number | null = null;
+  for (const ch of getCstChildren(cst)) {
+    if (ch.type === "{" || ch.text === "{" || ch.type.endsWith("Body")) {
+      const offs = getNodeOffsets(ch, baseOffset);
+      if (offs) {
+        bodyBraceOffset = offs.startOffset;
+        break;
+      }
+    }
+  }
 
   // 1. S3015: InvocationExpression signature checking
   const invocations = collectOwnExpressionSubtrees(db, self, cst, baseOffset, new Set(["InvocationExpression"]));
   for (const invNode of invocations) {
+    const invOffs = getNodeOffsets(invNode, baseOffset);
+    const invEvalScopeId =
+      self.kind === "Definition" ||
+      self.kind === "Package" ||
+      (bodyBraceOffset !== null && invOffs !== null && invOffs.startOffset >= bodyBraceOffset)
+        ? self.id
+        : (self.parentId ?? self.id);
     const typeNode = invNode.childForFieldName?.("type") ?? getCstChildren(invNode)[0];
     const rawCallee = typeNode?.text?.trim();
     if (!rawCallee) continue;
 
     const shortCallee = normalizeTypeName(rawCallee.split(".").pop() || rawCallee);
-    let calleeSym = resolveFeatureInScope(db, evalScopeId, rawCallee);
+    let calleeSym = resolveFeatureInScope(db, invEvalScopeId, rawCallee);
     if (
       !calleeSym ||
       (calleeSym.ruleName !== "CalculationDefinition" &&
@@ -240,8 +273,7 @@ export function checkInvocationAndTriggers(db: QueryDB, self: SymbolEntry): Lint
 
     if (namedArgs.length === 0 && positionalArgs.length < inParams.length) {
       const requiredParams = inParams.filter((p) => {
-        const vInfo = hasFeatureValueInfo(db, p);
-        if (vInfo.hasValue) return false;
+        if (hasDefaultOrValueParam(db, p)) return false;
         const m = parseExplicitMultiplicity(db, p);
         return !m || m.lower > 0;
       });
@@ -263,7 +295,7 @@ export function checkInvocationAndTriggers(db: QueryDB, self: SymbolEntry): Lint
       const argExpr = unwrapArgOwnedExpr(positionalArgs[i]!);
       const paramTypeInfo = getFeatureDeclaredTypeRaw(db, inParams[i]!);
       if (argExpr && paramTypeInfo) {
-        const argInfer = inferExpressionType(db, argExpr, evalScopeId);
+        const argInfer = inferExpressionType(db, argExpr, invEvalScopeId);
         if (argInfer.typeName && !isTypeAssignable(db, argInfer.typeName, paramTypeInfo.raw)) {
           diagnostics.push(
             emitDiag(
@@ -312,7 +344,7 @@ export function checkInvocationAndTriggers(db: QueryDB, self: SymbolEntry): Lint
       }
       const paramTypeInfo = getFeatureDeclaredTypeRaw(db, matchedParam);
       if (na.expr && paramTypeInfo) {
-        const argInfer = inferExpressionType(db, na.expr, evalScopeId);
+        const argInfer = inferExpressionType(db, na.expr, invEvalScopeId);
         if (argInfer.typeName && !isTypeAssignable(db, argInfer.typeName, paramTypeInfo.raw)) {
           diagnostics.push(
             emitDiag(

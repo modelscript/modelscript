@@ -12,3 +12,10 @@ export {
   type IgesBuildOptions,
   type IgesBuilderEntityInput,
 } from "./iges-parser.js";
+export {
+  createIgesWasmParser,
+  extractIgesLinesViaWasm,
+  getIgesWasmParser,
+  getIgesWasmPath,
+  setIgesWasmParser,
+} from "./wasm-loader.js";

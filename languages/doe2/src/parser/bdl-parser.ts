@@ -33,21 +33,13 @@ import type {
   Doe2Window,
   Doe2Zone,
 } from "../types.js";
+import { tokenizeBdlViaWasm, type BdlWasmToken } from "./wasm-loader.js";
 
 export interface ParseDoe2Options {
   units?: "IP" | "SI" | undefined;
 }
 
-type TokenKind = "STRING" | "NUMBER" | "IDENT" | "EQ" | "LPAREN" | "RPAREN" | "COMMA" | "DOTDOT";
-
-interface Token {
-  kind: TokenKind;
-  value: string;
-  line: number;
-  col: number;
-  startOffset: number;
-  endOffset: number;
-}
+type Token = BdlWasmToken;
 
 const KNOWN_COMMANDS = new Set<Doe2CommandKind>([
   "INPUT",
@@ -100,177 +92,7 @@ function makeRange(
 }
 
 function tokenizeBdl(text: string, parseErrors: Doe2ParseError[]): Token[] {
-  const tokens: Token[] = [];
-  const len = text.length;
-  let i = 0;
-  let line = 1;
-  let col = 1;
-
-  const advance = (): string => {
-    const ch = text[i++] ?? "";
-    if (ch === "\n") {
-      line++;
-      col = 1;
-    } else {
-      col++;
-    }
-    return ch;
-  };
-
-  while (i < len) {
-    const ch = text[i] ?? "";
-
-    // Whitespace
-    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
-      advance();
-      continue;
-    }
-
-    // Comment ($ to end of line)
-    if (ch === "$") {
-      while (i < len && text[i] !== "\n") {
-        advance();
-      }
-      continue;
-    }
-
-    const startLine = line;
-    const startCol = col;
-    const startOffset = i;
-
-    // Terminator '..'
-    if (ch === "." && text[i + 1] === ".") {
-      advance();
-      advance();
-      tokens.push({ kind: "DOTDOT", value: "..", line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    if (ch === "=") {
-      advance();
-      tokens.push({ kind: "EQ", value: "=", line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    if (ch === "(") {
-      advance();
-      tokens.push({ kind: "LPAREN", value: "(", line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    if (ch === ")") {
-      advance();
-      tokens.push({ kind: "RPAREN", value: ")", line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    if (ch === ",") {
-      advance();
-      tokens.push({ kind: "COMMA", value: ",", line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    // Quoted string
-    if (ch === '"' || ch === "'") {
-      const quote = advance();
-      let val = "";
-      let closed = false;
-      while (i < len) {
-        const c = advance();
-        if (c === quote) {
-          closed = true;
-          break;
-        }
-        val += c;
-      }
-      if (!closed) {
-        parseErrors.push({
-          code: "DOE1001",
-          message: `BDL syntax error: Unterminated string literal starting at line ${startLine}.`,
-          range: makeRange(startLine, startCol, line, col, startOffset, i),
-        });
-      }
-      tokens.push({ kind: "STRING", value: val, line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    // Number literal (supports leading sign if followed by digit or dot+digit)
-    const nextCh = text[i + 1] ?? "";
-    const isNumberStart =
-      (ch >= "0" && ch <= "9") ||
-      ((ch === "-" || ch === "+") &&
-        ((nextCh >= "0" && nextCh <= "9") ||
-          (nextCh === "." && (text[i + 2] ?? "") >= "0" && (text[i + 2] ?? "") <= "9"))) ||
-      (ch === "." && nextCh >= "0" && nextCh <= "9");
-
-    if (isNumberStart) {
-      let numStr = "";
-      if (ch === "-" || ch === "+") {
-        numStr += advance();
-      }
-      while (i < len && (text[i] ?? "") >= "0" && (text[i] ?? "") <= "9") {
-        numStr += advance();
-      }
-      // Decimal point (must NOT consume '..')
-      if (text[i] === "." && text[i + 1] !== ".") {
-        numStr += advance();
-        while (i < len && (text[i] ?? "") >= "0" && (text[i] ?? "") <= "9") {
-          numStr += advance();
-        }
-      }
-      // Exponent
-      if (text[i] === "e" || text[i] === "E") {
-        const expNext = text[i + 1] ?? "";
-        const expNext2 = text[i + 2] ?? "";
-        if (
-          (expNext >= "0" && expNext <= "9") ||
-          ((expNext === "+" || expNext === "-") && expNext2 >= "0" && expNext2 <= "9")
-        ) {
-          numStr += advance();
-          if (text[i] === "+" || text[i] === "-") {
-            numStr += advance();
-          }
-          while (i < len && (text[i] ?? "") >= "0" && (text[i] ?? "") <= "9") {
-            numStr += advance();
-          }
-        }
-      }
-      tokens.push({ kind: "NUMBER", value: numStr, line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    // Identifier (letters, digits, _, -, /)
-    if ((ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z") || ch === "_") {
-      let ident = "";
-      while (i < len) {
-        const c = text[i] ?? "";
-        if (
-          (c >= "a" && c <= "z") ||
-          (c >= "A" && c <= "Z") ||
-          (c >= "0" && c <= "9") ||
-          c === "_" ||
-          c === "-" ||
-          c === "/"
-        ) {
-          ident += advance();
-        } else {
-          break;
-        }
-      }
-      tokens.push({ kind: "IDENT", value: ident, line: startLine, col: startCol, startOffset, endOffset: i });
-      continue;
-    }
-
-    // Unexpected character
-    const bad = advance();
-    parseErrors.push({
-      code: "DOE1001",
-      message: `BDL syntax error: Unexpected character '${bad}' at line ${startLine}, column ${startCol}.`,
-      range: makeRange(startLine, startCol, line, col, startOffset, i),
-    });
-  }
-
-  return tokens;
+  return tokenizeBdlViaWasm(text, parseErrors);
 }
 
 function asNumber(v: Doe2ParamValue | undefined): number | undefined {

@@ -18,20 +18,19 @@ export interface InstanceCapabilities {
   cosimMqtt: boolean;
   timescaleHistorian: boolean;
   botAccounts: boolean;
-  publicDbMode: boolean;
   [key: string]: boolean;
 }
 
 export interface CapabilitiesResponse {
   tier: "local" | "federated" | "enterprise" | "flagship";
-  edition: "ce" | "ee";
+  edition: "ce" | "ee" | "fe";
   airgapEnforced: boolean;
   capabilities: InstanceCapabilities;
 }
 
 export interface CapabilitiesContextValue {
   tier: "local" | "federated" | "enterprise" | "flagship";
-  edition: "ce" | "ee";
+  edition: "ce" | "ee" | "fe";
   airgapEnforced: boolean;
   capabilities: InstanceCapabilities;
   hasCapability: (key: keyof InstanceCapabilities | string) => boolean;
@@ -53,7 +52,6 @@ export const DEFAULT_CAPABILITIES: InstanceCapabilities = {
   cosimMqtt: false,
   timescaleHistorian: false,
   botAccounts: true,
-  publicDbMode: false,
 };
 
 const CapabilitiesContext = createContext<CapabilitiesContextValue>({
@@ -70,7 +68,7 @@ let inFlightCapabilitiesPromise: Promise<CapabilitiesResponse> | null = null;
 
 export const CapabilitiesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [tier, setTier] = useState<CapabilitiesResponse["tier"]>("federated");
-  const [edition, setEdition] = useState<"ce" | "ee">("ce");
+  const [edition, setEdition] = useState<"ce" | "ee" | "fe">("ce");
   const [airgapEnforced, setAirgapEnforced] = useState(false);
   const [capabilities, setCapabilities] = useState<InstanceCapabilities>(DEFAULT_CAPABILITIES);
   const [loading, setLoading] = useState(() => !isModelScriptOrgHost());

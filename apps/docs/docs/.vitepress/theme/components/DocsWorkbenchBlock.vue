@@ -10,10 +10,23 @@ import {
   getFaultCatalogForLanguage,
   type FaultDefinition,
 } from "../util/polyglot-paste-detector.js";
+import LanguageFileIcon from "./LanguageFileIcon.vue";
 import MsIcon from "./MsIcon.vue";
 import UnifiedModelScriptBlock from "./UnifiedModelScriptBlock.vue";
 
-type DocsWorkbenchView = "split" | "diagram" | "code" | "simulation" | "3d" | "inspector";
+type DocsWorkbenchView = "split" | "diagram" | "code" | "simulation" | "3d" | "inspector" | "preview";
+
+export interface WorkbenchCompanionFile {
+  filename: string;
+  langSlug: string;
+  code: string;
+}
+
+interface WorkbenchFileTab {
+  filename: string;
+  langSlug: string;
+  code: string;
+}
 
 interface GeneratedLangEntry {
   slug: string;
@@ -45,6 +58,7 @@ const props = withDefaults(
     previewSvgDark?: string;
     previewSvgLight?: string;
     previewViewLabel?: string;
+    companionFiles?: WorkbenchCompanionFile[];
     enableFaultInjection?: boolean;
   }>(),
   {
@@ -59,11 +73,60 @@ const langBySlug = new Map<string, GeneratedLangEntry>(
   (languagesData as GeneratedLangEntry[]).map((entry) => [entry.slug, entry]),
 );
 
-const langMeta = computed(() => langBySlug.get(props.dialect));
+function buildInitialFileTabs(): WorkbenchFileTab[] {
+  const primaryName = props.filename || `model.${props.dialect || "mo"}`;
+  const tabs: WorkbenchFileTab[] = [
+    { filename: primaryName, langSlug: props.dialect, code: props.code },
+  ];
+  if (Array.isArray(props.companionFiles)) {
+    for (const cf of props.companionFiles) {
+      if (cf && cf.filename && cf.filename !== primaryName) {
+        tabs.push({ filename: cf.filename, langSlug: cf.langSlug, code: cf.code });
+      }
+    }
+  }
+  return tabs;
+}
+
+const fileTabs = ref<WorkbenchFileTab[]>(buildInitialFileTabs());
+const activeFileIdx = ref(0);
+const hasInteractedWithTabs = ref(false);
+const sidecarFiles = ref<Record<string, string>>({});
+
+const activeFile = computed<WorkbenchFileTab>(
+  () =>
+    fileTabs.value[activeFileIdx.value] ??
+    fileTabs.value[0] ?? {
+      filename: props.filename || `model.${props.dialect || "mo"}`,
+      langSlug: props.dialect,
+      code: props.code,
+    },
+);
+
+const activeLangSlug = computed(() => activeFile.value.langSlug || props.dialect);
+const displayFilename = computed(() => activeFile.value.filename);
+const isPrimaryFileActive = computed(() => activeFileIdx.value === 0);
+const isMarkdownActive = computed(
+  () =>
+    activeLangSlug.value === "markdown" ||
+    activeFile.value.filename.toLowerCase().endsWith(".md"),
+);
+
+const langMeta = computed(() => langBySlug.get(activeLangSlug.value));
 
 const supportedViews = computed(() => {
+  if (isMarkdownActive.value) {
+    return {
+      preview: true,
+      diagram: false,
+      simulation: false,
+      threeD: false,
+      inspector: false,
+    };
+  }
   const wv = langMeta.value?.workbenchViews;
   return {
+    preview: false,
     diagram: wv?.diagram ?? true,
     simulation: wv?.simulation ?? false,
     threeD: wv?.threeD ?? false,
@@ -79,9 +142,17 @@ const hasVisualPane = computed(
     supportedViews.value.inspector,
 );
 
-const displayFilename = computed(() => props.filename || `model.${props.dialect || "mo"}`);
+const projectFilesMap = computed<Record<string, string> | undefined>(() => {
+  if (fileTabs.value.length <= 1 && Object.keys(sidecarFiles.value).length === 0) {
+    return undefined;
+  }
+  const out: Record<string, string> = { ...sidecarFiles.value };
+  for (const t of fileTabs.value) {
+    out[t.filename] = t.code;
+  }
+  return out;
+});
 
-const liveCode = ref(props.code);
 const expectedFaultedCode = ref(props.code);
 const activeFaultIds = ref<string[]>([]);
 const faultBanner = ref<string | null>(null);
@@ -95,17 +166,29 @@ const hasSimulatedCurrentModel = ref(false);
 const editorMounted = ref(false);
 const verifying = ref(false);
 const showProgressBar = ref(false);
-const diagnostics = ref<SharedLspDiagnostic[]>([]);
+const diagnosticsByFile = ref<Record<string, SharedLspDiagnostic[]>>({});
+const diagnostics = computed<SharedLspDiagnostic[]>(
+  () => diagnosticsByFile.value[displayFilename.value] ?? [],
+);
 const diagnosticsOpen = ref(false);
 const workerError = ref<string | null>(null);
 const verifyResult = ref<any>(null);
 const latestUri = ref<string>("");
 
 const faultCatalog = computed<FaultDefinition[]>(() =>
-  props.enableFaultInjection ? getFaultCatalogForLanguage(props.dialect) : [],
+  props.enableFaultInjection && isPrimaryFileActive.value
+    ? getFaultCatalogForLanguage(props.dialect)
+    : [],
 );
 
-const isUserModified = computed(() => liveCode.value !== expectedFaultedCode.value);
+const isUserModified = computed(() => {
+  if ((fileTabs.value[0]?.code ?? "") !== expectedFaultedCode.value) return true;
+  if (!Array.isArray(props.companionFiles)) return false;
+  return props.companionFiles.some((cf, idx) => {
+    const tab = fileTabs.value[idx + 1];
+    return tab && tab.code !== cf.code;
+  });
+});
 const isDirty = computed(() => activeFaultIds.value.length > 0 || isUserModified.value);
 
 const errorCount = computed(() => diagnostics.value.filter((d) => (d.severity ?? 1) === 1).length);
@@ -131,7 +214,10 @@ function resetStateForNewExample(): void {
     clearTimeout(autoVerifyTimer);
     autoVerifyTimer = null;
   }
-  liveCode.value = props.code;
+  fileTabs.value = buildInitialFileTabs();
+  activeFileIdx.value = 0;
+  hasInteractedWithTabs.value = false;
+  sidecarFiles.value = {};
   expectedFaultedCode.value = props.code;
   activeFaultIds.value = [];
   faultBanner.value = null;
@@ -139,7 +225,7 @@ function resetStateForNewExample(): void {
   activeView.value = props.initialView;
   hasSimulatedCurrentModel.value = false;
   simulateTriggerCount.value = 0;
-  diagnostics.value = [];
+  diagnosticsByFile.value = {};
   diagnosticsOpen.value = false;
   workerError.value = null;
   verifyResult.value = null;
@@ -147,18 +233,33 @@ function resetStateForNewExample(): void {
 }
 
 watch(
-  [() => props.dialect, () => props.code, () => props.filename],
-  ([nextDialect, nextCode, nextFilename], [prevDialect, prevCode, prevFilename]) => {
-    if (nextDialect !== prevDialect || nextCode !== prevCode || nextFilename !== prevFilename) {
-      resetStateForNewExample();
-      if (editorMounted.value) {
-        scheduleAutoVerify(220);
-      }
+  [() => props.dialect, () => props.code, () => props.filename, () => props.companionFiles],
+  () => {
+    resetStateForNewExample();
+    if (editorMounted.value) {
+      scheduleAutoVerify(220);
     }
   },
 );
 
+function selectFileTab(idx: number): void {
+  if (idx < 0 || idx >= fileTabs.value.length) return;
+  activeFileIdx.value = idx;
+  hasInteractedWithTabs.value = true;
+  faultMenuOpen.value = false;
+  const tab = fileTabs.value[idx]!;
+  const isMd = tab.langSlug === "markdown" || tab.filename.toLowerCase().endsWith(".md");
+  if (isMd) {
+    activeView.value = "preview";
+  } else if (activeView.value === "preview") {
+    activeView.value = props.initialView === "preview" ? "split" : props.initialView;
+  }
+}
+
 function selectView(view: DocsWorkbenchView): void {
+  if (view === "preview") {
+    hasInteractedWithTabs.value = true;
+  }
   activeView.value = view;
   if (view === "simulation" && !hasSimulatedCurrentModel.value) {
     hasSimulatedCurrentModel.value = true;
@@ -179,17 +280,46 @@ function handleActiveViewChange(view: string): void {
     view === "code" ||
     view === "simulation" ||
     view === "3d" ||
-    view === "inspector"
+    view === "inspector" ||
+    view === "preview"
   ) {
     activeView.value = view;
   }
 }
 
 function handleCodeChange(nextCode: string): void {
-  liveCode.value = nextCode;
-  hasSimulatedCurrentModel.value = false;
+  const tab = fileTabs.value[activeFileIdx.value];
+  if (tab) {
+    tab.code = nextCode;
+  }
+  if (activeFileIdx.value === 0) {
+    hasSimulatedCurrentModel.value = false;
+  }
   if (editorMounted.value) {
     scheduleAutoVerify(350);
+  }
+}
+
+function handleUpdateProjectFile(fileName: string, nextContent: string): void {
+  if (fileName.endsWith(".layout")) {
+    if (sidecarFiles.value[fileName] !== nextContent) {
+      sidecarFiles.value = { ...sidecarFiles.value, [fileName]: nextContent };
+    }
+    return;
+  }
+  const tab = fileTabs.value.find((t) => t.filename === fileName);
+  if (tab && tab.code !== nextContent) {
+    tab.code = nextContent;
+    if (editorMounted.value) {
+      scheduleAutoVerify(150);
+    }
+  }
+}
+
+function handleSelectProjectFile(fileName: string): void {
+  const idx = fileTabs.value.findIndex((t) => t.filename === fileName);
+  if (idx >= 0 && idx !== activeFileIdx.value) {
+    selectFileTab(idx);
   }
 }
 
@@ -226,9 +356,13 @@ async function attachSharedDiagnostics(): Promise<void> {
     const mod = await loadDocsEditorModule();
     if (stopSharedDiagnostics) return;
     stopSharedDiagnostics = mod.onSharedLspDiagnostics((uri, diags) => {
-      const cleanName = displayFilename.value.replace(/^\/+/, "");
-      if (uri !== latestUri.value && !uri.endsWith(`/${cleanName}`)) return;
-      diagnostics.value = diags;
+      for (const tab of fileTabs.value) {
+        const cleanName = tab.filename.replace(/^\/+/, "");
+        if ((tab === activeFile.value && uri === latestUri.value) || uri.endsWith(`/${cleanName}`)) {
+          diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.filename]: diags };
+          break;
+        }
+      }
       if (diags.length > 0 && previousIssueCount === 0 && activeFaultIds.value.length > 0) {
         diagnosticsOpen.value = true;
       }
@@ -277,7 +411,7 @@ async function runVerifyAll(source: "auto" | "manual" = "manual"): Promise<void>
     const mod = await loadDocsEditorModule();
     if (reqSeq !== verifyReqSeq) return;
     const { report, activeUri } = await mod.verifyAllSharedLsp(
-      [{ fileName: displayFilename.value, langSlug: props.dialect, code: liveCode.value }],
+      fileTabs.value.map((tab) => ({ fileName: tab.filename, langSlug: tab.langSlug, code: tab.code })),
       displayFilename.value,
       resolveLspBasePath(),
     );
@@ -309,7 +443,15 @@ async function applyFaultIds(nextFaultIds: string[]): Promise<void> {
 
   if (nextFaultIds.length === 0) {
     expectedFaultedCode.value = props.code;
-    liveCode.value = props.code;
+    if (fileTabs.value[0]) {
+      fileTabs.value[0].code = props.code;
+    }
+    if (Array.isArray(props.companionFiles)) {
+      props.companionFiles.forEach((cf, idx) => {
+        const tab = fileTabs.value[idx + 1];
+        if (tab) tab.code = cf.code;
+      });
+    }
     faultBanner.value = null;
     hasSimulatedCurrentModel.value = false;
     await nextTick();
@@ -320,7 +462,9 @@ async function applyFaultIds(nextFaultIds: string[]): Promise<void> {
 
   const localRes = applyStackedFaults(props.dialect, props.code, nextFaultIds);
   expectedFaultedCode.value = localRes.code;
-  liveCode.value = localRes.code;
+  if (fileTabs.value[0]) {
+    fileTabs.value[0].code = localRes.code;
+  }
   faultBanner.value = localRes.label;
   hasSimulatedCurrentModel.value = false;
   diagnosticsOpen.value = true;
@@ -338,7 +482,9 @@ async function applyFaultIds(nextFaultIds: string[]): Promise<void> {
       if (seq !== faultMutationSeq) return;
       if (res?.success && typeof res.code === "string") {
         expectedFaultedCode.value = res.code;
-        liveCode.value = res.code;
+        if (fileTabs.value[0]) {
+          fileTabs.value[0].code = res.code;
+        }
         faultBanner.value = res.label;
       }
     } catch {
@@ -393,7 +539,10 @@ async function applySuggestedQuickFix(): Promise<void> {
     .map((item: any) => item?.edit ?? item)
     .filter((e: any) => e?.range?.start && e?.range?.end && typeof e?.newText === "string");
   if (edits.length === 0) return;
-  liveCode.value = applyTextEdits(liveCode.value, edits);
+  const tab = fileTabs.value[activeFileIdx.value];
+  if (tab) {
+    tab.code = applyTextEdits(tab.code, edits);
+  }
   activeFaultIds.value = [];
   faultBanner.value = null;
   await nextTick();
@@ -441,24 +590,29 @@ onBeforeUnmount(() => {
 
 <template>
   <UnifiedModelScriptBlock
-    :code="liveCode"
-    :dialect="dialect"
-    :filename="filename"
+    :code="activeFile.code"
+    :dialect="activeLangSlug"
+    :filename="displayFilename"
+    :active-file-name="displayFilename"
+    :project-files="projectFilesMap"
+    :eager="hasInteractedWithTabs"
     :title="title"
     :description="description"
     :badge="badge"
     :height="height"
     :initial-view="activeView"
-    :highlighted-lines="highlightedLines"
+    :highlighted-lines="isPrimaryFileActive ? highlightedLines : undefined"
     :permalink-token="permalinkToken"
-    :preview-svg-dark="previewSvgDark"
-    :preview-svg-light="previewSvgLight"
+    :preview-svg-dark="isPrimaryFileActive ? previewSvgDark : undefined"
+    :preview-svg-light="isPrimaryFileActive ? previewSvgLight : undefined"
     :preview-view-label="previewViewLabel"
     :editor-key="editorKey"
     :card-class="cardClass"
     :hide-center-floating-toolbar="true"
     :simulate-trigger-count="simulateTriggerCount"
     @update:code="handleCodeChange"
+    @update:project-file="handleUpdateProjectFile"
+    @select:project-file="handleSelectProjectFile"
     @active-view-change="handleActiveViewChange"
     @editor-mounted="onEditorMounted"
   >
@@ -469,8 +623,39 @@ onBeforeUnmount(() => {
     <template #toolbar>
       <slot name="sub-toolbar" />
 
+      <div v-if="fileTabs.length > 1" class="dwb-file-tabs" role="tablist" aria-label="Example workspace files">
+        <button
+          v-for="(tab, idx) in fileTabs"
+          :key="tab.filename"
+          type="button"
+          role="tab"
+          class="dwb-file-tab"
+          :class="{ active: activeFileIdx === idx }"
+          :aria-selected="activeFileIdx === idx"
+          :title="tab.filename"
+          @click="selectFileTab(idx)"
+        >
+          <LanguageFileIcon :lang="tab.langSlug" :size="16" class="dwb-file-tab-icon" />
+          <span class="dwb-file-tab-name">{{ tab.filename }}</span>
+          <span v-if="(diagnosticsByFile[tab.filename]?.length ?? 0) > 0" class="dwb-file-tab-badge">
+            {{ diagnosticsByFile[tab.filename]!.length }}
+          </span>
+        </button>
+      </div>
+
       <div class="dwb-toolbar">
         <div class="dwb-view-switch" role="tablist" aria-label="Workbench view">
+          <button
+            v-if="supportedViews.preview"
+            type="button"
+            role="tab"
+            class="dwb-view-btn"
+            :class="{ active: activeView === 'preview' }"
+            :aria-selected="activeView === 'preview'"
+            @click="selectView('preview')"
+          >
+            Preview
+          </button>
           <button
             v-if="hasVisualPane"
             type="button"
@@ -713,6 +898,65 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.dwb-file-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  background: var(--vp-c-bg-alt);
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+.dwb-file-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  color: var(--vp-c-text-2);
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dwb-file-tab:hover {
+  color: var(--vp-c-text-1);
+  border-color: var(--vp-c-text-3);
+}
+
+.dwb-file-tab.active {
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  border-color: var(--vp-c-brand-1);
+  font-weight: 600;
+}
+
+.dwb-file-tab-icon {
+  flex-shrink: 0;
+}
+
+.dwb-file-tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #dc2626;
+  background: rgba(239, 68, 68, 0.12);
+}
+
 .dwb-toolbar {
   position: relative;
   display: flex;

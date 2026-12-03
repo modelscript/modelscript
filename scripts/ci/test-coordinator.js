@@ -467,22 +467,21 @@ export async function runCoordinator(argv = process.argv.slice(2)) {
     if (targetProjectsArg) {
       discoveredProjects = targetProjectsArg.split("=")[1].split(",").filter(Boolean);
     } else {
-      const showFilterArgs = passThroughArgs.filter(
-        (a) => a.startsWith("--base=") || a.startsWith("--head=") || a.startsWith("--exclude="),
-      );
-      if (!showFilterArgs.some((a) => a.startsWith("--base=")) && process.env.NX_BASE) {
-        showFilterArgs.push(`--base=${process.env.NX_BASE}`);
+      const excludeArgs = passThroughArgs.filter((a) => a.startsWith("--exclude="));
+      const affectedArgs = passThroughArgs.filter((a) => a.startsWith("--base=") || a.startsWith("--head="));
+      if (!affectedArgs.some((a) => a.startsWith("--base=")) && process.env.NX_BASE) {
+        affectedArgs.push(`--base=${process.env.NX_BASE}`);
       }
-      if (!showFilterArgs.some((a) => a.startsWith("--head=")) && process.env.NX_HEAD) {
-        showFilterArgs.push(`--head=${process.env.NX_HEAD}`);
+      if (!affectedArgs.some((a) => a.startsWith("--head=")) && process.env.NX_HEAD) {
+        affectedArgs.push(`--head=${process.env.NX_HEAD}`);
       }
       const showArgs = [
         nxBin,
         "show",
         "projects",
-        ...(mode === "affected" ? ["--affected"] : []),
+        ...(mode === "affected" ? ["--affected", ...affectedArgs] : []),
         "--with-target=test",
-        ...showFilterArgs,
+        ...excludeArgs,
       ];
       const showCmd = spawnSync(process.execPath, showArgs, {
         cwd: repoRoot,
@@ -508,7 +507,7 @@ export async function runCoordinator(argv = process.argv.slice(2)) {
 
       // Safeguard: If CI workflows, test coordinator, or core test scripts changed,
       // ensure all test projects are executed across shards.
-      const baseSha = process.env.NX_BASE || showFilterArgs.find((a) => a.startsWith("--base="))?.split("=")[1];
+      const baseSha = process.env.NX_BASE || affectedArgs.find((a) => a.startsWith("--base="))?.split("=")[1];
       if (mode === "affected" && baseSha) {
         try {
           const diffCheck = spawnSync("git", ["diff", "--name-only", baseSha, "HEAD"], {

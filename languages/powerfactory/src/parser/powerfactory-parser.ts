@@ -29,6 +29,7 @@ import type {
   TypTr2,
   TypTr3,
 } from "../types.js";
+import { extractPowerFactoryLinesViaWasm } from "./wasm-loader.js";
 
 /** Creates an empty PowerFactory model container. */
 export function createEmptyPowerFactoryModel(name = "PowerFactory_Grid"): PowerFactoryModel {
@@ -348,7 +349,7 @@ export function parsePowerFactoryXml(xmlText: string, targetModel?: PowerFactory
 
 /** Parses PowerFactory ASCII .pfd format. */
 export function parsePowerFactoryAscii(text: string, model: PowerFactoryModel): void {
-  const lines = text.split(/\r?\n/);
+  const lines = extractPowerFactoryLinesViaWasm(text);
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("!") || trimmed.startsWith("//")) continue;

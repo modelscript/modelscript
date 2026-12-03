@@ -979,4 +979,178 @@ export const HERITAGE_DATA_FORMATS_FAULTS: Record<string, readonly FaultDefiniti
       },
     },
   ],
+
+  "asam-osi": [
+    {
+      id: "non-positive-dimensions",
+      title: "Non-positive bounding box dimension",
+      description: "Sets vehicle bounding box length to -1.5 m violating positivity bounds (M9757)",
+      category: "physics",
+      code: "M9757",
+      anchor: {
+        fallbackRegex: /"length":\s*4\.72/,
+        replacePattern: /"length":\s*4\.72/,
+        position: "replace-match",
+        snippet: '"length": -1.5',
+      },
+    },
+    {
+      id: "missing-host-vehicle",
+      title: "Missing host vehicle ID reference",
+      description: "Points hostVehicleId to an object ID absent from movingObject[] (M9753)",
+      category: "semantic",
+      code: "M9753",
+      anchor: {
+        fallbackRegex: /"hostVehicleId":\s*\{\s*"value":\s*1\s*\}/,
+        replacePattern: /"hostVehicleId":\s*\{\s*"value":\s*1\s*\}/,
+        position: "replace-match",
+        snippet: '"hostVehicleId": { "value": 999 }',
+      },
+    },
+    {
+      id: "malformed-osi-json",
+      title: "Malformed OSI JSON schema",
+      description: "Inserts an unclosed array syntax error before closing JSON brace (M9751)",
+      category: "syntax",
+      code: "M9751",
+      anchor: {
+        fallbackRegex: /\}\s*$/,
+        position: "before",
+        snippet: '  , "faultFrame": [\n',
+      },
+    },
+  ],
+
+  "can-dbc": [
+    {
+      id: "invalid-physical-range",
+      title: "Inverted signal physical range",
+      description: "Swaps signal physical bounds to [400|-400] where min > max (M9606)",
+      category: "type",
+      code: "M9606",
+      anchor: {
+        fallbackRegex: /\[-400\|400\]/,
+        replacePattern: /\[-400\|400\]/,
+        position: "replace-match",
+        snippet: "[400|-400]",
+      },
+    },
+    {
+      id: "unknown-ecu-node",
+      title: "Undeclared ECU receiver node",
+      description: "Adds a signal received by undeclared ECU node GhostECU (M9605)",
+      category: "semantic",
+      code: "M9605",
+      anchor: {
+        fallbackRegex: /SG_\s+TargetTorque_Nm[^\n]*/,
+        position: "after",
+        snippet: '\n SG_ GhostSignal : 40|8@1+ (1,0) [0|255] "" GhostECU',
+      },
+    },
+    {
+      id: "overlapping-signal-bits",
+      title: "Overlapping CAN signal bit range",
+      description: "Packs a second signal at bit 16 colliding with DriveEnable (M9602)",
+      category: "physics",
+      code: "M9602",
+      anchor: {
+        fallbackRegex: /SG_\s+DriveEnable[^\n]*/,
+        position: "after",
+        snippet: '\n SG_ OverlapSig : 16|8@1+ (1,0) [0|255] "" Inverter',
+      },
+    },
+    {
+      id: "duplicate-message-id",
+      title: "Duplicate CAN message ID",
+      description: "Declares a second BO_ frame reusing arbitration ID 256 (M9601)",
+      category: "semantic",
+      code: "M9601",
+      anchor: {
+        fallbackRegex: /SG_\s+IGBT_Temp_C[^\n]*/,
+        position: "after",
+        snippet: '\n\nBO_ 256 Duplicate_Cmd: 8 VCU\n SG_ DupSig : 0|8@1+ (1,0) [0|255] "" Inverter',
+      },
+    },
+  ],
+
+  mcap: [
+    {
+      id: "unknown-schema-id",
+      title: "Unknown MCAP schema reference",
+      description: "References non-existent schemaId 99 in channel /ego/imu (M9705)",
+      category: "semantic",
+      code: "M9705",
+      anchor: {
+        fallbackRegex: /"schemaId":\s*2\b/,
+        replacePattern: /"schemaId":\s*2\b/,
+        position: "replace-match",
+        snippet: '"schemaId": 99',
+      },
+    },
+    {
+      id: "duplicate-channel-id",
+      title: "Duplicate MCAP channel ID",
+      description: "Adds a duplicate channel entry reusing channel id 1 (M9704)",
+      category: "semantic",
+      code: "M9704",
+      anchor: {
+        fallbackRegex: /"channels":\s*\[/,
+        position: "after",
+        snippet: '\n    { "id": 1, "topic": "/ego/dup", "messageEncoding": "cdr", "schemaId": 1 },',
+      },
+    },
+    {
+      id: "malformed-mcap-manifest",
+      title: "Malformed MCAP manifest syntax",
+      description: "Inserts an unclosed array syntax error at end of manifest (M9701)",
+      category: "syntax",
+      code: "M9701",
+      anchor: {
+        fallbackRegex: /\}\s*$/,
+        position: "before",
+        snippet: '  , "brokenChunk": [\n',
+      },
+    },
+  ],
+
+  mdf4: [
+    {
+      id: "missing-master-channel",
+      title: "Missing MDF4 master time channel",
+      description: "Clears timeChannel on Powertrain_100Hz group (M9653)",
+      category: "semantic",
+      code: "M9653",
+      anchor: {
+        fallbackRegex: /"timeChannel":\s*"Time_s"/,
+        replacePattern: /"timeChannel":\s*"Time_s"/,
+        position: "replace-match",
+        snippet: '"timeChannel": ""',
+      },
+    },
+    {
+      id: "invalid-bit-layout",
+      title: "Unsupported MDF4 channel data type",
+      description: "Assigns invalid dataType 'bogus128' to channel PackTemp_C (M9656)",
+      category: "type",
+      code: "M9656",
+      anchor: {
+        fallbackRegex: /"PackTemp_C",\s*"unit":\s*"degC",\s*"dataType":\s*"float64"/,
+        replacePattern: /"dataType":\s*"float64"/,
+        position: "replace-match",
+        snippet: '"dataType": "bogus128"',
+      },
+    },
+    {
+      id: "malformed-mdf4-manifest",
+      title: "Malformed MDF4 manifest syntax",
+      description: "Inserts an unclosed object syntax error in the MDF4 manifest (M9651)",
+      category: "syntax",
+      code: "M9651",
+      anchor: {
+        fallbackRegex: /\}\s*$/,
+        position: "before",
+        snippet: '  , "brokenGroup": {\n',
+      },
+    },
+  ],
 };

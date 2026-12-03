@@ -4,7 +4,9 @@ import type express from "express";
 import jwt from "jsonwebtoken";
 import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, isAccountBlocked } from "../../middleware/auth-middleware.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { calculateCostCredits, getComputeProfile } from "./compute-profiles.js";
+import { defaultGitHubSponsorsQuotaService } from "./github-sponsors-quota.js";
 import type { ComputeProfile, HpcResourceSpec } from "./hpc-types.js";
 
 export const HARD_LIMITS = {
@@ -100,6 +102,14 @@ export function checkJobWalletDrain(
   profile: ComputeProfile,
   orgId?: number | null,
 ): { hasBalance: boolean; remainingCredits: number; currentCost: number } {
+  if (isPublicDbModeEnabled()) {
+    const maxWallSeconds = (profile.maxWallClockMinutes ?? HARD_LIMITS.DEFAULT_WALL_CLOCK_MINUTES) * 60;
+    return {
+      hasBalance: elapsedSeconds <= maxWallSeconds,
+      remainingCredits: Math.max(0, Math.round((maxWallSeconds - elapsedSeconds) * 100) / 100),
+      currentCost: 0,
+    };
+  }
   const currentCost = calculateCostCredits(elapsedSeconds, profile);
   const userBalance = orgId ? database.getOrgBalance(orgId) : database.getUserBalance(userId);
   const remainingCredits = Math.round((userBalance - currentCost) * 100) / 100;
@@ -127,6 +137,9 @@ export function checkComputeQuota(
   orgId?: number | null,
 ): QuotaCheckResult {
   const profile = getComputeProfile(profileId);
+  if (isPublicDbModeEnabled()) {
+    return defaultGitHubSponsorsQuotaService.evaluateComputeQuota(userId, profile, database, estimatedHours);
+  }
   const effectiveBalance = orgId ? database.getOrgBalance(orgId) : database.getUserBalance(userId);
   const minRequired = profile.costCreditsPerHour * estimatedHours;
 

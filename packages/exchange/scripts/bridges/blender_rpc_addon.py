@@ -11,16 +11,27 @@ Compatible with `@modelscript/exchange` (`BlenderBridge`) and `@modelscript/mcp`
 from __future__ import annotations
 
 import argparse
-import contextlib
 import http.server
-import io
 import json
+import os
 import sys
 import time
 import traceback
 from typing import Any, Dict
 
 import bpy
+
+_EXPORT_DIR = os.path.realpath(os.environ.get("MODELSCRIPT_EXPORT_DIR") or os.getcwd())
+
+
+def _resolve_safe_output_path(raw_path: str, allowed_root: str) -> str:
+    if not raw_path or "\x00" in raw_path:
+        raise ValueError("Invalid output path.")
+    root = os.path.realpath(allowed_root)
+    candidate = os.path.realpath(os.path.join(root, raw_path) if not os.path.isabs(raw_path) else raw_path)
+    if os.path.commonpath([root, candidate]) != root or not (candidate == root or candidate.startswith(root + os.sep)):
+        raise ValueError(f"Output path '{raw_path}' escapes allowed export directory '{root}'.")
+    return candidate
 
 
 def _dispatch(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -96,7 +107,7 @@ def _dispatch(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
 
     if method == "blender.renderViewport":
         scene = bpy.context.scene
-        output_path = str(params["outputPath"])
+        output_path = _resolve_safe_output_path(str(params["outputPath"]), _EXPORT_DIR)
         if params.get("engine"):
             scene.render.engine = str(params["engine"])
         if params.get("width"):
@@ -123,17 +134,10 @@ def _dispatch(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     if method == "blender.evalPython":
-        code = str(params["code"])
-        stdout_buf = io.StringIO()
-        stderr_buf = io.StringIO()
-        ns: Dict[str, Any] = {"bpy": bpy, "result": None}
-        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
-            exec(compile(code, "<modelscript-blender-rpc>", "exec"), ns)
-        return {
-            "stdout": stdout_buf.getvalue(),
-            "stderr": stderr_buf.getvalue(),
-            "returnValue": ns.get("result"),
-        }
+        raise PermissionError(
+            "Arbitrary Python execution over RPC is disabled for security. "
+            "Use the structured RPC methods (getSceneInfo, createMeshObject, assignMaterial, renderViewport) instead."
+        )
 
     raise KeyError(f"Method '{method}' not found.")
 
@@ -169,11 +173,14 @@ class _RpcHandler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    global _EXPORT_DIR
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(description="ModelScript Blender JSON-RPC 2.0 Server")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--export-dir", default=os.environ.get("MODELSCRIPT_EXPORT_DIR") or os.getcwd())
     args = parser.parse_args(argv)
+    _EXPORT_DIR = os.path.realpath(args.export_dir)
 
     server = http.server.ThreadingHTTPServer((args.host, args.port), _RpcHandler)
     print(f"[ModelScript Blender RPC] Listening on http://{args.host}:{args.port}", flush=True)

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { SqliteMigrationRunner, allMigrations } from "../../migrations/index.js";
 import type { AnalyticsBuffer } from "../../services/analytics-buffer.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import {
   attachSecondaryDbCloseHook,
   dropMultiDbAttachedViews as dropMultiDbAttachedViewsHelper,
@@ -123,7 +124,8 @@ export abstract class LibraryDatabaseCore {
       onInvalidateSettingsCache: () => this.instanceAdmin?.clearInstanceSettingsCache(),
     });
 
-    const isMultiDb = process.env["MSX_MULTI_DB"] !== "false";
+    const disableSecondaryDbs = isPublicDbModeEnabled() && process.env["MSX_DISABLE_AUDIT_DB"] !== "false";
+    const isMultiDb = !disableSecondaryDbs && process.env["MSX_MULTI_DB"] !== "false";
     this.#isMultiDb = isMultiDb;
 
     if (isMultiDb) {

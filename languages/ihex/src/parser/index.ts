@@ -22,6 +22,15 @@ import {
   type IhexRecord,
   type IhexStartSegmentAddress,
 } from "../types.js";
+import { extractIhexLinesViaWasm } from "./wasm-loader.js";
+
+export {
+  createIhexWasmParser,
+  extractIhexLinesViaWasm,
+  getIhexWasmParser,
+  getIhexWasmPath,
+  setIhexWasmParser,
+} from "./wasm-loader.js";
 
 const HEX_RE = /^[0-9A-Fa-f]+$/;
 
@@ -78,27 +87,9 @@ export function parseIhex(text: string, name: string = "firmware.hex"): IhexMode
   let minAddress: number | undefined;
   let maxAddress: number | undefined;
 
-  let offset = 0;
-  const rawLines = text.split(/\r?\n/);
+  const rawLines = extractIhexLinesViaWasm(text);
 
-  // Track exact offsets even with mixed LF / CRLF
-  for (let idx = 0; idx < rawLines.length; idx++) {
-    const rawLine = rawLines[idx] ?? "";
-    const lineStart = offset;
-    const lineEnd = lineStart + rawLine.length;
-    // Advance offset past line + newline sequence
-    if (idx < rawLines.length - 1) {
-      const nextChar = text[lineEnd];
-      if (nextChar === "\r" && text[lineEnd + 1] === "\n") {
-        offset = lineEnd + 2;
-      } else {
-        offset = lineEnd + 1;
-      }
-    } else {
-      offset = lineEnd;
-    }
-
-    const lineNumber = idx + 1;
+  for (const { lineNumber, rawLine, lineStart, lineEnd } of rawLines) {
     const trimmed = rawLine.trim();
     if (trimmed.length === 0) continue;
 

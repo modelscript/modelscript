@@ -1245,6 +1245,12 @@ function checkGuardsMutuallyExclusiveSat(
         displayLabels.set(fbVar, { posLabel: fallbackTxt, negLabel: `not (${fallbackTxt})` });
         return { op: "var", id: fbVar };
       }
+      default: {
+        const fallbackTxt = formatSysML2Expr(node);
+        const fbVar = encoder.getOrCreateVar(`expr:${fallbackTxt}`);
+        displayLabels.set(fbVar, { posLabel: fallbackTxt, negLabel: `not (${fallbackTxt})` });
+        return { op: "var", id: fbVar };
+      }
     }
   };
 

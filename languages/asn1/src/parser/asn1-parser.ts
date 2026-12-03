@@ -20,32 +20,11 @@ import type {
   Asn1TypeExpr,
   Asn1ValueAssignment,
 } from "../types.js";
-
-type TokenKind =
-  | "IDENT"
-  | "NUMBER"
-  | "STRING"
-  | "ASSIGN" // ::=
-  | "RANGE" // ..
-  | "ELLIPSIS" // ...
-  | "LBRACE" // {
-  | "RBRACE" // }
-  | "LBRACKET" // [
-  | "RBRACKET" // ]
-  | "LPAREN" // (
-  | "RPAREN" // )
-  | "COMMA" // ,
-  | "SEMI" // ;
-  | "EOF";
-
-interface Token {
-  kind: TokenKind;
-  text: string;
-  line: number;
-  column: number;
-  offset: number;
-  endOffset: number;
-}
+import {
+  tokenizeAsn1ViaWasm,
+  type Asn1WasmToken as Token,
+  type Asn1WasmTokenKind as TokenKind,
+} from "./wasm-loader.js";
 
 const SINGLE_WORD_PRIMITIVES = new Map<string, Asn1PrimitiveKind>([
   ["BOOLEAN", "BOOLEAN"],
@@ -70,188 +49,6 @@ function makeSpan(start: Token, end: Token): Asn1Span {
     startOffset: start.offset,
     endOffset: end.endOffset,
   };
-}
-
-function tokenizeAsn1(source: string): { tokens: Token[]; comments: string[] } {
-  const tokens: Token[] = [];
-  const comments: string[] = [];
-  let i = 0;
-  let line = 1;
-  let column = 1;
-  const n = source.length;
-
-  const advance = (): string => {
-    const ch = source[i++]!;
-    if (ch === "\n") {
-      line++;
-      column = 1;
-    } else {
-      column++;
-    }
-    return ch;
-  };
-
-  while (i < n) {
-    const ch = source[i]!;
-    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
-      advance();
-      continue;
-    }
-
-    // ASN.1 -- comment (ends at newline or another --)
-    if (ch === "-" && source[i + 1] === "-") {
-      const start = i;
-      advance();
-      advance();
-      while (i < n) {
-        if (source[i] === "\n") {
-          break;
-        }
-        if (source[i] === "-" && source[i + 1] === "-") {
-          advance();
-          advance();
-          break;
-        }
-        advance();
-      }
-      comments.push(source.slice(start, i));
-      continue;
-    }
-
-    // Block comment /* ... */
-    if (ch === "/" && source[i + 1] === "*") {
-      const start = i;
-      advance();
-      advance();
-      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) {
-        advance();
-      }
-      if (i < n) {
-        advance();
-        advance();
-      }
-      comments.push(source.slice(start, i));
-      continue;
-    }
-
-    const tokLine = line;
-    const tokCol = column;
-    const tokOff = i;
-
-    if (ch === ":" && source[i + 1] === ":" && source[i + 2] === "=") {
-      advance();
-      advance();
-      advance();
-      tokens.push({ kind: "ASSIGN", text: "::=", line: tokLine, column: tokCol, offset: tokOff, endOffset: i });
-      continue;
-    }
-
-    if (ch === "." && source[i + 1] === "." && source[i + 2] === ".") {
-      advance();
-      advance();
-      advance();
-      tokens.push({ kind: "ELLIPSIS", text: "...", line: tokLine, column: tokCol, offset: tokOff, endOffset: i });
-      continue;
-    }
-
-    if (ch === "." && source[i + 1] === ".") {
-      advance();
-      advance();
-      tokens.push({ kind: "RANGE", text: "..", line: tokLine, column: tokCol, offset: tokOff, endOffset: i });
-      continue;
-    }
-
-    const singleMap: Record<string, TokenKind> = {
-      "{": "LBRACE",
-      "}": "RBRACE",
-      "[": "LBRACKET",
-      "]": "RBRACKET",
-      "(": "LPAREN",
-      ")": "RPAREN",
-      ",": "COMMA",
-      ";": "SEMI",
-    };
-    const singleKind = singleMap[ch];
-    if (singleKind) {
-      advance();
-      tokens.push({ kind: singleKind, text: ch, line: tokLine, column: tokCol, offset: tokOff, endOffset: i });
-      continue;
-    }
-
-    if (ch === '"' || ch === "'") {
-      const quote = advance();
-      while (i < n && source[i] !== quote) {
-        if (source[i] === "\\" && i + 1 < n) advance();
-        advance();
-      }
-      if (i < n) advance();
-      // Optional H or B suffix on ASN.1 hex/bit strings ('0101'B, 'FF'H)
-      if (quote === "'" && i < n && (source[i] === "B" || source[i] === "H")) {
-        advance();
-      }
-      tokens.push({
-        kind: "STRING",
-        text: source.slice(tokOff, i),
-        line: tokLine,
-        column: tokCol,
-        offset: tokOff,
-        endOffset: i,
-      });
-      continue;
-    }
-
-    // Signed or unsigned number
-    if ((ch >= "0" && ch <= "9") || (ch === "-" && i + 1 < n && source[i + 1]! >= "0" && source[i + 1]! <= "9")) {
-      if (ch === "-") advance();
-      while (i < n && source[i]! >= "0" && source[i]! <= "9") {
-        advance();
-      }
-      if (i < n && source[i] === "." && source[i + 1] !== ".") {
-        advance();
-        while (i < n && source[i]! >= "0" && source[i]! <= "9") {
-          advance();
-        }
-      }
-      tokens.push({
-        kind: "NUMBER",
-        text: source.slice(tokOff, i),
-        line: tokLine,
-        column: tokCol,
-        offset: tokOff,
-        endOffset: i,
-      });
-      continue;
-    }
-
-    // ASN.1 identifier (letters, digits, hyphens — note: double hyphen starts comment)
-    if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || ch === "_") {
-      while (i < n) {
-        const c = source[i]!;
-        if ((c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c === "_") {
-          advance();
-        } else if (c === "-" && source[i + 1] !== "-") {
-          advance();
-        } else {
-          break;
-        }
-      }
-      tokens.push({
-        kind: "IDENT",
-        text: source.slice(tokOff, i),
-        line: tokLine,
-        column: tokCol,
-        offset: tokOff,
-        endOffset: i,
-      });
-      continue;
-    }
-
-    // Unknown character: skip safely
-    advance();
-  }
-
-  tokens.push({ kind: "EOF", text: "", line, column, offset: n, endOffset: n });
-  return { tokens, comments };
 }
 
 class Asn1Parser {
@@ -922,7 +719,7 @@ class Asn1Parser {
  * Parses an ISO/ITU-T X.208 / X.680 ASN.1 module source string into an `Asn1Module`.
  */
 export function parseAsn1(source: string): Asn1Module {
-  const { tokens, comments } = tokenizeAsn1(source);
+  const { tokens, comments } = tokenizeAsn1ViaWasm(source);
   const parser = new Asn1Parser(tokens);
   return parser.parseModule(source.length, comments);
 }

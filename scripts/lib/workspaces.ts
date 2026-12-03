@@ -124,7 +124,7 @@ let cachedTrackedFiles: string[] | null = null;
 export function getTrackedFiles(forceRefresh = false): string[] {
   if (!cachedTrackedFiles || forceRefresh) {
     cachedTrackedFiles = childProcess
-      .execSync("git ls-files", { cwd: REPO_ROOT, encoding: "utf-8" })
+      .execSync("git ls-files", { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 })
       .split(/\r?\n/)
       .filter(Boolean);
   }

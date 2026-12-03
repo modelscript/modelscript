@@ -4,7 +4,9 @@
  * @modelscript/rtds — Parser for RTDS RSCAD Draft (.dft) & HIL Netlists.
  */
 
+import { linearLineToWords } from "@modelscript/dsl";
 import type { RtdsComponent, RtdsComponentType, RtdsDraft } from "../types.js";
+import { parseRtdsLinearLines } from "./wasm-loader.js";
 
 const KNOWN_TYPES = new Set<string>(["SOURCE", "R", "L", "C", "RLC", "LINE", "XFMR", "BREAKER", "IBR", "LOAD"]);
 
@@ -23,15 +25,9 @@ export function parseRtdsDraft(source: string): RtdsDraft {
   const components: RtdsComponent[] = [];
   const nodes = new Set<string>();
 
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine
-      .replace(/\/\/.*$/, "")
-      .replace(/!.*$/, "")
-      .replace(/#.*$/, "")
-      .trim();
-    if (!line) continue;
-
-    const parts = line.split(/\s+/);
+  for (const lineObj of parseRtdsLinearLines(source)) {
+    const parts = linearLineToWords(lineObj);
+    if (parts.length === 0) continue;
     const head = parts[0]?.toUpperCase();
 
     if (head === "CASE" && parts[1]) {

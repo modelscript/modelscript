@@ -655,6 +655,14 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     }
   };
 
+  const handleSelectProjectFile = (fileName: string) => {
+    const files = payload?.files;
+    if (!files || !(fileName in files)) return;
+    const nextCode = files[fileName] ?? "";
+    setPayload((prev) => (prev ? { ...prev, activeFile: fileName } : prev));
+    setCurrentCode(nextCode);
+  };
+
   const handleAnchorClick = (anchor: { elementId: string; kind: "component" }) => {
     const targetOrigin = getTargetOrigin(location.search);
     if (targetOrigin && typeof window !== "undefined" && window.parent && window.parent !== window) {
@@ -1056,6 +1064,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
         externalParams={externalParams ?? payload?.params}
         onCodeChange={handleCodeChange}
         onUpdateProjectFile={handleUpdateProjectFile}
+        onSelectProjectFile={handleSelectProjectFile}
         onAnchorClick={handleAnchorClick}
         onSimulationStatus={handleSimulationStatus}
       />

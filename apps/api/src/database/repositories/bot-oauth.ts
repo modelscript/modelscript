@@ -510,6 +510,9 @@ export class BotOAuthRepository extends BaseRepository {
   }
 
   saveFederatedOAuthClient(domain: string, clientId: string, clientSecret: string): void {
+    if (isPublicDbModeEnabled()) {
+      return;
+    }
     this.db
       .prepare(
         `INSERT INTO federated_oauth_clients (domain, client_id, client_secret, registered_at)

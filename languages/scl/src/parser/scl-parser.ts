@@ -6,7 +6,7 @@
  * Ingests SCD, CID, ICD, and SSD substation automation exchange files.
  */
 
-import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
+import type { XmlElement } from "@modelscript/dsl/xml";
 import type {
   LogicalNodeClass,
   SclAccessPoint,
@@ -25,6 +25,7 @@ import type {
   SclSubstation,
   SclVoltageLevel,
 } from "../types.js";
+import { parseSclXmlDocument } from "./wasm-loader.js";
 
 function localName(name: string): string {
   const idx = name.indexOf(":");
@@ -92,7 +93,7 @@ export function parseSclXml(xmlText: string): SclDocument {
     ieds: new Map<string, SclIED>(),
   };
 
-  const xmlDoc = parseXml(xmlText);
+  const xmlDoc = parseSclXmlDocument(xmlText);
   const root = xmlDoc.root;
   if (!root) {
     doc.header = {

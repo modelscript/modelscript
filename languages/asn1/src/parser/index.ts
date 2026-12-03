@@ -17,3 +17,12 @@ export {
   inspectDerCanonical,
   parseOidArcs,
 } from "./ber-der.js";
+export {
+  createAsn1WasmParser,
+  getAsn1WasmParser,
+  getAsn1WasmPath,
+  setAsn1WasmParser,
+  tokenizeAsn1ViaWasm,
+  type Asn1WasmToken,
+  type Asn1WasmTokenKind,
+} from "./wasm-loader.js";

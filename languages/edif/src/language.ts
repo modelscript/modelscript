@@ -19,7 +19,7 @@ export const edifLanguage = language({
   },
   errorCodes: EdifErrorCode,
 
-  extras: () => [/\s+/],
+  extras: () => [/\s+/, semanticToken("comment", /;[^\r\n]*/)],
 
   rules: {
     EdifFile: ($) =>

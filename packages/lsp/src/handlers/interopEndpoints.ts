@@ -7,6 +7,25 @@ import { ArenaSimulator } from "@modelscript/simulate";
 import { LspContext } from "../lsp-context.js";
 import { flattenTargetClassOrPolyglot } from "./simulationEndpoints.js";
 
+function storeFmuArchive(context: LspContext, name: string, modelName: string | undefined, bytes: Uint8Array): void {
+  const store = (context.state.fmuArchives ??= new Map<string, Uint8Array>());
+  const addKeys = (raw: string | undefined) => {
+    if (!raw) return;
+    const clean = raw.trim().replace(/^[./\\]+/, "");
+    if (!clean) return;
+    const stem = clean.replace(/\.fmu$/i, "");
+    const withExt = `${stem}.fmu`;
+    store.set(clean, bytes);
+    store.set(clean.toLowerCase(), bytes);
+    store.set(stem, bytes);
+    store.set(stem.toLowerCase(), bytes);
+    store.set(withExt, bytes);
+    store.set(withExt.toLowerCase(), bytes);
+  };
+  addKeys(name);
+  addKeys(modelName);
+}
+
 export function registerInteropEndpoints(context: LspContext) {
   context.connection.onRequest(
     "modelscript/exportFmu",
@@ -148,6 +167,7 @@ export function registerInteropEndpoints(context: LspContext) {
         const xml = readZipTextEntry(fmuBytes, "modelDescription.xml");
         if (!xml) return { ok: false, error: "modelDescription.xml not found in FMU" };
         const parsed = parseFmuModelDescription(xml);
+        storeFmuArchive(context, params.name, parsed.modelName, fmuBytes);
         console.log(`[fmu] Registered FMU '${params.name}' (modelName: ${parsed.modelName}) via custom request`);
         // Re-validate all .mo documents to pick up the new FMU class
         for (const doc of context.documents.all()) {
@@ -183,6 +203,12 @@ export function registerInteropEndpoints(context: LspContext) {
       uri?: string | undefined;
       /** Extracted model name */
       modelName?: string | undefined;
+      /** Sanitized Modelica class name (including packageName if provided) */
+      className?: string | undefined;
+      /** Synthesized Modelica class kind ("model" | "block") */
+      classKind?: "model" | "block" | undefined;
+      /** Preferred execution backend detected inside the FMU archive */
+      backend?: string | undefined;
       /** Number of input variables */
       inputCount?: number | undefined;
       /** Number of output variables */
@@ -191,8 +217,13 @@ export function registerInteropEndpoints(context: LspContext) {
     }> => {
       try {
         // Dynamically import exchange for model description parsing, terminals, and wrapper generation
-        const { parseModelDescription, parseTerminalsAndIcons, generateFmuWrapperModelica } =
-          await import("@modelscript/exchange");
+        const {
+          detectFmuArchiveBackend,
+          generateFmuWrapperModelica,
+          parseModelDescription,
+          parseTerminalsAndIcons,
+          sanitizeModelicaName,
+        } = await import("@modelscript/exchange");
 
         // Decode base64 to bytes
         const binaryStr = atob(params.data);
@@ -209,6 +240,9 @@ export function registerInteropEndpoints(context: LspContext) {
           desc.modelName = params.name;
         }
 
+        storeFmuArchive(context, params.name, desc.modelName, fmuBytes);
+        const detectedBackend = detectFmuArchiveBackend(fmuBytes);
+
         // Extract FMI-LS-TI terminalsAndIcons.xml if present
         const terminalsXml =
           readZipTextEntry(fmuBytes, "terminalsAndIcons/terminalsAndIcons.xml") ??
@@ -217,12 +251,15 @@ export function registerInteropEndpoints(context: LspContext) {
         const terminals = terminalsXml ? parseTerminalsAndIcons(terminalsXml) : desc.terminals;
 
         const source = generateFmuWrapperModelica(desc, `${params.name}.fmu`, params.packageName, terminals);
+        const sanitizedName = sanitizeModelicaName(desc.modelName || params.name);
+        const className = params.packageName ? `${params.packageName}.${sanitizedName}` : sanitizedName;
+        const classKind: "model" | "block" = terminals && terminals.length > 0 ? "model" : "block";
 
         const inputs = desc.variables.filter((v) => v.causality === "input");
         const outputs = desc.variables.filter((v) => v.causality === "output");
 
         // Auto-inject into the workspace via LSP workspace edit
-        const targetUri = params.targetUri ?? `memfs:///${params.name}.mo`;
+        const targetUri = params.targetUri ?? `memfs:///${sanitizedName}.mo`;
         try {
           await context.connection.workspace.applyEdit({
             documentChanges: [
@@ -246,12 +283,10 @@ export function registerInteropEndpoints(context: LspContext) {
 
         // Also register the FMU entity for class resolution
         const fmuEntity = {
-          name: desc.modelName || params.name,
-          compositeName: params.packageName
-            ? `${params.packageName}.${desc.modelName || params.name}`
-            : desc.modelName || params.name,
-          kind: "block",
-          classKind: "block",
+          name: sanitizedName,
+          compositeName: className,
+          kind: classKind,
+          classKind,
           description: desc.description ?? "",
           instantiated: true,
           instantiate() {},
@@ -259,13 +294,18 @@ export function registerInteropEndpoints(context: LspContext) {
         };
         const fmuUri = `__fmu__:${params.name}`;
         context.workspaceManager.workspaceInstances.set(fmuUri, [fmuEntity]);
-        context.connection.console.info(`[fmu-import] Registered FMU entity '${params.name}'`);
+        context.connection.console.info(
+          `[fmu-import] Registered FMU entity '${params.name}' (backend: ${detectedBackend.backend})`,
+        );
 
         return {
           ok: true,
           source,
           uri: targetUri,
           modelName: desc.modelName,
+          className,
+          classKind,
+          backend: detectedBackend.backend,
           inputCount: inputs.length,
           outputCount: outputs.length,
         };

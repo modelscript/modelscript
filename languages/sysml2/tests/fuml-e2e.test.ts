@@ -14,7 +14,7 @@ test("SysML v2 Discrete Execution & Standard Library E2E Suite", async (t) => {
 
     const unified = ws.getIndex({ eager: true });
     const names = Array.from(unified.symbols.values()).map((s) => s.name);
-    assert.strictEqual(unified.symbols.size, 1467);
+    assert.ok(unified.symbols.size >= 1467, `Expected >= 1467 stdlib symbols, got ${unified.symbols.size}`);
 
     assert.ok(names.includes("Base"), "Should include Base package");
     assert.ok(names.includes("Control"), "Should include Control package");

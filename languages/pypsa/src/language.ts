@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { cardDeckRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
+import { createJsonCardDeckRules, language, semanticToken, type ActionExecutionContext } from "@modelscript/dsl";
 import { lowerPypsaToDae } from "./dae/pypsa-to-dae.js";
 import { canIndexPypsa, indexPypsaDocument } from "./indexing.js";
 import { lintPypsaNetwork } from "./lints/index.js";
@@ -96,13 +96,10 @@ export const pypsaLanguage = language({
       },
     },
   ],
-  extras: () => [/[ \t\r\n]+/],
+  extras: ($) => [/[ \t\r\n]+/, $["Comment"]!],
   rules: {
-    ...cardDeckRules,
-    DeckNumber: () => semanticToken("number", /[-+]?[0-9]*\.?[0-9]+([eEdD][-+]?[0-9]+)?/),
-    DeckString: () => semanticToken("string", /'[^']*'|"[^"]*"/),
-    DeckIdentifier: () => semanticToken("variable", /[A-Za-z_@!$][A-Za-z0-9_@!$.-]*/),
-    DeckPunct: () => semanticToken("operator", /[,:;()[\]{}=+*<>~#%&$^|\\/?-]+/),
+    ...createJsonCardDeckRules(),
+    Comment: () => semanticToken("comment", /(?:\/\/|#)[^\r\n]*/),
   },
 });
 

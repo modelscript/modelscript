@@ -1651,6 +1651,9 @@ export const ModelScriptEditorPage: React.FC = () => {
     setActiveFile(fileName);
     setCurrentCode(nextCode);
     setCurrentLang(nextDialect);
+    if (fileName.toLowerCase().endsWith(".md") && currentView !== "code" && currentView !== "split") {
+      setCurrentView("code");
+    }
   };
 
   const handleAddProjectFile = (rawName: string) => {
@@ -1674,10 +1677,11 @@ export const ModelScriptEditorPage: React.FC = () => {
   };
 
   const defaultSingleFileName = `model.${getLanguageInfo(currentLang).ext || "mo"}`;
-  const resolvedProjectFiles = useMemo(
-    () => projectFiles ?? { [defaultSingleFileName]: currentCode },
-    [projectFiles, defaultSingleFileName, currentCode],
-  );
+  const resolvedProjectFiles = useMemo(() => {
+    if (projectFiles) return projectFiles;
+    const fallbackName = `model.${getLanguageInfo(currentLang).ext || "mo"}`;
+    return { [fallbackName]: currentCode };
+  }, [projectFiles, currentLang, currentCode]);
 
   const handleRemoveProjectFile = (fileName: string) => {
     const baseFiles = projectFiles ?? { [defaultSingleFileName]: currentCode };
@@ -2496,20 +2500,31 @@ export const ModelScriptEditorPage: React.FC = () => {
               onRemoveProjectFile={handleRemoveProjectFile}
               onRenameProjectFile={handleRenameProjectFile}
               onMoveProjectFile={handleMoveProjectFile}
-              onUpdateProjectFile={(fileName, nextContent) => {
+              onUpdateProjectFile={(fileName, nextContent, options) => {
                 const currentBase = projectFiles ?? { [activeFile ?? defaultSingleFileName]: currentCode };
-                if (currentBase[fileName] === nextContent) return;
-                setProjectFiles((prev) => {
-                  const base = prev ?? { [activeFile ?? defaultSingleFileName]: currentCode };
-                  if (base[fileName] === nextContent) return prev;
-                  return { ...base, [fileName]: nextContent };
-                });
-                if (!activeFile) {
+                const changed = currentBase[fileName] !== nextContent;
+                if (changed) {
+                  setProjectFiles((prev) => {
+                    const base = prev ?? { [activeFile ?? defaultSingleFileName]: currentCode };
+                    if (base[fileName] === nextContent) return prev;
+                    return { ...base, [fileName]: nextContent };
+                  });
+                }
+                if (options?.select) {
+                  const nextDialect = inferDialectFromFilename(fileName) || currentLang;
+                  baselineCodeRef.current = baselineFilesRef.current[fileName] ?? nextContent;
+                  setActiveFile(fileName);
+                  setCurrentCode(nextContent);
+                  setCurrentLang(nextDialect);
+                  if (fileName.toLowerCase().endsWith(".md") && currentView !== "code" && currentView !== "split") {
+                    setCurrentView("code");
+                  }
+                } else if (!activeFile) {
                   setActiveFile(defaultSingleFileName);
                 }
                 const isSidecar = fileName.toLowerCase().endsWith(".layout");
                 const matchesBaseline = baselineFilesRef.current[fileName] === nextContent;
-                if (!isSidecar && !matchesBaseline) {
+                if (changed && !isSidecar && !matchesBaseline) {
                   setIsDirty(true);
                   setDirtyFiles((prev) => (prev.includes(fileName) ? prev : [...prev, fileName]));
                 }

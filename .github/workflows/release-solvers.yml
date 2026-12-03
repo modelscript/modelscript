@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "Dockerfile.hpc"
+      - "docker/hpc/Dockerfile.hpc"
       - "docker/cae/**"
       - "packages/native/**"
       - ".github/workflows/release-solvers.yml"
@@ -70,7 +70,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6
         with:
           context: .
-          file: Dockerfile.hpc
+          file: docker/hpc/Dockerfile.hpc
           target: hpc-worker
           push: true
           sbom: true
@@ -86,7 +86,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v6
         with:
           context: .
-          file: Dockerfile.hpc
+          file: docker/hpc/Dockerfile.hpc
           target: hpc-worker-cuda
           push: true
           sbom: true

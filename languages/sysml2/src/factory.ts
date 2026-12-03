@@ -26,7 +26,23 @@ interface GlobalSysml2Fallbacks {
 }
 const globalFallbacks = globalThis as unknown as GlobalSysml2Fallbacks;
 
-const indexerHooks = extractIndexerHooks(sysml2Language) ?? globalFallbacks.__sysml2IndexerHooksFallback ?? [];
+const rawIndexerHooks = extractIndexerHooks(sysml2Language) ?? globalFallbacks.__sysml2IndexerHooksFallback ?? [];
+// Preserve primary declaration/alias hooks (e.g. AliasMember's `kind: "Alias"` on `memberName`) when
+// an inner `ref(...)` inside the same rule also emits a secondary `kind: "Reference"` hook.
+const indexerHooks = rawIndexerHooks
+  .filter((h) => !(h.ruleName === "AliasMember" && h.kind === "Reference"))
+  .map((h) =>
+    h.ruleName === "AliasMember"
+      ? {
+          ...h,
+          inheritPaths: h.inheritPaths?.length ? h.inheritPaths : ["memberElement"],
+          metadataFieldPaths: {
+            ...h.metadataFieldPaths,
+            memberElement: "memberElement",
+          },
+        }
+      : h,
+  );
 export const queryHooks =
   extractQueryHooksMap(sysml2Language) ?? globalFallbacks.__sysml2QueryHooksFallback ?? new Map();
 const refHooks = extractRefHooks(sysml2Language) ?? globalFallbacks.__sysml2RefHooksFallback ?? [];
@@ -56,7 +72,17 @@ import { KERML_STDLIB_URI, kermlStdlibEntries } from "../src-gen/kerml-snapshot.
  * Creates a configured LanguageWorkspaceIndex for SysML2.
  */
 export function createSysML2WorkspaceIndex(): LanguageWorkspaceIndex {
-  return new LanguageWorkspaceIndex(allIndexerHooks);
+  return new LanguageWorkspaceIndex(allIndexerHooks, {
+    skipNodeTypes: new Set([
+      "Documentation",
+      "TextualRepresentation",
+      "LiteralInteger",
+      "LiteralRational",
+      "LiteralString",
+      "LiteralBoolean",
+      "LiteralInfinity",
+    ]),
+  });
 }
 
 /**

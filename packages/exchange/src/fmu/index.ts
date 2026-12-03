@@ -14,6 +14,7 @@ export {
   type UncertaintyMethod,
 } from "@modelscript/simulate";
 export * from "./ad-codegen.js";
+export * from "./archive-fmu-subsystem.js";
 export * from "./archive.js";
 export * from "./binary-introspect.js";
 export * from "./certified-wam-fmu.js";

@@ -4,9 +4,10 @@
  * IEEE 1815 / DNP3 SCADA Device Profile Parser.
  *
  * Ingests XML Device Profile documents (compliant with IEEE Std 1815-2012 / DNP3 Technical Committee)
- * and JSON SCADA point map configurations.
+ * and JSON SCADA point map configurations via the native `dnp3` WASM GLR parser.
  */
 
+import type { XmlElement } from "@modelscript/dsl/xml";
 import type {
   Dnp3AnalogInput,
   Dnp3AnalogOutput,
@@ -16,15 +17,28 @@ import type {
   Dnp3DeviceProfile,
   Dnp3EventClass,
 } from "../types.js";
+import { parseDnp3JsonValue, parseDnp3XmlDocument } from "./wasm-loader.js";
 
-function parseXmlAttrs(attrString: string): Record<string, string> {
-  const attrs: Record<string, string> = {};
-  const attrRegex = /([a-zA-Z0-9_:-]+)\s*=\s*["']([^"']*)["']/g;
-  let match: RegExpExecArray | null;
-  while ((match = attrRegex.exec(attrString)) !== null) {
-    attrs[match[1]!] = match[2]!;
+function localName(name: string): string {
+  const idx = name.indexOf(":");
+  return idx >= 0 ? name.slice(idx + 1) : name;
+}
+
+function getAttr(el: XmlElement, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const exact = el.attributes.find((a) => a.name === name);
+    if (exact) return exact.value;
+    const local = el.attributes.find((a) => localName(a.name).toLowerCase() === name.toLowerCase());
+    if (local) return local.value;
   }
-  return attrs;
+  return undefined;
+}
+
+function walkElements(el: XmlElement, visitor: (node: XmlElement, localLower: string) => void): void {
+  visitor(el, localName(el.name).toLowerCase());
+  for (const child of el.children) {
+    walkElements(child, visitor);
+  }
 }
 
 export function parseDnp3(content: string): Dnp3DeviceProfile {
@@ -43,98 +57,99 @@ export function parseDnp3Xml(xmlText: string): Dnp3DeviceProfile {
   let outstationAddress = 10;
   let masterAddress = 1;
 
-  const idMatch = /<[a-zA-Z0-9_:-]*DeviceIdentity\b[^>]*>([\s\S]*?)<\/[a-zA-Z0-9_:-]*DeviceIdentity>/i.exec(xmlText);
-  if (idMatch && idMatch[1]) {
-    const c = idMatch[1];
-    const devMatch = /<[a-zA-Z0-9_:-]*DeviceName\b[^>]*>([^<]*)<\//i.exec(c);
-    if (devMatch && devMatch[1]) deviceName = devMatch[1].trim();
-
-    const vMatch = /<[a-zA-Z0-9_:-]*Vendor\b[^>]*>([^<]*)<\//i.exec(c);
-    if (vMatch && vMatch[1]) vendor = vMatch[1].trim();
-
-    const verMatch = /<[a-zA-Z0-9_:-]*Version\b[^>]*>([^<]*)<\//i.exec(c);
-    if (verMatch && verMatch[1]) version = verMatch[1].trim();
-  }
-
-  const addrMatch = /<[a-zA-Z0-9_:-]*OutstationAddress\b[^>]*>([^<]*)<\//i.exec(xmlText);
-  if (addrMatch && addrMatch[1]) outstationAddress = parseInt(addrMatch[1].trim(), 10) || 10;
-
-  const mAddrMatch = /<[a-zA-Z0-9_:-]*MasterAddress\b[^>]*>([^<]*)<\//i.exec(xmlText);
-  if (mAddrMatch && mAddrMatch[1]) masterAddress = parseInt(mAddrMatch[1].trim(), 10) || 1;
-
   const binaryInputs: Dnp3BinaryInput[] = [];
-  const biRegex = /<[a-zA-Z0-9_:-]*BinaryInput\b([^>]*?)(?:\/>|>([\s\S]*?)<\/[a-zA-Z0-9_:-]*BinaryInput>)/gi;
-  let biMatch: RegExpExecArray | null;
-  while ((biMatch = biRegex.exec(xmlText)) !== null) {
-    const attrs = parseXmlAttrs(biMatch[1] || "");
-    const idx = parseInt(attrs["index"] || attrs["idx"] || String(binaryInputs.length), 10);
-    const name = attrs["name"] || attrs["pointName"] || `BI_${idx}`;
-    const cls = (parseInt(attrs["class"] || "1", 10) as Dnp3EventClass) || 1;
-    const normal = attrs["normalState"] ? (parseInt(attrs["normalState"], 10) as 0 | 1) : undefined;
-    binaryInputs.push({ index: idx, name, eventClass: cls, normalState: normal });
-  }
-
   const binaryOutputs: Dnp3BinaryOutput[] = [];
-  const boRegex = /<[a-zA-Z0-9_:-]*BinaryOutput\b([^>]*?)(?:\/>|>([\s\S]*?)<\/[a-zA-Z0-9_:-]*BinaryOutput>)/gi;
-  let boMatch: RegExpExecArray | null;
-  while ((boMatch = boRegex.exec(xmlText)) !== null) {
-    const attrs = parseXmlAttrs(boMatch[1] || "");
-    const idx = parseInt(attrs["index"] || attrs["idx"] || String(binaryOutputs.length), 10);
-    const name = attrs["name"] || attrs["pointName"] || `BO_${idx}`;
-    binaryOutputs.push({ index: idx, name });
-  }
-
   const analogInputs: Dnp3AnalogInput[] = [];
-  const aiRegex = /<[a-zA-Z0-9_:-]*AnalogInput\b([^>]*?)(?:\/>|>([\s\S]*?)<\/[a-zA-Z0-9_:-]*AnalogInput>)/gi;
-  let aiMatch: RegExpExecArray | null;
-  while ((aiMatch = aiRegex.exec(xmlText)) !== null) {
-    const attrs = parseXmlAttrs(aiMatch[1] || "");
-    const idx = parseInt(attrs["index"] || attrs["idx"] || String(analogInputs.length), 10);
-    const name = attrs["name"] || attrs["pointName"] || `AI_${idx}`;
-    const cls = (parseInt(attrs["class"] || "2", 10) as Dnp3EventClass) || 2;
-    const deadband = parseFloat(attrs["deadband"] || "0.0") || 0.0;
-    const mult = parseFloat(attrs["mult"] || attrs["multiplier"] || "1.0") || 1.0;
-    const offset = parseFloat(attrs["offset"] || "0.0") || 0.0;
-    const units = attrs["units"] || attrs["unit"] || "";
-    const minVal = attrs["min"] ? parseFloat(attrs["min"]) : undefined;
-    const maxVal = attrs["max"] ? parseFloat(attrs["max"]) : undefined;
-
-    analogInputs.push({
-      index: idx,
-      name,
-      eventClass: cls,
-      deadband,
-      scalingMultiplier: mult,
-      scalingOffset: offset,
-      units,
-      minVal,
-      maxVal,
-    });
-  }
-
   const analogOutputs: Dnp3AnalogOutput[] = [];
-  const aoRegex = /<[a-zA-Z0-9_:-]*AnalogOutput\b([^>]*?)(?:\/>|>([\s\S]*?)<\/[a-zA-Z0-9_:-]*AnalogOutput>)/gi;
-  let aoMatch: RegExpExecArray | null;
-  while ((aoMatch = aoRegex.exec(xmlText)) !== null) {
-    const attrs = parseXmlAttrs(aoMatch[1] || "");
-    const idx = parseInt(attrs["index"] || attrs["idx"] || String(analogOutputs.length), 10);
-    const name = attrs["name"] || attrs["pointName"] || `AO_${idx}`;
-    const units = attrs["units"] || attrs["unit"] || undefined;
-    const minVal = attrs["min"] ? parseFloat(attrs["min"]) : undefined;
-    const maxVal = attrs["max"] ? parseFloat(attrs["max"]) : undefined;
-    analogOutputs.push({ index: idx, name, units, minVal, maxVal });
-  }
-
   const counters: Dnp3Counter[] = [];
-  const ctrRegex = /<[a-zA-Z0-9_:-]*Counter\b([^>]*?)(?:\/>|>([\s\S]*?)<\/[a-zA-Z0-9_:-]*Counter>)/gi;
-  let ctrMatch: RegExpExecArray | null;
-  while ((ctrMatch = ctrRegex.exec(xmlText)) !== null) {
-    const attrs = parseXmlAttrs(ctrMatch[1] || "");
-    const idx = parseInt(attrs["index"] || attrs["idx"] || String(counters.length), 10);
-    const name = attrs["name"] || attrs["pointName"] || `CTR_${idx}`;
-    const cls = (parseInt(attrs["class"] || "1", 10) as Dnp3EventClass) || 1;
-    const units = attrs["units"] || attrs["unit"] || undefined;
-    counters.push({ index: idx, name, eventClass: cls, units });
+
+  const doc = parseDnp3XmlDocument(xmlText);
+  if (doc.root) {
+    const rootId = getAttr(doc.root, "id");
+    if (rootId) id = rootId;
+
+    walkElements(doc.root, (el, tag) => {
+      switch (tag) {
+        case "devicename":
+          if (el.text.trim()) deviceName = el.text.trim();
+          break;
+        case "vendor":
+          if (el.text.trim()) vendor = el.text.trim();
+          break;
+        case "version":
+          if (el.text.trim()) version = el.text.trim();
+          break;
+        case "outstationaddress": {
+          const parsed = parseInt(el.text.trim(), 10);
+          if (Number.isFinite(parsed)) outstationAddress = parsed;
+          break;
+        }
+        case "masteraddress": {
+          const parsed = parseInt(el.text.trim(), 10);
+          if (Number.isFinite(parsed)) masterAddress = parsed;
+          break;
+        }
+        case "binaryinput": {
+          const idx = parseInt(getAttr(el, "index", "idx") ?? String(binaryInputs.length), 10);
+          const name = getAttr(el, "name", "pointName") ?? `BI_${idx}`;
+          const cls = (parseInt(getAttr(el, "class") ?? "1", 10) as Dnp3EventClass) || 1;
+          const normalRaw = getAttr(el, "normalState");
+          const normal = normalRaw !== undefined ? (parseInt(normalRaw, 10) as 0 | 1) : undefined;
+          binaryInputs.push({ index: idx, name, eventClass: cls, normalState: normal });
+          break;
+        }
+        case "binaryoutput": {
+          const idx = parseInt(getAttr(el, "index", "idx") ?? String(binaryOutputs.length), 10);
+          const name = getAttr(el, "name", "pointName") ?? `BO_${idx}`;
+          binaryOutputs.push({ index: idx, name });
+          break;
+        }
+        case "analoginput": {
+          const idx = parseInt(getAttr(el, "index", "idx") ?? String(analogInputs.length), 10);
+          const name = getAttr(el, "name", "pointName") ?? `AI_${idx}`;
+          const cls = (parseInt(getAttr(el, "class") ?? "2", 10) as Dnp3EventClass) || 2;
+          const deadband = parseFloat(getAttr(el, "deadband") ?? "0.0") || 0.0;
+          const mult = parseFloat(getAttr(el, "mult", "multiplier") ?? "1.0") || 1.0;
+          const offset = parseFloat(getAttr(el, "offset") ?? "0.0") || 0.0;
+          const units = getAttr(el, "units", "unit") ?? "";
+          const minRaw = getAttr(el, "min");
+          const maxRaw = getAttr(el, "max");
+          const minVal = minRaw !== undefined ? parseFloat(minRaw) : undefined;
+          const maxVal = maxRaw !== undefined ? parseFloat(maxRaw) : undefined;
+          analogInputs.push({
+            index: idx,
+            name,
+            eventClass: cls,
+            deadband,
+            scalingMultiplier: mult,
+            scalingOffset: offset,
+            units,
+            minVal,
+            maxVal,
+          });
+          break;
+        }
+        case "analogoutput": {
+          const idx = parseInt(getAttr(el, "index", "idx") ?? String(analogOutputs.length), 10);
+          const name = getAttr(el, "name", "pointName") ?? `AO_${idx}`;
+          const units = getAttr(el, "units", "unit");
+          const minRaw = getAttr(el, "min");
+          const maxRaw = getAttr(el, "max");
+          const minVal = minRaw !== undefined ? parseFloat(minRaw) : undefined;
+          const maxVal = maxRaw !== undefined ? parseFloat(maxRaw) : undefined;
+          analogOutputs.push({ index: idx, name, units, minVal, maxVal });
+          break;
+        }
+        case "counter": {
+          const idx = parseInt(getAttr(el, "index", "idx") ?? String(counters.length), 10);
+          const name = getAttr(el, "name", "pointName") ?? `CTR_${idx}`;
+          const cls = (parseInt(getAttr(el, "class") ?? "1", 10) as Dnp3EventClass) || 1;
+          const units = getAttr(el, "units", "unit");
+          counters.push({ index: idx, name, eventClass: cls, units });
+          break;
+        }
+      }
+    });
   }
 
   return {
@@ -153,7 +168,7 @@ export function parseDnp3Xml(xmlText: string): Dnp3DeviceProfile {
 }
 
 export function parseDnp3Json(jsonText: string): Dnp3DeviceProfile {
-  const data = JSON.parse(jsonText);
+  const data = parseDnp3JsonValue(jsonText) as Partial<Dnp3DeviceProfile>;
   return {
     id: data.id || "DNP3_JSON_Device",
     deviceName: data.deviceName || "DNP3 Device",

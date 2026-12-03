@@ -556,11 +556,145 @@ export function checkInvalidCastOrTypeTest(db: QueryDB, self: SymbolEntry): Lint
 const ALLOWED_PORTION_OWNER_RULES = new Set<string>([
   "OccurrenceDefinition",
   "OccurrenceUsage",
+  "IndividualDefinition",
+  "EventOccurrenceUsage",
+  "UserDefinedDefinition",
   "PartDefinition",
   "PartUsage",
   "ItemDefinition",
   "ItemUsage",
+  "PortDefinition",
+  "PortUsage",
+  "ConnectionDefinition",
+  "ConnectionUsage",
+  "InterfaceDefinition",
+  "InterfaceUsage",
+  "AllocationDefinition",
+  "AllocationUsage",
+  "FlowDefinition",
+  "FlowUsage",
+  "SuccessionFlowUsage",
+  "BindingConnectorAsUsage",
+  "SuccessionAsUsage",
+  "ActionDefinition",
+  "ActionUsage",
+  "PerformActionUsage",
+  "StateDefinition",
+  "StateUsage",
+  "ExhibitStateUsage",
+  "StateActionUsage",
+  "CalculationDefinition",
+  "CalculationUsage",
+  "ConstraintDefinition",
+  "ConstraintUsage",
+  "AssertConstraintUsage",
+  "RequirementConstraintUsage",
+  "RequirementDefinition",
+  "RequirementUsage",
+  "SatisfyRequirementUsage",
+  "VerifyRequirementUsage",
+  "ObjectiveRequirementUsage",
+  "ConcernDefinition",
+  "ConcernUsage",
+  "CaseDefinition",
+  "CaseUsage",
+  "AnalysisCaseDefinition",
+  "AnalysisCaseUsage",
+  "VerificationCaseDefinition",
+  "VerificationCaseUsage",
+  "UseCaseDefinition",
+  "UseCaseUsage",
+  "IncludeUseCaseUsage",
+  "ViewDefinition",
+  "ViewUsage",
+  "RenderingDefinition",
+  "RenderingUsage",
+  "SubjectUsage",
+  "ActorUsage",
+  "StakeholderUsage",
+  "KermlClassDefinition",
+  "KermlStructureDefinition",
+  "KermlAssociationDefinition",
+  "KermlAssociationStructureDefinition",
+  "KermlInteractionDefinition",
+  "KermlBehaviorDefinition",
+  "KermlFunctionDefinition",
+  "KermlPredicateDefinition",
+  "KermlConnectorUsage",
+  "KermlStepUsage",
+  "KermlExprUsage",
 ]);
+
+const NON_OCCURRENCE_DATA_RULES = new Set<string>([
+  "AttributeDefinition",
+  "AttributeUsage",
+  "EnumerationDefinition",
+  "EnumerationUsage",
+  "KermlDataTypeDefinition",
+]);
+
+function isValidPortionOwner(db: QueryDB, parentSym: SymbolEntry | undefined): boolean {
+  if (!parentSym) return false;
+  if (ALLOWED_PORTION_OWNER_RULES.has(parentSym.ruleName)) return true;
+
+  if (
+    parentSym.ruleName === "DefaultReferenceUsage" ||
+    parentSym.ruleName === "ReferenceUsage" ||
+    parentSym.ruleName === "KermlFeatureUsage"
+  ) {
+    if (
+      isTruthyMeta(parentSym, "isIndividual") ||
+      hasHeaderKeyword(db, parentSym, "individual") ||
+      hasHeaderKeyword(db, parentSym, "snapshot") ||
+      hasHeaderKeyword(db, parentSym, "timeslice") ||
+      hasHeaderKeyword(db, parentSym, "portion")
+    ) {
+      return true;
+    }
+    const declType = getFeatureDeclaredTypeRaw(db, parentSym);
+    if (declType?.raw) {
+      if (classifyPrimitiveScalarFamily(db, declType.raw) !== null) return false;
+      const typeDef = resolveTypeOrClassifierByName(db, parentSym.parentId, declType.raw);
+      if (typeDef) {
+        return ALLOWED_PORTION_OWNER_RULES.has(typeDef.ruleName) && !NON_OCCURRENCE_DATA_RULES.has(typeDef.ruleName);
+      }
+      return true;
+    }
+    return isValidPortionOwner(db, parentSym.parentId !== null ? db.symbol(parentSym.parentId) : undefined);
+  }
+
+  return false;
+}
+
+function hasPortionKeywordModifier(
+  self: SymbolEntry,
+  headerLeaves: readonly { text: string }[],
+  keyword: "snapshot" | "timeslice",
+): boolean {
+  const kwIndices: number[] = [];
+  for (let i = 0; i < headerLeaves.length; i++) {
+    if (headerLeaves[i]!.text === keyword) kwIndices.push(i);
+  }
+  if (kwIndices.length === 0) return false;
+
+  // If the keyword text is solely the symbol's own declared name (e.g. `part snapshot : Foo;`), it is not a portion modifier.
+  const declaredName = self.name && self.name !== "<anonymous>" && self.name !== self.ruleName ? self.name : "";
+  if (declaredName === keyword && kwIndices.length === 1) {
+    return false;
+  }
+
+  // Handle directional parameters named `timeslice`/`snapshot` (e.g. `in timeslice : Timeslice;` in KerML)
+  // where the grammar greedily parsed the parameter name as an anonymous OccurrenceUsage keyword.
+  const hasDir = Boolean(self.metadata?.["direction"]);
+  if (hasDir && self.name === self.ruleName && kwIndices.length === 1) {
+    const idx = kwIndices[0]!;
+    if (headerLeaves[idx + 1]?.text === ":" && headerLeaves[idx + 2]?.text?.toLowerCase() === keyword) {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 function isIndividualClassifierDef(db: QueryDB, sym: SymbolEntry): boolean {
   if (sym.kind !== "Definition") return false;
@@ -619,8 +753,8 @@ export function checkIndividualAndPortionRules(db: QueryDB, self: SymbolEntry): 
   if (headerLeaves.length === 0) return null;
 
   const hasIndividual = isTruthyMeta(self, "isIndividual") || headerLeaves.some((l) => l.text === "individual");
-  const hasSnapshot = headerLeaves.some((l) => l.text === "snapshot");
-  const hasTimeslice = headerLeaves.some((l) => l.text === "timeslice");
+  const hasSnapshot = hasPortionKeywordModifier(self, headerLeaves, "snapshot");
+  const hasTimeslice = hasPortionKeywordModifier(self, headerLeaves, "timeslice");
   const isVariation = isTruthyMeta(self, "isVariation") || headerLeaves.some((l) => l.text === "variation");
 
   if (!hasIndividual && !hasSnapshot && !hasTimeslice) {
@@ -667,7 +801,7 @@ export function checkIndividualAndPortionRules(db: QueryDB, self: SymbolEntry): 
   if (self.kind === "Usage" && (hasSnapshot || hasTimeslice)) {
     const portionKind = hasSnapshot ? "snapshot" : "timeslice";
     const parentSym = self.parentId !== null ? db.symbol(self.parentId) : undefined;
-    if (!parentSym || !ALLOWED_PORTION_OWNER_RULES.has(parentSym.ruleName)) {
+    if (!isValidPortionOwner(db, parentSym)) {
       const ownerDesc = parentSym ? `'${parentSym.ruleName}'` : "top-level root";
       diagnostics.push(
         emitDiag(db, self, SysML2ErrorCode.INDIVIDUAL_OR_PORTION_MISUSE, [
@@ -736,13 +870,36 @@ const KNOWN_CONVENTION_METADATA = new Set<string>([
   "maxlength",
 ]);
 
+function isMetadataDefinitionRule(ruleName: string): boolean {
+  return ruleName === "MetadataDefinition" || ruleName === "KermlMetaclassDefinition";
+}
+
 export function extractMetadataTypeName(db: QueryDB, metaSym: SymbolEntry): string {
-  const typingRef = db.childrenOf(metaSym.id).find((c) => c.ruleName === "MetadataTyping");
-  if (typingRef?.name) return typingRef.name.trim();
+  if (metaSym.ruleName === "MetadataUsage") {
+    const { node: cst } = getSymbolCst(db, metaSym);
+    if (cst) {
+      for (const ch of getCstChildren(cst)) {
+        if (ch.type === "{" || ch.text === "{") break;
+        if (ch.type === "MetadataTyping" && ch.text.trim()) {
+          return ch.text.trim();
+        }
+      }
+    }
+  }
+  const typingRefs = db.childrenOf(metaSym.id).filter((c) => c.ruleName === "MetadataTyping");
+  if (typingRefs.length > 0) {
+    // When prefix `#Meta` members precede `metadata Foo`, their MetadataTyping children come first;
+    // the MetadataUsage's own MetadataTyping is the last one.
+    const ownRef = typingRefs[typingRefs.length - 1]!;
+    if (ownRef.name) return ownRef.name.trim();
+  }
   const { leaves } = getSymbolLeavesFast(db, metaSym);
+  const hasMainKeyword =
+    metaSym.ruleName === "MetadataUsage" && leaves.some((l) => l.text === "metadata" || l.text === "@");
   for (let i = 0; i < leaves.length; i++) {
     const tok = leaves[i]!.text;
     if (tok === "{" || tok === ";") break;
+    if (tok === "#" && hasMainKeyword) continue;
     if (tok === "@" || tok === "#" || tok === "metadata" || tok === ":") {
       const ch = readDottedChainFromLeaves(leaves, i + 1);
       if (ch && leaves[ch.nextIdx]?.text !== ":") {
@@ -779,6 +936,30 @@ function resolveUserCandidatesForMetadata(db: QueryDB, scopeId: number | null, r
     );
 }
 
+function collectPrefixMetadataHashDiagnostics(db: QueryDB, self: SymbolEntry, diagnostics: LintResult[]): void {
+  const { leaves: headerLeaves, baseOffset: hBase } = getHeaderLeavesBeforeBody(db, self);
+  for (let i = 0; i < headerLeaves.length; i++) {
+    if (headerLeaves[i]!.text !== "#") continue;
+    const chain = readDottedChainFromLeaves(headerLeaves, i + 1);
+    if (!chain) continue;
+    const rawMeta = chain.text;
+    const shortLower = normalizeTypeName(rawMeta).toLowerCase();
+    const userCands = resolveUserCandidatesForMetadata(db, self.parentId ?? self.id, rawMeta);
+    const hasMetaDef = userCands.some((s) => isMetadataDefinitionRule(s.ruleName));
+    if (!hasMetaDef && userCands.length > 0 && !KNOWN_CONVENTION_METADATA.has(shortLower)) {
+      const startLf = headerLeaves[i]!;
+      const endLf = headerLeaves[chain.nextIdx - 1]!;
+      diagnostics.push(
+        createSysML2Diagnostic(
+          SysML2ErrorCode.METADATA_ANNOTATION_INVALID,
+          [`#${rawMeta}`, `'${rawMeta}' resolves to '${userCands[0]!.ruleName}', expected a 'metadata def'`],
+          { startOffset: hBase + startLf.start, endOffset: hBase + endLf.end },
+        ),
+      );
+    }
+  }
+}
+
 /**
  * Validates S4026 (`metadata-annotation-invalid`) on `@Meta { ... }` and `#Meta` annotations.
  */
@@ -791,12 +972,18 @@ export function checkMetadataAnnotationValidity(db: QueryDB, self: SymbolEntry):
 
   // 1. Owned `MetadataUsage` (`@Meta { ... }` or `metadata Meta { ... }`)
   if (self.ruleName === "MetadataUsage" || self.ruleName === "PrefixMetadataUsage") {
+    if (self.ruleName === "MetadataUsage") {
+      collectPrefixMetadataHashDiagnostics(db, self, diagnostics);
+    }
     const rawMeta = extractMetadataTypeName(db, self);
-    if (!rawMeta) return null;
+    if (!rawMeta) {
+      if (diagnostics.length === 0) return null;
+      return diagnostics.length === 1 ? diagnostics[0]! : diagnostics;
+    }
 
     const shortLower = normalizeTypeName(rawMeta).toLowerCase();
     const userCands = resolveUserCandidatesForMetadata(db, self.parentId, rawMeta);
-    const metaDef = userCands.find((s) => s.ruleName === "MetadataDefinition") ?? null;
+    const metaDef = userCands.find((s) => isMetadataDefinitionRule(s.ruleName)) ?? null;
 
     if (!metaDef) {
       if (userCands.length > 0 && !KNOWN_CONVENTION_METADATA.has(shortLower)) {
@@ -808,7 +995,8 @@ export function checkMetadataAnnotationValidity(db: QueryDB, self: SymbolEntry):
           ]),
         );
       }
-      return diagnostics.length > 0 ? diagnostics[0]! : null;
+      if (diagnostics.length === 0) return null;
+      return diagnostics.length === 1 ? diagnostics[0]! : diagnostics;
     }
 
     // Validate redefined fields inside `@Meta { field = ...; }` against `metaDef`
@@ -881,27 +1069,7 @@ export function checkMetadataAnnotationValidity(db: QueryDB, self: SymbolEntry):
   }
 
   // 2. Prefix `#Meta` annotations in header of any Definition, Usage, or Package
-  const { leaves: headerLeaves, baseOffset: hBase } = getHeaderLeavesBeforeBody(db, self);
-  for (let i = 0; i < headerLeaves.length; i++) {
-    if (headerLeaves[i]!.text !== "#") continue;
-    const chain = readDottedChainFromLeaves(headerLeaves, i + 1);
-    if (!chain) continue;
-    const rawMeta = chain.text;
-    const shortLower = normalizeTypeName(rawMeta).toLowerCase();
-    const userCands = resolveUserCandidatesForMetadata(db, self.parentId ?? self.id, rawMeta);
-    const hasMetaDef = userCands.some((s) => s.ruleName === "MetadataDefinition");
-    if (!hasMetaDef && userCands.length > 0 && !KNOWN_CONVENTION_METADATA.has(shortLower)) {
-      const startLf = headerLeaves[i]!;
-      const endLf = headerLeaves[chain.nextIdx - 1]!;
-      diagnostics.push(
-        createSysML2Diagnostic(
-          SysML2ErrorCode.METADATA_ANNOTATION_INVALID,
-          [`#${rawMeta}`, `'${rawMeta}' resolves to '${userCands[0]!.ruleName}', expected a 'metadata def'`],
-          { startOffset: hBase + startLf.start, endOffset: hBase + endLf.end },
-        ),
-      );
-    }
-  }
+  collectPrefixMetadataHashDiagnostics(db, self, diagnostics);
 
   if (diagnostics.length === 0) return null;
   return diagnostics.length === 1 ? diagnostics[0]! : diagnostics;

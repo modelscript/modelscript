@@ -10,6 +10,7 @@ import { defaultMailer } from "../../services/mailer.js";
 import { getSharedSimWorkerPool } from "../../services/simulation/sim-worker-pool.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, auditorAuth, type AdminRouteContext } from "./admin-helpers.js";
 
@@ -374,7 +375,7 @@ export function createSettingsAndSystemRouter({
           schema: {
             type: "object",
             properties: {
-              edition: { type: "string", enum: ["ce", "ee"] as const, required: true },
+              edition: { type: "string", enum: ["ce", "ee", "fe"] as const, required: true },
               uptimeSeconds: { type: "number", required: true },
               nodeVersion: { type: "string", required: true },
               memoryUsage: {
@@ -427,7 +428,7 @@ export function createSettingsAndSystemRouter({
         const preflight = database.getPreflightChecks();
         const auditIntegrity = database.verifyAuditLogChain();
         const migrationStatus = database.migrationRunner.getStatus(allMigrations);
-        const edition = isEnterpriseEditionActive() ? "ee" : "ce";
+        const edition: "ce" | "ee" | "fe" = isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce";
         const geoReady = locationService.isReady();
 
         send(200, {

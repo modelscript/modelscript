@@ -9,6 +9,7 @@ import type {
   OcppNetwork,
   SourceSpan,
 } from "../types.js";
+import { parseOcppJsonValue, tokenizeOcppViaWasm } from "./wasm-loader.js";
 
 export function parseOcpp(text: string): OcppNetwork {
   const trimmed = text.trim();
@@ -18,16 +19,32 @@ export function parseOcpp(text: string): OcppNetwork {
   return parseDeclarativeOcpp(text);
 }
 
+interface RawOcppChargingProfile {
+  chargingProfileId?: number;
+  id?: number;
+  stackLevel?: number;
+  chargingProfilePurpose?: ChargingProfile["chargingProfilePurpose"];
+  chargingSchedule?: {
+    chargingScheduleId?: number;
+    chargingRateUnit?: ChargingProfile["chargingSchedule"]["chargingRateUnit"];
+    duration?: number;
+    chargingSchedulePeriod?: Array<{ startPeriod?: number; limit?: number; numberPhases?: number }>;
+  };
+}
+
+interface RawOcppJsonRoot extends RawOcppStation {
+  stations?: RawOcppStation[];
+  chargingProfile?: RawOcppChargingProfile;
+  csChargingProfiles?: RawOcppChargingProfile;
+  chargingStationId?: string;
+  evseId?: number;
+  connectorId?: number;
+  transactionId?: unknown;
+}
+
 function parseJsonOcpp(jsonStr: string): OcppNetwork {
   try {
-    const raw = JSON.parse(jsonStr);
-
-    // Case 1: An OcppNetwork object { stations: [...] }
-    if (raw && Array.isArray(raw.stations)) {
-      return {
-        stations: raw.stations.map((s: RawOcppStation, idx: number) => normalizeStation(s, idx + 1)),
-      };
-    }
+    const raw = parseOcppJsonValue(jsonStr) as RawOcppJsonRoot | RawOcppStation[] | null;
 
     // Case 2: Array of stations [...]
     if (Array.isArray(raw)) {
@@ -36,10 +53,17 @@ function parseJsonOcpp(jsonStr: string): OcppNetwork {
       };
     }
 
+    // Case 1: An OcppNetwork object { stations: [...] }
+    if (raw && Array.isArray(raw.stations)) {
+      return {
+        stations: raw.stations.map((s: RawOcppStation, idx: number) => normalizeStation(s, idx + 1)),
+      };
+    }
+
     // Case 3: Single station or SetChargingProfileRequest
     if (raw && typeof raw === "object") {
-      if (raw.chargingProfile || raw.csChargingProfiles) {
-        const cp = raw.chargingProfile || raw.csChargingProfiles;
+      const cp = raw.chargingProfile ?? raw.csChargingProfiles;
+      if (cp) {
         const profile: ChargingProfile = {
           id: cp.chargingProfileId ?? cp.id ?? 1,
           stackLevel: cp.stackLevel ?? 0,
@@ -184,7 +208,7 @@ function normalizeStation(s: RawOcppStation, defaultLine: number): ChargingStati
 }
 
 function parseDeclarativeOcpp(text: string): OcppNetwork {
-  const tokens = tokenizeDeclarativeOcpp(text);
+  const tokens = tokenizeOcppViaWasm(text);
   return parseDeclarativeOcppTokens(tokens);
 }
 
@@ -204,146 +228,6 @@ function spanBetween(startTok: OcppToken, endTok: OcppToken): SourceSpan {
     endLine: endTok.endLine,
     endCol: endTok.endCol,
   };
-}
-
-function isOcppIdentStart(code: number): boolean {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
-}
-
-function isOcppIdentPart(code: number): boolean {
-  return isOcppIdentStart(code) || (code >= 48 && code <= 57) || code === 45;
-}
-
-function isOcppDigit(code: number): boolean {
-  return code >= 48 && code <= 57;
-}
-
-function tokenizeDeclarativeOcpp(text: string): OcppToken[] {
-  const tokens: OcppToken[] = [];
-  const len = text.length;
-  let i = 0;
-  let line = 1;
-  let lineStart = 0;
-
-  while (i < len) {
-    const ch = text.charCodeAt(i);
-
-    if (ch === 10) {
-      line++;
-      i++;
-      lineStart = i;
-      continue;
-    }
-    if (ch <= 32) {
-      i++;
-      continue;
-    }
-
-    // Comments: '#' or '//'
-    if (ch === 35 || (ch === 47 && i + 1 < len && text.charCodeAt(i + 1) === 47)) {
-      while (i < len && text.charCodeAt(i) !== 10) i++;
-      continue;
-    }
-
-    // Quoted strings
-    if (ch === 34 || ch === 39) {
-      const quote = ch;
-      const startLine = line;
-      const startCol = i - lineStart + 1;
-      i++;
-      let val = "";
-      while (i < len) {
-        const c = text.charCodeAt(i);
-        if (c === 92 && i + 1 < len) {
-          val += text[i + 1]!;
-          i += 2;
-          continue;
-        }
-        if (c === quote) {
-          i++;
-          break;
-        }
-        if (c === 10) {
-          line++;
-          lineStart = i + 1;
-        }
-        val += text[i]!;
-        i++;
-      }
-      tokens.push({
-        kind: "string",
-        value: val,
-        line: startLine,
-        col: startCol,
-        endLine: line,
-        endCol: i - lineStart + 1,
-      });
-      continue;
-    }
-
-    // Punctuation
-    if (ch === 123 || ch === 125 || ch === 58 || ch === 61 || ch === 44 || ch === 59) {
-      const col = i - lineStart + 1;
-      tokens.push({ kind: "punct", value: text[i]!, line, col, endLine: line, endCol: col + 1 });
-      i++;
-      continue;
-    }
-
-    // Numbers (including negative and scientific notation)
-    if (
-      isOcppDigit(ch) ||
-      ((ch === 45 || ch === 43) &&
-        i + 1 < len &&
-        (isOcppDigit(text.charCodeAt(i + 1)) || text.charCodeAt(i + 1) === 46))
-    ) {
-      const start = i;
-      const startCol = start - lineStart + 1;
-      if (ch === 45 || ch === 43) i++;
-      while (i < len && isOcppDigit(text.charCodeAt(i))) i++;
-      if (i < len && text.charCodeAt(i) === 46) {
-        i++;
-        while (i < len && isOcppDigit(text.charCodeAt(i))) i++;
-      }
-      if (i < len && (text.charCodeAt(i) === 101 || text.charCodeAt(i) === 69)) {
-        let e = i + 1;
-        if (e < len && (text.charCodeAt(e) === 43 || text.charCodeAt(e) === 45)) e++;
-        if (e < len && isOcppDigit(text.charCodeAt(e))) {
-          i = e;
-          while (i < len && isOcppDigit(text.charCodeAt(i))) i++;
-        }
-      }
-      tokens.push({
-        kind: "number",
-        value: text.slice(start, i),
-        line,
-        col: startCol,
-        endLine: line,
-        endCol: i - lineStart + 1,
-      });
-      continue;
-    }
-
-    // Identifiers
-    if (isOcppIdentStart(ch)) {
-      const start = i;
-      const startCol = start - lineStart + 1;
-      i++;
-      while (i < len && isOcppIdentPart(text.charCodeAt(i))) i++;
-      tokens.push({
-        kind: "ident",
-        value: text.slice(start, i),
-        line,
-        col: startCol,
-        endLine: line,
-        endCol: i - lineStart + 1,
-      });
-      continue;
-    }
-
-    i++;
-  }
-
-  return tokens;
 }
 
 function parseDeclarativeOcppTokens(tokens: OcppToken[]): OcppNetwork {

@@ -682,8 +682,8 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
     },
     {
       id: "duplicate-component-id",
-      title: "Duplicate UserCmp identifier (T_MPT)",
-      description: "Reuses existing transformer identifier T_MPT in schematic (M6009)",
+      title: "Duplicate UserCmp identifier (T_PV1)",
+      description: "Reuses existing transformer identifier T_PV1 in schematic (M6009)",
       category: "semantic",
       code: "M6009",
       anchor: {
@@ -693,7 +693,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /<\/schematic>/,
         snippet:
-          '        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT" x="370" y="90" orient="0">\n          <param name="Name" value="DupStepUp"/>\n          <param name="V1" value="34.5"/>\n          <param name="V2" value="230.0"/>\n        </User>\n',
+          '        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV1" x="370" y="90" orient="0">\n          <param name="Name" value="DupStepUp"/>\n          <param name="V1" value="34.5"/>\n          <param name="V2" value="230.0"/>\n        </User>\n',
       },
     },
     {

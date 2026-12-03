@@ -23,13 +23,13 @@ pip install -e "packages/rlvr-py[gym,wasm,dev]"
 Launch the unprivileged, read-only container (`node:24-bookworm-slim`, `USER 65534:65534`, `wasmtime` CLI preinstalled) via Docker Compose:
 
 ```bash
-docker compose -f docker-compose.rlvr.yml up
+docker compose -f docker/rlvr/docker-compose.rlvr.yml up
 ```
 
 For untrusted WASM workloads with gVisor (`runsc`) fail-closed isolation:
 
 ```bash
-docker compose -f docker-compose.rlvr.yml --profile gvisor up rlvr-sandbox-gvisor
+docker compose -f docker/rlvr/docker-compose.rlvr.yml --profile gvisor up rlvr-sandbox-gvisor
 ```
 
 Verify health from Python or curl:

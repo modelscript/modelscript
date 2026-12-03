@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# ==============================================================================
+# Hardened multi-stage OCI image for headless ModelScript RLVR verification
+# (`msx rlvr-serve`) with Wasmtime CLI isolation support.
+#
+# Build from monorepo root:
+#   docker build -f docker/rlvr/Dockerfile.rlvr-sandbox -t modelscript/rlvr-sandbox:latest .
+#
+# Run:
+#   docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \
+#     --pids-limit=256 --memory=2g --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+#     -p 8765:8765 modelscript/rlvr-sandbox:latest
+# ==============================================================================
+
+# ---- Stage 1: Build workspace packages & fetch Wasmtime CLI ------------------
+FROM node:24-bookworm-slim AS builder
+
+ARG TARGETARCH
+ARG WASMTIME_VERSION=v29.0.1
+ARG WASMTIME_SHA256_AMD64=579ec7086f34ff6bbc53483ae00f660be1570f3ef10af0880a4ba9867067a77c
+ARG WASMTIME_SHA256_ARM64=5db4d27d008d726fe69adf8fcf59f42b0c2f0e51519970414860efda8b5e9655
+
+ENV PNPM_HOME="/pnpm" \
+    PATH="/pnpm:$PATH" \
+    NODE_OPTIONS="--max-old-space-size=8192"
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      g++ \
+      make \
+      python3 \
+      xz-utils \
+ && rm -rf /var/lib/apt/lists/* \
+ && corepack enable
+
+# Install official Wasmtime CLI release matching TARGETARCH (amd64 / arm64) and verify SHA-256
+RUN arch="${TARGETARCH:-$(dpkg --print-architecture)}" \
+ && case "$arch" in \
+      amd64|x86_64) wasmtime_arch="x86_64"; wasmtime_sha256="${WASMTIME_SHA256_AMD64}" ;; \
+      arm64|aarch64) wasmtime_arch="aarch64"; wasmtime_sha256="${WASMTIME_SHA256_ARM64}" ;; \
+      *) echo "Unsupported TARGETARCH: $arch" >&2; exit 1 ;; \
+    esac \
+ && test -n "${wasmtime_sha256}" \
+ && curl -fsSL \
+      "https://github.com/bytecodealliance/wasmtime/releases/download/${WASMTIME_VERSION}/wasmtime-${WASMTIME_VERSION}-${wasmtime_arch}-linux.tar.xz" \
+      -o /tmp/wasmtime.tar.xz \
+ && echo "${wasmtime_sha256}  /tmp/wasmtime.tar.xz" | sha256sum -c - \
+ && tar -xJf /tmp/wasmtime.tar.xz -C /tmp \
+ && install -m 0755 \
+      "/tmp/wasmtime-${WASMTIME_VERSION}-${wasmtime_arch}-linux/wasmtime" \
+      /usr/local/bin/wasmtime \
+ && rm -rf /tmp/wasmtime.tar.xz "/tmp/wasmtime-${WASMTIME_VERSION}-${wasmtime_arch}-linux" \
+ && /usr/local/bin/wasmtime --version
+
+WORKDIR /app
+
+# Copy root workspace manifests & build config
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc tsconfig.base.json nx.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/docs/package.json apps/docs/
+COPY apps/ide/package.json apps/ide/
+COPY apps/ide/github-fs/package.json apps/ide/github-fs/
+COPY apps/web/package.json apps/web/
+COPY ee/package.json ee/
+COPY packages/ packages/
+COPY languages/ languages/
+COPY apps/cli/ apps/cli/
+COPY scripts/ scripts/
+
+# Install workspace dependencies & build cli (reusing prebuilt language/runtime dist if present, else full build)
+RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
+    pnpm install --frozen-lockfile --ignore-scripts \
+ && if [ -f packages/runtime/dist/index.js ] && [ -f languages/modelica/dist/parser.wasm ]; then \
+      pnpm --filter @modelscript/rlvr-core build \
+   && pnpm --filter @modelscript/cli build; \
+    else \
+      pnpm --workspace-concurrency=12 --filter @modelscript/cli... build; \
+    fi \
+ && chmod -R a+rX /app/packages/rlvr-core/dist /app/apps/cli/dist
+
+# ---- Stage 2: Minimal unprivileged Node 24 runtime ---------------------------
+FROM node:24-bookworm-slim AS runtime
+
+LABEL org.opencontainers.image.title="modelscript-rlvr-sandbox" \
+      org.opencontainers.image.description="Hardened unprivileged ModelScript RLVR HTTP verification daemon with Wasmtime isolation" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/modelscript/modelscript"
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production \
+    HOME=/tmp \
+    TMPDIR=/tmp
+
+WORKDIR /app
+
+COPY --from=builder /usr/local/bin/wasmtime /usr/local/bin/wasmtime
+COPY --from=builder /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/languages ./languages
+COPY --from=builder /app/apps/cli ./apps/cli
+
+# Drop all privileges to unprivileged UID/GID 65534 (nobody:nogroup)
+USER 65534:65534
+
+EXPOSE 8765
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:8765/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+
+ENTRYPOINT ["node", "apps/cli/dist/main.js", "rlvr-serve", "--host", "0.0.0.0", "--port", "8765"]

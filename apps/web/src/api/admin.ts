@@ -277,7 +277,7 @@ export interface AdminInstanceInvite {
 }
 
 export interface AdminSystemDiagnosticsResponse {
-  edition: "ce" | "ee";
+  edition: "ce" | "ee" | "fe";
   uptimeSeconds: number;
   nodeVersion: string;
   memoryUsage: {
@@ -1321,7 +1321,7 @@ export interface InstanceSetupStatus {
   setupCompleted: boolean;
   reopened?: boolean | undefined;
   userCount: number;
-  edition: "ce" | "ee";
+  edition: "ce" | "ee" | "fe";
   airgapEnforced: boolean;
   settings: AdminInstanceSettings;
   preflight?: AdminPreflightResult | undefined;

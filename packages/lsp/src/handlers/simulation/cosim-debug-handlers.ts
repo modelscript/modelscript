@@ -5,6 +5,7 @@ import { generateMultiModelWrapper } from "@modelscript/exchange/fmu";
 import { Causality, type DAEBuilder } from "@modelscript/runtime";
 import { ArenaSimulator, initializeArenaEnvironment, simulateArenaAsync } from "@modelscript/simulate";
 import type { LspContext } from "../../lsp-context.js";
+import { buildFmuRegistryForArena } from "./fmu-registry-builder.js";
 import { flattenTargetClassOrPolyglot } from "./target-resolution.js";
 import { type CosimSimulatorEntry, pruneSessionMap, type SessionEntry } from "./types.js";
 
@@ -41,8 +42,12 @@ export function registerCosimAndDebugHandlers(
         }
         const { arena } = flat;
 
+        const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
         const sim = new ArenaSimulator(arena);
+        if (fmuRegistry) sim.fmuRegistry = fmuRegistry;
+        if (fmuLoader) sim.fmuLoader = fmuLoader;
         sim.prepare();
+        sim.initializeFmuSubsystems(0, 10, params.stepSize ?? 0.01);
         const init = initializeArenaEnvironment(arena, sim, { startTime: 0 });
         const knownVarIds = new Map<string, number>();
         for (let i = 0; i < arena.varCount; i++) {
@@ -289,11 +294,14 @@ export function registerCosimAndDebugHandlers(
           },
         };
 
+        const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
         const result = await simulateArenaAsync(arena, {
           startTime,
           stopTime,
           step,
           debuggerHook,
+          fmuRegistry,
+          fmuLoader,
         });
         return result;
       } catch (error: unknown) {

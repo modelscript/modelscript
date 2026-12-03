@@ -6,12 +6,12 @@
  * Compiled into native WebAssembly GLR parse tables by `@modelscript/dsl`.
  */
 
-import { choice, field, language, optional, repeat, semanticToken, seq } from "@modelscript/dsl";
+import { choice, field, language, optional, repeat, repeat1, semanticToken, seq } from "@modelscript/dsl";
 
 export const atopileGrammar = language({
   name: "Atopile",
   word: ($) => $.Identifier,
-  extras: () => [/\s+/],
+  extras: ($) => [/\s+/, $.Comment],
   lsp: {
     folding: ["BlockDef"],
     outline: ["BlockDef", "ImportStmt", "InstanceStmt"],
@@ -21,7 +21,7 @@ export const atopileGrammar = language({
     [$._OptionalUnit, $.Identifier],
   ],
   rules: {
-    File: ($) => repeat(choice($.ImportStmt, $.BlockDef, $.Statement, $.Comment)),
+    File: ($) => repeat(choice($.ImportStmt, $.BlockDef, $.Statement)),
 
     ImportStmt: ($) =>
       choice(
@@ -30,8 +30,13 @@ export const atopileGrammar = language({
           field("source", $.StringLiteral),
           semanticToken("keyword", "import"),
           semanticToken("class", field("target", $.Identifier)),
+          repeat(seq(",", semanticToken("class", $.Identifier))),
         ),
-        seq(semanticToken("keyword", "import"), semanticToken("class", field("target", $.Identifier))),
+        seq(
+          semanticToken("keyword", "import"),
+          semanticToken("class", field("target", $.Identifier)),
+          repeat(seq(",", semanticToken("class", $.Identifier))),
+        ),
       ),
 
     BlockDef: ($) =>
@@ -49,7 +54,16 @@ export const atopileGrammar = language({
         ":",
       ),
 
-    Statement: ($) => choice($.SignalStmt, $.PinStmt, $.InstanceStmt, $.ConnectStmt, $.AssignStmt, $.AssertStmt),
+    Statement: ($) =>
+      choice(
+        semanticToken("keyword", "pass"),
+        $.SignalStmt,
+        $.PinStmt,
+        $.InstanceStmt,
+        $.ConnectStmt,
+        $.AssignStmt,
+        $.AssertStmt,
+      ),
 
     SignalStmt: ($) =>
       seq(semanticToken("keyword", "signal"), semanticToken("property", field("name", $.Identifier), ["declaration"])),
@@ -62,10 +76,14 @@ export const atopileGrammar = language({
         semanticToken("operator", "="),
         semanticToken("keyword", "new"),
         semanticToken("type", field("type", $.Identifier)),
+        optional(seq("[", $.NumberLiteral, "]")),
       ),
 
     ConnectStmt: ($) =>
-      seq(field("lhs", $.QualifiedRef), semanticToken("operator", choice("~", "~>")), field("rhs", $.QualifiedRef)),
+      seq(
+        field("lhs", $.QualifiedRef),
+        repeat1(seq(semanticToken("operator", choice("~", "~>")), field("rhs", $.QualifiedRef))),
+      ),
 
     AssignStmt: ($) =>
       seq(
@@ -103,7 +121,7 @@ export const atopileGrammar = language({
 
     StringLiteral: () => semanticToken("string", /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/),
 
-    NumberLiteral: () => semanticToken("number", /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/),
+    NumberLiteral: () => semanticToken("number", /-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/),
 
     Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
 

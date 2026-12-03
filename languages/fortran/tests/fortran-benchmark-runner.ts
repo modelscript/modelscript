@@ -32,12 +32,12 @@ export const ORBITAL_PROPULSION_FORTRAN_SRC = `subroutine orbital_flight_dynamic
   implicit none
   real(8), intent(in)  :: p_c, a_t, c_f, mass_dry, mass_fuel
   real(8), intent(out) :: thrust, mass_total, alt_out, speed_out, energy_out
-  real(8), parameter   :: mu_earth = 3.986004418e14
-  real(8), parameter   :: r_earth = 6.371e6
-  real(8), parameter   :: rho_0 = 1.225
-  real(8), parameter   :: scale_height = 8500.0
-  real(8), parameter   :: c_drag = 0.47
-  real(8), parameter   :: area_ref = 12.5
+  real(8), parameter   :: mu_earth = 3.986004418d14
+  real(8), parameter   :: r_earth = 6.371d6
+  real(8), parameter   :: rho_0 = 1.225d0
+  real(8), parameter   :: scale_height = 8500.0d0
+  real(8), parameter   :: c_drag = 0.47d0
+  real(8), parameter   :: area_ref = 12.5d0
   real(8) :: r_norm, v_norm, alt_val, rho_val, f_drag, a_grav, a_thrust
   integer :: k
 
@@ -52,13 +52,13 @@ export const ORBITAL_PROPULSION_FORTRAN_SRC = `subroutine orbital_flight_dynamic
   SD(3) = S(6)
 
   ! Bounded orbital radius & velocity magnitude (ensures strictly positive divisors)
-  r_norm = sqrt(4.0e13 + S(1)**2 + S(2)**2 + S(3)**2)
-  v_norm = sqrt(100.0 + S(4)**2 + S(5)**2 + S(6)**2)
+  r_norm = sqrt(4.0d13 + S(1)**2 + S(2)**2 + S(3)**2)
+  v_norm = sqrt(100.0d0 + S(4)**2 + S(5)**2 + S(6)**2)
   alt_val = r_norm - r_earth
 
   ! Atmospheric density model and aerodynamic drag
   rho_val = rho_0 * exp(-alt_val / scale_height)
-  f_drag = 0.5 * rho_val * (v_norm**2) * c_drag * area_ref
+  f_drag = 0.5d0 * rho_val * (v_norm**2) * c_drag * area_ref
 
   ! Equations of motion
   a_grav = -mu_earth / (r_norm**2)
@@ -70,7 +70,7 @@ export const ORBITAL_PROPULSION_FORTRAN_SRC = `subroutine orbital_flight_dynamic
 
   alt_out = alt_val
   speed_out = v_norm
-  energy_out = 0.5 * (v_norm**2) - mu_earth / r_norm
+  energy_out = 0.5d0 * (v_norm**2) - mu_earth / r_norm
 end subroutine orbital_flight_dynamics
 `;
 

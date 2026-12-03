@@ -8,6 +8,7 @@ import type {
   ZonotopeWorkbenchState,
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
 import type { PcbSolderMaskColor } from "@modelscript/cad/ecad";
+import type { EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
 import { useEditorFeatureFlag } from "../../../host";
@@ -122,6 +123,10 @@ export interface VisualizerInspectorSectionProps {
   pscadComplianceReport?: unknown;
   pscadExports?: Record<string, unknown> | null | undefined;
   sweepResults: { value: number; y: number[][] }[] | null;
+  ensembleResult?: EnsembleResult | null | undefined;
+  syncedTime?: number | null | undefined;
+  onSelectTime?: ((time: number) => void) | undefined;
+  onApplyWorstParams?: ((params: Record<string, number>) => void) | undefined;
   availableInspectorSubtabs: Array<{ id: InspectorSubtabId; label: string }>;
   inspectorSubtab: InspectorSubtabId;
   setInspectorSubtab: (tab: InspectorSubtabId) => void;
@@ -205,6 +210,10 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
   pscadComplianceReport,
   pscadExports,
   sweepResults,
+  ensembleResult,
+  syncedTime,
+  onSelectTime,
+  onApplyWorstParams,
   availableInspectorSubtabs,
   inspectorSubtab,
   setInspectorSubtab,
@@ -420,6 +429,10 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                   complianceReport={pscadComplianceReport}
                   pscadExports={(pscadExports ?? undefined) as unknown as SimulationResultsProps["pscadExports"]}
                   sweepResults={sweepResults}
+                  ensembleResult={ensembleResult}
+                  syncedTime={syncedTime}
+                  onSelectTime={onSelectTime}
+                  onApplyWorstParams={onApplyWorstParams}
                   simulationVariables={simulationVariables}
                   selectedVariables={selectedSimulationVariables}
                   onVariablesLoaded={handleVariablesLoaded}

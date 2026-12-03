@@ -22,6 +22,7 @@ import type {
   EdifView,
   EdifViewRef,
 } from "../types.js";
+import { tokenizeEdifViaWasm } from "./wasm-loader.js";
 
 export type EdifTokenKind = "lparen" | "rparen" | "string" | "number" | "ident";
 
@@ -38,141 +39,10 @@ export type EdifSExpr =
   | { kind: "ident"; value: string; span: EdifSpan };
 
 /**
- * Tokenizes an EDIF 2.0.0 source string into tokens with line/column/offset spans.
+ * Tokenizes an EDIF 2.0.0 source string via `parser.wasm` and zero-allocation linear CST.
  */
 export function tokenizeEdif(source: string): { tokens: EdifToken[]; errors: EdifSyntaxError[] } {
-  const tokens: EdifToken[] = [];
-  const errors: EdifSyntaxError[] = [];
-  const len = source.length;
-  let i = 0;
-  let line = 1;
-  let col = 1;
-
-  while (i < len) {
-    const ch = source[i]!;
-
-    // Whitespace
-    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n") {
-      if (ch === "\n") {
-        line++;
-        col = 1;
-      } else {
-        col++;
-      }
-      i++;
-      continue;
-    }
-
-    // Semicolon line comments (common in EDIF tooling extensions)
-    if (ch === ";") {
-      while (i < len && source[i] !== "\n") {
-        i++;
-        col++;
-      }
-      continue;
-    }
-
-    const startOffset = i;
-    const startLine = line;
-    const startCol = col;
-
-    if (ch === "(") {
-      i++;
-      col++;
-      tokens.push({
-        kind: "lparen",
-        value: "(",
-        span: { startOffset, endOffset: i, line: startLine, column: startCol, endLine: line, endColumn: col },
-      });
-      continue;
-    }
-
-    if (ch === ")") {
-      i++;
-      col++;
-      tokens.push({
-        kind: "rparen",
-        value: ")",
-        span: { startOffset, endOffset: i, line: startLine, column: startCol, endLine: line, endColumn: col },
-      });
-      continue;
-    }
-
-    // Double-quoted string literal
-    if (ch === '"') {
-      i++;
-      col++;
-      let val = "";
-      let closed = false;
-      while (i < len) {
-        const c = source[i]!;
-        if (c === "\\") {
-          if (i + 1 < len) {
-            val += source[i + 1]!;
-            i += 2;
-            col += 2;
-            continue;
-          }
-        }
-        if (c === '"') {
-          i++;
-          col++;
-          closed = true;
-          break;
-        }
-        if (c === "\n") {
-          line++;
-          col = 1;
-        } else {
-          col++;
-        }
-        val += c;
-        i++;
-      }
-      const span: EdifSpan = {
-        startOffset,
-        endOffset: i,
-        line: startLine,
-        column: startCol,
-        endLine: line,
-        endColumn: col,
-      };
-      if (!closed) {
-        errors.push({ message: "Unterminated string literal", span });
-      }
-      tokens.push({ kind: "string", value: val, span });
-      continue;
-    }
-
-    // Number or Identifier
-    let raw = "";
-    while (i < len) {
-      const c = source[i]!;
-      if (c === " " || c === "\t" || c === "\r" || c === "\n" || c === "(" || c === ")" || c === '"' || c === ";") {
-        break;
-      }
-      raw += c;
-      i++;
-      col++;
-    }
-
-    const span: EdifSpan = {
-      startOffset,
-      endOffset: i,
-      line: startLine,
-      column: startCol,
-      endLine: line,
-      endColumn: col,
-    };
-
-    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
-      tokens.push({ kind: "number", value: raw, span });
-    } else {
-      tokens.push({ kind: "ident", value: raw, span });
-    }
-  }
-
-  return { tokens, errors };
+  return tokenizeEdifViaWasm(source);
 }
 
 /**

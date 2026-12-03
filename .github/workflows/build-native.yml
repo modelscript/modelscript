@@ -185,7 +185,7 @@ jobs:
             node scripts/build/download-msl.cjs --version=4.1.0
           fi
           if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
-            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip"
+            npx tsx scripts/build/sync-stdlibs.ts --lib=OpenIPSL
           fi
 
       - name: Build platform-native VS Code extension (${{ matrix.target }})
@@ -315,7 +315,7 @@ jobs:
             node scripts/build/download-msl.cjs --version=4.1.0
           fi
           if [ ! -f "scripts/OpenIPSL_v3.1.0.zip" ]; then
-            curl -f -L --retry 3 --retry-delay 2 -o "scripts/OpenIPSL_v3.1.0.zip" "https://modelscript.net/lsp/server/dist/OpenIPSL_v3.1.0.zip"
+            npx tsx scripts/build/sync-stdlibs.ts --lib=OpenIPSL
           fi
 
       - name: Build core packages (WASM)

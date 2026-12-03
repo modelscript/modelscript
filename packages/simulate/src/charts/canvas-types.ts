@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { DensityGrid2D, ShadedBand } from "../core/ensemble-types.js";
 import type { ChartTheme } from "./theme.js";
 import type { AxisScale, HistogramResult, RegressionResult, VariableStats } from "./types.js";
 
 export type ChartViewMode = "overlay" | "multitrack" | "crossplot" | "histogram";
+export type EnsembleDisplayMode = "curves" | "bands" | "density";
+
+export interface ChartVerificationLimit {
+  variable: string;
+  value: number;
+  label: string;
+  violated: boolean;
+  direction?: "max" | "min" | undefined;
+}
 
 export interface TrackConfig {
   id: string;
@@ -32,6 +42,18 @@ export interface OverlayConfig {
   yTitle?: string | undefined;
   /** Optional right Y-axis label. */
   rightYTitle?: string | undefined;
+  /** Optional shaded ensemble bands keyed by variable/series name. */
+  bands?: Record<string, ShadedBand[]> | undefined;
+  /** Optional 2D density grids keyed by variable/series name. */
+  densityGrids?: Record<string, DensityGrid2D> | undefined;
+  /** Optional STL / verification threshold lines with breach shading. */
+  verificationLimits?: ChartVerificationLimit[] | undefined;
+  /** Display mode when ensemble results are present. */
+  ensembleDisplayMode?: EnsembleDisplayMode | undefined;
+  /** Synchronized 3D playback time cursor. */
+  cursorTime?: number | null | undefined;
+  /** Optional sample values at cursor1 for rendering a vertical marginal distribution strip. */
+  marginalSamplesAtCursor?: Record<string, number[]> | undefined;
 }
 
 export interface CrossplotConfig {

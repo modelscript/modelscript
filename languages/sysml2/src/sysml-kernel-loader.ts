@@ -6,7 +6,7 @@
  * Extracts standard SysML v2 definitions (`action def`, `analysis def`,
  * `requirement def`, `verification def`), their `attribute` metadata,
  * `assume` / `require` / `assert` constraint blocks, and optional
- * `implementation = "wasm://...#..."` AssemblyScript/WASM kernel bindings.
+ * `implementation = "wasm://...#..."` AssemblyScript/WASM, TypeScript, or `fmi://...` FMU kernel bindings.
  *
  * Constraint evaluation delegates to `./verification.ts` (`verifySysML2Requirements`)
  * for full arithmetic, compound boolean logic, vacuity detection, and safety margins.
@@ -28,7 +28,7 @@ import { verifySysML2ConstraintBlock, verifySysML2Requirements, type Requirement
 export type SysmlDefinitionKind = "action def" | "analysis def" | "requirement def" | "verification def";
 
 export interface SysmlImplementationBinding {
-  scheme: "wasm" | "ts" | "sysml";
+  scheme: "wasm" | "ts" | "sysml" | "fmi";
   modulePath: string;
   exportName: string;
 }
@@ -76,7 +76,7 @@ export interface SysmlAssumptionEvaluation {
 export function parseImplementationBinding(uri: string | undefined): SysmlImplementationBinding | null {
   if (!uri) return null;
   const trimmed = stripSurroundingQuotes(uri.trim());
-  const match = /^(wasm|ts|sysml):\/\/([^#]+)(?:#([A-Za-z0-9_$-]+))?$/.exec(trimmed);
+  const match = /^(wasm|ts|sysml|fmi):\/\/([^#]+)(?:#([A-Za-z0-9_.$-]+))?$/.exec(trimmed);
   if (match) {
     return {
       scheme: match[1] as SysmlImplementationBinding["scheme"],
@@ -85,13 +85,17 @@ export function parseImplementationBinding(uri: string | undefined): SysmlImplem
     };
   }
 
-  const pathMatch = /^([^#\s]+?\.(?:wasm|ts|tsx|js|mjs|mts))(?:#([A-Za-z0-9_$-]+))?$/i.exec(trimmed);
+  const pathMatch = /^([^#\s]+?\.(?:wasm|ts|tsx|js|mjs|mts|fmu))(?:#([A-Za-z0-9_.$-]+))?$/i.exec(trimmed);
   if (!pathMatch?.[1]) return null;
   const modulePath = pathMatch[1];
   const slashed = modulePath.replaceAll("\\", "/");
   const norm = slashed.startsWith("./") ? slashed.slice(2) : slashed;
-  const scheme: SysmlImplementationBinding["scheme"] =
-    norm.toLowerCase().endsWith(".wasm") || norm.startsWith("assembly/") || norm.includes("/assembly/") ? "wasm" : "ts";
+  const lowerNorm = norm.toLowerCase();
+  const scheme: SysmlImplementationBinding["scheme"] = lowerNorm.endsWith(".fmu")
+    ? "fmi"
+    : lowerNorm.endsWith(".wasm") || norm.startsWith("assembly/") || norm.includes("/assembly/")
+      ? "wasm"
+      : "ts";
   return {
     scheme,
     modulePath,

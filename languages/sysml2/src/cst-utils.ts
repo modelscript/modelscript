@@ -421,12 +421,158 @@ export interface CstLeaf {
   end: number;
 }
 
-/**
- * Collects all non-empty lexical leaf tokens from a SysML v2 CST subtree in source order.
- * Skips zero-length GLR error-recovery tokens and excludes comments (which the WASM lexer drops).
- */
-export function collectCstLeaves(node: SysmlCstNode | null | undefined, out: CstLeaf[] = []): CstLeaf[] {
-  if (!node) return out;
+const cstLeavesNodeCache = new WeakMap<object, CstLeaf[]>();
+const cstLeavesTreePtrCache = new WeakMap<SysmlCstTree, Map<number, { startOffset: number; leaves: CstLeaf[] }>>();
+
+function collectCstLeavesMem32(
+  tree: SysmlCstTree,
+  mem32: Uint32Array,
+  maxBytePtr: number,
+  syntaxNames: string[],
+  enc: number,
+  encDiv: number,
+  ptr: number,
+  rawOffset: number,
+  pad: number,
+  len: number,
+  typeId: number,
+  out: CstLeaf[],
+): void {
+  if (ptr <= 0 || ptr + 12 > maxBytePtr) return;
+  const typeFlags = mem32[ptr >>> 2]!;
+  const isLeaf = (typeFlags & AST_FLAG_IS_LEAF_WORD0) !== 0;
+  const firstChild = isLeaf ? 0 : mem32[(ptr + 12) >>> 2]!;
+
+  let hasVisibleChild = false;
+  if (firstChild !== 0) {
+    const ptrStack: number[] = [];
+    const offsetStack: number[] = [];
+    let childPtr = firstChild;
+    let childOffset = rawOffset + pad;
+
+    while (true) {
+      if (childPtr !== 0 && childPtr + 12 <= maxBytePtr) {
+        const cTypeFlags = mem32[childPtr >>> 2]!;
+        const cTypeId = cTypeFlags & 0xffff;
+        const cFlags = cTypeFlags >>> 16;
+        const cIsLeaf = (cFlags & 8192) !== 0;
+        const cIsInvisible = (cFlags & 4) !== 0;
+        const cRawName = syntaxNames[cTypeId] || `node_${cTypeId}`;
+        const cW1 = mem32[(childPtr + 4) >>> 2]!;
+        const cLen = cIsLeaf ? cW1 & 0xfff : cW1;
+        const cPad = cIsLeaf ? (cW1 >>> 12) & 0xfff : mem32[(childPtr + 8) >>> 2]!;
+        const cNext = cIsLeaf ? mem32[(childPtr + 8) >>> 2]! : mem32[(childPtr + 16) >>> 2]!;
+        const cNextOffset = childOffset + cPad + cLen;
+
+        if (cRawName.charCodeAt(0) === 95 /* _ */ || cIsInvisible) {
+          if (cNext !== 0) {
+            ptrStack.push(cNext);
+            offsetStack.push(cNextOffset);
+          }
+          childPtr = cIsLeaf ? 0 : mem32[(childPtr + 12) >>> 2]!;
+          childOffset = childOffset + cPad;
+          continue;
+        }
+
+        hasVisibleChild = true;
+        collectCstLeavesMem32(
+          tree,
+          mem32,
+          maxBytePtr,
+          syntaxNames,
+          enc,
+          encDiv,
+          childPtr,
+          childOffset,
+          cPad,
+          cLen,
+          cTypeId,
+          out,
+        );
+        childOffset = cNextOffset;
+        childPtr = cNext;
+      } else {
+        if (ptrStack.length === 0) break;
+        childPtr = ptrStack.pop()!;
+        childOffset = offsetStack.pop()!;
+      }
+    }
+  }
+
+  if (!hasVisibleChild) {
+    const start = encDiv === 1 ? rawOffset + pad : Math.floor((rawOffset + pad) / encDiv);
+    const end = encDiv === 1 ? rawOffset + pad + len : Math.floor((rawOffset + pad + len) / encDiv);
+    if (end > start) {
+      let typeName = typeId === 0 ? "ERROR" : syntaxNames[typeId] || `node_${typeId}`;
+      if (typeName.startsWith("T_")) typeName = typeName.substring(2);
+      const text =
+        tree.sourceCode && enc !== 3 && enc !== 4
+          ? tree.sourceCode.substring(start, end)
+          : extractLinearNodeText(tree, rawOffset, pad, len);
+      out.push({
+        type: typeName,
+        text,
+        start,
+        end,
+      });
+    }
+  }
+}
+
+function collectCstLeavesUncached(node: SysmlCstNode, out: CstLeaf[]): CstLeaf[] {
+  if (
+    typeof node.ptr === "number" &&
+    node.ptr > 0 &&
+    node.tree?.mem32 &&
+    node.tree?.facade?.syntaxNames &&
+    !(node as { _cachedChildren?: unknown })._cachedChildren
+  ) {
+    const tree = node.tree;
+    const mem32 = tree.mem32!;
+    const maxBytePtr = mem32.length * 4;
+    if (node.ptr + 12 <= maxBytePtr) {
+      const facade = tree.facade as {
+        getInputEncoding?(): number;
+        isCharOffsetKernel?(): boolean;
+        syntaxNames?: string[];
+      };
+      const enc = facade.getInputEncoding ? facade.getInputEncoding() : (tree._encoding ?? 1);
+      const encMult = (tree as { _encMult?: number })._encMult;
+      const encDiv =
+        typeof encMult === "number"
+          ? encMult
+          : facade.isCharOffsetKernel?.()
+            ? 1
+            : enc === 1 || enc === 2
+              ? 2
+              : enc === 3 || enc === 4
+                ? 4
+                : 1;
+      const typeFlags = mem32[node.ptr >>> 2]!;
+      const isLeaf = (typeFlags & AST_FLAG_IS_LEAF_WORD0) !== 0;
+      const typeId = node.typeId ?? typeFlags & 0xffff;
+      const { len: rawLen, pad: rawPad } = readCstLenAndPad(mem32, node.ptr, isLeaf);
+      const pad = node._cachedPad ?? rawPad;
+      const len = node._cachedLen ?? rawLen;
+      const rawOffset = node._startOffset ?? 0;
+      collectCstLeavesMem32(
+        tree,
+        mem32,
+        maxBytePtr,
+        facade.syntaxNames!,
+        enc,
+        encDiv,
+        node.ptr,
+        rawOffset,
+        pad,
+        len,
+        typeId,
+        out,
+      );
+      return out;
+    }
+  }
+
   const children = getCstChildren(node);
   if (children.length === 0) {
     const start = node.startIndex ?? -1;
@@ -442,9 +588,54 @@ export function collectCstLeaves(node: SysmlCstNode | null | undefined, out: Cst
     return out;
   }
   for (const child of children) {
-    collectCstLeaves(child, out);
+    collectCstLeavesUncached(child, out);
   }
   return out;
+}
+
+/**
+ * Collects all non-empty lexical leaf tokens from a SysML v2 CST subtree in source order.
+ * Skips zero-length GLR error-recovery tokens and excludes comments (which the WASM lexer drops).
+ * Memoizes leaf scans on immutable parsed WASM CST `SyntaxNode`s via `WeakMap`.
+ */
+export function collectCstLeaves(node: SysmlCstNode | null | undefined, out?: CstLeaf[]): CstLeaf[] {
+  if (!node) return out ?? [];
+  const nodePtr = node.ptr;
+  const nodeTree = node.tree;
+  if (typeof nodePtr === "number" && nodePtr > 0 && nodeTree?.mem32 !== undefined) {
+    let cached = cstLeavesNodeCache.get(node);
+    if (!cached) {
+      const startOffset = node.startIndex ?? node.startOffset ?? 0;
+      const ptrMap = cstLeavesTreePtrCache.get(nodeTree);
+      const entry = ptrMap?.get(nodePtr);
+      if (entry && entry.startOffset === startOffset) {
+        cached = entry.leaves;
+        cstLeavesNodeCache.set(node, cached);
+      }
+    }
+    if (!cached) {
+      const collected = collectCstLeavesUncached(node, []);
+      cached = Object.freeze(collected) as CstLeaf[];
+      cstLeavesNodeCache.set(node, cached);
+      let ptrMap = cstLeavesTreePtrCache.get(nodeTree);
+      if (!ptrMap) {
+        ptrMap = new Map();
+        cstLeavesTreePtrCache.set(nodeTree, ptrMap);
+      }
+      const startOffset = node.startIndex ?? node.startOffset ?? 0;
+      if (!ptrMap.has(nodePtr)) {
+        ptrMap.set(nodePtr, { startOffset, leaves: cached });
+      }
+    }
+    if (out === undefined) {
+      return cached;
+    }
+    for (let i = 0; i < cached.length; i++) {
+      out.push(cached[i]!);
+    }
+    return out;
+  }
+  return collectCstLeavesUncached(node, out ?? []);
 }
 
 /**
@@ -590,13 +781,15 @@ function isIdentLeaf(leaf: CstLeaf): boolean {
 }
 
 const LOGICAL_OP_WORDS = new Set(["and", "or", "xor", "implies", "not"]);
+const KERML_OP_WORDS = new Set(["istype", "hastype", "as", "meta"]);
 const NON_IDENT_KEYWORDS = new Set(["if", "then", "else"]);
+const KERML_KEYWORD_IDENTS = new Set(["if", "then", "else", "new", "in", "null"]);
 
 /**
  * Converts WASM GLR parser CST leaf tokens into normalized expression tokens
  * (coalescing decimals, exponents, dotted paths, measurement units, and shorthand operators).
  */
-export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToken[] {
+export function cstLeavesToExprTokens(leaves: readonly CstLeaf[], kermlMode = false): SysmlExprToken[] {
   const tokens: SysmlExprToken[] = [];
   let i = 0;
 
@@ -604,8 +797,8 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
     const leaf = leaves[i]!;
     const text = leaf.text;
 
-    // 1. Strip SI unit brackets following a primary value (`100 [kg]`, `mass [kg]`, `(a + b) [m/s^2]`)
-    if (text === "[" && tokens.length > 0) {
+    // 1. In legacy mode, strip SI unit brackets following a primary value (`100 [kg]`, `mass [kg]`, `(a + b) [m/s^2]`)
+    if (!kermlMode && text === "[" && tokens.length > 0) {
       const prev = tokens[tokens.length - 1]!;
       if (
         prev.type === "number" ||
@@ -621,6 +814,16 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
         }
         continue;
       }
+    }
+
+    // 1b. Range operator `..` before leading-dot float check
+    if (
+      kermlMode &&
+      (text === ".." || (text === "." && leaves[i + 1]?.text === "." && leaf.end === leaves[i + 1]!.start))
+    ) {
+      tokens.push({ type: "op", text: ".." });
+      i += text === ".." ? 1 : 2;
+      continue;
     }
 
     // 2. Double-quoted string literals ONLY (single-quoted `'...'` are SysML v2 unrestricted names)
@@ -668,12 +871,12 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
       const isQuotedIdent = text.startsWith("'") && text.endsWith("'");
       if (!isQuotedIdent) {
         const lower = text.toLowerCase();
-        if (LOGICAL_OP_WORDS.has(lower)) {
+        if (LOGICAL_OP_WORDS.has(lower) || (kermlMode && KERML_OP_WORDS.has(lower))) {
           tokens.push({ type: "op", text: lower });
           i++;
           continue;
         }
-        if (NON_IDENT_KEYWORDS.has(lower)) {
+        if ((kermlMode ? KERML_KEYWORD_IDENTS : NON_IDENT_KEYWORDS).has(lower)) {
           tokens.push({ type: "ident", text: lower });
           i++;
           continue;
@@ -697,7 +900,7 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
       continue;
     }
 
-    // 5. Two-leaf contiguous operator sequences split by GLR recovery (`||`, `&&`, `<>`, `=>`, `->`, `**`)
+    // 5. Two-leaf contiguous operator sequences split by GLR recovery (`||`, `&&`, `<>`, `=>`, `->`, `**`, `@@`, `??`)
     const next = leaves[i + 1];
     if (next && leaf.end === next.start) {
       const pair = text + next.text;
@@ -716,13 +919,23 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
         i += 2;
         continue;
       }
-      if (pair === "=>" || pair === "->") {
+      if (pair === "=>") {
         tokens.push({ type: "op", text: "implies" });
+        i += 2;
+        continue;
+      }
+      if (pair === "->") {
+        tokens.push({ type: "op", text: kermlMode ? "->" : "implies" });
         i += 2;
         continue;
       }
       if (pair === "**") {
         tokens.push({ type: "op", text: "^" });
+        i += 2;
+        continue;
+      }
+      if (kermlMode && (pair === "@@" || pair === "??")) {
+        tokens.push({ type: "op", text: pair });
         i += 2;
         continue;
       }
@@ -734,18 +947,23 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
     }
 
     // 6. Single-leaf multi-char & single-char operators
-    if (text === "&&") {
+    if (text === "&&" || (kermlMode && text === "&")) {
       tokens.push({ type: "op", text: "and" });
       i++;
       continue;
     }
-    if (text === "||") {
+    if (text === "||" || (kermlMode && text === "|")) {
       tokens.push({ type: "op", text: "or" });
       i++;
       continue;
     }
-    if (text === "=>" || text === "->") {
+    if (text === "=>") {
       tokens.push({ type: "op", text: "implies" });
+      i++;
+      continue;
+    }
+    if (text === "->") {
+      tokens.push({ type: "op", text: kermlMode ? "->" : "implies" });
       i++;
       continue;
     }
@@ -754,8 +972,13 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
       i++;
       continue;
     }
-    if (text === "===" || text === "==" || text === "=") {
+    if (text === "===" || text === "==") {
       tokens.push({ type: "op", text: "==" });
+      i++;
+      continue;
+    }
+    if (text === "=") {
+      tokens.push({ type: "op", text: kermlMode ? "=" : "==" });
       i++;
       continue;
     }
@@ -766,6 +989,11 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
     }
     if (text === "!" || text === "~") {
       tokens.push({ type: "op", text: "not" });
+      i++;
+      continue;
+    }
+    if (kermlMode && (text === "@@" || text === "@" || text === "??")) {
+      tokens.push({ type: "op", text });
       i++;
       continue;
     }
@@ -795,7 +1023,8 @@ export function cstLeavesToExprTokens(leaves: readonly CstLeaf[]): SysmlExprToke
       text === ":" ||
       text === ";" ||
       text === "{" ||
-      text === "}"
+      text === "}" ||
+      (kermlMode && (text === "[" || text === "]" || text === "."))
     ) {
       tokens.push({ type: "punct", text });
       i++;
@@ -815,7 +1044,7 @@ const EXPR_WRAP_SUFFIX = "\n);";
 /**
  * Tokenizes a SysML v2 expression string using the native WASM GLR parser (zero regexes).
  */
-export function tokenizeSysmlExpressionCst(exprText: string): SysmlExprToken[] {
+export function tokenizeSysmlExpressionCst(exprText: string, kermlMode = false): SysmlExprToken[] {
   const wrapped = `${EXPR_WRAP_PREFIX}${exprText}${EXPR_WRAP_SUFFIX}`;
   const root = parseSysmlSource(wrapped);
   if (!root) {
@@ -825,7 +1054,7 @@ export function tokenizeSysmlExpressionCst(exprText: string): SysmlExprToken[] {
   const maxOffset = minOffset + exprText.length;
   const allLeaves = collectCstLeaves(root);
   const exprLeaves = allLeaves.filter((l) => l.start >= minOffset && l.end <= maxOffset);
-  return cstLeavesToExprTokens(exprLeaves);
+  return cstLeavesToExprTokens(exprLeaves, kermlMode);
 }
 
 const DECL_START_KEYWORDS = new Set([

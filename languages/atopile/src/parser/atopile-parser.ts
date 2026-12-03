@@ -4,18 +4,19 @@
  * @modelscript/atopile — Indentation-Aware `.ato` Parser & Physical Unit Evaluator.
  */
 
+import { linearLineToText } from "@modelscript/dsl";
 import type {
   AtoAssertion,
   AtoAssignment,
   AtoBlock,
   AtoConnection,
-  AtoDiagnostic,
   AtoFile,
   AtoImport,
   AtoInstance,
   AtoPhysicalValue,
   AtoSpan,
 } from "../types.js";
+import { parseAtopileLinesViaWasm } from "./wasm-loader.js";
 
 const SI_PREFIX: Record<string, number> = {
   f: 1e-15,
@@ -130,46 +131,20 @@ export function parseAtoPhysicalValue(raw: string): AtoPhysicalValue | null {
   };
 }
 
-function stripComment(line: string): string {
-  let inQuote: string | null = null;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
-    if (inQuote) {
-      if (ch === "\\" && i + 1 < line.length) {
-        i++;
-        continue;
-      }
-      if (ch === inQuote) inQuote = null;
-    } else if (ch === '"' || ch === "'") {
-      inQuote = ch;
-    } else if (ch === "#") {
-      return line.slice(0, i);
-    }
-  }
-  return line;
-}
-
 export function parseAtopile(source: string): AtoFile {
   const imports: AtoImport[] = [];
   const blocks: AtoBlock[] = [];
-  const diagnostics: AtoDiagnostic[] = [];
+  const { lines, diagnostics } = parseAtopileLinesViaWasm(source);
 
-  const lines = source.split(/\r?\n/);
   let currentBlock: AtoBlock | null = null;
-  let offset = 0;
 
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    const rawLine = lines[lineIdx]!;
-    const lineStart = offset;
-    const lineEnd = offset + rawLine.length;
-    offset = lineEnd + 1;
-
-    const cleaned = stripComment(rawLine);
-    const trimmed = cleaned.trim();
+  for (let i = 0; i < lines.length; i++) {
+    const entry = lines[i]!;
+    const trimmed = linearLineToText(entry.line);
     if (!trimmed) continue;
 
-    const indent = cleaned.length - cleaned.trimStart().length;
-    const span: AtoSpan = { startOffset: lineStart, endOffset: lineEnd, line: lineIdx + 1 };
+    const { lineStart, lineEnd, indent } = entry;
+    const span: AtoSpan = { startOffset: lineStart, endOffset: lineEnd, line: entry.line.row + 1 };
 
     // Top-level imports
     if (indent === 0) {

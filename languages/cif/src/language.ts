@@ -113,7 +113,7 @@ export const cifLanguage = language({
 
     SignedInt: () => semanticToken("number", /[+-]?\d+/),
     Identifier: () => semanticToken("variable", /[A-Za-z_][A-Za-z0-9_]*/),
-    Comment: () => semanticToken("comment", /\([^)]*\)/),
+    Comment: () => semanticToken("comment", /\((?:[^()]|\([^()]*\))*\)/),
   },
 });
 

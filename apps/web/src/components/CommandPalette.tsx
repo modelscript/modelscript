@@ -272,11 +272,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const { theme, toggleTheme, isOverridden, clearThemeOverride } = useTheme();
   const branding = useInstanceBranding();
   const brandName =
-    !branding.instanceName ||
-    branding.instanceName === "ModelScript" ||
-    branding.instanceName === "ModelScript Network" ||
-    branding.instanceName === "Ansatz" ||
-    branding.instanceName === "Ansatz Network"
+    !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
       ? "ModelScript Network"
       : branding.instanceName;
   const hasIde = useFeatureFlag("heavy_vscode_ide");

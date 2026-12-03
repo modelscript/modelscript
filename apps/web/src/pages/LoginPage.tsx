@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api, { requestPasswordReset } from "../api";
 import { useAuth } from "../AuthContext";
 import BrandMark from "../components/BrandLogo";
@@ -11,6 +11,8 @@ import { usePageTitle } from "../util/title";
 import {
   Card,
   Divider,
+  ErrorBanner,
+  FooterText,
   ForgotPasswordForm,
   LoginForm,
   type LoginMode,
@@ -44,6 +46,8 @@ export default function LoginPage() {
     oidcEnabled?: boolean | undefined;
     airgapEnforced?: boolean | undefined;
     oauthProviders?: string[] | undefined;
+    edition?: "ce" | "ee" | "fe" | undefined;
+    passwordAuthEnabled?: boolean | undefined;
   } | null>(null);
   // Only same-origin relative paths ("/x", not "//evil.com") to avoid open redirects.
   const nextParam = searchParams.get("next");
@@ -152,6 +156,7 @@ export default function LoginPage() {
     authConfig?.oidcEnabled ||
     (!authConfig?.airgapEnforced && authConfig?.oauthProviders && authConfig.oauthProviders.length > 0),
   );
+  const isOAuthOnly = Boolean(authConfig?.edition === "fe" || authConfig?.passwordAuthEnabled === false);
 
   return (
     <PageWrapper>
@@ -188,22 +193,56 @@ export default function LoginPage() {
               airgapEnforced={authConfig?.airgapEnforced}
               oauthProviders={authConfig?.oauthProviders}
             />
-            {hasOAuthButtons && <Divider>or</Divider>}
-            <LoginForm
-              email={email}
-              setEmail={setEmail}
-              password={password}
-              setPassword={setPassword}
-              error={error}
-              loading={loading}
-              onSubmit={handleSubmit}
-              onForgotPassword={() => {
-                setForgotEmail(email);
-                setMode("forgot");
-                setForgotSent(false);
-                setForgotError("");
-              }}
-            />
+            {isOAuthOnly ? (
+              <>
+                {error && (
+                  <ErrorBanner role="alert" aria-live="polite" style={{ marginTop: "12px" }}>
+                    {error}
+                  </ErrorBanner>
+                )}
+                <div
+                  style={{
+                    marginTop: "14px",
+                    padding: "12px 14px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--color-border, rgba(148, 163, 184, 0.25))",
+                    background: "var(--color-canvas-subtle, rgba(148, 163, 184, 0.08))",
+                    fontSize: "13px",
+                    lineHeight: 1.5,
+                    color: "var(--color-text-muted)",
+                  }}
+                >
+                  <strong>Public Commons Mode:</strong> Password login is disabled so zero emails, password hashes, or
+                  private secrets are stored in SQLite. Inspect daily snapshots on{" "}
+                  <Link to="/open-data" style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}>
+                    Open Data
+                  </Link>
+                  .
+                </div>
+                <FooterText>
+                  New here? <Link to="/signup">Sign up with OAuth2</Link>
+                </FooterText>
+              </>
+            ) : (
+              <>
+                {hasOAuthButtons && <Divider>or</Divider>}
+                <LoginForm
+                  email={email}
+                  setEmail={setEmail}
+                  password={password}
+                  setPassword={setPassword}
+                  error={error}
+                  loading={loading}
+                  onSubmit={handleSubmit}
+                  onForgotPassword={() => {
+                    setForgotEmail(email);
+                    setMode("forgot");
+                    setForgotSent(false);
+                    setForgotError("");
+                  }}
+                />
+              </>
+            )}
           </>
         ) : mode === "2fa" ? (
           <TwoFactorForm

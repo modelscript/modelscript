@@ -8,6 +8,7 @@ import { defaultMailer } from "../services/mailer.js";
 import { verifyCaptchaToken } from "../util/captcha.js";
 import { isDisposableEmail } from "../util/email-filter.js";
 import { publicErrorMessage } from "../util/http-error.js";
+import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 
 const WAITLIST_APPLY_SCHEMA = {
   type: "object",
@@ -373,6 +374,12 @@ export function waitlistRouter(database: LibraryDatabase): Router {
       },
     },
     ({ req, res, body, send }) => {
+      if (isPublicDbModeEnabled()) {
+        res.status(403).json({
+          error: "Waitlist submissions are disabled in Public-Database Mode. Use stateless /waitlist/inquiry instead.",
+        });
+        return;
+      }
       try {
         const settings = database.getInstanceSettings();
         if (!settings.waitlistEnabled) {

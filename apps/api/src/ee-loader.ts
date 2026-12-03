@@ -29,6 +29,9 @@ export interface EnterpriseHostContext {
         caeRouter: Router;
         cloudRouter: Router;
         billingRouter: Router;
+        simulateRouter?: Router | undefined;
+        physicsRouter?: Router | undefined;
+        scriptsRouter?: Router | undefined;
       }
     | undefined;
   twins?:
@@ -150,8 +153,8 @@ export function getLoadedEnterpriseModule(): LoadedEnterpriseModule | null {
 }
 
 /**
- * Returns true if the server is currently running in Enterprise Edition (`ee`) mode
- * (`ee/` module is available and `MSX_EDITION` is not set to `"ce"`).
+ * Returns true if the server is currently running in Enterprise Edition (`ee`) or
+ * Flagship Edition (`fe` / `flagship`) mode (`ee/` module is available and `MSX_EDITION` is not `"ce"`).
  */
 export function isEnterpriseEditionActive(): boolean {
   const editionEnv = (process.env["MSX_EDITION"] || "").toLowerCase().trim();
@@ -224,7 +227,11 @@ const CE_UNSUPPORTED_PREFIXES = [
   "/api/v1/auth/oidc",
   "/api/v1/cae",
   "/api/v1/cloud",
+  "/api/v1/hpc",
   "/api/v1/billing",
+  "/api/v1/simulate",
+  "/api/v1/physics",
+  "/api/v1/jobs",
   "/api/v1/cosim",
   "/api/v1/mqtt/participants",
   "/api/v1/historian",

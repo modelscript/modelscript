@@ -5,6 +5,7 @@
 #   export PUBLIC_DOMAIN=models.example.edu
 #   export PUBLIC_URL=https://models.example.edu
 #   export JWT_SECRET=$(openssl rand -hex 32)
+#   export AUDIT_HMAC_SECRET=$(openssl rand -hex 32)
 #   docker compose -f docker-compose.federated.yml up -d
 #
 # Upgrade to a specific release tag:
@@ -90,6 +91,12 @@ services:
       - TRUST_PROXY=true
       - PUBLIC_URL=${PUBLIC_URL:-https://${PUBLIC_DOMAIN:-localhost}}
       - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}
+      - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:?Set AUDIT_HMAC_SECRET to a cryptographically strong secret (e.g., openssl rand -hex 32)}
+      - TOTP_ENCRYPTION_KEY=${TOTP_ENCRYPTION_KEY:-}
+      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-${OAUTH_GITHUB_CLIENT_ID:-}}
+      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-${OAUTH_GITHUB_CLIENT_SECRET:-}}
+      - GITLAB_CLIENT_ID=${GITLAB_CLIENT_ID:-${OAUTH_GITLAB_CLIENT_ID:-}}
+      - GITLAB_CLIENT_SECRET=${GITLAB_CLIENT_SECRET:-${OAUTH_GITLAB_CLIENT_SECRET:-}}
       - DATA_DIR=/app/apps/api/data
       - DB_PATH=/app/apps/api/data/modelscript.db
       - STORAGE_DIR=/app/apps/api/storage

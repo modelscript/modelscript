@@ -69,6 +69,9 @@ interface VerifyArgs {
   equiv?: boolean | undefined;
   eps?: number | undefined;
   closedLoop?: boolean | undefined;
+  ranges?: boolean | undefined;
+  solve?: boolean | undefined;
+  z3?: string | undefined;
 }
 
 export const Verify: CommandModule<{}, VerifyArgs> = {
@@ -286,6 +289,20 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
           "verify closed-loop safety of a Modelica plant coupled with a C/Fortran controller and emit ProofManifest",
         type: "boolean",
         default: false,
+      })
+      .option("ranges", {
+        description: "run exact-rational interval propagation on SysML v2 constraints",
+        type: "boolean",
+        default: false,
+      })
+      .option("solve", {
+        description: "dispatch residual undecided SysML v2 constraints to SMT",
+        type: "boolean",
+        default: false,
+      })
+      .option("z3", {
+        description: "optional path to Z3 binary for SysML v2 residual solving (implies --solve)",
+        type: "string",
       }) as unknown as Argv<VerifyArgs>;
   },
 
@@ -1280,6 +1297,27 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
         console.log(`Verification report written to: ${args.report}`);
       } catch (err) {
         console.error(`Failed to write report to ${args.report}:`, err);
+      }
+    }
+
+    if (args.ranges || args.solve || args.z3 !== undefined) {
+      const hasSysml = paths.some((p) => p.endsWith(".sysml") || p.endsWith(".kerml"));
+      if (hasSysml) {
+        const { createSysML2QueryEngine, verifyModelConstraints } = await import("@modelscript/sysml2");
+        const unifiedSysml = sysmlIndex ? await sysmlIndex.getIndexAsync() : unifiedDb;
+        const qe = createSysML2QueryEngine(unifiedSysml);
+        const sysmlReport = await verifyModelConstraints(qe.toQueryDB(), {
+          ranges: Boolean(args.ranges || args.solve || args.z3 !== undefined),
+          solve: Boolean(args.solve || args.z3 !== undefined),
+          backend: args.z3 !== undefined ? "z3" : "in-process",
+          ...(typeof args.z3 === "string" && args.z3.trim().length > 0 ? { z3Path: args.z3.trim() } : {}),
+        });
+        console.log(
+          `[SysML v2] ${sysmlReport.satisfiedCount} satisfied, ${sysmlReport.violatedCount} violated, ${sysmlReport.undecidedCount} undecided`,
+        );
+        if (sysmlReport.violatedCount > 0) {
+          process.exitCode = 1;
+        }
       }
     }
 

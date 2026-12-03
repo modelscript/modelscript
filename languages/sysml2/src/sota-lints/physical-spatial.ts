@@ -184,8 +184,17 @@ function toHertz(value: number, unit: string): number {
   return value;
 }
 
-function extractControllerSamplingHz(db: QueryDB, sym: SymbolEntry): { fsHz: number; sourceDesc: string } | null {
+function extractControllerSamplingHz(
+  db: QueryDB,
+  sym: SymbolEntry,
+  visited: Set<number> = new Set(),
+): { fsHz: number; sourceDesc: string } | null {
+  if (visited.has(sym.id)) return null;
+
   const inspectSingle = (target: SymbolEntry): { fsHz: number; sourceDesc: string } | null => {
+    if (visited.has(target.id)) return null;
+    visited.add(target.id);
+
     for (const ch of db.childrenOf(target.id)) {
       if (ch.kind !== "Usage") continue;
       let nm = ch.name && ch.name !== "<anonymous>" ? ch.name : "";
@@ -244,7 +253,7 @@ function extractControllerSamplingHz(db: QueryDB, sym: SymbolEntry): { fsHz: num
         ch.ruleName === "ActionUsage" ||
         ch.ruleName === "PerformActionUsage"
       ) {
-        const subHit = extractControllerSamplingHz(db, ch);
+        const subHit = extractControllerSamplingHz(db, ch, visited);
         if (subHit) return subHit;
       }
     }
@@ -255,7 +264,7 @@ function extractControllerSamplingHz(db: QueryDB, sym: SymbolEntry): { fsHz: num
   const direct = inspectSingle(sym);
   if (direct) return direct;
   const tSym = resolveTypeOf(db, sym);
-  if (tSym && isUserWorkspaceSymbol(tSym) && tSym.id !== sym.id) {
+  if (tSym && isUserWorkspaceSymbol(tSym) && tSym.id !== sym.id && !visited.has(tSym.id)) {
     return inspectSingle(tSym);
   }
   return null;

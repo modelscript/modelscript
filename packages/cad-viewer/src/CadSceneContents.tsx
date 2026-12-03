@@ -5,6 +5,7 @@
  */
 
 import type { GdtOverlayPayload, Verification3DOverlayPayload } from "@modelscript/cad";
+import type { Ensemble3DTube, GhostPoseSample } from "@modelscript/simulate";
 import { ContactShadows, GizmoHelper, GizmoViewport, Grid, OrbitControls } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useXR } from "@react-three/xr";
@@ -35,6 +36,7 @@ import {
 } from "./camera-tour";
 import { CfdDomainGizmo } from "./CfdDomainGizmo";
 import { DynamicClearanceVector } from "./DynamicClearanceVector";
+import { EnsembleGhostAssembly } from "./EnsembleGhostAssembly";
 import {
   Gdt3dOverlay,
   HeroStudioEnvironment,
@@ -55,7 +57,7 @@ import {
   stepSmoothZoomLog,
 } from "./smooth-wheel-zoom";
 import { VtkRenderer, type VtkColormapId, type VtkProbePoint, type VtkSlicePlane } from "./VtkRenderer";
-import type { WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
+import type { EnsembleTubeColorMode, WamTrajectoryWaypoint } from "./zonotope-3d-geometry";
 import type { LinearConstraintSpec, ZonotopePendingOverride, ZonotopeWorkbenchState } from "./zonotope-workbench-state";
 import { ZonotopeCadOverlay } from "./ZonotopeCadOverlay";
 
@@ -141,6 +143,13 @@ export interface SceneContentsProps {
   onTourStopChange?: ((stopIndex: number) => void) | undefined;
   onTourFinish?: (() => void) | undefined;
   onUserCameraInteract?: (() => void) | undefined;
+  ensembleTubes?: Ensemble3DTube[] | undefined;
+  ensembleTubeColorMode?: EnsembleTubeColorMode | undefined;
+  ghostPoseSamples?: GhostPoseSample[] | undefined;
+  ensembleStates?: string[] | undefined;
+  showEnsembleTubes?: boolean | undefined;
+  showGhostPoses?: boolean | undefined;
+  onSelectEnsembleTime?: ((time: number) => void) | undefined;
 }
 
 const CAD_CAMERA_SYNC_EVENT = "msnet:cad-camera-sync";
@@ -233,6 +242,13 @@ export function SceneContents({
   onTourStopChange,
   onTourFinish,
   onUserCameraInteract,
+  ensembleTubes,
+  ensembleTubeColorMode = "robustness",
+  ghostPoseSamples,
+  ensembleStates,
+  showEnsembleTubes = true,
+  showGhostPoses = true,
+  onSelectEnsembleTime,
 }: SceneContentsProps) {
   const { gl, scene, camera, size, invalidate } = useThree();
   const controlsRef = useRef<React.ComponentRef<typeof OrbitControls>>(null);
@@ -808,6 +824,27 @@ export function SceneContents({
         Object.entries(verificationOverlay.flowpipes).map(([key, segments]) => (
           <ReachabilityTubeOverlay key={`flowpipe_${key}`} segments={segments} />
         ))}
+
+      {showEnsembleTubes &&
+        ensembleTubes?.map((tube) => (
+          <ReachabilityTubeOverlay
+            key={`ensemble_tube_${tube.frameId}`}
+            ensembleTube={tube}
+            colorMode={ensembleTubeColorMode}
+            animationController={animationController}
+            onSelectTime={onSelectEnsembleTime}
+          />
+        ))}
+
+      {showGhostPoses && ghostPoseSamples && ghostPoseSamples.length > 0 && (
+        <EnsembleGhostAssembly
+          components={components}
+          ghostPoseSamples={ghostPoseSamples}
+          states={ensembleStates}
+          animationController={animationController}
+          visible={showGhostPoses}
+        />
+      )}
 
       {verificationOverlay?.clearanceHistory && (
         <DynamicClearanceVector

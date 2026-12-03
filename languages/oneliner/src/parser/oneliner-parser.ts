@@ -4,6 +4,7 @@
  * ASPEN OneLiner / CAPE Short-Circuit (.dxt / .olx) Data Exchange Parser.
  */
 
+import { linearLineToCommaFields, linearLineToText } from "@modelscript/dsl";
 import type {
   OneLinerBranch,
   OneLinerBus,
@@ -14,6 +15,7 @@ import type {
   OneLinerOvercurrentRelay,
   TocCurveFamily,
 } from "../types.js";
+import { parseOneLinerJsonValue, parseOneLinerLinearLines } from "./wasm-loader.js";
 
 type SectionType = "NONE" | "CASE" | "BUS" | "LINE" | "MUTUAL" | "GENERATOR" | "RELAY_OVERCURRENT" | "RELAY_DISTANCE";
 
@@ -33,7 +35,7 @@ export function parseOneLiner(content: string): OneLinerCase {
 }
 
 export function parseOneLinerDxt(text: string): OneLinerCase {
-  const lines = text.split(/\r?\n/);
+  const lines = parseOneLinerLinearLines(text);
 
   let title = "OneLiner_Case";
   let baseMva = 100.0;
@@ -49,10 +51,9 @@ export function parseOneLinerDxt(text: string): OneLinerCase {
   let currentSection: SectionType = "NONE";
 
   for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i]!.trim();
-    if (raw.length === 0 || raw.startsWith("//") || raw.startsWith(";") || raw.startsWith("#")) {
-      continue;
-    }
+    const lineObj = lines[i]!;
+    const raw = linearLineToText(lineObj);
+    if (raw.length === 0) continue;
 
     // Section headers
     if (raw.startsWith("[") && raw.endsWith("]")) {
@@ -68,8 +69,8 @@ export function parseOneLinerDxt(text: string): OneLinerCase {
       continue;
     }
 
-    // Comma or whitespace separated tokens
-    const tokens = raw.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map((t) => stripQuotes(t));
+    // Comma separated tokens from WASM linear CST
+    const tokens = linearLineToCommaFields(lineObj).map((t) => stripQuotes(t));
 
     switch (currentSection) {
       case "CASE": {
@@ -240,7 +241,7 @@ export function parseOneLinerDxt(text: string): OneLinerCase {
 }
 
 export function parseOneLinerJson(jsonText: string): OneLinerCase {
-  const data = JSON.parse(jsonText);
+  const data = parseOneLinerJsonValue(jsonText) as Partial<OneLinerCase>;
   return {
     title: data.title || "OneLiner_Case",
     baseMva: data.baseMva || 100.0,

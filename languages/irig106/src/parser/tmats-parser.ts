@@ -14,6 +14,7 @@ import type {
   TmatsPcmFormatGroup,
   TmatsTransmissionGroup,
 } from "../types.js";
+import { extractIrig106LinesViaWasm } from "./wasm-loader.js";
 
 /**
  * Computes the bit length of a TMATS sync pattern string (binary or hex).
@@ -91,17 +92,9 @@ export function parseIrig106(source: string): TmatsModel {
   const conversions = new Map<number, TmatsConversionGroup>();
   const pairSetMap = new Map<string, { raw?: number; eu?: number }>();
 
-  const lines = source.split(/\r?\n/);
-  let offset = 0;
+  const lines = extractIrig106LinesViaWasm(source);
 
-  for (let i = 0; i < lines.length; i++) {
-    const rawLine = lines[i]!;
-    const lineNum = i + 1;
-    const lineStart = offset;
-    const lineEnd = offset + rawLine.length;
-    // Advance offset by line length + newline (1 char; exact enough for LF, or handle CRLF)
-    offset = lineEnd + (source[lineEnd] === "\r" && source[lineEnd + 1] === "\n" ? 2 : 1);
-
+  for (const { lineNum, rawLine, lineStart, lineEnd } of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
 
