@@ -311,25 +311,22 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 999px;
-  color: #0284c7;
-  background: color-mix(in srgb, var(--vp-c-bg-soft) 90%, transparent);
-  border: 1px solid color-mix(in srgb, #0284c7 30%, var(--vp-c-divider));
-  box-shadow: 0 1px 3px rgba(2, 6, 23, 0.08);
+  border-radius: 8px;
+  color: #38bdf8;
+  background-color: transparent;
   transition:
     transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
-    border-color 0.18s ease,
-    color 0.18s ease,
-    background-color 0.18s ease,
-    box-shadow 0.18s ease;
+    color 0.2s ease,
+    background-color 0.2s ease;
 }
 
 .studio-nav-icon:hover {
-  transform: translateY(-1px);
-  color: #0369a1;
-  border-color: color-mix(in srgb, #0284c7 60%, var(--vp-c-divider));
-  background: color-mix(in srgb, #0284c7 10%, var(--vp-c-bg-elv));
-  box-shadow: 0 4px 12px -4px rgba(2, 132, 199, 0.35);
+  transform: scale(1.12);
+  color: #38bdf8;
+  background-color: color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
 }
 
 .studio-nav-icon:focus-visible {
@@ -558,20 +555,6 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-html.dark .studio-nav-icon {
-  color: #38bdf8;
-  background: rgba(15, 23, 42, 0.72);
-  border-color: rgba(56, 189, 248, 0.34);
-  box-shadow: 0 2px 10px -4px rgba(56, 189, 248, 0.3);
-}
-
-html.dark .studio-nav-icon:hover {
-  color: #7dd3fc;
-  border-color: rgba(56, 189, 248, 0.65);
-  background: rgba(56, 189, 248, 0.14);
-  box-shadow: 0 4px 14px -4px rgba(56, 189, 248, 0.45);
-}
-
 html.dark .editor-tooltip {
   background: #0b1120;
   color: #f8fafc;

@@ -84,8 +84,8 @@ describe("Sidebar Navigation Structure & Workbench Placement", () => {
       "WorkbenchCtaButtons must render ModelScript Studio button linking to /studio",
     );
     assert.ok(
-      workbenchCtasContent.includes("linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%)"),
-      "ModelScript Editor button must match the docs hero primary gradient",
+      workbenchCtasContent.includes("var(--surface-row-hover)"),
+      "Workbench rows must use the shared hover background token",
     );
   });
 });

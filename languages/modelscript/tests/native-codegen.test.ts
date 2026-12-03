@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { ModelScriptCompiler } from "../src/index.js";
 
 test("Phase 6: Standalone Platform Native Binaries", async (t) => {
+  const wasm2cCheck = spawnSync("wasm2c", ["--version"], { stdio: "ignore" });
+  if (wasm2cCheck.error && (wasm2cCheck.error as NodeJS.ErrnoException).code === "ENOENT") {
+    t.skip("wasm2c not installed in this environment");
+    return;
+  }
+
   const compiler = new ModelScriptCompiler();
   await compiler.init();
 

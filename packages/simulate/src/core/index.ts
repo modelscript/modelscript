@@ -21,6 +21,7 @@ export * from "./register-solve-backends.js";
 export * from "./simulate-arena.js";
 export * from "./simulation.js";
 export * from "./solver-options.js";
+export * from "./sound-reachability-ensemble.js";
 export * from "./stl_monitor.js";
 export * from "./torch-autograd-bridge.js";
 export * from "./vmap-arena.js";

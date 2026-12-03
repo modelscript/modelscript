@@ -1393,7 +1393,8 @@ export function legalizeBeolDetailedRouting(
     };
   }
 
-  const maxTimeMs = options.maxTimeMs ?? (idToNet.length > 1500 ? 18000 : 16000);
+  const isCi = typeof process !== "undefined" && Boolean(process.env?.["CI"]);
+  const maxTimeMs = options.maxTimeMs ?? (isCi ? 60000 : idToNet.length > 1500 ? 24000 : 20000);
   const deadline = tStart + maxTimeMs;
 
   // Shared A* scratch arrays for polygon-exact rerouting

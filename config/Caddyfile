@@ -1,6 +1,12 @@
 # Caddy configuration for ModelScript ({$DOCS_DOMAIN:modelscript.org}) & ModelScript Network ({$PUBLIC_DOMAIN:modelscript.net})
 # Automatically provisions and renews Let's Encrypt / ZeroSSL TLS certificates
 
+{
+    servers {
+        trusted_proxies static private_ranges
+    }
+}
+
 # Canonical 301 redirects from www. subdomains to apex domains
 www.{$DOCS_DOMAIN:modelscript.org} {
     header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"

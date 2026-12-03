@@ -31,6 +31,7 @@ import {
   type SweepState,
 } from "../SimulationParameters";
 import TreeWidget from "../Tree";
+import { computePrimaryActionLabel } from "../util/ensemble-helpers";
 import { getFileIconPath } from "../util/file-icons";
 import type { Translations } from "../util/i18n";
 import type { DiagramNode } from "../util/lsp-bridge";
@@ -1566,7 +1567,7 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
               )}
               <div className="p-3" style={{ display: "flex", gap: 8, flexShrink: 0 }}>
                 <Button variant="primary" block onClick={onSimulate} disabled={isSimulating}>
-                  {isAmpl ? (isSimulating ? "Optimizing…" : "Optimize") : isSimulating ? "Simulating…" : "Simulate"}
+                  {computePrimaryActionLabel(ensembleConfig, sweepState, isSimulating, isAmpl)}
                 </Button>
                 {isCaeComputeEnabled && (
                   <Button

@@ -456,6 +456,9 @@ export const LogoutPage: React.FC = () => {
   const { theme, toggleTheme } = useTheme();
   const brandName = branding.instanceName || "ModelScript Network";
   const hasRepos = useFeatureFlag("git_repositories");
+  const hasExplore = useFeatureFlag("explore_page");
+  const continueTarget = hasExplore ? "/explore" : "/packages";
+  const continueLabel = hasExplore ? "Continue to Explore" : "Browse Packages";
 
   // If a signed-in user navigates directly to /logout, sign them out immediately.
   useEffect(() => {
@@ -464,7 +467,7 @@ export const LogoutPage: React.FC = () => {
     }
   }, [user, logout]);
 
-  // Keyboard shortcut: press E to jump to Explore
+  // Keyboard shortcut: press E to jump to Explore (or Packages when Explore is disabled)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
@@ -477,19 +480,19 @@ export const LogoutPage: React.FC = () => {
       if (e.key === "e" || e.key === "E") {
         e.preventDefault();
         clearJustLoggedOut();
-        navigate("/explore");
+        navigate(continueTarget);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [navigate, clearJustLoggedOut]);
+  }, [navigate, clearJustLoggedOut, continueTarget]);
 
   const loginHref = lastLoggedOutUser?.email ? `/login?email=${encodeURIComponent(lastLoggedOutUser.email)}` : "/login";
 
   return (
     <PageShell data-testid="logout-confirmation-page">
       <TopBar>
-        <BrandLink to="/explore" onClick={() => clearJustLoggedOut()}>
+        <BrandLink to={continueTarget} onClick={() => clearJustLoggedOut()}>
           <BrandMark
             size={34}
             logoUrl={branding.brandLogoUrl}
@@ -558,12 +561,12 @@ export const LogoutPage: React.FC = () => {
 
           <ActionContainer>
             <PrimaryExploreButton
-              to="/explore"
+              to={continueTarget}
               data-testid="logout-explore-button"
               onClick={() => clearJustLoggedOut()}
             >
               <TelescopeIcon size={16} />
-              <span>Continue to Explore</span>
+              <span>{continueLabel}</span>
               <ArrowRightIcon size={15} />
             </PrimaryExploreButton>
 
@@ -586,8 +589,8 @@ export const LogoutPage: React.FC = () => {
       </MainStage>
 
       <FooterBar>
-        <Link to="/explore" onClick={() => clearJustLoggedOut()}>
-          Explore {brandName}
+        <Link to={continueTarget} onClick={() => clearJustLoggedOut()}>
+          {hasExplore ? `Explore ${brandName}` : "Packages"}
         </Link>
         {hasRepos && (
           <>

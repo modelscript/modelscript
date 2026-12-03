@@ -6,7 +6,7 @@ import { Button, Label, Text, Truncate } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import { getDiagramUrl, getIconUrl } from "../../../api";
-import { resolveTypeTargetUrl } from "../../../components/classTreeUtils";
+import { formatClassKindLabel, resolveTypeTargetUrl } from "../../../components/classTreeUtils";
 import InvertedSvg from "../../../components/InvertedSvg";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import {
@@ -141,7 +141,7 @@ export const ClassRightSidebar: React.FC<ClassRightSidebarProps> = ({
                 <span
                   style={{ fontSize: "11px", fontFamily: "var(--font-mono, monospace)", textTransform: "uppercase" }}
                 >
-                  {cls.classKind} · {className.split(".").pop()}
+                  {formatClassKindLabel(cls.classKind)} · {className.split(".").pop()}
                 </span>
               </Box>
             }
@@ -160,7 +160,7 @@ export const ClassRightSidebar: React.FC<ClassRightSidebarProps> = ({
           <DetailLabel>Kind</DetailLabel>
           <DetailValue>
             <Label variant="accent" style={{ fontSize: 11 }}>
-              {cls.classKind}
+              {formatClassKindLabel(cls.classKind)}
             </Label>
           </DetailValue>
         </DetailRow>

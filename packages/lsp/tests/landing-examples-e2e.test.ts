@@ -75,9 +75,9 @@ function getAvailableRamGiB(): number {
 function computeSafeWorkerCount(): { workers: number; cpus: number; availGiB: number } {
   const cpus = os.cpus().length;
   const availGiB = getAvailableRamGiB();
-  // Reserve 6 GiB system headroom (0B swap on host); budget ~3.5 GiB per Node/WASM worker (2560 MB V8 heap + WASM linear memory).
-  const usableGiB = Math.max(0, availGiB - 6);
-  const byRam = Math.max(1, Math.floor(usableGiB / 3.5));
+  // Reserve 3 GiB system headroom; budget ~2.5 GiB per Node/WASM worker (2048 MB V8 heap + WASM linear memory).
+  const usableGiB = Math.max(0, availGiB - 3);
+  const byRam = Math.max(1, Math.floor(usableGiB / 2.5));
   const byCpu = Math.max(1, Math.min(cpus - 1, 3));
   return { workers: Math.max(1, Math.min(byRam, byCpu)), cpus, availGiB };
 }
@@ -88,7 +88,7 @@ function runShardWorker(shardIdx: number, shardCount: number): Promise<ShardResu
   return new Promise((resolve, reject) => {
     const child = spawn(
       process.execPath,
-      ["--max-old-space-size=2560", "--import", "tsx", workerPath, String(shardIdx), String(shardCount)],
+      ["--max-old-space-size=2048", "--import", "tsx", workerPath, String(shardIdx), String(shardCount)],
       { cwd: lspPkgDir, stdio: ["ignore", "pipe", "pipe"] },
     );
     let stdout = "";

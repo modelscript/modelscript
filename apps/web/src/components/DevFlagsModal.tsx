@@ -222,10 +222,35 @@ const FLAG_METADATA: Record<string, FlagMetadata> = {
     description:
       "Enable the 'Link 3D CAD Geometry to Simulation Variables' modal and selection ribbon action inside the 3D CAD Viewer.",
   },
+  live_sim: {
+    title: "Live Debounced Simulation",
+    category: "Simulation",
+    description: "Show the Live Sim (350ms) auto-rerun toggle in Simulation Parameters.",
+  },
   feeds_page: {
     title: "External RSS Feeds Page",
     category: "Community & Federation",
     description: "External RSS/Atom feed subscriptions and reader view (/feeds).",
+  },
+  explore_page: {
+    title: "Explore Page & Sidebar Button",
+    category: "Community & Federation",
+    description: "Show the Explore navigation button in the left sidebar and enable the /explore page.",
+  },
+  right_panel_join: {
+    title: "Right Panel: Join ModelScript",
+    category: "Community & Federation",
+    description: "Show the Join ModelScript sign-up/sign-in card in the right sidebar for guests.",
+  },
+  right_panel_topics: {
+    title: "Right Panel: Topics",
+    category: "Community & Federation",
+    description: "Show the Topics (Trending Topics) panel in the right sidebar.",
+  },
+  right_panel_who_to_follow: {
+    title: "Right Panel: Who to Follow",
+    category: "Community & Federation",
+    description: "Show the Who to Follow suggested users panel in the right sidebar.",
   },
   ...LANGUAGE_FLAG_METADATA,
 };

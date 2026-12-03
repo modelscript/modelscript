@@ -29,6 +29,7 @@ import { useEditorFeatureFlag } from "../../../host";
 import Spinner from "../../../internal/Spinner";
 import { CadPartIcon } from "../../ComponentList";
 import type { DiagramDataProp } from "../../Diagram";
+import { selectVisibleEnsembleTubes } from "../../util/ensemble-helpers";
 import type { DiagramNode, EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
 import { EditorView } from "../types";
 import { cadComponentsToRotundaParts, PcbVrFootprintEditorOverlay } from "./PcbVrFootprintEditorOverlay";
@@ -363,6 +364,12 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   const [showEnsembleTubes, setShowEnsembleTubes] = useState(true);
   const [showGhostPoses, setShowGhostPoses] = useState(true);
   const [ensembleTubeColorMode, setEnsembleTubeColorMode] = useState<EnsembleTubeColorMode>("robustness");
+  const [selectedEnsembleFrameId, setSelectedEnsembleFrameId] = useState<string>("auto");
+
+  const visibleEnsembleTubes = useMemo(
+    () => selectVisibleEnsembleTubes(ensembleResult?.tubes3D, selectedEnsembleFrameId, selectedComponent),
+    [ensembleResult?.tubes3D, selectedEnsembleFrameId, selectedComponent],
+  );
 
   const isKiCadPcbSource = dialect === "kicad" && editorValue.trimStart().startsWith("(kicad_pcb");
 
@@ -520,7 +527,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
               onScadParamChange={onScadParamChange}
               onScadExport={onScadExport}
               onScadReset={onScadReset}
-              ensembleTubes={ensembleResult?.tubes3D}
+              ensembleTubes={visibleEnsembleTubes}
               ensembleTubeColorMode={ensembleTubeColorMode}
               ghostPoseSamples={ensembleResult?.ghostPoseSamples}
               ensembleStates={ensembleResult?.states}
@@ -623,6 +630,31 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     <option value="robustness">Safety</option>
                     <option value="spread">Spread</option>
                     <option value="time">Time</option>
+                  </select>
+                )}
+                {showEnsembleTubes && ensembleResult.tubes3D && ensembleResult.tubes3D.length > 1 && (
+                  <select
+                    aria-label="3D Tracked Body"
+                    value={selectedEnsembleFrameId}
+                    onChange={(e) => setSelectedEnsembleFrameId(e.target.value)}
+                    style={{
+                      height: 20,
+                      maxWidth: 130,
+                      fontSize: 10.5,
+                      borderRadius: 999,
+                      border: "1px solid rgba(128,128,128,0.3)",
+                      background: "transparent",
+                      color: "inherit",
+                      padding: "0 6px",
+                    }}
+                  >
+                    <option value="auto">Auto ({ensembleResult.tubes3D.length > 2 ? "Tip" : "All"})</option>
+                    <option value="all">All ({ensembleResult.tubes3D.length})</option>
+                    {ensembleResult.tubes3D.map((t) => (
+                      <option key={t.frameId} value={t.frameId}>
+                        {t.bodyName}
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>

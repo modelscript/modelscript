@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { LockIcon, TelescopeIcon } from "@primer/octicons-react";
+import { LockIcon, PackageIcon, TelescopeIcon } from "@primer/octicons-react";
 import React from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../AuthContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { EmptyState } from "./EmptyState";
 
@@ -20,6 +21,7 @@ export interface RequireAuthProps {
  */
 export const RequireAuth: React.FC<RequireAuthProps> = ({ feature, children }) => {
   const { user, isLoading, justLoggedOut } = useAuth();
+  const hasExplore = useFeatureFlag("explore_page");
   const branding = useInstanceBranding();
   const brandName = branding.instanceName || "ModelScript Network";
   const location = useLocation();
@@ -44,9 +46,9 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({ feature, children }) =
           <Link className="ms-btn ms-btn-secondary" to="/signup">
             Create account
           </Link>
-          <Link className="ms-btn ms-btn-quiet" to="/explore">
-            <TelescopeIcon size={14} />
-            Explore
+          <Link className="ms-btn ms-btn-quiet" to={hasExplore ? "/explore" : "/packages"}>
+            {hasExplore ? <TelescopeIcon size={14} /> : <PackageIcon size={14} />}
+            {hasExplore ? "Explore" : "Packages"}
           </Link>
         </>
       }

@@ -13,7 +13,7 @@ import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
 import { getIconUrl } from "../api";
-import type { TreeNode } from "./classTreeUtils";
+import { formatClassKindLabel, type TreeNode } from "./classTreeUtils";
 import InvertedSvg from "./InvertedSvg";
 
 /* ─── styled components ─── */
@@ -62,11 +62,12 @@ export function getKindBadgeStyle(
     .replace(/^owl2-/, "")
     .replace(/^ontology-/, "");
   if (k === "package" || k === "folder" || (!allowClassBadge && k === "class")) return null;
-  switch (k) {
+  const displayLabel = formatClassKindLabel(k);
+  switch (displayLabel) {
     case "class":
       return { bg: "rgba(231, 76, 60, 0.15)", color: "#ef4444", label: "CLASS" };
     case "definedclass":
-    case "defined_class":
+    case "defined class":
       return { bg: "rgba(243, 156, 18, 0.16)", color: "#f59e0b", label: "DEFINED" };
     case "objectproperty":
     case "object-property":
@@ -80,39 +81,78 @@ export function getKindBadgeStyle(
     case "datatype":
       return { bg: "rgba(6, 182, 212, 0.15)", color: "#06b6d4", label: "DATATYPE" };
     case "model":
-      return { bg: "rgba(6, 182, 212, 0.15)", color: "var(--color-accent-cyan, #06b6d4)", label: "MODEL" };
+    case "dyr model":
+    case "dynamic model":
+      return {
+        bg: "rgba(6, 182, 212, 0.15)",
+        color: "var(--color-accent-cyan, #06b6d4)",
+        label: displayLabel.toUpperCase(),
+      };
     case "block":
     case "partdefinition":
     case "partusage":
-      return { bg: "rgba(59, 130, 246, 0.15)", color: "#3b82f6", label: k.startsWith("part") ? "PART" : "BLOCK" };
+    case "part def":
+    case "part":
+      return {
+        bg: "rgba(59, 130, 246, 0.15)",
+        color: "#3b82f6",
+        label: displayLabel.startsWith("part") ? "PART" : "BLOCK",
+      };
+    case "element":
+    case "component":
+    case "device":
+    case "unit op":
+    case "equipment":
+      return {
+        bg: "rgba(59, 130, 246, 0.15)",
+        color: "#3b82f6",
+        label: displayLabel.toUpperCase(),
+      };
     case "connector":
     case "portdefinition":
     case "portusage":
-      return { bg: "rgba(234, 179, 8, 0.15)", color: "#eab308", label: k.startsWith("port") ? "PORT" : "CONNECTOR" };
+    case "port def":
+    case "port":
+      return {
+        bg: "rgba(234, 179, 8, 0.15)",
+        color: "#eab308",
+        label: displayLabel.startsWith("port") ? "PORT" : "CONNECTOR",
+      };
     case "record":
     case "type":
     case "attributedefinition":
+    case "attr def":
+    case "attribute":
       return {
         bg: "rgba(16, 185, 129, 0.15)",
         color: "#10b981",
-        label: k.startsWith("attr") ? "ATTR" : k.toUpperCase(),
+        label: displayLabel.startsWith("attr") ? "ATTR" : displayLabel.toUpperCase(),
       };
     case "function":
     case "algorithm":
     case "actiondefinition":
+    case "action def":
+    case "subroutine":
+    case "module":
       return {
         bg: "rgba(168, 85, 247, 0.15)",
         color: "#c084fc",
-        label: k.startsWith("action") ? "ACTION" : k.toUpperCase(),
+        label: displayLabel.startsWith("action") ? "ACTION" : displayLabel.toUpperCase(),
       };
     case "requirementdefinition":
     case "requirementusage":
-      return { bg: "rgba(244, 63, 94, 0.15)", color: "#f43f5e", label: "REQ" };
+    case "req def":
+    case "protection":
+      return {
+        bg: "rgba(244, 63, 94, 0.15)",
+        color: "#f43f5e",
+        label: displayLabel === "protection" ? "PROTECTION" : "REQ",
+      };
     default:
       return {
         bg: "var(--color-border-glass, rgba(148, 163, 184, 0.14))",
         color: "var(--color-text-muted, #64748b)",
-        label: k.toUpperCase(),
+        label: displayLabel.toUpperCase(),
       };
   }
 }
@@ -213,7 +253,7 @@ export const ClassTreeNode: React.FC<{
               color: badgeStyle.color,
             }}
           >
-            {node.classKind}
+            {badgeStyle.label ?? formatClassKindLabel(node.classKind)}
           </span>
         )}
       </TreeItem>

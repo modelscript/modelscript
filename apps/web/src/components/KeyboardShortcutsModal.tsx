@@ -98,21 +98,36 @@ const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ isOpen,
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasFeeds = useFeatureFlag("feeds_page");
   const hasRepos = useFeatureFlag("git_repositories");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasIde = useFeatureFlag("heavy_vscode_ide");
+  const hasPackages = useFeatureFlag("package_browser");
 
   const filteredShortcuts = React.useMemo(() => {
-    return SHORTCUTS.map((category) => {
+    return SHORTCUTS.filter((category) => {
+      if (category.title === "Social & Post Composer") return hasSocial;
+      if (category.title === "Code Editor & Simulation") return hasEditor;
+      if (category.title === "Editor Workbench") return hasEditor || hasIde;
+      return true;
+    }).map((category) => {
       if (category.title !== "Global Navigation") return category;
       return {
         ...category,
         items: category.items.filter(
           (item) =>
+            (hasSocial || (!item.keys.includes("h") && !item.keys.includes("n") && !item.keys.includes("b"))) &&
+            (hasExplore || !item.keys.includes("e")) &&
+            (hasEditor || (!item.keys.includes("m") && !item.keys.includes("p"))) &&
+            (hasIde || !item.keys.includes("i")) &&
+            (hasPackages || !item.keys.includes("k")) &&
             (hasCae || !item.keys.includes("j")) &&
             (hasFeeds || !item.keys.includes("f")) &&
             (hasRepos || !item.keys.includes("r")),
         ),
       };
     });
-  }, [hasCae, hasFeeds, hasRepos]);
+  }, [hasCae, hasFeeds, hasRepos, hasSocial, hasExplore, hasEditor, hasIde, hasPackages]);
 
   if (!isOpen) return null;
 

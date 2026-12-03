@@ -177,6 +177,7 @@ describe("WebGPU & Unified Ensemble Runner", () => {
     );
 
     assert.equal(res.mode, "reachability");
+    assert.equal(res.numSamples, 3);
     const xBands = res.bands["x"];
     assert.ok(xBands && xBands.length === 2);
     assert.equal(xBands[0]!.semantics, "guaranteed");

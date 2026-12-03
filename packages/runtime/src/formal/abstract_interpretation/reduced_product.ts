@@ -332,7 +332,7 @@ export class ReducedProductState {
       for (const [name, ival] of tightenedEnv.entries()) {
         if (Number.isFinite(ival.low) && Number.isFinite(ival.high) && Math.ceil(ival.low) <= Math.floor(ival.high)) {
           const curKb = tightenedKnownBits.get(name);
-          const refinedKb = curKb.meetWithInterval(ival);
+          const refinedKb = curKb.meetWithInterval(ival, ival.low < 0);
           if (refinedKb.isBottom()) return ReducedProductState.bottom(this.octagon.numVars);
           if (!refinedKb.equals(curKb)) tightenedKnownBits = tightenedKnownBits.set(name, refinedKb);
         }

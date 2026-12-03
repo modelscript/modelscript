@@ -378,8 +378,8 @@ const filteredLanguages = computed(() => {
 }
 
 .search-box input:focus {
-  border-color: var(--vp-c-brand-1);
-  box-shadow: 0 0 0 3px var(--vp-c-brand-soft);
+  border-color: color-mix(in srgb, var(--vp-c-text-2) 45%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
 }
 
 .count-badge {

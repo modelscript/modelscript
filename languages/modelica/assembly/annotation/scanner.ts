@@ -15,9 +15,11 @@ import {
   locByteLen,
   locType,
   locBytes,
+  locStartsWith,
   locFirstChild,
   locNextSibling,
   locMatches,
+  locFindChild,
   locFindDescendant,
 } from "../flattener";
 import {

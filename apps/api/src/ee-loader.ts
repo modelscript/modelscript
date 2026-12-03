@@ -19,6 +19,7 @@ export interface EnterpriseHostContext {
     | {
         organizationsRouter: Router;
         optionalAuthMiddleware: RequestHandler;
+        organizationsFeatureGuard?: RequestHandler | undefined;
       }
     | undefined;
   hpcBilling?:
@@ -32,6 +33,9 @@ export interface EnterpriseHostContext {
         simulateRouter?: Router | undefined;
         physicsRouter?: Router | undefined;
         scriptsRouter?: Router | undefined;
+        simulateFeatureGuard?: RequestHandler | undefined;
+        physicsFeatureGuard?: RequestHandler | undefined;
+        scriptsFeatureGuard?: RequestHandler | undefined;
       }
     | undefined;
   twins?:
@@ -69,6 +73,7 @@ export interface EnterpriseHostContext {
         adminRouter: Router;
         webhooksRouter: Router;
         gitRouter: Router;
+        gitFeatureGuard?: RequestHandler | undefined;
         sparqlFeatureGuard: RequestHandler;
         sparqlRouter: Router;
       }

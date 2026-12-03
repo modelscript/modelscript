@@ -466,6 +466,7 @@ function unifiedDocsPlugin(): Plugin {
 
   let isBuildingDocs = false;
   let pendingRebuild = false;
+  let devServer: import("vite").ViteDevServer | null = null;
 
   const triggerDocsBuild = (_fullBuild: boolean) => {
     if (isBuildingDocs) {
@@ -473,13 +474,16 @@ function unifiedDocsPlugin(): Plugin {
       return;
     }
     isBuildingDocs = true;
-    const child = spawn("pnpm", ["run", "build"], {
+    const child = spawn("pnpm", ["nx", "build", "@modelscript/docs"], {
       cwd: docsWorkspaceDir,
       stdio: "ignore",
       env: { ...process.env, NODE_ENV: "production" },
     });
-    child.on("close", () => {
+    child.on("close", (code) => {
       isBuildingDocs = false;
+      if (code === 0) {
+        devServer?.ws.send({ type: "full-reload" });
+      }
       if (pendingRebuild) {
         pendingRebuild = false;
         triggerDocsBuild(true);
@@ -490,9 +494,10 @@ function unifiedDocsPlugin(): Plugin {
   return {
     name: "unified-docs-portal",
     configureServer(server) {
+      devServer = server;
       if (fs.existsSync(docsWorkspaceDir) && !fs.existsSync(path.join(docsDistDir, "index.html"))) {
         try {
-          execFileSync("pnpm", ["run", "build"], {
+          execFileSync("pnpm", ["nx", "build", "@modelscript/docs"], {
             cwd: docsWorkspaceDir,
             stdio: "inherit",
             env: { ...process.env, NODE_ENV: "production" },

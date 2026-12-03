@@ -70,6 +70,7 @@ export const PackageArtifactsTab: React.FC<PackageArtifactsTabProps> = ({
 }) => {
   const navigate = useNavigate();
   const hasCae = useFeatureFlag("cae_cloud_solver");
+  const hasCadStepViewer = useFeatureFlag("cad_step_viewer");
 
   const countLinkedForArtifact = (artPath: string, displayName?: string) => {
     if (!linkedStudies) return 0;
@@ -245,6 +246,7 @@ export const PackageArtifactsTab: React.FC<PackageArtifactsTabProps> = ({
             }
 
             if (viewerId === "cad-3d-viewer" || av.type === "cad") {
+              if (!hasCadStepViewer) return null;
               return (
                 <div id={`artifact-${av.id}`} key={av.id} style={{ marginBottom: 20 }}>
                   {renderArtifactStudyHeader(av.path, av.type, av.displayName)}

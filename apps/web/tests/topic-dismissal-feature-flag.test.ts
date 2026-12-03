@@ -11,13 +11,17 @@ import { DEFAULT_FRONTEND_FLAGS } from "../src/FeatureFlagContext.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 describe("Trending Topic Dismissal Menu Feature Flag & Auth Gating", () => {
-  it("verifies topic_dismissal is enabled by default in frontend flags", () => {
-    assert.strictEqual(DEFAULT_FRONTEND_FLAGS.topic_dismissal, true, "topic_dismissal must be true by default");
+  it("verifies topic_dismissal is disabled by default in frontend flags for package-only launch", () => {
+    assert.strictEqual(
+      DEFAULT_FRONTEND_FLAGS.topic_dismissal,
+      false,
+      "topic_dismissal must be false by default for package-only launch",
+    );
   });
 
   it("verifies topic_dismissal is defined in backend FEATURE_FLAGS", () => {
     assert.ok(FEATURE_FLAGS.topic_dismissal, "topic_dismissal must be defined in backend feature flags");
-    assert.strictEqual(FEATURE_FLAGS.topic_dismissal.defaultValue, true);
+    assert.strictEqual(FEATURE_FLAGS.topic_dismissal.defaultValue, false);
     assert.strictEqual(FEATURE_FLAGS.topic_dismissal.category, "social");
   });
 

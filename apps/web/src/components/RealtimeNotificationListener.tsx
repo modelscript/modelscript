@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { getNotifications } from "../api";
 import { getCachedNotificationPreferences, getNotificationSettings } from "../api/account";
 import { useAuth } from "../AuthContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { groupNotifications, type NotificationItem } from "../pages/notifications/types";
 import { useToast } from "./ToastContext";
 
@@ -59,6 +60,7 @@ function playNotificationChime(): void {
  */
 export const RealtimeNotificationListener: React.FC = () => {
   const { token, setUnreadCount } = useAuth();
+  const hasSocial = useFeatureFlag("community_social");
   const toast = useToast();
   const navigate = useNavigate();
   const seenIdsRef = useRef<Set<number | string>>(new Set());
@@ -66,7 +68,7 @@ export const RealtimeNotificationListener: React.FC = () => {
   const prefsSyncedRef = useRef(false);
 
   useEffect(() => {
-    if (!token) {
+    if (!token || !hasSocial) {
       seenIdsRef.current.clear();
       initialFetchDoneRef.current = false;
       prefsSyncedRef.current = false;
@@ -205,7 +207,7 @@ export const RealtimeNotificationListener: React.FC = () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [token, setUnreadCount, toast, navigate]);
+  }, [token, hasSocial, setUnreadCount, toast, navigate]);
 
   return null;
 };

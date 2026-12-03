@@ -8,6 +8,7 @@ export interface EnterpriseAdminDevopsRouters {
   adminRouter: Router;
   webhooksRouter: Router;
   gitRouter: Router;
+  gitFeatureGuard?: RequestHandler | undefined;
   sparqlFeatureGuard: RequestHandler;
   sparqlRouter: Router;
 }
@@ -25,13 +26,13 @@ export function mountEnterpriseAdminAndDevops(app: Express, routers: EnterpriseA
 
   app.use("/api/v1/webhooks", requireEnterpriseFeature("plm_connectors"), routers.webhooksRouter);
 
-  app.use("/api/v1/git", requireEnterpriseFeature("plm_connectors"), routers.optionalAuthMiddleware, routers.gitRouter);
-  app.use(
-    "/api/v1/gitlab",
+  const gitGuards: RequestHandler[] = [
     requireEnterpriseFeature("plm_connectors"),
     routers.optionalAuthMiddleware,
-    routers.gitRouter,
-  );
+    ...(routers.gitFeatureGuard ? [routers.gitFeatureGuard] : []),
+  ];
+  app.use("/api/v1/git", ...gitGuards, routers.gitRouter);
+  app.use("/api/v1/gitlab", ...gitGuards, routers.gitRouter);
 
   const sparqlGuards: RequestHandler[] = [
     requireEnterpriseFeature("plm_connectors"),

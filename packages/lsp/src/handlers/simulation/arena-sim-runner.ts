@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { verifyCRoutine } from "@modelscript/c";
 import type { Orchestrator } from "@modelscript/exchange/cosim";
 import { isSecondaryOutputName } from "@modelscript/modelica/factory";
-import type { DAEBuilder } from "@modelscript/runtime";
+import { Interval, type DAEBuilder } from "@modelscript/runtime";
 import { runEnsembleArena, simulateArenaAsync } from "@modelscript/simulate";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LspContext } from "../../lsp-context.js";
+import { inferPolyglotFfiLanguage, WorkspacePolyglotFfiVerifier } from "../../services/polyglot-ffi-verifier.js";
 import { dispatchPolyglotSimulation, type PolyglotSimResult } from "../../services/polyglot-sim-dispatcher.js";
 import { getArenaOutputStringIds, getArenaParameterInfo, getArenaVariableMetadata } from "../../utils/arena-utils.js";
 import { tryRunStandaloneDomainSimulation } from "./domain-simulators.js";
@@ -13,6 +15,95 @@ import { buildFmuRegistryForArena } from "./fmu-registry-builder.js";
 import { runProcessCosimulation } from "./process-cosim.js";
 import { flattenTargetClass } from "./target-resolution.js";
 import type { SimSolverOption, SimulateExperimentMeta, SimulateRequestParams, SimulateResponse } from "./types.js";
+
+function buildWorkspaceExternalCallEvaluator(
+  context: LspContext,
+): ((funcName: string, argIntervals: Interval[]) => Interval | null) | undefined {
+  const docEntries = new Map<string, { lang: "c" | "fortran"; text: string }>();
+  const collect = (uri: string, text: string) => {
+    if (!uri || !text || docEntries.has(uri)) return;
+    const lang = inferPolyglotFfiLanguage(uri);
+    if (lang === "c" || lang === "fortran") {
+      docEntries.set(uri, { lang, text });
+    }
+  };
+
+  for (const doc of context.documents?.all?.() ?? []) {
+    collect(doc.uri, doc.getText());
+  }
+  const treeMap = (context.documentManager as { documentTrees?: Map<string, { text?: string }> } | undefined)
+    ?.documentTrees;
+  if (treeMap) {
+    for (const [uri, entry] of treeMap.entries()) {
+      if (typeof entry?.text === "string") collect(uri, entry.text);
+    }
+  }
+  if (docEntries.size === 0) return undefined;
+
+  const verifier = new WorkspacePolyglotFfiVerifier();
+  const cSourcesByFunc = new Map<string, string>();
+  for (const { lang, text } of docEntries.values()) {
+    if (lang === "c") {
+      for (const s of verifier.indexCFile(text)) {
+        cSourcesByFunc.set(s.name, text);
+      }
+    } else {
+      verifier.indexFortranFile(text);
+    }
+  }
+
+  const registry = verifier.getRegistry();
+  const widen = (lo: number, hi: number): Interval =>
+    new Interval(lo - 1e-15 * (1 + Math.abs(lo)), hi + 1e-15 * (1 + Math.abs(hi)));
+
+  return (funcName: string, argIntervals: Interval[]): Interval | null => {
+    const summary = registry.get(funcName) ?? registry.get(funcName.toLowerCase());
+    if (!summary) return null;
+
+    // Check parameter precondition intervals before trusting static summary
+    for (let i = 0; i < summary.params.length; i++) {
+      const reqIv = summary.params[i]?.requiredInterval;
+      const argIv = argIntervals[i];
+      if (reqIv && argIv && (argIv.lo < reqIv.low || argIv.hi > reqIv.high)) {
+        return null;
+      }
+    }
+
+    // Refine C routines on step-specific finite input intervals when source is available
+    const cSource = cSourcesByFunc.get(summary.name) ?? cSourcesByFunc.get(funcName);
+    if (
+      cSource &&
+      argIntervals.length === summary.params.length &&
+      argIntervals.every((iv) => Number.isFinite(iv.lo) && Number.isFinite(iv.hi))
+    ) {
+      try {
+        const inputIntervals: Record<string, { min: number; max: number; low: number; high: number }> = {};
+        for (let i = 0; i < summary.params.length; i++) {
+          const lo = argIntervals[i]!.lo;
+          const hi = argIntervals[i]!.hi;
+          inputIntervals[summary.params[i]!.name] = { min: lo, max: hi, low: lo, high: hi };
+        }
+        const refined = verifyCRoutine(cSource, { inputIntervals }) as {
+          summaries?: {
+            get(name: string): { returnInterval?: { low: number; high: number; isBottom?(): boolean } } | undefined;
+          };
+        };
+        const retIv = refined.summaries?.get(summary.name)?.returnInterval;
+        if (retIv && !retIv.isBottom?.() && Number.isFinite(retIv.low) && Number.isFinite(retIv.high)) {
+          return widen(retIv.low, retIv.high);
+        }
+      } catch {
+        // Fall through to cached static summary below
+      }
+    }
+
+    const r = summary.returnInterval;
+    if (r && !r.isBottom() && Number.isFinite(r.low) && Number.isFinite(r.high)) {
+      return widen(r.low, r.high);
+    }
+    return null;
+  };
+}
 
 function buildPolyglotArenaFallback(
   polyglotLoweredArena: DAEBuilder,
@@ -151,6 +242,8 @@ export async function executeSimulateRequest(
     const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
     const t0 = Date.now();
     if (params.ensembleConfig) {
+      const externalCall =
+        params.ensembleConfig.mode === "reachability" ? buildWorkspaceExternalCallEvaluator(context) : undefined;
       const ensembleResult = await runEnsembleArena(arena, params.ensembleConfig, {
         startTime,
         stopTime,
@@ -164,6 +257,7 @@ export async function executeSimulateRequest(
         parameterOverrides: params.parameterOverrides ? new Map(Object.entries(params.parameterOverrides)) : undefined,
         fmuRegistry,
         fmuLoader,
+        ...(externalCall ? { externalCall } : {}),
       });
 
       const nominalY = ensembleResult.t.map((_, ti) =>

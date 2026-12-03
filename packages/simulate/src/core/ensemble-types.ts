@@ -18,6 +18,18 @@ export type EnsembleSetMethod = "interval" | "affine" | "zonotope";
 
 export type EnsembleBackendKind = "webgpu" | "wasm" | "cpu";
 
+export type EnsembleVerificationVerdict = "proven" | "violated" | "inconclusive";
+
+export type EnsembleVerificationMethod =
+  "zonotope-dae" | "cpz-hybrid" | "filippov-dae" | "interval-dae" | "falsification";
+
+export interface EnsembleVerificationStatus {
+  verdict: EnsembleVerificationVerdict;
+  method: EnsembleVerificationMethod;
+  certified: boolean;
+  reason?: string | undefined;
+}
+
 export interface EnsembleParameterSpec {
   /** Model parameter or initial-state variable name. */
   name: string;
@@ -176,4 +188,6 @@ export interface EnsembleResult {
   ghostPoseSamples?: GhostPoseSample[] | undefined;
   /** Legacy 1D deterministic sweep compatibility array when mode === "deterministic". */
   sweepResults?: { value: number; y: number[][] }[] | undefined;
+  /** Formal verification verdict and proof engine metadata when mode === "reachability". */
+  verificationStatus?: EnsembleVerificationStatus | undefined;
 }

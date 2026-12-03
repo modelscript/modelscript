@@ -137,7 +137,7 @@ const server = app.listen(port, () => {
     console.log(
       `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
     );
-    console.log(`└── Engine:     170 Polyglot Languages & WebAssembly Linear DAE Arena`);
+    console.log(`└── Engine:     174 Polyglot Languages & WebAssembly Linear DAE Arena`);
     console.log(`========================================================================`);
   } else {
     console.log(`▲ ModelScript Network API Server (powered by ModelScript)`);
@@ -147,17 +147,38 @@ const server = app.listen(port, () => {
       `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
     );
     console.log(`├── Endpoints:  REST (/api/v1), GraphQL (/graphql), SPARQL (/sparql)`);
-    console.log(`└── Engine:     170 Polyglot Languages & WebAssembly Linear DAE Arena`);
+    console.log(`└── Engine:     174 Polyglot Languages & WebAssembly Linear DAE Arena`);
   }
 });
 
 // ── WebSocket streaming ──
 
 const database = app.locals["database"] as import("./database.js").LibraryDatabase | undefined;
-server.on("upgrade", (_req, socket) => {
+const featureFlagService = app.locals["featureFlagService"] as
+  import("./services/feature-flag-service.js").FeatureFlagService | undefined;
+server.on("upgrade", (req, socket) => {
   if (database && database.isOpen() && database.getMaintenanceState().mode === "lockdown") {
     socket.write("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 120\r\nConnection: close\r\n\r\n");
     socket.destroy();
+    return;
+  }
+
+  if (featureFlagService) {
+    const reqPath = (req.url || "").split("?")[0] || "";
+    let requiredFlag: string | null = null;
+    if (reqPath.startsWith("/api/v1/cosim/stream")) {
+      requiredFlag = "cosim_mqtt";
+    } else if (
+      reqPath.startsWith("/api/v1/collab/stream") ||
+      reqPath.startsWith("/api/v1/collab/ws") ||
+      reqPath.startsWith("/api/v1/canvas/stream")
+    ) {
+      requiredFlag = "modelscript_editor";
+    }
+    if (requiredFlag && !featureFlagService.isEnabled(requiredFlag)) {
+      socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+    }
   }
 });
 

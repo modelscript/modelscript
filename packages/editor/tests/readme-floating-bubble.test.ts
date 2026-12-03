@@ -5,6 +5,14 @@ import { describe, it } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  computeTourPopoverPosition,
+  DEFAULT_EDITOR_TOUR_STEPS,
+  DEFAULT_EMBED_TOUR_STEPS,
+  DEFAULT_SANDBOX_TOUR_STEPS,
+  detectDefaultTourSteps,
+  resolveVisibleTourSteps,
+} from "../src/workbench/panels/EditorFeatureTour.js";
+import {
   extractReadmeH1Title,
   findProjectReadme,
   isReadmeFileName,
@@ -66,8 +74,8 @@ describe("ReadmeFloatingBubble helpers", () => {
     assert.equal(extractReadmeH1Title("", "Fallback"), "Fallback");
   });
 
-  it("renders collapsed H1 title in normal font and hides when README is active", () => {
-    const html = renderToStaticMarkup(
+  it("renders expanded by default with README & Feature Tour buttons, and supports collapsed mode", () => {
+    const htmlExpandedDefault = renderToStaticMarkup(
       React.createElement(ReadmeFloatingBubble, {
         projectFiles: {
           "RoboticArmMultiBody.mo": "model RoboticArmMultiBody end RoboticArmMultiBody;",
@@ -77,12 +85,37 @@ describe("ReadmeFloatingBubble helpers", () => {
         dialect: "modelica",
         colorMode: "dark",
         onOpenReadme: () => {},
+        onStartTour: () => {},
       }),
     );
-    assert.ok(html.includes('data-testid="readme-floating-bubble"'));
-    assert.ok(html.includes("2-DOF MultiBody Robotic Arm"));
-    assert.ok(html.includes("font-weight:400"));
-    assert.ok(!html.includes("Detailed description."));
+    assert.ok(htmlExpandedDefault.includes('data-testid="readme-floating-bubble"'));
+    assert.ok(htmlExpandedDefault.includes('data-expanded="true"'));
+    assert.ok(htmlExpandedDefault.includes("2-DOF MultiBody Robotic Arm"));
+    assert.ok(htmlExpandedDefault.includes("font-weight:400"));
+    assert.ok(htmlExpandedDefault.includes('data-testid="readme-bubble-body"'));
+    assert.ok(htmlExpandedDefault.includes("Detailed description."));
+    assert.ok(htmlExpandedDefault.includes('data-testid="readme-bubble-open-tab"'));
+    assert.ok(htmlExpandedDefault.includes('data-testid="readme-bubble-tour"'));
+    assert.ok(!htmlExpandedDefault.includes('data-testid="readme-bubble-tour-icon"'));
+
+    const htmlCollapsed = renderToStaticMarkup(
+      React.createElement(ReadmeFloatingBubble, {
+        projectFiles: {
+          "RoboticArmMultiBody.mo": "model RoboticArmMultiBody end RoboticArmMultiBody;",
+          "README.md": "# 2-DOF MultiBody Robotic Arm\n\nDetailed description.",
+        },
+        activeFileName: "RoboticArmMultiBody.mo",
+        dialect: "modelica",
+        colorMode: "light",
+        defaultExpanded: false,
+        onOpenReadme: () => {},
+        onStartTour: () => {},
+      }),
+    );
+    assert.ok(htmlCollapsed.includes('data-expanded="false"'));
+    assert.ok(!htmlCollapsed.includes('data-testid="readme-bubble-body"'));
+    assert.ok(!htmlCollapsed.includes("Detailed description."));
+    assert.ok(htmlCollapsed.includes('data-testid="readme-bubble-tour-icon"'));
 
     const hiddenWhenActive = renderToStaticMarkup(
       React.createElement(ReadmeFloatingBubble, {
@@ -97,5 +130,36 @@ describe("ReadmeFloatingBubble helpers", () => {
       }),
     );
     assert.equal(hiddenWhenActive, "");
+  });
+});
+
+describe("EditorFeatureTour helpers", () => {
+  it("provides non-empty default step catalogs and SSR-safe DOM resolution", () => {
+    assert.ok(DEFAULT_SANDBOX_TOUR_STEPS.length >= 4);
+    assert.ok(DEFAULT_EDITOR_TOUR_STEPS.length >= 3);
+    assert.ok(DEFAULT_EMBED_TOUR_STEPS.length >= 2);
+
+    assert.deepEqual(resolveVisibleTourSteps(DEFAULT_SANDBOX_TOUR_STEPS, undefined), []);
+    assert.deepEqual(detectDefaultTourSteps(false, undefined), DEFAULT_EDITOR_TOUR_STEPS);
+    assert.deepEqual(detectDefaultTourSteps(true, undefined), DEFAULT_EMBED_TOUR_STEPS);
+  });
+
+  it("clamps and flips popover position near viewport edges", () => {
+    const viewport = { width: 1000, height: 700 };
+    const popoverSize = { width: 320, height: 180 };
+
+    // Near bottom edge -> flips from bottom to top
+    const bottomTarget = { top: 610, left: 400, width: 120, height: 40, right: 520, bottom: 650 };
+    const flippedUp = computeTourPopoverPosition(bottomTarget, viewport, popoverSize, "bottom");
+    assert.equal(flippedUp.placement, "top");
+    assert.ok(flippedUp.top <= bottomTarget.top - popoverSize.height);
+    assert.ok(flippedUp.top >= 12);
+
+    // Near right edge -> clamps left within viewport
+    const rightTarget = { top: 100, left: 900, width: 80, height: 32, right: 980, bottom: 132 };
+    const clampedRight = computeTourPopoverPosition(rightTarget, viewport, popoverSize, "bottom");
+    assert.equal(clampedRight.placement, "bottom");
+    assert.ok(clampedRight.left + popoverSize.width <= viewport.width - 12);
+    assert.ok(clampedRight.left >= 12);
   });
 });

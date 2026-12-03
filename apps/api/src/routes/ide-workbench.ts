@@ -33,11 +33,29 @@ const NO_CACHE_MIDDLEWARE: express.RequestHandler = (_req, res, next) => {
  * Creates the Express router serving the integrated VS Code Web IDE workbench,
  * extension assets, WebLLM model weights, user language registry, and GitHub API proxy.
  */
-export function ideWorkbenchRouter(database?: LibraryDatabase): express.Router {
+export function ideWorkbenchRouter(database?: LibraryDatabase, featureGuard?: express.RequestHandler): express.Router {
   const router = express.Router();
+  const guard: express.RequestHandler = featureGuard ?? ((_req, _res, next) => next());
   const { ideRoot, vscodeWebDir, modelscriptExtDir, githubFsExtDir, modelsDir } = resolveIdeAssetPaths();
   const gitVault = new LocalGitVaultService();
   const registryEvents = new UserLanguageRegistryEventBus();
+
+  router.use(
+    [
+      "/vscode-static",
+      "/static/devextensions",
+      "/lsp",
+      "/static/extensions/github-fs",
+      "/api/models",
+      "/api/github",
+      "/api/languages/user",
+      "/vscode/workbench",
+      "/github.com",
+      "/gitlab.com",
+      "/modelscript.net",
+    ],
+    guard,
+  );
 
   // COOP / COEP & CORP headers for VS Code Web SharedArrayBuffer and worker isolation
   router.use((req, res, next) => {

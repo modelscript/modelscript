@@ -38,6 +38,7 @@ import {
   PBox,
   propagatePBoxArena,
   RegionDecomposer,
+  scalarizeArena,
   SemanticTheoryCoordinator,
   SosBarrierSynthesizer,
   VerificationRunner,
@@ -66,7 +67,18 @@ import {
 } from "../uq/index.js";
 import { B2BEquivalenceVerifier, type B2BVerificationResult } from "./b2b-verifier.js";
 
-function createFlowpipeCleanArena(src: DAEBuilder): DAEBuilder {
+export function createFlowpipeCleanArena(rawSrc: DAEBuilder): DAEBuilder {
+  let hasArrayOrFor = false;
+  for (let e = 0; e < rawSrc.eqCount; e++) {
+    if (rawSrc.isEqRemoved(e)) continue;
+    const ek = rawSrc.getEqKind(e);
+    if (ek === EqKind.Array || ek === EqKind.For) {
+      hasArrayOrFor = true;
+      break;
+    }
+  }
+  const src = hasArrayOrFor ? scalarizeArena(rawSrc, true) : rawSrc;
+
   let needsFilter = false;
   for (let v = 0; v < src.varCount && !needsFilter; v++) {
     if (src.isVarRemoved(v)) needsFilter = true;
@@ -79,43 +91,105 @@ function createFlowpipeCleanArena(src: DAEBuilder): DAEBuilder {
   const modelLabel = (src.nameId >= 0 ? src.interner.resolve(src.nameId) : undefined) || src.description || "Model";
   const dst = new DAEBuilder(modelLabel);
   const exprMap = new Map<number, number>();
+  const visiting = new Set<number>();
   const cloneExpr = (id: number): number => {
-    if (id < 0) return -1;
+    if (id < 0 || id >= src.exprCount) return -1;
     const hit = exprMap.get(id);
     if (hit !== undefined) return hit;
-    const k = src.getExprKind(id);
-    const d1 = src.getExprData1(id);
-    const l = src.getExprLeft(id);
-    const r = src.getExprRight(id);
-    let nd1 = d1;
-    let nl = l;
-    let nr = r;
-    if (k === ExprKind.Name || k === ExprKind.StringLiteral || k === ExprKind.PartialFunc) {
-      nd1 = dst.interner.intern(src.interner.resolve(d1) ?? "");
-    } else if (k === ExprKind.Der || k === ExprKind.Pre) {
-      nd1 = cloneExpr(d1);
-    } else if (k === ExprKind.Binary || k === ExprKind.Unary || k === ExprKind.Negate) {
-      nl = cloneExpr(l);
-      if (k === ExprKind.Binary) nr = cloneExpr(r);
-    } else if (k === ExprKind.IfElse) {
-      nd1 = cloneExpr(d1);
-      nl = cloneExpr(l);
-      nr = cloneExpr(r);
-    } else if (k === ExprKind.Call) {
-      nd1 = dst.interner.intern(src.interner.resolve(d1) ?? "");
-      nl = cloneExpr(l);
+    if (visiting.has(id)) return -1;
+    visiting.add(id);
+    try {
+      const k = src.getExprKind(id);
+      const d1 = src.getExprData1(id);
+      const l = src.getExprLeft(id);
+      const r = src.getExprRight(id);
+      let res: number;
+
+      if (k === ExprKind.Name || k === ExprKind.StringLiteral) {
+        const nd1 = dst.interner.intern(src.interner.resolve(d1) ?? "");
+        res = dst.addExpression(k, nd1, l, r);
+      } else if (k === ExprKind.RealLiteral) {
+        res = dst.addRealLiteral(src.getExprRealValue?.(id) ?? 0);
+      } else if (k === ExprKind.EnumLiteral) {
+        res = dst.addEnumLiteral(d1, src.interner.resolve(l) ?? "");
+      } else if (k === ExprKind.Der || k === ExprKind.Pre) {
+        res = dst.addExpression(k, cloneExpr(d1), l, r);
+      } else if (k === ExprKind.Binary || k === ExprKind.Unary || k === ExprKind.Negate) {
+        const nl = cloneExpr(l);
+        const nr = k === ExprKind.Binary ? cloneExpr(r) : r;
+        res = dst.addExpression(k, d1, nl, nr);
+      } else if (k === ExprKind.IfElse) {
+        const nd1 = cloneExpr(d1);
+        const nl = cloneExpr(l);
+        const nr = cloneExpr(r);
+        res = dst.addExpression(k, nd1, nl, nr);
+      } else if (k === ExprKind.Range) {
+        const nd1 = cloneExpr(d1);
+        const nl = l >= 0 ? cloneExpr(l) : -1;
+        const nr = cloneExpr(r);
+        res = dst.addExpression(k, nd1, nl, nr);
+      } else if (k === ExprKind.Delay) {
+        const nl = cloneExpr(l);
+        const nr = cloneExpr(r);
+        res = dst.addExpression(k, d1, nl, nr);
+      } else if (k === ExprKind.Call) {
+        const argCount = r > 0 ? r : 0;
+        const clonedArgs: number[] = [];
+        for (let i = 0; i < argCount && id + i < src.exprCount; i++) {
+          const rawArg = i === 0 ? l : src.getExprLeft(id + i);
+          clonedArgs.push(rawArg >= 0 ? cloneExpr(rawArg) : -1);
+        }
+        res = dst.addCallExpr(src.interner.resolve(d1) ?? "", clonedArgs);
+      } else if (k === ExprKind.Subscript) {
+        const base = cloneExpr(d1);
+        const subCount = r > 0 ? r : 1;
+        const clonedSubs: number[] = [];
+        for (let i = 0; i < subCount && id + i < src.exprCount; i++) {
+          const rawSub = i === 0 ? l : src.getExprLeft(id + i);
+          if (rawSub >= 0) clonedSubs.push(cloneExpr(rawSub));
+        }
+        res = clonedSubs.length > 0 ? dst.addSubscriptExpr(base, clonedSubs) : base;
+      } else if (k === ExprKind.ArrayCtor || k === ExprKind.Tuple) {
+        const count = d1 > 0 ? d1 : 0;
+        const clonedElems: number[] = [];
+        for (let i = 0; i < count && id + i < src.exprCount; i++) {
+          const rawElem = i === 0 ? l : src.getExprLeft(id + i);
+          clonedElems.push(rawElem >= 0 ? cloneExpr(rawElem) : -1);
+        }
+        res = k === ExprKind.ArrayCtor ? dst.addArrayCtorExpr(clonedElems) : dst.addTupleExpr(clonedElems);
+      } else if (k === ExprKind.PartialFunc) {
+        const argCount = r > 0 ? r : 0;
+        const clonedArgs: number[] = [];
+        for (let i = 0; i < argCount && id + i < src.exprCount; i++) {
+          const rawArg = i === 0 ? l : src.getExprLeft(id + i);
+          clonedArgs.push(rawArg >= 0 ? cloneExpr(rawArg) : -1);
+        }
+        res = dst.addPartialFuncExpr(src.interner.resolve(d1) ?? "", clonedArgs);
+      } else if (k === ExprKind.Comprehension) {
+        const fnName = src.interner.resolve(d1) ?? "";
+        const body = cloneExpr(l);
+        const iterCount = r > 0 ? r : 0;
+        const clonedIters: { name: string; rangeId: number }[] = [];
+        for (let i = 0; i < iterCount && id + 1 + i < src.exprCount; i++) {
+          const varName = src.interner.resolve(src.getExprData1(id + 1 + i)) ?? "";
+          const rangeId = cloneExpr(src.getExprLeft(id + 1 + i));
+          clonedIters.push({ name: varName, rangeId });
+        }
+        res = dst.addComprehensionExpr(fnName, body, clonedIters);
+      } else {
+        res = dst.addExpression(k, d1, l, r);
+      }
+
+      exprMap.set(id, res);
+      return res;
+    } finally {
+      visiting.delete(id);
     }
-    const res =
-      k === ExprKind.RealLiteral
-        ? dst.addRealLiteral(src.getExprRealValue?.(id) ?? 0)
-        : dst.addExpression(k, nd1, nl, nr);
-    exprMap.set(id, res);
-    return res;
   };
 
   for (let v = 0; v < src.varCount; v++) {
     if (src.isVarRemoved(v)) continue;
-    dst.addVariable(
+    const dstIdx = dst.addVariable(
       src.getVarName(v),
       src.getVarType(v),
       src.getVarVariability(v),
@@ -123,6 +197,14 @@ function createFlowpipeCleanArena(src: DAEBuilder): DAEBuilder {
       src.getVarStartValue(v),
       src.getVarFlags(v),
     );
+    const exprId = src.getExplicitVarExpression?.(v);
+    if (exprId !== undefined && exprId >= 0) {
+      dst.setVarExpression(dstIdx, cloneExpr(exprId));
+    }
+    const minId = src.getVarAttrExprId?.(v, "min");
+    if (minId !== undefined && minId >= 0) dst.setVarAttr(dstIdx, "min", cloneExpr(minId));
+    const maxId = src.getVarAttrExprId?.(v, "max");
+    if (maxId !== undefined && maxId >= 0) dst.setVarAttr(dstIdx, "max", cloneExpr(maxId));
   }
   for (let e = 0; e < src.eqCount; e++) {
     if (src.isEqRemoved(e)) continue;
@@ -134,6 +216,36 @@ function createFlowpipeCleanArena(src: DAEBuilder): DAEBuilder {
       const rVar = rhs >= 0 && src.getExprKind(rhs) === ExprKind.Name ? src.lookupVariable(src.getExprData1(rhs)) : -1;
       if (lVar >= 0 && rVar >= 0) {
         dst.addEquation(EqKind.Simple, cloneExpr(lhs), cloneExpr(rhs));
+      }
+      continue;
+    }
+    if (ek === EqKind.If) {
+      const meta = src.getIfEquationMeta(e);
+      const clonedEqIdx = dst.addEquation(ek, cloneExpr(src.getEqLhs(e)), cloneExpr(src.getEqRhs(e)));
+      if (meta) {
+        const cloneBody = (b: {
+          kind: EqKind;
+          lhsExprId: number;
+          rhsExprId: number;
+          auxExprId?: number | undefined;
+        }) => ({
+          kind: b.kind,
+          lhsExprId: cloneExpr(b.lhsExprId),
+          rhsExprId: cloneExpr(b.rhsExprId),
+          ...(b.auxExprId !== undefined && b.auxExprId >= 0 ? { auxExprId: cloneExpr(b.auxExprId) } : {}),
+        });
+        dst.setIfEquationMeta(clonedEqIdx, {
+          conditionExprId: cloneExpr(meta.conditionExprId),
+          thenEquations: meta.thenEquations.map(cloneBody),
+          elseIfClauses: meta.elseIfClauses.map((c) => ({
+            conditionExprId: cloneExpr(c.conditionExprId),
+            bodyEquations: c.bodyEquations.map(cloneBody),
+          })),
+          ...(meta.elseEquations ? { elseEquations: meta.elseEquations.map(cloneBody) } : {}),
+          ...(meta.hasResolvedConnectionQuery !== undefined
+            ? { hasResolvedConnectionQuery: meta.hasResolvedConnectionQuery }
+            : {}),
+        });
       }
       continue;
     }

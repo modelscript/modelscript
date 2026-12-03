@@ -335,11 +335,20 @@ function startHarnessServer(): Promise<{ server: http.Server; baseUrl: string }>
 
 describe("Real Hardware WebGPU GpuResidentNanoTrainer Parity & Throughput", () => {
   it("matches WASM SIMD forward/backward/AdamW numerically and benchmarks 128d batched execution in Chromium WebGPU", async (t) => {
+    if (process.env["CI"] && !fs.existsSync("/dev/dri")) {
+      t.skip("No hardware GPU device (/dev/dri) available on CI runner");
+      return;
+    }
+
     let playwright: typeof import("playwright") | null = null;
     try {
       playwright = await import("playwright");
     } catch {
       t.skip("Playwright not installed");
+      return;
+    }
+    if (!fs.existsSync(playwright.chromium.executablePath()) && !fs.existsSync("/usr/bin/chromium")) {
+      t.skip(`Playwright Chromium binary not installed at ${playwright.chromium.executablePath()}`);
       return;
     }
 

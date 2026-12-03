@@ -632,6 +632,9 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
 }) => {
   const navigate = useNavigate();
   const showQualityScorecard = useFeatureFlag("package_quality_scorecard");
+  const hasIde = useFeatureFlag("heavy_vscode_ide");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasSpaces = useFeatureFlag("spaces_hub");
   const effectiveLatest = latestVersion || (versionList && versionList.length > 0 ? versionList[0] : null);
   const isLatestVersion = Boolean(effectiveLatest && effectiveLatest === version);
 
@@ -720,15 +723,17 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
           </NavLeft>
 
           <ActionToolbar>
-            <OpenIdeButton
-              href={buildVsCodeWorkbenchUrlForPackage(name || "", version)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="Open interactive Studio workspace with this package"
-            >
-              <CodeIcon size={14} />
-              <span>Open in Studio</span>
-            </OpenIdeButton>
+            {hasIde && (
+              <OpenIdeButton
+                href={buildVsCodeWorkbenchUrlForPackage(name || "", version)}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Open interactive Studio workspace with this package"
+              >
+                <CodeIcon size={14} />
+                <span>Open in Studio</span>
+              </OpenIdeButton>
+            )}
 
             {name && version && (
               <ActionBtnLink
@@ -909,7 +914,11 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
               <TitleHeading as="h1">
                 {scopePart ? (
                   <>
-                    <ScopePart to={`/${scopePart.slice(1)}`}>{scopePart}</ScopePart>
+                    {hasSocial || hasSpaces ? (
+                      <ScopePart to={`/${scopePart.slice(1)}`}>{scopePart}</ScopePart>
+                    ) : (
+                      <span>{scopePart}</span>
+                    )}
                     <ScopeSlash>/</ScopeSlash>
                     <NamePart>{namePart}</NamePart>
                   </>
@@ -1040,9 +1049,13 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
               <MetaItem>
                 <span className="dot-sep">•</span>
                 <PeopleIcon size={12} />
-                <Link to={`/${packageOwner}`} style={{ color: "inherit", textDecoration: "none" }}>
-                  @{packageOwner}
-                </Link>
+                {hasSocial || hasSpaces ? (
+                  <Link to={`/${packageOwner}`} style={{ color: "inherit", textDecoration: "none" }}>
+                    @{packageOwner}
+                  </Link>
+                ) : (
+                  <span>@{packageOwner}</span>
+                )}
               </MetaItem>
             )}
             {normalizedHash && (

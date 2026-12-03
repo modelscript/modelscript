@@ -10,6 +10,7 @@ import request from "supertest";
 
 process.env["NODE_ENV"] = "test";
 process.env["FEATURE_FLAG_TEST_STRICT"] = "true";
+process.env["FEATURE_FLAG_COMMUNITY_SOCIAL"] = "true";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";

@@ -41,6 +41,7 @@ import {
   type StudyDefinitionPayload,
 } from "../../../api/compute";
 import { buildClassTree, filterClassTree } from "../../../components/classTreeUtils";
+import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { sortVersionsDescending } from "../../../util/semver";
 import { classifyArtifactDomain, type PolyglotDomain } from "../types";
 
@@ -59,6 +60,7 @@ export function usePackageData(
   treeSearchFilter: string,
   artifactTabDomainFilter: PolyglotDomain,
 ) {
+  const hasCae = useFeatureFlag("cae_cloud_solver");
   const [rootClass, setRootClass] = useState<ClassDetail | null>(null);
   const [classes, setClasses] = useState<ClassSummary[]>([]);
   const [packument, setPackument] = useState<NpmPackument | null>(null);
@@ -119,12 +121,19 @@ export function usePackageData(
         getLibraryDetail(name, version).catch(() => null),
         getPackageCollaborators(name).catch(() => null),
         user ? getPendingPackageTransfers().catch(() => []) : Promise.resolve([]),
-        getLinkedPackageStudies({ package: name, version }).catch(() => ({
-          bundledStudies: [],
-          linkedTemplates: [],
-          compatibleTemplates: [],
-          linkedJobs: [],
-        })),
+        hasCae
+          ? getLinkedPackageStudies({ package: name, version }).catch(() => ({
+              bundledStudies: [],
+              linkedTemplates: [],
+              compatibleTemplates: [],
+              linkedJobs: [],
+            }))
+          : Promise.resolve({
+              bundledStudies: [],
+              linkedTemplates: [],
+              compatibleTemplates: [],
+              linkedJobs: [],
+            }),
         getLibraryVersions(name).catch(() => null),
       ]);
       setRootClass(rootCls);
@@ -150,7 +159,7 @@ export function usePackageData(
     } finally {
       setLoading(false);
     }
-  }, [name, version, rootClassName, user]);
+  }, [name, version, rootClassName, user, hasCae]);
 
   useEffect(() => {
     setLoading(true);

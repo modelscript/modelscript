@@ -7,7 +7,7 @@
   "scripts": {
     "blog:social": "tsx scripts/blog-social-preview.ts",
     "build": "tsx scripts/build-docs.ts",
-    "build:editor": "NODE_ENV=production NODE_OPTIONS='--max-old-space-size=6144' vite build --config vite.editor.config.ts",
+    "build:editor": "NODE_ENV=production NODE_OPTIONS='--max-old-space-size=6144' DOCS_EDITOR_OUT_DIR=${DOCS_EDITOR_OUT_DIR:-.cache/docs-editor} vite build --config vite.editor.config.ts",
     "build:pdf": "tsx scripts/generate-pdf.ts",
     "check": "tsx scripts/gen-cli-data.ts --check && tsx scripts/gen-lint-rules.ts --check && tsx scripts/gen-language-data.ts --check && tsx scripts/gen-language-examples.ts --check && tsx scripts/gen-benchmark-data.ts --check && tsx scripts/gen-mcp-data.ts --check && tsx scripts/gen-llms-txt.ts --check && tsx scripts/gen-og.ts --check && tsx scripts/check-docs.ts && tsx scripts/check-blog.ts",
     "check:blog": "tsx scripts/check-blog.ts",
@@ -65,7 +65,47 @@
   },
   "nx": {
     "targets": {
+      "gen:og": {
+        "cache": true,
+        "inputs": [
+          "{projectRoot}/scripts/gen-og.ts",
+          "{projectRoot}/docs/.vitepress/theme/data/**"
+        ],
+        "outputs": [
+          "{projectRoot}/docs/public/og"
+        ]
+      },
+      "gen:blog-og": {
+        "cache": true,
+        "inputs": [
+          "{projectRoot}/scripts/gen-blog-og.ts",
+          "{projectRoot}/docs/blog/**"
+        ],
+        "outputs": [
+          "{projectRoot}/docs/public/blog/og"
+        ]
+      },
+      "build:editor": {
+        "cache": true,
+        "dependsOn": [
+          "^build"
+        ],
+        "inputs": [
+          "{projectRoot}/vite.editor.config.ts",
+          "{projectRoot}/docs/.vitepress/theme/**",
+          "^production"
+        ],
+        "outputs": [
+          "{projectRoot}/.cache/docs-editor"
+        ]
+      },
       "build": {
+        "dependsOn": [
+          "^build",
+          "gen:og",
+          "gen:blog-og",
+          "build:editor"
+        ],
         "inputs": [
           "production",
           "^production"

@@ -13,8 +13,8 @@ export const SHARED_SOCIAL_LINKS: DefaultTheme.SocialLink[] = [
     link: "https://www.npmjs.com/package/@modelscript/cli",
     ariaLabel: "npm package",
   },
-  { icon: "linkedin", link: "https://www.linkedin.com/company/modelscript", ariaLabel: "ModelScript on LinkedIn" },
   { icon: "x", link: "https://x.com/modelscript", ariaLabel: "ModelScript on X" },
+  { icon: "linkedin", link: "https://www.linkedin.com/company/modelscript", ariaLabel: "ModelScript on LinkedIn" },
 ];
 
 export interface SiteNavOptions {

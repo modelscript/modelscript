@@ -127,7 +127,7 @@ body {
   z-index: -1;
 }
 
-/* Subtle ambient glow on standard documentation pages */
+/* Subtle ambient glow + full-width CAD blueprint grid on documentation pages */
 .VPDoc {
   position: relative;
 }
@@ -135,13 +135,25 @@ body {
 .VPDoc::before {
   content: "";
   position: fixed;
-  top: 0;
-  right: 0;
-  width: 680px;
-  height: 480px;
-  background: radial-gradient(circle at 80% 15%, var(--ms-glow-teal), transparent 68%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 360px, transparent 720px);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.25) 360px, transparent 720px);
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background-image:
+    radial-gradient(ellipse 55% 60% at 72% 35%, var(--ms-glow-cyan), transparent 70%),
+    radial-gradient(ellipse 45% 50% at 22% 22%, var(--ms-glow-indigo), transparent 70%),
+    linear-gradient(var(--ms-grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ms-grid-line) 1px, transparent 1px),
+    linear-gradient(var(--ms-grid-sub) 1px, transparent 1px),
+    linear-gradient(90deg, var(--ms-grid-sub) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    64px 64px,
+    64px 64px,
+    16px 16px,
+    16px 16px;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
   pointer-events: none;
   z-index: 0;
 }

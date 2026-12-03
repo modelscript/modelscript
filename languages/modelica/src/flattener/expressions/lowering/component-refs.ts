@@ -1381,9 +1381,26 @@ export function lowerComponentRefCSTExpression(
             if (hasPkgRestrictionError) {
               const scopeName =
                 (flattener?.currentRootClassId ? db.symbol(flattener.currentRootClassId)?.name : "") ?? "";
+              let refSite: typeof node = node;
+              while (
+                refSite.parent &&
+                refSite.type !== "component_clause" &&
+                refSite.type !== "simple_equation" &&
+                refSite.type !== "equation" &&
+                refSite.type !== "statement"
+              ) {
+                refSite = refSite.parent as typeof node;
+              }
+              const rangeNode =
+                refSite.type === "component_clause" ||
+                refSite.type === "simple_equation" ||
+                refSite.type === "equation" ||
+                refSite.type === "statement"
+                  ? refSite
+                  : node;
               const rangeObj =
-                node.startIndex != null && node.endIndex != null
-                  ? { startOffset: node.startIndex, endOffset: node.endIndex }
+                rangeNode.startIndex != null && rangeNode.endIndex != null
+                  ? { startOffset: rangeNode.startIndex, endOffset: rangeNode.endIndex }
                   : undefined;
               dae.diagnostics.push({
                 severity: "error",

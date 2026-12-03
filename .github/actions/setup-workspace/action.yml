@@ -30,6 +30,10 @@ inputs:
     description: Whether to restore/save the WASM parser cache
     required: false
     default: "true"
+  cache-wasm-save:
+    description: Whether to save the WASM parser cache after the job (set false for shards/consumers to avoid write races)
+    required: false
+    default: "true"
   build-dsl-templates:
     description: Whether to run build:templates for @modelscript/dsl
     required: false
@@ -93,13 +97,13 @@ runs:
         path: .nx/cache
         key: ${{ runner.os }}-nx-${{ inputs.nx-cache-prefix }}-${{ github.sha }}
         restore-keys: |
-          ${{ runner.os }}-nx-build-${{ github.sha }}
           ${{ runner.os }}-nx-prereqs-${{ github.sha }}
+          ${{ runner.os }}-nx-build-${{ github.sha }}
           ${{ runner.os }}-nx-build-
           ${{ runner.os }}-nx-
 
-    - name: Cache WASM Parsers
-      if: inputs.cache-wasm == 'true'
+    - name: Cache WASM Parsers (Read/Write)
+      if: inputs.cache-wasm == 'true' && inputs.cache-wasm-save == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -111,7 +115,24 @@ runs:
           packages/simulate/.cache/**
           packages/dsl/.cache/**
         save-always: true
-        key: ${{ runner.os }}-wasm-${{ hashFiles('packages/dsl/src/**', 'packages/runtime/src/wasm/**', 'packages/runtime/assembly/**', 'languages/*/assembly/**') }}
+        key: ${{ runner.os }}-wasm-${{ hashFiles('packages/dsl/src/**', 'packages/runtime/src/wasm/**', 'packages/runtime/assembly/**', 'languages/*/assembly/**', 'languages/*/src/grammar/**') }}
+        restore-keys: |
+          ${{ runner.os }}-wasm-
+          Linux-wasm-
+
+    - name: Restore WASM Parsers (Read-Only)
+      if: inputs.cache-wasm == 'true' && inputs.cache-wasm-save != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .cache/asc-tests
+          languages/*/.cache
+          languages/*/dist/*.wasm
+          packages/runtime/build/*.wasm
+          packages/simulate/src/wasm/*.wasm
+          packages/simulate/.cache/**
+          packages/dsl/.cache/**
+        key: ${{ runner.os }}-wasm-${{ hashFiles('packages/dsl/src/**', 'packages/runtime/src/wasm/**', 'packages/runtime/assembly/**', 'languages/*/assembly/**', 'languages/*/src/grammar/**') }}
         restore-keys: |
           ${{ runner.os }}-wasm-
           Linux-wasm-

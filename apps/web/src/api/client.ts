@@ -32,14 +32,6 @@ function isPassiveBootProbe(url?: string): boolean {
 }
 
 export function getAdminSudoToken(): string | null {
-  try {
-    if (typeof window !== "undefined" && window.sessionStorage) {
-      const stored = sessionStorage.getItem("modelscript-admin-sudo-token");
-      if (stored) return stored;
-    }
-  } catch {
-    // Ignore storage access errors
-  }
   return inMemorySudoToken;
 }
 
@@ -47,11 +39,7 @@ export function setAdminSudoToken(token: string | null): void {
   inMemorySudoToken = token;
   try {
     if (typeof window !== "undefined" && window.sessionStorage) {
-      if (token) {
-        sessionStorage.setItem("modelscript-admin-sudo-token", token);
-      } else {
-        sessionStorage.removeItem("modelscript-admin-sudo-token");
-      }
+      sessionStorage.removeItem("modelscript-admin-sudo-token");
     }
   } catch {
     // Ignore storage access errors

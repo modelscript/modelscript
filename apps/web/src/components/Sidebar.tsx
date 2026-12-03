@@ -28,6 +28,7 @@ import React from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import { useAuth } from "../AuthContext";
+import { MODELSCRIPT_VERSION } from "../config";
 import { useFeatureFlag } from "../FeatureFlagContext";
 import { useClickOutside } from "../hooks/useClickOutside";
 import { useInstanceBranding } from "../InstanceBrandingContext";
@@ -651,6 +652,31 @@ const PoweredByFooter = styled.a`
   }
 `;
 
+const SidebarLegalFooter = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+
+  a {
+    color: inherit;
+    font-size: inherit;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  @media (max-width: 1280px) {
+    display: none;
+  }
+`;
+
 const ThemeToggleSwitch = styled.button<{ $dragging?: boolean | undefined }>`
   position: relative;
   display: inline-flex;
@@ -979,7 +1005,11 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   const hasSpaceChat = useFeatureFlag("space_chat");
   const hasMlArena = useFeatureFlag("ml_arena");
   const hasFeeds = useFeatureFlag("feeds_page");
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasOpenData = useFeatureFlag("public_open_data");
   const branding = useInstanceBranding();
+  const version = (branding.buildVersion || MODELSCRIPT_VERSION).replace(/^v/i, "");
   const customLogoSrc = theme === "dark" ? branding.brandLogoDarkUrl || branding.brandLogoUrl : branding.brandLogoUrl;
   const docsBase = (branding.docsBaseUrl || "").trim().replace(/\/+$/, "");
   const nodeDomainLabel = React.useMemo(() => {
@@ -992,8 +1022,10 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
 
   // 1. Primary in-shell social / community links
   const communityLinks: SidebarLinkItem[] = [];
-  if (user) communityLinks.push({ to: "/home", icon: HomeIcon, label: "Home" });
-  communityLinks.push({ to: "/explore", icon: SearchIcon, label: "Explore" });
+  if (user && hasSocial) communityLinks.push({ to: "/home", icon: HomeIcon, label: "Home" });
+  if (hasExplore) {
+    communityLinks.push({ to: "/explore", icon: SearchIcon, label: "Explore" });
+  }
   if (hasSpaces) {
     communityLinks.push({ to: "/spaces", icon: OrganizationIcon, label: "Spaces" });
   }
@@ -1001,11 +1033,15 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
     if (hasSpaceChat) {
       communityLinks.push({ to: "/chat", icon: CommentDiscussionIcon, label: "Chat" });
     }
-    communityLinks.push({ to: "/inbox", icon: InboxIcon, label: "Inbox" });
+    if (hasSocial) {
+      communityLinks.push({ to: "/inbox", icon: InboxIcon, label: "Inbox" });
+    }
     if (hasFeeds) {
       communityLinks.push({ to: "/feeds", icon: RssIcon, label: "Feeds" });
     }
-    communityLinks.push({ to: `/@${user.username}`, icon: PersonIcon, label: "Profile" });
+    if (hasSocial) {
+      communityLinks.push({ to: `/@${user.username}`, icon: PersonIcon, label: "Profile" });
+    }
   }
 
   // 2. Primary in-shell registry & engineering hub links
@@ -1112,15 +1148,16 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
       ? "ModelScript Network"
       : branding.instanceName;
 
+  const brandTarget = user ? (hasSocial ? "/home" : "/packages") : hasExplore ? "/explore" : "/packages";
+
   return (
     <SidebarContainer>
       <BrandRow>
         <BrandHeader
-          to={user ? "/home" : "/explore"}
+          to={brandTarget}
           title={branding.instanceTagline || brandDisplayName}
           onClick={() => {
-            const homeTarget = user ? "/home" : "/explore";
-            if (location.pathname === homeTarget) {
+            if (location.pathname === brandTarget) {
               scrollToTop({ smooth: true });
             } else {
               scrollToTop({ smooth: false });
@@ -1161,8 +1198,8 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
       >
         {communityLinks.map((link) => renderLinkItem(link, false))}
 
-        {/* Only show divider between social & registry sections when logged in (multiple community items) */}
-        {user && <SectionDivider />}
+        {/* Only show divider between social & registry sections when both have items */}
+        {communityLinks.length > 0 && registryLinks.length > 0 && <SectionDivider />}
 
         <div
           data-tour-id="tour-registry"
@@ -1171,7 +1208,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
           {registryLinks.map((link) => renderLinkItem(link, false))}
         </div>
 
-        {user && (
+        {user && hasSocial && (
           <Box mt={2} width="100%" px={1} className="post-btn-container">
             <SplitPostButtonContainer className="post-split-btn-group" data-testid="sidebar-split-post-button">
               <SplitPostButtonAction
@@ -1516,6 +1553,24 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
             </ThemeToggleIconSlot>
           </ThemeToggleSwitch>
         </UtilityFooterRow>
+
+        <SidebarLegalFooter>
+          {hasOpenData && (
+            <>
+              <Link to="/open-data">Open Data</Link>
+              <span>·</span>
+            </>
+          )}
+          <Link to="/terms">Terms</Link>
+          <span>·</span>
+          <Link to="/privacy">Privacy</Link>
+          <span>·</span>
+          <Link to="/cookies">Cookies</Link>
+          <span>·</span>
+          <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">
+            ModelScript v{version}
+          </a>
+        </SidebarLegalFooter>
       </FooterSection>
     </SidebarContainer>
   );

@@ -13,6 +13,9 @@ export interface EnterpriseHpcBillingRouters {
   simulateRouter?: Router | undefined;
   physicsRouter?: Router | undefined;
   scriptsRouter?: Router | undefined;
+  simulateFeatureGuard?: RequestHandler | undefined;
+  physicsFeatureGuard?: RequestHandler | undefined;
+  scriptsFeatureGuard?: RequestHandler | undefined;
 }
 
 interface ExpressLayer {
@@ -116,17 +119,33 @@ export function mountEnterpriseHpcAndBilling(app: Express, routers: EnterpriseHp
 
   if (routers.simulateRouter) {
     assertRouterPrefix(routers.simulateRouter, ["/simulate"], "simulateRouter");
-    app.use("/api/v1/simulate", requireEnterpriseFeature("slurm_hpc"));
+    app.use(
+      "/api/v1/simulate",
+      requireEnterpriseFeature("slurm_hpc"),
+      routers.optionalAuthMiddleware,
+      ...(routers.simulateFeatureGuard ? [routers.simulateFeatureGuard] : []),
+    );
     app.use("/api/v1", routers.simulateRouter);
   }
 
   if (routers.physicsRouter) {
     assertRouterPrefix(routers.physicsRouter, ["/physics"], "physicsRouter");
-    app.use("/api/v1/physics", requireEnterpriseFeature("slurm_hpc"));
+    app.use(
+      "/api/v1/physics",
+      requireEnterpriseFeature("slurm_hpc"),
+      routers.optionalAuthMiddleware,
+      ...(routers.physicsFeatureGuard ? [routers.physicsFeatureGuard] : []),
+    );
     app.use("/api/v1", routers.physicsRouter);
   }
 
   if (routers.scriptsRouter) {
-    app.use("/api/v1/jobs", requireEnterpriseFeature("slurm_hpc"), routers.scriptsRouter);
+    app.use(
+      "/api/v1/jobs",
+      requireEnterpriseFeature("slurm_hpc"),
+      routers.optionalAuthMiddleware,
+      ...(routers.scriptsFeatureGuard ? [routers.scriptsFeatureGuard] : []),
+      routers.scriptsRouter,
+    );
   }
 }

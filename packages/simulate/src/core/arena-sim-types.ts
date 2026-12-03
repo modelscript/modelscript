@@ -5,6 +5,7 @@ import type {
   ArenaExecutionBlock,
   DAEBuilder,
   DAEPassManager,
+  Interval,
   LinearSccPlan,
 } from "@modelscript/runtime";
 import type {
@@ -281,4 +282,6 @@ export interface ArenaSimulateOptions {
   microModelica?: boolean | undefined;
   /** When true, skips Pantelides index reduction for systems known to be Index-1. */
   skipPantelides?: boolean | undefined;
+  /** Optional sound external FFI interval evaluator (e.g. synthesized from workspace C/Fortran routines). */
+  externalCall?: ((funcName: string, argIntervals: Interval[]) => Interval | null) | undefined;
 }

@@ -135,6 +135,7 @@ export function runLanguageParserBuild(options) {
     ? path.join(dir, "src", "language.ts")
     : path.join(dir, "language.ts");
   const dslDistPath = path.resolve(dir, "../../packages/dsl/dist/index.js");
+  const dslCodegenDistPath = path.resolve(dir, "../../packages/dsl/dist/codegen");
   const dslSrcTemplatesPath = path.resolve(dir, "../../packages/dsl/src/src-gen/runtime-templates.ts");
   const dslTemplatesPath = fs.existsSync(dslSrcTemplatesPath)
     ? dslSrcTemplatesPath
@@ -172,6 +173,8 @@ export function runLanguageParserBuild(options) {
     }
   }
 
+  const autoGrammarPaths = [path.join(dir, "src", "grammar"), path.join(dir, "src", "grammar.ts")];
+
   function computeInputHash() {
     const hash = crypto.createHash("sha256");
     hash.update(langName);
@@ -179,7 +182,11 @@ export function runLanguageParserBuild(options) {
     hash.update(JSON.stringify(extraAscFlags));
     hashPathInto(hash, languagePath);
     hashPathInto(hash, dslDistPath);
+    hashPathInto(hash, dslCodegenDistPath);
     hashPathInto(hash, dslTemplatesPath);
+    for (const grammarPath of autoGrammarPaths) {
+      hashPathInto(hash, grammarPath);
+    }
     for (const extra of extraWatchFiles) {
       hashPathInto(hash, path.join(dir, extra));
     }
@@ -223,7 +230,10 @@ export function runLanguageParserBuild(options) {
     if (fs.existsSync(cacheHashFile) && fs.existsSync(cacheWasm)) {
       const savedHash = fs.readFileSync(cacheHashFile, "utf-8").trim();
       const cacheStat = fs.statSync(cacheWasm);
-      if (savedHash === currentHash && cacheStat.size > 0) {
+      if (savedHash !== currentHash) {
+        return false;
+      }
+      if (cacheStat.size > 0) {
         if (!fs.existsSync(outWasm) || fs.statSync(outWasm).size === 0) {
           fs.mkdirSync(path.dirname(outWasm), { recursive: true });
           fs.copyFileSync(cacheWasm, outWasm);
@@ -246,7 +256,9 @@ export function runLanguageParserBuild(options) {
     const latestInputTime = Math.max(
       getMaxMtime(languagePath),
       getMaxMtime(dslDistPath),
+      getMaxMtime(dslCodegenDistPath),
       getMaxMtime(dslTemplatesPath),
+      ...autoGrammarPaths.map((gp) => getMaxMtime(gp)),
       ...extraWatchFiles.map((extra) => getMaxMtime(path.join(dir, extra))),
     );
 

@@ -344,6 +344,7 @@ const FAIL_CLOSED_EXPERIMENTAL_FLAGS: ReadonlySet<string> = new Set([
   "digital_thread_explorer",
   "inspector_rtm_contracts",
   "cad_variable_bindings",
+  "live_sim",
 ]);
 
 export function isEnableAllFlagsEnvActive(): boolean {

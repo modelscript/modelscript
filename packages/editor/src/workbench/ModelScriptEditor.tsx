@@ -65,6 +65,12 @@ import {
   useEditorZonotopeState,
 } from "./hooks";
 import { COLLAPSED_DIAGNOSTICS_HEIGHT, EditorDiagnosticsPanel } from "./panels/EditorDiagnosticsPanel";
+import {
+  detectDefaultTourSteps,
+  EditorFeatureTour,
+  resolveVisibleTourSteps,
+  type EditorTourStep,
+} from "./panels/EditorFeatureTour";
 import { EditorFloatingDock } from "./panels/EditorFloatingDock";
 import { EditorLeftSidebar } from "./panels/EditorLeftSidebar";
 import { EditorModals } from "./panels/EditorModals";
@@ -172,8 +178,20 @@ export interface ModelScriptEditorProps {
   trainingStudioContext?: TrainingStudioContextInfo | undefined;
   onZonotopeOverridesChange?:
     ((overrides: ApiHypergraphOverride[], constraints: LinearConstraintSpec[]) => void) | undefined;
+  tourSteps?: EditorTourStep[] | undefined;
+  onStartTour?: (() => void) | undefined;
   /** Fires once the workbench has finished initial LSP setup and loadingProgress reaches 100. */
   onReady?: (() => void) | undefined;
+  /** Optional package registry diagram SVG URL to display when no live AST/CST diagram nodes exist. */
+  registryDiagramUrl?: string | null | undefined;
+  /** Optional package registry class metadata shown alongside the fallback diagram preview. */
+  registryClassMeta?:
+    | {
+        libraryName: string;
+        version: string;
+        className: string;
+      }
+    | undefined;
 }
 
 const isSplit = (v: View) => v === View.SPLIT_COLUMNS || v === View.SPLIT_ROWS;
@@ -373,6 +391,18 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   onReadyRef.current = props.onReady;
   const [isLspReady, setIsLspReady] = useState(false);
   const [isWorkspaceSymbolOpen, setIsWorkspaceSymbolOpen] = useState(false);
+  const [activeTourSteps, setActiveTourSteps] = useState<EditorTourStep[] | null>(null);
+  const handleStartTour = useCallback(() => {
+    if (props.onStartTour) {
+      props.onStartTour();
+      return;
+    }
+    const candidates = props.tourSteps ?? detectDefaultTourSteps(Boolean(props.embed));
+    const visible = resolveVisibleTourSteps(candidates);
+    if (visible.length > 0) {
+      setActiveTourSteps(visible);
+    }
+  }, [props.onStartTour, props.tourSteps, props.embed]);
   const resolvedInitialDialect = props.initialDialect ?? props.initialLanguage;
   const initialLangInfo = getLanguageInfo(resolvedInitialDialect);
   const [dialect, setDialectState] = useState<string>(initialLangInfo.id);
@@ -513,7 +543,6 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
 
     const inferLang = (fileName: string): string => resolveCompanionFileLanguage(fileName, dialect);
-    const isInitialCompanionSync = synced.size === 0;
 
     const syncCompanions = () => {
       for (const [fileName, text] of Object.entries(files)) {
@@ -550,13 +579,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       }
     };
 
-    if (!isInitialCompanionSync) {
-      syncCompanions();
-      return;
-    }
-
-    const timer = setTimeout(syncCompanions, 400);
-    return () => clearTimeout(timer);
+    syncCompanions();
   }, [props.projectFiles, props.activeFileName, embedRootPrefix, dialect, isLspReady]);
 
   useEffect(() => {
@@ -3402,6 +3425,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                         void handleWorkspaceFileDrop(files, { x, y });
                       }}
                       loadingProgress={loadingProgress}
+                      registryDiagramUrl={props.registryDiagramUrl}
+                      registryClassMeta={props.registryClassMeta}
                       onLoadStarterExample={handleLoadStarterExample}
                       isSplitActive={isSplit(view)}
                       canSplit={props.canSplit ?? true}
@@ -4116,6 +4141,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             dialect={dialect}
             colorMode={colorMode}
             embed={Boolean(props.embed)}
+            defaultExpanded={true}
             rightOffset={
               (isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0) +
               (isAiDockedDesktop ? aiPanelWidth + 12 : 0) +
@@ -4128,6 +4154,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                 setView(View.CODE);
               }
             }}
+            onStartTour={handleStartTour}
+          />
+
+          <EditorFeatureTour
+            isOpen={Boolean(activeTourSteps && activeTourSteps.length > 0)}
+            steps={activeTourSteps ?? []}
+            colorMode={colorMode}
+            onClose={() => setActiveTourSteps(null)}
           />
 
           {lspError && (

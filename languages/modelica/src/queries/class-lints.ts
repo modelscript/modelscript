@@ -1607,6 +1607,17 @@ export const classLintQueries: ModelicaQueryHooks = {
             const pSym = resolvePkg(pName);
             const pPrefix = String(getSymbolMeta(pSym)?.["classPrefixes"] ?? "").toLowerCase();
             if (pSym && (pSym.kind === "Package" || pPrefix.includes("package"))) {
+              const pCst = db.cstNode(pSym.id) as SyntaxNode | null;
+              const hasRestrictedSection = (n: SyntaxNode | null): boolean => {
+                if (!n) return false;
+                if (n !== pCst && n.type === "class_definition") return false;
+                if (n.type === "equation_section" || n.type === "algorithm_section") return true;
+                for (const ch of n.children ?? []) {
+                  if (hasRestrictedSection(ch)) return true;
+                }
+                return false;
+              };
+              if (hasRestrictedSection(pCst)) return;
               const cSym = db.childrenOf(pSym.id).find((c) => c.kind === "Component" && c.name === cName);
               if (cSym) {
                 const variab = db.query<string | null>("variability", cSym.id);

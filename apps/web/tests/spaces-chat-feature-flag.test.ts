@@ -58,7 +58,7 @@ describe("Spaces and Chat Feature Flags Gating", () => {
     assert.ok(content.includes('useFeatureFlag("space_chat")'), "App.tsx must evaluate hasSpaceChat flag");
     assert.ok(
       content.includes('path="/spaces"') &&
-        content.includes('hasSpaces ? <SpacesExplorePage /> : <Navigate to="/explore" replace />'),
+        content.includes("hasSpaces ? <SpacesExplorePage /> : <Navigate to={fallbackPath} replace />"),
       "App.tsx must redirect from /spaces when hasSpaces is false",
     );
     assert.ok(

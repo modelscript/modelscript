@@ -97,12 +97,16 @@ export const IntervalDomain: ExprDomain<Interval> = {
   join: (a, b) => new Interval(Math.min(a.lo, b.lo), Math.max(a.hi, b.hi)),
 };
 
-/** Environment supplying values for variables. */
+/** Environment supplying values for variables, simulation time, and external FFI contracts. */
 export interface ArenaEvalEnv<T> {
   /** Value of a variable (by arena index); return `undefined` for TOP. */
   variable(varIdx: number, name: string, exprId?: number): T | undefined;
   /** Value of der(x); `undefined` means unbounded. */
   derivative?: ((varIdx: number, name: string) => T | undefined) | undefined;
+  /** Value of built-in continuous simulation clock `time`. */
+  time?: T | undefined;
+  /** Optional sound interval/contract evaluator for external C/Fortran/workspace routines. */
+  externalCall?: ((funcName: string, argIntervals: Interval[]) => Interval | null) | undefined;
 }
 
 export interface ArenaEvalResult<T> {
@@ -162,7 +166,10 @@ export function evalArenaExpr<T>(
 
       case ExprKind.Name: {
         const { idx, name } = resolveVar(arena, arena.getExprData1(id));
-        if (idx < 0) return top();
+        if (idx < 0) {
+          if (name === "time" && env.time !== undefined) return env.time;
+          return top();
+        }
         return env.variable(idx, name, id) ?? top();
       }
 
@@ -312,11 +319,12 @@ export function evalArenaExpr<T>(
   };
 
   const call = (id: number): T => {
-    const fname = arena.interner.resolve(arena.getExprData1(id))?.toLowerCase() ?? "";
+    const rawFname = arena.interner.resolve(arena.getExprData1(id)) ?? "";
+    const fname = rawFname.toLowerCase();
     const argCount = arena.getExprRight(id);
-    const a0 = go(arena.getExprLeft(id));
+    const a0 = argCount >= 1 ? go(arena.getExprLeft(id)) : top();
     const iv0 = domain.toInterval(a0);
-    const a1 = (): T => go(arena.getExprLeft(id + 1));
+    const a1 = (): T => (argCount >= 2 && id + 1 < arena.exprCount ? go(arena.getExprLeft(id + 1)) : top());
     switch (fname) {
       case "sqrt":
         if (iv0.hi < 0) {
@@ -521,8 +529,20 @@ export function evalArenaExpr<T>(
         if (iv0.lo === 0 && iv0.hi === 0) return domain.constant(0);
         return domain.fromInterval(new Interval(iv0.lo < 0 ? -1 : 0, iv0.hi > 0 ? 1 : 0));
       }
-      default:
+      default: {
+        if (env.externalCall) {
+          const argIvs: Interval[] = [];
+          if (argCount >= 1) argIvs.push(iv0);
+          for (let k = 1; k < argCount && id + k < arena.exprCount; k++) {
+            argIvs.push(domain.toInterval(go(arena.getExprLeft(id + k))));
+          }
+          const extRes = env.externalCall(rawFname, argIvs);
+          if (extRes && !Number.isNaN(extRes.lo) && !Number.isNaN(extRes.hi)) {
+            return domain.fromInterval(extRes);
+          }
+        }
         return top();
+      }
     }
   };
 

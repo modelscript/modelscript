@@ -13,6 +13,7 @@ import { reduceTrajectoriesToEnsemble } from "./ensemble-reduce.js";
 import type { EnsembleConfig, EnsembleParameterSpec, EnsembleResult } from "./ensemble-types.js";
 import { serializeArenaForGPU, type GPUArenaBuffers } from "./gpu-buffers.js";
 import { ArenaSimulator, simulateArenaAsync, type ArenaSimulateOptions } from "./simulate-arena.js";
+import { runSoundReachabilityEnsemble } from "./sound-reachability-ensemble.js";
 import { simulateVmap } from "./vmap-arena.js";
 import { generateWGSL } from "./wgsl-codegen.js";
 
@@ -97,13 +98,22 @@ export function generateEnsembleParameterSamples(arena: DAEBuilder, config: Ense
       return { name: p.name, c, lo: c - r, hi: c + r };
     });
 
-    const out: Record<string, number>[] = [{ ...centerRec }];
+    const seen = new Set<string>();
+    const out: Record<string, number>[] = [];
+    const pushUnique = (rec: Record<string, number>) => {
+      const key = bounds.map((b) => `${b.name}=${rec[b.name]}`).join("|");
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(rec);
+    };
+
+    pushUnique({ ...centerRec });
     // Axial extremes
     for (const b of bounds) {
-      out.push({ ...centerRec, [b.name]: b.lo });
-      out.push({ ...centerRec, [b.name]: b.hi });
+      pushUnique({ ...centerRec, [b.name]: b.lo });
+      pushUnique({ ...centerRec, [b.name]: b.hi });
     }
-    // Vertices (exact 2^d up to 5 dims, or Sobol corner projection above 5 dims)
+    // Vertices (exact 2^d up to 5 dims)
     if (bounds.length <= 5) {
       const totalVerts = 1 << bounds.length;
       for (let mask = 0; mask < totalVerts; mask++) {
@@ -111,7 +121,7 @@ export function generateEnsembleParameterSamples(arena: DAEBuilder, config: Ense
         for (let j = 0; j < bounds.length; j++) {
           rec[bounds[j]!.name] = (mask & (1 << j)) !== 0 ? bounds[j]!.hi : bounds[j]!.lo;
         }
-        out.push(rec);
+        pushUnique(rec);
       }
     }
     return out;
@@ -568,8 +578,23 @@ export async function runEnsembleArena(
     }
   }
 
+  // Formal Set-Based Verification uses validated Zonotope/Filippov DAE reachability instead of sampled corners
+  if (config.mode === "reachability") {
+    return runSoundReachabilityEnsemble(
+      arena,
+      config,
+      simOpts,
+      nominalResult,
+      nominalFlat,
+      startTime,
+      stopTime,
+      dt,
+      tStart,
+    );
+  }
+
   // Try WebGPU batched runner for deterministic / Monte Carlo when enabled
-  if (config.preferGpu !== false && config.mode !== "reachability" && numSamples > 1 && numSteps >= 2) {
+  if (config.preferGpu !== false && numSamples > 1 && numSteps >= 2) {
     const gpuTrajectories = await tryRunWebGpuBatchedEnsemble(
       arena,
       paramSamples,
@@ -667,21 +692,6 @@ export async function runEnsembleArena(
         const prevRow = res.y[Math.max(0, copySteps - 1)] ?? [];
         for (let s = 0; s < numStates; s++) {
           trajectories[dstB + i * numStates + s] = prevRow[s] ?? 0;
-        }
-      }
-    }
-  }
-
-  // For formal set-based reachability, apply modest conservative over-approximation inflation
-  // around the sampled vertex hull when using interval/zonotope enclosure to guard against nonlinear convexity gaps.
-  if (config.mode === "reachability" && numSamples >= 2) {
-    const inflation = config.setMethod === "interval" ? 1.08 : 1.03;
-    for (let tIdx = 0; tIdx < numSteps; tIdx++) {
-      for (let s = 0; s < numStates; s++) {
-        const nom = nominalFlat[tIdx * numStates + s]!;
-        for (let b = 0; b < numSamples; b++) {
-          const idx = b * numSteps * numStates + tIdx * numStates + s;
-          trajectories[idx] = nom + (trajectories[idx]! - nom) * inflation;
         }
       }
     }

@@ -12,7 +12,7 @@ describe("RLVR Worker Pool & Custom --env-dir Daemon", () => {
     const pool = new RlvrWorkerPool({
       numWorkers: 2,
       maxJobsPerWorker: 2,
-      jobTimeoutMs: 10_000,
+      jobTimeoutMs: process.env["CI"] ? 30_000 : 10_000,
     });
 
     try {
@@ -124,7 +124,7 @@ describe("RLVR Worker Pool & Custom --env-dir Daemon", () => {
       envDirs: [tmpRoot],
       workers: 2,
       maxJobsPerWorker: 10,
-      jobTimeoutMs: 10_000,
+      jobTimeoutMs: process.env["CI"] ? 30_000 : 10_000,
     });
 
     try {

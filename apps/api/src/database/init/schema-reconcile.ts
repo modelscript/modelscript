@@ -300,6 +300,30 @@ function reconcileFeatureFlags(db: Database.Database): void {
          AND (allowed_roles = 'admin,beta_tester,user,guest' OR allowed_roles = '' OR allowed_roles IS NULL)`,
     ).run();
 
+    // One-time package-management-only launch lockdown for existing databases
+    const launchLockdownSentinel = db
+      .prepare(`SELECT value FROM instance_settings WHERE key = 'feature_flags_package_launch_v1'`)
+      .get() as { value: string } | undefined;
+    if (!launchLockdownSentinel) {
+      db.prepare(
+        `UPDATE feature_flags
+         SET is_enabled = 0, allowed_roles = 'admin,beta_tester', updated_at = datetime('now')
+         WHERE flag_key IN (
+           'modelica_simulation',
+           'modelscript_editor',
+           'community_social',
+           'cad_step_viewer',
+           'heavy_vscode_ide',
+           'topic_dismissal',
+           'public_open_data'
+         )`,
+      ).run();
+      db.prepare(
+        `INSERT OR IGNORE INTO instance_settings (key, value, updated_at)
+         VALUES ('feature_flags_package_launch_v1', '1', datetime('now'))`,
+      ).run();
+    }
+
     // Remove legacy feature-flag alias rows superseded by canonical flag keys
     db.prepare(
       `DELETE FROM feature_flags

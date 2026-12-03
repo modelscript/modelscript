@@ -15314,6 +15314,206 @@
         "subcommands": []
       },
       {
+        "name": "eval",
+        "specs": [
+          "eval <files..>"
+        ],
+        "aliases": [],
+        "describe": "Evaluate bound SysML v2 / KerML feature values with exact rational arithmetic and SI unit conversions",
+        "positionals": [
+          {
+            "name": "files",
+            "aliases": [],
+            "type": "string",
+            "description": "One or more .sysml / .kerml files",
+            "array": true
+          }
+        ],
+        "options": [
+          {
+            "name": "target",
+            "aliases": [
+              "t"
+            ],
+            "type": "string",
+            "description": "Qualified feature name(s) to evaluate (e.g. Demo::carTotal)",
+            "array": true
+          },
+          {
+            "name": "all",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Evaluate all bound features in the model",
+            "default": true
+          },
+          {
+            "name": "number-format",
+            "aliases": [],
+            "description": "Number display style",
+            "choices": [
+              "exact",
+              "decimal",
+              "approx",
+              "mixed",
+              "parens",
+              "overline",
+              "unicode"
+            ],
+            "default": "exact"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "description": "Output format",
+            "choices": [
+              "terminal",
+              "json"
+            ],
+            "default": "terminal"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "verify",
+        "specs": [
+          "verify <files..>"
+        ],
+        "aliases": [],
+        "describe": "Verify SysML v2 constraints & satisfy claims (3-valued evaluation, --ranges propagation, --solve SMT/Z3)",
+        "positionals": [
+          {
+            "name": "files",
+            "aliases": [],
+            "type": "string",
+            "description": "One or more .sysml / .kerml files",
+            "array": true
+          }
+        ],
+        "options": [
+          {
+            "name": "ranges",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Run exact-rational bidirectional interval propagation",
+            "default": false
+          },
+          {
+            "name": "solve",
+            "aliases": [],
+            "type": "boolean",
+            "description": "Run interval propagation and dispatch residual undecided constraints to SMT",
+            "default": false
+          },
+          {
+            "name": "z3",
+            "aliases": [],
+            "type": "string",
+            "description": "Use external Z3 subprocess (optional path to z3 binary; implies --solve)"
+          },
+          {
+            "name": "timeout",
+            "aliases": [],
+            "type": "number",
+            "description": "Per-query solver timeout in milliseconds",
+            "default": 4000
+          },
+          {
+            "name": "value-units",
+            "aliases": [],
+            "description": "Display unit mode for witnesses and narrowed ranges",
+            "choices": [
+              "si",
+              "as-written"
+            ],
+            "default": "si"
+          },
+          {
+            "name": "number-format",
+            "aliases": [],
+            "description": "Number display style",
+            "choices": [
+              "exact",
+              "decimal",
+              "approx",
+              "mixed",
+              "parens",
+              "overline",
+              "unicode"
+            ],
+            "default": "exact"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "description": "Output format",
+            "choices": [
+              "terminal",
+              "json"
+            ],
+            "default": "terminal"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "query",
+        "specs": [
+          "query <expr> <files..>"
+        ],
+        "aliases": [],
+        "describe": "Evaluate a KerML/SysML v2 model query expression (e.g. 'ownedFeature(Demo::Vehicle)->select { in p; p istype Demo::Wheel }')",
+        "positionals": [
+          {
+            "name": "expr",
+            "aliases": [],
+            "type": "string",
+            "description": "KerML/SysML v2 query expression"
+          },
+          {
+            "name": "files",
+            "aliases": [],
+            "type": "string",
+            "description": "One or more .sysml / .kerml files",
+            "array": true
+          }
+        ],
+        "options": [
+          {
+            "name": "number-format",
+            "aliases": [],
+            "description": "Number display style",
+            "choices": [
+              "exact",
+              "decimal",
+              "approx",
+              "mixed",
+              "parens",
+              "overline",
+              "unicode"
+            ],
+            "default": "exact"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "description": "Output format",
+            "choices": [
+              "terminal",
+              "json"
+            ],
+            "default": "terminal"
+          }
+        ],
+        "subcommands": []
+      },
+      {
         "name": "info",
         "specs": [
           "info <file>"
@@ -15345,6 +15545,57 @@
               "json"
             ],
             "default": "table"
+          }
+        ],
+        "subcommands": []
+      },
+      {
+        "name": "render",
+        "specs": [
+          "render <file>"
+        ],
+        "aliases": [],
+        "describe": "Render a SysML v2 view to Mermaid, Graphviz DOT, PlantUML, D2, or diagram JSON",
+        "positionals": [
+          {
+            "name": "file",
+            "aliases": [],
+            "type": "string",
+            "description": "Path to .sysml or .kerml source file"
+          }
+        ],
+        "options": [
+          {
+            "name": "view",
+            "aliases": [
+              "V"
+            ],
+            "type": "string",
+            "description": "SysML v2 diagram view (BDD, IBD, StateMachine, Activity, UseCase, Requirement, Parametric, Package, All)",
+            "default": "BDD"
+          },
+          {
+            "name": "format",
+            "aliases": [
+              "f"
+            ],
+            "description": "Output diagram format",
+            "choices": [
+              "mermaid",
+              "dot",
+              "plantuml",
+              "d2",
+              "json"
+            ],
+            "default": "mermaid"
+          },
+          {
+            "name": "output",
+            "aliases": [
+              "o"
+            ],
+            "type": "string",
+            "description": "Optional output file path (prints to stdout when omitted)"
           }
         ],
         "subcommands": []
@@ -16965,6 +17216,26 @@
         "type": "boolean",
         "description": "verify closed-loop safety of a Modelica plant coupled with a C/Fortran controller and emit ProofManifest",
         "default": false
+      },
+      {
+        "name": "ranges",
+        "aliases": [],
+        "type": "boolean",
+        "description": "run exact-rational interval propagation on SysML v2 constraints",
+        "default": false
+      },
+      {
+        "name": "solve",
+        "aliases": [],
+        "type": "boolean",
+        "description": "dispatch residual undecided SysML v2 constraints to SMT",
+        "default": false
+      },
+      {
+        "name": "z3",
+        "aliases": [],
+        "type": "string",
+        "description": "optional path to Z3 binary for SysML v2 residual solving (implies --solve)"
       }
     ],
     "subcommands": []

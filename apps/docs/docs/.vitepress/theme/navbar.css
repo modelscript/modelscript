@@ -11,11 +11,18 @@
   --ms-accent-strength: 100%;
 }
 
-.VPNavBar:not(.home.top) .content-body,
-.VPNavBar.has-sidebar .content-body {
+.VPNavBar:not(.home.top),
+.VPNavBar.has-sidebar {
   background: color-mix(in srgb, var(--vp-c-bg) 82%, transparent) !important;
   backdrop-filter: saturate(160%) blur(14px);
   -webkit-backdrop-filter: saturate(160%) blur(14px);
+}
+
+.VPNavBar:not(.home.top) .content-body,
+.VPNavBar.has-sidebar .content-body {
+  background: transparent !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* ───────────────────────── Highlighted 'Open Editor' Pill CTA in Top Navbar ───────────────────────── */
@@ -159,15 +166,15 @@
   }
 
   .DocSearch-Button:hover {
-    border-color: var(--vp-c-brand-1) !important;
+    border-color: color-mix(in srgb, var(--vp-c-text-2) 45%, transparent) !important;
     background-color: var(--vp-c-bg-alt) !important;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--vp-c-brand-1) 25%, transparent) !important;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--vp-c-text-1) 8%, transparent) !important;
   }
 
   .DocSearch-Button:focus-visible {
     outline: none !important;
-    border-color: var(--vp-c-brand-1) !important;
-    box-shadow: var(--ms-focus-ring) !important;
+    border-color: color-mix(in srgb, var(--vp-c-text-2) 45%, transparent) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--vp-c-text-1) 8%, transparent) !important;
   }
 
   .DocSearch-Button-Container {
@@ -209,11 +216,11 @@
 @media (min-width: 1280px) {
   /* Keep visual left-to-right order aligned with VitePress DOM order so keyboard Tab never jumps backwards. */
   .VPNavBar .content-body > .appearance {
-    margin-left: 8px;
+    margin-left: 4px;
   }
 
   .VPNavBar .content-body > .social-links {
-    margin-left: 4px;
+    margin-left: 0;
     margin-right: 0;
   }
 
@@ -235,20 +242,21 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  border: 1px solid transparent;
+  border: none;
   background-color: transparent;
   color: var(--vp-c-text-2);
   cursor: pointer;
   transition:
     color 0.2s ease,
-    background-color 0.2s ease,
-    border-color 0.2s ease !important;
+    background-color 0.2s ease !important;
 }
 
 .VPNavBar .VPNavBarAppearance .VPSwitchAppearance:hover {
   color: var(--vp-c-text-1);
-  background-color: var(--vp-c-bg-soft);
-  border-color: var(--vp-c-divider);
+  background-color: color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
 }
 
 .VPNavBar .VPNavBarAppearance .VPSwitchAppearance:focus-visible {

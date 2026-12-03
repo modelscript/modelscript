@@ -295,9 +295,9 @@ describe("PSCAD Compiler Hardening Remediation", () => {
       <param name="V" value="13.8 [kV]"/>
     </User>
     <User defn="master:peswitch" id="pe1" x="180" y="180">
-      <Port name="N2" pos="180,180" kind="electrical" dim="1"/>
-      <Port name="N1" pos="216,180" kind="electrical" dim="1"/>
-      <Port name="G" pos="180,144" kind="signal" dim="1"/>
+      <Port name="N2" pos="0,0" kind="electrical" dim="1"/>
+      <Port name="N1" pos="36,0" kind="electrical" dim="1"/>
+      <Port name="G" pos="0,-36" kind="signal" dim="1"/>
       <param name="Type" value="4"/>
       <param name="RON" value="0.02"/>
       <param name="ROFF" value="1e5"/>
@@ -307,7 +307,7 @@ describe("PSCAD Compiler Hardening Remediation", () => {
       <param name="RS" value="100"/>
     </User>
     <User defn="master:timerdefn" id="tm1" x="180" y="108">
-      <Port name="Out" pos="180,144" kind="signal" dim="1"/>
+      <Port name="Out" pos="0,36" kind="signal" dim="1"/>
       <param name="T0" value="0.01"/>
       <param name="T1" value="0.05"/>
     </User>

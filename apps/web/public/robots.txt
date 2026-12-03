@@ -1,7 +1,14 @@
 User-agent: *
 Allow: /
 Disallow: /admin
+Disallow: /api/
+Disallow: /login
+Disallow: /logout
 Disallow: /oauth/callback
+Disallow: /reset-password
 Disallow: /settings
+Disallow: /setup
+Disallow: /signup
+Disallow: /verify-email
 
 Sitemap: https://modelscript.net/sitemap.xml

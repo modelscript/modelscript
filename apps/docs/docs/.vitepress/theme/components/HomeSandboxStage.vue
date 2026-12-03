@@ -337,8 +337,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: flex-start;
   position: absolute;
-  left: 4px;
-  top: -54px;
+  left: -8px;
+  top: -96px;
   color: var(--vp-c-brand-1, #0284c7);
   opacity: 0.85;
   pointer-events: none;
@@ -355,7 +355,7 @@ onBeforeUnmount(() => {
 
 .sbs-try-text {
   font-family: "Caveat", "Segoe Print", "Bradley Hand", cursive;
-  font-size: 24px;
+  font-size: 42px;
   font-weight: 600;
   line-height: 0.98;
   letter-spacing: 0.01em;
@@ -364,10 +364,10 @@ onBeforeUnmount(() => {
 }
 
 .sbs-try-arrow {
-  width: 56px;
+  width: 92px;
   height: auto;
-  margin-top: -2px;
-  margin-left: 8px;
+  margin-top: -4px;
+  margin-left: 14px;
   overflow: visible;
 }
 

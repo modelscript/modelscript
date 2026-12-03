@@ -45,6 +45,12 @@ function expect<T>(actual: T, message?: string) {
     toBeGreaterThan(expected: number) {
       assert.ok((actual as unknown as number) > expected, message ?? `Expected ${String(actual)} > ${expected}`);
     },
+    toMatch(pattern: RegExp) {
+      assert.ok(
+        typeof actual === "string" && pattern.test(actual),
+        message ?? `Expected "${String(actual)}" to match ${pattern}`,
+      );
+    },
     not: {
       toBe(expected: T) {
         assert.notStrictEqual(actual, expected, message);
@@ -359,5 +365,51 @@ describe("44-Language Package Adapters & Polyglot Javadoc Generation", () => {
       else process.env["SEED_OFFLINE"] = prevOffline;
       db.close();
     }
+  });
+
+  it("inspectClassSource resolves cleanroom stdlib implementation source instead of modelscript.yaml", () => {
+    const repoRoot = path.resolve(import.meta.dirname, "../../..");
+
+    // 1. SIMPACK cleanroom std-lib (archetypeId dispatch)
+    const simpackDir = path.join(repoRoot, "languages/simpack/assets/simpack-std-lib");
+    const simpackInspected = inspectClassSource(
+      simpackDir,
+      "@modelscript/simpack-std-lib",
+      "0.1.0",
+      "simpack:$F_Cmp_Bushing",
+      "simpack_element",
+    );
+    expect(simpackInspected.sourceFile ?? "").toMatch(/^src\/models\.ts#L\d+-L\d+$/);
+    expect(simpackInspected.sourceCode).toContain("ARCH_CMP_BUSHING");
+    expect(simpackInspected.sourceCode).toContain("fHyst");
+    expect(simpackInspected.sourceCode).not.toContain('name: "@modelscript/simpack-std-lib"');
+
+    // 2. PSSE cleanroom std-lib (legacy named functions + category module routing)
+    const psseDir = path.join(repoRoot, "languages/psse/assets/psse-std-lib");
+    const psseSexs = inspectClassSource(psseDir, "@modelscript/psse-std-lib", "0.1.0", "psse:SEXS", "psse_dyr_model");
+    expect(psseSexs.sourceFile ?? "").toMatch(/^src\/models\.ts#L\d+-L\d+$/);
+    expect(psseSexs.sourceCode).toContain("SEXS_init");
+    expect(psseSexs.sourceCode).toContain("SEXS_step");
+
+    const psseSvc = inspectClassSource(psseDir, "@modelscript/psse-std-lib", "0.1.0", "psse:ABBSVC1", "psse_dyr_model");
+    expect(psseSvc.sourceFile).toBe("src/facts-hvdc-relays.ts");
+    expect(psseSvc.sourceCode).toContain("evalFactsHvdcRelayDerivs");
+
+    // 3. GAMS cleanroom std-lib (wasmKernel function extraction)
+    const gamsDir = path.join(repoRoot, "languages/gams/assets/gams-std-lib");
+    const gamsSum = inspectClassSource(gamsDir, "@modelscript/gams-std-lib", "0.1.0", "GAMS.sum", "function");
+    expect(gamsSum.sourceFile ?? "").toMatch(/^src\/models\.ts#L\d+-L\d+$/);
+    expect(gamsSum.sourceCode).toContain("export function gams_sum");
+
+    // 4. Polyglot package with modelscript.yaml should never return modelscript.yaml as class source
+    const polyPkgDir = path.join(tmpDir, "poly-with-manifest");
+    fs.mkdirSync(path.join(polyPkgDir, "include"), { recursive: true });
+    fs.writeFileSync(path.join(polyPkgDir, "modelscript.yaml"), 'name: "@test/c-lib"\nversion: "0.1.0"\n', "utf-8");
+    fs.writeFileSync(path.join(polyPkgDir, "include/math.h"), "double sin(double x);\n", "utf-8");
+
+    const polyInspected = inspectClassSource(polyPkgDir, "@test/c-lib", "0.1.0", "c:sin", "function");
+    expect(polyInspected.sourceFile).toBe("include/math.h");
+    expect(polyInspected.sourceCode).toContain("double sin(double x);");
+    expect(polyInspected.sourceCode).not.toContain("@test/c-lib");
   });
 });

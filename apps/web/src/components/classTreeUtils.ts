@@ -54,6 +54,86 @@ export function classifyClassDomain(cls: { class_kind: string; class_name?: stri
   return "modelica";
 }
 
+const CLASS_KIND_LABELS: Record<string, string> = {
+  adams_element: "element",
+  simpack_element: "element",
+  gensys_element: "element",
+  magicdraw_std_element: "element",
+  element_type: "element",
+  sel_protection_element: "protection",
+  oneliner_protection_model: "protection",
+  ampl_builtin_function: "function",
+  arinc429_label: "label",
+  aspen_unit_operation: "unit op",
+  aspen_property_method: "property",
+  aspen_pure_component: "component",
+  atp_component_model: "component",
+  relap5_component_model: "component",
+  lps_component_model: "component",
+  rtds_emt_component: "component",
+  easy5_component: "component",
+  cyme_equipment_model: "equipment",
+  eclipse_physics_model: "physics",
+  tough_constitutive_model: "constitutive",
+  spice_device_model: "device",
+  spice_subckt: "subcircuit",
+  psse_dyr_model: "dyr model",
+  pslf_dynamic_model: "dynamic model",
+  powerworld_dynamic_model: "dynamic model",
+  powerfactory_library_model: "model",
+  gproms_pml_model: "model",
+  mlxtran_model: "model",
+  olga_model: "model",
+  plscadd_model: "model",
+  sima_marine_model: "model",
+  simulink_block: "block",
+  csmp_block: "block",
+  esl_block: "block",
+  gpss_block: "block",
+  gpss_sna: "attribute",
+  fea_std_card: "card",
+  fits_keyword: "keyword",
+  grib_level: "level",
+  grib_parameter: "parameter",
+  gtsuite_template: "template",
+  nmtran_subroutine: "subroutine",
+  rocets_module: "module",
+  scad_module: "module",
+  veriloga_module: "module",
+  c_module: "module",
+  cdf_schema: "schema",
+  cif_schema: "schema",
+};
+
+export function formatClassKindLabel(kind: string): string {
+  const raw = (kind || "class").trim();
+  const k = raw.toLowerCase();
+  const mapped = CLASS_KIND_LABELS[k];
+  if (mapped) return mapped;
+
+  if (k.startsWith("sysml_")) {
+    const rest = k
+      .slice("sysml_".length)
+      .replace(/^attribute/, "attr")
+      .replace(/^requirement/, "req")
+      .replace(/def$/, " def")
+      .replace(/usage$/, "");
+    return rest.replace(/_/g, " ").trim();
+  }
+  if (k.startsWith("cad_")) {
+    return k.slice("cad_".length).replace(/_/g, " ").trim();
+  }
+
+  const suffixMatch = k.match(
+    /^[a-z0-9]+_(element|model|block|component|function|module|schema|card|template|device|label|keyword)$/,
+  );
+  if (suffixMatch?.[1]) {
+    return suffixMatch[1];
+  }
+
+  return k.replace(/_/g, " ");
+}
+
 export function formatFormalSignature(cls: {
   className: string;
   classKind: string;

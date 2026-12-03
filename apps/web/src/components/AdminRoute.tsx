@@ -3,6 +3,7 @@
 import React from "react";
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../AuthContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 
 interface AdminRouteProps {
   children: React.ReactElement;
@@ -10,6 +11,7 @@ interface AdminRouteProps {
 
 export const AdminRoute: React.FC<AdminRouteProps> = ({ children }) => {
   const { user, isAdmin, isLoading, justLoggedOut } = useAuth();
+  const hasSocial = useFeatureFlag("community_social");
 
   if (isLoading) {
     return <div style={{ minHeight: "100vh", backgroundColor: "transparent" }} />;
@@ -29,7 +31,7 @@ export const AdminRoute: React.FC<AdminRouteProps> = ({ children }) => {
   );
 
   if (!isStaff) {
-    return <Navigate to="/home" replace />;
+    return <Navigate to={hasSocial ? "/home" : "/packages"} replace />;
   }
 
   return children;

@@ -177,7 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       if (user) {
         localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user));
-        localStorage.setItem("user", JSON.stringify(user));
+        localStorage.removeItem("user");
       } else {
         localStorage.removeItem(USER_CACHE_KEY);
         localStorage.removeItem("user");
@@ -563,7 +563,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth(): AuthContextType {
   const ctx = useContext(AuthContext);
   if (!ctx) {
-    if (typeof process !== "undefined" && process.env?.NODE_ENV !== "production") {
+    if (import.meta.env?.DEV) {
       console.warn("[AuthContext] useAuth called outside active AuthProvider; returning fallback context.");
     }
     return getFallbackAuthContext();

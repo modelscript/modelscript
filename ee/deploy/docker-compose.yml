@@ -132,7 +132,7 @@ networks:
   # and remove the host `ports:` mapping).
   appliance-net:
     driver: bridge
-    # internal: true
+    internal: true
 
 volumes:
   appliance-data:

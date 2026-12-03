@@ -67,6 +67,10 @@ describe("@modelscript/web ModelScript Modelica + PSCAD + PSS/E Browser E2E", ()
       t.skip("Playwright not installed in this environment");
       return;
     }
+    if (!fs.existsSync(playwright.chromium.executablePath())) {
+      t.skip(`Playwright Chromium binary not installed at ${playwright.chromium.executablePath()}`);
+      return;
+    }
 
     const tabs = [
       {

@@ -96,7 +96,10 @@ function computeInputHash(
   hash.update(`opt:${optProfile}`);
   hash.update(JSON.stringify([]));
   hashPathInto(hash, entry.absDir, languagePath);
+  hashPathInto(hash, entry.absDir, path.join(entry.absDir, "src", "grammar"));
+  hashPathInto(hash, entry.absDir, path.join(entry.absDir, "src", "grammar.ts"));
   hashPathInto(hash, entry.absDir, dslDistPath);
+  hashPathInto(hash, entry.absDir, path.resolve(repoRoot, "packages/dsl/dist/codegen"));
   hashPathInto(hash, entry.absDir, dslTemplatesPath);
   return hash.digest("hex");
 }

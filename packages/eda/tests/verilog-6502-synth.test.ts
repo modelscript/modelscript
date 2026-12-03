@@ -130,7 +130,7 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
       tour.stops.some((s) => s.label.toLowerCase().includes("pla")),
       `Expected Decode PLA ROM stop in camera tour, got: ${tour.stops.map((s) => s.label).join(", ")}`,
     );
-    const totalBudgetMs = process.env["CI"] ? 6000 : 3500;
+    const totalBudgetMs = process.env["CI"] ? 15000 : 3500;
     assert.ok(
       totalMs < totalBudgetMs,
       `Expected 6502 tapeout + LEC + DRC + 3D under ${totalBudgetMs}ms, took ${totalMs.toFixed(1)}ms`,

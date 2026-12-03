@@ -72,7 +72,9 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     assert.ok(html.includes("Institutional Addendum"));
     assert.ok(html.includes("Zurich, Switzerland"));
     assert.ok(html.includes("compliance@aero.ethz.ch"));
-    assert.ok(html.includes("Disclaimer of Engineering Warranties"));
+    assert.ok(html.includes("no expectation of privacy"));
+    assert.ok(html.includes("AGPL-3.0-or-later"));
+    assert.ok(html.includes("WITHOUT WARRANTY OF ANY KIND"));
   });
 
   it("supports Full Override Mode on TermsPage when legalPolicyMode is 'override'", () => {
@@ -99,11 +101,12 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     assert.ok(html.includes("Exclusive Corporate Intranet Terms for CorpSim"));
     assert.ok(html.includes("legal@corpsim.internal"));
     assert.ok(html.includes("Custom Instance Policy"));
-    // Baseline section 7 is replaced in override mode
-    assert.ok(!html.includes("7. Disclaimer of Engineering Warranties"));
+    // Baseline default copy is replaced in override mode
+    assert.ok(!html.includes("WITHOUT WARRANTY OF ANY KIND"));
+    assert.ok(!html.includes("no expectation of privacy"));
   });
 
-  it("renders PrivacyPage with first-party HMAC analytics, zero raw IP persistence, and dynamic Cloudflare vs Direct ingress disclosure", () => {
+  it("renders PrivacyPage aligned with canonical .org notice, asserting no expectation of privacy and dynamic Cloudflare vs Direct ingress disclosure", () => {
     const directHtml = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -113,10 +116,9 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
           {
             initialBranding: {
               instanceName: "ModelScript",
+              contactEmail: "contact@modelscript.org",
               ingressMode: "direct",
               cloudflareTunnelConfigured: false,
-              remoteContentRetentionDays: 60,
-              remoteMediaCacheRetentionDays: 14,
             },
           },
           React.createElement(PrivacyPage),
@@ -125,10 +127,10 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     );
 
     assert.ok(directHtml.includes("Direct Ingress Active"));
-    assert.ok(directHtml.includes("Zero Raw IP Persistence"));
-    assert.ok(directHtml.includes("HMAC-SHA256"));
-    assert.ok(directHtml.includes("60 days"));
-    assert.ok(directHtml.includes("14 days"));
+    assert.ok(directHtml.includes("no expectation of privacy"));
+    assert.ok(directHtml.includes("training AI or surrogate models"));
+    assert.ok(directHtml.includes("direct origin ingress mode"));
+    assert.ok(directHtml.includes("contact@modelscript.org"));
 
     const cfHtml = renderToStaticMarkup(
       React.createElement(
@@ -149,11 +151,11 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     );
 
     assert.ok(cfHtml.includes("Cloudflare Mode Active"));
-    assert.ok(cfHtml.includes("CF-IPCountry"));
-    assert.ok(cfHtml.includes("CF-Connecting-IP"));
+    assert.ok(cfHtml.includes("Cloudflare"));
+    assert.ok(cfHtml.includes("no expectation of privacy"));
   });
 
-  it("renders CookiesPage with complete HTTP cookie inventory, localStorage/sessionStorage keys, conditional Cloudflare status, and Live Storage Inspector", () => {
+  it("renders CookiesPage aligned with canonical .org notice, conditional Cloudflare status, no expectation of privacy, and Live Storage Inspector", () => {
     const html = renderToStaticMarkup(
       React.createElement(
         MemoryRouter,
@@ -173,13 +175,14 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     );
 
     assert.ok(html.includes("modelscript_token"));
+    assert.ok(html.includes("ms_csrf_token"));
     assert.ok(html.includes("oauth_state"));
     assert.ok(html.includes("oidc_state"));
+    assert.ok(html.includes("oidc_nonce"));
     assert.ok(html.includes("__cf_bm"));
     assert.ok(html.includes("cf_clearance"));
     assert.ok(html.includes("Active on this Instance"));
-    assert.ok(html.includes("modelscript.modeling_preferences"));
-    assert.ok(html.includes("modelscript.viewed_posts"));
+    assert.ok(html.includes("no expectation of privacy"));
     assert.ok(html.includes("live-storage-inspector"));
     assert.ok(html.includes("Clear Non-Essential Local Caches"));
   });
@@ -249,19 +252,25 @@ describe("Mastodon-Grade Legal, Privacy & Cookies Pages + Admin Studio Suite", (
     assert.ok(html.includes("November 2026"));
   });
 
-  it("wires RightPanel footer links directly to /terms, /privacy, and /cookies and displays the ModelScript version", () => {
+  it("wires Sidebar footer links directly to /open-data, /terms, /privacy, and /cookies and displays the ModelScript version", () => {
+    const sidebarPath = path.resolve(import.meta.dirname, "../src/components/Sidebar.tsx");
+    const sidebarSrc = fs.readFileSync(sidebarPath, "utf8");
     const rightPanelPath = path.resolve(import.meta.dirname, "../src/components/RightPanel.tsx");
-    const src = fs.readFileSync(rightPanelPath, "utf8");
-    assert.ok(src.includes('to="/terms"'), "RightPanel must link directly to /terms");
-    assert.ok(src.includes('to="/privacy"'), "RightPanel must link directly to /privacy");
-    assert.ok(src.includes('to="/cookies"'), "RightPanel must link directly to /cookies");
+    const rightPanelSrc = fs.readFileSync(rightPanelPath, "utf8");
+
+    assert.ok(sidebarSrc.includes('to="/open-data"'), "Sidebar must link directly to /open-data");
+    assert.ok(sidebarSrc.includes('to="/terms"'), "Sidebar must link directly to /terms");
+    assert.ok(sidebarSrc.includes('to="/privacy"'), "Sidebar must link directly to /privacy");
+    assert.ok(sidebarSrc.includes('to="/cookies"'), "Sidebar must link directly to /cookies");
     assert.ok(
-      src.includes('href="https://github.com/modelscript/modelscript"'),
-      "RightPanel version link must point to https://github.com/modelscript/modelscript",
+      sidebarSrc.includes('href="https://github.com/modelscript/modelscript"'),
+      "Sidebar version link must point to https://github.com/modelscript/modelscript",
     );
     assert.ok(
-      src.includes("ModelScript v{version}") || src.includes('{branding.instanceName || "ModelScript"} v{version}'),
-      "RightPanel footer must display the ModelScript version",
+      sidebarSrc.includes("ModelScript v{version}") ||
+        sidebarSrc.includes('{branding.instanceName || "ModelScript"} v{version}'),
+      "Sidebar footer must display the ModelScript version",
     );
+    assert.ok(!rightPanelSrc.includes("<PanelFooter>"), "RightPanel must no longer render PanelFooter");
   });
 });

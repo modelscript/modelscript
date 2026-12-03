@@ -818,8 +818,11 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
             else if (pLower === "va") signalOutPortToBlockId.set(port.id, `${qn}_V_phaseA`);
             else if (pLower === "vb") signalOutPortToBlockId.set(port.id, `${qn}_V_phaseB`);
             else if (pLower === "vc") signalOutPortToBlockId.set(port.id, `${qn}_V_phaseC`);
-          } else if (port.name === "out" || port.name === "dq0") {
-            signalOutPortToBlockId.set(port.id, qn);
+          } else {
+            const pLower = port.name.toLowerCase();
+            if (pLower === "out" || pLower === "dq0") {
+              signalOutPortToBlockId.set(port.id, qn);
+            }
           }
         }
       }
@@ -1058,7 +1061,7 @@ export function extractEmtNetlist(project: PscxProject, options?: { fastLint?: b
       if (outCount > 0) {
         for (const cmp of mod.components) {
           for (const pt of cmp.ports) {
-            if (pt.kind !== "signal" || pt.name === "out" || signalPortSourceMap.has(pt.id)) continue;
+            if (pt.kind !== "signal" || pt.name.toLowerCase() === "out" || signalPortSourceMap.has(pt.id)) continue;
             const w = computePortWorldPosition(cmp.position, pt.position, cmp.rotation ?? 0, Boolean(cmp.mirror));
             const cx = Math.floor(w.x / ABUT_CELL);
             const cy = Math.floor(w.y / ABUT_CELL);

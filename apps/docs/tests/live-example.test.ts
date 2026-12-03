@@ -241,51 +241,57 @@ describe("@modelscript/docs LiveExample component verification", () => {
         .locator("#polyglot-sandbox .ms-unified-mount .ms-node, #polyglot-sandbox .ms-unified-mount .x6-node")
         .first()
         .waitFor({ state: "visible", timeout: 25000 });
-      await page.waitForTimeout(300);
-      const centerMetrics = await page.evaluate(() => {
-        const pane = document.querySelector<HTMLElement>("#polyglot-sandbox .sb-editor-pane");
-        const mount = document.querySelector<HTMLElement>("#polyglot-sandbox .ms-unified-mount");
-        if (!pane || !mount) return null;
-        const cells = Array.from(mount.querySelectorAll<SVGGElement>(".ms-node, .x6-node")).filter((el) => {
-          const r = el.getBoundingClientRect();
-          return r.width > 1 && r.height > 1 && r.width < 5000;
+      const measureCenterMetrics = () =>
+        page.evaluate(() => {
+          const pane = document.querySelector<HTMLElement>("#polyglot-sandbox .sb-editor-pane");
+          const mount = document.querySelector<HTMLElement>("#polyglot-sandbox .ms-unified-mount");
+          if (!pane || !mount) return null;
+          const cells = Array.from(mount.querySelectorAll<SVGGElement>(".ms-node, .x6-node")).filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 1 && r.height > 1 && r.width < 5000;
+          });
+          if (cells.length === 0) return null;
+          let minLeft = Infinity;
+          let maxRight = -Infinity;
+          for (const el of cells) {
+            const r = el.getBoundingClientRect();
+            if (r.left < minLeft) minLeft = r.left;
+            if (r.right > maxRight) maxRight = r.right;
+          }
+          const paneRect = pane.getBoundingClientRect();
+          // Find floating left sidebar (absolute container on the left with z-index 30 and width ~220px)
+          const leftSidebar = Array.from(mount.querySelectorAll<HTMLElement>("div")).find((el) => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return (
+              cs.position === "absolute" &&
+              cs.zIndex === "30" &&
+              r.width >= 160 &&
+              r.width <= 360 &&
+              r.left - paneRect.left <= 30
+            );
+          });
+          const leftSidebarRect = leftSidebar ? leftSidebar.getBoundingClientRect() : null;
+          const visibleLeft = leftSidebarRect ? leftSidebarRect.right : paneRect.left;
+          const visibleMidX = (visibleLeft + paneRect.right) / 2;
+          const diagramMidX = (minLeft + maxRight) / 2;
+          return {
+            deltaX: Math.abs(diagramMidX - visibleMidX),
+            visibleMidX,
+            diagramMidX,
+            visibleLeft,
+            paneRight: paneRect.right,
+            paneWidth: paneRect.width,
+            diagramWidth: maxRight - minLeft,
+            cellCount: cells.length,
+          };
         });
-        if (cells.length === 0) return null;
-        let minLeft = Infinity;
-        let maxRight = -Infinity;
-        for (const el of cells) {
-          const r = el.getBoundingClientRect();
-          if (r.left < minLeft) minLeft = r.left;
-          if (r.right > maxRight) maxRight = r.right;
-        }
-        const paneRect = pane.getBoundingClientRect();
-        // Find floating left sidebar (absolute container on the left with z-index 30 and width ~220px)
-        const leftSidebar = Array.from(mount.querySelectorAll<HTMLElement>("div")).find((el) => {
-          const cs = getComputedStyle(el);
-          const r = el.getBoundingClientRect();
-          return (
-            cs.position === "absolute" &&
-            cs.zIndex === "30" &&
-            r.width >= 160 &&
-            r.width <= 360 &&
-            r.left - paneRect.left <= 30
-          );
-        });
-        const leftSidebarRect = leftSidebar ? leftSidebar.getBoundingClientRect() : null;
-        const visibleLeft = leftSidebarRect ? leftSidebarRect.right : paneRect.left;
-        const visibleMidX = (visibleLeft + paneRect.right) / 2;
-        const diagramMidX = (minLeft + maxRight) / 2;
-        return {
-          deltaX: Math.abs(diagramMidX - visibleMidX),
-          visibleMidX,
-          diagramMidX,
-          visibleLeft,
-          paneRight: paneRect.right,
-          paneWidth: paneRect.width,
-          diagramWidth: maxRight - minLeft,
-          cellCount: cells.length,
-        };
-      });
+      let centerMetrics = await measureCenterMetrics();
+      const centerDeadline = Date.now() + 5000;
+      while (Date.now() < centerDeadline && (!centerMetrics || centerMetrics.deltaX > 60)) {
+        await page.waitForTimeout(150);
+        centerMetrics = await measureCenterMetrics();
+      }
       assert.ok(centerMetrics, "Expected rendered diagram node metrics");
       assert.ok(
         centerMetrics.deltaX <= 60,

@@ -136,7 +136,7 @@ const SpacesExplorePage = lazyWithRetry(() => import("./pages/SpacesExplorePage"
 const ScadaConsolePage = lazyWithRetry(() => import("./pages/ScadaConsolePage"));
 
 function isModelScriptRoute(pathname: string): boolean {
-  return /^\/(?:embed\/)?(?:editor|modelscript|sketch|modelscript)(?:\/|$)/.test(pathname);
+  return /^\/(?:embed\/)?(?:editor|modelscript|sketch)(?:\/|$)/.test(pathname);
 }
 
 /**
@@ -184,6 +184,11 @@ function GlobalModals() {
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasFeeds = useFeatureFlag("feeds_page");
   const hasRepos = useFeatureFlag("git_repositories");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasIde = useFeatureFlag("heavy_vscode_ide");
+  const hasPackages = useFeatureFlag("package_browser");
 
   React.useEffect(() => {
     let pendingG = false;
@@ -245,36 +250,50 @@ function GlobalModals() {
           }
         };
         if (k === "h") {
-          e.preventDefault();
-          navWithScroll("/home");
+          if (hasSocial) {
+            e.preventDefault();
+            navWithScroll("/home");
+          }
         } else if (k === "e") {
-          e.preventDefault();
-          navWithScroll("/explore");
+          if (hasExplore) {
+            e.preventDefault();
+            navWithScroll("/explore");
+          }
         } else if (k === "n") {
-          e.preventDefault();
-          navWithScroll("/inbox");
+          if (hasSocial) {
+            e.preventDefault();
+            navWithScroll("/inbox");
+          }
         } else if (k === "b") {
-          e.preventDefault();
-          navWithScroll("/inbox?view=saved");
+          if (hasSocial) {
+            e.preventDefault();
+            navWithScroll("/inbox?view=saved");
+          }
         } else if (k === "f") {
           if (hasFeeds) {
             e.preventDefault();
             navWithScroll("/feeds");
           }
         } else if (k === "p" || k === "m") {
-          e.preventDefault();
-          navWithScroll("/editor");
+          if (hasEditor) {
+            e.preventDefault();
+            navWithScroll("/editor");
+          }
         } else if (k === "k") {
-          e.preventDefault();
-          navWithScroll("/packages");
+          if (hasPackages) {
+            e.preventDefault();
+            navWithScroll("/packages");
+          }
         } else if (k === "r") {
           if (hasRepos) {
             e.preventDefault();
             navWithScroll("/repos");
           }
         } else if (k === "i") {
-          e.preventDefault();
-          navWithScroll("/studio");
+          if (hasIde) {
+            e.preventDefault();
+            navWithScroll("/studio");
+          }
         } else if (k === "j") {
           if (hasCae) {
             e.preventDefault();
@@ -308,7 +327,7 @@ function GlobalModals() {
       window.removeEventListener("modelscript:close-shortcuts-modal", handleCloseShortcuts);
       if (pendingGTimer) clearTimeout(pendingGTimer);
     };
-  }, [navigate, hasCae, hasFeeds, hasRepos, location.pathname]);
+  }, [navigate, hasCae, hasFeeds, hasRepos, hasSocial, hasExplore, hasEditor, hasIde, hasPackages, location.pathname]);
 
   return (
     <>
@@ -335,12 +354,17 @@ function GlobalModals() {
 
 function IdeFallbackNavigate() {
   const location = useLocation();
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasPackages = useFeatureFlag("package_browser");
   const params = useParams<{
     templateId?: string | undefined;
     provider?: string | undefined;
     namespace?: string | undefined;
     project?: string | undefined;
   }>();
+  if (!hasEditor) {
+    return <Navigate to={hasPackages ? "/packages" : "/login"} replace />;
+  }
   const searchParams = new URLSearchParams(location.search);
   if (params.templateId && !searchParams.has("template")) {
     searchParams.set("template", params.templateId);
@@ -608,6 +632,23 @@ function App() {
   const hasSpaces = useFeatureFlag("spaces_hub");
   const hasSpaceChat = useFeatureFlag("space_chat");
   const hasMlArena = useFeatureFlag("ml_arena");
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasDigitalTwins = useFeatureFlag("digital_twins");
+  const hasOpenData = useFeatureFlag("public_open_data");
+  const hasPackages = useFeatureFlag("package_browser");
+
+  const fallbackPath = hasPackages ? "/packages" : "/login";
+  const defaultLandingPath = user
+    ? hasSocial
+      ? "/home"
+      : fallbackPath
+    : justLoggedOut
+      ? "/logout"
+      : hasExplore
+        ? "/explore"
+        : fallbackPath;
 
   return (
     <ThemeProvider colorMode={theme === "dark" ? "night" : "day"}>
@@ -629,13 +670,7 @@ function App() {
                   <Routes>
                     <Route
                       path="/"
-                      element={
-                        isLoading ? (
-                          <PageLoadingFallback />
-                        ) : (
-                          <Navigate to={user ? "/home" : justLoggedOut ? "/logout" : "/explore"} replace />
-                        )
-                      }
+                      element={isLoading ? <PageLoadingFallback /> : <Navigate to={defaultLandingPath} replace />}
                     />
                     <Route path="/setup" element={<SetupWizardPage onLoginSuccess={setSession} />} />
                     <Route path="/login" element={<LoginPage />} />
@@ -647,83 +682,130 @@ function App() {
                     <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
                     <Route path="/verify-email" element={<VerifyEmailPage />} />
                     <Route path="/reset-password" element={<ResetPasswordPage />} />
-                    <Route path="/render-artifact/:id" element={<RenderArtifactPage />} />
-                    <Route path="/embed/editor" element={<EmbedModelScriptEditorPage />} />
+                    <Route
+                      path="/render-artifact/:id"
+                      element={hasEditor || hasSocial ? <RenderArtifactPage /> : <Navigate to={fallbackPath} replace />}
+                    />
+                    <Route
+                      path="/embed/editor"
+                      element={hasEditor ? <EmbedModelScriptEditorPage /> : <Navigate to={fallbackPath} replace />}
+                    />
                     <Route
                       path="/annotate/queue"
-                      element={hasMlArena ? <RlhfQueuePage /> : <Navigate to="/explore" replace />}
+                      element={hasMlArena ? <RlhfQueuePage /> : <Navigate to={fallbackPath} replace />}
                     />
                     <Route
                       path="/annotate/:challengeId"
-                      element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to="/explore" replace />}
+                      element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to={fallbackPath} replace />}
                     />
                     <Route
                       path="/embed/annotate/:challengeId"
-                      element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to="/explore" replace />}
+                      element={hasMlArena ? <RlhfAnnotatorPage /> : <Navigate to={fallbackPath} replace />}
                     />
-                    <Route path="/editor" element={<ModelScriptEditorPage />} />
-                    <Route path="/canvas" element={<SpatialCanvasPage />} />
-                    <Route path="/canvas/:boardId" element={<SpatialCanvasPage />} />
-                    <Route path="/scada" element={<ScadaConsolePage />} />
-                    <Route path="/solutions/:username/:slug" element={<SolutionPage />} />
+                    <Route
+                      path="/editor"
+                      element={hasEditor ? <ModelScriptEditorPage /> : <Navigate to={fallbackPath} replace />}
+                    />
+                    <Route
+                      path="/canvas"
+                      element={hasEditor ? <SpatialCanvasPage /> : <Navigate to={fallbackPath} replace />}
+                    />
+                    <Route
+                      path="/canvas/:boardId"
+                      element={hasEditor ? <SpatialCanvasPage /> : <Navigate to={fallbackPath} replace />}
+                    />
+                    <Route
+                      path="/scada"
+                      element={hasDigitalTwins ? <ScadaConsolePage /> : <Navigate to={fallbackPath} replace />}
+                    />
+                    <Route
+                      path="/solutions/:username/:slug"
+                      element={hasSocial ? <SolutionPage /> : <Navigate to={fallbackPath} replace />}
+                    />
 
                     {/* Social shell routes */}
                     <Route element={<AppShell />}>
                       <Route
                         path="/home"
                         element={
-                          user ? <HomeFeedPage /> : <Navigate to={justLoggedOut ? "/logout" : "/explore"} replace />
+                          hasSocial ? (
+                            user ? (
+                              <HomeFeedPage />
+                            ) : (
+                              <Navigate
+                                to={justLoggedOut ? "/logout" : hasExplore ? "/explore" : fallbackPath}
+                                replace
+                              />
+                            )
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
                         }
                       />
-                      <Route path="/explore" element={<ExplorePage />} />
-                      <Route path="/open-data" element={<PublicDatabasePage />} />
+                      <Route
+                        path="/explore"
+                        element={
+                          hasExplore ? (
+                            <ExplorePage />
+                          ) : (
+                            <Navigate
+                              to={user && hasSocial ? "/home" : hasOpenData ? "/open-data" : fallbackPath}
+                              replace
+                            />
+                          )
+                        }
+                      />
+                      <Route
+                        path="/open-data"
+                        element={hasOpenData ? <PublicDatabasePage /> : <Navigate to={fallbackPath} replace />}
+                      />
                       <Route
                         path="/arena"
-                        element={hasMlArena ? <RlhfArenaHubPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <RlhfArenaHubPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/datasets"
-                        element={hasMlArena ? <DatasetsHubPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <DatasetsHubPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/datasets/:shardId/browse"
-                        element={hasMlArena ? <DatasetBrowserPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <DatasetBrowserPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/models"
-                        element={hasMlArena ? <ModelsHubPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <ModelsHubPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/models/:name/:version"
-                        element={hasMlArena ? <ModelsHubPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <ModelsHubPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/runs"
-                        element={hasMlArena ? <TrainingRunsPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <TrainingRunsPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/runs/:runUid"
-                        element={hasMlArena ? <TrainingRunsPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <TrainingRunsPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/leaderboards"
-                        element={hasMlArena ? <LeaderboardsPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <LeaderboardsPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/envs"
-                        element={hasMlArena ? <RlvrEnvsHubPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <RlvrEnvsHubPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/envs/:org/:name"
-                        element={hasMlArena ? <RlvrEnvsHubPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <RlvrEnvsHubPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/memory"
-                        element={hasMlArena ? <VectorMemoryPage /> : <Navigate to="/explore" replace />}
+                        element={hasMlArena ? <VectorMemoryPage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/spaces"
-                        element={hasSpaces ? <SpacesExplorePage /> : <Navigate to="/explore" replace />}
+                        element={hasSpaces ? <SpacesExplorePage /> : <Navigate to={fallbackPath} replace />}
                       />
                       <Route
                         path="/chat"
@@ -733,32 +815,44 @@ function App() {
                               <SpaceChatPage />
                             </RequireAuth>
                           ) : (
-                            <Navigate to={hasSpaces ? "/spaces" : "/explore"} replace />
+                            <Navigate to={hasSpaces ? "/spaces" : hasExplore ? "/explore" : fallbackPath} replace />
                           )
                         }
                       />
                       <Route
                         path="/notifications"
                         element={
-                          <RequireAuth feature="your notifications">
-                            <NotificationsPage />
-                          </RequireAuth>
+                          hasSocial ? (
+                            <RequireAuth feature="your notifications">
+                              <NotificationsPage />
+                            </RequireAuth>
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
                         }
                       />
                       <Route
                         path="/bookmarks"
                         element={
-                          <RequireAuth feature="your bookmarks">
-                            <NotificationsPage initialView="saved" />
-                          </RequireAuth>
+                          hasSocial ? (
+                            <RequireAuth feature="your bookmarks">
+                              <NotificationsPage initialView="saved" />
+                            </RequireAuth>
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
                         }
                       />
                       <Route
                         path="/bookmarks/feed"
                         element={
-                          <RequireAuth feature="your bookmarks">
-                            <BookmarksPage />
-                          </RequireAuth>
+                          hasSocial ? (
+                            <RequireAuth feature="your bookmarks">
+                              <BookmarksPage />
+                            </RequireAuth>
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
                         }
                       />
                       <Route
@@ -769,20 +863,38 @@ function App() {
                               <FeedsPage />
                             </RequireAuth>
                           ) : (
-                            <Navigate to={user ? "/home" : "/explore"} replace />
+                            <Navigate
+                              to={user && hasSocial ? "/home" : hasExplore ? "/explore" : fallbackPath}
+                              replace
+                            />
                           )
                         }
                       />
 
                       {/* Package browser (unscoped & @scope/name) */}
-                      <Route path="/packages" element={<LibraryListPage />} />
-                      <Route path="/packages/:name" element={<LibraryVersionPage />} />
-                      <Route path="/packages/:first/:second" element={<PackageDetailPage />} />
-                      <Route path="/packages/:scope/:name/:version" element={<PackageDetailPage />} />
-                      <Route path="/packages/:name/:version/classes/:className" element={<PackageDetailPage />} />
+                      <Route
+                        path="/packages"
+                        element={hasPackages ? <LibraryListPage /> : <Navigate to="/login" replace />}
+                      />
+                      <Route
+                        path="/packages/:name"
+                        element={hasPackages ? <LibraryVersionPage /> : <Navigate to="/login" replace />}
+                      />
+                      <Route
+                        path="/packages/:first/:second"
+                        element={hasPackages ? <PackageDetailPage /> : <Navigate to="/login" replace />}
+                      />
+                      <Route
+                        path="/packages/:scope/:name/:version"
+                        element={hasPackages ? <PackageDetailPage /> : <Navigate to="/login" replace />}
+                      />
+                      <Route
+                        path="/packages/:name/:version/classes/:className"
+                        element={hasPackages ? <PackageDetailPage /> : <Navigate to="/login" replace />}
+                      />
                       <Route
                         path="/packages/:scope/:name/:version/classes/:className"
-                        element={<PackageDetailPage />}
+                        element={hasPackages ? <PackageDetailPage /> : <Navigate to="/login" replace />}
                       />
 
                       {/* Studio */}
@@ -872,32 +984,101 @@ function App() {
                           </RequireAuth>
                         }
                       />
-                      <Route path="/posts/:id" element={<PostDetailPage />} />
+                      <Route
+                        path="/posts/:id"
+                        element={hasSocial ? <PostDetailPage /> : <Navigate to={fallbackPath} replace />}
+                      />
 
                       {/* Canonical user profile, org container, and space routes with '@' guard */}
-                      <Route path="/:username" element={<UserRootRouteGuard element={<ProfilePage />} />} />
-                      <Route path="/:username/about" element={<UserRootRouteGuard element={<AboutAccountPage />} />} />
+                      <Route
+                        path="/:username"
+                        element={
+                          hasSocial ? (
+                            <UserRootRouteGuard element={<ProfilePage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
+                      />
+                      <Route
+                        path="/:username/about"
+                        element={
+                          hasSocial ? (
+                            <UserRootRouteGuard element={<AboutAccountPage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
+                      />
                       <Route
                         path="/:username/status/:id"
-                        element={<UserRootRouteGuard element={<PostDetailPage />} />}
+                        element={
+                          hasSocial ? (
+                            <UserRootRouteGuard element={<PostDetailPage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
                       />
                       <Route
                         path="/:username/status/:id/activity"
-                        element={<UserRootRouteGuard element={<PostActivityPage />} />}
+                        element={
+                          hasSocial ? (
+                            <UserRootRouteGuard element={<PostActivityPage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
                       />
-                      <Route path="/:username/followers" element={<UserRootRouteGuard element={<FollowersPage />} />} />
-                      <Route path="/:username/following" element={<UserRootRouteGuard element={<FollowingPage />} />} />
+                      <Route
+                        path="/:username/followers"
+                        element={
+                          hasSocial ? (
+                            <UserRootRouteGuard element={<FollowersPage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
+                      />
+                      <Route
+                        path="/:username/following"
+                        element={
+                          hasSocial ? (
+                            <UserRootRouteGuard element={<FollowingPage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
+                      />
                       <Route
                         path="/:namespace/:spaceSlug"
-                        element={<UserRootRouteGuard element={<NamespaceItemPage />} />}
+                        element={
+                          hasSpaces || hasSocial ? (
+                            <UserRootRouteGuard element={<NamespaceItemPage />} />
+                          ) : (
+                            <Navigate to={fallbackPath} replace />
+                          )
+                        }
                       />
                       <Route
                         path="/:namespace/:spaceSlug/:version"
-                        element={<UserRootRouteGuard element={<PackageDetailPage />} />}
+                        element={
+                          hasPackages ? (
+                            <UserRootRouteGuard element={<PackageDetailPage />} />
+                          ) : (
+                            <Navigate to="/login" replace />
+                          )
+                        }
                       />
                       <Route
                         path="/:namespace/:spaceSlug/:version/classes/:className"
-                        element={<UserRootRouteGuard element={<PackageDetailPage />} />}
+                        element={
+                          hasPackages ? (
+                            <UserRootRouteGuard element={<PackageDetailPage />} />
+                          ) : (
+                            <Navigate to="/login" replace />
+                          )
+                        }
                       />
                       <Route path="*" element={<NotFoundPage />} />
                     </Route>

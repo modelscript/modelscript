@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CadComponent } from "@modelscript/cad-viewer";
-import type { EnsembleConfig, EnsembleMode, EnsembleParameterSpec, TrackedFrame3DSpec } from "@modelscript/simulate";
+import type {
+  Ensemble3DTube,
+  EnsembleConfig,
+  EnsembleMode,
+  EnsembleParameterSpec,
+  TrackedFrame3DSpec,
+} from "@modelscript/simulate";
 
 export function buildDefaultEnsembleParamSpec(
   name: string,
@@ -140,4 +146,80 @@ export function extractTrackedFramesFromCadComponents(cadComponents: readonly Ca
     }
   }
   return frames;
+}
+
+/**
+ * Resolves which 3D ensemble tubes to render based on the active body filter
+ * (`"auto"` picks the selected body if tracked, else defaults to the end-effector/last body
+ * when more than 2 bodies are tracked so multi-DOF mechanisms stay uncluttered).
+ */
+export function selectVisibleEnsembleTubes(
+  tubes: readonly Ensemble3DTube[] | undefined,
+  selectedFrameId: string,
+  selectedComponentName?: string | null,
+): Ensemble3DTube[] | undefined {
+  if (!tubes || tubes.length === 0) return tubes ? [] : undefined;
+  if (selectedFrameId === "all") return [...tubes];
+  if (selectedFrameId !== "auto") {
+    const matched = tubes.filter((t) => t.frameId === selectedFrameId);
+    return matched.length > 0 ? matched : [...tubes];
+  }
+  if (selectedComponentName) {
+    const picked = tubes.filter((t) => t.bodyName === selectedComponentName || t.frameId === selectedComponentName);
+    if (picked.length > 0) return picked;
+  }
+  if (tubes.length > 2) {
+    return [tubes[tubes.length - 1]!];
+  }
+  return [...tubes];
+}
+
+/**
+ * Estimates total simulation runs for a given EnsembleConfig or legacy SweepState.
+ */
+export function estimateEnsembleRunCount(
+  ensembleConfig: EnsembleConfig | null | undefined,
+  sweepState?: { steps: number } | null,
+): number {
+  if (!ensembleConfig || ensembleConfig.parameters.length === 0) {
+    return sweepState ? Math.max(1, sweepState.steps) : 1;
+  }
+  if (ensembleConfig.mode === "monte-carlo") {
+    return Math.max(8, Math.floor(ensembleConfig.numSamples ?? 128));
+  }
+  if (ensembleConfig.mode === "reachability") {
+    const d = ensembleConfig.parameters.length;
+    return d <= 5 ? 1 + (1 << d) : 1 + 2 * d;
+  }
+  if (ensembleConfig.parameters.length === 1) {
+    return Math.max(2, Math.floor(ensembleConfig.parameters[0]!.steps ?? 5));
+  }
+  const prod = ensembleConfig.parameters.reduce((acc, p) => acc * Math.max(2, Math.floor(p.steps ?? 3)), 1);
+  return Math.min(ensembleConfig.numSamples ?? 64, prod);
+}
+
+/**
+ * Computes the primary sidebar CTA button label based on active simulation / verification mode.
+ */
+export function computePrimaryActionLabel(
+  ensembleConfig: EnsembleConfig | null | undefined,
+  sweepState: { steps: number } | null | undefined,
+  isSimulating: boolean,
+  isAmpl = false,
+): string {
+  if (isAmpl) return isSimulating ? "Optimizing…" : "Optimize";
+  if (ensembleConfig && ensembleConfig.parameters.length > 0) {
+    const n = estimateEnsembleRunCount(ensembleConfig, sweepState);
+    if (ensembleConfig.mode === "reachability") {
+      return isSimulating ? "Verifying…" : "Verify Set";
+    }
+    if (ensembleConfig.mode === "monte-carlo") {
+      return isSimulating ? "Sampling…" : `Run Monte Carlo (${n})`;
+    }
+    return isSimulating ? "Sweeping…" : `Run Sweep (${n})`;
+  }
+  if (sweepState) {
+    return isSimulating ? "Sweeping…" : `Run Sweep (${sweepState.steps})`;
+  }
+  return isSimulating ? "Simulating…" : "Simulate";
 }

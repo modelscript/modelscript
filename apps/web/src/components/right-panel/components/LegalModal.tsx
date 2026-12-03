@@ -30,43 +30,43 @@ export const LegalModal: React.FC<LegalModalProps> = ({ legalModal, onClose }) =
         {legalModal === "terms" && (
           <Box display="flex" flexDirection="column" gap={2}>
             <Heading as="h4" style={{ fontSize: "15px" }}>
-              1. Acceptance of Terms &amp; Server Rules
+              Terms of Service &amp; Licensing
             </Heading>
             <Text as="p" color="var(--color-fg-muted)" style={{ fontSize: "13px", lineHeight: 1.5 }}>
-              By accessing {brandName} services, ModelScript simulation runtimes, and engineering repositories, you
-              agree to comply with our numbered Server Rules, open scientific modeling standards, and EAR/ITAR export
-              control regulations.
+              By using {brandName}, you acknowledge there is <strong>no expectation of privacy</strong> for anything you
+              submit, publish, or run, and grant the operator a worldwide, royalty-free license to host, process,
+              display, federate, index, and use your submissions (including training AI or surrogate models). Open-core
+              rights under <code>AGPL-3.0-or-later</code> remain unrestricted.
             </Text>
-            <Heading as="h4" style={{ fontSize: "15px", marginTop: "8px" }}>
-              2. Cloud &amp; HPC Computing Usage
-            </Heading>
             <Text as="p" color="var(--color-fg-muted)" style={{ fontSize: "13px", lineHeight: 1.5 }}>
-              Compute allocations, SUNDIALS solvers, and Slurm batch workers must be used exclusively for lawful
-              computational engineering and simulation tasks.
+              All services, compilers, and simulations are provided &ldquo;AS IS&rdquo; without warranty of any kind.
             </Text>
           </Box>
         )}
         {legalModal === "privacy" && (
           <Box display="flex" flexDirection="column" gap={2}>
             <Heading as="h4" style={{ fontSize: "15px" }}>
-              Privacy, Data Sovereignty &amp; Zero-Tracker Analytics
+              No Expectation of Privacy
             </Heading>
             <Text as="p" color="var(--color-fg-muted)" style={{ fontSize: "13px", lineHeight: 1.5 }}>
-              {brandName} loads zero third-party ad trackers. First-party pageview and post analytics resolve coarse
-              country/region codes in memory and deduplicate daily visitors using a daily rotating RAM-only HMAC-SHA256
-              salt without storing raw IP addresses.
+              There is <strong>no expectation of privacy</strong> on {brandName} to the fullest extent permitted by
+              applicable law. Anything you submit, publish, or run should be treated as public and may be stored,
+              indexed, shared, and used to operate and improve ModelScript, including training AI or surrogate models.
+              Do not submit confidential or sensitive information.
             </Text>
           </Box>
         )}
         {legalModal === "cookies" && (
           <Box display="flex" flexDirection="column" gap={2}>
             <Heading as="h4" style={{ fontSize: "15px" }}>
-              Cookie &amp; Local Storage Policy
+              Cookie &amp; Browser Storage Policy
             </Heading>
             <Text as="p" color="var(--color-fg-muted)" style={{ fontSize: "13px", lineHeight: 1.5 }}>
-              We utilize strictly necessary session cookies (<code>modelscript_token</code>, <code>oauth_state</code>),
-              optional Cloudflare edge protection cookies when Cloudflare ingress is active, and local browser storage
-              for theme and workspace preferences.
+              {brandName} uses cookies and browser storage (<code>localStorage</code>, <code>sessionStorage</code>, and{" "}
+              <code>IndexedDB</code>) for authentication, security, and workspace preferences (including{" "}
+              <code>modelscript_token</code>, <code>ms_csrf_token</code>, <code>oauth_state</code>,{" "}
+              <code>oidc_state</code>, <code>oidc_nonce</code>, and Cloudflare edge cookies when proxied). There is{" "}
+              <strong>no expectation of privacy</strong> on hosted instances.
             </Text>
           </Box>
         )}

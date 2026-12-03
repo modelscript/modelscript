@@ -14,6 +14,7 @@ import { Button, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import styledImport from "styled-components";
+import { useFeatureFlag } from "../../../../FeatureFlagContext";
 import { SimSpinner } from "./SimSpinner";
 
 const styled: typeof styledImport =
@@ -91,6 +92,7 @@ export const SimulationTelemetryHeader: React.FC<SimulationTelemetryHeaderProps>
   hasCae,
   onOpenCloudStudies,
 }) => {
+  const hasEditor = useFeatureFlag("modelscript_editor");
   const shortName = className.split(".").pop() || className;
 
   let statusKind: "idle" | "running" | "success" | "error" = "idle";
@@ -148,16 +150,18 @@ export const SimulationTelemetryHeader: React.FC<SimulationTelemetryHeaderProps>
           </Button>
         )}
 
-        <Button
-          as={Link}
-          to={`/editor?source=${encodeURIComponent(sourceSnippet)}&title=${encodeURIComponent(className)}&view=simulation`}
-          size="small"
-          leadingVisual={LinkExternalIcon}
-          style={{ textDecoration: "none" }}
-          title="Open this model in the full ModelScript visualizer and editor"
-        >
-          Open in ModelScript
-        </Button>
+        {hasEditor && (
+          <Button
+            as={Link}
+            to={`/editor?source=${encodeURIComponent(sourceSnippet)}&title=${encodeURIComponent(className)}&view=simulation`}
+            size="small"
+            leadingVisual={LinkExternalIcon}
+            style={{ textDecoration: "none" }}
+            title="Open this model in the full ModelScript visualizer and editor"
+          >
+            Open in ModelScript
+          </Button>
+        )}
 
         {hasCae && onOpenCloudStudies && (
           <Button

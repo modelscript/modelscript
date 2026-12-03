@@ -92,11 +92,33 @@ export function computeOptimalParallelism(args = []) {
   };
 }
 
-export function partitionBuildProjects(projects, totalShards) {
-  const sorted = [...projects].sort((a, b) => a.localeCompare(b));
+export function partitionBuildProjects(projects, totalShards, projectDirMap = null) {
   const shards = Array.from({ length: totalShards }, () => []);
-  for (let i = 0; i < sorted.length; i++) {
-    shards[i % totalShards].push(sorted[i]);
+  if (!projectDirMap) {
+    const sorted = [...projects].sort((a, b) => a.localeCompare(b));
+    for (let i = 0; i < sorted.length; i++) {
+      shards[i % totalShards].push(sorted[i]);
+    }
+    return shards;
+  }
+
+  const nonBatch = [];
+  const batchLangs = [];
+  for (const name of projects) {
+    const relDir = projectDirMap.get(name);
+    if (relDir && isBatchableLanguageDir(relDir)) {
+      batchLangs.push(name);
+    } else {
+      nonBatch.push(name);
+    }
+  }
+  nonBatch.sort((a, b) => a.localeCompare(b));
+  batchLangs.sort((a, b) => a.localeCompare(b));
+
+  // Distribute heavier non-batch packages round-robin first, then continue round-robin with languages
+  const ordered = [...nonBatch, ...batchLangs];
+  for (let i = 0; i < ordered.length; i++) {
+    shards[i % totalShards].push(ordered[i]);
   }
   return shards;
 }
@@ -321,7 +343,7 @@ export function runCoordinator() {
       }
     }
 
-    const shards = partitionBuildProjects(candidateProjects ?? [], totalShards);
+    const shards = partitionBuildProjects(candidateProjects ?? [], totalShards, projectDirMap);
     const chosenProjects = shards[shardIndex - 1] || [];
     const chosenDirs = chosenProjects.map((name) => projectDirMap.get(name)).filter(Boolean);
 

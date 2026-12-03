@@ -28,7 +28,6 @@ import styled from "styled-components";
 import { createCheckoutSession, getClusterStatus, resetDevDb, topUpCredits, type ClusterStatus } from "../api";
 import { useAuth } from "../AuthContext";
 import { useTheme } from "../theme";
-import DevModeBar from "./DevModeBar";
 import ErrorBoundary from "./ErrorBoundary";
 import { EditorIcon } from "./icons";
 import { isMlArenaPathname, ML_ARENA_NAV_ITEMS, MlArenaNavHeader } from "./MlArenaNavHeader";
@@ -42,6 +41,7 @@ import { ComposeContext, type ComposeInitialState } from "./ComposeContext";
 import ProductTourOverlay from "./ProductTourOverlay";
 
 const ComposeModal = React.lazy(() => import("./compose-modal"));
+const DevModeBar = React.lazy(() => import("./DevModeBar"));
 const DevFlagsModal = React.lazy(() => import("./DevFlagsModal").then((m) => ({ default: m.DevFlagsModal })));
 
 const ShellContainer = styled.div<{ $hasGuestBanner?: boolean | undefined; $isChatLayout?: boolean | undefined }>`
@@ -445,6 +445,10 @@ const AppShell: React.FC = () => {
   const hasRepos = useFeatureFlag("git_repositories");
   const hasReferences = useFeatureFlag("references");
   const hasFeeds = useFeatureFlag("feeds_page");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasMlArena = useFeatureFlag("ml_arena");
   const branding = useInstanceBranding();
   const brandName =
     !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
@@ -493,9 +497,8 @@ const AppShell: React.FC = () => {
 
   const isDev = import.meta.env.DEV;
 
-  // Standalone full-bleed layout for /editor, /editor, /sketch, and /modelscript (renders its own navbar & viewport, but shares ComposeContext & ComposeModal)
+  // Standalone full-bleed layout for /editor, /sketch, and /modelscript (renders its own navbar & viewport, but shares ComposeContext & ComposeModal)
   const isStandaloneRoute =
-    location.pathname.startsWith("/editor") ||
     location.pathname.startsWith("/editor") ||
     location.pathname.startsWith("/sketch") ||
     location.pathname.startsWith("/modelscript");
@@ -597,7 +600,6 @@ const AppShell: React.FC = () => {
 
       if (
         location.pathname.startsWith("/editor") ||
-        location.pathname.startsWith("/editor") ||
         location.pathname.startsWith("/sketch") ||
         location.pathname.startsWith("/modelscript") ||
         location.pathname.startsWith("/ide") ||
@@ -613,7 +615,7 @@ const AppShell: React.FC = () => {
 
       if (isInput) return;
 
-      if ((e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (hasSocial && (e.key === "c" || e.key === "C") && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         if (!user) {
           navigate("/login");
@@ -627,23 +629,28 @@ const AppShell: React.FC = () => {
     return () => {
       window.removeEventListener("keydown", handleGlobalKeyDown);
     };
-  }, [location.pathname, user, navigate, isDev, handleToggleDevHeader]);
+  }, [location.pathname, user, navigate, isDev, hasSocial, handleToggleDevHeader]);
 
   const [composeInitialState, setComposeInitialState] = React.useState<ComposeInitialState | undefined>(undefined);
 
-  const handleOpenComposeContext = React.useCallback((initial?: string | ComposeInitialState) => {
-    if (typeof initial === "string") {
-      setComposeInitialState({ content: initial });
-    } else if (initial) {
-      setComposeInitialState(initial);
-    } else {
-      setComposeInitialState(undefined);
-    }
-    setIsComposeOpen(true);
-  }, []);
+  const handleOpenComposeContext = React.useCallback(
+    (initial?: string | ComposeInitialState) => {
+      if (!hasSocial) return;
+      if (typeof initial === "string") {
+        setComposeInitialState({ content: initial });
+      } else if (initial) {
+        setComposeInitialState(initial);
+      } else {
+        setComposeInitialState(undefined);
+      }
+      setIsComposeOpen(true);
+    },
+    [hasSocial],
+  );
 
   React.useEffect(() => {
     const handleOpenCompose = (e: Event) => {
+      if (!hasSocial) return;
       const detail = (e as CustomEvent)?.detail;
       if (detail) {
         setComposeInitialState(typeof detail === "string" ? { content: detail } : detail);
@@ -654,28 +661,35 @@ const AppShell: React.FC = () => {
       setIsTopUpModalOpen(true);
     };
     const handleToggleDev = () => {
+      if (!isDev) return;
       handleToggleDevHeader();
     };
     const handleOpenDevFlags = () => {
+      if (!isDev) return;
       setIsDevFlagsModalOpen(true);
     };
     const handleOpenResetDb = () => {
+      if (!isDev) return;
       setResetError(null);
       setIsResetDbDialogOpen(true);
     };
     window.addEventListener("modelscript:open-compose", handleOpenCompose);
     window.addEventListener("modelscript:open-topup", handleOpenTopUp);
-    window.addEventListener("modelscript:toggle-dev-header", handleToggleDev);
-    window.addEventListener("modelscript:open-dev-flags", handleOpenDevFlags);
-    window.addEventListener("modelscript:open-reset-db", handleOpenResetDb);
+    if (isDev) {
+      window.addEventListener("modelscript:toggle-dev-header", handleToggleDev);
+      window.addEventListener("modelscript:open-dev-flags", handleOpenDevFlags);
+      window.addEventListener("modelscript:open-reset-db", handleOpenResetDb);
+    }
     return () => {
       window.removeEventListener("modelscript:open-compose", handleOpenCompose);
       window.removeEventListener("modelscript:open-topup", handleOpenTopUp);
-      window.removeEventListener("modelscript:toggle-dev-header", handleToggleDev);
-      window.removeEventListener("modelscript:open-dev-flags", handleOpenDevFlags);
-      window.removeEventListener("modelscript:open-reset-db", handleOpenResetDb);
+      if (isDev) {
+        window.removeEventListener("modelscript:toggle-dev-header", handleToggleDev);
+        window.removeEventListener("modelscript:open-dev-flags", handleOpenDevFlags);
+        window.removeEventListener("modelscript:open-reset-db", handleOpenResetDb);
+      }
     };
-  }, [handleToggleDevHeader]);
+  }, [handleToggleDevHeader, hasSocial, isDev]);
 
   const hasGuestBanner = !loading && !user;
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
@@ -713,18 +727,20 @@ const AppShell: React.FC = () => {
         }
       >
         {!isStandaloneRoute && isDev && (
-          <DevModeBar
-            isExpanded={isDevHeaderVisible}
-            onToggleExpanded={handleToggleDevHeader}
-            onOpenFlagsModal={() => setIsDevFlagsModalOpen(true)}
-            onOpenResetDbDialog={() => {
-              setResetError(null);
-              setIsResetDbDialogOpen(true);
-            }}
-            onOpenTopUpModal={() => setIsTopUpModalOpen(true)}
-            clusterStatus={clusterStatus}
-            onClusterStatusChange={setClusterStatus}
-          />
+          <React.Suspense fallback={null}>
+            <DevModeBar
+              isExpanded={isDevHeaderVisible}
+              onToggleExpanded={handleToggleDevHeader}
+              onOpenFlagsModal={() => setIsDevFlagsModalOpen(true)}
+              onOpenResetDbDialog={() => {
+                setResetError(null);
+                setIsResetDbDialogOpen(true);
+              }}
+              onOpenTopUpModal={() => setIsTopUpModalOpen(true)}
+              clusterStatus={clusterStatus}
+              onClusterStatusChange={setClusterStatus}
+            />
+          </React.Suspense>
         )}
         {isStandaloneRoute ? (
           <ErrorBoundary>
@@ -781,7 +797,7 @@ const AppShell: React.FC = () => {
             )}
 
             <BottomBarContainer role="navigation" aria-label="Primary mobile navigation">
-              {user && (
+              {user && hasSocial && (
                 <BottomBarButton
                   $active={location.pathname === "/home"}
                   onClick={() => handleNavWithScroll("/home")}
@@ -790,70 +806,87 @@ const AppShell: React.FC = () => {
                   <HomeIcon size={24} />
                 </BottomBarButton>
               )}
-              <BottomBarButton
-                data-tour-id="tour-mobile-explore"
-                $active={location.pathname === "/explore"}
-                onClick={() => handleNavWithScroll("/explore")}
-                aria-label="Explore"
-              >
-                <SearchIcon size={24} />
-              </BottomBarButton>
-              <CenterPostButton
-                aria-label="Create new post"
-                onClick={() => {
-                  if (user) {
-                    setIsComposeOpen(true);
-                  } else {
-                    handleNavWithScroll("/login");
+              {hasExplore && (
+                <BottomBarButton
+                  data-tour-id="tour-mobile-explore"
+                  $active={location.pathname === "/explore"}
+                  onClick={() => handleNavWithScroll("/explore")}
+                  aria-label="Explore"
+                >
+                  <SearchIcon size={24} />
+                </BottomBarButton>
+              )}
+              {hasPackages && (
+                <BottomBarButton
+                  $active={location.pathname.startsWith("/packages")}
+                  onClick={() => handleNavWithScroll("/packages")}
+                  aria-label="Packages"
+                >
+                  <PackageIcon size={24} />
+                </BottomBarButton>
+              )}
+              {hasSocial && (
+                <CenterPostButton
+                  aria-label="Create new post"
+                  onClick={() => {
+                    if (user) {
+                      setIsComposeOpen(true);
+                    } else {
+                      handleNavWithScroll("/login");
+                    }
+                  }}
+                >
+                  <PlusIcon size={24} />
+                </CenterPostButton>
+              )}
+              {hasSocial && (
+                <BottomBarButton
+                  $active={
+                    location.pathname === "/inbox" ||
+                    location.pathname === "/notifications" ||
+                    location.pathname === "/bookmarks"
                   }
-                }}
-              >
-                <PlusIcon size={24} />
-              </CenterPostButton>
-              <BottomBarButton
-                $active={
-                  location.pathname === "/inbox" ||
-                  location.pathname === "/notifications" ||
-                  location.pathname === "/bookmarks"
-                }
-                onClick={() => handleNavWithScroll(user ? "/inbox" : "/login")}
-                style={{ position: "relative" }}
-                aria-label={unreadCount > 0 ? `Inbox (${unreadCount} unread)` : "Inbox"}
-              >
-                <InboxIcon size={24} />
-                {unreadCount > 0 && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      top: 4,
-                      right: 4,
-                      backgroundColor: "var(--color-accent-cyan)",
-                      color: "white",
-                      borderRadius: "999px",
-                      minWidth: "16px",
-                      height: "16px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "10px",
-                      fontWeight: "bold",
-                      padding: "0 4px",
-                      boxShadow: "0 0 0 2px var(--color-bg-primary)",
-                    }}
-                  >
-                    {unreadCount > 99 ? "99+" : unreadCount}
-                  </div>
-                )}
-              </BottomBarButton>
-              <BottomBarButton
-                $active={Boolean(
-                  user && (location.pathname === `/@${user.username}` || location.pathname === `/${user.username}`),
-                )}
-                onClick={() => handleNavWithScroll(user ? `/@${user.username}` : "/login")}
-                aria-label="Profile"
-              >
-                <PersonIcon size={24} />
-              </BottomBarButton>
+                  onClick={() => handleNavWithScroll(user ? "/inbox" : "/login")}
+                  style={{ position: "relative" }}
+                  aria-label={unreadCount > 0 ? `Inbox (${unreadCount} unread)` : "Inbox"}
+                >
+                  <InboxIcon size={24} />
+                  {unreadCount > 0 && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        top: 4,
+                        right: 4,
+                        backgroundColor: "var(--color-accent-cyan)",
+                        color: "white",
+                        borderRadius: "999px",
+                        minWidth: "16px",
+                        height: "16px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: "10px",
+                        fontWeight: "bold",
+                        padding: "0 4px",
+                        boxShadow: "0 0 0 2px var(--color-bg-primary)",
+                      }}
+                    >
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </div>
+                  )}
+                </BottomBarButton>
+              )}
+              {hasSocial && (
+                <BottomBarButton
+                  $active={Boolean(
+                    user && (location.pathname === `/@${user.username}` || location.pathname === `/${user.username}`),
+                  )}
+                  onClick={() => handleNavWithScroll(user ? `/@${user.username}` : "/login")}
+                  aria-label="Profile"
+                >
+                  <PersonIcon size={24} />
+                </BottomBarButton>
+              )}
               <BottomBarButton
                 $active={isMoreOpen}
                 onClick={() => setIsMoreOpen((v) => !v)}
@@ -867,7 +900,7 @@ const AppShell: React.FC = () => {
             {isMoreOpen && (
               <MoreSheetBackdrop onClick={() => setIsMoreOpen(false)}>
                 <MoreSheet role="dialog" aria-label="More" onClick={(e) => e.stopPropagation()}>
-                  {user && (
+                  {user && hasSocial && (
                     <>
                       <Link
                         to={`/@${user.username}`}
@@ -932,9 +965,11 @@ const AppShell: React.FC = () => {
                       <hr />
                     </>
                   )}
-                  <Link to="/editor" onClick={() => handleMoreLinkClick("/editor")}>
-                    <EditorIcon size={20} /> ModelScript
-                  </Link>
+                  {hasEditor && (
+                    <Link to="/editor" onClick={() => handleMoreLinkClick("/editor")}>
+                      <EditorIcon size={20} /> ModelScript
+                    </Link>
+                  )}
                   {hasPackages && (
                     <Link to="/packages" onClick={() => handleMoreLinkClick("/packages")}>
                       <PackageIcon size={20} /> Packages
@@ -970,16 +1005,20 @@ const AppShell: React.FC = () => {
                       <GearIcon size={20} /> Jobs
                     </Link>
                   )}
-                  <hr />
-                  <MoreSectionLabel>ML &amp; Arena</MoreSectionLabel>
-                  {ML_ARENA_NAV_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <Link key={item.to} to={item.to} onClick={() => handleMoreLinkClick(item.to)}>
-                        <Icon size={20} /> {item.label}
-                      </Link>
-                    );
-                  })}
+                  {hasMlArena && (
+                    <>
+                      <hr />
+                      <MoreSectionLabel>ML &amp; Arena</MoreSectionLabel>
+                      {ML_ARENA_NAV_ITEMS.map((item) => {
+                        const Icon = item.icon;
+                        return (
+                          <Link key={item.to} to={item.to} onClick={() => handleMoreLinkClick(item.to)}>
+                            <Icon size={20} /> {item.label}
+                          </Link>
+                        );
+                      })}
+                    </>
+                  )}
                   <hr />
                   {user && isAdmin && (
                     <Link to="/admin" onClick={() => handleMoreLinkClick("/admin")}>
@@ -1051,7 +1090,7 @@ const AppShell: React.FC = () => {
           </>
         )}
 
-        {isComposeOpen && (
+        {hasSocial && isComposeOpen && (
           <React.Suspense fallback={null}>
             <ComposeModal
               initialState={composeInitialState}
@@ -1066,7 +1105,7 @@ const AppShell: React.FC = () => {
           </React.Suspense>
         )}
 
-        {isResetDbDialogOpen && (
+        {isDev && isResetDbDialogOpen && (
           <Dialog
             title="Reset Development Database"
             onClose={() => {
@@ -1271,13 +1310,13 @@ const AppShell: React.FC = () => {
           </Dialog>
         )}
 
-        {isDevFlagsModalOpen && (
+        {isDev && isDevFlagsModalOpen && (
           <React.Suspense fallback={null}>
             <DevFlagsModal isOpen={isDevFlagsModalOpen} onClose={() => setIsDevFlagsModalOpen(false)} />
           </React.Suspense>
         )}
 
-        <ProductTourOverlay />
+        {(hasSocial || hasExplore) && <ProductTourOverlay />}
       </div>
     </ComposeContext.Provider>
   );

@@ -65,8 +65,9 @@ end RadiationTest;`;
       context: { diagnostics: [diagnostic] },
     });
 
-    assert.strictEqual(actions.length, 1, "Should generate exactly 1 QuickFix code action");
-    const action = actions[0];
+    const homotopyActions = actions.filter((a: any) => a.title.includes("homotopy"));
+    assert.strictEqual(homotopyActions.length, 1, "Should generate exactly 1 homotopy QuickFix code action");
+    const action = homotopyActions[0];
 
     assert.strictEqual(action.kind, CodeActionKind.QuickFix);
     assert.strictEqual(action.isPreferred, true);
@@ -134,7 +135,7 @@ end FluidTest;`;
       textDocument: { uri: docUri },
       range: dragDiag.range,
       context: { diagnostics: [dragDiag] },
-    });
+    }).filter((a: any) => a.title.includes("homotopy"));
 
     assert.strictEqual(dragActions.length, 1);
     assert.ok(dragActions[0].edit.changes[docUri][0].newText.includes("homotopy(m_flow * abs(m_flow), (m_flow *"));
@@ -156,7 +157,7 @@ end FluidTest;`;
       textDocument: { uri: docUri },
       range: expDiag.range,
       context: { diagnostics: [expDiag] },
-    });
+    }).filter((a: any) => a.title.includes("homotopy"));
 
     assert.strictEqual(expActions.length, 1);
     assert.ok(expActions[0].edit.changes[docUri][0].newText.includes("homotopy(exp(v / 0.026), (1.0 + (v / 0.026)))"));

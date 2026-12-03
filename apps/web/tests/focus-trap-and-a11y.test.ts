@@ -149,8 +149,8 @@ describe("WCAG 2.1 AA Accessibility & Focus Trapping", () => {
     assert.ok(
       logoutPageSrc.includes("You&apos;ve been signed out") &&
         logoutPageSrc.includes('data-testid="logout-explore-button"') &&
-        logoutPageSrc.includes('to="/explore"'),
-      "LogoutPage must render full-page sign-out confirmation with prominent Explore CTA",
+        logoutPageSrc.includes("to={continueTarget}"),
+      "LogoutPage must render full-page sign-out confirmation with prominent primary CTA",
     );
   });
 });

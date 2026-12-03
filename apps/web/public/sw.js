@@ -56,7 +56,11 @@ self.addEventListener("message", (event) => {
             keys
               .filter((req) => {
                 const p = new URL(req.url).pathname;
-                return p.startsWith("/api/v1/social/");
+                return (
+                  p.startsWith("/api/v1/social/") ||
+                  p.startsWith("/api/v1/libraries/") ||
+                  p.startsWith("/api/v1/packages/")
+                );
               })
               .map((req) => cache.delete(req)),
           ),
@@ -211,7 +215,7 @@ self.addEventListener("fetch", (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(request)),
+        .catch(() => caches.match(request).then((c) => c || Response.error())),
     );
     return;
   }

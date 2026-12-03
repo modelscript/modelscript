@@ -224,6 +224,7 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasAdvancedExports = useFeatureFlag("package_advanced_exports");
   const hasArtifactsTab = useFeatureFlag("package_artifacts_tab");
+  const hasIde = useFeatureFlag("heavy_vscode_ide");
 
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
@@ -407,24 +408,26 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
             </button>
           )}
 
-          <ActionPrimaryLink
-            href={buildVsCodeWorkbenchUrlForPackage(name || "", version)}
-            target="_blank"
-            rel="noopener noreferrer"
-            style={
-              activeIdeTitle || addedToIde
-                ? {
-                    background: "var(--ms-surface-hover, var(--color-canvas-subtle))",
-                    border: "1px solid var(--ms-border, var(--color-border))",
-                    color: "var(--ms-text-1, var(--color-text-primary))",
-                    boxShadow: "none",
-                  }
-                : undefined
-            }
-          >
-            <CodeIcon size={15} />
-            Open in Studio Workspace
-          </ActionPrimaryLink>
+          {hasIde && (
+            <ActionPrimaryLink
+              href={buildVsCodeWorkbenchUrlForPackage(name || "", version)}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={
+                activeIdeTitle || addedToIde
+                  ? {
+                      background: "var(--ms-surface-hover, var(--color-canvas-subtle))",
+                      border: "1px solid var(--ms-border, var(--color-border))",
+                      color: "var(--ms-text-1, var(--color-text-primary))",
+                      boxShadow: "none",
+                    }
+                  : undefined
+              }
+            >
+              <CodeIcon size={15} />
+              Open in Studio Workspace
+            </ActionPrimaryLink>
+          )}
 
           <div
             style={{

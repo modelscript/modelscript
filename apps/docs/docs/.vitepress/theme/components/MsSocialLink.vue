@@ -88,7 +88,7 @@ const props = defineProps<{
 
 const el = ref<HTMLAnchorElement>();
 const isGitHub = computed(() => props.icon === "github");
-const isSocialGroupStart = computed(() => props.icon === "linkedin");
+const isSocialGroupStart = computed(() => props.icon === "x");
 const repoSlug = computed(() => (isGitHub.value ? getRepoSlug(props.link) : null));
 const starCount = ref<number | null>(null);
 
@@ -202,7 +202,10 @@ onMounted(async () => {
 
 .VPSocialLink:hover {
   color: var(--vp-c-text-1);
-  background-color: var(--vp-c-bg-soft);
+  background-color: color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
 }
 
 .VPSocialLink.ms-social-group-start:not(:first-child) {

@@ -304,6 +304,8 @@ export function inspectClassSource(
   const allFiles = listAllFiles(extractedDir);
   const fqnParts = className.split(".");
   const shortName = fqnParts[fqnParts.length - 1] ?? className;
+  const colonIdx = shortName.lastIndexOf(":");
+  const unqualifiedName = colonIdx >= 0 ? shortName.slice(colonIdx + 1) : shortName;
   const parentFqn = fqnParts.length > 1 ? fqnParts.slice(0, -1).join(".") : null;
   const encodedPkgPath = packageName.startsWith("@")
     ? packageName
@@ -495,9 +497,32 @@ export function inspectClassSource(
     }
   }
 
-  // 4. Polyglot fallback across all other 41 engineering languages
+  // 4. Cleanroom standard library (`symbols.json` + `src/*.ts`) inspection
+  const cleanroomMatch = inspectCleanroomStdlibSource(extractedDir, allFiles, className, unqualifiedName);
+  if (cleanroomMatch) {
+    result.sourceFile = cleanroomMatch.sourceFile;
+    result.sourceCode = cleanroomMatch.sourceCode;
+    return result;
+  }
+
+  // 5. Polyglot fallback across all other engineering languages
+  const excludedMetadataBasenames = new Set([
+    "modelscript.yaml",
+    "modelscript.yml",
+    "license",
+    "license.txt",
+    "license.md",
+    "notice",
+    "notice.txt",
+    "changelog",
+    "changelog.md",
+  ]);
   const polyglotCandidates = allFiles.filter((f) => {
     const lower = f.relPath.toLowerCase();
+    const baseName = path.basename(lower);
+    if (baseName.startsWith(".") || excludedMetadataBasenames.has(baseName)) {
+      return false;
+    }
     return (
       !lower.endsWith(".mo") &&
       !lower.endsWith(".sysml") &&
@@ -510,18 +535,23 @@ export function inspectClassSource(
       !lower.endsWith(".zip") &&
       !lower.endsWith(".png") &&
       !lower.endsWith(".jpg") &&
-      !lower.endsWith(".svg")
+      !lower.endsWith(".svg") &&
+      !lower.endsWith(".wasm") &&
+      !lower.endsWith(".map") &&
+      !lower.endsWith(".lock") &&
+      !lower.endsWith(".d.ts")
     );
   });
 
   const matchingPolyglot =
-    polyglotCandidates.find(
-      (f) => path.basename(f.relPath, path.extname(f.relPath)).toLowerCase() === shortName.toLowerCase(),
-    ) ??
+    polyglotCandidates.find((f) => {
+      const base = path.basename(f.relPath, path.extname(f.relPath)).toLowerCase();
+      return base === shortName.toLowerCase() || base === unqualifiedName.toLowerCase();
+    }) ??
     polyglotCandidates.find((f) => {
       try {
         const text = fs.readFileSync(f.fullPath, "utf-8");
-        return text.includes(shortName);
+        return text.includes(shortName) || text.includes(unqualifiedName);
       } catch {
         return false;
       }
@@ -539,4 +569,528 @@ export function inspectClassSource(
   }
 
   return result;
+}
+
+interface CleanroomSymbolEntry {
+  name?: string | undefined;
+  namePath?: string | undefined;
+  kind?: string | undefined;
+  metadata?:
+    | {
+        archetypeId?: number | undefined;
+        wasmKernel?: string | undefined;
+        daeArchetype?: string | undefined;
+        category?: string | undefined;
+        headerKind?: string | undefined;
+        aliases?: string[] | undefined;
+      }
+    | undefined;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function truncateSource(content: string, maxChars = 24000): string {
+  return content.length > maxChars ? `${content.slice(0, maxChars)}\n/* ... truncated ... */` : content;
+}
+
+function findMatchingDelimiter(source: string, openIdx: number, openChar: string, closeChar: string): number {
+  let i = openIdx;
+  let depth = 0;
+  let inBlockComment = false;
+  let inLineComment = false;
+  let inString: string | null = null;
+
+  while (i < source.length) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+
+    if (inLineComment) {
+      if (ch === "\n") inLineComment = false;
+      i++;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === "*" && next === "/") {
+        inBlockComment = false;
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    if (inString) {
+      if (ch === "\\" && next) {
+        i += 2;
+        continue;
+      }
+      if (ch === inString) inString = null;
+      i++;
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      inLineComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      inBlockComment = true;
+      i += 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      inString = ch;
+      i++;
+      continue;
+    }
+
+    if (ch === openChar) {
+      depth++;
+    } else if (ch === closeChar) {
+      depth--;
+      if (depth === 0) {
+        return i;
+      }
+    }
+    i++;
+  }
+
+  return -1;
+}
+
+function prependLeadingComments(source: string, startIdx: number): number {
+  let lineStart = source.lastIndexOf("\n", Math.max(0, startIdx - 1)) + 1;
+
+  // Walk backward over contiguous `//` comments or `@decorator` lines
+  let cursor = lineStart;
+  while (cursor > 0) {
+    const prevLineEnd = cursor - 1; // points at '\n'
+    const prevLineStart = source.lastIndexOf("\n", Math.max(0, prevLineEnd - 1)) + 1;
+    const prevTrimmed = source.slice(prevLineStart, prevLineEnd).trim();
+    if (prevTrimmed.startsWith("//") || prevTrimmed.startsWith("@")) {
+      lineStart = prevLineStart;
+      cursor = prevLineStart;
+      continue;
+    }
+    if (prevTrimmed.endsWith("*/")) {
+      const commentStart = source.lastIndexOf("/*", prevLineEnd);
+      if (commentStart >= 0) {
+        const commentLineStart = source.lastIndexOf("\n", Math.max(0, commentStart - 1)) + 1;
+        if (source.slice(commentLineStart, commentStart).trim() === "") {
+          lineStart = commentLineStart;
+        }
+      }
+    }
+    break;
+  }
+
+  return lineStart;
+}
+
+function mergeSourceRanges(ranges: { start: number; end: number }[]): { start: number; end: number }[] {
+  if (ranges.length <= 1) return ranges;
+  const sorted = [...ranges].sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: { start: number; end: number }[] = [sorted[0]!];
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = merged[merged.length - 1]!;
+    const curr = sorted[i]!;
+    if (curr.start <= prev.end + 1) {
+      prev.end = Math.max(prev.end, curr.end);
+    } else {
+      merged.push({ ...curr });
+    }
+  }
+  return merged;
+}
+
+function computeLineRange(content: string, startIdx: number, endIdx: number): { startLine: number; endLine: number } {
+  let startLine = 1;
+  for (let i = 0; i < startIdx && i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) startLine++;
+  }
+  let endLine = startLine;
+  const clampedEnd = Math.min(Math.max(startIdx, endIdx - 1), content.length);
+  for (let i = startIdx; i < clampedEnd; i++) {
+    if (content.charCodeAt(i) === 10) endLine++;
+  }
+  return { startLine, endLine };
+}
+
+function formatLineAnchoredPath(relPath: string, startLine: number, endLine: number): string {
+  return endLine > startLine ? `${relPath}#L${startLine}-L${endLine}` : `${relPath}#L${startLine}`;
+}
+
+interface ExtractedSourceSnippet {
+  sourceCode: string;
+  startLine: number;
+  endLine: number;
+}
+
+function extractArchetypeBlocksFromFile(
+  content: string,
+  targets: string[],
+  constLinesInFile: string[],
+): ExtractedSourceSnippet | null {
+  const ranges: { start: number; end: number }[] = [];
+
+  for (const target of targets) {
+    const escapedTarget = escapeRegExp(target);
+    const condHasTarget = new RegExp(`(?:===|==)\\s*${escapedTarget}(?![A-Za-z0-9_])`);
+
+    // 1. Match `if (...) { ... }` or `else if (...) { ... }`
+    const ifRegex = /\b(?:else\s+)?if\s*\(/g;
+    let m: RegExpExecArray | null;
+    while ((m = ifRegex.exec(content)) !== null) {
+      const openParen = m.index + m[0].length - 1;
+      const closeParen = findMatchingDelimiter(content, openParen, "(", ")");
+      if (closeParen < 0) continue;
+
+      const condText = content.slice(openParen + 1, closeParen);
+      if (!condHasTarget.test(condText)) continue;
+
+      let braceIdx = closeParen + 1;
+      while (braceIdx < content.length && /\s/.test(content[braceIdx]!)) braceIdx++;
+      if (content[braceIdx] !== "{") continue;
+
+      const closeBrace = findMatchingDelimiter(content, braceIdx, "{", "}");
+      if (closeBrace < 0) continue;
+
+      ranges.push({
+        start: prependLeadingComments(content, m.index),
+        end: closeBrace + 1,
+      });
+    }
+
+    // 2. Match `case <target>:` inside `switch`
+    const caseRegex = new RegExp(`\\bcase\\s+${escapedTarget}\\s*:`, "g");
+    while ((m = caseRegex.exec(content)) !== null) {
+      let i = m.index + m[0].length;
+      let braceDepth = 0;
+      let inBlockComment = false;
+      let inLineComment = false;
+      let inString: string | null = null;
+      let caseEnd = content.length;
+
+      while (i < content.length) {
+        const ch = content[i]!;
+        const next = content[i + 1];
+
+        if (inLineComment) {
+          if (ch === "\n") inLineComment = false;
+          i++;
+          continue;
+        }
+        if (inBlockComment) {
+          if (ch === "*" && next === "/") {
+            inBlockComment = false;
+            i += 2;
+            continue;
+          }
+          i++;
+          continue;
+        }
+        if (inString) {
+          if (ch === "\\" && next) {
+            i += 2;
+            continue;
+          }
+          if (ch === inString) inString = null;
+          i++;
+          continue;
+        }
+        if (ch === "/" && next === "/") {
+          inLineComment = true;
+          i += 2;
+          continue;
+        }
+        if (ch === "/" && next === "*") {
+          inBlockComment = true;
+          i += 2;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === "`") {
+          inString = ch;
+          i++;
+          continue;
+        }
+
+        if (ch === "{") {
+          braceDepth++;
+        } else if (ch === "}") {
+          if (braceDepth === 0) {
+            caseEnd = i;
+            break;
+          }
+          braceDepth--;
+        } else if (braceDepth === 0) {
+          const rest = content.slice(i);
+          if (/^(?:case\b|default\s*:)/.test(rest)) {
+            caseEnd = i;
+            break;
+          }
+        }
+        i++;
+      }
+
+      ranges.push({
+        start: prependLeadingComments(content, m.index),
+        end: caseEnd,
+      });
+    }
+  }
+
+  if (ranges.length === 0) return null;
+
+  const merged = mergeSourceRanges(ranges);
+  const snippets = merged.map((r) => content.slice(r.start, r.end).trimEnd());
+  const missingConsts = constLinesInFile.filter((cl) => !snippets.some((s) => s.includes(cl)));
+  const combined = [...missingConsts, ...snippets].join("\n\n");
+  const { startLine, endLine } = computeLineRange(content, merged[0]!.start, merged[merged.length - 1]!.end);
+  return { sourceCode: truncateSource(combined), startLine, endLine };
+}
+
+function extractNamedFunctionsFromFile(content: string, candidates: string[]): ExtractedSourceSnippet | null {
+  const ranges: { start: number; end: number }[] = [];
+
+  for (const cand of candidates) {
+    const fnRegex = new RegExp(`\\b(?:export\\s+)?function\\s+${escapeRegExp(cand)}\\s*\\(`, "g");
+    let m: RegExpExecArray | null;
+    while ((m = fnRegex.exec(content)) !== null) {
+      const openParen = m.index + m[0].length - 1;
+      const closeParen = findMatchingDelimiter(content, openParen, "(", ")");
+      if (closeParen < 0) continue;
+
+      // Scan forward from ')' to opening '{' (skipping return type annotation)
+      let braceIdx = closeParen + 1;
+      let inTypeString: string | null = null;
+      while (braceIdx < content.length) {
+        const ch = content[braceIdx]!;
+        if (inTypeString) {
+          if (ch === "\\" && content[braceIdx + 1]) {
+            braceIdx += 2;
+            continue;
+          }
+          if (ch === inTypeString) inTypeString = null;
+          braceIdx++;
+          continue;
+        }
+        if (ch === '"' || ch === "'" || ch === "`") {
+          inTypeString = ch;
+          braceIdx++;
+          continue;
+        }
+        if (ch === "{") break;
+        if (ch === ";") {
+          braceIdx = content.length;
+          break;
+        }
+        braceIdx++;
+      }
+      if (content[braceIdx] !== "{") continue;
+
+      const closeBrace = findMatchingDelimiter(content, braceIdx, "{", "}");
+      if (closeBrace < 0) continue;
+
+      ranges.push({
+        start: prependLeadingComments(content, m.index),
+        end: closeBrace + 1,
+      });
+    }
+  }
+
+  if (ranges.length === 0) return null;
+  const merged = mergeSourceRanges(ranges);
+  const { startLine, endLine } = computeLineRange(content, merged[0]!.start, merged[merged.length - 1]!.end);
+  return {
+    sourceCode: truncateSource(merged.map((r) => content.slice(r.start, r.end).trimEnd()).join("\n\n")),
+    startLine,
+    endLine,
+  };
+}
+
+function resolveCategoryModulePath(metadata: CleanroomSymbolEntry["metadata"]): string | null {
+  if (!metadata) return null;
+  const daeArchetype = (metadata.daeArchetype || "").toLowerCase();
+  const headerKind = (metadata.headerKind || "").toLowerCase();
+  const category = (metadata.category || "").toLowerCase();
+
+  if (daeArchetype.startsWith("gen_") || headerKind === "generator" || category === "generator") {
+    return "src/generators.ts";
+  }
+  if (
+    daeArchetype.startsWith("exc_") ||
+    daeArchetype.startsWith("oel_") ||
+    daeArchetype.startsWith("uel_") ||
+    headerKind === "exciter" ||
+    category === "exciter"
+  ) {
+    return "src/exciters.ts";
+  }
+  if (
+    daeArchetype.startsWith("gov_") ||
+    headerKind === "governor" ||
+    headerKind === "turbine" ||
+    category === "governor"
+  ) {
+    return "src/governors.ts";
+  }
+  if (daeArchetype.startsWith("pss_") || headerKind === "stabilizer" || category === "stabilizer") {
+    return "src/stabilizers.ts";
+  }
+  if (daeArchetype.startsWith("load_") || headerKind === "load" || category === "load") {
+    return "src/loads.ts";
+  }
+  if (
+    daeArchetype.startsWith("ibr_") ||
+    daeArchetype.includes("repc") ||
+    daeArchetype.includes("reec") ||
+    daeArchetype.includes("regc") ||
+    daeArchetype.includes("wtg") ||
+    category === "ibr"
+  ) {
+    return "src/ibr.ts";
+  }
+  if (
+    daeArchetype.startsWith("facts_") ||
+    daeArchetype.startsWith("hvdc_") ||
+    daeArchetype.startsWith("relay_") ||
+    daeArchetype.startsWith("meas_") ||
+    headerKind === "facts" ||
+    category === "facts"
+  ) {
+    return "src/facts-hvdc-relays.ts";
+  }
+  return null;
+}
+
+function inspectCleanroomStdlibSource(
+  extractedDir: string,
+  allFiles: { fullPath: string; relPath: string }[],
+  className: string,
+  unqualifiedName: string,
+): { sourceFile: string; sourceCode: string } | null {
+  const srcSymbolsPath = path.join(extractedDir, "src", "symbols.json");
+  const distSymbolsPath = path.join(extractedDir, "dist", "symbols.json");
+  const symbolsPath = fs.existsSync(srcSymbolsPath)
+    ? srcSymbolsPath
+    : fs.existsSync(distSymbolsPath)
+      ? distSymbolsPath
+      : null;
+  if (!symbolsPath) return null;
+
+  const tsFiles = allFiles
+    .map((f) => ({ ...f, normRel: f.relPath.replace(/\\/g, "/") }))
+    .filter((f) => f.normRel.startsWith("src/") && f.normRel.endsWith(".ts") && !f.normRel.endsWith(".d.ts"))
+    .sort((a, b) => {
+      if (a.normRel === "src/models.ts" && b.normRel !== "src/models.ts") return -1;
+      if (b.normRel === "src/models.ts" && a.normRel !== "src/models.ts") return 1;
+      return a.normRel.localeCompare(b.normRel);
+    });
+  if (tsFiles.length === 0) return null;
+
+  let symbols: CleanroomSymbolEntry[];
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(symbolsPath, "utf-8"));
+    if (!Array.isArray(parsed)) return null;
+    symbols = parsed as CleanroomSymbolEntry[];
+  } catch {
+    return null;
+  }
+
+  const sym = symbols.find((s) => s.namePath === className || s.name === className || s.name === unqualifiedName);
+
+  const loadedTsFiles: { relPath: string; content: string }[] = [];
+  for (const tf of tsFiles) {
+    try {
+      loadedTsFiles.push({ relPath: tf.normRel, content: fs.readFileSync(tf.fullPath, "utf-8") });
+    } catch {
+      // ignore
+    }
+  }
+  if (loadedTsFiles.length === 0) return null;
+
+  // Strategy 1: Archetype ID constant + branch/case dispatch extraction
+  const archId = sym?.metadata?.archetypeId;
+  if (typeof archId === "number") {
+    const constRegex = new RegExp(`^.*\\bconst\\s+([A-Z][A-Z0-9_]*)\\s*(?::\\s*i32)?\\s*=\\s*${archId}\\s*;.*$`, "gm");
+    const constNames = new Set<string>();
+    const constLinesByFile = new Map<string, string[]>();
+
+    for (const tf of loadedTsFiles) {
+      constRegex.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = constRegex.exec(tf.content)) !== null) {
+        if (m[1]) {
+          constNames.add(m[1]);
+          const list = constLinesByFile.get(tf.relPath) ?? [];
+          list.push(m[0].trim());
+          constLinesByFile.set(tf.relPath, list);
+        }
+      }
+    }
+
+    const targets = [...constNames, String(archId)];
+    for (const tf of loadedTsFiles) {
+      const extracted = extractArchetypeBlocksFromFile(tf.content, targets, constLinesByFile.get(tf.relPath) ?? []);
+      if (extracted) {
+        return {
+          sourceFile: formatLineAnchoredPath(tf.relPath, extracted.startLine, extracted.endLine),
+          sourceCode: extracted.sourceCode,
+        };
+      }
+    }
+  }
+
+  // Strategy 2: Named exported/helper functions matching wasmKernel or symbol name
+  const fnCandidates = Array.from(
+    new Set(
+      [
+        sym?.metadata?.wasmKernel,
+        sym?.name,
+        unqualifiedName,
+        sym?.name ? `${sym.name}_init` : undefined,
+        sym?.name ? `${sym.name}_step` : undefined,
+        unqualifiedName && unqualifiedName !== sym?.name ? `${unqualifiedName}_init` : undefined,
+        unqualifiedName && unqualifiedName !== sym?.name ? `${unqualifiedName}_step` : undefined,
+      ].filter((c): c is string => Boolean(c && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(c))),
+    ),
+  );
+  if (fnCandidates.length > 0) {
+    for (const tf of loadedTsFiles) {
+      const extracted = extractNamedFunctionsFromFile(tf.content, fnCandidates);
+      if (extracted) {
+        return {
+          sourceFile: formatLineAnchoredPath(tf.relPath, extracted.startLine, extracted.endLine),
+          sourceCode: extracted.sourceCode,
+        };
+      }
+    }
+  }
+
+  // Strategy 3: Category / daeArchetype module routing (e.g. PSSE split modules)
+  if (loadedTsFiles.length > 1) {
+    const routedPath = resolveCategoryModulePath(sym?.metadata);
+    if (routedPath) {
+      const targetFile = loadedTsFiles.find((tf) => tf.relPath === routedPath);
+      if (targetFile) {
+        return { sourceFile: targetFile.relPath, sourceCode: truncateSource(targetFile.content) };
+      }
+    }
+  }
+
+  // Strategy 4: Cleanroom fallback to file mentioning symbol/aliases, else src/models.ts
+  const searchTerms = [sym?.name, unqualifiedName, ...(sym?.metadata?.aliases ?? [])].filter((s): s is string =>
+    Boolean(s && s.length > 0),
+  );
+  const matchingFile =
+    loadedTsFiles.find((tf) => searchTerms.some((term) => tf.content.includes(term))) ??
+    loadedTsFiles.find((tf) => tf.relPath === "src/models.ts") ??
+    loadedTsFiles[0]!;
+
+  return {
+    sourceFile: matchingFile.relPath,
+    sourceCode: truncateSource(matchingFile.content),
+  };
 }

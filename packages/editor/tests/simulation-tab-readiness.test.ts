@@ -88,8 +88,8 @@ describe("Simulation Tab Production Readiness Contracts", () => {
     const paramsSrc = fs.readFileSync(path.join(EDITOR_SRC, "workbench/SimulationParameters.tsx"), "utf-8");
 
     assert.ok(
-      paramsSrc.includes("repeat(3, minmax(0, 1fr))"),
-      "SimulationParameters must render sweep inputs on a 3-column grid row beneath the label",
+      paramsSrc.includes("repeat(3, minmax(0, 1fr))") && paramsSrc.includes('overflowX: "hidden"'),
+      "SimulationParameters must render stacked grids without horizontal overflow",
     );
     assert.ok(
       paramsSrc.includes("minWidth: 48") && paramsSrc.includes("maxWidth: unit ? 164 : 120"),

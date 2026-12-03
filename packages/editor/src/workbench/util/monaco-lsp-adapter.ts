@@ -299,16 +299,350 @@ function convertWorkspaceEdit(
 }
 
 let allLanguagesRegistered = false;
+const monarchRegisteredLanguages = new Set<string>();
+
+const BUILTIN_MONACO_LANGUAGES = new Set([
+  "typescript",
+  "javascript",
+  "json",
+  "xml",
+  "yaml",
+  "c",
+  "cpp",
+  "python",
+  "sql",
+  "html",
+  "css",
+  "markdown",
+  "plaintext",
+]);
+
+function buildFamilyMonarchTokenizer(family: EditorSyntaxFamily | string): Monaco.languages.IMonarchLanguage {
+  if (family === "xml") {
+    return {
+      defaultToken: "",
+      tokenPostfix: ".xml",
+      tokenizer: {
+        root: [
+          [/<!--/, "comment", "@comment"],
+          [/<\/?[A-Za-z_:][A-Za-z0-9_.:-]*/, "tag"],
+          [/\/?>/, "tag"],
+          [/[A-Za-z_:][A-Za-z0-9_.:-]*(?=\s*=)/, "attribute.name"],
+          [/"[^"]*"/, "string"],
+          [/'[^']*'/, "string"],
+          [/\d+(?:\.\d+)?/, "number"],
+        ],
+        comment: [
+          [/-->/, "comment", "@pop"],
+          [/./, "comment"],
+        ],
+      },
+    };
+  }
+
+  if (family === "fortran") {
+    return {
+      ignoreCase: true,
+      keywords: [
+        "adams",
+        "part",
+        "marker",
+        "joint",
+        "springdamper",
+        "bushing",
+        "force",
+        "motion",
+        "variable",
+        "accgrav",
+        "simulate",
+        "ground",
+        "revolute",
+        "spherical",
+        "universal",
+        "translational",
+        "program",
+        "subroutine",
+        "function",
+        "module",
+        "end",
+        "if",
+        "then",
+        "else",
+        "elseif",
+        "do",
+        "while",
+        "call",
+        "return",
+        "implicit",
+        "none",
+        "use",
+        "contains",
+        "parameter",
+      ],
+      typeKeywords: ["real", "integer", "double", "precision", "logical", "character", "complex"],
+      tokenizer: {
+        root: [
+          [/!.*$/, "comment"],
+          [/"(?:\\.|[^"\\])*"/, "string"],
+          [/'(?:\\.|[^'\\])*'/, "string"],
+          [/\d+(?:\.\d+)?(?:[eEdD][+-]?\d+)?/, "number"],
+          [
+            /[A-Za-z_][A-Za-z0-9_]*/,
+            {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            },
+          ],
+        ],
+      },
+    };
+  }
+
+  if (family === "spice") {
+    return {
+      ignoreCase: true,
+      tokenizer: {
+        root: [
+          [/^\s*\*.*$/, "comment"],
+          [/;.*$/, "comment"],
+          [/\.[A-Za-z_][A-Za-z0-9_]*/, "keyword"],
+          [/"(?:\\.|[^"\\])*"/, "string"],
+          [/'(?:\\.|[^'\\])*'/, "string"],
+          [/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?(?:[a-zA-Z]+)?/, "number"],
+          [/[A-Za-z_][A-Za-z0-9_]*/, "identifier"],
+        ],
+      },
+    };
+  }
+
+  if (family === "sysml2") {
+    return {
+      keywords: [
+        "package",
+        "part",
+        "def",
+        "port",
+        "attribute",
+        "item",
+        "action",
+        "state",
+        "calc",
+        "requirement",
+        "constraint",
+        "connection",
+        "interface",
+        "allocation",
+        "flow",
+        "import",
+        "private",
+        "public",
+        "abstract",
+        "doc",
+        "comment",
+        "in",
+        "out",
+        "inout",
+        "ref",
+        "bind",
+        "connect",
+        "to",
+        "from",
+        "if",
+        "then",
+        "else",
+        "specializes",
+        "subsets",
+        "redefines",
+        "true",
+        "false",
+      ],
+      typeKeywords: ["Real", "Integer", "Boolean", "String", "ScalarValues", "ISQ", "SI"],
+      tokenizer: {
+        root: [
+          [/\/\/.*$/, "comment"],
+          [/\/\*/, "comment", "@comment"],
+          [/"(?:\\.|[^"\\])*"/, "string"],
+          [/'(?:\\.|[^'\\])*'/, "string"],
+          [/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number"],
+          [
+            /[A-Za-z_][A-Za-z0-9_]*/,
+            {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            },
+          ],
+        ],
+        comment: [
+          [/\*\//, "comment", "@pop"],
+          [/./, "comment"],
+        ],
+      },
+    };
+  }
+
+  if (family === "modelica") {
+    return {
+      keywords: [
+        "model",
+        "block",
+        "connector",
+        "record",
+        "package",
+        "function",
+        "type",
+        "class",
+        "operator",
+        "expandable",
+        "extends",
+        "import",
+        "within",
+        "public",
+        "protected",
+        "parameter",
+        "constant",
+        "discrete",
+        "input",
+        "output",
+        "flow",
+        "stream",
+        "equation",
+        "initial",
+        "algorithm",
+        "if",
+        "then",
+        "else",
+        "elseif",
+        "for",
+        "loop",
+        "in",
+        "while",
+        "when",
+        "elsewhen",
+        "end",
+        "annotation",
+        "redeclare",
+        "replaceable",
+        "constrainedby",
+        "each",
+        "final",
+        "inner",
+        "outer",
+        "encapsulated",
+        "partial",
+        "pure",
+        "impure",
+        "return",
+        "and",
+        "or",
+        "not",
+        "connect",
+        "der",
+      ],
+      typeKeywords: ["Real", "Integer", "Boolean", "String", "StateSelect", "ExternalObject", "true", "false", "time"],
+      tokenizer: {
+        root: [
+          [/\/\/.*$/, "comment"],
+          [/\/\*/, "comment", "@comment"],
+          [/"(?:\\.|[^"\\])*"/, "string"],
+          [/'(?:\\.|[^'\\])*'/, "string"],
+          [/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number"],
+          [
+            /[A-Za-z_][A-Za-z0-9_]*/,
+            {
+              cases: {
+                "@keywords": "keyword",
+                "@typeKeywords": "type",
+                "@default": "identifier",
+              },
+            },
+          ],
+        ],
+        comment: [
+          [/\*\//, "comment", "@pop"],
+          [/./, "comment"],
+        ],
+      },
+    };
+  }
+
+  // Generic engineering / C-like / DSL fallback (comments, strings, numbers, common keywords)
+  return {
+    keywords: [
+      "const",
+      "let",
+      "var",
+      "function",
+      "return",
+      "if",
+      "else",
+      "for",
+      "while",
+      "switch",
+      "case",
+      "default",
+      "break",
+      "continue",
+      "module",
+      "endmodule",
+      "struct",
+      "class",
+      "enum",
+      "type",
+      "import",
+      "export",
+      "from",
+      "parameter",
+      "set",
+      "model",
+      "end",
+      "true",
+      "false",
+      "null",
+    ],
+    typeKeywords: ["int", "float", "double", "real", "void", "bool", "boolean", "string", "i32", "i64", "f32", "f64"],
+    tokenizer: {
+      root: [
+        [/\/\/.*$/, "comment"],
+        [/#.*$/, "comment"],
+        [/\/\*/, "comment", "@comment"],
+        [/"(?:\\.|[^"\\])*"/, "string"],
+        [/'(?:\\.|[^'\\])*'/, "string"],
+        [/\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, "number"],
+        [
+          /[A-Za-z_][A-Za-z0-9_]*/,
+          {
+            cases: {
+              "@keywords": "keyword",
+              "@typeKeywords": "type",
+              "@default": "identifier",
+            },
+          },
+        ],
+      ],
+      comment: [
+        [/\*\//, "comment", "@pop"],
+        [/./, "comment"],
+      ],
+    },
+  };
+}
 
 /**
- * Registers all ModelScript languages and language configurations with Monaco.
- * Semantic highlighting is supplied exclusively by WASM LSP semantic tokens.
+ * Registers all ModelScript languages, configurations, and baseline Monarch tokenizers with Monaco.
+ * WASM LSP semantic tokens layer richer semantic classification on top when available.
  */
 export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
   if (allLanguagesRegistered) return;
   allLanguagesRegistered = true;
 
   const existingIds = new Set(monaco.languages.getLanguages().map((l) => l.id));
+  const builtinIds = new Set<string>([...existingIds, ...BUILTIN_MONACO_LANGUAGES]);
   const languagesToRegister: Array<{
     id: string;
     name: string;
@@ -381,6 +715,18 @@ export function registerAllModelscriptLanguages(monaco: typeof Monaco): void {
         { open: "'", close: "'" },
       ],
     });
+    if (
+      !builtinIds.has(lang.id) &&
+      !monarchRegisteredLanguages.has(lang.id) &&
+      typeof monaco.languages.setMonarchTokensProvider === "function"
+    ) {
+      monarchRegisteredLanguages.add(lang.id);
+      try {
+        monaco.languages.setMonarchTokensProvider(lang.id, buildFamilyMonarchTokenizer(lang.family));
+      } catch {
+        // Ignore if Monaco language tokenizer is already bound or unavailable in tests
+      }
+    }
   }
 }
 

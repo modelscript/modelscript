@@ -981,6 +981,10 @@ export const pruneAdminAnalytics = async (
 
 export const recordPageViewBeacon = (path: string, surface: "web" | "docs" = "web"): void => {
   if (isModelScriptOrgHost()) return;
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") return;
+  }
   const cleanPath = (path || "/").split(/[?#]/)[0] || "/";
   const payload = JSON.stringify({ path: cleanPath, surface });
 

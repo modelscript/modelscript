@@ -239,8 +239,8 @@ function countForGroup(id: IndustryGroupId): number {
 }
 
 .idx-search-box:focus-within {
-  border-color: var(--vp-c-brand-1);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--vp-c-brand-1) 14%, transparent);
+  border-color: color-mix(in srgb, var(--vp-c-text-2) 45%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--vp-c-text-1) 8%, transparent);
 }
 
 .idx-search-icon {

@@ -58,15 +58,20 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
   );
 
   await t.test("GET /api/v1/flags returns evaluated launch readiness defaults", async () => {
-    // Guest evaluation
+    // Guest evaluation: only package management flags are enabled by default
     const guestRes = await request(app).get("/api/v1/flags").expect(200);
-    assert.strictEqual(guestRes.body.modelica_simulation, true);
-    assert.strictEqual(guestRes.body.modelscript_editor, true);
     assert.strictEqual(guestRes.body.package_browser, true);
-    assert.strictEqual(guestRes.body.cad_step_viewer, true);
-    assert.strictEqual(guestRes.body.heavy_vscode_ide, true);
+    assert.strictEqual(guestRes.body.package_artifacts_tab, true);
+    assert.strictEqual(guestRes.body.package_version_compare, true);
 
-    // Gated flags must be false for guest
+    // Gated flags (all non-package-management features) must be false for guest
+    assert.strictEqual(guestRes.body.modelica_simulation, false);
+    assert.strictEqual(guestRes.body.modelscript_editor, false);
+    assert.strictEqual(guestRes.body.community_social, false);
+    assert.strictEqual(guestRes.body.cad_step_viewer, false);
+    assert.strictEqual(guestRes.body.heavy_vscode_ide, false);
+    assert.strictEqual(guestRes.body.topic_dismissal, false);
+    assert.strictEqual(guestRes.body.public_open_data, false);
     assert.strictEqual(guestRes.body.git_repositories, false);
     assert.strictEqual(guestRes.body.references, false);
     assert.strictEqual(guestRes.body.cae_cloud_solver, false);

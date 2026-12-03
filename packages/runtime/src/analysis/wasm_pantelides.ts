@@ -883,111 +883,120 @@ export function computePryceSignatureMatrix(
   const rowOrders: Map<number, number>[] = Array.from({ length: M }, () => new Map<number, number>());
   const colOrders: Map<number, number>[] = Array.from({ length: N }, () => new Map<number, number>());
 
-  const collectOrders = (exprId: number, curOrder: number, row: number): void => {
-    if (exprId < 0) return;
-    const kind = arena.getExprKind(exprId);
-    switch (kind) {
-      case ExprKind.Der: {
-        collectOrders(arena.getExprData1(exprId), curOrder + 1, row);
-        break;
-      }
-      case ExprKind.Name: {
-        const nameId = arena.getExprData1(exprId);
-        const vIdx = arena.lookupVariable(nameId);
-        if (vIdx >= 0) {
-          const derInfo = derVarToBase.get(vIdx);
-          if (derInfo) {
-            const col = varToCol.get(derInfo.baseVarIdx);
-            if (col !== undefined) {
-              const totalOrd = curOrder + derInfo.order;
-              const prev = rowOrders[row]!.get(col) ?? -Infinity;
-              if (totalOrd > prev) {
-                rowOrders[row]!.set(col, totalOrd);
-                colOrders[col]!.set(row, totalOrd);
-                if (isSmallMatrix) sigma[row]![col] = totalOrd;
-              }
-            }
-          } else {
-            const col = varToCol.get(vIdx);
-            if (col !== undefined) {
-              const prev = rowOrders[row]!.get(col) ?? -Infinity;
-              if (curOrder > prev) {
-                rowOrders[row]!.set(col, curOrder);
-                colOrders[col]!.set(row, curOrder);
-                if (isSmallMatrix) sigma[row]![col] = curOrder;
-              }
-              if (curOrder > 0) inferredStates.add(vIdx);
-            }
-          }
-        }
-        break;
-      }
-      case ExprKind.Binary: {
-        const op = arena.getExprData1(exprId);
-        const l = arena.getExprLeft(exprId);
-        const r = arena.getExprRight(exprId);
-        if (
-          (op === BinOp.Mul || op === BinOp.ElemMul) &&
-          (isStructuralZeroExpr(arena, l) || isStructuralZeroExpr(arena, r))
-        ) {
+  const collectOrders = (rootExprId: number, row: number): void => {
+    if (rootExprId < 0 || rootExprId >= arena.exprCount) return;
+    const stack: { id: number; ord: number }[] = [{ id: rootExprId, ord: 0 }];
+    const seenOrder = new Map<number, number>();
+    while (stack.length > 0) {
+      const { id: exprId, ord: curOrder } = stack.pop()!;
+      if (exprId < 0 || exprId >= arena.exprCount || curOrder > 64) continue;
+      const prevBest = seenOrder.get(exprId);
+      if (prevBest !== undefined && curOrder <= prevBest) continue;
+      seenOrder.set(exprId, curOrder);
+
+      const kind = arena.getExprKind(exprId);
+      switch (kind) {
+        case ExprKind.Der: {
+          stack.push({ id: arena.getExprData1(exprId), ord: curOrder + 1 });
           break;
         }
-        collectOrders(l, curOrder, row);
-        collectOrders(r, curOrder, row);
-        break;
-      }
-      case ExprKind.Negate:
-      case ExprKind.Unary: {
-        const inner = arena.getExprLeft(exprId) >= 0 ? arena.getExprLeft(exprId) : arena.getExprData1(exprId);
-        collectOrders(inner, curOrder, row);
-        break;
-      }
-      case ExprKind.Pre:
-        collectOrders(arena.getExprData1(exprId), curOrder, row);
-        break;
-      case ExprKind.IfElse:
-      case ExprKind.Range:
-        collectOrders(arena.getExprData1(exprId), curOrder, row);
-        collectOrders(arena.getExprLeft(exprId), curOrder, row);
-        collectOrders(arena.getExprRight(exprId), curOrder, row);
-        break;
-      case ExprKind.Call:
-      case ExprKind.ArrayCtor:
-      case ExprKind.Tuple: {
-        const rightVal = arena.getExprRight(exprId);
-        const data1Val = arena.getExprData1(exprId);
-        const count = kind === ExprKind.Call ? rightVal : rightVal > 0 ? rightVal : data1Val;
-        const first = arena.getExprLeft(exprId);
-        if (count > 0 && first >= 0) {
-          collectOrders(first, curOrder, row);
-          for (let j = 1; j < count; j++) {
-            const slotIdx = exprId + j;
-            const argExpr =
-              slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
-                ? arena.getExprLeft(slotIdx)
-                : first + j;
-            collectOrders(argExpr, curOrder, row);
+        case ExprKind.Name: {
+          const nameId = arena.getExprData1(exprId);
+          const vIdx = arena.lookupVariable(nameId);
+          if (vIdx >= 0) {
+            const derInfo = derVarToBase.get(vIdx);
+            if (derInfo) {
+              const col = varToCol.get(derInfo.baseVarIdx);
+              if (col !== undefined) {
+                const totalOrd = curOrder + derInfo.order;
+                const prev = rowOrders[row]!.get(col) ?? -Infinity;
+                if (totalOrd > prev) {
+                  rowOrders[row]!.set(col, totalOrd);
+                  colOrders[col]!.set(row, totalOrd);
+                  if (isSmallMatrix) sigma[row]![col] = totalOrd;
+                }
+              }
+            } else {
+              const col = varToCol.get(vIdx);
+              if (col !== undefined) {
+                const prev = rowOrders[row]!.get(col) ?? -Infinity;
+                if (curOrder > prev) {
+                  rowOrders[row]!.set(col, curOrder);
+                  colOrders[col]!.set(row, curOrder);
+                  if (isSmallMatrix) sigma[row]![col] = curOrder;
+                }
+                if (curOrder > 0) inferredStates.add(vIdx);
+              }
+            }
           }
+          break;
         }
-        break;
-      }
-      case ExprKind.Subscript: {
-        collectOrders(arena.getExprData1(exprId), curOrder, row);
-        const subCount = Math.max(1, arena.getExprRight(exprId));
-        const firstSub = arena.getExprLeft(exprId);
-        for (let i = 0; i < subCount; i++) {
-          const subExpr = i === 0 ? firstSub : arena.getExprLeft(exprId + i);
-          if (subExpr >= 0 && subExpr !== 0xffffffff) collectOrders(subExpr, curOrder, row);
+        case ExprKind.Binary: {
+          const op = arena.getExprData1(exprId);
+          const l = arena.getExprLeft(exprId);
+          const r = arena.getExprRight(exprId);
+          if (
+            (op === BinOp.Mul || op === BinOp.ElemMul) &&
+            (isStructuralZeroExpr(arena, l) || isStructuralZeroExpr(arena, r))
+          ) {
+            break;
+          }
+          stack.push({ id: r, ord: curOrder }, { id: l, ord: curOrder });
+          break;
         }
-        break;
+        case ExprKind.Negate:
+        case ExprKind.Unary: {
+          const inner = arena.getExprLeft(exprId) >= 0 ? arena.getExprLeft(exprId) : arena.getExprData1(exprId);
+          stack.push({ id: inner, ord: curOrder });
+          break;
+        }
+        case ExprKind.Pre:
+          stack.push({ id: arena.getExprData1(exprId), ord: curOrder });
+          break;
+        case ExprKind.IfElse:
+        case ExprKind.Range:
+          stack.push(
+            { id: arena.getExprRight(exprId), ord: curOrder },
+            { id: arena.getExprLeft(exprId), ord: curOrder },
+            { id: arena.getExprData1(exprId), ord: curOrder },
+          );
+          break;
+        case ExprKind.Call:
+        case ExprKind.ArrayCtor:
+        case ExprKind.Tuple: {
+          const rightVal = arena.getExprRight(exprId);
+          const data1Val = arena.getExprData1(exprId);
+          const count = kind === ExprKind.Call ? rightVal : rightVal > 0 ? rightVal : data1Val;
+          const first = arena.getExprLeft(exprId);
+          if (count > 0 && first >= 0) {
+            for (let j = count - 1; j >= 1; j--) {
+              const slotIdx = exprId + j;
+              if (slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple) {
+                stack.push({ id: arena.getExprLeft(slotIdx), ord: curOrder });
+              }
+            }
+            stack.push({ id: first, ord: curOrder });
+          }
+          break;
+        }
+        case ExprKind.Subscript: {
+          const subCount = Math.max(1, arena.getExprRight(exprId));
+          const firstSub = arena.getExprLeft(exprId);
+          for (let i = subCount - 1; i >= 0 && exprId + i < arena.exprCount; i--) {
+            const subExpr = i === 0 ? firstSub : arena.getExprLeft(exprId + i);
+            if (subExpr >= 0 && subExpr !== 0xffffffff) stack.push({ id: subExpr, ord: curOrder });
+          }
+          stack.push({ id: arena.getExprData1(exprId), ord: curOrder });
+          break;
+        }
       }
     }
   };
 
   for (let i = 0; i < M; i++) {
     const eqIdx = eqIdxs[i]!;
-    collectOrders(arena.getEqLhs(eqIdx), 0, i);
-    collectOrders(arena.getEqRhs(eqIdx), 0, i);
+    collectOrders(arena.getEqLhs(eqIdx), i);
+    collectOrders(arena.getEqRhs(eqIdx), i);
   }
 
   // Maximum-cardinality, maximum-weight bipartite matching via Busacker-Gowen successive

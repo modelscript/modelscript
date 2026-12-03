@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Box from "@modelscript/editor/internal/Box";
-import { ArrowLeftIcon, CodeIcon, HomeIcon, TelescopeIcon } from "@primer/octicons-react";
+import { ArrowLeftIcon, CodeIcon, HomeIcon, PackageIcon, TelescopeIcon } from "@primer/octicons-react";
 import { Button, Heading, Text } from "@primer/react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { usePageTitle } from "../util/title";
 
 const Container = styled.div`
@@ -39,6 +40,9 @@ const GlitchNumber = styled.div`
 export default function NotFoundPage() {
   usePageTitle("Page Not Found");
   const navigate = useNavigate();
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasPackages = useFeatureFlag("package_browser");
 
   return (
     <Container>
@@ -57,12 +61,21 @@ export default function NotFoundPage() {
           <Button variant="primary" leadingVisual={HomeIcon} onClick={() => navigate("/")}>
             Return Home
           </Button>
-          <Button leadingVisual={TelescopeIcon} onClick={() => navigate("/explore")}>
-            Explore
-          </Button>
-          <Button leadingVisual={CodeIcon} onClick={() => navigate("/editor")}>
-            ModelScript Network
-          </Button>
+          {hasPackages && (
+            <Button leadingVisual={PackageIcon} onClick={() => navigate("/packages")}>
+              Browse Packages
+            </Button>
+          )}
+          {hasExplore && (
+            <Button leadingVisual={TelescopeIcon} onClick={() => navigate("/explore")}>
+              Explore
+            </Button>
+          )}
+          {hasEditor && (
+            <Button leadingVisual={CodeIcon} onClick={() => navigate("/editor")}>
+              ModelScript Editor
+            </Button>
+          )}
         </Box>
       </NotFoundCard>
     </Container>

@@ -17,7 +17,14 @@ import { AlertIcon } from "@primer/octicons-react";
 import { Button } from "@primer/react";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { createArtifactView, getArtifactView, getPost, type ArtifactViewRecord } from "../api";
+import {
+  createArtifactView,
+  getArtifactView,
+  getClassDetail,
+  getDiagramUrl,
+  getPost,
+  type ArtifactViewRecord,
+} from "../api";
 import { useAuth } from "../AuthContext";
 import { parseTrainingStudioUrlParams } from "../components/artifacts/training-recipe-composer-helpers";
 import { analyzeSnippetDiagnostics } from "../components/compose/snippet-diagnostics";
@@ -203,7 +210,7 @@ function clearModelScriptEditorUrl(pathname: string): void {
   if (!window.location.search && !window.location.hash) return;
   const params = new URLSearchParams(window.location.search);
   const preserved = new URLSearchParams();
-  for (const key of ["standalone", "single", "lockLang"]) {
+  for (const key of ["standalone", "single", "lockLang", "library", "version", "class", "file", "lang"]) {
     const val = params.get(key);
     if (val !== null) preserved.set(key, val);
   }
@@ -229,6 +236,10 @@ export const ModelScriptEditorPage: React.FC = () => {
   const modelParam = searchParams.get("model");
   const templateParam = searchParams.get("template");
   const sourceParam = searchParams.get("source");
+  const libraryParam = searchParams.get("library") || searchParams.get("package");
+  const versionParam = searchParams.get("version");
+  const classParam = searchParams.get("class") || searchParams.get("namespace");
+  const fileParam = searchParams.get("file");
   const fromArtifactParam = searchParams.get("fromArtifact");
   const modelscriptParam = searchParams.get("modelscript");
   const restoreDraftParam = searchParams.get("restoreDraft") === "1";
@@ -286,6 +297,7 @@ export const ModelScriptEditorPage: React.FC = () => {
 
   const hasInitialTarget = Boolean(
     hasInitialArtifactTarget ||
+    (libraryParam && versionParam && classParam) ||
     templateParam ||
     modelParam ||
     sourceParam ||
@@ -846,6 +858,85 @@ export const ModelScriptEditorPage: React.FC = () => {
       }
     }
 
+    // 1.5 Check ?library=...&version=...&class=... (from Package Registry "Open in ModelScript")
+    const navStateForRegistry = location.state as {
+      code?: string;
+      language?: string;
+      dialect?: string;
+      title?: string;
+      fileName?: string;
+      libraryName?: string;
+      version?: string;
+      className?: string;
+      artifactId?: string | number;
+    } | null;
+
+    if (libraryParam && versionParam && classParam) {
+      const cleanFile = ((fileParam || navStateForRegistry?.fileName || "").split("#")[0] || "").trim() || null;
+      if (navStateForRegistry && typeof navStateForRegistry.code === "string" && navStateForRegistry.code.length > 0) {
+        const detectedLang =
+          langParam ||
+          navStateForRegistry.language ||
+          navStateForRegistry.dialect ||
+          inferDialectFromFilename(cleanFile) ||
+          "modelica";
+        const filesMap = cleanFile ? { [cleanFile]: navStateForRegistry.code } : null;
+        resetDirtyBaseline(filesMap, cleanFile, navStateForRegistry.code);
+        setIsLoadingArtifact(false);
+        setProjectFiles(filesMap);
+        setActiveFile(cleanFile);
+        setCurrentCode(navStateForRegistry.code);
+        setCurrentTitle(classParam);
+        setCurrentLang(detectedLang);
+        setPayload({
+          v: 1,
+          lang: detectedLang,
+          code: navStateForRegistry.code,
+          title: classParam,
+          ...(filesMap ? { files: filesMap, activeFile: cleanFile ?? undefined } : {}),
+        });
+        clearModelScriptEditorUrl(location.pathname);
+        return;
+      }
+
+      setIsLoadingArtifact(true);
+      (async () => {
+        try {
+          const detail = await getClassDetail(libraryParam, versionParam, classParam);
+          if (cancelled) return;
+          const rawFile = fileParam || detail.sourceFile || null;
+          const resolvedFile = (rawFile ? rawFile.split("#")[0]?.trim() : null) || null;
+          const code = detail.sourceCode || "";
+          const detectedLang = langParam || inferDialectFromFilename(resolvedFile) || "modelica";
+          const filesMap = resolvedFile ? { [resolvedFile]: code } : null;
+          resetDirtyBaseline(filesMap, resolvedFile, code);
+          setIsLoadingArtifact(false);
+          setProjectFiles(filesMap);
+          setActiveFile(resolvedFile);
+          setCurrentCode(code);
+          setCurrentTitle(classParam);
+          setCurrentLang(detectedLang);
+          setPayload({
+            v: 1,
+            lang: detectedLang,
+            code,
+            title: classParam,
+            ...(filesMap ? { files: filesMap, activeFile: resolvedFile ?? undefined } : {}),
+          });
+          clearModelScriptEditorUrl(location.pathname);
+        } catch {
+          if (!cancelled) {
+            setIsLoadingArtifact(false);
+            toast.error(`Failed to load class "${classParam}" from ${libraryParam}@${versionParam}`);
+          }
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
     // 2. Check ?source=... query parameter
     if (sourceParam) {
       const title = titleParam || "Custom Model";
@@ -1218,6 +1309,10 @@ export const ModelScriptEditorPage: React.FC = () => {
     modelParam,
     templateParam,
     sourceParam,
+    libraryParam,
+    versionParam,
+    classParam,
+    fileParam,
     fromArtifactParam,
     modelscriptParam,
     restoreDraftParam,
@@ -2588,6 +2683,16 @@ export const ModelScriptEditorPage: React.FC = () => {
                 const s = typeof status === "string" ? status : status?.status;
                 setIsSimulating(s === "pending" || s === "processing");
               }}
+              registryDiagramUrl={
+                libraryParam && versionParam && classParam
+                  ? getDiagramUrl(libraryParam, versionParam, classParam)
+                  : undefined
+              }
+              registryClassMeta={
+                libraryParam && versionParam && classParam
+                  ? { libraryName: libraryParam, version: versionParam, className: classParam }
+                  : undefined
+              }
               onDialectChange={(dialect: string) => {
                 if (dialect === currentLang) return;
                 // Replace the old language's content with the new language's starter

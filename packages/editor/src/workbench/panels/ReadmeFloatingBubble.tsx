@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { BookIcon, ChevronDownIcon, ChevronUpIcon, XIcon } from "@primer/octicons-react";
+import { BookIcon, ChevronDownIcon, ChevronUpIcon, PlayIcon, XIcon } from "@primer/octicons-react";
 import React, { useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -16,9 +16,11 @@ export interface ReadmeFloatingBubbleProps {
   dialect: string;
   colorMode: "dark" | "light";
   embed?: boolean | undefined;
+  defaultExpanded?: boolean | undefined;
   rightOffset?: number | undefined;
   bottomOffset?: number | string | undefined;
   onOpenReadme: (fileName: string) => void;
+  onStartTour?: (() => void) | undefined;
 }
 
 /**
@@ -127,21 +129,23 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
   activeFileName,
   dialect,
   colorMode,
+  defaultExpanded = true,
   rightOffset = 16,
   bottomOffset = 16,
   onOpenReadme,
+  onStartTour,
 }) => {
   const readme = useMemo(() => findProjectReadme(projectFiles), [projectFiles]);
   const h1Title = useMemo(() => (readme ? extractReadmeH1Title(readme.content) : ""), [readme]);
 
   const [isDismissed, setIsDismissed] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
   const resetIdentity = `${dialect}:${readme?.fileName ?? ""}:${h1Title}`;
   useEffect(() => {
     setIsDismissed(false);
-    setIsExpanded(false);
-  }, [resetIdentity]);
+    setIsExpanded(defaultExpanded);
+  }, [resetIdentity, defaultExpanded]);
 
   if (!readme || isDismissed) return null;
   if (activeFileName === readme.fileName || isReadmeFileName(activeFileName)) return null;
@@ -162,6 +166,12 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
     setIsDismissed(true);
     setIsExpanded(false);
     onOpenReadme(readme.fileName);
+  };
+
+  const handleStartTour = () => {
+    setIsDismissed(true);
+    setIsExpanded(false);
+    onStartTour?.();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -256,6 +266,35 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
           </span>
         </div>
 
+        {onStartTour && !isExpanded && (
+          <button
+            type="button"
+            data-testid="readme-bubble-tour-icon"
+            aria-label="Start feature tour"
+            title="Feature Tour"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleStartTour();
+            }}
+            className="ms-readme-bubble-icon-btn"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              border: "none",
+              background: "transparent",
+              color: accentFg,
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            <PlayIcon size={13} />
+          </button>
+        )}
+
         <button
           type="button"
           data-testid="readme-bubble-expand"
@@ -335,6 +374,7 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
+              flexWrap: "wrap",
               gap: 8,
               padding: "7px 12px",
               borderTop: `1px solid ${isDark ? "rgba(139,148,158,0.2)" : "rgba(15,23,42,0.1)"}`,
@@ -346,23 +386,48 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
             <span style={{ fontSize: 11.5, color: mutedFg, fontFamily: "var(--font-mono, monospace)" }}>
               {baseName}
             </span>
-            <button
-              type="button"
-              data-testid="readme-bubble-open-tab"
-              onClick={handleOpen}
-              style={{
-                padding: "4px 10px",
-                borderRadius: 6,
-                border: `1px solid ${border}`,
-                backgroundColor: isDark ? "rgba(56, 189, 248, 0.14)" : "rgba(8, 145, 178, 0.1)",
-                color: accentFg,
-                fontSize: 12,
-                fontWeight: 500,
-                cursor: "pointer",
-              }}
-            >
-              Open {baseName}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
+              {onStartTour && (
+                <button
+                  type="button"
+                  data-testid="readme-bubble-tour"
+                  onClick={handleStartTour}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    padding: "4px 10px",
+                    borderRadius: 6,
+                    border: `1px solid ${isDark ? "rgba(139,148,158,0.32)" : "rgba(15,23,42,0.18)"}`,
+                    backgroundColor: "transparent",
+                    color: fg,
+                    fontSize: 12,
+                    fontWeight: 500,
+                    cursor: "pointer",
+                  }}
+                >
+                  <PlayIcon size={12} />
+                  Feature Tour
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid="readme-bubble-open-tab"
+                onClick={handleOpen}
+                style={{
+                  padding: "4px 10px",
+                  borderRadius: 6,
+                  border: `1px solid ${border}`,
+                  backgroundColor: isDark ? "rgba(56, 189, 248, 0.14)" : "rgba(8, 145, 178, 0.1)",
+                  color: accentFg,
+                  fontSize: 12,
+                  fontWeight: 500,
+                  cursor: "pointer",
+                }}
+              >
+                Open {baseName}
+              </button>
+            </div>
           </div>
         </>
       )}

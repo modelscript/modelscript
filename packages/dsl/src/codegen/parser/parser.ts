@@ -1413,6 +1413,10 @@ export function generateParserTables(
         }
       }
     }
+    const wildcardReexportRegex = /^export\s+\*\s+from\s+["'][^"']+["']/m;
+    if (wildcardReexportRegex.test(codeStr)) {
+      return `export * from "${moduleName}";\n`;
+    }
     if (exports.length > 0) {
       return `export { ${exports.join(", ")} } from "${moduleName}";\n`;
     }

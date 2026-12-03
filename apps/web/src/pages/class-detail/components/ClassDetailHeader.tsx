@@ -16,6 +16,7 @@ import styledImport from "styled-components";
 import { getIconUrl, type ClassSummary } from "../../../api";
 import Breadcrumbs from "../../../components/Breadcrumbs";
 import { getClassKindFallbackIcon } from "../../../components/ClassTree";
+import { formatClassKindLabel } from "../../../components/classTreeUtils";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { HeaderBar, TabBar, TabButton, TabCountBadge } from "../styles";
 import type { ClassDetail, ClassTabId, JobStatus } from "../types";
@@ -177,6 +178,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
   allClasses: _allClasses = [],
 }) => {
   const flagCae = useFeatureFlag("cae_cloud_solver");
+  const hasModelicaSim = useFeatureFlag("modelica_simulation");
   const showStudies = hasCae ?? flagCae;
 
   const [imgError, setImgError] = React.useState(false);
@@ -248,7 +250,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
                     marginTop: "2px",
                   }}
                 >
-                  {cls.classKind}
+                  {formatClassKindLabel(cls.classKind)}
                 </span>
               </Box>
             )}
@@ -280,7 +282,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
                   border: "1px solid var(--color-accent-blue-border)",
                 }}
               >
-                {cls.classKind}
+                {formatClassKindLabel(cls.classKind)}
               </Label>
               {jobStatus && jobStatus !== "completed" && (
                 <Label
@@ -346,7 +348,7 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
             <TabCountBadge $active={activeTab === "equations"}>{equationsCount}</TabCountBadge>
           </TabButton>
         )}
-        {isSimulatable && (
+        {isSimulatable && hasModelicaSim && (
           <TabButton
             role="tab"
             aria-selected={activeTab === "simulation"}

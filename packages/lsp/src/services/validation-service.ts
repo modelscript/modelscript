@@ -1204,12 +1204,22 @@ export class ValidationService {
 
   private pendingCascadeUri: string | null = null;
 
+  private normCascadeUri(u: string): string {
+    return (
+      u.startsWith("modelscript-lib://global") ? "file://" + u.substring("modelscript-lib://global".length) : u
+    ).replace(/^([a-z0-9+-]+):\/{0,3}/i, "$1:///");
+  }
+
   /**
    * Coalesces rapid multi-file opens/edits into a single asynchronous cross-language peer
    * revalidation pass so initial diagram/editor requests are never starved by O(N^2) cascades.
    */
   private scheduleCrossLanguageRevalidation(sourceEffectiveUri: string): void {
-    if (this.isCascadeRevalidationActive) return;
+    if (this.revalidatingUris.has(this.normCascadeUri(sourceEffectiveUri))) return;
+    if (this.isCascadeRevalidationActive) {
+      this.pendingCascadeUri = sourceEffectiveUri;
+      return;
+    }
     if (this.revalidationTimer) {
       clearTimeout(this.revalidationTimer);
     }
@@ -1298,6 +1308,11 @@ export class ValidationService {
       }
     } finally {
       this.isCascadeRevalidationActive = false;
+      const queuedUri = this.pendingCascadeUri;
+      if (queuedUri) {
+        this.pendingCascadeUri = null;
+        this.scheduleCrossLanguageRevalidation(queuedUri);
+      }
     }
   }
 

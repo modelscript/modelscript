@@ -2,7 +2,7 @@
   "name": "ModelScript Network — The Federated Scientific & Engineering Network",
   "short_name": "ModelScript",
   "description": "Browser-native simulation, modeling, and cyber-physical systems engineering network powered by ModelScript.",
-  "start_url": "/home",
+  "start_url": "/packages",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0a0f1c",

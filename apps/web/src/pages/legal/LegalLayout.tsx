@@ -78,7 +78,7 @@ export function interpolateLegalMarkdown(
   const contactEmail = branding.contactEmail || "admin@modelscript.net";
   const domain = typeof window !== "undefined" && window.location?.host ? window.location.host : "modelscript.net";
   const jurisdiction = branding.legalJurisdiction?.trim() || "Applicable International & Local Law";
-  const effectiveDate = branding.legalEffectiveDate?.trim() || "November 2026";
+  const effectiveDate = branding.legalEffectiveDate?.trim() || "November 30, 2026";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
   const ingressLabel = isCloudflare ? "Cloudflare Edge Proxy / Zero-Trust Tunnel" : "Direct Origin Ingress";
 
@@ -120,7 +120,7 @@ export function getDefaultCookiesTemplate(): string {
 
 Effective Date: {{effectiveDate}} | Contact: {{contactEmail}}
 
-**{{instanceName}}** uses cookies and browser storage to operate authentication, security, and workspace state, including \`modelscript_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) when running behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts.`;
+**{{instanceName}}** uses cookies and browser storage to operate authentication, security, and workspace preferences, including \`modelscript_token\`, \`ms_csrf_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) when running behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts. There is **no expectation of privacy** on hosted instances.`;
 }
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
@@ -582,7 +582,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
   const branding = useInstanceBranding();
   const brandName = branding.instanceName || "ModelScript Network";
   const contactEmail = branding.contactEmail || "admin@modelscript.net";
-  const effectiveDate = branding.legalEffectiveDate?.trim() || "November 2026";
+  const effectiveDate = branding.legalEffectiveDate?.trim() || "November 30, 2026";
   const jurisdiction = branding.legalJurisdiction?.trim() || "International / Multi-Jurisdictional";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
   const policyMode = branding.legalPolicyMode === "override" ? "override" : "append";

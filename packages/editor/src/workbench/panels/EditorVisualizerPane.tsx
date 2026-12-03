@@ -302,6 +302,14 @@ export interface EditorVisualizerPaneProps {
   cameraSyncGroup?: string | undefined;
   floatingEmbedCanvas?: boolean | undefined;
   floatingRightInset?: number | undefined;
+  registryDiagramUrl?: string | null | undefined;
+  registryClassMeta?:
+    | {
+        libraryName: string;
+        version: string;
+        className: string;
+      }
+    | undefined;
 }
 
 const isSplit = (v: EditorView) => v === EditorView.SPLIT_COLUMNS || v === EditorView.SPLIT_ROWS;
@@ -449,6 +457,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   cameraSyncGroup,
   floatingEmbedCanvas = false,
   floatingRightInset = 0,
+  registryDiagramUrl,
+  registryClassMeta,
 }) => {
   const { hasCapability } = useCapabilities();
   const isCosimMqttEnabled = hasCapability("cosimMqtt");
@@ -1060,6 +1070,22 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
     !hasUserCode &&
     !isEmptyStateDismissed &&
     (loadingProgress === undefined || loadingProgress >= 100) &&
+    (!diagramData?.nodes || diagramData.nodes.length === 0) &&
+    !isDiagramLoading &&
+    !showResultsView &&
+    !showCadView &&
+    !showAnalysisView &&
+    !showVrRotunda;
+
+  const [registryDiagramError, setRegistryDiagramError] = useState(false);
+  useEffect(() => {
+    setRegistryDiagramError(false);
+  }, [registryDiagramUrl]);
+
+  const showRegistryDiagramFallback =
+    Boolean(registryDiagramUrl) &&
+    !registryDiagramError &&
+    !showEmptyState &&
     (!diagramData?.nodes || diagramData.nodes.length === 0) &&
     !isDiagramLoading &&
     !showResultsView &&
@@ -2332,6 +2358,73 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                   onLoadStarterExample={onLoadStarterExample}
                   editorRef={editorRef}
                 />
+              )}
+
+              {showRegistryDiagramFallback && registryDiagramUrl && (
+                <div
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    pointerEvents: "none",
+                    zIndex: 4,
+                    padding: 24,
+                  }}
+                >
+                  <div
+                    style={{
+                      pointerEvents: "auto",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: "24px 32px",
+                      borderRadius: 12,
+                      maxWidth: 480,
+                      background: colorMode === "dark" ? "rgba(22, 27, 34, 0.92)" : "rgba(255, 255, 255, 0.94)",
+                      border:
+                        colorMode === "dark" ? "1px solid rgba(255, 255, 255, 0.1)" : "1px solid rgba(15, 23, 42, 0.1)",
+                      boxShadow:
+                        colorMode === "dark" ? "0 12px 32px rgba(0, 0, 0, 0.45)" : "0 12px 32px rgba(15, 23, 42, 0.08)",
+                    }}
+                  >
+                    <img
+                      src={registryDiagramUrl}
+                      alt={registryClassMeta?.className ?? "Registry Diagram"}
+                      onError={() => setRegistryDiagramError(true)}
+                      style={{
+                        maxWidth: 340,
+                        maxHeight: 220,
+                        objectFit: "contain",
+                      }}
+                    />
+                    {registryClassMeta && (
+                      <div style={{ textAlign: "center" }}>
+                        <div
+                          style={{
+                            fontSize: 13,
+                            fontWeight: 600,
+                            fontFamily: "var(--font-mono, monospace)",
+                            color: colorMode === "dark" ? "#f0f6fc" : "#0f172a",
+                          }}
+                        >
+                          {registryClassMeta.className}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            marginTop: 2,
+                            color: colorMode === "dark" ? "#8b949e" : "#64748b",
+                          }}
+                        >
+                          {registryClassMeta.libraryName}@{registryClassMeta.version}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
               )}
 
               <DiagramCanvasOverlays

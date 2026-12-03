@@ -343,7 +343,7 @@ export async function finalizeCrossLanguageValidationImpl(
     ctx.sendProjectTreeChanged(uri);
   }
 
-  if (!skipCascade && contentChanged && !ctx.isCascadeRevalidationActive()) {
+  if (!skipCascade && contentChanged) {
     ctx.scheduleCrossLanguageRevalidation(effectiveUri);
   }
 
@@ -819,7 +819,7 @@ export async function runUnifiedSemanticPipelineImpl(
       ctx.sendProjectTreeChanged(uri);
     }
 
-    if ((textChanged || (changedNames && changedNames.size > 0)) && !ctx.isCascadeRevalidationActive()) {
+    if (textChanged || (changedNames && changedNames.size > 0)) {
       ctx.scheduleCrossLanguageRevalidation(effectiveUri);
     }
   } catch (e: unknown) {

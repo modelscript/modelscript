@@ -3112,9 +3112,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     <span>Live (Tier 1–2 · auto on edit)</span>
                     <strong>{{ fastVerifyLatencyMs !== null ? `${fastVerifyLatencyMs}ms` : "—" }}</strong>
                   </div>
-                  <div class="sb-timing-row">
-                    <span class="sb-timing-label">
+                  <div class="sb-timing-block">
+                    <div class="sb-timing-row">
                       <span>Full (Tier 1–3 · on-demand)</span>
+                      <strong>{{ fullVerifyLatencyMs !== null ? `${fullVerifyLatencyMs}ms` : "—" }}</strong>
+                    </div>
+                    <div class="sb-timing-actions">
                       <span
                         v-if="fullVerifySource"
                         class="sb-timing-tag"
@@ -3122,9 +3125,6 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                       >
                         {{ fullVerifyStale ? "Stale" : fullVerifySource === "cold" ? "Cold start" : "Warm" }}
                       </span>
-                    </span>
-                    <span class="sb-timing-val-wrap">
-                      <strong>{{ fullVerifyLatencyMs !== null ? `${fullVerifyLatencyMs}ms` : "—" }}</strong>
                       <button
                         type="button"
                         class="sb-inline-fix"
@@ -3133,7 +3133,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                       >
                         Re-run full
                       </button>
-                    </span>
+                    </div>
                   </div>
                 </div>
 
@@ -3227,9 +3227,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                     <span>Live (Tier 1–2 · auto on edit)</span>
                     <strong>{{ fastVerifyLatencyMs !== null ? `${fastVerifyLatencyMs}ms` : "—" }}</strong>
                   </div>
-                  <div class="sb-timing-row">
-                    <span class="sb-timing-label">
+                  <div class="sb-timing-block">
+                    <div class="sb-timing-row">
                       <span>Full (Tier 1–3 · on-demand)</span>
+                      <strong>{{ fullVerifyLatencyMs !== null ? `${fullVerifyLatencyMs}ms` : "—" }}</strong>
+                    </div>
+                    <div class="sb-timing-actions">
                       <span
                         v-if="fullVerifySource"
                         class="sb-timing-tag"
@@ -3237,9 +3240,6 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                       >
                         {{ fullVerifyStale ? "Stale" : fullVerifySource === "cold" ? "Cold start" : "Warm" }}
                       </span>
-                    </span>
-                    <span class="sb-timing-val-wrap">
-                      <strong>{{ fullVerifyLatencyMs !== null ? `${fullVerifyLatencyMs}ms` : "—" }}</strong>
                       <button
                         type="button"
                         class="sb-inline-fix"
@@ -3248,7 +3248,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                       >
                         Re-run full
                       </button>
-                    </span>
+                    </div>
                   </div>
                   <p v-if="fullVerifySource === 'cold' || fullVerifyStale" class="sb-timing-note">
                     {{
@@ -4488,14 +4488,16 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 }
 .sb-inline-fix {
   margin-left: auto;
-  padding: 3px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
   border: 1px solid var(--vp-c-divider);
   background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
   font-size: 11px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -5401,7 +5403,18 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
   font-size: 11px;
   color: var(--vp-c-text-2);
 }
+.sb-timing-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
 .sb-timing-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sb-timing-actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5411,20 +5424,26 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
   font-family: var(--vp-font-family-mono);
   font-size: 11px;
   color: var(--vp-c-text-1);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .sb-timing-label,
 .sb-timing-val-wrap {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
 }
 .sb-timing-tag {
-  padding: 1px 6px;
+  padding: 2px 7px;
   border-radius: 999px;
   background: rgba(16, 185, 129, 0.14);
   color: #10b981;
   font-size: 10px;
   font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .sb-timing-tag.is-cold,
 .sb-timing-tag.is-stale {

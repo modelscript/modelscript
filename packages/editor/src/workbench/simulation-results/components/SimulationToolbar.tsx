@@ -399,21 +399,72 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
             </div>
           )}
 
-          <span
-            title={`Backend: ${ensembleResult.backend.toUpperCase()} (${ensembleResult.numSamples} runs in ${ensembleResult.elapsedMs.toFixed(1)} ms)`}
-            style={{
-              fontSize: 10,
-              fontWeight: 600,
-              padding: "2px 6px",
-              borderRadius: 999,
-              background: ensembleResult.backend === "webgpu" ? "rgba(16, 185, 129, 0.16)" : "rgba(56, 189, 248, 0.14)",
-              color: ensembleResult.backend === "webgpu" ? "#10b981" : "#38bdf8",
-              fontVariantNumeric: "tabular-nums",
-            }}
-          >
-            {ensembleResult.backend.toUpperCase()} · {ensembleResult.numSamples}× ·{" "}
-            {Math.round(ensembleResult.elapsedMs)}ms
-          </span>
+          {ensembleResult.mode === "reachability" && ensembleResult.verificationStatus ? (
+            (() => {
+              const vs = ensembleResult.verificationStatus;
+              const isProven = vs.verdict === "proven" && vs.certified;
+              const isViolated = vs.verdict === "violated";
+              const label = isProven
+                ? vs.method === "filippov-dae"
+                  ? "Certified Filippov"
+                  : vs.method === "interval-dae"
+                    ? "Certified Interval"
+                    : "Certified Zonotope"
+                : isViolated
+                  ? "Violated"
+                  : "Inconclusive";
+              const bg = isProven
+                ? "rgba(16, 185, 129, 0.16)"
+                : isViolated
+                  ? "rgba(239, 68, 68, 0.16)"
+                  : "rgba(245, 158, 11, 0.16)";
+              const fg = isProven ? "#10b981" : isViolated ? "#f87171" : "#f59e0b";
+              const border = isProven
+                ? "rgba(16, 185, 129, 0.4)"
+                : isViolated
+                  ? "rgba(239, 68, 68, 0.45)"
+                  : "rgba(245, 158, 11, 0.45)";
+              return (
+                <span
+                  data-testid="reachability-verdict-badge"
+                  title={
+                    vs.reason
+                      ? `${label}: ${vs.reason} (${ensembleResult.elapsedMs.toFixed(1)} ms)`
+                      : `${label} (${ensembleResult.numSamples} set pass in ${ensembleResult.elapsedMs.toFixed(1)} ms)`
+                  }
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 700,
+                    padding: "2px 7px",
+                    borderRadius: 999,
+                    border: `1px solid ${border}`,
+                    background: bg,
+                    color: fg,
+                    fontVariantNumeric: "tabular-nums",
+                  }}
+                >
+                  {label} · {Math.round(ensembleResult.elapsedMs)}ms
+                </span>
+              );
+            })()
+          ) : (
+            <span
+              title={`Backend: ${ensembleResult.backend.toUpperCase()} (${ensembleResult.numSamples} runs in ${ensembleResult.elapsedMs.toFixed(1)} ms)`}
+              style={{
+                fontSize: 10,
+                fontWeight: 600,
+                padding: "2px 6px",
+                borderRadius: 999,
+                background:
+                  ensembleResult.backend === "webgpu" ? "rgba(16, 185, 129, 0.16)" : "rgba(56, 189, 248, 0.14)",
+                color: ensembleResult.backend === "webgpu" ? "#10b981" : "#38bdf8",
+                fontVariantNumeric: "tabular-nums",
+              }}
+            >
+              {ensembleResult.backend.toUpperCase()} · {ensembleResult.numSamples}× ·{" "}
+              {Math.round(ensembleResult.elapsedMs)}ms
+            </span>
+          )}
 
           {ensembleResult.breaches && ensembleResult.breaches.length > 0 && (
             <>

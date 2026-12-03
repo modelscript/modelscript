@@ -279,6 +279,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const hasCae = useFeatureFlag("cae_cloud_solver");
   const hasRepos = useFeatureFlag("git_repositories");
   const hasReferences = useFeatureFlag("references");
+  const hasSocial = useFeatureFlag("community_social");
+  const hasExplore = useFeatureFlag("explore_page");
+  const hasEditor = useFeatureFlag("modelscript_editor");
+  const hasPackages = useFeatureFlag("package_browser");
   const [query, setQuery] = useState("");
   const [completions, setCompletions] = useState<{
     users: UserCompletion[];
@@ -315,8 +319,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
           repositories?: RepoCompletion[] | undefined;
         };
         setCompletions({
-          users: res.users || [],
-          packages: res.packages || [],
+          users: hasSocial ? res.users || [] : [],
+          packages: hasPackages ? res.packages || [] : [],
           repositories: hasRepos ? res.repositories || [] : [],
         });
         setActiveIndex(0);
@@ -326,12 +330,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     }, 150);
 
     return () => clearTimeout(timer);
-  }, [query, hasRepos]);
+  }, [query, hasRepos, hasSocial, hasPackages]);
 
   // Build items list
   const allItems: CommandItem[] = useMemo(() => {
     const defaultNavItems: CommandItem[] = [
-      ...(user
+      ...(user && hasSocial
         ? [
             {
               id: "nav-home",
@@ -368,39 +372,51 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
             },
           ]
         : []),
-      {
-        id: "nav-explore",
-        category: "Navigation",
-        title: "Explore",
-        subtitle: "Trending topics, simulation models, and researchers",
-        icon: <GlobeIcon size={16} />,
-        action: () => {
-          navigate("/explore");
-          onClose();
-        },
-      },
-      {
-        id: "nav-modelscript",
-        category: "Navigation",
-        title: "ModelScript",
-        subtitle: "Draft, simulate, and visualize models in the browser",
-        icon: <EditorIcon size={16} />,
-        action: () => {
-          navigate("/editor");
-          onClose();
-        },
-      },
-      {
-        id: "nav-packages",
-        category: "Navigation",
-        title: "Packages Registry",
-        subtitle: "Browse Modelica and polyglot libraries",
-        icon: <PackageIcon size={16} />,
-        action: () => {
-          navigate("/packages");
-          onClose();
-        },
-      },
+      ...(hasExplore
+        ? [
+            {
+              id: "nav-explore",
+              category: "Navigation" as const,
+              title: "Explore",
+              subtitle: "Trending topics, simulation models, and researchers",
+              icon: <GlobeIcon size={16} />,
+              action: () => {
+                navigate("/explore");
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(hasEditor
+        ? [
+            {
+              id: "nav-modelscript",
+              category: "Navigation" as const,
+              title: "ModelScript",
+              subtitle: "Draft, simulate, and visualize models in the browser",
+              icon: <EditorIcon size={16} />,
+              action: () => {
+                navigate("/editor");
+                onClose();
+              },
+            },
+          ]
+        : []),
+      ...(hasPackages
+        ? [
+            {
+              id: "nav-packages",
+              category: "Navigation" as const,
+              title: "Packages Registry",
+              subtitle: "Browse Modelica and polyglot libraries",
+              icon: <PackageIcon size={16} />,
+              action: () => {
+                navigate("/packages");
+                onClose();
+              },
+            },
+          ]
+        : []),
       ...(hasRepos
         ? [
             {
@@ -740,21 +756,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
       ...engineeringActionItems,
       ...(user
         ? [
-            {
-              id: "action-compose",
-              category: "Actions" as const,
-              title: "Create New Post",
-              subtitle: "Share models, simulation results, or engineering queries",
-              icon: <PlusCircleIcon size={16} />,
-              action: () => {
-                onClose();
-                if (onOpenCompose) {
-                  onOpenCompose();
-                } else {
-                  window.dispatchEvent(new CustomEvent("modelscript:open-compose"));
-                }
-              },
-            },
+            ...(hasSocial
+              ? [
+                  {
+                    id: "action-compose",
+                    category: "Actions" as const,
+                    title: "Create New Post",
+                    subtitle: "Share models, simulation results, or engineering queries",
+                    icon: <PlusCircleIcon size={16} />,
+                    action: () => {
+                      onClose();
+                      if (onOpenCompose) {
+                        onOpenCompose();
+                      } else {
+                        window.dispatchEvent(new CustomEvent("modelscript:open-compose"));
+                      }
+                    },
+                  },
+                ]
+              : []),
             {
               id: "action-logout",
               category: "Actions" as const,
@@ -792,17 +812,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
               },
             },
           ]),
-      {
-        id: "action-replay-product-tour",
-        category: "Actions" as const,
-        title: "Replay Product Tour",
-        subtitle: `Interactive spotlight walkthrough of ${brandName}'s timeline, discovery, and modeling workspace`,
-        icon: <ZapIcon size={16} />,
-        action: () => {
-          onClose();
-          window.dispatchEvent(new CustomEvent("modelscript:start-product-tour"));
-        },
-      },
+      ...(hasSocial || hasExplore
+        ? [
+            {
+              id: "action-replay-product-tour",
+              category: "Actions" as const,
+              title: "Replay Product Tour",
+              subtitle: `Interactive spotlight walkthrough of ${brandName}'s timeline, discovery, and modeling workspace`,
+              icon: <ZapIcon size={16} />,
+              action: () => {
+                onClose();
+                window.dispatchEvent(new CustomEvent("modelscript:start-product-tour"));
+              },
+            },
+          ]
+        : []),
       {
         id: "action-toggle-theme",
         category: "Actions" as const,
@@ -850,29 +874,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     );
 
     // Entity completions
-    const userItems: CommandItem[] = (completions.users || []).map((u) => ({
-      id: `user-${u.username}`,
-      category: "Users",
-      title: u.display_name || u.username,
-      subtitle: `@${u.username}`,
-      icon: <PersonIcon size={16} />,
-      action: () => {
-        navigate(`/@${u.username}`);
-        onClose();
-      },
-    }));
+    const userItems: CommandItem[] = hasSocial
+      ? (completions.users || []).map((u) => ({
+          id: `user-${u.username}`,
+          category: "Users",
+          title: u.display_name || u.username,
+          subtitle: `@${u.username}`,
+          icon: <PersonIcon size={16} />,
+          action: () => {
+            navigate(`/@${u.username}`);
+            onClose();
+          },
+        }))
+      : [];
 
-    const packageItems: CommandItem[] = (completions.packages || []).map((pkg) => ({
-      id: `pkg-${pkg.name}`,
-      category: "Packages",
-      title: pkg.name,
-      subtitle: pkg.description || `v${pkg.latestVersion || "1.0.0"}`,
-      icon: <PackageIcon size={16} />,
-      action: () => {
-        navigate(`/packages/${pkg.name}`);
-        onClose();
-      },
-    }));
+    const packageItems: CommandItem[] = hasPackages
+      ? (completions.packages || []).map((pkg) => ({
+          id: `pkg-${pkg.name}`,
+          category: "Packages",
+          title: pkg.name,
+          subtitle: pkg.description || `v${pkg.latestVersion || "1.0.0"}`,
+          icon: <PackageIcon size={16} />,
+          action: () => {
+            navigate(`/packages/${pkg.name}`);
+            onClose();
+          },
+        }))
+      : [];
 
     const repoItems: CommandItem[] = hasRepos
       ? (completions.repositories || []).map((r) => ({
@@ -903,6 +931,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     hasCae,
     hasRepos,
     hasReferences,
+    hasSocial,
+    hasExplore,
+    hasEditor,
+    hasPackages,
     brandName,
     theme,
     toggleTheme,

@@ -593,7 +593,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
           <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
             <button
               type="button"
-              onClick={() => navigate("/home")}
+              onClick={() => navigate("/packages")}
               style={{
                 padding: "9px 18px",
                 borderRadius: "8px",
@@ -604,7 +604,7 @@ export const SetupWizardPage: React.FC<SetupWizardPageProps> = ({ initialStatus 
                 cursor: "pointer",
               }}
             >
-              Open Engineering Workspace →
+              Open Package Registry →
             </button>
             <button
               type="button"

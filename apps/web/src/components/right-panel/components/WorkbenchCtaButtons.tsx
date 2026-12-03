@@ -3,243 +3,215 @@
 import React from "react";
 import { Link } from "react-router-dom";
 import styled, { keyframes } from "styled-components";
-import { Card } from "../styles";
+import { Card, CardHeader, CardTitle, PanelList } from "../styles";
 
 const pipPulse = keyframes`
   0%,
   100% {
     opacity: 1;
     transform: scale(1);
-    box-shadow: 0 0 8px #34d399;
   }
   50% {
-    opacity: 0.55;
+    opacity: 0.5;
     transform: scale(0.85);
-    box-shadow: 0 0 3px #34d399;
   }
-`;
-
-const WorkbenchesCard = styled(Card)`
-  padding: 14px 16px;
-`;
-
-const CardHeaderRow = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-`;
-
-const HeaderTitle = styled.h3`
-  margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--color-text-primary);
-  letter-spacing: -0.01em;
 `;
 
 const HeaderBadge = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
   color: var(--color-text-muted);
+  background: color-mix(in srgb, var(--color-text-primary) 4%, transparent);
+  border: 1px solid var(--color-border-glass);
 `;
 
-const CtaStack = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-`;
-
-const HeroBtnIcon = styled.svg`
-  flex-shrink: 0;
-  transition: transform 0.18s ease;
-`;
-
-const HeroEditorPip = styled.span`
+const ZeroInstallPip = styled.span`
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
-  background-color: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+  background-color: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.7);
   animation: ${pipPulse} 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
   flex-shrink: 0;
+
+  [data-theme="dark"] & {
+    background-color: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
+  }
 `;
 
-const ButtonContent = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-`;
-
-const ButtonTitleRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13.5px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.2;
-`;
-
-const PrimarySubtitle = styled.span`
-  font-size: 11.5px;
-  font-weight: 400;
-  color: rgba(255, 255, 255, 0.82);
-  line-height: 1.2;
-`;
-
-const StudioSubtitle = styled.span`
-  font-size: 11.5px;
-  font-weight: 400;
-  color: var(--color-text-muted);
-  line-height: 1.2;
-`;
-
-const BaseHeroButton = styled(Link)`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  text-decoration: none;
-  box-sizing: border-box;
+const RowArrowIcon = styled.svg`
+  color: var(--ms-brand, #0e7490);
+  opacity: 0.75;
+  flex-shrink: 0;
   transition:
-    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 0.2s ease,
-    border-color 0.2s ease,
-    background-color 0.2s ease;
+    transform 0.18s ease,
+    opacity 0.18s ease;
+`;
+
+const WorkbenchRow = styled(Link)`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-decoration: none;
+  color: inherit;
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    background-color: var(--surface-row-hover);
+    text-decoration: none;
+  }
+
+  &:hover ${RowArrowIcon} {
+    opacity: 1;
+    transform: translate(1.5px, -1.5px);
+  }
 
   &:focus-visible {
     outline: none;
     box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(56, 189, 248, 0.35));
   }
-
-  &:hover {
-    text-decoration: none;
-  }
-
-  &:hover ${HeroBtnIcon} {
-    transform: translate(1px, -1px);
-  }
 `;
 
-const PrimaryHeroButton = styled(BaseHeroButton)`
-  color: #ffffff;
-  background: linear-gradient(135deg, var(--ms-brand, #0e7490) 0%, #0284c7 52%, #4f46e5 100%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 4px 12px -4px rgba(14, 116, 144, 0.35);
-
-  [data-theme="dark"] & {
-    background: linear-gradient(135deg, #0891b2 0%, #0284c7 52%, #6366f1 100%);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.22),
-      0 4px 14px -4px rgba(34, 211, 238, 0.28),
-      0 2px 8px -2px rgba(99, 102, 241, 0.28);
-  }
-
-  &:hover {
-    color: #ffffff;
-    transform: translateY(-1px);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.32),
-      0 6px 16px -4px rgba(34, 211, 238, 0.42),
-      0 4px 12px -2px rgba(99, 102, 241, 0.35);
-  }
+const IconTile = styled.span`
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: var(--color-canvas-subtle);
+  border: 1px solid var(--color-border-subtle);
 `;
 
-const StudioHeroButton = styled(BaseHeroButton)`
-  color: #0f172a;
-  background:
-    radial-gradient(circle at 20% 20%, rgba(99, 102, 241, 0.12), transparent 70%),
-    radial-gradient(circle at 80% 80%, rgba(6, 182, 212, 0.12), transparent 70%), #ffffff;
-  border: 1px solid color-mix(in srgb, var(--ms-brand, #0e7490) 35%, #818cf8 45%);
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.04),
-    0 2px 8px -2px rgba(99, 102, 241, 0.1);
-
-  &:hover {
-    transform: translateY(-1px);
-    color: #020617;
-    border-color: color-mix(in srgb, var(--ms-brand, #0e7490) 55%, #6366f1 65%);
-    box-shadow:
-      0 2px 5px rgba(15, 23, 42, 0.06),
-      0 4px 12px -2px rgba(99, 102, 241, 0.18);
-  }
-
-  [data-theme="dark"] & {
-    color: #f8fafc;
-    background:
-      radial-gradient(circle at 20% 20%, rgba(129, 140, 248, 0.28), transparent 70%),
-      radial-gradient(circle at 80% 80%, rgba(34, 211, 238, 0.2), transparent 70%), rgba(15, 23, 42, 0.72);
-    border-color: color-mix(in srgb, #22d3ee 42%, #818cf8 52%);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.14),
-      0 2px 10px -2px rgba(129, 140, 248, 0.28);
-  }
-
-  [data-theme="dark"] &:hover {
-    color: #ffffff;
-    border-color: #22d3ee;
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.24),
-      0 4px 14px -2px rgba(129, 140, 248, 0.45),
-      0 0 12px rgba(34, 211, 238, 0.35);
-  }
+const EditorIconTile = styled(IconTile)`
+  color: var(--ms-brand, #0e7490);
 `;
 
-function ArrowUpRightIcon() {
+const StudioIconTile = styled(IconTile)`
+  color: var(--color-text-muted);
+`;
+
+const RowContent = styled.div`
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+`;
+
+const RowTitle = styled.span`
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--color-text-heading);
+`;
+
+const RowSubtitle = styled.span`
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--color-text-muted);
+`;
+
+function EditorIcon() {
   return (
-    <HeroBtnIcon
-      width="15"
-      height="15"
+    <svg
+      width="16"
+      height="16"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.1"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="16 18 22 12 16 6" />
+      <polyline points="8 6 2 12 8 18" />
+    </svg>
+  );
+}
+
+function StudioIcon() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="18" height="18" rx="2" />
+      <line x1="9" y1="3" x2="9" y2="21" />
+    </svg>
+  );
+}
+
+function ArrowUpRightIcon() {
+  return (
+    <RowArrowIcon
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
     >
       <path d="M7 17L17 7" />
       <path d="M7 7h10v10" />
-    </HeroBtnIcon>
+    </RowArrowIcon>
   );
 }
 
 export const WorkbenchCtaButtons: React.FC = () => {
   return (
-    <WorkbenchesCard data-testid="right-panel-workbench-ctas">
-      <CardHeaderRow>
-        <HeaderTitle>Workbenches</HeaderTitle>
-        <HeaderBadge>Zero-install</HeaderBadge>
-      </CardHeaderRow>
-      <CtaStack>
-        <PrimaryHeroButton to="/editor" data-testid="right-panel-editor-button" aria-label="ModelScript Editor">
-          <ButtonContent>
-            <ButtonTitleRow>
-              <HeroEditorPip aria-hidden="true" />
-              <span>ModelScript Editor</span>
-            </ButtonTitleRow>
-            <PrimarySubtitle>Instant WASM sandbox</PrimarySubtitle>
-          </ButtonContent>
+    <Card data-testid="right-panel-workbench-ctas">
+      <CardHeader>
+        <CardTitle>Workbenches</CardTitle>
+        <HeaderBadge>
+          <ZeroInstallPip aria-hidden="true" />
+          <span>Zero-install</span>
+        </HeaderBadge>
+      </CardHeader>
+      <PanelList>
+        <WorkbenchRow to="/editor" data-testid="right-panel-editor-button" aria-label="ModelScript Editor">
+          <EditorIconTile>
+            <EditorIcon />
+          </EditorIconTile>
+          <RowContent>
+            <RowTitle>Editor</RowTitle>
+            <RowSubtitle>Instant WASM sandbox</RowSubtitle>
+          </RowContent>
           <ArrowUpRightIcon />
-        </PrimaryHeroButton>
-        <StudioHeroButton to="/studio" data-testid="right-panel-studio-button" aria-label="ModelScript Studio">
-          <ButtonContent>
-            <ButtonTitleRow>
-              <span>ModelScript Studio</span>
-            </ButtonTitleRow>
-            <StudioSubtitle>Full VS Code workspace</StudioSubtitle>
-          </ButtonContent>
+        </WorkbenchRow>
+        <WorkbenchRow to="/studio" data-testid="right-panel-studio-button" aria-label="ModelScript Studio">
+          <StudioIconTile>
+            <StudioIcon />
+          </StudioIconTile>
+          <RowContent>
+            <RowTitle>Studio</RowTitle>
+            <RowSubtitle>Full VS Code workspace</RowSubtitle>
+          </RowContent>
           <ArrowUpRightIcon />
-        </StudioHeroButton>
-      </CtaStack>
-    </WorkbenchesCard>
+        </WorkbenchRow>
+      </PanelList>
+    </Card>
   );
 };

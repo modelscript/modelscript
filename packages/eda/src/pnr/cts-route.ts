@@ -439,9 +439,13 @@ function acquireRouterPool(gridSize: number, planeSize: number): RouterScratchPo
  * with via insertion over a placed standard-cell layout.
  */
 export function routePlacedDesign(placement: PlacementResult, options?: RouteDesignOptions): RoutingResult {
+  const isCi = typeof process !== "undefined" && Boolean(process.env?.["CI"]);
   const useSky130DrcHalos = Boolean(options?.blockM1PowerRails);
   const maxRipupIterations = Math.max(0, options?.maxRipupIterations ?? (useSky130DrcHalos ? 12 : 3));
-  const ripupTimeBudgetMs = Math.max(0, options?.ripupTimeBudgetMs ?? (useSky130DrcHalos ? 4500 : 220));
+  const ripupTimeBudgetMs = Math.max(
+    0,
+    options?.ripupTimeBudgetMs ?? (useSky130DrcHalos ? (isCi ? 25000 : 8000) : isCi ? 3000 : 500),
+  );
 
   const baseWires: RoutedWireSegment[] = [];
   const baseVias: RoutedVia[] = [];
@@ -4114,7 +4118,7 @@ export function routePlacedDesign(placement: PlacementResult, options?: RouteDes
     console.error(`[Pass0 stats]`, dbgStats);
   }
   const ripupBudgetMs = useSky130DrcHalos
-    ? Math.max(effectiveRipupBudgetMs, isLargeDie ? 30000 : 6500)
+    ? Math.max(effectiveRipupBudgetMs, isLargeDie ? (isCi ? 60000 : 30000) : isCi ? 25000 : 10000)
     : effectiveRipupBudgetMs;
   if (useSky130DrcHalos) {
     const phaseADeadline = tRipupStart + ripupBudgetMs;

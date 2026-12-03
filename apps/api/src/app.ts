@@ -746,7 +746,20 @@ export function createApp(options?: AppOptions): express.Express {
   // Double-submit CSRF protection for cookie-authenticated mutations
   app.use(csrfProtectionMiddleware);
 
-  if (process.env["TRUST_PROXY"] === "true" || process.env["NODE_ENV"] === "production") {
+  const trustProxyHopsRaw = process.env["TRUST_PROXY_HOPS"]?.trim();
+  const trustProxyIpsRaw = process.env["TRUSTED_PROXY_IPS"]?.trim();
+  if (trustProxyHopsRaw) {
+    const parsedHops = Number.parseInt(trustProxyHopsRaw, 10);
+    app.set("trust proxy", Number.isFinite(parsedHops) && parsedHops >= 0 ? parsedHops : trustProxyHopsRaw);
+  } else if (trustProxyIpsRaw) {
+    app.set(
+      "trust proxy",
+      trustProxyIpsRaw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    );
+  } else if (process.env["TRUST_PROXY"] === "true" || process.env["NODE_ENV"] === "production") {
     app.set("trust proxy", 1);
   }
 
@@ -801,7 +814,7 @@ export function createApp(options?: AppOptions): express.Express {
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
     res.header(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-CSRF-Token, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token",
+      "Content-Type, Authorization, X-CSRF-Token, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token, X-Admin-Sudo-Token, X-Request-Id",
     );
     res.header("X-Content-Type-Options", "nosniff");
     const embedFrameAncestors = process.env["EMBED_FRAME_ANCESTORS"] || "*";
@@ -814,9 +827,11 @@ export function createApp(options?: AppOptions): express.Express {
 
     if (!res.getHeader("Content-Security-Policy")) {
       const customCsp = process.env["CUSTOM_CSP"];
-      const baseCsp =
-        customCsp ||
-        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' http: https: wss: ws:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';";
+      const defaultCsp =
+        process.env["NODE_ENV"] === "production"
+          ? "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob: https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' https: wss: data: blob:; worker-src 'self' blob:; frame-src 'self' https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+          : "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https:; font-src 'self' data: https:; img-src 'self' data: blob: https:; connect-src 'self' http: https: wss: ws:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';";
+      const baseCsp = customCsp || defaultCsp;
       if (isEmbedRoute) {
         const embedCsp = baseCsp.includes("frame-ancestors")
           ? baseCsp.replace(/frame-ancestors\s+[^;]+;/i, `frame-ancestors ${embedFrameAncestors};`)
@@ -967,6 +982,22 @@ export function createApp(options?: AppOptions): express.Express {
 
   const sharedGitRouter = gitRouter(database);
 
+  const caeFeatureGuard = requireFeatureFlag(() => featureFlagService, "cae_cloud_solver", {
+    exemptPaths: ["/cluster/status", "/cae/cluster/status"],
+  });
+  const modelicaSimFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelica_simulation");
+  const modelScriptEditorFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_editor");
+  const communitySocialFeatureGuard = requireFeatureFlag(() => featureFlagService, "community_social");
+  const spacesHubFeatureGuard = requireFeatureFlag(() => featureFlagService, "spaces_hub");
+  const referencesFeatureGuard = requireFeatureFlag(() => featureFlagService, "references");
+  const gitRepositoriesFeatureGuard = requireFeatureFlag(() => featureFlagService, "git_repositories");
+  const organizationsFeatureGuard = requireFeatureFlag(() => featureFlagService, "organizations");
+  const invitesFeatureGuard = requireFeatureFlag(() => featureFlagService, "invites");
+  const digitalTwinsFeatureGuard = requireFeatureFlag(() => featureFlagService, "digital_twins");
+  const digitalThreadFeatureGuard = requireFeatureFlag(() => featureFlagService, "digital_thread_explorer");
+  const publicOpenDataFeatureGuard = requireFeatureFlag(() => featureFlagService, "public_open_data");
+  const heavyVscodeIdeFeatureGuard = requireFeatureFlag(() => featureFlagService, "heavy_vscode_ide");
+
   // ── Enterprise Edition (ee/) Subsystems (Batches A–I) ──
   // Mounted before authRouter so EE/CE guards on /api/v1/auth/oidc execute prior to auth routes.
   const omgRouter = sysml2OmgRouter(new SysML2OmgService(database));
@@ -983,12 +1014,11 @@ export function createApp(options?: AppOptions): express.Express {
       auth: {
         organizationsRouter: organizationsRouter(database),
         optionalAuthMiddleware: optionalAuth,
+        organizationsFeatureGuard,
       },
       hpcBilling: {
         optionalAuthMiddleware: optionalAuth,
-        caeFeatureGuard: requireFeatureFlag(() => featureFlagService, "cae_cloud_solver", {
-          exemptPaths: ["/cluster/status", "/cae/cluster/status"],
-        }),
+        caeFeatureGuard,
         billingFeatureGuard: requireFeatureFlag(() => featureFlagService, "billing_stripe_live"),
         caeRouter: caeRouter(jobQueue, database),
         cloudRouter: cloudRouter(libraryStorage, jobQueue, database),
@@ -996,12 +1026,15 @@ export function createApp(options?: AppOptions): express.Express {
         simulateRouter: simulateRouter(libraryStorage, jobQueue, database),
         physicsRouter: physicsRouter(jobQueue, database),
         scriptsRouter: scriptsRouter(database),
+        simulateFeatureGuard: modelicaSimFeatureGuard,
+        physicsFeatureGuard: caeFeatureGuard,
+        scriptsFeatureGuard: caeFeatureGuard,
       },
       twins: {
         optionalAuthMiddleware: optionalAuth,
         cosimFeatureGuard: requireFeatureFlag(() => featureFlagService, "cosim_mqtt"),
         historianFeatureGuard: requireFeatureFlag(() => featureFlagService, "timescaledb_historian"),
-        twinsFeatureGuard: requireFeatureFlag(() => featureFlagService, "digital_twins"),
+        twinsFeatureGuard: digitalTwinsFeatureGuard,
         historianRouter: historianRouter(dbPool, mqttClient),
         instancesRouter: instancesRouter(database, dbPool),
         twinsRouter: twinsRouter(database),
@@ -1017,7 +1050,7 @@ export function createApp(options?: AppOptions): express.Express {
       },
       thread: {
         optionalAuthMiddleware: optionalAuth,
-        threadFeatureGuard: requireFeatureFlag(() => featureFlagService, "digital_thread_explorer"),
+        threadFeatureGuard: digitalThreadFeatureGuard,
         threadRouter: threadRouter(undefined, database),
       },
       adminDevops: {
@@ -1025,6 +1058,7 @@ export function createApp(options?: AppOptions): express.Express {
         adminRouter: adminRouter(database, federationWorker, featureFlagService),
         webhooksRouter: webhooksRouter(database, jobQueue, libraryStorage),
         gitRouter: sharedGitRouter,
+        gitFeatureGuard: gitRepositoriesFeatureGuard,
         sparqlFeatureGuard: requireFeatureFlag(() => featureFlagService, "sparql_rdf_endpoints"),
         sparqlRouter: sparqlRouter(database),
       },
@@ -1035,23 +1069,23 @@ export function createApp(options?: AppOptions): express.Express {
 
   // Auth & Community routes
   app.use("/api/v1/auth", authRouter(database));
-  app.use("/api/v1/waitlist", waitlistRouter(database));
+  app.use("/api/v1/waitlist", invitesFeatureGuard, waitlistRouter(database));
   const mountedUsersRouter = usersRouter(database, federationWorker);
   app.use("/api/v1/users", mountedUsersRouter);
   app.use("/api/v1/users", createSigningKeysRouter(database));
-  app.use("/api/v1/posts", createPostEvidenceRouter(database));
-  app.use("/api/v1/solutions", solutionsRouter(database));
-  app.use("/api/v1/canvas", canvasRouter());
-  app.use("/api/v1/diagram", diagramRouter());
-  app.use("/api/v1/spaces", spacesRouter(database));
-  app.use("/api/v1/spaces", rfqRouter(database));
+  app.use("/api/v1/posts", communitySocialFeatureGuard, createPostEvidenceRouter(database));
+  app.use("/api/v1/solutions", communitySocialFeatureGuard, solutionsRouter(database));
+  app.use("/api/v1/canvas", modelScriptEditorFeatureGuard, canvasRouter());
+  app.use("/api/v1/diagram", modelicaSimFeatureGuard, diagramRouter());
+  app.use("/api/v1/spaces", spacesHubFeatureGuard, spacesRouter(database));
+  app.use("/api/v1/spaces", spacesHubFeatureGuard, rfqRouter(database));
   app.use("/api/v1/supply-chain", supplyChainRouter());
-  app.use("/api/v1/provisioning", provisioningRouter());
-  app.use("/api/v1/scada", scadaRouter());
+  app.use("/api/v1/provisioning", digitalTwinsFeatureGuard, provisioningRouter());
+  app.use("/api/v1/scada", digitalTwinsFeatureGuard, scadaRouter());
   const mlArenaFeatureGuard = requireFeatureFlag(() => featureFlagService, "ml_arena");
   const modelScriptAiFeatureGuard = requireFeatureFlag(() => featureFlagService, "modelscript_ai");
 
-  app.use("/api/v1/social", socialRouter(database, federationWorker, featureFlagService));
+  app.use("/api/v1/social", communitySocialFeatureGuard, socialRouter(database, federationWorker, featureFlagService));
   app.use("/api/v1/rlhf", mlArenaFeatureGuard, rlhfArenaRouter(database));
   app.use("/api/v1/memory", mlArenaFeatureGuard, memoryRouter(database, libraryStorage.dataDir));
   app.use("/api/v1/recipes", mlArenaFeatureGuard, recipeDebugRouter(database, libraryStorage.dataDir));
@@ -1059,10 +1093,11 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/runs", mlArenaFeatureGuard, runsRouter(database));
   app.use("/api/v1/btx", mlArenaFeatureGuard, btxRouter(database));
   const mountedReferencesRouter = referencesRouter(database);
-  app.use("/api/v1/references", mountedReferencesRouter);
+  app.use("/api/v1/references", referencesFeatureGuard, mountedReferencesRouter);
+  app.use("/api/v1/push", communitySocialFeatureGuard);
   app.use("/api/v1", pushRouter(database));
 
-  app.use("/api/v1/repos", reposRouter(database));
+  app.use("/api/v1/repos", gitRepositoriesFeatureGuard, reposRouter(database));
   app.use("/api/v1/search", searchRouter(database));
   app.use("/api/v1/storage", storageRouter());
   app.use("/", federationRouter(database, federationWorker));
@@ -1089,10 +1124,12 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1", artifactViewerRouter(database));
 
   // Universal oEmbed provider route (/api/v1/oembed) & standalone intranet SDK bundle (/static/embed.js)
+  app.use("/api/v1/oembed", communitySocialFeatureGuard);
+  app.use("/api/v1/editor-snippets", modelScriptEditorFeatureGuard);
   app.use("/api/v1", oembedRouter(database));
 
   // Public-Database Mode verified daily SQLite snapshot downloads (/api/v1/public-db/*)
-  app.use("/api/v1/public-db", publicDbRouter(database));
+  app.use("/api/v1/public-db", publicOpenDataFeatureGuard, publicDbRouter(database));
 
   // Dynamic OpenGraph image preview generation (/api/v1/og/post/:id, /api/v1/og/package/:name, /api/v1/og/class/:name/:version/:className)
   app.use("/api/v1/og", ogRouter(database));
@@ -1102,7 +1139,7 @@ export function createApp(options?: AppOptions): express.Express {
 
   // AI Bot Markdown Mirrors & llms.txt (/posts/:id.md, /package/:name.md, /package/:name/classes/:className.md, /packages/llms.txt)
   app.use("/", markdownMirrorRouter(database));
-  app.get("/static/embed.js", (req, res) => {
+  app.get("/static/embed.js", communitySocialFeatureGuard, (req, res) => {
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "public, max-age=3600");
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -1158,22 +1195,26 @@ export function createApp(options?: AppOptions): express.Express {
 
     res.send(renderStandaloneEmbedBundle(origin));
   });
-  app.get("/static/solutions/:slug/index.html", (req, res) => {
+  app.get("/static/solutions/:slug/index.html", communitySocialFeatureGuard, (req, res) => {
     const slug = String(req.params["slug"] || "simulink-linter");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(renderSolutionBundleHtml(slug));
   });
-  app.get("/embed/solution/:slug", (req, res) => {
+  app.get("/embed/solution/:slug", communitySocialFeatureGuard, (req, res) => {
     const slug = String(req.params["slug"] || "simulink-linter");
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.send(renderSolutionBundleHtml(slug));
   });
 
-  app.use("/api/v1/fmus", fmuRouter(fmuStorage));
-  app.use("/api/v1/pscad", simulateRateLimiter, pscadRouter());
-  app.use("/api/v1/rlvr", rlvrRouter({ storageDataDir: libraryStorage.dataDir, database: database.db }));
-  app.use("/api/v1/alm", almRouter());
-  app.use("/git", gitServerRouter(database));
+  app.use("/api/v1/fmus", modelicaSimFeatureGuard, fmuRouter(fmuStorage));
+  app.use("/api/v1/pscad", modelicaSimFeatureGuard, simulateRateLimiter, pscadRouter());
+  app.use(
+    "/api/v1/rlvr",
+    mlArenaFeatureGuard,
+    rlvrRouter({ storageDataDir: libraryStorage.dataDir, database: database.db }),
+  );
+  app.use("/api/v1/alm", digitalThreadFeatureGuard, almRouter());
+  app.use("/git", gitRepositoriesFeatureGuard, gitServerRouter(database));
   const webPublicRoot = path.resolve(API_ROOT, "../web/public");
   app.use("/thumbnails", express.static(path.resolve(API_ROOT, "public/thumbnails")));
   app.use("/avatars", express.static(path.resolve(API_ROOT, "public/avatars")));
@@ -1380,7 +1421,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/npm", mountedNpmCompatRouter);
 
   // ── Integrated VS Code Web IDE Workbench, Extensions, Models & User Languages ──
-  app.use(ideWorkbenchRouter(database));
+  app.use(ideWorkbenchRouter(database, heavyVscodeIdeFeatureGuard));
 
   // ── Enterprise Intranet Appliance & Unified Static Web, Docs & IDE Serving ──
   const staticWebDir =

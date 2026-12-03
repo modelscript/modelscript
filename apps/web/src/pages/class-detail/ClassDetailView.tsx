@@ -51,6 +51,7 @@ export const ClassDetailView: React.FC<ClassDetailViewProps> = ({
 }) => {
   const navigate = useNavigate();
   const hasCae = useFeatureFlag("cae_cloud_solver");
+  const hasModelicaSim = useFeatureFlag("modelica_simulation");
   const [cls, setCls] = useState<ClassDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,11 +107,11 @@ export const ClassDetailView: React.FC<ClassDetailViewProps> = ({
   }, [propJobStatus]);
 
   const fetchLinkedClassStudies = useCallback(() => {
-    if (!name || !version || !className) return;
+    if (!hasCae || !name || !version || !className) return;
     getLinkedPackageStudies({ package: name, version, model: className })
       .then(setLinkedStudies)
       .catch(() => {});
-  }, [name, version, className]);
+  }, [hasCae, name, version, className]);
 
   // Reset tab & diagram state when navigating between classes
   useEffect(() => {
@@ -190,10 +191,10 @@ export const ClassDetailView: React.FC<ClassDetailViewProps> = ({
     () =>
       isOptimizable
         ? ["overview", "parameters", "equations", "optimization", "studies", "source"]
-        : isSimulatable
+        : isSimulatable && hasModelicaSim
           ? ["overview", "parameters", "equations", "simulation", "studies", "source"]
           : ["overview", "parameters", "equations", "studies", "source"],
-    [isOptimizable, isSimulatable],
+    [isOptimizable, isSimulatable, hasModelicaSim],
   );
   const activeTab: ClassTabId = rawTab && validTabs.includes(rawTab) ? rawTab : "overview";
 
@@ -441,7 +442,14 @@ export const ClassDetailView: React.FC<ClassDetailViewProps> = ({
         )}
 
         {activeTab === "equations" && (
-          <ClassEquationsTab equations={equations} className={className} components={cls.components} cls={cls} />
+          <ClassEquationsTab
+            equations={equations}
+            className={className}
+            libraryName={name}
+            version={version}
+            components={cls.components}
+            cls={cls}
+          />
         )}
 
         {isSimulatable && activeTab === "simulation" && (
@@ -474,7 +482,13 @@ export const ClassDetailView: React.FC<ClassDetailViewProps> = ({
         )}
 
         {activeTab === "source" && (
-          <ClassSourceTab sourceCode={cls.sourceCode} sourceFile={cls.sourceFile} className={className} />
+          <ClassSourceTab
+            sourceCode={cls.sourceCode}
+            sourceFile={cls.sourceFile}
+            className={className}
+            libraryName={name}
+            version={version}
+          />
         )}
       </ContentWrap>
     </>

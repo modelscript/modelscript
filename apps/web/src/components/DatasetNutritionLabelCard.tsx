@@ -19,6 +19,7 @@ import {
 import React, { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import styledImport, { keyframes } from "styled-components";
+import { useFeatureFlag } from "../FeatureFlagContext";
 
 const styled: typeof styledImport =
   (styledImport as unknown as { default?: typeof styledImport }).default ?? styledImport;
@@ -590,6 +591,7 @@ export const DatasetNutritionLabelCard: React.FC<DatasetNutritionLabelCardProps>
   contentHash,
   oidcRepository,
 }) => {
+  const hasMlArena = useFeatureFlag("ml_arena");
   const [shards, setShards] = useState<CompiledDatasetShardItem[]>([]);
   const [shardsLoaded, setShardsLoaded] = useState(false);
 
@@ -691,7 +693,11 @@ export const DatasetNutritionLabelCard: React.FC<DatasetNutritionLabelCardProps>
 
   // Fetch compiled shards for this package name
   useEffect(() => {
-    if (!packageName) return;
+    if (!hasMlArena || !packageName) {
+      setShards([]);
+      setShardsLoaded(true);
+      return;
+    }
     const controller = new AbortController();
     setShardsLoaded(false);
 
@@ -726,7 +732,7 @@ export const DatasetNutritionLabelCard: React.FC<DatasetNutritionLabelCardProps>
     return () => {
       controller.abort();
     };
-  }, [packageName]);
+  }, [packageName, hasMlArena]);
 
   // Aggregate shard telemetry & m_init bucket bars
   const shardStats = useMemo(() => {

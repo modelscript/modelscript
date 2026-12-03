@@ -38,13 +38,13 @@ export const DEFAULT_LANGUAGE_FLAGS: FeatureFlags = Object.fromEntries(
 );
 
 export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
-  modelica_simulation: true,
-  modelscript_editor: true,
+  modelica_simulation: false,
+  modelscript_editor: false,
   package_browser: true,
   git_repositories: false,
   references: false,
-  community_social: true,
-  cad_step_viewer: true,
+  community_social: false,
+  cad_step_viewer: false,
   cae_cloud_solver: false,
   billing_stripe_live: false,
   organizations: false,
@@ -55,7 +55,7 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   activitypub_federation: false,
   sysml2_omg_api: false,
   digital_thread_explorer: false,
-  heavy_vscode_ide: true,
+  heavy_vscode_ide: false,
   experimental_viewers: false,
   package_artifacts_tab: true,
   package_version_compare: true,
@@ -75,14 +75,20 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   inspector_repl: false,
   inspector_modelica_diagram: false,
   cad_variable_bindings: false,
+  live_sim: false,
   feeds_page: false,
+  explore_page: false,
+  right_panel_join: false,
+  right_panel_topics: false,
+  right_panel_who_to_follow: false,
   spaces_hub: false,
   space_chat: false,
-  topic_dismissal: true,
+  topic_dismissal: false,
+  public_open_data: false,
   ...DEFAULT_LANGUAGE_FLAGS,
 };
 
-const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v2";
+const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v3";
 
 function getEffectiveDefaultFlags(): FeatureFlags {
   if (!isEnableAllFlagsEnvActive()) return DEFAULT_FRONTEND_FLAGS;
@@ -95,6 +101,7 @@ function readCachedFlags(): FeatureFlags {
   if (isEnableAllFlagsEnvActive()) return defaults;
   try {
     localStorage.removeItem("modelscript:cached-feature-flags");
+    localStorage.removeItem("modelscript:cached-feature-flags-v2");
     const raw = localStorage.getItem(FLAGS_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);

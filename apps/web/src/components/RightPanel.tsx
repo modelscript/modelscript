@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import {
   getClusterStatus,
   getLibraries,
@@ -17,10 +17,7 @@ import {
   type UnifiedJob,
 } from "../api";
 import { useAuth } from "../AuthContext";
-import { useCapabilities } from "../CapabilitiesContext";
-import { MODELSCRIPT_VERSION } from "../config";
 import { useFeatureFlag } from "../FeatureFlagContext";
-import { useInstanceBranding } from "../InstanceBrandingContext";
 import {
   TutorialGuideDockPane,
   type TutorialGuideDockPaneProps,
@@ -31,7 +28,6 @@ import {
   AuthPromptCard,
   ClusterQueueCard,
   PanelContainer,
-  PanelFooter,
   PopularPackagesCard,
   PopularReposCard,
   SuggestedUsersCard,
@@ -51,14 +47,13 @@ interface ArticleInspectorDetail extends TutorialGuideDockPaneProps {
 
 export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propClusterInfo, onOpenCommandPalette }) => {
   const { token, user, creditBalance } = useAuth();
-  const { edition } = useCapabilities();
-  const isFlagshipEdition = edition === "fe";
-  const branding = useInstanceBranding();
-  const version = (branding.buildVersion || MODELSCRIPT_VERSION).replace(/^v/i, "");
   const hasBilling = useFeatureFlag("billing_stripe_live");
   const hasCloudSolver = useFeatureFlag("cae_cloud_solver");
   const hasPackages = useFeatureFlag("package_browser");
   const hasRepos = useFeatureFlag("git_repositories");
+  const hasRightPanelJoin = useFeatureFlag("right_panel_join");
+  const hasRightPanelTopics = useFeatureFlag("right_panel_topics");
+  const hasRightPanelWhoToFollow = useFeatureFlag("right_panel_who_to_follow");
   const [suggestions, setSuggestions] = useState<SocialUserRecord[]>([]);
   const [trending, setTrending] = useState<SocialTopicRecord[]>([]);
   const [popularPackages, setPopularPackages] = useState<LibraryListItem[]>([]);
@@ -155,6 +150,10 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
   }, [fetchJobsAndCluster, hasCloudSolver, token, propClusterInfo, showArticleSidebar]);
 
   useEffect(() => {
+    if (!hasRightPanelWhoToFollow) {
+      setSuggestions([]);
+      return;
+    }
     async function fetchSuggestions() {
       try {
         const data = await getUserSuggestions(4);
@@ -165,9 +164,13 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
       }
     }
     fetchSuggestions();
-  }, [token, user]);
+  }, [token, user, hasRightPanelWhoToFollow]);
 
   useEffect(() => {
+    if (!hasRightPanelTopics) {
+      setTrending([]);
+      return;
+    }
     async function fetchTrending() {
       try {
         const data = await getTrending(8);
@@ -179,7 +182,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
     fetchTrending();
     window.addEventListener("modelscript:post-created", fetchTrending);
     return () => window.removeEventListener("modelscript:post-created", fetchTrending);
-  }, []);
+  }, [hasRightPanelTopics]);
 
   useEffect(() => {
     if (!hasPackages) return;
@@ -231,9 +234,9 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
         </div>
       ) : (
         <>
-          {!user && <AuthPromptCard />}
+          {!user && hasRightPanelJoin && <AuthPromptCard />}
 
-          {user && (isFlagshipEdition || hasBilling) && <WalletCard creditBalance={creditBalance} />}
+          {user && hasBilling && <WalletCard creditBalance={creditBalance} />}
 
           {user && hasCloudSolver && (
             <ClusterQueueCard
@@ -245,14 +248,16 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
             />
           )}
 
-          <TrendingTopicsCard
-            trending={trending}
-            activeTrendMenu={activeTrendMenu}
-            setActiveTrendMenu={setActiveTrendMenu}
-            maxItems={4}
-          />
+          {hasRightPanelTopics && (
+            <TrendingTopicsCard
+              trending={trending}
+              activeTrendMenu={activeTrendMenu}
+              setActiveTrendMenu={setActiveTrendMenu}
+              maxItems={4}
+            />
+          )}
 
-          {(user || (isExplore && suggestions.length > 0)) && (
+          {hasRightPanelWhoToFollow && (user || (isExplore && suggestions.length > 0)) && (
             <SuggestedUsersCard suggestions={suggestions} currentUsername={user?.username} />
           )}
 
@@ -269,20 +274,6 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
               isExplore) && <PopularReposCard popularRepos={popularRepos} />}
         </>
       )}
-
-      <PanelFooter>
-        <Link to="/open-data">Open Data</Link>
-        <span>·</span>
-        <Link to="/terms">Terms</Link>
-        <span>·</span>
-        <Link to="/privacy">Privacy</Link>
-        <span>·</span>
-        <Link to="/cookies">Cookies</Link>
-        <span>·</span>
-        <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener noreferrer">
-          ModelScript v{version}
-        </a>
-      </PanelFooter>
 
       {isSimModalOpen && (
         <CloudSimulationModal
