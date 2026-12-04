@@ -393,11 +393,17 @@ test("Email, 2FA, Registration & Admin Governance Across Deployment Modes", asyn
   await t.test(
     "Phase 4: Supports TOTP-based admin sudo, enforces verifyAdminSudo, and allows manual email verification & 2FA reset",
     async () => {
-      // 1. Verify sudo using TOTP code alone on chief_admin
-      const sudoRes = await request(app)
+      // 1. Verify sudo requires BOTH password and TOTP when chief_admin has both configured
+      const totpOnlyRes = await request(app)
         .post("/api/v1/admin/sudo/verify")
         .set("Authorization", `Bearer ${adminToken}`)
         .send({ totpCode: generateTotpCode(adminSecret) });
+      assert.strictEqual(totpOnlyRes.status, 401);
+
+      const sudoRes = await request(app)
+        .post("/api/v1/admin/sudo/verify")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ password: "AdminPassword123!", totpCode: generateTotpCode(adminSecret) });
       assert.strictEqual(sudoRes.status, 200);
       assert.ok(sudoRes.body.sudoToken);
       sudoToken = sudoRes.body.sudoToken as string;

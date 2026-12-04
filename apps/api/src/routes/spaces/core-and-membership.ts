@@ -785,6 +785,10 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       database.followSpace(space.id, req.user!.id);
       const refreshed = database.getSpaceById(space.id)!;
       send(200, { isFollowing: true, followerCount: refreshed.follower_count });
@@ -818,6 +822,10 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       database.unfollowSpace(space.id, req.user!.id);
       const refreshed = database.getSpaceById(space.id)!;
       send(200, { isFollowing: false, followerCount: refreshed.follower_count });
@@ -852,6 +860,10 @@ export function createCoreAndMembershipRouter(database: LibraryDatabase): Router
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       send(200, { members: database.getSpaceMembers(space.id) });
     },
   );

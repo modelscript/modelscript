@@ -4,10 +4,10 @@ import type { Request, Response } from "express";
 import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
-import { JWT_SECRET } from "../../middleware/auth-middleware.js";
+import { JWT_SECRET, SESSION_JWT_AUDIENCE, SESSION_JWT_ISSUER } from "../../middleware/auth-middleware.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
-import { resolvePublicBaseUrl } from "./auth-helpers.js";
+import { issuePkceChallenge, resolvePublicBaseUrl } from "./auth-helpers.js";
 
 const FEDIVERSE_DOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
@@ -17,6 +17,8 @@ export interface OAuthStateData {
   provider?: string | undefined;
   domain?: string | undefined;
   targetHandle?: string | undefined;
+  pkceId?: string | undefined;
+  purpose?: string | undefined;
 }
 
 export interface OAuthProviderProfile {
@@ -151,10 +153,18 @@ export function handleFediverseLogin(
         };
       }
 
+      const { pkceId, codeChallenge } = issuePkceChallenge();
       const signedState = jwt.sign(
-        { action: "login", provider: "fediverse", domain: targetDomain, targetHandle: rawTarget },
+        {
+          action: "login",
+          provider: "fediverse",
+          domain: targetDomain,
+          targetHandle: rawTarget,
+          pkceId,
+          purpose: "oauth_state",
+        },
         JWT_SECRET,
-        { expiresIn: "10m" },
+        { expiresIn: "10m", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
       );
       res.cookie("oauth_state", signedState, {
         httpOnly: true,
@@ -170,6 +180,8 @@ export function handleFediverseLogin(
         response_type: "code",
         scope: "read:accounts",
         state: signedState,
+        code_challenge: codeChallenge,
+        code_challenge_method: "S256",
       });
       const redirectHost = client.domain;
       if (!redirectHost || !FEDIVERSE_DOMAIN_REGEX.test(redirectHost)) {
@@ -206,8 +218,10 @@ export async function exchangeOAuthProviderCode(params: {
   clientId: string | undefined;
   clientSecret: string | undefined;
   gitlabBaseUrl: string | undefined;
+  codeVerifier?: string | undefined;
 }): Promise<OAuthCodeExchangeResult> {
-  const { database, req, provider, code, frontendUrl, stateData, clientId, clientSecret, gitlabBaseUrl } = params;
+  const { database, req, provider, code, frontendUrl, stateData, clientId, clientSecret, gitlabBaseUrl, codeVerifier } =
+    params;
 
   let email = "";
   let username = "";
@@ -248,6 +262,7 @@ export async function exchangeOAuthProviderCode(params: {
           code,
           grant_type: "authorization_code",
           redirect_uri: redirectUri,
+          ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
         }),
       });
       if (!tokenRes.ok) {
@@ -303,7 +318,12 @@ export async function exchangeOAuthProviderCode(params: {
       const tokenRes = await fetch("https://github.com/login/oauth/access_token", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, code }),
+        body: JSON.stringify({
+          client_id: clientId,
+          client_secret: clientSecret,
+          code,
+          ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
+        }),
       });
       const tokenData = (await tokenRes.json()) as {
         access_token?: string | undefined;
@@ -361,6 +381,7 @@ export async function exchangeOAuthProviderCode(params: {
           code,
           grant_type: "authorization_code",
           redirect_uri: `${publicBase.replace(/\/$/, "")}/api/v1/auth/callback/gitlab`,
+          ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
         }),
       });
       const tokenData = (await tokenRes.json()) as {

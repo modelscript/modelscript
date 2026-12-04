@@ -16,6 +16,7 @@ import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { getCompositeName } from "../utils/hierarchy-utils.js";
 import { handleApplyCadEdit, type ApplyCadEditParams, type ApplyCadEditResult } from "./cadEditHandler.js";
+import { renderCadComponentsToIsoSvg } from "./cadPreviewSvg.js";
 import {
   compileStepFromSources,
   type CompileStepFromSourcesParams,
@@ -38,12 +39,14 @@ export interface DiagramPreviewItemRequest {
   documentText?: string | undefined;
   languageId?: string | undefined;
   diagramType?: string | undefined;
+  prefer3d?: boolean | undefined;
 }
 
 export interface DiagramPreviewItemResult {
   svg: string;
   nodeCount: number;
   edgeCount: number;
+  is3d?: boolean | undefined;
 }
 
 interface WorkspaceIndexFqnLookupLike {
@@ -213,6 +216,135 @@ function resolvePreviewUriForItem(context: LspContext, item: DiagramPreviewItemR
   return `file:///__library_preview__.${ext}`;
 }
 
+async function extractCadComponentsForPreview(
+  context: LspContext,
+  params: {
+    uri: string;
+    documentText?: string | undefined;
+    className?: string | undefined;
+    languageId?: string | undefined;
+  },
+): Promise<unknown[]> {
+  const effectiveUri = params.uri.startsWith("modelscript-lib://global")
+    ? "file://" + params.uri.substring("modelscript-lib://global".length)
+    : params.uri;
+  const sourceText =
+    params.documentText ??
+    context.validationService.lastIndexedText.get(effectiveUri) ??
+    context.documentManager.documents.get(effectiveUri)?.getText() ??
+    context.documentManager.documentTrees.get(effectiveUri)?.text;
+  const version = sourceText != null ? `idx:${sourceText.length}:${simpleHash(sourceText)}` : "unknown";
+  const cacheKey = params.className ? `${params.uri}::${params.className}` : params.uri;
+  const cached = cadComponentsCache.get(cacheKey);
+  if (cached && cached.version === version && version !== "unknown" && cached.data.length > 0) {
+    return cached.data;
+  }
+
+  try {
+    const openDoc = context.documentManager.documents.get(effectiveUri);
+    await context.parserService?.ensureLanguageParserLoaded?.(params.languageId || openDoc?.languageId || effectiveUri);
+    let data = await dispatchLanguageRequest<unknown[]>(
+      context,
+      "modelscript/getCadComponents",
+      params.uri,
+      params,
+      [],
+    );
+    if ((!Array.isArray(data) || data.length === 0) && effectiveUri.toLowerCase().endsWith(".mo") && sourceText) {
+      try {
+        const { extractModelicaCadAnnotationsFromCst } = await import("@modelscript/modelica/document-queries");
+        const cachedDocTree = context.documentManager.documentTrees.get(effectiveUri);
+        const rootNode = resolveCstRootNode<Parameters<typeof extractModelicaCadAnnotationsFromCst>[0]>(
+          cachedDocTree,
+          sourceText,
+          () => context.parserService.getParser("modelica")?.parse(sourceText),
+        );
+        if (rootNode) {
+          const cstEntries = extractModelicaCadAnnotationsFromCst(rootNode, sourceText).filter(
+            (entry) => entry.kind === "multibody",
+          );
+          if (cstEntries.length > 0) {
+            const { createModelicaResourceResolver, createMslShapeMesh, resolveExternalCadMesh } =
+              await import("@modelscript/modelica/extensions");
+            const sharedFs =
+              (context.workspaceManager as { fs?: unknown } | undefined)?.fs ??
+              (context.state?.sharedContext as { fs?: unknown } | undefined)?.fs ??
+              (context.parserService?.sharedContext as { fs?: unknown } | undefined)?.fs ??
+              (context.parserService as { sharedFs?: unknown } | undefined)?.sharedFs;
+            const resolveResource = createModelicaResourceResolver({
+              openDocuments: context.documentManager.documents,
+              fs: sharedFs as Parameters<typeof createModelicaResourceResolver>[0]["fs"],
+              documentUri: effectiveUri,
+            });
+            data = cstEntries.map((entry) => {
+              const rawShape = (entry.shapeType || "box").trim();
+              const shape = rawShape.toLowerCase();
+              const rawColor = Array.isArray(entry.modifiers?.["color"])
+                ? (entry.modifiers["color"] as number[])
+                : undefined;
+              const rgba: [number, number, number, number] =
+                rawColor && rawColor.length >= 3
+                  ? (() => {
+                      const is255 = rawColor[0]! > 1 || rawColor[1]! > 1 || rawColor[2]! > 1;
+                      const s = is255 ? 255 : 1;
+                      return [
+                        Math.min(1, Math.max(0, rawColor[0]! / s)),
+                        Math.min(1, Math.max(0, rawColor[1]! / s)),
+                        Math.min(1, Math.max(0, rawColor[2]! / s)),
+                        1.0,
+                      ];
+                    })()
+                  : [0, 128 / 255, 1.0, 1.0];
+              const extra = typeof entry.modifiers?.["extra"] === "number" ? (entry.modifiers["extra"] as number) : 0;
+              const pos = Array.isArray(entry.modifiers?.["r"]) ? (entry.modifiers["r"] as number[]) : [0, 0, 0];
+              const length =
+                typeof entry.modifiers?.["length"] === "number" ? (entry.modifiers["length"] as number) : 0.5;
+              const width = typeof entry.modifiers?.["width"] === "number" ? (entry.modifiers["width"] as number) : 0.1;
+              const height =
+                typeof entry.modifiers?.["height"] === "number" ? (entry.modifiers["height"] as number) : width;
+              const isExternalUri =
+                shape.startsWith("modelica://") ||
+                shape.startsWith("file://") ||
+                shape.startsWith("memfs://") ||
+                shape.endsWith(".stl") ||
+                shape.endsWith(".obj");
+              const resolvedExternal = isExternalUri
+                ? resolveExternalCadMesh(rawShape, rgba, resolveResource)
+                : undefined;
+              const proceduralMesh =
+                resolvedExternal && !resolvedExternal.unresolvedExternalUri
+                  ? resolvedExternal.proceduralMesh
+                  : createMslShapeMesh(shape, extra, rgba);
+              return {
+                name: entry.name,
+                cad: `CAD(uri="${isExternalUri ? rawShape : `procedural://msl/${shape}`}", position={${pos.slice(0, 3).join(", ")}}, scale={${length}, ${width}, ${height}})`,
+                shapeType: rawShape,
+                proceduralMesh,
+                defaults: {
+                  ...entry.modifiers,
+                  position: [pos[0] ?? 0, pos[1] ?? 0, pos[2] ?? 0],
+                  scale: [length, width, height],
+                },
+                dynamicBindings: [],
+              };
+            });
+          }
+        }
+      } catch {
+        // Best-effort Modelica CST CAD fallback
+      }
+    }
+    if (version !== "unknown" && Array.isArray(data) && data.length > 0) {
+      cadComponentsCache.set(cacheKey, { version, data });
+    }
+    return Array.isArray(data) ? data : [];
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : String(e);
+    context.connection.console.error(`[cad] Error extracting CAD components: ${msg}`);
+    return [];
+  }
+}
+
 export function registerDiagramHandlers(context: LspContext) {
   context.connection.onRequest(
     DiagramMethods.getData,
@@ -277,12 +409,44 @@ export function registerDiagramHandlers(context: LspContext) {
           const targetUri = resolvePreviewUriForItem(context, item);
           const textSig =
             item.documentText !== undefined ? `txt:${item.documentText.length}:${simpleHash(item.documentText)}` : "";
-          const cacheKey = `${isDark ? "dark" : "light"}|${targetUri}|${item.className ?? ""}|${item.diagramType ?? ""}|${textSig}`;
-          if (!item.documentText) {
-            const hit = diagramPreviewSvgCache.get(cacheKey);
-            if (hit) {
-              previews[item.id] = hit;
-              continue;
+          const modeSig = item.prefer3d ? "3d" : "2d";
+          const cacheKey = `${isDark ? "dark" : "light"}|${modeSig}|${targetUri}|${item.className ?? ""}|${item.diagramType ?? ""}|${textSig}`;
+          const hit = diagramPreviewSvgCache.get(cacheKey);
+          if (hit) {
+            previews[item.id] = hit;
+            continue;
+          }
+
+          await context.parserService?.ensureLanguageParserLoaded?.(item.languageId || targetUri);
+
+          if (item.prefer3d) {
+            const cadComps = await extractCadComponentsForPreview(context, {
+              uri: targetUri,
+              documentText: item.documentText,
+              className: item.className,
+              languageId: item.languageId,
+            });
+            if (cadComps.length > 0) {
+              const isYUp = targetUri.toLowerCase().endsWith(".mo") || item.languageId?.toLowerCase() === "modelica";
+              const svg3d = renderCadComponentsToIsoSvg(cadComps, {
+                isDark,
+                isYUp,
+              });
+              if (svg3d) {
+                const result3d: DiagramPreviewItemResult = {
+                  svg: svg3d,
+                  nodeCount: cadComps.length,
+                  edgeCount: 0,
+                  is3d: true,
+                };
+                if (diagramPreviewSvgCache.size > 250) {
+                  const oldest = diagramPreviewSvgCache.keys().next().value;
+                  if (oldest !== undefined) diagramPreviewSvgCache.delete(oldest);
+                }
+                diagramPreviewSvgCache.set(cacheKey, result3d);
+                previews[item.id] = result3d;
+                continue;
+              }
             }
           }
 
@@ -330,13 +494,11 @@ export function registerDiagramHandlers(context: LspContext) {
             nodeCount: realNodes.length,
             edgeCount,
           };
-          if (!item.documentText) {
-            if (diagramPreviewSvgCache.size > 250) {
-              const oldest = diagramPreviewSvgCache.keys().next().value;
-              if (oldest !== undefined) diagramPreviewSvgCache.delete(oldest);
-            }
-            diagramPreviewSvgCache.set(cacheKey, result);
+          if (diagramPreviewSvgCache.size > 250) {
+            const oldest = diagramPreviewSvgCache.keys().next().value;
+            if (oldest !== undefined) diagramPreviewSvgCache.delete(oldest);
           }
+          diagramPreviewSvgCache.set(cacheKey, result);
           previews[item.id] = result;
         } catch (e: unknown) {
           const msg = e instanceof Error ? e.message : String(e);
@@ -381,127 +543,8 @@ export function registerDiagramHandlers(context: LspContext) {
 
   context.connection.onRequest(
     "modelscript/getCadComponents",
-    async (params: { uri: string; documentText?: string | undefined }) => {
-      // Check cache using the same content-hash strategy as the diagram cache
-      const effectiveUri = params.uri.startsWith("modelscript-lib://global")
-        ? "file://" + params.uri.substring("modelscript-lib://global".length)
-        : params.uri;
-      const sourceText =
-        params.documentText ??
-        context.validationService.lastIndexedText.get(effectiveUri) ??
-        context.documentManager.documents.get(effectiveUri)?.getText() ??
-        context.documentManager.documentTrees.get(effectiveUri)?.text;
-      const version = sourceText != null ? `idx:${sourceText.length}:${simpleHash(sourceText)}` : "unknown";
-      const cached = cadComponentsCache.get(params.uri);
-      if (cached && cached.version === version && version !== "unknown" && cached.data.length > 0) {
-        return cached.data;
-      }
-
-      try {
-        const openDoc = context.documentManager.documents.get(effectiveUri);
-        await context.parserService?.ensureLanguageParserLoaded?.(openDoc?.languageId || effectiveUri);
-        let data = await dispatchLanguageRequest<unknown[]>(
-          context,
-          "modelscript/getCadComponents",
-          params.uri,
-          params,
-          [],
-        );
-        if ((!Array.isArray(data) || data.length === 0) && effectiveUri.toLowerCase().endsWith(".mo") && sourceText) {
-          try {
-            const { extractModelicaCadAnnotationsFromCst } = await import("@modelscript/modelica/document-queries");
-            const cachedDocTree = context.documentManager.documentTrees.get(effectiveUri);
-            const rootNode = resolveCstRootNode<Parameters<typeof extractModelicaCadAnnotationsFromCst>[0]>(
-              cachedDocTree,
-              sourceText,
-              () => context.parserService.getParser("modelica")?.parse(sourceText),
-            );
-            if (rootNode) {
-              const cstEntries = extractModelicaCadAnnotationsFromCst(rootNode, sourceText).filter(
-                (entry) => entry.kind === "multibody",
-              );
-              if (cstEntries.length > 0) {
-                const { createModelicaResourceResolver, createMslShapeMesh, resolveExternalCadMesh } =
-                  await import("@modelscript/modelica/extensions");
-                const sharedFs =
-                  (context.workspaceManager as { fs?: unknown } | undefined)?.fs ??
-                  (context.state?.sharedContext as { fs?: unknown } | undefined)?.fs ??
-                  (context.parserService?.sharedContext as { fs?: unknown } | undefined)?.fs ??
-                  (context.parserService as { sharedFs?: unknown } | undefined)?.sharedFs;
-                const resolveResource = createModelicaResourceResolver({
-                  openDocuments: context.documentManager.documents,
-                  fs: sharedFs as Parameters<typeof createModelicaResourceResolver>[0]["fs"],
-                  documentUri: effectiveUri,
-                });
-                data = cstEntries.map((entry) => {
-                  const rawShape = (entry.shapeType || "box").trim();
-                  const shape = rawShape.toLowerCase();
-                  const rawColor = Array.isArray(entry.modifiers?.["color"])
-                    ? (entry.modifiers["color"] as number[])
-                    : undefined;
-                  const rgba: [number, number, number, number] =
-                    rawColor && rawColor.length >= 3
-                      ? (() => {
-                          const is255 = rawColor[0]! > 1 || rawColor[1]! > 1 || rawColor[2]! > 1;
-                          const s = is255 ? 255 : 1;
-                          return [
-                            Math.min(1, Math.max(0, rawColor[0]! / s)),
-                            Math.min(1, Math.max(0, rawColor[1]! / s)),
-                            Math.min(1, Math.max(0, rawColor[2]! / s)),
-                            1.0,
-                          ];
-                        })()
-                      : [0, 128 / 255, 1.0, 1.0];
-                  const extra =
-                    typeof entry.modifiers?.["extra"] === "number" ? (entry.modifiers["extra"] as number) : 0;
-                  const pos = Array.isArray(entry.modifiers?.["r"]) ? (entry.modifiers["r"] as number[]) : [0, 0, 0];
-                  const length =
-                    typeof entry.modifiers?.["length"] === "number" ? (entry.modifiers["length"] as number) : 0.5;
-                  const width =
-                    typeof entry.modifiers?.["width"] === "number" ? (entry.modifiers["width"] as number) : 0.1;
-                  const height =
-                    typeof entry.modifiers?.["height"] === "number" ? (entry.modifiers["height"] as number) : width;
-                  const isExternalUri =
-                    shape.startsWith("modelica://") ||
-                    shape.startsWith("file://") ||
-                    shape.startsWith("memfs://") ||
-                    shape.endsWith(".stl") ||
-                    shape.endsWith(".obj");
-                  const resolvedExternal = isExternalUri
-                    ? resolveExternalCadMesh(rawShape, rgba, resolveResource)
-                    : undefined;
-                  const proceduralMesh =
-                    resolvedExternal && !resolvedExternal.unresolvedExternalUri
-                      ? resolvedExternal.proceduralMesh
-                      : createMslShapeMesh(shape, extra, rgba);
-                  return {
-                    name: entry.name,
-                    cad: `CAD(uri="${isExternalUri ? rawShape : `procedural://msl/${shape}`}", position={${pos.slice(0, 3).join(", ")}}, scale={${length}, ${width}, ${height}})`,
-                    shapeType: rawShape,
-                    proceduralMesh,
-                    defaults: {
-                      ...entry.modifiers,
-                      position: [pos[0] ?? 0, pos[1] ?? 0, pos[2] ?? 0],
-                      scale: [length, width, height],
-                    },
-                    dynamicBindings: [],
-                  };
-                });
-              }
-            }
-          } catch {
-            // Best-effort Modelica CST CAD fallback
-          }
-        }
-        if (version !== "unknown" && Array.isArray(data) && data.length > 0) {
-          cadComponentsCache.set(params.uri, { version, data });
-        }
-        return data;
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : String(e);
-        context.connection.console.error(`[cad] Error extracting CAD components: ${msg}`);
-        return [];
-      }
+    async (params: { uri: string; documentText?: string | undefined; className?: string | undefined }) => {
+      return await extractCadComponentsForPreview(context, params);
     },
   );
 

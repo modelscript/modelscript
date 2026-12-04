@@ -5,7 +5,7 @@ import DefaultTheme from "vitepress/theme";
 import { computed, defineAsyncComponent, nextTick, onMounted, watch } from "vue";
 import DocBreadcrumbs from "./components/DocBreadcrumbs.vue";
 import LanguageHeader from "./components/LanguageHeader.vue";
-import { useNetworkOrigin, useWorkbenchUrls } from "./util/network";
+import { isModelScriptPlatformUrl, useNetworkOrigin, useWorkbenchUrls, withThemeParam } from "./util/network";
 
 const NotFound = defineAsyncComponent(() => import("./components/NotFound.vue"));
 const LanguageExample = defineAsyncComponent(() => import("./components/LanguageExample.vue"));
@@ -14,7 +14,7 @@ const PostFooter = defineAsyncComponent(() => import("./components/PostFooter.vu
 
 const { Layout } = DefaultTheme;
 const route = useRoute();
-const { frontmatter } = useData();
+const { frontmatter, isDark } = useData();
 const { networkOrigin } = useNetworkOrigin();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
 let lastTrackedPath = "";
@@ -65,8 +65,9 @@ const isBlogPost = computed(
 
 function syncLocalOriginLinks(): void {
   if (!inBrowser) return;
-  const links = document.querySelectorAll<HTMLAnchorElement>(".VPHero .actions a");
-  links.forEach((a) => {
+  const theme = isDark.value ? "dark" : "light";
+  const heroLinks = document.querySelectorAll<HTMLAnchorElement>(".VPHero .actions a");
+  heroLinks.forEach((a) => {
     const href = a.getAttribute("href") || "";
     if (href.endsWith("/editor") || href.endsWith("/modelscript")) {
       a.href = editorUrl.value;
@@ -78,6 +79,16 @@ function syncLocalOriginLinks(): void {
       a.rel = "noopener noreferrer";
     }
   });
+
+  const allLinks = document.querySelectorAll<HTMLAnchorElement>("a[href]");
+  allLinks.forEach((a) => {
+    const rawHref = a.getAttribute("href") || "";
+    if (!isModelScriptPlatformUrl(rawHref, networkOrigin.value)) return;
+    const nextHref = withThemeParam(rawHref, theme);
+    if (rawHref !== nextHref) {
+      a.setAttribute("href", nextHref);
+    }
+  });
 }
 
 onMounted(() => {
@@ -86,7 +97,7 @@ onMounted(() => {
 });
 
 watch(
-  [() => route.path, editorUrl, studioUrl],
+  [() => route.path, editorUrl, studioUrl, isDark, networkOrigin],
   ([nextPath]) => {
     nextTick(() => syncLocalOriginLinks());
     recordDocsPageView(nextPath);

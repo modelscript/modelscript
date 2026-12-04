@@ -252,7 +252,7 @@ export function renderPostOgSvg(
 
   <!-- Bottom Footer Line -->
   <g transform="translate(76, 552)">
-    <text x="0" y="0" fill="#64748b" font-family="ui-monospace, monospace" font-size="13">${escapeXml(host)}/p/${post.id}</text>
+    <text x="0" y="0" fill="#64748b" font-family="ui-monospace, monospace" font-size="13">${escapeXml(host)}/p/${escapeXml(String(post.id))}</text>
     <text x="1048" y="0" text-anchor="end" fill="#64748b" font-family="system-ui, sans-serif" font-size="13">Executable Open-Core Modeling &amp; Simulation Platform</text>
   </g>
 </svg>

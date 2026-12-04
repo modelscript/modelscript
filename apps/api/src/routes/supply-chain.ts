@@ -8,12 +8,18 @@
  */
 
 import { Router, type Request, type Response } from "express";
+import { requireAuth } from "../middleware/auth-middleware.js";
+import { defaultApiLimiter } from "../middleware/rate-limiter.js";
 import { SupplyChainOrchestrator } from "../services/supply-chain/orchestrator.js";
 import type { BOMComponentInput } from "../services/supply-chain/types.js";
 import { publicErrorMessage } from "../util/http-error.js";
 
+const MAX_BOM_COMPONENTS = 100;
+
 export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Router {
   const router = Router();
+  router.use(defaultApiLimiter);
+  router.use(requireAuth);
   const scm = orchestrator ?? new SupplyChainOrchestrator();
 
   /**
@@ -29,6 +35,10 @@ export function supplyChainRouter(orchestrator?: SupplyChainOrchestrator): Route
 
       if (!components || !Array.isArray(components) || components.length === 0) {
         res.status(400).json({ error: "Missing or invalid 'components' array." });
+        return;
+      }
+      if (components.length > MAX_BOM_COMPONENTS) {
+        res.status(400).json({ error: `BOM exceeds maximum of ${MAX_BOM_COMPONENTS} components per request.` });
         return;
       }
 

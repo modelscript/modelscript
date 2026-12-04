@@ -167,17 +167,34 @@ export function publishRouter(
         return;
       }
 
-      (req as Request & { oidcAttestation?: OidcAttestation }).oidcAttestation = oidcVerify.attestation;
+      (req as Request & { oidcAttestation?: OidcAttestation; isOidcAuth?: boolean }).oidcAttestation =
+        oidcVerify.attestation;
+      (req as Request & { isOidcAuth?: boolean }).isOidcAuth = true;
       if (!req.user) {
-        const botUser = database.getOrCreateCiBotUser({
-          provider: oidcVerify.attestation.provider,
-          repository: oidcVerify.attestation.repository,
-          actor: oidcVerify.attestation.actor,
-        });
+        // Resolve publisher from explicit provider+repository linkage; never fall back to repoOwner username matching
+        const linkedRow = database.db
+          ? (database.db
+              .prepare(
+                `SELECT user_id FROM linked_repos
+                 WHERE LOWER(namespace || '/' || project) = LOWER(?)
+                   AND LOWER(provider) = LOWER(?)
+                 ORDER BY id ASC LIMIT 1`,
+              )
+              .get(oidcVerify.attestation.repository, oidcVerify.attestation.provider) as
+              { user_id: number } | undefined)
+          : undefined;
+        const linkedUser = linkedRow ? database.getUserById(linkedRow.user_id) : undefined;
+        const botUser =
+          linkedUser ||
+          database.getOrCreateCiBotUser({
+            provider: oidcVerify.attestation.provider,
+            repository: `${oidcVerify.attestation.provider}-ci-bot/ci`,
+            actor: oidcVerify.attestation.actor,
+          });
         req.user = {
           ...botUser,
-          role: botUser.account_type || "bot",
-          accountType: botUser.account_type || "bot",
+          role: linkedUser ? botUser.account_type || "user" : botUser.account_type || "bot",
+          accountType: linkedUser ? botUser.account_type || "user" : botUser.account_type || "bot",
         } as unknown as NonNullable<Request["user"]>;
       }
       next();
@@ -278,9 +295,12 @@ export function publishRouter(
       const isCoreReserved = /^(?:modelica|complex|modelscript|sysml)/i.test(name);
       const isScoped = name.startsWith("@");
       const reqUser = req.user as { username?: string; account_type?: string; role?: string } | undefined;
-      const isAdmin = req.user?.username === "admin" || reqUser?.account_type === "admin" || reqUser?.role === "admin";
+      const isOidcOnlyAuth = Boolean((req as Request & { isOidcAuth?: boolean }).isOidcAuth);
+      const isAdmin =
+        !isOidcOnlyAuth &&
+        (req.user?.username === "admin" || reqUser?.account_type === "admin" || reqUser?.role === "admin");
       const isTestUnscopedAllowed =
-        process.env["NODE_ENV"] !== "production" && req.headers["x-test-allow-unscoped"] === "true";
+        process.env["NODE_ENV"] === "test" && req.headers["x-test-allow-unscoped"] === "true";
 
       if (isCoreReserved && !isAdmin) {
         res.status(403).json({

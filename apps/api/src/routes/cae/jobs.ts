@@ -7,6 +7,7 @@ import path from "node:path";
 
 import type { LibraryDatabase } from "../../database.js";
 import type { JobQueue } from "../../jobs.js";
+import { optionalAuth } from "../../middleware/auth-middleware.js";
 import { simulateRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { CaeResultProcessor } from "../../services/cae-result-processor.js";
@@ -87,11 +88,22 @@ export function createCaeJobsRouter(jobQueue: JobQueue, database: LibraryDatabas
   );
 
   // 1. Upload Mesh or CAD Geometry with CAS deduplication
-  router.post("/cae/upload", upload.single("file"), (req, res) => {
+  const requireCaeUploadAuth: express.RequestHandler = (req, res, next) => {
+    if (process.env["NODE_ENV"] !== "test") {
+      const { userId } = resolveComputeActor(req, database);
+      if (!userId) {
+        res.status(401).json({ error: "Authentication required" });
+        return;
+      }
+    }
+    next();
+  };
+
+  router.post("/cae/upload", optionalAuth, requireCaeUploadAuth, upload.single("file"), (req, res) => {
     const tmpPath = getSafeCaeUploadPath(req.file?.path);
     try {
       const { userId } = resolveComputeActor(req, database);
-      if (process.env["NODE_ENV"] === "production" && !userId) {
+      if (process.env["NODE_ENV"] !== "test" && !userId) {
         return res.status(401).json({ error: "Authentication required" });
       }
       if (!req.file || (req.file.path && !tmpPath)) {

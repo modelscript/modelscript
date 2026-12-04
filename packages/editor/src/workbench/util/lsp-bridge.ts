@@ -727,12 +727,14 @@ export interface DiagramPreviewRequestItem {
   documentText?: string | undefined;
   languageId?: string | undefined;
   diagramType?: string | undefined;
+  prefer3d?: boolean | undefined;
 }
 
 export interface DiagramPreviewResultItem {
   svg: string;
   nodeCount: number;
   edgeCount: number;
+  is3d?: boolean | undefined;
 }
 
 export async function getDiagramPreviewSvgs(

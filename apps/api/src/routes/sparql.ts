@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createWasmParser } from "@modelscript/dsl/bindings";
-import { executeSparqlQuery, type GenericSyntaxNode } from "@modelscript/sparql";
+import { executeSparqlQuery, SparqlTimeoutError, type GenericSyntaxNode } from "@modelscript/sparql";
 import express, { Router as createRouter, type Request, type Response, type Router } from "express";
 import { DataFactory, Writer } from "n3";
 import { createRequire } from "node:module";
@@ -150,6 +150,7 @@ export function sparqlRouter(database: LibraryDatabase): Router {
         const result = executeSparqlQuery(parser, query, source.asSparqlSource(), {
           disallowService: true,
           maxBindings: 5000,
+          maxExecutionMs: 5000,
         });
 
         if (result.queryType === "SELECT" || result.queryType === "ASK") {
@@ -189,7 +190,10 @@ export function sparqlRouter(database: LibraryDatabase): Router {
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : "SPARQL query execution failed";
-        res.status(400).json({ error: message });
+        const isTimeout =
+          err instanceof SparqlTimeoutError ||
+          (err instanceof Error && (err as { code?: unknown }).code === "SPARQL_TIMEOUT");
+        res.status(isTimeout ? 408 : 400).json({ error: message });
       }
     },
   );

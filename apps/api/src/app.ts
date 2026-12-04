@@ -5,6 +5,7 @@ import { FmuStorage } from "@modelscript/exchange/fmu";
 import express, { type Request } from "express";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Pool } from "pg";
@@ -214,6 +215,29 @@ function isMetricsClientAllowed(rawIp: string): boolean {
     return secondOctet >= 16 && secondOctet <= 31;
   }
   return false;
+}
+
+function extractMetricsClientIp(req: Request): string {
+  const remoteAddr = req.socket?.remoteAddress || "";
+  if (
+    process.env["TRUST_PROXY"] !== "false" &&
+    isIpTrustedProxy(remoteAddr) &&
+    typeof req.headers["x-forwarded-for"] === "string"
+  ) {
+    const parts = req.headers["x-forwarded-for"]
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => net.isIP(s) !== 0);
+    if (parts.length > 0) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        if (!isIpTrustedProxy(parts[i]!)) {
+          return parts[i]!;
+        }
+      }
+      return parts[0]!;
+    }
+  }
+  return remoteAddr;
 }
 
 /**
@@ -655,121 +679,30 @@ export function createApp(options?: AppOptions): express.Express {
     }
   }
 
-  // Shared rawBody capture for webhook & ActivityPub HTTP signature/digest verification
-  const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
-    const url = req.originalUrl || req.url || "";
-    if (
-      url.includes("/webhook") ||
-      url.includes("/inbox") ||
-      url.startsWith("/users/") ||
-      req.headers["x-hub-signature-256"] !== undefined ||
-      req.headers["x-modelscript-signature"] !== undefined ||
-      req.headers["x-gitlab-token"] !== undefined ||
-      req.headers["x-gitlab-event-token"] !== undefined ||
-      req.headers["x-webhook-secret"] !== undefined ||
-      req.headers["stripe-signature"] !== undefined ||
-      req.headers["signature"] !== undefined ||
-      req.headers["signature-input"] !== undefined
-    ) {
-      req.rawBody = buf;
+  // Trust proxy configuration (must precede rate limiter and IP-dependent middleware)
+  if (process.env["TRUST_PROXY"] === "false") {
+    app.set("trust proxy", false);
+  } else {
+    const trustProxyHopsRaw = process.env["TRUST_PROXY_HOPS"]?.trim();
+    const trustProxyIpsRaw = process.env["TRUSTED_PROXY_IPS"]?.trim();
+    if (trustProxyHopsRaw) {
+      const parsedHops = Number.parseInt(trustProxyHopsRaw, 10);
+      app.set("trust proxy", Number.isFinite(parsedHops) && parsedHops >= 0 ? parsedHops : trustProxyHopsRaw);
+    } else if (trustProxyIpsRaw) {
+      app.set(
+        "trust proxy",
+        trustProxyIpsRaw
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+    } else if (process.env["TRUST_PROXY"] === "true") {
+      app.set("trust proxy", 1);
     }
-  };
-
-  // Route-scoped JSON body parsers (fast Content-Length pre-check + streamed byte limit for chunked encoding)
-  const authJsonParser = express.json({ limit: "256kb", verify: captureRawBody });
-  const largeJsonParser = express.json({ limit: "50mb", verify: captureRawBody });
-  const defaultJsonParser = express.json({ limit: "2mb", verify: captureRawBody });
-
-  app.use((req, res, next) => {
-    const isAuthRoute = req.path.startsWith("/api/v1/auth");
-    const isLargePayloadRoute =
-      req.path.includes("/admin/") ||
-      req.path.includes("/backups") ||
-      req.path.includes("/bundle/import") ||
-      req.path.startsWith("/api/v1/packages") ||
-      req.path.startsWith("/api/v1/libraries") ||
-      req.path.startsWith("/api/v1/storage") ||
-      req.path.startsWith("/api/v1/npm") ||
-      req.path.startsWith("/api/v1/physics") ||
-      req.path.startsWith("/api/v1/cae") ||
-      req.path.startsWith("/api/v1/cloud") ||
-      req.path.startsWith("/api/v1/recipes");
-
-    const cl = req.headers["content-length"];
-    if (cl) {
-      const length = parseInt(cl, 10);
-      if (Number.isFinite(length)) {
-        if (isAuthRoute && length > 256 * 1024) {
-          res.status(413).json({ error: "Payload too large for authentication endpoint (max 256KB)" });
-          return;
-        }
-        if (!isAuthRoute && !isLargePayloadRoute && length > 2 * 1024 * 1024) {
-          res.status(413).json({ error: "Payload too large for API endpoint (max 2MB)" });
-          return;
-        }
-      }
-    }
-
-    if (isAuthRoute) {
-      authJsonParser(req, res, next);
-      return;
-    }
-    if (isLargePayloadRoute) {
-      largeJsonParser(req, res, next);
-      return;
-    }
-    defaultJsonParser(req, res, next);
-  });
-
-  // Cookie parser middleware (HttpOnly session cookies)
-  app.use((req, _res, next) => {
-    const cookieHeader = req.headers["cookie"];
-    const cookies: Record<string, string> = {};
-    if (cookieHeader) {
-      for (const pair of cookieHeader.split(";")) {
-        const idx = pair.indexOf("=");
-        if (idx !== -1) {
-          const key = pair.slice(0, idx).trim();
-          const val = pair.slice(idx + 1).trim();
-          try {
-            cookies[key] = decodeURIComponent(val);
-          } catch {
-            cookies[key] = val;
-          }
-        }
-      }
-    }
-    req.cookies = cookies;
-    next();
-  });
-
-  // Double-submit CSRF protection for cookie-authenticated mutations
-  app.use(csrfProtectionMiddleware);
-
-  const trustProxyHopsRaw = process.env["TRUST_PROXY_HOPS"]?.trim();
-  const trustProxyIpsRaw = process.env["TRUSTED_PROXY_IPS"]?.trim();
-  if (trustProxyHopsRaw) {
-    const parsedHops = Number.parseInt(trustProxyHopsRaw, 10);
-    app.set("trust proxy", Number.isFinite(parsedHops) && parsedHops >= 0 ? parsedHops : trustProxyHopsRaw);
-  } else if (trustProxyIpsRaw) {
-    app.set(
-      "trust proxy",
-      trustProxyIpsRaw
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean),
-    );
-  } else if (process.env["TRUST_PROXY"] === "true" || process.env["NODE_ENV"] === "production") {
-    app.set("trust proxy", 1);
   }
 
-  // HTTP response compression (gzip / deflate for JSON, HTML, SVG, text >= 1KB)
-  app.use(responseCompressionMiddleware);
-
-  // Rate Limiting (OWASP, DoS & Brute-force defense)
-  app.use(defaultApiLimiter);
-
   // CORS & Security Defensive Headers (OWASP, SOC 2, ISO 27001, GDPR Art. 32)
+  // Runs BEFORE rate limiting and JSON body parsers so preflight OPTIONS and error responses include CORS headers.
   const allowedOrigins = new Set(
     [process.env["PUBLIC_URL"], ...(process.env["CORS_ALLOWED_ORIGINS"] || "").split(",")]
       .map((o) => o?.trim())
@@ -814,7 +747,7 @@ export function createApp(options?: AppOptions): express.Express {
     res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, PATCH, OPTIONS");
     res.header(
       "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, X-CSRF-Token, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token, X-Admin-Sudo-Token, X-Request-Id",
+      "Content-Type, Authorization, X-CSRF-Token, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token, X-Admin-Sudo-Token, X-Request-Id, X-Auth-Transport",
     );
     res.header("X-Content-Type-Options", "nosniff");
     const embedFrameAncestors = process.env["EMBED_FRAME_ANCESTORS"] || "*";
@@ -850,8 +783,119 @@ export function createApp(options?: AppOptions): express.Express {
     next();
   });
 
-  // Enterprise Edition (ee/) Air-Gap Security Headers
+  // Enterprise Edition (ee/) & Air-Gap Security Headers
   app.use(createOptionalEnterpriseHeadersMiddleware());
+
+  // HTTP response compression (gzip / deflate for JSON, HTML, SVG, text >= 1KB)
+  app.use(responseCompressionMiddleware);
+
+  // Rate Limiting (OWASP, DoS & Brute-force defense — placed BEFORE body parsers)
+  app.use(defaultApiLimiter);
+
+  // Cookie parser middleware (HttpOnly session cookies)
+  app.use((req, _res, next) => {
+    const cookieHeader = req.headers["cookie"];
+    const cookies: Record<string, string> = {};
+    if (cookieHeader) {
+      for (const pair of cookieHeader.split(";")) {
+        const idx = pair.indexOf("=");
+        if (idx !== -1) {
+          const key = pair.slice(0, idx).trim();
+          const val = pair.slice(idx + 1).trim();
+          try {
+            cookies[key] = decodeURIComponent(val);
+          } catch {
+            cookies[key] = val;
+          }
+        }
+      }
+    }
+    req.cookies = cookies;
+    next();
+  });
+
+  // Shared rawBody capture for webhook & ActivityPub HTTP signature/digest verification
+  const captureRawBody = (req: express.Request, _res: express.Response, buf: Buffer) => {
+    const url = req.originalUrl || req.url || "";
+    if (
+      url.includes("/webhook") ||
+      url.includes("/inbox") ||
+      url.startsWith("/users/") ||
+      req.headers["x-hub-signature-256"] !== undefined ||
+      req.headers["x-modelscript-signature"] !== undefined ||
+      req.headers["x-gitlab-token"] !== undefined ||
+      req.headers["x-gitlab-event-token"] !== undefined ||
+      req.headers["x-webhook-secret"] !== undefined ||
+      req.headers["stripe-signature"] !== undefined ||
+      req.headers["signature"] !== undefined ||
+      req.headers["signature-input"] !== undefined
+    ) {
+      req.rawBody = buf;
+    }
+  };
+
+  // Route-scoped JSON body parsers (fast Content-Length pre-check + streamed byte limit for chunked encoding)
+  const authJsonParser = express.json({ limit: "256kb", verify: captureRawBody });
+  const largeJsonParser = express.json({ limit: "50mb", verify: captureRawBody });
+  const defaultJsonParser = express.json({ limit: "2mb", verify: captureRawBody });
+
+  app.use((req, res, next) => {
+    const isAuthRoute = req.path.startsWith("/api/v1/auth");
+    const isLargePayloadRoute =
+      req.path.includes("/admin/") ||
+      req.path.includes("/backups") ||
+      req.path.includes("/bundle/import") ||
+      req.path.startsWith("/api/v1/packages") ||
+      req.path.startsWith("/api/v1/libraries") ||
+      req.path.startsWith("/api/v1/storage") ||
+      req.path.startsWith("/api/v1/npm") ||
+      req.path.startsWith("/api/v1/physics") ||
+      req.path.startsWith("/api/v1/cae") ||
+      req.path.startsWith("/api/v1/cloud") ||
+      req.path.startsWith("/api/v1/recipes");
+
+    const cl = req.headers["content-length"];
+    const parsedLength = cl ? Number.parseInt(cl, 10) : NaN;
+    const contentLength = Number.isFinite(parsedLength) ? parsedLength : null;
+
+    if (isAuthRoute) {
+      if (contentLength !== null && contentLength > 256 * 1024) {
+        res.status(413).json({ error: "Payload too large for authentication endpoint (max 256KB)" });
+        return;
+      }
+      authJsonParser(req, res, next);
+      return;
+    }
+
+    if (isLargePayloadRoute) {
+      optionalAuth(req, res, () => {
+        if (req.user) {
+          if (contentLength !== null && contentLength > 50 * 1024 * 1024) {
+            res.status(413).json({ error: "Payload too large for API endpoint (max 50MB)" });
+            return;
+          }
+          largeJsonParser(req, res, next);
+          return;
+        }
+        if (contentLength !== null && contentLength > 2 * 1024 * 1024) {
+          res.status(413).json({ error: "Payload too large for API endpoint (max 2MB)" });
+          return;
+        }
+        defaultJsonParser(req, res, next);
+      });
+      return;
+    }
+
+    if (contentLength !== null && contentLength > 2 * 1024 * 1024) {
+      res.status(413).json({ error: "Payload too large for API endpoint (max 2MB)" });
+      return;
+    }
+
+    defaultJsonParser(req, res, next);
+  });
+
+  // Double-submit CSRF protection for cookie-authenticated mutations
+  app.use(csrfProtectionMiddleware);
 
   // GraalVM-style Shared PolyglotEngine + Per-Request Sandboxed PolyglotContext Middleware
   app.use(optionalAuth, (req, res, next) => {
@@ -1365,7 +1409,7 @@ export function createApp(options?: AppOptions): express.Express {
         return;
       }
     } else {
-      const clientIp = req.ip || req.socket?.remoteAddress || "";
+      const clientIp = extractMetricsClientIp(req);
       if (!isMetricsClientAllowed(clientIp)) {
         res.status(403).json({ error: "Forbidden" });
         return;

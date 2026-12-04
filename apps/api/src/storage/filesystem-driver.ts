@@ -11,12 +11,14 @@ import type { StorageDriver, StorageObjectMetadata } from "./driver.js";
 export class FilesystemStorageDriver implements StorageDriver {
   readonly driverName = "filesystem" as const;
   readonly #baseDir: string;
+  readonly #realBaseDir: string;
 
   constructor(baseDir: string) {
     this.#baseDir = path.resolve(baseDir);
     if (!fs.existsSync(this.#baseDir)) {
       fs.mkdirSync(this.#baseDir, { recursive: true });
     }
+    this.#realBaseDir = fs.realpathSync(this.#baseDir);
   }
 
   get baseDir(): string {
@@ -37,6 +39,10 @@ export class FilesystemStorageDriver implements StorageDriver {
   async write(key: string, buffer: Buffer): Promise<void> {
     const fullPath = this.#resolveKey(key);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+    const realParent = fs.realpathSync(path.dirname(fullPath));
+    if (realParent !== this.#realBaseDir && !realParent.startsWith(this.#realBaseDir + path.sep)) {
+      throw new Error(`Path traversal detected: ${key}`);
+    }
     fs.writeFileSync(fullPath, buffer);
   }
 
@@ -76,13 +82,23 @@ export class FilesystemStorageDriver implements StorageDriver {
   }
 
   async deletePrefix(prefix: string): Promise<number> {
-    const targetPath = this.#resolveKey(prefix);
+    if (typeof prefix !== "string" || prefix.includes("\0")) {
+      throw new Error("Invalid prefix for deletePrefix");
+    }
+    const normalized = prefix.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+    if (!normalized || normalized === ".") {
+      throw new Error("Refusing to deletePrefix on empty or root prefix");
+    }
+    const targetPath = this.#resolveKey(normalized);
+    if (targetPath === this.#baseDir || fs.realpathSync(targetPath) === this.#realBaseDir) {
+      throw new Error("Refusing to deletePrefix on storage root");
+    }
     if (!fs.existsSync(targetPath)) return 0;
 
     let count = 0;
     const stat = fs.statSync(targetPath);
     if (stat.isDirectory()) {
-      const keys = await this.list(prefix);
+      const keys = await this.list(normalized);
       count = keys.length;
       fs.rmSync(targetPath, { recursive: true, force: true });
     } else {
@@ -108,11 +124,35 @@ export class FilesystemStorageDriver implements StorageDriver {
   }
 
   #resolveKey(key: string): string {
+    if (typeof key !== "string" || key.includes("\0")) {
+      throw new Error("Invalid storage key: NUL byte not permitted");
+    }
     const clean = key.replace(/\\/g, "/").replace(/^\/+/, "");
     const resolved = path.resolve(this.#baseDir, clean);
     if (resolved !== this.#baseDir && !resolved.startsWith(this.#baseDir + path.sep)) {
       throw new Error(`Path traversal detected: ${key}`);
     }
+
+    const realBaseWithSep = this.#realBaseDir + path.sep;
+    let probe = resolved;
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+    if (fs.existsSync(probe)) {
+      const realProbe = fs.realpathSync(probe);
+      if (realProbe !== this.#realBaseDir && !realProbe.startsWith(realBaseWithSep)) {
+        throw new Error(`Path traversal detected (symlink escape): ${key}`);
+      }
+    }
+    if (fs.existsSync(resolved) && fs.lstatSync(resolved).isSymbolicLink()) {
+      const realTarget = fs.realpathSync(resolved);
+      if (realTarget !== this.#realBaseDir && !realTarget.startsWith(realBaseWithSep)) {
+        throw new Error(`Path traversal detected (symlink escape): ${key}`);
+      }
+    }
+
     return resolved;
   }
 }

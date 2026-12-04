@@ -37,6 +37,18 @@ export function redactSensitivePromptText(input: string): string {
   return out.slice(0, 8000);
 }
 
+export function getChatInteractionTraceOwner(
+  database: LibraryDatabase,
+  traceId: string,
+): { exists: boolean; userId: number | null } {
+  const row = database.db.prepare(`SELECT user_id FROM ai_interaction_traces WHERE trace_id = ?`).get(traceId) as
+    { user_id: number | null } | undefined;
+  if (!row) {
+    return { exists: false, userId: null };
+  }
+  return { exists: true, userId: row.user_id ?? null };
+}
+
 export interface RecordChatTraceInput {
   traceId?: string | undefined;
   sessionId?: string | undefined;

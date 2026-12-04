@@ -65,6 +65,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       send(200, { ecos: database.getSpaceEcoProposals(space.id) });
     },
   );
@@ -113,6 +117,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to create ECO proposals in this Space" });
+        return;
+      }
       const title = String(body?.title ?? "").trim();
       const description = String(body?.description ?? "").trim();
       if (!title) {
@@ -178,6 +186,33 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
 
+      const isAdmin = isCallerAdmin(req);
+      const spaceRole = database.getSpaceMemberRole(space.id, req.user!.id);
+      const orgRole =
+        space.owner_type === "organization" && space.organization_id
+          ? database.getOrganizationMemberRole(space.organization_id, req.user!.id)
+          : null;
+      const isPersonalOwner = space.owner_type === "user" && space.user_id === req.user!.id;
+      const isOrgAdmin = orgRole === "owner" || orgRole === "maintainer";
+      const allowedReviewerRoles = new Set<string>(["owner", "lead_engineer", "approver", "admin"]);
+      const hasReviewerRole = Boolean(spaceRole && allowedReviewerRoles.has(spaceRole));
+
+      if (!isAdmin && !isPersonalOwner && !isOrgAdmin && !hasReviewerRole) {
+        res
+          .status(403)
+          .json({ error: "Forbidden: Space approver, lead engineer, or owner role required to review ECOs" });
+        return;
+      }
+
+      const derivedRole =
+        spaceRole && allowedReviewerRoles.has(spaceRole)
+          ? spaceRole
+          : isPersonalOwner || orgRole === "owner"
+            ? "owner"
+            : isOrgAdmin
+              ? "lead_engineer"
+              : "admin";
+
       // 21 CFR Part 11 §11.200 dual-component identification: verify account password if supplied
       if (body?.password) {
         const hash = database.getPasswordHash(req.user!.id);
@@ -203,7 +238,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
         spaceId: space.id,
         userId: req.user!.id,
         decision,
-        role: body?.role ? String(body.role) : undefined,
+        role: derivedRole,
         intent: body?.intent ? String(body.intent) : undefined,
         signatureHex: body?.signatureHex ? String(body.signatureHex) : undefined,
         comment: body?.comment ? String(body.comment) : null,
@@ -241,6 +276,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const diff = database.getSpaceEcoDiff(space.id, String(params.ecoId ?? ""));
       if (!diff) {
         res.status(404).json({ error: "ECO proposal not found" });
@@ -275,6 +314,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const simulation = database.getSpaceEcoSimulation(space.id, String(params.ecoId ?? ""));
       if (!simulation) {
         res.status(404).json({ error: "ECO proposal not found" });
@@ -313,6 +356,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       try {
         const space = findSpaceOr404(database, req, res);
         if (!space) return;
+        if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+          res.status(403).json({ error: "You do not have write access to run ECO simulations in this Space" });
+          return;
+        }
         const result = await database.reverifySpaceEcoSimulation(space.id, String(params.ecoId ?? ""));
         if (!result) {
           res.status(404).json({ error: "ECO proposal not found" });
@@ -376,6 +423,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const ecoId = String(params.ecoId ?? "");
       const eco = database.getSpaceEcoProposals(space.id).find((e) => e.id === ecoId);
       if (!eco) {
@@ -453,6 +504,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
       try {
         const space = findSpaceOr404(database, req, res);
         if (!space) return;
+        if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+          res.status(403).json({ error: "You do not have write access to run workflows in this Space" });
+          return;
+        }
         const ecoId = String(params.ecoId ?? "");
         const workflowFile = typeof body?.workflowFile === "string" ? body.workflowFile : undefined;
         const result = await database.runSpaceWorkflows(space.id, ecoId, workflowFile);
@@ -827,6 +882,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const impact = database.getSpaceEcoBlastRadius(space.id, String(params.ecoId ?? ""));
       if (!impact) {
         res.status(404).json({ error: "ECO proposal not found" });
@@ -861,6 +920,10 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const bom = database.getSpaceEcoBom(space.id, String(params.ecoId ?? ""));
       if (!bom) {
         res.status(404).json({ error: "ECO proposal not found" });
@@ -919,14 +982,7 @@ export function createEcosAndWorkflowsRouter(database: LibraryDatabase): Router 
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      const memberRole = database.getSpaceMemberRole(space.id, req.user!.id);
-      const canWrite =
-        memberRole === "owner" ||
-        memberRole === "lead_engineer" ||
-        memberRole === "approver" ||
-        memberRole === "contributor" ||
-        isCallerAdmin(req);
-      if (!canWrite) {
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
         res.status(403).json({ error: "Forbidden: Write permission required to merge change order" });
         return;
       }

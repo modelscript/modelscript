@@ -56,6 +56,10 @@
       "types": "./dist/src/diagram/*.d.ts",
       "default": "./dist/src/diagram/*.js"
     },
+    "./cst-utils": {
+      "types": "./dist/src/cst-utils.d.ts",
+      "default": "./dist/src/cst-utils.js"
+    },
     "./parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"

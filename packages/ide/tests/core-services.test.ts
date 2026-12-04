@@ -250,6 +250,70 @@ describe("Core IDE Services — HostBridgeService", () => {
       bridge.dispose();
     }
   });
+
+  it("applies workbench.colorTheme and disables autoDetectColorScheme on MODELSCRIPT_THEME_SYNC", async () => {
+    const memFs = new MemoryFileSystemProvider();
+    const rootUri = vscode.Uri.from({ scheme: "memfs", path: "/theme-test" });
+    const mockContext = { subscriptions: [] } as unknown as vscode.ExtensionContext;
+
+    const updates: Array<{ section: string | undefined; key: string; value: unknown; target: unknown }> = [];
+    const origGetConfig = vscode.workspace.getConfiguration;
+    (vscode.workspace as unknown as { getConfiguration: typeof origGetConfig }).getConfiguration = ((
+      section?: string,
+    ) => ({
+      ...origGetConfig(section),
+      update: async (key: string, value: unknown, target?: unknown) => {
+        updates.push({ section, key, value, target });
+      },
+    })) as typeof origGetConfig;
+
+    const bridge = new HostBridgeService(mockContext, memFs, rootUri, () => undefined);
+    try {
+      const internal = bridge as unknown as { handleIncomingBridgeMessage: (d: unknown) => void };
+      internal.handleIncomingBridgeMessage({ type: "MODELSCRIPT_THEME_SYNC", theme: "light" });
+      await new Promise((r) => setTimeout(r, 10));
+      internal.handleIncomingBridgeMessage({ type: "MODELSCRIPT_THEME_SYNC", theme: "day" });
+      await new Promise((r) => setTimeout(r, 10));
+      internal.handleIncomingBridgeMessage({ type: "MODELSCRIPT_THEME_SYNC", theme: "dark" });
+      await new Promise((r) => setTimeout(r, 10));
+      internal.handleIncomingBridgeMessage({ type: "MODELSCRIPT_THEME_SYNC", theme: "night" });
+      await new Promise((r) => setTimeout(r, 10));
+
+      assert.deepEqual(updates, [
+        { section: "window", key: "autoDetectColorScheme", value: false, target: vscode.ConfigurationTarget.Global },
+        {
+          section: "workbench",
+          key: "colorTheme",
+          value: "Default Light Modern",
+          target: vscode.ConfigurationTarget.Global,
+        },
+        { section: "window", key: "autoDetectColorScheme", value: false, target: vscode.ConfigurationTarget.Global },
+        {
+          section: "workbench",
+          key: "colorTheme",
+          value: "Default Light Modern",
+          target: vscode.ConfigurationTarget.Global,
+        },
+        { section: "window", key: "autoDetectColorScheme", value: false, target: vscode.ConfigurationTarget.Global },
+        {
+          section: "workbench",
+          key: "colorTheme",
+          value: "Default Dark Modern",
+          target: vscode.ConfigurationTarget.Global,
+        },
+        { section: "window", key: "autoDetectColorScheme", value: false, target: vscode.ConfigurationTarget.Global },
+        {
+          section: "workbench",
+          key: "colorTheme",
+          value: "Default Dark Modern",
+          target: vscode.ConfigurationTarget.Global,
+        },
+      ]);
+    } finally {
+      (vscode.workspace as unknown as { getConfiguration: typeof origGetConfig }).getConfiguration = origGetConfig;
+      bridge.dispose();
+    }
+  });
 });
 
 describe("Webview Security — registry-tree-provider & open-model-hub", () => {

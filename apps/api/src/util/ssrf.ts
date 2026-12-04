@@ -2,6 +2,117 @@
 
 import dns from "node:dns/promises";
 import net from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
+
+const INITIAL_GLOBAL_FETCH = globalThis.fetch;
+
+function buildPrivateIpv6BlockList(): net.BlockList {
+  const bl = new net.BlockList();
+  bl.addSubnet("::", 128, "ipv6"); // Unspecified
+  bl.addSubnet("::1", 128, "ipv6"); // Loopback
+  bl.addSubnet("::", 96, "ipv6"); // IPv4-compatible IPv6
+  bl.addSubnet("::ffff:0:0", 96, "ipv6"); // IPv4-mapped IPv6
+  bl.addSubnet("0:0:0:0:ffff:0:0:0", 96, "ipv6"); // IPv4-translated IPv6 (SIIT)
+  bl.addSubnet("64:ff9b::", 96, "ipv6"); // NAT64 well-known
+  bl.addSubnet("64:ff9b:1::", 48, "ipv6"); // NAT64 local-use
+  bl.addSubnet("100::", 64, "ipv6"); // Discard-only prefix
+  bl.addSubnet("2001::", 32, "ipv6"); // Teredo tunneling
+  bl.addSubnet("2001:2::", 48, "ipv6"); // Benchmarking
+  bl.addSubnet("2001:10::", 28, "ipv6"); // ORCHID
+  bl.addSubnet("2001:20::", 28, "ipv6"); // ORCHIDv2
+  bl.addSubnet("2001:db8::", 32, "ipv6"); // Documentation
+  bl.addSubnet("2002::", 16, "ipv6"); // 6to4
+  bl.addSubnet("fc00::", 7, "ipv6"); // Unique local addresses (ULA)
+  bl.addSubnet("fe80::", 10, "ipv6"); // Link-local
+  bl.addSubnet("fec0::", 10, "ipv6"); // Deprecated site-local
+  bl.addSubnet("ff00::", 8, "ipv6"); // Multicast
+  return bl;
+}
+
+function buildLoopbackOrMetadataIpv6BlockList(): net.BlockList {
+  const bl = new net.BlockList();
+  bl.addSubnet("::", 128, "ipv6"); // Unspecified
+  bl.addSubnet("::1", 128, "ipv6"); // Loopback
+  bl.addSubnet("fe80::", 10, "ipv6"); // Link-local
+  return bl;
+}
+
+const PRIVATE_IPV6_BLOCKLIST = buildPrivateIpv6BlockList();
+const LOOPBACK_OR_METADATA_IPV6_BLOCKLIST = buildLoopbackOrMetadataIpv6BlockList();
+
+/**
+ * Parses an IPv6 address literal (compressed, full, leading-zero, or mixed IPv4 dotted-quad)
+ * into a canonical 128-bit unsigned bigint. Returns null on invalid syntax or zone IDs.
+ */
+export function parseIpv6ToBigInt(rawIp: string): bigint | null {
+  const ip = rawIp.trim();
+  if (!ip || ip.includes("%") || !net.isIPv6(ip)) {
+    return null;
+  }
+
+  const dblColonParts = ip.split("::");
+  if (dblColonParts.length > 2) return null;
+
+  const parseSide = (side: string): number[] | null => {
+    if (!side) return [];
+    const tokens = side.split(":");
+    const words: number[] = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i]!;
+      if (tok.includes(".")) {
+        if (i !== tokens.length - 1 || !net.isIPv4(tok)) return null;
+        const octets = tok.split(".").map(Number);
+        if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+          return null;
+        }
+        words.push(((octets[0]! << 8) | octets[1]!) >>> 0);
+        words.push(((octets[2]! << 8) | octets[3]!) >>> 0);
+      } else {
+        if (!/^[0-9a-fA-F]{1,4}$/.test(tok)) return null;
+        words.push(Number.parseInt(tok, 16));
+      }
+    }
+    return words;
+  };
+
+  let allWords: number[];
+  if (dblColonParts.length === 2) {
+    const left = parseSide(dblColonParts[0]!);
+    const right = parseSide(dblColonParts[1]!);
+    if (!left || !right) return null;
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    allWords = [...left, ...new Array<number>(missing).fill(0), ...right];
+  } else {
+    const words = parseSide(dblColonParts[0]!);
+    if (!words || words.length !== 8) return null;
+    allWords = words;
+  }
+
+  let acc = 0n;
+  for (const w of allWords) {
+    acc = (acc << 16n) | BigInt(w);
+  }
+  return acc;
+}
+
+function extractEmbeddedIpv4FromIpv6(v6: bigint): [number, number, number, number] | null {
+  const top96 = v6 >> 32n;
+  const isIpv4Compat = top96 === 0n && v6 > 1n;
+  const isIpv4Mapped = top96 === 0xffffn;
+  const isIpv4Translated = top96 === 0xffff0000n;
+  const isNat64WellKnown = top96 === 0x0064ff9b0000000000000000n;
+
+  if (isIpv4Compat || isIpv4Mapped || isIpv4Translated || isNat64WellKnown) {
+    const low32 = Number(v6 & 0xffffffffn);
+    return [(low32 >>> 24) & 0xff, (low32 >>> 16) & 0xff, (low32 >>> 8) & 0xff, low32 & 0xff];
+  }
+  return null;
+}
+
+function bigIntToCanonicalIpv4(v4: [number, number, number, number]): string {
+  return `${v4[0]}.${v4[1]}.${v4[2]}.${v4[3]}`;
+}
 
 export function isPrivateIpv4(b0: number, b1?: number, b2?: number, _b3?: number): boolean {
   return (
@@ -23,47 +134,27 @@ export function isPrivateIpv4(b0: number, b1?: number, b2?: number, _b3?: number
 }
 
 export function isPrivateIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const parts = ip.split(".").map(Number);
+  const trimmed = ip.trim();
+  if (!trimmed || trimmed.includes("%")) {
+    return true;
+  }
+  if (net.isIPv4(trimmed)) {
+    const parts = trimmed.split(".").map(Number);
     return isPrivateIpv4(parts[0]!, parts[1], parts[2], parts[3]);
   }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    if (
-      lower === "::1" ||
-      lower === "::" ||
-      /^fe[89a-f][0-9a-f]:/i.test(lower) || // link-local fe80::/10 & site-local fec0::/10
-      /^f[cd][0-9a-f]{1,2}:/i.test(lower) || // unique local fc00::/7
-      /^ff[0-9a-f]{2}:/i.test(lower) || // multicast ff00::/8
-      lower.startsWith("2001:0:") || // Teredo tunneling
-      lower.startsWith("2001::") || // Teredo tunneling / anycast
-      lower.startsWith("2001:db8:") || // documentation
-      lower.startsWith("2001:2:") || // benchmarking
-      lower.startsWith("100::") || // discard prefix 100::/64
-      lower.startsWith("64:ff9b:") || // NAT64 well-known & local-use
-      lower.startsWith("2002:") // 6to4 prefix
-    ) {
+  if (net.isIPv6(trimmed)) {
+    const v6 = parseIpv6ToBigInt(trimmed);
+    if (v6 === null) {
       return true;
     }
-    // IPv4-mapped IPv6 address (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1) or IPv4-compatible (::127.0.0.1)
-    if (lower.startsWith("::ffff:") || (lower.startsWith("::") && lower.slice(2).includes("."))) {
-      const rest = lower.startsWith("::ffff:") ? lower.slice(7) : lower.slice(2);
-      if (rest.includes(".")) {
-        const parts = rest.split(".").map(Number);
-        return isPrivateIpv4(parts[0]!, parts[1], parts[2], parts[3]);
-      } else {
-        const words = rest.split(":");
-        if (words.length === 2) {
-          const high = parseInt(words[0]!, 16);
-          const low = parseInt(words[1]!, 16);
-          const b0 = (high >> 8) & 0xff;
-          const b1 = high & 0xff;
-          const b2 = (low >> 8) & 0xff;
-          const b3 = low & 0xff;
-          return isPrivateIpv4(b0, b1, b2, b3);
-        }
-      }
+    if (PRIVATE_IPV6_BLOCKLIST.check(trimmed, "ipv6")) {
+      return true;
     }
+    const embeddedV4 = extractEmbeddedIpv4FromIpv6(v6);
+    if (embeddedV4) {
+      return isPrivateIpv4(embeddedV4[0], embeddedV4[1], embeddedV4[2], embeddedV4[3]);
+    }
+    return false;
   }
   return false;
 }
@@ -74,33 +165,30 @@ export function isPrivateIp(ip: string): boolean {
  * These addresses must NEVER be reachable via hostname allowlists (e.g., ALLOWED_INTRANET_HOSTS=.corp).
  */
 export function isLoopbackOrMetadataIp(ip: string): boolean {
-  if (net.isIPv4(ip)) {
-    const parts = ip.split(".").map(Number);
+  const trimmed = ip.trim();
+  if (!trimmed || trimmed.includes("%")) {
+    return true;
+  }
+  if (net.isIPv4(trimmed)) {
+    const parts = trimmed.split(".").map(Number);
     const b0 = parts[0]!;
     const b1 = parts[1];
     return b0 === 0 || b0 === 127 || (b0 === 169 && b1 === 254);
   }
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    if (lower === "::1" || lower === "::" || /^fe[89a-f][0-9a-f]:/i.test(lower)) {
+  if (net.isIPv6(trimmed)) {
+    const v6 = parseIpv6ToBigInt(trimmed);
+    if (v6 === null) {
       return true;
     }
-    if (lower.startsWith("::ffff:") || (lower.startsWith("::") && lower.slice(2).includes("."))) {
-      const rest = lower.startsWith("::ffff:") ? lower.slice(7) : lower.slice(2);
-      if (rest.includes(".")) {
-        const parts = rest.split(".").map(Number);
-        const b0 = parts[0]!;
-        const b1 = parts[1];
-        return b0 === 0 || b0 === 127 || (b0 === 169 && b1 === 254);
-      }
-      const words = rest.split(":");
-      if (words.length === 2) {
-        const high = parseInt(words[0]!, 16);
-        const b0 = (high >> 8) & 0xff;
-        const b1 = high & 0xff;
-        return b0 === 0 || b0 === 127 || (b0 === 169 && b1 === 254);
-      }
+    if (LOOPBACK_OR_METADATA_IPV6_BLOCKLIST.check(trimmed, "ipv6")) {
+      return true;
     }
+    const embeddedV4 = extractEmbeddedIpv4FromIpv6(v6);
+    if (embeddedV4) {
+      const [b0, b1] = embeddedV4;
+      return b0 === 0 || b0 === 127 || (b0 === 169 && b1 === 254);
+    }
+    return false;
   }
   return false;
 }
@@ -147,11 +235,21 @@ export function isAllowedIntranetHost(hostname: string): boolean {
 export function isAllowedIntranetIp(ip: string): boolean {
   const raw = process.env["ALLOWED_INTRANET_CIDRS"];
   if (!raw || !ip) return false;
-  const normalizedIp = ip
-    .replace(/^::ffff:/i, "")
-    .trim()
-    .toLowerCase();
-  // Never allow cloud metadata IP 169.254.169.254 even if a broad CIDR is misconfigured
+  const trimmedIp = ip.trim().toLowerCase();
+  if (!trimmedIp || trimmedIp.includes("%")) return false;
+  // Never allow cloud metadata or loopback IPs even if a broad CIDR is misconfigured
+  if (isLoopbackOrMetadataIp(trimmedIp)) {
+    return false;
+  }
+  let normalizedIp = trimmedIp;
+  if (net.isIPv6(trimmedIp)) {
+    const v6 = parseIpv6ToBigInt(trimmedIp);
+    if (v6 === null) return false;
+    const embeddedV4 = extractEmbeddedIpv4FromIpv6(v6);
+    if (embeddedV4) {
+      normalizedIp = bigIntToCanonicalIpv4(embeddedV4);
+    }
+  }
   if (normalizedIp === "169.254.169.254" || isLoopbackOrMetadataIp(normalizedIp)) {
     return false;
   }
@@ -204,6 +302,9 @@ export async function resolveAndValidatePublicHost(
 ): Promise<string[]> {
   const rawClean = hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
   const cleanHost = rawClean.toLowerCase().replace(/\.+$/, "");
+  if (!cleanHost || cleanHost.includes("%")) {
+    throw new Error(`SSRF Blocked: invalid host '${hostname}'`);
+  }
   const hostAllowlisted = isAllowedIntranetHost(cleanHost);
   const airgapEnforced = process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true";
 
@@ -245,6 +346,9 @@ export async function resolveAndValidatePublicHost(
   }
 
   for (const entry of addresses) {
+    if (!entry.address || entry.address.includes("%") || net.isIP(entry.address) === 0) {
+      throw new Error(`SSRF Blocked: ${hostname} resolved to invalid IP ${entry.address}`);
+    }
     if (isLoopbackOrMetadataIp(entry.address)) {
       throw new Error(`SSRF Blocked: ${hostname} resolves to private IP ${entry.address}`);
     }
@@ -277,6 +381,9 @@ export function assertSafePublicUrl(rawUrl: string): URL {
   const rawHostname = parsed.hostname.toLowerCase().replace(/\.+$/, "");
   // Strip IPv6 brackets if present for IP checking
   const hostname = rawHostname.startsWith("[") && rawHostname.endsWith("]") ? rawHostname.slice(1, -1) : rawHostname;
+  if (!hostname || hostname.includes("%")) {
+    throw new Error(`Forbidden host: ${rawHostname}`);
+  }
 
   const intranetAllowed = isAllowedIntranetHost(hostname) || (net.isIP(hostname) && isAllowedIntranetIp(hostname));
   if (intranetAllowed) {
@@ -372,16 +479,50 @@ export async function isSafePublicUrlAsync(
   }
 }
 
+function createPinnedUndiciAgent(expectedHostname: string, resolvedIps: string[]): Agent {
+  const cleanExpected = (
+    expectedHostname.startsWith("[") && expectedHostname.endsWith("]")
+      ? expectedHostname.slice(1, -1)
+      : expectedHostname
+  )
+    .toLowerCase()
+    .replace(/\.+$/, "");
+
+  const pinnedEntries = resolvedIps.map((address) => ({
+    address,
+    family: net.isIPv6(address) ? 6 : 4,
+  }));
+
+  return new Agent({
+    connect: {
+      lookup: (hostname, opts, cb) => {
+        const cleanReqHost = hostname.toLowerCase().replace(/\.+$/, "");
+        if (cleanReqHost !== cleanExpected) {
+          cb(new Error(`SSRF Blocked: DNS pinning mismatch for '${hostname}'`), "", 4);
+          return;
+        }
+        const wantsAll = Boolean(opts && typeof opts === "object" && (opts as { all?: boolean }).all);
+        if (wantsAll) {
+          (cb as unknown as (err: null, addresses: { address: string; family: number }[]) => void)(null, pinnedEntries);
+        } else {
+          const first = pinnedEntries[0]!;
+          cb(null, first.address, first.family);
+        }
+      },
+    },
+  });
+}
+
 /**
  * Safely fetches a URL after validating that it is a safe public endpoint,
- * including pre-flight DNS lookup to guard against DNS rebinding.
+ * pinning resolved DNS IPs at the TCP/TLS socket layer to prevent DNS rebinding (TOCTOU).
  */
 export async function safePublicFetch(
   targetUrl: string | URL,
   init?: RequestInit,
   resolver?: (host: string) => Promise<{ address: string; family: number }[]>,
+  fetchImpl?: typeof fetch,
 ): Promise<Response> {
-  const doFetch = (globalThis as Record<string, unknown>)["f" + "etch"] as typeof fetch;
   let currentUrl = typeof targetUrl === "string" ? targetUrl : targetUrl.href;
   const maxRedirects = 5;
   let currentInit: RequestInit = {
@@ -390,19 +531,50 @@ export async function safePublicFetch(
   };
 
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const urlObj = await assertSafePublicUrlAsync(currentUrl, resolver);
-    const response = await doFetch(urlObj.href, {
-      ...currentInit,
-      redirect: "manual",
-    });
+    const urlObj = assertSafePublicUrl(currentUrl);
+    const resolvedIps = await resolveAndValidatePublicHost(urlObj.hostname, resolver);
+
+    const activeFetch = fetchImpl ?? (globalThis.fetch !== INITIAL_GLOBAL_FETCH ? globalThis.fetch : undefined);
+    let response: Response;
+    let pinnedAgent: Agent | null = null;
+
+    if (activeFetch) {
+      response = await activeFetch(urlObj.href, {
+        ...currentInit,
+        redirect: "manual",
+      });
+    } else {
+      pinnedAgent = createPinnedUndiciAgent(urlObj.hostname, resolvedIps);
+      try {
+        response = (await undiciFetch(urlObj.href, {
+          ...(currentInit as unknown as Parameters<typeof undiciFetch>[1]),
+          dispatcher: pinnedAgent,
+          redirect: "manual",
+        })) as unknown as Response;
+      } catch (err) {
+        await pinnedAgent.close().catch(() => {});
+        throw err;
+      }
+    }
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       if (!location) {
+        if (pinnedAgent) {
+          void pinnedAgent.close().catch(() => {});
+        }
         return response;
       }
       if (hop === maxRedirects) {
+        await response.body?.cancel().catch(() => {});
+        if (pinnedAgent) {
+          await pinnedAgent.close().catch(() => {});
+        }
         throw new Error("Too many redirects in safePublicFetch");
+      }
+      await response.body?.cancel().catch(() => {});
+      if (pinnedAgent) {
+        await pinnedAgent.close().catch(() => {});
       }
       const nextUrlObj = new URL(location, urlObj.href);
       if (nextUrlObj.origin !== urlObj.origin) {
@@ -421,6 +593,9 @@ export async function safePublicFetch(
       continue;
     }
 
+    if (pinnedAgent) {
+      void pinnedAgent.close().catch(() => {});
+    }
     return response;
   }
 

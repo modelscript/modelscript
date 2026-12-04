@@ -2,6 +2,8 @@
 
 import type { Request, Response } from "express";
 import crypto from "node:crypto";
+import { JWT_SECRET, isIpTrustedProxy } from "../../middleware/auth-middleware.js";
+import { getSharedRedisClient, type MinimalRedisClient } from "../../middleware/redis-store.js";
 
 export const DUMMY_BCRYPT_HASH = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy";
 
@@ -43,9 +45,36 @@ export const AUTH_USER_SCHEMA = {
 export const CSRF_COOKIE_NAME = "ms_csrf_token";
 export const CSRF_HEADER_NAME = "x-csrf-token";
 
-export function setCsrfCookie(res: Response): string {
+function getCsrfHmacKey(): Buffer {
+  return crypto.createHmac("sha256", JWT_SECRET).update("modelscript-csrf-hmac-v1").digest();
+}
+
+export function signCsrfToken(sessionToken: string): string {
+  const nonce = crypto.randomBytes(24).toString("base64url");
+  const sessionDigest = crypto.createHash("sha256").update(sessionToken).digest("hex");
+  const mac = crypto.createHmac("sha256", getCsrfHmacKey()).update(`${nonce}.${sessionDigest}`).digest("base64url");
+  return `${nonce}.${mac}`;
+}
+
+export function verifyCsrfTokenSignature(csrfToken: string, sessionToken: string): boolean {
+  if (!csrfToken || !sessionToken) return false;
+  const dotIdx = csrfToken.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === csrfToken.length - 1) return false;
+  const nonce = csrfToken.slice(0, dotIdx);
+  const mac = csrfToken.slice(dotIdx + 1);
+  const sessionDigest = crypto.createHash("sha256").update(sessionToken).digest("hex");
+  const expectedMac = crypto
+    .createHmac("sha256", getCsrfHmacKey())
+    .update(`${nonce}.${sessionDigest}`)
+    .digest("base64url");
+  const actualBuf = Buffer.from(mac, "utf8");
+  const expectedBuf = Buffer.from(expectedMac, "utf8");
+  return actualBuf.length === expectedBuf.length && crypto.timingSafeEqual(actualBuf, expectedBuf);
+}
+
+export function setCsrfCookie(res: Response, sessionToken?: string): string {
   const isProd = process.env["NODE_ENV"] === "production";
-  const csrfToken = crypto.randomBytes(32).toString("base64url");
+  const csrfToken = sessionToken ? signCsrfToken(sessionToken) : crypto.randomBytes(32).toString("base64url");
   res.cookie(CSRF_COOKIE_NAME, csrfToken, {
     httpOnly: false,
     secure: isProd,
@@ -65,7 +94,7 @@ export function setSessionCookie(res: Response, token: string): void {
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: "/",
   });
-  setCsrfCookie(res);
+  setCsrfCookie(res, token);
 }
 
 export function clearSessionCookie(res: Response): void {
@@ -105,15 +134,41 @@ export function isScopedApiToken(req: Request): boolean {
   return Boolean(req.tokenScopes && !req.tokenScopes.includes("*") && !req.tokenScopes.includes("admin"));
 }
 
+const SAFE_HOST_REGEX = /^[a-zA-Z0-9._:-]+$/;
+const SAFE_PROTO_SET = new Set(["http", "https"]);
+
 export function resolvePublicBaseUrl(req: Request): string {
   const envPublicUrl = (process.env["PUBLIC_URL"] || "").trim().replace(/\/$/, "");
-  const forwardedHost = typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : "";
-  const reqHost = (forwardedHost.split(",")[0]?.trim() || req.get("host") || "").trim();
-  const forwardedProto = typeof req.headers["x-forwarded-proto"] === "string" ? req.headers["x-forwarded-proto"] : "";
-  const reqProto = (forwardedProto.split(",")[0]?.trim() || req.protocol || "http").trim();
   if (envPublicUrl && envPublicUrl !== "http://localhost:3000") {
     return envPublicUrl;
   }
+
+  if (process.env["NODE_ENV"] === "production") {
+    if (envPublicUrl) {
+      return envPublicUrl;
+    }
+    throw new Error("PUBLIC_URL must be explicitly configured in production");
+  }
+
+  const peerIp = req.socket?.remoteAddress || "";
+  const trustForwarded = Boolean(peerIp) && isIpTrustedProxy(peerIp) && process.env["TRUST_PROXY"] !== "false";
+
+  const forwardedHost =
+    trustForwarded && typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"] : "";
+  const rawHost = (forwardedHost.split(",")[0]?.trim() || req.get("host") || "").trim();
+  const forwardedProto =
+    trustForwarded && typeof req.headers["x-forwarded-proto"] === "string" ? req.headers["x-forwarded-proto"] : "";
+  const rawProto = (forwardedProto.split(",")[0]?.trim() || req.protocol || "http").trim().toLowerCase();
+
+  if (!SAFE_PROTO_SET.has(rawProto)) {
+    throw new Error("Untrusted or invalid request protocol scheme");
+  }
+  if (rawHost && (!SAFE_HOST_REGEX.test(rawHost) || rawHost.includes(".."))) {
+    throw new Error("Untrusted or malformed Host header");
+  }
+
+  const reqHost = rawHost;
+  const reqProto = rawProto;
   if (reqHost && !reqHost.startsWith("localhost") && !reqHost.startsWith("127.0.0.1")) {
     return `${reqProto}://${reqHost}`;
   }
@@ -126,6 +181,7 @@ export function buildOAuthAuthorizeUrl(
   clientId: string,
   signedState: string,
   gitlabBaseUrl = "https://gitlab.com",
+  codeChallenge?: string,
 ): string | null {
   const publicBase = resolvePublicBaseUrl(req);
   const redirectUri = `${publicBase.replace(/\/$/, "")}/api/v1/auth/callback/${provider}`;
@@ -135,6 +191,7 @@ export function buildOAuthAuthorizeUrl(
       redirect_uri: redirectUri,
       scope: "read:user user:email",
       state: signedState,
+      ...(codeChallenge ? { code_challenge: codeChallenge, code_challenge_method: "S256" } : {}),
     });
     return `https://github.com/login/oauth/authorize?${params.toString()}`;
   }
@@ -145,10 +202,50 @@ export function buildOAuthAuthorizeUrl(
       response_type: "code",
       scope: "read_user",
       state: signedState,
+      ...(codeChallenge ? { code_challenge: codeChallenge, code_challenge_method: "S256" } : {}),
     });
     return `${gitlabBaseUrl.replace(/\/$/, "")}/oauth/authorize?${params.toString()}`;
   }
   return null;
+}
+
+const PKCE_TTL_MS = 10 * 60 * 1000;
+const MAX_PKCE_ENTRIES = 5000;
+const pkceVerifiers = new Map<string, { verifier: string; expiresAt: number }>();
+
+/**
+ * Generates a PKCE S256 verifier/challenge pair and stores the verifier keyed by a random ID.
+ */
+export function issuePkceChallenge(): { pkceId: string; codeChallenge: string; codeVerifier: string } {
+  const now = Date.now();
+  if (pkceVerifiers.size >= MAX_PKCE_ENTRIES) {
+    for (const [k, v] of pkceVerifiers) {
+      if (v.expiresAt <= now) {
+        pkceVerifiers.delete(k);
+      }
+    }
+    while (pkceVerifiers.size >= MAX_PKCE_ENTRIES) {
+      const oldestKey = pkceVerifiers.keys().next().value;
+      if (oldestKey === undefined) break;
+      pkceVerifiers.delete(oldestKey);
+    }
+  }
+
+  const pkceId = crypto.randomBytes(16).toString("base64url");
+  const codeVerifier = crypto.randomBytes(32).toString("base64url");
+  const codeChallenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
+  pkceVerifiers.set(pkceId, { verifier: codeVerifier, expiresAt: now + PKCE_TTL_MS });
+  return { pkceId, codeChallenge, codeVerifier };
+}
+
+export function consumePkceVerifier(pkceId: string | undefined): string | undefined {
+  if (!pkceId) return undefined;
+  const entry = pkceVerifiers.get(pkceId);
+  pkceVerifiers.delete(pkceId);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    return undefined;
+  }
+  return entry.verifier;
 }
 
 export function extractSessionCookieToken(req: Request): string {
@@ -166,14 +263,28 @@ export function extractSessionCookieToken(req: Request): string {
 
 const OAUTH_EXCHANGE_CODE_TTL_MS = 60 * 1000;
 const MAX_OAUTH_EXCHANGE_CODES = 5000;
+const OAUTH_EXCHANGE_CONSUME_LUA =
+  "local v = redis.call('GET', KEYS[1]); if v then redis.call('DEL', KEYS[1]); end; return v";
 
 export interface OAuthExchangePayload {
   token: string;
   requires2FA?: boolean;
   expiresAt: number;
+  replicatedToRedis?: boolean;
 }
 
 const oauthExchangeCodes = new Map<string, OAuthExchangePayload>();
+
+/**
+ * Returns true when the client explicitly requests cookie-only session delivery
+ * (e.g. browser SPA sending `X-Auth-Transport: cookie`), allowing auth endpoints
+ * to omit the raw session JWT from JSON response bodies.
+ */
+export function shouldOmitTokenFromJsonBody(req: Pick<Request, "headers">): boolean {
+  const raw = req.headers["x-auth-transport"];
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === "string" && value.trim().toLowerCase() === "cookie";
+}
 
 export function issueOAuthExchangeCode(payload: { token: string; requires2FA?: boolean }): string {
   const now = Date.now();
@@ -207,4 +318,68 @@ export function consumeOAuthExchangeCode(code: string): OAuthExchangePayload | u
   // Delete atomically on first read (single-use)
   oauthExchangeCodes.delete(code);
   return entry;
+}
+
+/**
+ * Issues a single-use OAuth exchange code and replicates it to Redis (with 60s TTL)
+ * when `REDIS_URL` or an explicit `redisClient` is configured so `/oauth/exchange`
+ * works across multiple API replicas.
+ */
+export async function issueOAuthExchangeCodeAsync(
+  payload: { token: string; requires2FA?: boolean },
+  redisClient?: MinimalRedisClient,
+): Promise<string> {
+  const code = issueOAuthExchangeCode(payload);
+  const entry = oauthExchangeCodes.get(code);
+  const client = redisClient ?? getSharedRedisClient();
+  if (client && entry) {
+    try {
+      const redisEntry: OAuthExchangePayload = {
+        token: entry.token,
+        ...(entry.requires2FA ? { requires2FA: true } : {}),
+        expiresAt: entry.expiresAt,
+      };
+      await client.sendCommand([
+        "SET",
+        `oauth:exchange:${code}`,
+        JSON.stringify(redisEntry),
+        "PX",
+        String(OAUTH_EXCHANGE_CODE_TTL_MS),
+      ]);
+      entry.replicatedToRedis = true;
+    } catch {
+      // Graceful fallback to local process Map if Redis is unavailable
+    }
+  }
+  return code;
+}
+
+/**
+ * Atomically consumes a single-use OAuth exchange code from Redis (via Lua GET+DEL)
+ * when configured, falling back to the local process Map.
+ */
+export async function consumeOAuthExchangeCodeAsync(
+  code: string,
+  redisClient?: MinimalRedisClient,
+): Promise<OAuthExchangePayload | undefined> {
+  const localEntry = consumeOAuthExchangeCode(code);
+  const client = redisClient ?? getSharedRedisClient();
+  if (client) {
+    try {
+      const raw = await client.sendCommand(["EVAL", OAUTH_EXCHANGE_CONSUME_LUA, "1", `oauth:exchange:${code}`]);
+      if (typeof raw === "string" && raw.length > 0) {
+        const parsed = JSON.parse(raw) as OAuthExchangePayload;
+        if (parsed && typeof parsed.token === "string" && typeof parsed.expiresAt === "number") {
+          return parsed;
+        }
+      }
+      // If this code was replicated to Redis and Redis returned null, it was already consumed on another replica.
+      if (localEntry?.replicatedToRedis) {
+        return undefined;
+      }
+    } catch {
+      // Fall back to local entry if Redis is unreachable
+    }
+  }
+  return localEntry;
 }

@@ -95,7 +95,7 @@ test("HPC .sbatch Generator", async (t) => {
     assert.ok(sbatch.includes("#SBATCH --cpus-per-task=1"), "Should set 1 cpu/task");
     assert.ok(sbatch.includes("module load openmpi/4.1.4"), "Should load openmpi module");
     assert.ok(sbatch.includes("module load su2/7.5.0"), "Should load su2 module");
-    assert.ok(sbatch.includes("srun SU2_CFD config.cfg"), "Should wrap multi-task MPI in srun");
+    assert.ok(sbatch.includes("srun -- SU2_CFD config.cfg"), "Should wrap multi-task MPI in srun --");
   });
 
   await t.test("generates network-isolated zero-egress scripts", () => {
@@ -128,8 +128,8 @@ test("HPC .sbatch Generator", async (t) => {
     };
     const sbatchNative = generateSbatchScript(nativeSpec);
     assert.ok(
-      sbatchNative.includes("unshare -n -r omc simulate.mos"),
-      "Native command should be wrapped with unshare -n -r",
+      sbatchNative.includes("unshare -n -r -- omc simulate.mos"),
+      "Native command should be wrapped with unshare -n -r --",
     );
   });
 

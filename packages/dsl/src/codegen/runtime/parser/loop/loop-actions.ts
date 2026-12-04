@@ -8,7 +8,7 @@ import { ParseHead, t_activeHeads, activeHeadsCount, g_expectedVersion, gssBestA
 import { getNodeType, getNodeFlags, getNodeFirstChild, getNodeNextSibling, FLAG_IS_LIST, FLAG_IS_INSERTED, atomicChunkAlloc } from "../../arena";
 import { UnmanagedUint32Array, UnmanagedUint8Array, UnmanagedInt32Array, ChunkedUint32Array, createChunkedUint32Array } from "../../core/array";
 import { lexPos, lexLen, srcLexPos, currentScannerState, is_extra_token, lex, saveLexerAuxState, restoreLexerAuxState } from "../../parser";
-import { TOKEN_EOF, NODE_TYPE_ERROR, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, action_entry_offsets, action_entry_data, prod_lengths, prod_lhs, MAX_LOOKAHEAD_DEPTH, t_lrStateStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, expected_tokens, populateStateExpectedTokens, tempActions, MAX_TERMINAL_ID, lookupGoto, action_disp_base, action_disp_check, action_disp_val } from "../engine";
+import { TOKEN_EOF, NODE_TYPE_ERROR, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, action_entry_offsets, action_entry_data, prod_lengths, prod_lhs, MAX_LOOKAHEAD_DEPTH, t_lrStateStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, expected_tokens, populateStateExpectedTokens, tempActions, MAX_TERMINAL_ID, lookupGoto, action_disp_base, action_disp_check, action_disp_val, action_multi_offsets, pure_reduce_la_row, pure_reduce_la_bits } from "../engine";
 import { resetRecoveryLookaheadCache } from "../recovery";
 
 export let diag_count_reduce: u32 = 0;
@@ -75,7 +75,7 @@ function computeActionEntry(state: i32, token: i32): i32 {
   let actionCount = action_data[actionOffset];
   if (actionCount == 0) return -1;
 
-  if (actionCount > 8 && changetype<usize>(action_entry_data) != 0 && changetype<usize>(action_entry_offsets) != 0) {
+  if (actionCount > 8 && changetype<usize>(action_entry_data) != 0 && changetype<usize>(action_entry_offsets) != 0 && action_entry_data.length > 0 && action_entry_offsets.length > 0) {
     let entryBase = action_entry_offsets[state];
     let low = 0;
     let high = actionCount - 1;
@@ -123,21 +123,88 @@ function computeActionEntry(state: i32, token: i32): i32 {
  * Uses a direct-mapped cache (512 entries) in linear memory.
  * Falls back to default entry (`sym == 0`) if exact match is not found.
  */
+/**
+ * Encoded action lookup:
+ * - `-1`: no action
+ * - `>= 0` (`< 0xc000`): inline single action `(type << 14) | target`
+ * - `<= -2`: multi-action GLR cell at `matchIdx = -(res + 2)` in `action_data`
+ */
+export function lookupActionTagged(state: i32, token: i32): i32 {
+  if (changetype<usize>(action_disp_base) != 0 && state >= 0 && state < action_disp_base.length) {
+    let base = action_disp_base[state];
+    let eofSlot = MAX_TERMINAL_ID + 1;
+    let sym = token == TOKEN_EOF ? eofSlot : token;
+    if (base < 0) {
+      if (changetype<usize>(pure_reduce_la_row) != 0 && state < pure_reduce_la_row.length) {
+        let laRow = pure_reduce_la_row[state];
+        if (laRow != 0xffff && sym >= 0 && sym <= eofSlot) {
+          let stride = (eofSlot + 8) >> 3;
+          if ((pure_reduce_la_bits[laRow * stride + (sym >> 3)] & (1 << (sym & 7))) != 0) {
+            let matchIdx = action_offsets[state] + 1;
+            let prod = action_data[matchIdx + 3];
+            return (ACTION_REDUCE << 14) | (prod & 0x3fff);
+          }
+        }
+      }
+      return -1;
+    }
+    if (sym >= 0 && sym <= eofSlot) {
+      let encoded: i32 = -1;
+      let slot = base + sym;
+      if (slot >= 0 && slot < action_disp_check.length && action_disp_check[slot] == state) {
+        encoded = action_disp_val[slot];
+      } else if (sym != 0 && base < action_disp_check.length && action_disp_check[base] == state) {
+        encoded = action_disp_val[base];
+      }
+      if (encoded == -1 || encoded == 0xffff) return -1;
+      if (encoded < 0xc000) return encoded;
+      let multiIdx = encoded & 0x3fff;
+      if (changetype<usize>(action_multi_offsets) != 0 && multiIdx < action_multi_offsets.length) {
+        return -2 - action_multi_offsets[multiIdx];
+      }
+      return -1;
+    }
+  }
+  let matchIdx = findActionEntry(state, token);
+  if (matchIdx == -1) return -1;
+  if (action_data[matchIdx + 1] == 1) {
+    return ((action_data[matchIdx + 2] & 0x3) << 14) | (action_data[matchIdx + 3] & 0x3fff);
+  }
+  return -2 - matchIdx;
+}
+
 export function findActionEntry(state: i32, token: i32): i32 {
   if (changetype<usize>(action_disp_base) != 0 && state >= 0 && state < action_disp_base.length) {
     let base = action_disp_base[state];
-    if (base < 0) return -1;
     let eofSlot = MAX_TERMINAL_ID + 1;
     let sym = token == TOKEN_EOF ? eofSlot : token;
-    if (sym >= 0 && sym <= eofSlot) {
-      let slot = base + sym;
-      if (slot >= 0 && slot < action_disp_check.length && action_disp_check[slot] == state) {
-        return action_disp_val[slot];
-      }
-      if (sym != 0 && base < action_disp_check.length && action_disp_check[base] == state) {
-        return action_disp_val[base];
+    if (base < 0) {
+      if (changetype<usize>(pure_reduce_la_row) != 0 && state < pure_reduce_la_row.length) {
+        let laRow = pure_reduce_la_row[state];
+        if (laRow != 0xffff && sym >= 0 && sym <= eofSlot) {
+          let stride = (eofSlot + 8) >> 3;
+          if ((pure_reduce_la_bits[laRow * stride + (sym >> 3)] & (1 << (sym & 7))) != 0) {
+            return action_offsets[state] + 1;
+          }
+        }
       }
       return -1;
+    }
+    if (sym >= 0 && sym <= eofSlot) {
+      let encoded: i32 = -1;
+      let slot = base + sym;
+      if (slot >= 0 && slot < action_disp_check.length && action_disp_check[slot] == state) {
+        encoded = action_disp_val[slot];
+      } else if (sym != 0 && base < action_disp_check.length && action_disp_check[base] == state) {
+        encoded = action_disp_val[base];
+      }
+      if (encoded >= 0xc000 && encoded != 0xffff) {
+        let multiIdx = encoded & 0x3fff;
+        if (changetype<usize>(action_multi_offsets) != 0 && multiIdx < action_multi_offsets.length) {
+          return action_multi_offsets[multiIdx];
+        }
+      }
+      return computeActionEntry(state, token);
     }
   }
   if (changetype<usize>(t_actionCacheState) == 0 || t_actionCacheTable != changetype<usize>(action_data)) {
@@ -159,7 +226,6 @@ export function findActionEntry(state: i32, token: i32): i32 {
 
 /**
  * Looks up the GLR action count for a given parser state and token.
- * This checks the `action_offsets` and `action_data` tables via the direct-mapped cache.
  * Populates `tempActions` with the action pairs.
  *
  * @param state The current parser state.
@@ -167,14 +233,20 @@ export function findActionEntry(state: i32, token: i32): i32 {
  * @returns The number of possible actions (1 for LR, >1 for GLR conflicts).
  */
 export function lookupActions(state: i32, token: i32): i32 {
-  let matchIdx = findActionEntry(state, token);
-  if (matchIdx == -1) {
+  let tag = lookupActionTagged(state, token);
+  if (tag == -1) {
     return 0;
   }
 
   if (changetype<usize>(tempActions) == 0) {
     tempActions = changetype<UnmanagedUint32Array>(atomicChunkAlloc(128 * sizeof<u32>()));
   }
+  if (tag >= 0) {
+    tempActions[0] = (tag >> 14) as u32;
+    tempActions[1] = (tag & 0x3fff) as u32;
+    return 1;
+  }
+  let matchIdx = -(tag + 2);
   let actCount = action_data[matchIdx + 1];
   let actPtr = matchIdx + 2;
   let count = actCount < MAX_LOOKUP_ACTIONS ? actCount : MAX_LOOKUP_ACTIONS;
@@ -549,14 +621,19 @@ export function stateCanAccept(head: ParseHead | null, state: i32, tok: i32, dep
     t_virtualStates[0] = state;
   }
 
-  let matchIdx = findActionEntry(state, tok);
-  if (matchIdx == -1) return 0;
+  let tag = lookupActionTagged(state, tok);
+  if (tag == -1) return 0;
 
-  let actCount = action_data[matchIdx + 1];
-  let actIdx = matchIdx + 2;
+  let actCount = 1;
+  let actIdx = 0;
+  if (tag <= -2) {
+    let matchIdx = -(tag + 2);
+    actCount = action_data[matchIdx + 1];
+    actIdx = matchIdx + 2;
+  }
   for (let j = 0; j < actCount; j++) {
-    let type = action_data[actIdx++];
-    let target = action_data[actIdx++];
+    let type = tag >= 0 ? (tag >> 14) : action_data[actIdx++];
+    let target = tag >= 0 ? (tag & 0x3fff) : action_data[actIdx++];
     if (type == ACTION_SHIFT) return target + 1;
     if (type == ACTION_ACCEPT) return 1;
     if (type == ACTION_REDUCE) {

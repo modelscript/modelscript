@@ -3,7 +3,7 @@
 import bcrypt from "bcryptjs";
 import express, { type Router } from "express";
 import jwt from "jsonwebtoken";
-import { JWT_SECRET } from "../../middleware/auth-middleware.js";
+import { JWT_SECRET, SESSION_JWT_AUDIENCE, SESSION_JWT_ISSUER } from "../../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
@@ -11,7 +11,7 @@ import { getClientIp } from "../../util/client-ip.js";
 import { signEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
-import { verifyAndConsumeBackupCode, verifyTotpCode } from "../../util/totp.js";
+import { verifyAndConsumeBackupCode, verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, moderatorAuth, type AdminRouteContext } from "./admin-helpers.js";
 
@@ -1031,7 +1031,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
           process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
         if (!bypassRateLimit) {
-          const rateCheck = defaultLoginLimiter.check(clientIp, userEmail);
+          const rateCheck = await defaultLoginLimiter.checkAsync(clientIp, userEmail);
           if (!rateCheck.allowed) {
             res.status(429).json({
               error: "Too many failed sudo verification attempts. Please try again in 15 minutes.",
@@ -1051,11 +1051,11 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
 
         const state2FA = database.getUser2FAState(userId);
         const hasTotp = Boolean(state2FA && state2FA.totp_enabled === 1 && state2FA.totp_secret);
-        const hasPassword = Boolean(userRecord?.password_hash);
+        const hasPassword = Boolean(userRecord?.password_hash && userRecord.password_hash.startsWith("$2"));
         const instanceSettings = database.getInstanceSettings();
         const enforceAdmin2FAEnrollment =
           instanceSettings.requireAdmin2FA &&
-          (process.env["NODE_ENV"] === "production" || req.headers["x-enforce-admin-2fa"] === "true");
+          (process.env["NODE_ENV"] !== "test" || req.headers["x-enforce-admin-2fa"] === "true");
 
         if (enforceAdmin2FAEnrollment && !hasTotp) {
           res.status(403).json({
@@ -1073,18 +1073,16 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
 
         let passwordValid = false;
         if (hasPassword && password) {
-          if (userRecord!.password_hash!.startsWith("$2")) {
+          if (Buffer.byteLength(password, "utf8") <= 72) {
             passwordValid = await bcrypt.compare(password, userRecord!.password_hash!);
-          } else {
-            passwordValid = false;
           }
         }
 
         let totpValid = false;
         if (hasTotp && totpCode && state2FA?.totp_secret) {
           if (/^\d{6}$/.test(totpCode.replace(/\s+/g, ""))) {
-            totpValid = verifyTotpCode(state2FA.totp_secret, totpCode, {
-              preventReplay: process.env["NODE_ENV"] === "production",
+            totpValid = await verifyTotpCodeAsync(state2FA.totp_secret, totpCode, {
+              preventReplay: process.env["NODE_ENV"] !== "test",
             });
           } else if (state2FA.backup_codes.length > 0) {
             const backupResult = verifyAndConsumeBackupCode(totpCode, state2FA.backup_codes);
@@ -1096,11 +1094,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
 
         let valid = false;
         if (hasPassword && hasTotp) {
-          if (totpCode) {
-            valid = (password ? passwordValid : true) && totpValid;
-          } else if (!instanceSettings.requireAdmin2FA) {
-            valid = passwordValid;
-          }
+          valid = passwordValid && totpValid;
         } else if (hasPassword) {
           valid = passwordValid;
         } else if (hasTotp) {
@@ -1118,7 +1112,7 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
             resourceId: String(userId),
             ipAddress: clientIp,
           });
-          const missingRequiredTotp = Boolean(hasTotp && instanceSettings.requireAdmin2FA && !totpCode);
+          const missingRequiredTotp = Boolean(hasTotp && !totpCode);
           res.status(401).json({
             error: missingRequiredTotp
               ? "Two-factor authentication code is required for administrator sudo verification"
@@ -1138,12 +1132,15 @@ export function createUsersAndGovernanceRouter({ database, verifyAdminSudo }: Ad
             id: userId,
             sudo: true,
             scope: "admin_sudo",
+            purpose: "admin_sudo",
             mfaVerified: totpValid,
             tokenVersion: userRecord?.token_version ?? 1,
           },
           JWT_SECRET,
           {
             expiresIn: "15m",
+            issuer: SESSION_JWT_ISSUER,
+            audience: SESSION_JWT_AUDIENCE,
           },
         );
 

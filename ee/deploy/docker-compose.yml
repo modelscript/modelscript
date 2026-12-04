@@ -127,12 +127,12 @@ services:
       - appliance-net
 
 networks:
-  # Isolated bridge network (host port bound to 127.0.0.1 by default; for strict
-  # zero-egress air-gap behind an in-cluster reverse proxy, set internal: true
-  # and remove the host `ports:` mapping).
+  # Strict zero-egress air-gap isolated bridge network (`internal: true` by default).
+  # Deployments exposing `ports:` directly on the host without an in-cluster reverse
+  # proxy should override this in a local compose override.
   appliance-net:
     driver: bridge
-    internal: false
+    internal: true
 
 volumes:
   appliance-data:

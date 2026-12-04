@@ -198,6 +198,31 @@ async function doGenerateThumbnail(artifactId: number | string, anchor?: string)
     await page.setViewport({ width: 800, height: 600, deviceScaleFactor: 2 });
 
     const webPort = process.env["WEB_PORT"] || 3000;
+    const allowedLocalOrigins = new Set([
+      `http://localhost:${webPort}`,
+      `http://127.0.0.1:${webPort}`,
+      `http://[::1]:${webPort}`,
+    ]);
+
+    await page.setRequestInterception(true);
+    page.on("request", (interceptedReq) => {
+      const reqUrl = interceptedReq.url();
+      if (reqUrl.startsWith("data:") || reqUrl.startsWith("blob:")) {
+        void interceptedReq.continue();
+        return;
+      }
+      try {
+        const parsed = new URL(reqUrl);
+        if (allowedLocalOrigins.has(parsed.origin)) {
+          void interceptedReq.continue();
+          return;
+        }
+      } catch {
+        // Invalid URL -> abort
+      }
+      void interceptedReq.abort();
+    });
+
     const anchorQuery = anchor ? `&anchor=${encodeURIComponent(anchor)}` : "";
     const url = `http://localhost:${webPort}/render-artifact/${artifactId}?thumbnail=true${anchorQuery}`;
 

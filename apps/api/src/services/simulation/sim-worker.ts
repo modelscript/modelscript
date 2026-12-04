@@ -364,6 +364,9 @@ export async function executeSimWorkerTask(task: SimWorkerTask): Promise<unknown
       return task.payload;
 
     case "sleep": {
+      if (process.env["NODE_ENV"] === "production") {
+        throw new Error("Simulation worker task 'sleep' is disabled in production");
+      }
       const ms = Math.max(0, Number(task.durationMs ?? 0));
       await new Promise<void>((resolve) => {
         setTimeout(resolve, ms);
@@ -372,6 +375,9 @@ export async function executeSimWorkerTask(task: SimWorkerTask): Promise<unknown
     }
 
     case "spin": {
+      if (process.env["NODE_ENV"] === "production") {
+        throw new Error("Simulation worker task 'spin' is disabled in production");
+      }
       const durationMs = task.durationMs ?? Number.POSITIVE_INFINITY;
       const start = performance.now();
       while (durationMs < 0 || !Number.isFinite(durationMs) || performance.now() - start < durationMs) {

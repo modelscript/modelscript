@@ -1,9 +1,9 @@
 ---
 layout: home
 markdownStyles: false
-title: ModelScript — One Compiler for Every Engineering Model
+title: ModelScript — One Toolchain for Every Engineering Model
 titleTemplate: false
-description: Open-source, web-native compiler that parses, lints, simulates, and formally verifies {{metrics.languages}} engineering formats — Modelica, SysML v2, STEP, SPICE and more — in your browser, CLI, VS Code, or an air-gapped cluster.
+description: Open-source, web-native toolchain that parses, lints, simulates, and formally verifies {{metrics.languages}} engineering formats — Modelica, SysML v2, STEP, SPICE and more — in your browser, CLI, VS Code, or an air-gapped cluster.
 ---
 
 <script setup lang="ts">

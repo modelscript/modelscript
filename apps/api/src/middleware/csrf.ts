@@ -2,7 +2,7 @@
 
 import type { NextFunction, Request, Response } from "express";
 import crypto from "node:crypto";
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "../routes/auth/auth-helpers.js";
+import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, verifyCsrfTokenSignature } from "../routes/auth/auth-helpers.js";
 
 const SESSION_COOKIE_NAME = "modelscript_token";
 const SAFE_HTTP_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -57,8 +57,51 @@ function isExemptCsrfPath(reqPath: string): boolean {
   return CSRF_EXEMPT_PATH_PATTERNS.some((pattern) => pattern.test(reqPath));
 }
 
+function isOriginAllowed(req: Request): boolean {
+  const secFetchSite =
+    typeof req.headers["sec-fetch-site"] === "string" ? req.headers["sec-fetch-site"].trim().toLowerCase() : "";
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "same-site" && secFetchSite !== "none") {
+    return false;
+  }
+
+  const originHeader = typeof req.headers["origin"] === "string" ? req.headers["origin"].trim() : "";
+  if (!originHeader) {
+    return true;
+  }
+  if (originHeader === "null") {
+    return false;
+  }
+
+  let parsedOrigin: URL;
+  try {
+    parsedOrigin = new URL(originHeader);
+  } catch {
+    return false;
+  }
+
+  const envPublicUrl = (process.env["PUBLIC_URL"] || "").trim();
+  if (envPublicUrl) {
+    try {
+      const publicUrl = new URL(envPublicUrl);
+      if (parsedOrigin.origin === publicUrl.origin) {
+        return true;
+      }
+    } catch {
+      // Ignore malformed PUBLIC_URL
+    }
+  }
+
+  const requestHost = (req.get("host") || "").trim().toLowerCase();
+  if (requestHost && parsedOrigin.host.toLowerCase() === requestHost) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
- * Double-submit cookie CSRF protection for cookie-authenticated mutations.
+ * HMAC-bound double-submit cookie CSRF protection + Origin/Sec-Fetch-Site validation
+ * for cookie-authenticated mutations.
  *
  * Allows safe HTTP methods, unauthenticated/non-cookie requests, requests with
  * an explicit `Authorization: Bearer ...` header, and public bootstrap/webhook/
@@ -87,6 +130,11 @@ export function csrfProtectionMiddleware(req: Request, res: Response, next: Next
     return;
   }
 
+  if (!isOriginAllowed(req)) {
+    res.status(403).json({ error: "Invalid or missing CSRF token", code: "CSRF_TOKEN_INVALID" });
+    return;
+  }
+
   const cookieToken = readCookie(req, CSRF_COOKIE_NAME);
   const headerRaw = req.headers[CSRF_HEADER_NAME];
   const headerToken = typeof headerRaw === "string" ? headerRaw : "";
@@ -98,7 +146,11 @@ export function csrfProtectionMiddleware(req: Request, res: Response, next: Next
 
   const cookieBuf = Buffer.from(cookieToken, "utf8");
   const headerBuf = Buffer.from(headerToken, "utf8");
-  if (cookieBuf.length !== headerBuf.length || !crypto.timingSafeEqual(cookieBuf, headerBuf)) {
+  if (
+    cookieBuf.length !== headerBuf.length ||
+    !crypto.timingSafeEqual(cookieBuf, headerBuf) ||
+    !verifyCsrfTokenSignature(cookieToken, sessionCookie)
+  ) {
     res.status(403).json({ error: "Invalid or missing CSRF token", code: "CSRF_TOKEN_INVALID" });
     return;
   }

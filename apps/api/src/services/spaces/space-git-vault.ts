@@ -7,6 +7,71 @@ import path from "node:path";
 import { applyHardenedRepoConfig, gitSubprocessEnv } from "../../util/git-hardening.js";
 import { getSpaceDomainPreset } from "./domain-presets.js";
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+const GIT_REF_FORBIDDEN_RE = /[~^:?*[\\]|@\{|\/\//;
+const SHA40_RE = /^[a-f0-9]{40}$/;
+
+/**
+ * Validates that a Git ref/branch/tag name cannot be interpreted as a CLI flag,
+ * revision range, path traversal, or control/whitespace injection payload.
+ */
+export function assertSafeGitRef(rawRef: string, label = "git ref"): string {
+  if (typeof rawRef !== "string") {
+    throw new Error(`Unsafe ${label}`);
+  }
+  if (
+    !rawRef ||
+    rawRef.startsWith("-") ||
+    rawRef.startsWith("/") ||
+    rawRef.endsWith("/") ||
+    rawRef.startsWith(".") ||
+    rawRef.endsWith(".") ||
+    rawRef.endsWith(".lock") ||
+    rawRef.includes("..") ||
+    hasControlChar(rawRef) ||
+    /\s/.test(rawRef) ||
+    GIT_REF_FORBIDDEN_RE.test(rawRef) ||
+    rawRef
+      .split("/")
+      .some((seg) => !seg || seg.startsWith("-") || seg.startsWith(".") || seg.endsWith(".") || seg.endsWith(".lock"))
+  ) {
+    throw new Error(`Unsafe ${label}`);
+  }
+  return rawRef;
+}
+
+/**
+ * Validates that a repository-relative Git file path cannot be interpreted as a
+ * CLI option, path traversal, or control/whitespace injection payload.
+ */
+export function assertSafeGitPath(rawPath: string, label = "git path"): string {
+  if (typeof rawPath !== "string") {
+    throw new Error(`Unsafe ${label}`);
+  }
+  if (hasControlChar(rawPath) || /\s/.test(rawPath)) {
+    throw new Error(`Unsafe ${label}`);
+  }
+  const cleaned = rawPath.replace(/^\/+/, "");
+  if (
+    !cleaned ||
+    cleaned.startsWith("-") ||
+    cleaned.includes("\\") ||
+    cleaned.includes("..") ||
+    cleaned.split("/").some((seg) => !seg || seg === "." || seg === "..")
+  ) {
+    throw new Error(`Unsafe ${label}`);
+  }
+  return cleaned;
+}
+
 export interface SpaceGitVaultInitOptions {
   dbDir?: string | undefined;
   namespace: string;
@@ -112,9 +177,9 @@ export function ensureSpaceGitVaultInitialized(opts: SpaceGitVaultInitOptions): 
     if (!fs.existsSync(parentDir)) {
       fs.mkdirSync(parentDir, { recursive: true });
     }
-    const defaultBranch = opts.defaultBranch || "main";
+    const defaultBranch = assertSafeGitRef(opts.defaultBranch || "main", "defaultBranch");
     if (!fs.existsSync(repoPath)) {
-      execFileSync("git", ["init", "--bare", `--initial-branch=${defaultBranch}`, repoPath], {
+      execFileSync("git", ["init", "--bare", `--initial-branch=${defaultBranch}`, "--", repoPath], {
         env: gitSubprocessEnv(),
         stdio: "ignore",
         timeout: 5000,
@@ -210,7 +275,6 @@ export interface SpaceGitCommitOptions {
  */
 export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string | null {
   if (!opts.repoPath || !fs.existsSync(opts.repoPath)) return null;
-  const branch = opts.branch || "main";
   const authorName = opts.authorName || "ModelScript Space Engineer";
   const authorEmail = opts.authorEmail || "engineer@modelscript.org";
   const dateStr = opts.timestamp ? new Date(opts.timestamp).toISOString() : new Date().toISOString();
@@ -229,25 +293,36 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
   const envWithIndex: NodeJS.ProcessEnv = { ...env, GIT_INDEX_FILE: tempIdx };
 
   try {
+    const rawBranch = assertSafeGitRef(opts.branch || "main", "branch");
+    const branch = assertSafeGitRef(rawBranch.replace(/^refs\/heads\//, ""), "branch");
+
     let parentSha: string | null = null;
     try {
-      const parentOut = execFileSync("git", ["-C", opts.repoPath, "rev-parse", `refs/heads/${branch}`], {
-        env,
-        encoding: "utf-8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      if (/^[a-f0-9]{40}$/.test(parentOut)) {
+      const parentOut = execFileSync(
+        "git",
+        ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", `refs/heads/${branch}`],
+        {
+          env,
+          encoding: "utf-8",
+          stdio: ["ignore", "pipe", "ignore"],
+        },
+      ).trim();
+      if (SHA40_RE.test(parentOut)) {
         parentSha = parentOut;
       }
     } catch {
       // Target branch doesn't exist yet; if default branch (or HEAD) exists, branch off from it!
       try {
-        const baseOut = execFileSync("git", ["-C", opts.repoPath, "rev-parse", "HEAD"], {
-          env,
-          encoding: "utf-8",
-          stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-        if (/^[a-f0-9]{40}$/.test(baseOut)) {
+        const baseOut = execFileSync(
+          "git",
+          ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", "HEAD"],
+          {
+            env,
+            encoding: "utf-8",
+            stdio: ["ignore", "pipe", "ignore"],
+          },
+        ).trim();
+        if (SHA40_RE.test(baseOut)) {
           parentSha = baseOut;
         }
       } catch {
@@ -257,7 +332,7 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
 
     if (parentSha) {
       try {
-        execFileSync("git", ["-C", opts.repoPath, "read-tree", parentSha], {
+        execFileSync("git", ["-C", opts.repoPath, "read-tree", "--", parentSha], {
           env: envWithIndex,
           stdio: "ignore",
         });
@@ -271,14 +346,16 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
       : Object.entries(opts.files);
 
     for (const [filePath, content] of fileEntries) {
-      const cleanPath = filePath.replace(/^\/+/, "");
-      if (!cleanPath) continue;
+      const cleanPath = assertSafeGitPath(filePath, "file path");
       const blobSha = execFileSync("git", ["-C", opts.repoPath, "hash-object", "-w", "--stdin"], {
         input: content,
         env,
         encoding: "utf-8",
         stdio: ["pipe", "pipe", "ignore"],
       }).trim();
+      if (!SHA40_RE.test(blobSha)) {
+        return null;
+      }
 
       execFileSync(
         "git",
@@ -295,6 +372,9 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
+    if (!SHA40_RE.test(treeSha)) {
+      return null;
+    }
 
     const commitArgs = ["-C", opts.repoPath, "commit-tree", treeSha, "-m", opts.message];
     if (parentSha) {
@@ -306,8 +386,11 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
+    if (!SHA40_RE.test(commitSha)) {
+      return null;
+    }
 
-    execFileSync("git", ["-C", opts.repoPath, "update-ref", `refs/heads/${branch}`, commitSha], {
+    execFileSync("git", ["-C", opts.repoPath, "update-ref", "--", `refs/heads/${branch}`, commitSha], {
       env,
       stdio: "ignore",
     });
@@ -315,7 +398,7 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
     // Only update symbolic-ref HEAD if committing to main/master or HEAD is unborn
     if (branch === "main" || branch === "master") {
       try {
-        execFileSync("git", ["-C", opts.repoPath, "symbolic-ref", "HEAD", `refs/heads/${branch}`], {
+        execFileSync("git", ["-C", opts.repoPath, "symbolic-ref", "--", "HEAD", `refs/heads/${branch}`], {
           env,
           stdio: "ignore",
         });
@@ -324,14 +407,14 @@ export function commitFilesToBareGitVault(opts: SpaceGitCommitOptions): string |
       }
     } else {
       try {
-        execFileSync("git", ["-C", opts.repoPath, "rev-parse", "HEAD"], {
+        execFileSync("git", ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", "HEAD"], {
           env,
           stdio: "ignore",
         });
       } catch {
         // If HEAD was unborn, set it
         try {
-          execFileSync("git", ["-C", opts.repoPath, "symbolic-ref", "HEAD", `refs/heads/${branch}`], {
+          execFileSync("git", ["-C", opts.repoPath, "symbolic-ref", "--", "HEAD", `refs/heads/${branch}`], {
             env,
             stdio: "ignore",
           });
@@ -401,25 +484,24 @@ export function createSpaceGitBranch(opts: { repoPath: string; branchName: strin
   if (!opts.repoPath || !fs.existsSync(opts.repoPath)) {
     return { success: false, error: "Repository does not exist on disk" };
   }
-  const cleanBranch = opts.branchName.trim().replace(/^refs\/heads\//, "");
-  if (!cleanBranch || cleanBranch.includes("..") || cleanBranch.startsWith("-") || /\s/.test(cleanBranch)) {
-    return { success: false, error: `Invalid branch name '${opts.branchName}'` };
-  }
-  const fromRef = opts.fromRef?.trim() || "HEAD";
   const env = gitSubprocessEnv();
 
   try {
-    const sha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", fromRef], {
+    const rawBranch = assertSafeGitRef(opts.branchName, "branchName");
+    const cleanBranch = assertSafeGitRef(rawBranch.replace(/^refs\/heads\//, ""), "branchName");
+    const fromRef = assertSafeGitRef(opts.fromRef ?? "HEAD", "fromRef");
+
+    const sha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", fromRef], {
       env,
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
 
-    if (!/^[a-f0-9]{40}$/.test(sha)) {
+    if (!SHA40_RE.test(sha)) {
       return { success: false, error: `Base ref '${fromRef}' not found in repository` };
     }
 
-    execFileSync("git", ["-C", opts.repoPath, "branch", cleanBranch, sha], {
+    execFileSync("git", ["-C", opts.repoPath, "branch", "--", cleanBranch, sha], {
       env,
       stdio: ["ignore", "ignore", "pipe"],
     });
@@ -436,9 +518,10 @@ export function createSpaceGitBranch(opts: { repoPath: string; branchName: strin
  */
 export function readSpaceGitFileAtRef(opts: { repoPath: string; ref: string; filePath: string }): string | null {
   if (!opts.repoPath || !fs.existsSync(opts.repoPath)) return null;
-  const cleanPath = opts.filePath.trim().replace(/^\/+/, "");
   try {
-    return execFileSync("git", ["-C", opts.repoPath, "show", `${opts.ref}:${cleanPath}`], {
+    const safeRef = assertSafeGitRef(opts.ref, "ref");
+    const cleanPath = assertSafeGitPath(opts.filePath, "filePath");
+    return execFileSync("git", ["-C", opts.repoPath, "show", "--end-of-options", `${safeRef}:${cleanPath}`], {
       env: gitSubprocessEnv(),
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
@@ -461,44 +544,47 @@ export function getSpaceGitDiff(opts: {
   const env = gitSubprocessEnv();
 
   try {
-    const baseSha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", opts.baseRef], {
+    const baseRef = assertSafeGitRef(opts.baseRef, "baseRef");
+    const targetRef = assertSafeGitRef(opts.targetRef, "targetRef");
+
+    const baseSha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", baseRef], {
       env,
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    const targetSha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", opts.targetRef], {
-      env,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-
-    if (!/^[a-f0-9]{40}$/.test(baseSha) || !/^[a-f0-9]{40}$/.test(targetSha)) {
-      return null;
-    }
-
-    let mergeBaseSha: string | undefined;
-    try {
-      const mbOut = execFileSync("git", ["-C", opts.repoPath, "merge-base", opts.baseRef, opts.targetRef], {
-        env,
-        encoding: "utf-8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      if (/^[a-f0-9]{40}$/.test(mbOut)) {
-        mergeBaseSha = mbOut;
-      }
-    } catch {
-      // Merge base calculation fallback (e.g. initial roots or unrelated histories)
-    }
-
-    const diffStatOut = execFileSync(
+    const targetSha = execFileSync(
       "git",
-      ["-C", opts.repoPath, "diff", "--name-status", opts.baseRef, opts.targetRef],
+      ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", targetRef],
       {
         env,
         encoding: "utf-8",
         stdio: ["ignore", "pipe", "ignore"],
       },
     ).trim();
+
+    if (!SHA40_RE.test(baseSha) || !SHA40_RE.test(targetSha)) {
+      return null;
+    }
+
+    let mergeBaseSha: string | undefined;
+    try {
+      const mbOut = execFileSync("git", ["-C", opts.repoPath, "merge-base", "--", baseSha, targetSha], {
+        env,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      if (SHA40_RE.test(mbOut)) {
+        mergeBaseSha = mbOut;
+      }
+    } catch {
+      // Merge base calculation fallback (e.g. initial roots or unrelated histories)
+    }
+
+    const diffStatOut = execFileSync("git", ["-C", opts.repoPath, "diff", "--name-status", baseSha, targetSha, "--"], {
+      env,
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
 
     const lines = diffStatOut ? diffStatOut.split("\n").filter(Boolean) : [];
     const files: SpaceGitDiffFile[] = [];
@@ -517,13 +603,11 @@ export function getSpaceGitDiff(opts: {
       else if (statusCode.startsWith("D")) status = "deleted";
 
       const oldContent =
-        status === "added"
-          ? ""
-          : (readSpaceGitFileAtRef({ repoPath: opts.repoPath, ref: opts.baseRef, filePath }) ?? "");
+        status === "added" ? "" : (readSpaceGitFileAtRef({ repoPath: opts.repoPath, ref: baseSha, filePath }) ?? "");
       const newContent =
         status === "deleted"
           ? ""
-          : (readSpaceGitFileAtRef({ repoPath: opts.repoPath, ref: opts.targetRef, filePath }) ?? "");
+          : (readSpaceGitFileAtRef({ repoPath: opts.repoPath, ref: targetSha, filePath }) ?? "");
       const ancestorContent =
         mergeBaseSha && status !== "added"
           ? (readSpaceGitFileAtRef({ repoPath: opts.repoPath, ref: mergeBaseSha, filePath }) ?? undefined)
@@ -603,28 +687,41 @@ export function mergeSpaceGitBranches(opts: {
   };
 
   try {
-    const targetSha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", `refs/heads/${opts.targetBranch}`], {
-      env,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    const sourceSha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", `refs/heads/${opts.sourceBranch}`], {
-      env,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    const rawTarget = assertSafeGitRef(opts.targetBranch, "targetBranch");
+    const targetBranch = assertSafeGitRef(rawTarget.replace(/^refs\/heads\//, ""), "targetBranch");
+    const rawSource = assertSafeGitRef(opts.sourceBranch, "sourceBranch");
+    const sourceBranch = assertSafeGitRef(rawSource.replace(/^refs\/heads\//, ""), "sourceBranch");
 
-    if (!/^[a-f0-9]{40}$/.test(targetSha) || !/^[a-f0-9]{40}$/.test(sourceSha)) {
+    const targetSha = execFileSync(
+      "git",
+      ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", `refs/heads/${targetBranch}`],
+      {
+        env,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ).trim();
+    const sourceSha = execFileSync(
+      "git",
+      ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", `refs/heads/${sourceBranch}`],
+      {
+        env,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ).trim();
+
+    if (!SHA40_RE.test(targetSha) || !SHA40_RE.test(sourceSha)) {
       return {
         success: false,
-        error: `Invalid refs for merge: ${opts.targetBranch} (${targetSha}) or ${opts.sourceBranch} (${sourceSha})`,
+        error: `Invalid refs for merge: ${targetBranch} (${targetSha}) or ${sourceBranch} (${sourceSha})`,
       };
     }
 
     // Modern Git in-memory tree merge without working directory
     const mergeTreeOut = execFileSync(
       "git",
-      ["-C", opts.repoPath, "merge-tree", "--write-tree", opts.targetBranch, opts.sourceBranch],
+      ["-C", opts.repoPath, "merge-tree", "--write-tree", "--", targetSha, sourceSha],
       {
         env,
         encoding: "utf-8",
@@ -633,7 +730,7 @@ export function mergeSpaceGitBranches(opts: {
     ).trim();
 
     const mergedTreeSha = mergeTreeOut.split("\n")[0]?.trim();
-    if (!mergedTreeSha || !/^[a-f0-9]{40}$/.test(mergedTreeSha)) {
+    if (!mergedTreeSha || !SHA40_RE.test(mergedTreeSha)) {
       return { success: false, error: "Merge conflict detected during 3-way tree merge" };
     }
 
@@ -647,9 +744,12 @@ export function mergeSpaceGitBranches(opts: {
         stdio: ["ignore", "pipe", "ignore"],
       },
     ).trim();
+    if (!SHA40_RE.test(commitSha)) {
+      return { success: false, error: "Failed to create merge commit" };
+    }
 
     // Update target branch ref
-    execFileSync("git", ["-C", opts.repoPath, "update-ref", `refs/heads/${opts.targetBranch}`, commitSha], {
+    execFileSync("git", ["-C", opts.repoPath, "update-ref", "--", `refs/heads/${targetBranch}`, commitSha], {
       env,
       stdio: "ignore",
     });
@@ -685,13 +785,24 @@ export function tagSpaceGitCommit(opts: {
   };
 
   try {
-    const targetSha = execFileSync("git", ["-C", opts.repoPath, "rev-parse", opts.targetRef], {
-      env,
-      encoding: "utf-8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    const tagName = assertSafeGitRef(opts.tagName, "tagName");
+    const targetRef = assertSafeGitRef(opts.targetRef, "targetRef");
 
-    execFileSync("git", ["-C", opts.repoPath, "tag", "-a", opts.tagName, targetSha, "-m", opts.message], {
+    const targetSha = execFileSync(
+      "git",
+      ["-C", opts.repoPath, "rev-parse", "--verify", "--end-of-options", targetRef],
+      {
+        env,
+        encoding: "utf-8",
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    ).trim();
+
+    if (!SHA40_RE.test(targetSha)) {
+      return { success: false, error: `Target ref '${targetRef}' not found in repository` };
+    }
+
+    execFileSync("git", ["-C", opts.repoPath, "tag", "-a", "-m", opts.message, "--", tagName, targetSha], {
       env,
       stdio: ["ignore", "ignore", "pipe"],
     });

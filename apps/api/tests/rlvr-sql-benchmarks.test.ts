@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import * as rlvrCore from "@modelscript/rlvr-core";
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +14,7 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -78,13 +80,21 @@ test("RLVR Hub SQLite migration 0018, SQL persistence across app reopens, and /b
       let submittedCertId = "";
       let asyncJobId = "";
       let asyncCertId = "";
+      let authHeader = "";
 
       const db1 = new LibraryDatabase(dbDir);
       try {
+        const user1 = db1.createUser("sql_bench_user", "sqlbench@modelscript.test", "hash_pw", "SQL Bench User");
+        authHeader = `Bearer ${jwt.sign(
+          { id: user1.id, username: user1.username, email: user1.email, accountType: user1.account_type },
+          JWT_SECRET,
+          { expiresIn: "1h" },
+        )}`;
+        setAuthDatabase(db1);
         const app1 = createApp({ database: db1 });
 
         // 1. POST /api/v1/rlvr/submit-trace
-        const submitRes = await request(app1).post("/api/v1/rlvr/submit-trace").send({
+        const submitRes = await request(app1).post("/api/v1/rlvr/submit-trace").set("Authorization", authHeader).send({
           envId: "modelscript/rlvr-buck-controller",
           modelId: "sqlite-persist-agent",
           seed: 101,
@@ -98,7 +108,7 @@ test("RLVR Hub SQLite migration 0018, SQL persistence across app reopens, and /b
         assert.match(submittedCertId, /^cert_[a-f0-9]{24}$/);
 
         // 2. POST /api/v1/rlvr/eval-jobs and wait for completion
-        const jobRes = await request(app1).post("/api/v1/rlvr/eval-jobs").send({
+        const jobRes = await request(app1).post("/api/v1/rlvr/eval-jobs").set("Authorization", authHeader).send({
           envId: "modelscript/rlvr-buck-controller",
           modelId: "sqlite-async-agent",
           seed: 202,
@@ -110,7 +120,9 @@ test("RLVR Hub SQLite migration 0018, SQL persistence across app reopens, and /b
 
         let polled: Record<string, unknown> = {};
         for (let i = 0; i < 100; i++) {
-          const pollRes = await request(app1).get(`/api/v1/rlvr/eval-jobs/${asyncJobId}`);
+          const pollRes = await request(app1)
+            .get(`/api/v1/rlvr/eval-jobs/${asyncJobId}`)
+            .set("Authorization", authHeader);
           assert.equal(pollRes.status, 200);
           polled = pollRes.body as Record<string, unknown>;
           if (polled["status"] === "completed" || polled["status"] === "failed") {
@@ -150,6 +162,7 @@ test("RLVR Hub SQLite migration 0018, SQL persistence across app reopens, and /b
       // Reopen the exact same SQLite DB file in a brand-new LibraryDatabase + createApp instance
       const db2 = new LibraryDatabase(dbDir);
       try {
+        setAuthDatabase(db2);
         const app2 = createApp({ database: db2 });
 
         // Leaderboard survives reopen (both env route and global leaderboard route)
@@ -163,13 +176,17 @@ test("RLVR Hub SQLite migration 0018, SQL persistence across app reopens, and /b
         assert.equal(globalLbRes.body.total, 2);
 
         // Eval job survives reopen
-        const jobGetRes = await request(app2).get(`/api/v1/rlvr/eval-jobs/${asyncJobId}`);
+        const jobGetRes = await request(app2)
+          .get(`/api/v1/rlvr/eval-jobs/${asyncJobId}`)
+          .set("Authorization", authHeader);
         assert.equal(jobGetRes.status, 200);
         assert.equal(jobGetRes.body.jobId, asyncJobId);
         assert.equal(jobGetRes.body.status, "completed");
         assert.equal(jobGetRes.body.result.hardPass, true);
 
-        const jobListRes = await request(app2).get("/api/v1/rlvr/eval-jobs?status=completed");
+        const jobListRes = await request(app2)
+          .get("/api/v1/rlvr/eval-jobs?status=completed")
+          .set("Authorization", authHeader);
         assert.equal(jobListRes.status, 200);
         assert.ok(jobListRes.body.total >= 1);
 

@@ -7,6 +7,10 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path, { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { LibraryDatabase } from "../database.js";
+import { gitSubprocessEnv } from "../util/git-hardening.js";
+
+const GIT_SUBPROCESS_TIMEOUT_MS = 10_000;
+const GIT_SUBPROCESS_MAX_BUFFER = 10 * 1024 * 1024;
 
 const SERVICES_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_API_ROOT = path.resolve(SERVICES_DIR, "../..");
@@ -338,6 +342,9 @@ export class LocalGitVaultService {
         const out = execFileSync("git", ["ls-tree", "-r", "-t", "-l", refCandidate], {
           cwd: gitRepoPath,
           encoding: "utf-8",
+          env: gitSubprocessEnv(),
+          timeout: GIT_SUBPROCESS_TIMEOUT_MS,
+          maxBuffer: GIT_SUBPROCESS_MAX_BUFFER,
         });
         return {
           resolvedRef: refCandidate,
@@ -362,6 +369,9 @@ export class LocalGitVaultService {
       try {
         const buf = execFileSync("git", ["show", `${refCandidate}:${normalizedPath}`], {
           cwd: gitRepoPath,
+          env: gitSubprocessEnv(),
+          timeout: GIT_SUBPROCESS_TIMEOUT_MS,
+          maxBuffer: GIT_SUBPROCESS_MAX_BUFFER,
         });
         return {
           name: path.posix.basename(normalizedPath),
@@ -386,6 +396,9 @@ export class LocalGitVaultService {
     try {
       const buf = execFileSync("git", ["cat-file", "blob", sha], {
         cwd: gitRepoPath,
+        env: gitSubprocessEnv(),
+        timeout: GIT_SUBPROCESS_TIMEOUT_MS,
+        maxBuffer: GIT_SUBPROCESS_MAX_BUFFER,
       });
       return {
         sha,
@@ -406,8 +419,14 @@ export class LocalGitVaultService {
       try {
         const out = execFileSync(
           "git",
-          ["log", `-n`, String(safeLimit), "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%s", refCandidate],
-          { cwd: gitRepoPath, encoding: "utf-8" },
+          ["log", `-n`, String(safeLimit), "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%s", refCandidate, "--"],
+          {
+            cwd: gitRepoPath,
+            encoding: "utf-8",
+            env: gitSubprocessEnv(),
+            timeout: GIT_SUBPROCESS_TIMEOUT_MS,
+            maxBuffer: GIT_SUBPROCESS_MAX_BUFFER,
+          },
         );
         const commits: GitCommitSummary[] = [];
         for (const line of out.split("\n")) {

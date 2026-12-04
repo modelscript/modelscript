@@ -415,9 +415,15 @@ export class SimWorkerPool {
       maxOldGenerationSizeMb: this.maxOldGenerationSizeMb,
     };
 
+    const workerEnv: Record<string, string> = {};
+    if (process.env["NODE_ENV"]) {
+      workerEnv["NODE_ENV"] = process.env["NODE_ENV"];
+    }
+
     const worker = new Worker(this.resolvedEntry.target, {
       execArgv: this.resolvedEntry.execArgv,
       resourceLimits,
+      env: workerEnv,
     });
 
     if (slot.workerId !== 0) {

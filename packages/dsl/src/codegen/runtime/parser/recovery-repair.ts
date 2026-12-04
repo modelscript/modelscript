@@ -23,7 +23,9 @@ import {
   isMismatchedCloser,
   matchesTopBracketKind,
   token_is_word,
+  precomputed_repairs_row,
   precomputed_repairs,
+  precomputed_nt_repairs_row,
   precomputed_nt_repairs,
   token_string_offsets,
   token_string_bytes,
@@ -33,7 +35,7 @@ import {
   cloneNodeShallow,
   fixNodeLength,
   lookupActions,
-  findActionEntry,
+  lookupActionTagged,
   getRightmostLeafSpan,
 } from "./parser-loop";
 import {
@@ -93,7 +95,8 @@ function tryRecoverMissingInState(head: ParseHead, state: i32, token: i32, pos: 
   // 1. O(1) Precomputed Fast Path for missing token insertions
   let fastCheapInsertionConfirmed = false;
   if (depth == 0 && changetype<usize>(precomputed_repairs) != 0 && token >= 0 && token <= MAX_TERMINAL_ID) {
-    let bestRep = precomputed_repairs[state * (MAX_TERMINAL_ID + 1) + token];
+    let repRow = precomputed_repairs_row.length > state ? precomputed_repairs_row[state] : state;
+    let bestRep = precomputed_repairs[repRow * (MAX_TERMINAL_ID + 1) + token];
     if (bestRep > 0 && bestRep <= MAX_TERMINAL_ID) {
       let insCost = token_insert_costs.length > bestRep ? (token_insert_costs[bestRep] as i32) : 1;
       let isDelimLookahead = token >= 0 && token < token_insert_costs.length && token_insert_costs[token] <= 3;
@@ -133,7 +136,8 @@ function tryRecoverMissingInState(head: ParseHead, state: i32, token: i32, pos: 
 
   // 1b. O(1) Precomputed Non-Terminal Placeholder Insertion (GOTO-based recovery for e.g. `Real x = ;`)
   if (depth == 0 && !fastCheapInsertionConfirmed && changetype<usize>(precomputed_nt_repairs) != 0 && token > 0 && token <= MAX_TERMINAL_ID) {
-    let bestNt = precomputed_nt_repairs[state * (MAX_TERMINAL_ID + 1) + token];
+    let ntRow = precomputed_nt_repairs_row.length > state ? precomputed_nt_repairs_row[state] : state;
+    let bestNt = precomputed_nt_repairs[ntRow * (MAX_TERMINAL_ID + 1) + token];
     if (bestNt > 0) {
       let ntTarget = lookupGoto(state, bestNt);
       if (ntTarget != -1 && stateCanAccept(head, ntTarget, token, 0, 1) > 0) {
@@ -178,19 +182,30 @@ function tryRecoverMissingInState(head: ParseHead, state: i32, token: i32, pos: 
       let curHeadM: ParseHead = head;
       let shiftTargetM: i32 = -1;
       for (let step: i32 = 0; step < 8; step++) {
-        let entryIdx = findActionEntry(curHeadM.state, expCloseSym);
-        if (entryIdx == -1) break;
-        let actCountM = action_data[entryIdx + 1];
-        let actPtrM = entryIdx + 2;
+        let tag = lookupActionTagged(curHeadM.state, expCloseSym);
+        if (tag == -1) break;
         let redProdM: i32 = -1;
-        for (let a: i32 = 0; a < actCountM; a++) {
-          let aTypeM = action_data[actPtrM + a * 2];
-          let aTargetM = action_data[actPtrM + a * 2 + 1];
+        if (tag >= 0) {
+          let aTypeM = tag >> 14;
+          let aTargetM = tag & 0x3fff;
           if (aTypeM == ACTION_SHIFT) {
             shiftTargetM = aTargetM;
-            break;
-          } else if (aTypeM == ACTION_REDUCE && redProdM == -1) {
+          } else if (aTypeM == ACTION_REDUCE) {
             redProdM = aTargetM;
+          }
+        } else {
+          let entryIdx = -(tag + 2);
+          let actCountM = action_data[entryIdx + 1];
+          let actPtrM = entryIdx + 2;
+          for (let a: i32 = 0; a < actCountM; a++) {
+            let aTypeM = action_data[actPtrM + a * 2];
+            let aTargetM = action_data[actPtrM + a * 2 + 1];
+            if (aTypeM == ACTION_SHIFT) {
+              shiftTargetM = aTargetM;
+              break;
+            } else if (aTypeM == ACTION_REDUCE && redProdM == -1) {
+              redProdM = aTargetM;
+            }
           }
         }
         if (shiftTargetM != -1 || redProdM == -1) break;
@@ -932,7 +947,8 @@ export function tryLocalAStarRepair(head: ParseHead, token: i32, pos: u32): bool
         curTok <= MAX_TERMINAL_ID &&
         nodeCount < MAX_LOCAL_NODES
       ) {
-        let bestNt = precomputed_nt_repairs[curSt * (MAX_TERMINAL_ID + 1) + curTok];
+        let ntRow = precomputed_nt_repairs_row.length > curSt ? precomputed_nt_repairs_row[curSt] : curSt;
+        let bestNt = precomputed_nt_repairs[ntRow * (MAX_TERMINAL_ID + 1) + curTok];
         if (bestNt > 0) {
           let ntTarget = lookupGoto(curSt, bestNt);
           if (ntTarget != -1) {

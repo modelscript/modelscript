@@ -11,13 +11,18 @@
 import type { FmiScalarVariable, StoredFmu } from "@modelscript/exchange/cosim";
 import { FmuStorage } from "@modelscript/exchange/cosim";
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
-import { optionalAuth } from "../middleware/auth-middleware.js";
+import { requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 
-export const defaultFmuStorage = new FmuStorage(
-  process.env["FMU_STORAGE_DIR"] || path.resolve(process.cwd(), "data", "fmus"),
-);
+const DEFAULT_FMU_STORAGE_DIR = process.env["FMU_STORAGE_DIR"] || path.resolve(process.cwd(), "data", "fmus");
+
+export const defaultFmuStorage = new FmuStorage(DEFAULT_FMU_STORAGE_DIR);
+
+function isAdminUser(user: express.Request["user"] | undefined): boolean {
+  return Boolean(user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"));
+}
 
 /**
  * Create FMU management router.
@@ -26,67 +31,81 @@ export const defaultFmuStorage = new FmuStorage(
  */
 export function fmuRouter(storage?: FmuStorage): express.Router {
   const router = express.Router();
+  router.use(requireAuth);
+
   const fmuStorage = storage ?? defaultFmuStorage;
   const fmuOwners = new Map<string, number>();
 
-  const requireFmuAuthInProd: express.RequestHandler = (req, res, next) => {
-    if (process.env["NODE_ENV"] === "production") {
-      const user = (req as express.Request & { user?: { id?: number | undefined } | undefined }).user;
-      if (!user?.id) {
-        res.status(401).json({ error: "Authentication required" });
-        return;
-      }
+  function getFmuStorageDir(): string {
+    const internalDir = (fmuStorage as unknown as { storageDir?: string }).storageDir;
+    return internalDir || DEFAULT_FMU_STORAGE_DIR;
+  }
+
+  function persistFmuOwnerId(fmuId: string, ownerId: number): void {
+    fmuOwners.set(fmuId, ownerId);
+    const baseDir = path.resolve(getFmuStorageDir());
+    const metaPath = path.resolve(baseDir, path.basename(fmuId), "metadata.json");
+    if (metaPath.startsWith(baseDir + path.sep) && fs.existsSync(metaPath)) {
+      const meta = JSON.parse(fs.readFileSync(metaPath, "utf-8")) as Record<string, unknown>;
+      meta["ownerId"] = ownerId;
+      fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2));
     }
-    next();
-  };
+  }
+
+  function resolveFmuOwnerId(fmu: StoredFmu): number | undefined {
+    const metaOwner = (fmu as StoredFmu & { ownerId?: unknown }).ownerId;
+    if (typeof metaOwner === "number" && Number.isFinite(metaOwner)) {
+      return metaOwner;
+    }
+    return fmuOwners.get(fmu.id);
+  }
+
+  function canAccessFmu(req: express.Request, fmu: StoredFmu): boolean {
+    if (isAdminUser(req.user)) return true;
+    const ownerId = resolveFmuOwnerId(fmu);
+    // Fail closed if ownerId is missing on persisted FMU
+    if (ownerId === undefined) return false;
+    return Boolean(req.user?.id && req.user.id === ownerId);
+  }
 
   // POST /api/v1/fmus — Upload an FMU archive
-  router.post(
-    "/",
-    optionalAuth,
-    requireFmuAuthInProd,
-    express.raw({ type: "application/octet-stream", limit: "100mb" }),
-    (req, res) => {
-      const rawFilename = req.headers["x-filename"];
-      const filename =
-        (typeof rawFilename === "string" ? rawFilename : Array.isArray(rawFilename) ? rawFilename[0] : undefined) ??
-        "upload.fmu";
-      const id = filename.replace(/\.fmu$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") + "_" + Date.now();
+  router.post("/", express.raw({ type: "application/octet-stream", limit: "100mb" }), (req, res) => {
+    const rawFilename = req.headers["x-filename"];
+    const filename =
+      (typeof rawFilename === "string" ? rawFilename : Array.isArray(rawFilename) ? rawFilename[0] : undefined) ??
+      "upload.fmu";
+    const id = filename.replace(/\.fmu$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") + "_" + Date.now();
 
-      if (
-        typeof req.body === "string" ||
-        Array.isArray(req.body) ||
-        !Buffer.isBuffer(req.body) ||
-        req.body.length === 0
-      ) {
-        return res.status(400).json({ error: "Empty request body. Send the FMU file as raw binary." });
-      }
+    if (
+      typeof req.body === "string" ||
+      Array.isArray(req.body) ||
+      !Buffer.isBuffer(req.body) ||
+      req.body.length === 0
+    ) {
+      return res.status(400).json({ error: "Empty request body. Send the FMU file as raw binary." });
+    }
 
-      try {
-        const stored = fmuStorage.store(id, filename, req.body);
-        const reqUserId = (req as express.Request & { user?: { id?: number | undefined } | undefined }).user?.id;
-        if (reqUserId) {
-          fmuOwners.set(stored.id, reqUserId);
-        }
-        res.status(201).json({
-          id: stored.id,
-          filename: stored.filename,
-          modelName: stored.modelDescription.modelName,
-          guid: stored.modelDescription.guid,
-          supportsCoSimulation: stored.modelDescription.supportsCoSimulation,
-          supportsModelExchange: stored.modelDescription.supportsModelExchange,
-          variableCount: stored.modelDescription.variables.length,
-          sizeBytes: stored.sizeBytes,
-          uploadedAt: stored.uploadedAt,
-        });
-      } catch (err) {
-        res.status(422).json({
-          error: err instanceof Error ? err.message : "Failed to process FMU archive",
-        });
-      }
-      return;
-    },
-  );
+    try {
+      const stored = fmuStorage.store(id, filename, req.body);
+      persistFmuOwnerId(stored.id, req.user!.id);
+      res.status(201).json({
+        id: stored.id,
+        filename: stored.filename,
+        modelName: stored.modelDescription.modelName,
+        guid: stored.modelDescription.guid,
+        supportsCoSimulation: stored.modelDescription.supportsCoSimulation,
+        supportsModelExchange: stored.modelDescription.supportsModelExchange,
+        variableCount: stored.modelDescription.variables.length,
+        sizeBytes: stored.sizeBytes,
+        uploadedAt: stored.uploadedAt,
+      });
+    } catch (err) {
+      res.status(422).json({
+        error: err instanceof Error ? err.message : "Failed to process FMU archive",
+      });
+    }
+    return;
+  });
 
   // GET /api/v1/fmus — List all uploaded FMUs
   registerTypedRoute(
@@ -124,8 +143,8 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
         },
       },
     },
-    ({ send }) => {
-      const fmus = fmuStorage.list();
+    ({ req, send }) => {
+      const fmus = fmuStorage.list().filter((f: StoredFmu) => canAccessFmu(req, f));
       send(200, {
         fmus: fmus.map((f: StoredFmu) => ({
           id: f.id,
@@ -147,6 +166,9 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
     if (!fmu) {
       return res.status(404).json({ error: "FMU not found" });
     }
+    if (!canAccessFmu(req, fmu)) {
+      return res.status(403).json({ error: "Forbidden: only the uploader or an administrator can access this FMU" });
+    }
     res.json(fmu);
     return;
   });
@@ -157,6 +179,9 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
     const fmu = fmuStorage.get(id);
     if (!fmu) {
       return res.status(404).json({ error: "FMU not found" });
+    }
+    if (!canAccessFmu(req, fmu)) {
+      return res.status(403).json({ error: "Forbidden: only the uploader or an administrator can access this FMU" });
     }
 
     const variables = fmu.modelDescription.variables;
@@ -173,6 +198,13 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
   // GET /api/v1/fmus/:id/description — Get raw modelDescription.xml
   router.get("/:id/description", (req, res) => {
     const id = req.params["id"] ?? "";
+    const fmu = fmuStorage.get(id);
+    if (!fmu) {
+      return res.status(404).json({ error: "FMU not found" });
+    }
+    if (!canAccessFmu(req, fmu)) {
+      return res.status(403).json({ error: "Forbidden: only the uploader or an administrator can access this FMU" });
+    }
     const xml = fmuStorage.getModelDescription(id);
     if (!xml) {
       return res.status(404).json({ error: "FMU not found" });
@@ -191,6 +223,9 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
     if (!fmu || !archive) {
       return res.status(404).json({ error: "FMU not found" });
     }
+    if (!canAccessFmu(req, fmu)) {
+      return res.status(403).json({ error: "Forbidden: only the uploader or an administrator can download this FMU" });
+    }
     const safeDownloadName = String(fmu.filename || "download.fmu").replace(/[^a-zA-Z0-9._-]/g, "_");
     res.set("Content-Type", "application/octet-stream");
     res.set("Content-Disposition", `attachment; filename="${safeDownloadName}"`);
@@ -199,16 +234,14 @@ export function fmuRouter(storage?: FmuStorage): express.Router {
   });
 
   // DELETE /api/v1/fmus/:id — Delete an FMU
-  router.delete("/:id", optionalAuth, requireFmuAuthInProd, (req, res) => {
+  router.delete("/:id", (req, res) => {
     const id = String(req.params["id"] ?? "");
-    const ownerId = fmuOwners.get(id);
-    if (ownerId !== undefined) {
-      const user = (
-        req as express.Request & { user?: { id?: number | undefined; isAdmin?: boolean | undefined } | undefined }
-      ).user;
-      if (!user?.id || (user.id !== ownerId && !user.isAdmin)) {
-        return res.status(403).json({ error: "Forbidden: only the uploader or an administrator can delete this FMU" });
-      }
+    const fmu = fmuStorage.get(id);
+    if (!fmu) {
+      return res.status(404).json({ error: "FMU not found" });
+    }
+    if (!canAccessFmu(req, fmu)) {
+      return res.status(403).json({ error: "Forbidden: only the uploader or an administrator can delete this FMU" });
     }
     const deleted = fmuStorage.delete(id);
     if (!deleted) {

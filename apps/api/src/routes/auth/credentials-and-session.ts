@@ -6,7 +6,15 @@ import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
-import { isAccountBlocked, JWT_SECRET, optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import {
+  isAccountBlocked,
+  JWT_SECRET,
+  optionalAuth,
+  requireAuth,
+  SESSION_JWT_AUDIENCE,
+  SESSION_JWT_ISSUER,
+  signSessionJwt,
+} from "../../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { defaultRegistrationLimiter } from "../../middleware/registration-limiter.js";
@@ -32,6 +40,8 @@ import {
   isScopedApiToken,
   setCsrfCookie,
   setSessionCookie,
+  shouldOmitTokenFromJsonBody,
+  verifyCsrfTokenSignature,
 } from "./auth-helpers.js";
 
 export function createCredentialsAndSessionRouter(database: LibraryDatabase): Router {
@@ -49,8 +59,8 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       typeof req.cookies?.[CSRF_COOKIE_NAME] === "string"
         ? req.cookies[CSRF_COOKIE_NAME]
         : (req.headers.cookie || "").match(/(?:^|;\s*)ms_csrf_token=([^;]+)/)?.[1] || "";
-    if (sessionCookie && !cookieCsrf) {
-      setCsrfCookie(res);
+    if (sessionCookie && (!cookieCsrf || !verifyCsrfTokenSignature(cookieCsrf, sessionCookie))) {
+      setCsrfCookie(res, sessionCookie);
     }
     next();
   });
@@ -132,7 +142,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
 
       // 2. IP Velocity Limiting
       const clientIp = getClientIp(req);
-      const rateCheck = defaultRegistrationLimiter.check(clientIp);
+      const rateCheck = await defaultRegistrationLimiter.checkAsync(clientIp);
       if (!rateCheck.allowed) {
         res.status(429).json({
           error: "Too many registration attempts. Please try again later.",
@@ -264,13 +274,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         // Record successful registration for IP velocity limit
         defaultRegistrationLimiter.record(clientIp);
 
-        const token = jwt.sign(
-          { id: user.id, username: user.username, email: user.email, tokenVersion: user.token_version ?? 1 },
-          JWT_SECRET,
-          {
-            expiresIn: "7d",
-          },
-        );
+        const token = signSessionJwt({
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          tokenVersion: user.token_version ?? 1,
+        });
 
         setSessionCookie(res, token);
 
@@ -316,12 +325,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
           gitlab_token?: unknown;
         };
 
-        // In production mode, never expose verificationToken in the JSON response payload
-        const isProduction = process.env["NODE_ENV"] === "production";
-        const tokenPayload = isProduction ? undefined : verificationToken;
+        // Strictly echo verificationToken only in NODE_ENV === 'test'
+        const isTestEnv = process.env["NODE_ENV"] === "test";
+        const tokenPayload = isTestEnv ? verificationToken : undefined;
 
         res.status(201).json({
-          token,
+          ...(shouldOmitTokenFromJsonBody(req) ? {} : { token }),
           user: safeUser,
           ...(tokenPayload ? { verificationToken: tokenPayload } : {}),
           verificationRequired: !preVerified,
@@ -400,8 +409,8 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         const instanceName = resolveBrandInstanceName(database);
         await defaultMailer.sendVerificationEmail(user.email, user.username, verificationToken, { instanceName });
 
-        const isProduction = process.env["NODE_ENV"] === "production";
-        const tokenPayload = isProduction ? undefined : verificationToken;
+        const isTestEnv = process.env["NODE_ENV"] === "test";
+        const tokenPayload = isTestEnv ? verificationToken : undefined;
 
         send(200, {
           message: "If an account exists with this email address, a verification link has been sent.",
@@ -511,6 +520,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       path: "/verify-email",
       summary: "Verify email address using query token",
       tags: ["auth"],
+      middleware: [authRateLimiter],
       query: {
         type: "object",
         properties: {
@@ -537,6 +547,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       path: "/verify-email",
       summary: "Verify email address using verification token",
       tags: ["auth"],
+      middleware: [authRateLimiter],
       query: {
         type: "object",
         properties: {
@@ -633,7 +644,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
       if (!bypassRateLimit) {
-        const rateCheck = defaultLoginLimiter.check(clientIp, cleanEmail);
+        const rateCheck = await defaultLoginLimiter.checkAsync(clientIp, cleanEmail);
         if (!rateCheck.allowed) {
           res.status(429).json({
             error: "Too many failed login attempts. Please try again in 15 minutes.",
@@ -713,11 +724,14 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
               username: user.username,
               email: user.email,
               scope: "2fa_challenge",
+              purpose: "2fa_challenge",
               tokenVersion: user.token_version ?? 1,
             },
             JWT_SECRET,
             {
               expiresIn: "5m",
+              issuer: SESSION_JWT_ISSUER,
+              audience: SESSION_JWT_AUDIENCE,
             },
           );
 
@@ -731,13 +745,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
 
         defaultLoginLimiter.recordSuccess(clientIp, cleanEmail);
 
-        const token = jwt.sign(
-          { id: user.id, username: user.username, email: user.email, tokenVersion: user.token_version ?? 1 },
-          JWT_SECRET,
-          {
-            expiresIn: "7d",
-          },
-        );
+        const token = signSessionJwt({
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          tokenVersion: user.token_version ?? 1,
+        });
 
         setSessionCookie(res, token);
 
@@ -760,7 +773,7 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         } = user;
 
         send(200, {
-          token,
+          ...(shouldOmitTokenFromJsonBody(req) ? {} : { token }),
           user: {
             ...safeUser,
             banner_url: user.banner_url ?? null,
@@ -861,11 +874,12 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
       try {
         const newVersion = database.incrementTokenVersion(req.user!.id);
         const user = database.getUserById(req.user!.id);
-        const newToken = jwt.sign(
-          { id: user!.id, username: user!.username, email: user!.email, tokenVersion: newVersion },
-          JWT_SECRET,
-          { expiresIn: "7d" },
-        );
+        const newToken = signSessionJwt({
+          id: user!.id,
+          username: user!.username,
+          email: user!.email,
+          tokenVersion: newVersion,
+        });
 
         setSessionCookie(res, newToken);
 

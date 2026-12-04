@@ -116,11 +116,24 @@ test("Account Info 2FA TOTP Support, Rate-Limiting & Notification Settings Valid
     },
   );
 
-  await t.test("PUT /api/v1/auth/password applies authRateLimiter", async () => {
-    const res = await request(app).put("/api/v1/auth/password").set("Authorization", `Bearer ${token}`).send({
-      oldPassword: password,
-      newPassword: "NewStrongPassword456!",
-    });
+  await t.test("PUT /api/v1/auth/password requires TOTP when 2FA is enabled and applies authRateLimiter", async () => {
+    const missingTotpRes = await request(app)
+      .put("/api/v1/auth/password")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        oldPassword: password,
+        newPassword: "NewStrongPassword456!",
+      });
+    assert.strictEqual(missingTotpRes.status, 401);
+
+    const res = await request(app)
+      .put("/api/v1/auth/password")
+      .set("Authorization", `Bearer ${token}`)
+      .send({
+        oldPassword: password,
+        newPassword: "NewStrongPassword456!",
+        totpCode: generateTotpCode(totpSecret),
+      });
 
     assert.strictEqual(res.status, 200);
     assert.strictEqual(res.body.success, true);

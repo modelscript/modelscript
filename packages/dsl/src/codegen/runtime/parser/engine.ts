@@ -42,6 +42,9 @@ import {
   action_disp_base as _action_disp_base,
   action_disp_check as _action_disp_check,
   action_disp_val as _action_disp_val,
+  action_multi_offsets as _action_multi_offsets,
+  pure_reduce_la_row as _pure_reduce_la_row,
+  pure_reduce_la_bits as _pure_reduce_la_bits,
   token_bracket_deltas as _token_bracket_deltas,
   open_bracket_chars as _open_bracket_chars,
   close_bracket_chars as _close_bracket_chars,
@@ -65,7 +68,9 @@ import {
   token_delete_costs as _token_delete_costs,
   token_is_word as _token_is_word,
   reachability_matrix as _reachability_matrix,
+  precomputed_repairs_row as _precomputed_repairs_row,
   precomputed_repairs as _precomputed_repairs,
+  precomputed_nt_repairs_row as _precomputed_nt_repairs_row,
   precomputed_nt_repairs as _precomputed_nt_repairs,
   token_string_offsets as _token_string_offsets,
   token_string_bytes as _token_string_bytes,
@@ -178,18 +183,24 @@ class StaticByteTable {
 
 /** Per-state start index into `action_data` (`stateId -> offset`, or `-1` if empty). */
 export let action_offsets: StaticTable = changetype<StaticTable>(0);
-/** Flattened per-state action lookup entries: `[entryCount, symId_0, entryOffset_0, ...]`. */
-export let action_data: StaticTable = changetype<StaticTable>(0);
+/** Flattened per-state action lookup entries (`u16`): `[entryCount, symId_0, actCount_0, type, target, ...]`. */
+export let action_data: StaticU16Table = changetype<StaticU16Table>(0);
 /** Legacy/auxiliary index table mapping action cells into `action_entry_data`. */
 export let action_entry_offsets: StaticTable = changetype<StaticTable>(0);
 /** Packed GLR action lists: `[actCount, actType_0, actTarget_0, ...]`. */
 export let action_entry_data: StaticTable = changetype<StaticTable>(0);
 /** Tarjan-Yao O(1) row-displacement ACTION table base offsets (`stateId -> offset`, or `-1`). */
 export let action_disp_base: StaticTable = changetype<StaticTable>(0);
-/** Tarjan-Yao O(1) row-displacement ACTION table state verification array. */
-export let action_disp_check: StaticTable = changetype<StaticTable>(0);
-/** Tarjan-Yao O(1) row-displacement ACTION table `matchIdx` values into `action_data`. */
-export let action_disp_val: StaticTable = changetype<StaticTable>(0);
+/** Tarjan-Yao O(1) row-displacement ACTION table state verification array (`u16`, sentinel `0xFFFF`). */
+export let action_disp_check: StaticU16Table = changetype<StaticU16Table>(0);
+/** Tarjan-Yao O(1) row-displacement ACTION table tagged values (`u16`: `<0xc000` inline `(type<<14)|target`, `>=0xc000` index into `action_multi_offsets`, `0xffff` empty). */
+export let action_disp_val: StaticU16Table = changetype<StaticU16Table>(0);
+/** Offsets into `action_data` for multi-action GLR cells (`0xc000 | idx` in `action_disp_val`). */
+export let action_multi_offsets: StaticTable = changetype<StaticTable>(0);
+/** State-to-unique-row mapping (`0xffff` if not folded) for lossless pure-reduce lookahead bitsets. */
+export let pure_reduce_la_row: StaticU16Table = changetype<StaticU16Table>(0);
+/** Deduplicated exact lookahead bitsets for lossless pure-reduce states. */
+export let pure_reduce_la_bits: StaticByteTable = changetype<StaticByteTable>(0);
 /** Net bracket nesting depth delta (`+1` open, `-1` close, `0` neutral) per terminal token ID. */
 export let token_bracket_deltas: StaticTable = changetype<StaticTable>(0);
 /** ASCII/Unicode code points of opening delimiter tokens (e.g., `(`, `[`, `{`). */
@@ -202,10 +213,10 @@ export let goto_offsets: StaticTable = changetype<StaticTable>(0);
 export let goto_data: StaticTable = changetype<StaticTable>(0);
 /** Tarjan-Yao O(1) row-displacement GOTO table base offsets (`stateId -> offset`, or `-1`). */
 export let goto_disp_base: StaticTable = changetype<StaticTable>(0);
-/** Tarjan-Yao O(1) row-displacement GOTO table state verification array. */
-export let goto_disp_check: StaticTable = changetype<StaticTable>(0);
-/** Tarjan-Yao O(1) row-displacement GOTO table target state values. */
-export let goto_disp_val: StaticTable = changetype<StaticTable>(0);
+/** Tarjan-Yao O(1) row-displacement GOTO table state verification array (`u16`, sentinel `0xFFFF`). */
+export let goto_disp_check: StaticU16Table = changetype<StaticU16Table>(0);
+/** Tarjan-Yao O(1) row-displacement GOTO table target state values (`u16`, sentinel `0xFFFF`). */
+export let goto_disp_val: StaticU16Table = changetype<StaticU16Table>(0);
 /** Minimum Reduction Distance (MRD) byte matrix used by minimum-distance error recovery. */
 export let mrd_data: StaticByteTable = changetype<StaticByteTable>(0);
 /** Per-terminal insertion penalty cost used during single/multi-token error repair. */
@@ -218,9 +229,13 @@ export let token_delete_costs: StaticU16Table = changetype<StaticU16Table>(0);
 export let token_is_word: StaticByteTable = changetype<StaticByteTable>(0);
 /** Bit-packed 0-distance terminal reachability matrix (`state * (MAX_TERMINAL_ID + 1) + tok`). */
 export let reachability_matrix: StaticByteTable = changetype<StaticByteTable>(0);
-/** Precomputed minimum-cost terminal repair per `(state, lookahead)` pair. */
+/** State-to-unique-row mapping for `precomputed_repairs`. */
+export let precomputed_repairs_row: StaticU16Table = changetype<StaticU16Table>(0);
+/** Precomputed minimum-cost terminal repair per `(uniqueRow, lookahead)` pair. */
 export let precomputed_repairs: StaticU16Table = changetype<StaticU16Table>(0);
-/** Precomputed distance-0 non-terminal placeholder (`GOTO`) repair per `(state, lookahead)` pair. */
+/** State-to-unique-row mapping for `precomputed_nt_repairs`. */
+export let precomputed_nt_repairs_row: StaticU16Table = changetype<StaticU16Table>(0);
+/** Precomputed distance-0 non-terminal placeholder (`GOTO`) repair per `(uniqueRow, lookahead)` pair. */
 export let precomputed_nt_repairs: StaticU16Table = changetype<StaticU16Table>(0);
 /** Per-token start offset into `token_string_bytes` for human-readable token names. */
 export let token_string_offsets: StaticTable = changetype<StaticTable>(0);
@@ -258,27 +273,32 @@ export let type_is_list: StaticByteTable = changetype<StaticByteTable>(0);
 /** Binds all module-level `StaticTable` / `StaticU16Table` / `StaticByteTable` views to the grammar's baked memory pointers. */
 export function initStaticTables(): void {
   action_offsets = changetype<StaticTable>(_action_offsets);
-  action_data = changetype<StaticTable>(_action_data);
+  action_data = changetype<StaticU16Table>(_action_data);
   action_entry_offsets = changetype<StaticTable>(_action_entry_offsets);
   action_entry_data = changetype<StaticTable>(_action_entry_data);
   action_disp_base = changetype<StaticTable>(_action_disp_base);
-  action_disp_check = changetype<StaticTable>(_action_disp_check);
-  action_disp_val = changetype<StaticTable>(_action_disp_val);
+  action_disp_check = changetype<StaticU16Table>(_action_disp_check);
+  action_disp_val = changetype<StaticU16Table>(_action_disp_val);
+  action_multi_offsets = changetype<StaticTable>(_action_multi_offsets);
+  pure_reduce_la_row = changetype<StaticU16Table>(_pure_reduce_la_row);
+  pure_reduce_la_bits = changetype<StaticByteTable>(_pure_reduce_la_bits);
   token_bracket_deltas = changetype<StaticTable>(_token_bracket_deltas);
   open_bracket_chars = changetype<StaticTable>(_open_bracket_chars);
   close_bracket_chars = changetype<StaticTable>(_close_bracket_chars);
   goto_offsets = changetype<StaticTable>(_goto_offsets);
   goto_data = changetype<StaticTable>(_goto_data);
   goto_disp_base = changetype<StaticTable>(_goto_disp_base);
-  goto_disp_check = changetype<StaticTable>(_goto_disp_check);
-  goto_disp_val = changetype<StaticTable>(_goto_disp_val);
+  goto_disp_check = changetype<StaticU16Table>(_goto_disp_check);
+  goto_disp_val = changetype<StaticU16Table>(_goto_disp_val);
   mrd_data = changetype<StaticByteTable>(_mrd_data);
   token_insert_costs = changetype<StaticByteTable>(_token_insert_costs);
   type_is_structural = changetype<StaticByteTable>(_type_is_structural);
   token_delete_costs = changetype<StaticU16Table>(_token_delete_costs);
   token_is_word = changetype<StaticByteTable>(_token_is_word);
   reachability_matrix = changetype<StaticByteTable>(_reachability_matrix);
+  precomputed_repairs_row = changetype<StaticU16Table>(_precomputed_repairs_row);
   precomputed_repairs = changetype<StaticU16Table>(_precomputed_repairs);
+  precomputed_nt_repairs_row = changetype<StaticU16Table>(_precomputed_nt_repairs_row);
   precomputed_nt_repairs = changetype<StaticU16Table>(_precomputed_nt_repairs);
   token_string_offsets = changetype<StaticTable>(_token_string_offsets);
   token_string_bytes = changetype<StaticTable>(_token_string_bytes);
@@ -325,7 +345,7 @@ export function lookupGoto(state: i32, lhs: i32): i32 {
     }
     return -1;
   }
-  if (state < 0 || state >= goto_offsets.length) return -1;
+  if (goto_offsets.length == 0 || goto_data.length == 0 || state < 0 || state >= goto_offsets.length) return -1;
   let gOffset = goto_offsets[state];
   if (gOffset < 0 || gOffset >= goto_data.length) return -1;
   let gCount = goto_data[gOffset];
@@ -623,7 +643,7 @@ function ensureExpectedPoolCapacity(required: u32): void {
 }
 
 function crawlStateExpectedTokens(state: i32, depth: i32): void {
-  if (depth > 4 || state < 0 || state >= action_offsets.length || state >= goto_offsets.length) return;
+  if (depth > 4 || state < 0 || state >= action_offsets.length) return;
   if ((state as u32) < t_diagVisitedStatesCap) {
     let depthCode: u8 = (depth + 1) as u8;
     let prev = t_diagVisitedStates[state];
@@ -638,7 +658,30 @@ function crawlStateExpectedTokens(state: i32, depth: i32): void {
   for (let j = 0; j < actionCount; j++) {
     let sym = action_data[idx++];
     let actCount = action_data[idx++];
-    if (sym == TOKEN_EOF) {
+    if (sym == 0) {
+      let maxT = (MAX_TERMINAL_ID as i32);
+      if (changetype<usize>(pure_reduce_la_row) != 0 && state < pure_reduce_la_row.length && pure_reduce_la_row[state] != 0xffff) {
+        let laRow = pure_reduce_la_row[state];
+        let eofSlot = maxT + 1;
+        let stride = (eofSlot + 8) >> 3;
+        let rowBase = laRow * stride;
+        if ((pure_reduce_la_bits[rowBase + (eofSlot >> 3)] & (1 << (eofSlot & 7))) != 0) {
+          g_crawlSawEof = true;
+        }
+        for (let s: i32 = 1; s < eofSlot; s++) {
+          if ((s as u32) < t_diagExpectedBitsetCap && (pure_reduce_la_bits[rowBase + (s >> 3)] & (1 << (s & 7))) != 0) {
+            t_diagExpectedBitset[s] = 1;
+          }
+        }
+      } else {
+        g_crawlSawEof = true;
+        for (let s: i32 = 1; s <= maxT; s++) {
+          if ((s as u32) < t_diagExpectedBitsetCap && isReachableZeroDist(state, s)) {
+            t_diagExpectedBitset[s] = 1;
+          }
+        }
+      }
+    } else if (sym == TOKEN_EOF) {
       g_crawlSawEof = true;
     } else if (sym > 0 && sym <= (MAX_TERMINAL_ID as i32)) {
       if ((sym as u32) < t_diagExpectedBitsetCap) {

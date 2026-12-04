@@ -135,13 +135,108 @@ function buildJobEnv(opts: WorkflowRunOptions, job: WorkflowJob): Record<string,
   };
 }
 
+const SAFE_WORKFLOW_REF_RE = /^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,255}$/;
+const HEX_SHA_40_RE = /^[0-9a-f]{40}$/i;
+
+function validateWorkflowGitRef(ref: string): string {
+  const clean = typeof ref === "string" ? ref.trim() : "";
+  if (
+    !clean ||
+    clean.startsWith("-") ||
+    clean.includes("..") ||
+    clean.includes("\0") ||
+    !SAFE_WORKFLOW_REF_RE.test(clean)
+  ) {
+    throw new Error(`Invalid workflow git ref: ${String(ref)}`);
+  }
+  return clean;
+}
+
 function resolveContainedWorkDir(scratchDir: string, workingDirectory?: string): string | null {
+  if (workingDirectory && workingDirectory.includes("\0")) {
+    return null;
+  }
   const resolvedScratch = path.resolve(scratchDir);
+  let realScratch: string;
+  try {
+    realScratch = fs.realpathSync(resolvedScratch);
+  } catch {
+    return null;
+  }
+
   const stepWorkDir = workingDirectory ? path.resolve(resolvedScratch, workingDirectory) : resolvedScratch;
   if (stepWorkDir !== resolvedScratch && !stepWorkDir.startsWith(resolvedScratch + path.sep)) {
     return null;
   }
+
+  // Walk up to the nearest existing ancestor to catch symlink escapes even before mkdir
+  let probe = stepWorkDir;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+
+  try {
+    if (fs.existsSync(probe)) {
+      const realProbe = fs.realpathSync(probe);
+      if (realProbe !== realScratch && !realProbe.startsWith(realScratch + path.sep)) {
+        return null;
+      }
+    }
+    if (fs.existsSync(stepWorkDir)) {
+      const realStepDir = fs.realpathSync(stepWorkDir);
+      if (realStepDir !== realScratch && !realStepDir.startsWith(realScratch + path.sep)) {
+        return null;
+      }
+      if (!fs.statSync(realStepDir).isDirectory()) {
+        return null;
+      }
+    }
+  } catch {
+    return null;
+  }
+
   return stepWorkDir;
+}
+
+async function resolveGitRefToShaAsync(repoPath: string, ref: string, gitEnv: NodeJS.ProcessEnv): Promise<string> {
+  const safeRef = validateWorkflowGitRef(ref);
+  const sha = await new Promise<string>((resolve, reject) => {
+    execFile(
+      "git",
+      ["-C", repoPath, "rev-parse", "--verify", `${safeRef}^{commit}`],
+      {
+        env: gitEnv,
+        maxBuffer: 1024 * 1024,
+        timeout: 10_000,
+        encoding: "utf-8",
+      },
+      (err, stdout) => {
+        if (err) return reject(err);
+        resolve(String(stdout).trim());
+      },
+    );
+  });
+  if (!HEX_SHA_40_RE.test(sha)) {
+    throw new Error(`Resolved ref '${safeRef}' is not a valid 40-hex commit SHA`);
+  }
+  return sha;
+}
+
+function resolveGitRefToShaSync(repoPath: string, ref: string, gitEnv: NodeJS.ProcessEnv): string {
+  const safeRef = validateWorkflowGitRef(ref);
+  const sha = execFileSync("git", ["-C", repoPath, "rev-parse", "--verify", `${safeRef}^{commit}`], {
+    env: gitEnv,
+    maxBuffer: 1024 * 1024,
+    timeout: 10_000,
+    encoding: "utf-8",
+    stdio: ["ignore", "pipe", "ignore"],
+  }).trim();
+  if (!HEX_SHA_40_RE.test(sha)) {
+    throw new Error(`Resolved ref '${safeRef}' is not a valid 40-hex commit SHA`);
+  }
+  return sha;
 }
 
 async function extractGitArchiveAsync(
@@ -150,10 +245,11 @@ async function extractGitArchiveAsync(
   scratchDir: string,
   gitEnv: NodeJS.ProcessEnv,
 ): Promise<void> {
+  const sha = await resolveGitRefToShaAsync(repoPath, ref, gitEnv);
   const tarBuf = await new Promise<Buffer>((resolve, reject) => {
     execFile(
       "git",
-      ["-C", repoPath, "archive", "--format=tar", ref],
+      ["-C", repoPath, "archive", "--format=tar", "--", sha],
       {
         env: gitEnv,
         maxBuffer: 50 * 1024 * 1024,
@@ -181,10 +277,10 @@ async function extractGitArchiveAsync(
 }
 
 const UNSANDBOXED_WORKFLOW_ERROR =
-  "Security policy: arbitrary shell step.run execution is disabled in production. Set ENABLE_UNSANDBOXED_WORKFLOW_RUNNER=true to opt in explicitly.";
+  "Security policy: arbitrary shell step.run execution is disabled. Set ENABLE_UNSANDBOXED_WORKFLOW_RUNNER=true to opt in explicitly.";
 
 function isWorkflowShellExecutionAllowed(): boolean {
-  return process.env["NODE_ENV"] !== "production" || process.env["ENABLE_UNSANDBOXED_WORKFLOW_RUNNER"] === "true";
+  return process.env["NODE_ENV"] === "test" || process.env["ENABLE_UNSANDBOXED_WORKFLOW_RUNNER"] === "true";
 }
 
 async function runStepCommandAsync(
@@ -285,12 +381,14 @@ export function executeWorkflowManifest(opts: WorkflowRunOptions): WorkflowRunRe
   const startedAt = new Date().toISOString();
   const startTime = Date.now();
 
+  const safeRef = validateWorkflowGitRef(opts.ref);
   const scratchDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-ci-"));
   const gitEnv = gitSubprocessEnv();
 
   // Extract source files at ref into scratch directory using git archive
   try {
-    const tarBuf = execFileSync("git", ["-C", opts.repoPath, "archive", "--format=tar", opts.ref], {
+    const sha = resolveGitRefToShaSync(opts.repoPath, safeRef, gitEnv);
+    const tarBuf = execFileSync("git", ["-C", opts.repoPath, "archive", "--format=tar", "--", sha], {
       env: gitEnv,
       maxBuffer: 50 * 1024 * 1024,
       stdio: ["ignore", "pipe", "ignore"],
@@ -551,13 +649,14 @@ export async function executeWorkflowManifestAsync(opts: WorkflowRunOptions): Pr
   const startedAt = new Date().toISOString();
   const startTime = Date.now();
 
+  const safeRef = validateWorkflowGitRef(opts.ref);
   const scratchDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "modelscript-ci-"));
   const gitEnv = gitSubprocessEnv();
 
   try {
     // Extract source files at ref into scratch directory using git archive
     try {
-      await extractGitArchiveAsync(opts.repoPath, opts.ref, scratchDir, gitEnv);
+      await extractGitArchiveAsync(opts.repoPath, safeRef, scratchDir, gitEnv);
     } catch {
       // If git archive fails (e.g. empty repo or non-existent ref), proceed with empty directory
     }

@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
  * Resolve WebAssembly optimization profile:
  * - Explicit CLI flags (--release / --dev) and MS_WASM_OPT=0|none|1|fast|2|o2|3|full
  *   take precedence so CI can opt into "fast" (-O1) on PRs.
- * - CI builds default to full optimization ("full": -O3s / wasm-opt -Os) when unset.
- * - Local builds default to "fast" (-O1, shrinkLevel 0) to avoid Binaryen's
- *   quadratic O3/shrink passes in single-threaded JS/WASM binaryen.js.
+ * - CI / production builds default to full optimization ("full": -O3s / wasm-opt -Os) when unset.
+ * - Local builds default to "fast" (-O1, shrinkLevel 0) when native `wasm-opt` is installed,
+ *   or "none" when only slow single-threaded JS/WASM `binaryen.js` is available.
  * @param {string[]} [argv]
  * @param {NodeJS.ProcessEnv} [env]
  * @returns {"none" | "fast" | "o2" | "full"}
@@ -36,7 +36,7 @@ export function resolveOptProfile(argv = process.argv, env = process.env) {
   if (isCI || env.NODE_ENV === "production") {
     return "full";
   }
-  return "fast";
+  return findNativeWasmOpt(env) ? "fast" : "none";
 }
 
 /**
@@ -113,9 +113,24 @@ export function findNativeWasmOpt(env = process.env) {
  * @param {LanguageParserBuildOptions} options
  */
 export function runLanguageParserBuild(options) {
-  const { langName, dir, languageModule, languageExportName, extraWatchFiles = [], extraAscFlags = [] } = options;
+  const {
+    langName,
+    dir,
+    languageModule,
+    languageExportName,
+    extraWatchFiles = [],
+    extraAscFlags = [],
+    runtimeProfile: optionRuntimeProfile,
+  } = options;
 
   const forceRebuild = process.argv.includes("--force");
+  const envProfile = (process.env.MS_RUNTIME_PROFILE || "").trim().toLowerCase();
+  const runtimeProfile =
+    process.argv.includes("--parser-only") || envProfile === "parser"
+      ? "parser"
+      : optionRuntimeProfile === "parser"
+        ? "parser"
+        : "full";
 
   /**
    * Resolve WebAssembly optimization profile:
@@ -179,6 +194,7 @@ export function runLanguageParserBuild(options) {
     const hash = crypto.createHash("sha256");
     hash.update(langName);
     hash.update(`opt:${optProfile}`);
+    hash.update(`runtime:${runtimeProfile}`);
     hash.update(JSON.stringify(extraAscFlags));
     hashPathInto(hash, languagePath);
     hashPathInto(hash, dslDistPath);
@@ -304,7 +320,7 @@ export function runLanguageParserBuild(options) {
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { buildParser } from "@modelscript/dsl";
+import { buildParser, patchWasmStaticTables } from "@modelscript/dsl";
 import * as langModuleNamespace from "${relLanguageModule}";
 
 const __dirname = ${JSON.stringify(path.resolve(dir))};
@@ -318,7 +334,7 @@ const langDef =
 if (!langDef) {
   throw new Error("Could not find Language export '" + ${JSON.stringify(languageExportName)} + "' in " + languagePath);
 }
-const result = buildParser(langDef, { sourcePath: languagePath });
+const result = buildParser(langDef, { sourcePath: languagePath, patchStaticTables: true, runtimeProfile: ${JSON.stringify(runtimeProfile)} });
 
 // 1. Write AssemblyScript files to as-gen/ for asc
 const asGenDir = path.join(__dirname, "as-gen");
@@ -444,6 +460,10 @@ if (nativeWasmOpt && wasmOptFlag) {
 } else {
   const ascOptFlags = getAscOptFlags(optProfile);
   execFileSync(ascExec, [...baseAscArgs, ...ascOptFlags], { stdio: "inherit", shell: isWin, cwd: __dirname });
+}
+if (result.staticTablesBlob && result.staticTablesBlob.length > 0) {
+  const rawWasm = fs.readFileSync(outWasm);
+  fs.writeFileSync(outWasm, patchWasmStaticTables(rawWasm, result.staticTablesBlob));
 }
 `;
 

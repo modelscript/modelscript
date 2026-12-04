@@ -99,13 +99,21 @@ function getJwtSecret(): string {
     envSecret.length < 32 ||
     /change[_-]?me|change-this|replace|example|placeholder/i.test(envSecret) ||
     /^(secret|changeme|password|modelscript|modelscript-dev-secret|12345678|default)$/i.test(envSecret);
-  if (process.env["NODE_ENV"] === "production" && isWeakSecret) {
+  const nodeEnv = process.env["NODE_ENV"];
+  const isTestEnv = nodeEnv === "test";
+  const isExplicitLocalDev =
+    nodeEnv === "development" &&
+    (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
+  if (!isTestEnv && !isExplicitLocalDev && isWeakSecret) {
     throw new Error(
-      "CRITICAL: JWT_SECRET environment variable must be set to a strong secret (>= 32 chars, non-placeholder) in production.",
+      "CRITICAL: JWT_SECRET environment variable must be set to a strong secret (>= 32 chars, non-placeholder).",
     );
   }
   return envSecret || "modelscript-dev-secret";
 }
+
+const SESSION_JWT_ISSUER = "modelscript-api";
+const SESSION_JWT_AUDIENCE = "modelscript-app";
 
 /**
  * Enterprise OpenID Connect (OIDC) & SAML 2.0 Identity Federation Service.
@@ -211,7 +219,7 @@ export class OidcService {
     return { authorizationEndpoint: fallbackAuth, tokenEndpoint: fallbackToken };
   }
 
-  public getAuthorizationUrl(state: string, nonce: string): string {
+  public getAuthorizationUrl(state: string, nonce: string, codeChallenge?: string): string {
     const authEndpoint =
       this.customAuthorizationEndpoint ||
       (this.discoveryCache && Date.now() < this.discoveryCache.expiresAt
@@ -225,16 +233,20 @@ export class OidcService {
       redirect_uri: this.redirectUri,
       state,
       nonce,
+      ...(codeChallenge ? { code_challenge: codeChallenge, code_challenge_method: "S256" } : {}),
     });
     return `${authEndpoint}?${params.toString()}`;
   }
 
-  public async resolveAuthorizationUrl(state: string, nonce: string): Promise<string> {
+  public async resolveAuthorizationUrl(state: string, nonce: string, codeChallenge?: string): Promise<string> {
     await this.discoverEndpoints();
-    return this.getAuthorizationUrl(state, nonce);
+    return this.getAuthorizationUrl(state, nonce, codeChallenge);
   }
 
-  public async exchangeCode(code: string): Promise<{
+  public async exchangeCode(
+    code: string,
+    codeVerifier?: string,
+  ): Promise<{
     idToken: string;
     accessToken: string;
     refreshToken?: string | undefined;
@@ -247,6 +259,7 @@ export class OidcService {
       client_secret: this.clientSecret,
       code,
       redirect_uri: this.redirectUri,
+      ...(codeVerifier ? { code_verifier: codeVerifier } : {}),
     });
 
     const response = await fetch(tokenEndpoint, {
@@ -466,7 +479,7 @@ export class OidcService {
               tokenVersion: user.token_version ?? 1,
             },
             jwtSecret,
-            { expiresIn: "5m" },
+            { expiresIn: "5m", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
           );
           return { token: tempToken, tempToken, requires2FA: true, user, isNewUser: false };
         }
@@ -476,10 +489,11 @@ export class OidcService {
             username: user.username,
             email: user.email,
             accountType: user.account_type || targetAccountType,
+            purpose: "session",
             tokenVersion: user.token_version ?? 1,
           },
           jwtSecret,
-          { expiresIn: "7d" },
+          { expiresIn: "7d", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
         );
         return { token: sessionToken, user, isNewUser: false };
       }
@@ -493,7 +507,7 @@ export class OidcService {
         err.status = 403;
         throw err;
       }
-      if (claims.email_verified === false) {
+      if (claims.email_verified !== true) {
         const err = new Error("OIDC email claim is not verified; cannot auto-link to existing account.") as Error & {
           status?: number;
         };
@@ -547,7 +561,7 @@ export class OidcService {
             tokenVersion: user.token_version ?? 1,
           },
           jwtSecret,
-          { expiresIn: "5m" },
+          { expiresIn: "5m", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
         );
         return { token: tempToken, tempToken, requires2FA: true, user, isNewUser: false };
       }
@@ -557,10 +571,11 @@ export class OidcService {
           username: user.username,
           email: user.email,
           accountType: user.account_type || targetAccountType,
+          purpose: "session",
           tokenVersion: user.token_version ?? 1,
         },
         jwtSecret,
-        { expiresIn: "7d" },
+        { expiresIn: "7d", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
       );
       return { token: sessionToken, user, isNewUser: false };
     }
@@ -622,10 +637,11 @@ export class OidcService {
         username: fullUser.username,
         email: fullUser.email,
         accountType: targetAccountType,
+        purpose: "session",
         tokenVersion: fullUser.token_version ?? 1,
       },
       jwtSecret,
-      { expiresIn: "7d" },
+      { expiresIn: "7d", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
     );
 
     return { token: sessionToken, user: fullUser, isNewUser: true };

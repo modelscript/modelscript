@@ -9,7 +9,7 @@ import type { FederatedVerificationAttestation } from "@modelscript/runtime";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { ExtendedDatasetKind } from "../../database/repositories/memory.js";
-import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { optionalAuth, requireAdmin } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import {
   signDatasetManifestEd25519,
@@ -109,7 +109,7 @@ export function createFederationAndLeaderboardsRouter(ctx: MemoryRouterContext):
    * POST /api/v1/memory/federated/peers
    * Registers or updates a trusted peer ModelScript node URL for federated DiskANN fan-out.
    */
-  router.post("/federated/peers", requireAuth, (req: Request, res: Response) => {
+  router.post("/federated/peers", requireAdmin, (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as {
         peerUrl?: unknown;
@@ -147,7 +147,7 @@ export function createFederationAndLeaderboardsRouter(ctx: MemoryRouterContext):
    * DELETE /api/v1/memory/federated/peers
    * Removes a peer ModelScript node from `federated_memory_peers`.
    */
-  router.delete("/federated/peers", requireAuth, (req: Request, res: Response) => {
+  router.delete("/federated/peers", requireAdmin, (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as { peerUrl?: unknown };
       const rawUrl =
@@ -172,7 +172,7 @@ export function createFederationAndLeaderboardsRouter(ctx: MemoryRouterContext):
    * Cryptographically signs a `dataset-pretrain`, `dataset-posttrain`, `training-recipe`,
    * or `memory-shard` manifest using Ed25519 (`eddsa-jcs-2022`).
    */
-  router.post("/federated/sign-manifest", requireAuth, (req: Request, res: Response) => {
+  router.post("/federated/sign-manifest", requireAdmin, (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as {
         manifest?: (Omit<DatasetManifestPayload, "datasetKind"> & { datasetKind: ExtendedDatasetKind }) | undefined;
@@ -267,7 +267,7 @@ export function createFederationAndLeaderboardsRouter(ctx: MemoryRouterContext):
    * Records a signed `FederatedVerificationAttestation` from an independent peer node and
    * increments `independentReproductions` for the target release / manifest.
    */
-  router.post("/federated/attest", requireAuth, (req: Request, res: Response) => {
+  router.post("/federated/attest", requireAdmin, (req: Request, res: Response) => {
     try {
       const rawBody = (req.body ?? {}) as {
         attestation?: Partial<FederatedVerificationAttestation> | undefined;

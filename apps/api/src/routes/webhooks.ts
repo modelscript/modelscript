@@ -15,15 +15,38 @@ import {
 import type { LibraryStorage } from "../storage.js";
 import { isPublicDbModeEnabled } from "../util/public-db-mode.js";
 
+const DELIVERY_DEDUP_TTL_MS = 15 * 60 * 1000;
+const DELIVERY_DEDUP_MAX_SIZE = 10_000;
+
+function timingSafeStringMatch(a: string, b: string): boolean {
+  if (Buffer.byteLength(a, "utf-8") !== Buffer.byteLength(b, "utf-8")) {
+    return false;
+  }
+  const bufA = Buffer.from(a, "utf-8");
+  const bufB = Buffer.from(b, "utf-8");
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function validateSafeExternalHttpUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 function verifyGitHubSignature(secret: string, signature: string | undefined, payload: string): boolean {
   if (!signature) return false;
   try {
     const hmac = crypto.createHmac("sha256", secret).update(payload).digest("hex");
     const expected = `sha256=${hmac}`;
-    const sigBuf = Buffer.from(signature, "utf-8");
-    const expBuf = Buffer.from(expected, "utf-8");
-    if (sigBuf.length !== expBuf.length) return false;
-    return crypto.timingSafeEqual(sigBuf, expBuf);
+    return timingSafeStringMatch(signature, expected);
   } catch {
     return false;
   }
@@ -31,6 +54,32 @@ function verifyGitHubSignature(secret: string, signature: string | undefined, pa
 
 export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, storage?: LibraryStorage): Router {
   const router = createRouter();
+  const seenDeliveries = new Map<string, number>();
+
+  const isDuplicateDelivery = (dedupKey: string): boolean => {
+    const now = Date.now();
+    const prev = seenDeliveries.get(dedupKey);
+    if (prev !== undefined && now - prev < DELIVERY_DEDUP_TTL_MS) {
+      return true;
+    }
+    if (prev !== undefined) {
+      seenDeliveries.delete(dedupKey);
+    }
+    if (seenDeliveries.size >= DELIVERY_DEDUP_MAX_SIZE) {
+      for (const [k, ts] of seenDeliveries) {
+        if (now - ts >= DELIVERY_DEDUP_TTL_MS) {
+          seenDeliveries.delete(k);
+        }
+      }
+      while (seenDeliveries.size >= DELIVERY_DEDUP_MAX_SIZE) {
+        const oldest = seenDeliveries.keys().next().value;
+        if (oldest === undefined) break;
+        seenDeliveries.delete(oldest);
+      }
+    }
+    seenDeliveries.set(dedupKey, now);
+    return false;
+  };
 
   router.use((_req, res, next) => {
     if (isPublicDbModeEnabled()) {
@@ -54,17 +103,21 @@ export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, s
     }
     if (expectedSecret) {
       const providedSecret =
-        (req.headers["x-webhook-secret"] as string) ||
-        (req.headers["authorization"]?.replace(/^Bearer\s+/i, "") as string) ||
-        (req.query["secret"] as string);
-      if (
-        !providedSecret ||
-        providedSecret.length !== expectedSecret.length ||
-        !crypto.timingSafeEqual(Buffer.from(providedSecret, "utf-8"), Buffer.from(expectedSecret, "utf-8"))
-      ) {
+        (req.headers["x-webhook-secret"] as string | undefined) ||
+        (req.headers["authorization"]?.replace(/^Bearer\s+/i, "") as string | undefined) ||
+        (process.env["NODE_ENV"] === "production" ? undefined : (req.query["secret"] as string | undefined));
+      if (!providedSecret || !timingSafeStringMatch(providedSecret, expectedSecret)) {
         res.status(401).json({ error: "Invalid webhook secret" });
         return;
       }
+    }
+
+    const jiraDeliveryId =
+      (req.headers["x-atlassian-webhook-identifier"] as string | undefined) ||
+      (req.headers["x-webhook-delivery"] as string | undefined);
+    if (jiraDeliveryId && jiraDeliveryId.trim() && isDuplicateDelivery(`jira:${jiraDeliveryId.trim()}`)) {
+      res.status(200).json({ success: true, duplicate: true, message: "Duplicate Jira webhook delivery ignored" });
+      return;
     }
 
     // 2. Identify target Space
@@ -130,7 +183,7 @@ export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, s
     const jiraBase =
       String(req.query["jiraBaseUrl"] || "").replace(/\/+$/, "") ||
       (issueRaw["self"] ? String(issueRaw["self"]).replace(/\/rest\/api\/.*$/, "") : "");
-    const browseUrl = jiraBase ? `${jiraBase}/browse/${key}` : null;
+    const browseUrl = jiraBase ? validateSafeExternalHttpUrl(`${jiraBase}/browse/${encodeURIComponent(key)}`) : null;
     const updatedAt = String(fields["updated"] || new Date().toISOString());
 
     if (webhookEvent === "jira:issue_deleted") {
@@ -238,12 +291,6 @@ export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, s
       : JSON.stringify(req.body);
 
     let authenticatedWebhook = null;
-    const timingSafeStringMatch = (a: string, b: string): boolean => {
-      const bufA = Buffer.from(a, "utf-8");
-      const bufB = Buffer.from(b, "utf-8");
-      if (bufA.length !== bufB.length) return false;
-      return crypto.timingSafeEqual(bufA, bufB);
-    };
 
     for (const wh of matchingWebhooks) {
       if (provider === "github") {
@@ -279,6 +326,24 @@ export function webhooksRouter(database: LibraryDatabase, jobQueue?: JobQueue, s
       });
       res.status(401).json({ error: "Invalid webhook signature or secret token" });
       return;
+    }
+
+    const deliveryHeader =
+      (req.headers["x-github-delivery"] as string | undefined) ||
+      (req.headers["x-gitlab-event-uuid"] as string | undefined) ||
+      (req.headers["x-gitlab-delivery"] as string | undefined) ||
+      (req.headers["x-webhook-delivery"] as string | undefined);
+    if (deliveryHeader && deliveryHeader.trim()) {
+      const dedupKey = `${provider}:${authenticatedWebhook.id}:${deliveryHeader.trim()}`;
+      if (isDuplicateDelivery(dedupKey)) {
+        res.status(200).json({
+          success: true,
+          duplicate: true,
+          provider,
+          message: "Duplicate webhook delivery ignored",
+        });
+        return;
+      }
     }
 
     // 4. Extract Event and Tag

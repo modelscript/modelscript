@@ -9,7 +9,7 @@ import { getNodeType, getNodeFlags, getNodeByteLength, setNodeFlags, setNodePadd
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength } from "../../parser";
 import { TOKEN_EOF, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, prod_lengths, MAX_PARALLEL_HEADS, INFINITE_COST, LOOP_MULTIPLIER_LIMIT, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, lrStackDepth, MODE_LR, currentParserMode, debugLog, pushDiagnostic, getExpectedTokensForState, commitDiagnostics, globalLoopIterations, MAX_TERMINAL_ID, isReachableZeroDist, lookupGoto, configEnableBranchA1, configEnableBranchB, configEnableBranchC } from "../engine";
 import { recoverStackSummary, recoverSkipToken, recoverMissingToken, findShiftTarget, tryLocalAStarRepair } from "../recovery";
-import { g_counter_peak_active_heads, findActionEntry, resetFrontierLexMemo, stateCanAccept, getFrontierToken, invokeLexer, g_skipPos, g_skipPad, skipExtraTokens, restoreLexerState, g_reduceLookahead, updateExpectedTokens, furthestDyingPos, bestDyingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode } from "./loop-actions";
+import { g_counter_peak_active_heads, lookupActionTagged, resetFrontierLexMemo, stateCanAccept, getFrontierToken, invokeLexer, g_skipPos, g_skipPad, skipExtraTokens, restoreLexerState, g_reduceLookahead, updateExpectedTokens, furthestDyingPos, bestDyingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode } from "./loop-actions";
 import { cloneNodeShallow, getRightmostLeafSpan } from "./loop-tree";
 import { concatLists } from "./loop-lists";
 import { g_oldTree, g_editStart, g_editOldEnd, mapNewPosToOldPos, findReusableNode, reuseLookaheadMatches, advanceGlobalCursorTo } from "./loop-incremental";
@@ -358,12 +358,14 @@ export function advanceGLR(): void {
         let actionOffset = action_offsets[head.state];
         if (actionOffset < 0 || actionOffset >= action_data.length) break;
 
-        let matchIdx = findActionEntry(head.state, tok);
-        let foundTok = false;
+        let tag = lookupActionTagged(head.state, tok);
+        let foundTok = tag != -1;
         let actOffsetInActions = -1;
         let totalActionsForSym = 0;
-        if (matchIdx != -1) {
-          foundTok = true;
+        if (tag >= 0) {
+          totalActionsForSym = 1;
+        } else if (tag <= -2) {
+          let matchIdx = -(tag + 2);
           totalActionsForSym = action_data[matchIdx + 1];
           actOffsetInActions = matchIdx + 2;
         }
@@ -428,8 +430,8 @@ export function advanceGLR(): void {
         }
 
         if (totalActionsForSym == 1) {
-          let aType = action_data[actOffsetInActions];
-          let aTarget = action_data[actOffsetInActions + 1];
+          let aType = tag >= 0 ? (tag >> 14) : action_data[actOffsetInActions];
+          let aTarget = tag >= 0 ? (tag & 0x3fff) : action_data[actOffsetInActions + 1];
           if (aType == ACTION_ACCEPT) {
             processAcceptAction(head);
             didAct = true;

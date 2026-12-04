@@ -62,6 +62,10 @@ export class LocalGitProvider implements IGitProvider {
   private readonly mergeRequestsByProject = new Map<string, GitMergeRequestItem[]>();
 
   private async resolveHostedBareRepoPath(idOrUrl: string): Promise<string | null> {
+    if (path.isAbsolute(idOrUrl) || /^[a-zA-Z]:[\\/]/.test(idOrUrl.trim())) {
+      return null;
+    }
+
     const candidateDirs: string[] = [];
     if (process.env["GIT_REPOS_DIR"]) {
       candidateDirs.push(path.resolve(process.env["GIT_REPOS_DIR"]));
@@ -70,35 +74,21 @@ export class LocalGitProvider implements IGitProvider {
     candidateDirs.push(path.resolve(import.meta.dirname, "../../../../data/git-repos"));
     candidateDirs.push(path.resolve(import.meta.dirname, "../../data/git-repos"));
 
-    if (path.isAbsolute(idOrUrl)) {
-      const resolved = path.resolve(idOrUrl);
-      for (const reposDir of candidateDirs) {
-        const allowedPrefix = reposDir + path.sep;
-        if (!resolved.startsWith(allowedPrefix)) {
-          continue;
-        }
-        try {
-          await fs.access(resolved);
-          return resolved;
-        } catch {
-          // Try next candidate directory
-        }
-      }
-      return null;
-    }
-
     const trimmed = trimSlashes(idOrUrl.trim());
     const parts = trimmed.split("/");
     if (parts.length === 2 && parts[0] && parts[1] && !parts[0].includes("..") && !parts[1].includes("..")) {
-      const cleanNs = parts[0].replace(/[^a-zA-Z0-9_.-]/g, "");
-      const cleanProj = parts[1].replace(/\.git$/i, "").replace(/[^a-zA-Z0-9_.-]/g, "");
-      if (cleanNs && cleanProj) {
+      const rawNs = parts[0];
+      const rawProj = parts[1].replace(/\.git$/i, "");
+      if (/^[a-zA-Z0-9_.-]+$/.test(rawNs) && /^[a-zA-Z0-9_.-]+$/.test(rawProj)) {
         for (const reposDir of candidateDirs) {
-          const candidate = path.resolve(reposDir, cleanNs, `${cleanProj}.git`);
+          const candidate = path.resolve(reposDir, rawNs, `${rawProj}.git`);
           if (!candidate.startsWith(reposDir + path.sep)) continue;
           try {
-            await fs.access(candidate);
-            return candidate;
+            const realBase = await fs.realpath(reposDir);
+            const realCandidate = await fs.realpath(candidate);
+            if (!realCandidate.startsWith(realBase + path.sep)) continue;
+            await fs.access(realCandidate);
+            return realCandidate;
           } catch {
             // Try next candidate directory
           }
@@ -111,6 +101,9 @@ export class LocalGitProvider implements IGitProvider {
   private async getRepoPath(url: string): Promise<string> {
     if (!url || typeof url !== "string" || url.startsWith("-") || hasControlChar(url)) {
       throw new Error("Invalid git repository URL");
+    }
+    if (path.isAbsolute(url) || /^[a-zA-Z]:[\\/]/.test(url.trim())) {
+      throw new Error("Absolute repository paths are not permitted");
     }
 
     const hostedBarePath = await this.resolveHostedBareRepoPath(url);

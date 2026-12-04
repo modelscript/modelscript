@@ -573,7 +573,10 @@ export const IdeWorkspacePage: React.FC = () => {
 
   usePageTitle(hasSpecificHandoff ? `${displayTitle} — Studio` : "Studio");
 
-  const workbenchUrl = useMemo(() => `/vscode/workbench${folderHash}`, [folderHash]);
+  const workbenchUrl = useMemo(
+    () => `/vscode/workbench?theme=${encodeURIComponent(theme)}${folderHash}`,
+    [folderHash, theme],
+  );
 
   // When navigated to /studio with a package handoff hash, redirect directly to the VS Code Web workbench
   useEffect(() => {
@@ -775,11 +778,26 @@ export const IdeWorkspacePage: React.FC = () => {
   }, [broadcastSyncState, navigate, openComposeWithEnrichedPayload]);
 
   const handleLaunchVsCodeUrl = (url: string) => {
-    const newWin = window.open(url, "_blank");
+    let targetUrl = url;
+    if (url.includes("/vscode/workbench") && !/[?&]theme=/.test(url)) {
+      const hashIdx = url.indexOf("#");
+      const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+      const hash = hashIdx >= 0 ? url.slice(hashIdx) : "";
+      const sep = base.includes("?") ? "&" : "?";
+      targetUrl = `${base}${sep}theme=${encodeURIComponent(theme)}${hash}`;
+    }
+    const newWin = window.open(targetUrl, "_blank");
     const syncToWin = () => {
       if (newWin && !newWin.closed) {
         try {
-          const targetOrigin = new URL(url, window.location.origin).origin;
+          const targetOrigin = new URL(targetUrl, window.location.origin).origin;
+          newWin.postMessage(
+            {
+              type: "MODELSCRIPT_THEME_SYNC",
+              theme: theme === "dark" ? "night" : "day",
+            },
+            targetOrigin,
+          );
           if (user) {
             newWin.postMessage(
               {
@@ -850,7 +868,7 @@ export const IdeWorkspacePage: React.FC = () => {
   };
 
   const handleOpenBlankWorkspace = () => {
-    handleLaunchVsCodeUrl("/vscode/workbench#memfs:empty");
+    handleLaunchVsCodeUrl(`/vscode/workbench?theme=${encodeURIComponent(theme)}#memfs:empty`);
   };
 
   const handleOwnerChange = (val: string) => {

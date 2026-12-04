@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { onMounted, ref } from "vue";
+import { useData } from "vitepress";
+import { computed, onMounted, ref } from "vue";
+import { isModelScriptPlatformUrl, type ThemeMode, withThemeParam } from "./url-theme";
+
+export { isModelScriptPlatformUrl, withThemeParam, type ThemeMode };
+
+/**
+ * Returns the active VitePress theme (`"dark"` or `"light"`).
+ */
+export function useThemeMode() {
+  const { isDark } = useData();
+  return computed<ThemeMode>(() => (isDark.value ? "dark" : "light"));
+}
 
 /**
  * Returns the active origin for the ModelScript platform.
@@ -35,8 +47,9 @@ export function useNetworkOrigin() {
  * does not collide with VitePress and auth/feed chrome stays hidden.
  */
 export function useWorkbenchUrls() {
-  const editorUrl = ref("https://modelscript.net/editor");
-  const studioUrl = ref("https://modelscript.net/studio");
+  const themeMode = useThemeMode();
+  const rawEditorUrl = ref("https://modelscript.net/editor");
+  const rawStudioUrl = ref("https://modelscript.net/studio");
 
   onMounted(() => {
     if (typeof window !== "undefined") {
@@ -45,17 +58,20 @@ export function useWorkbenchUrls() {
       if (isLocalHost) {
         const targetPort =
           port && port !== "5173" && port !== "4173" && port !== "5174" && port !== "4174" ? port : "3000";
-        editorUrl.value = `${protocol}//${hostname}:${targetPort}/editor?standalone=1`;
-        studioUrl.value =
+        rawEditorUrl.value = `${protocol}//${hostname}:${targetPort}/editor?standalone=1`;
+        rawStudioUrl.value =
           port === "5173" || port === "4173"
             ? "/vscode/workbench#memfs:empty"
             : `${protocol}//${hostname}:${targetPort}/studio`;
       } else if ((hostname === "docs.localhost" || hostname === "blog.localhost") && !port) {
-        editorUrl.value = `${protocol}//localhost/editor`;
-        studioUrl.value = `${protocol}//localhost/studio`;
+        rawEditorUrl.value = `${protocol}//localhost/editor`;
+        rawStudioUrl.value = `${protocol}//localhost/studio`;
       }
     }
   });
+
+  const editorUrl = computed(() => withThemeParam(rawEditorUrl.value, themeMode.value));
+  const studioUrl = computed(() => withThemeParam(rawStudioUrl.value, themeMode.value));
 
   return { editorUrl, studioUrl };
 }

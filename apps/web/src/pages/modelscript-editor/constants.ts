@@ -444,6 +444,346 @@ end Untitled;
 
 export const HERO_EXAMPLES: HeroExample[] = [
   {
+    id: "robotic-arm-multibody",
+    title: "3-DOF Robotic Arm Packing Cell",
+    category: "MultiBody Robotics",
+    domain: "Mechanics & MultiBody",
+    description:
+      "Closed-loop 3-DOF articulated robotic arm with PID servo drives, conveyor indexing, and live 3D pick-and-place animation.",
+    tags: ["VR", "3D", "Modelica", "MultiBody", "Robotics", "PID", "Control"],
+    lang: "modelica",
+    activeFile: "RoboticArmMultiBody.mo",
+    code: `model RoboticArmMultiBody "3-DOF articulated robotic arm picking soda cans from a conveyor into a packing box"
+  import SI = Modelica.Units.SI;
+
+  parameter Real H_base = 0.35 "Pedestal height above floor [m]";
+  parameter Real L1 = 0.55 "Upper arm link length [m]";
+  parameter Real L2 = 0.45 "Forearm link length [m]";
+  parameter Real L_tcp = 0.16 "Wrist-to-gripper-jaw reach [m]";
+  parameter SI.Inertia J0 = 0.16 "Base slew yaw inertia [kg.m2]";
+  parameter SI.Inertia J1 = 0.14 "Shoulder joint inertia [kg.m2]";
+  parameter SI.Inertia J2 = 0.08 "Elbow joint inertia [kg.m2]";
+  constant Real pi = 3.141592653589793 "Ratio of circumference to diameter";
+
+  Real tau(start = 0.0) "Local 2-second pick-and-place cycle time [s]";
+  Real q0Box(start = 1.401) "Target box slot yaw angle [rad]";
+  Real tcpX(start = 0.709) "Gripper jaw center X [m]";
+  Real tcpY(start = 0.969) "Gripper jaw center Y [m]";
+  Real tcpZ(start = 0.0) "Gripper jaw center Z [m]";
+  Real beltAdvance1(start = 0.0) "Conveyor feed advance for wave 1 [m]";
+  Real beltAdvance2(start = 0.0) "Conveyor feed advance for wave 2 [m]";
+  Real can1X(start = 0.65) "Can 1 X position [m]";
+  Real can1Y(start = 0.28) "Can 1 Y position [m]";
+  Real can1Z(start = 0.0) "Can 1 Z position [m]";
+  Real can2X(start = 0.65) "Can 2 X position [m]";
+  Real can2Y(start = 0.28) "Can 2 Y position [m]";
+  Real can2Z(start = -0.32) "Can 2 Z position [m]";
+  Real can3X(start = 0.65) "Can 3 X position [m]";
+  Real can3Y(start = 0.28) "Can 3 Y position [m]";
+  Real can3Z(start = -0.64) "Can 3 Z position [m]";
+
+  Modelica.Blocks.Sources.RealExpression yawCmd(
+    y = if tau < 0.70 then 0.0
+        elseif tau < 1.15 then q0Box * 0.5 * (1.0 - cos(pi * (tau - 0.70) / 0.45))
+        elseif tau < 1.75 then q0Box
+        else q0Box * 0.5 * (1.0 + cos(pi * (tau - 1.75) / 0.25))) "Base slew pick-to-box yaw target [rad]"
+    annotation(Placement(transformation(extent={{-160,65},{-140,85}})));
+
+  Modelica.Blocks.Sources.RealExpression shoulderCmd(
+    y = if tau < 0.30 then 1.38 - 0.31 * 0.5 * (1.0 - cos(pi * tau / 0.30))
+        elseif tau < 0.45 then 1.07
+        elseif tau < 0.70 then 1.07 + 0.31 * 0.5 * (1.0 - cos(pi * (tau - 0.45) / 0.25))
+        elseif tau < 1.15 then 1.38
+        elseif tau < 1.40 then 1.38 - 0.43 * 0.5 * (1.0 - cos(pi * (tau - 1.15) / 0.25))
+        elseif tau < 1.55 then 0.95
+        elseif tau < 1.75 then 0.95 + 0.43 * 0.5 * (1.0 - cos(pi * (tau - 1.55) / 0.20))
+        else 1.38) "Shoulder pitch pick-and-place profile [rad]"
+    annotation(Placement(transformation(extent={{-160,-10},{-140,10}})));
+
+  Modelica.Blocks.Sources.RealExpression elbowCmd(
+    y = if tau < 0.30 then -1.25 - 0.66 * 0.5 * (1.0 - cos(pi * tau / 0.30))
+        elseif tau < 0.45 then -1.91
+        elseif tau < 0.70 then -1.91 + 0.66 * 0.5 * (1.0 - cos(pi * (tau - 0.45) / 0.25))
+        elseif tau < 1.15 then -1.25
+        elseif tau < 1.40 then -1.25 - 0.64 * 0.5 * (1.0 - cos(pi * (tau - 1.15) / 0.25))
+        elseif tau < 1.55 then -1.89
+        elseif tau < 1.75 then -1.89 + 0.64 * 0.5 * (1.0 - cos(pi * (tau - 1.55) / 0.20))
+        else -1.25) "Elbow pitch reach-and-fold profile [rad]"
+    annotation(Placement(transformation(extent={{-160,-85},{-140,-65}})));
+
+  Modelica.Blocks.Math.Feedback yawFb "Base slew error junction"
+    annotation(Placement(transformation(extent={{-124,67},{-108,83}})));
+  Modelica.Blocks.Math.Feedback shoulderFb "Shoulder pitch error junction"
+    annotation(Placement(transformation(extent={{-124,-8},{-108,8}})));
+  Modelica.Blocks.Math.Feedback elbowFb "Elbow pitch error junction"
+    annotation(Placement(transformation(extent={{-124,-83},{-108,-67}})));
+
+  Modelica.Blocks.Continuous.PID yawPid(
+    k = 32.0,
+    Ti = 0.45,
+    Td = 0.14,
+    Nd = 4.0) "Base yaw servo controller"
+    annotation(Placement(transformation(extent={{-95,65},{-75,85}})));
+
+  Modelica.Blocks.Continuous.PID shoulderPid(
+    k = 28.0,
+    Ti = 0.45,
+    Td = 0.12,
+    Nd = 4.0) "Shoulder servo controller"
+    annotation(Placement(transformation(extent={{-95,-10},{-75,10}})));
+
+  Modelica.Blocks.Continuous.PID elbowPid(
+    k = 14.0,
+    Ti = 0.45,
+    Td = 0.10,
+    Nd = 3.5) "Elbow servo controller"
+    annotation(Placement(transformation(extent={{-95,-85},{-75,-65}})));
+
+  Modelica.Mechanics.Rotational.Sources.Torque yawDrive "Base slew motor torque"
+    annotation(Placement(transformation(extent={{-50,65},{-30,85}})));
+  Modelica.Mechanics.Rotational.Sources.Torque shoulderDrive "Shoulder actuator torque"
+    annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
+  Modelica.Mechanics.Rotational.Sources.Torque elbowDrive "Elbow actuator torque"
+    annotation(Placement(transformation(extent={{-50,-85},{-30,-65}})));
+
+  Modelica.Mechanics.Rotational.Components.Inertia yawJoint(
+    J = J0,
+    phi(start = 0.0, fixed = true),
+    w(start = 0.0, fixed = true)) "Base slew rotary inertia"
+    annotation(Placement(transformation(extent={{0,65},{20,85}})));
+  Modelica.Mechanics.Rotational.Components.Damper yawDamper(d = 0.9) "Slew bearing damping"
+    annotation(Placement(transformation(extent={{0,96},{20,114}})));
+  Modelica.Mechanics.Rotational.Components.Fixed yawMount "Base pedestal stator"
+    annotation(Placement(transformation(extent={{45,96},{65,114}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor yawEnc "Base yaw encoder"
+    annotation(Placement(transformation(extent={{50,65},{70,85}})));
+
+  Modelica.Mechanics.Rotational.Components.Inertia shoulderJoint(
+    J = J1,
+    phi(start = 1.38, fixed = true),
+    w(start = 0.0, fixed = true)) "Shoulder joint inertia"
+    annotation(Placement(transformation(extent={{0,-10},{20,10}})));
+  Modelica.Mechanics.Rotational.Components.Damper shoulderDamper(d = 0.85) "Shoulder viscous damping"
+    annotation(Placement(transformation(extent={{0,21},{20,39}})));
+  Modelica.Mechanics.Rotational.Components.Fixed shoulderMount "Shoulder stator housing"
+    annotation(Placement(transformation(extent={{45,21},{65,39}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
+    annotation(Placement(transformation(extent={{50,-10},{70,10}})));
+
+  Modelica.Mechanics.Rotational.Components.Inertia elbowJoint(
+    J = J2,
+    phi(start = -1.25, fixed = true),
+    w(start = 0.0, fixed = true)) "Elbow joint inertia"
+    annotation(Placement(transformation(extent={{0,-85},{20,-65}})));
+  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.65) "Elbow viscous damping"
+    annotation(Placement(transformation(extent={{0,-54},{20,-36}})));
+  Modelica.Mechanics.Rotational.Components.Fixed elbowMount "Elbow housing reference"
+    annotation(Placement(transformation(extent={{45,-54},{65,-36}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor elbowEnc "Elbow encoder"
+    annotation(Placement(transformation(extent={{50,-85},{70,-65}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape baseFlange(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/base_flange.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {1, 0, 0},
+    length = H_base, width = H_base, height = H_base,
+    color = {220, 62, 6}) "Bolted floor mounting flange"
+    annotation(Placement(transformation(extent={{104,86},{122,104}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape slewRing(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/slew_ring.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {cos(yawJoint.phi), 0.0, sin(yawJoint.phi)},
+    length = H_base, width = H_base, height = H_base,
+    color = {20, 22, 26}) "Slew bearing collar & servo motor"
+    annotation(Placement(transformation(extent={{104,56},{122,74}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderTurret(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/shoulder_turret.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {cos(yawJoint.phi), 0.0, sin(yawJoint.phi)},
+    length = H_base, width = H_base, height = H_base,
+    color = {220, 62, 6}) "Rotating shoulder turret housing"
+    annotation(Placement(transformation(extent={{104,26},{122,44}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape upperArm(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/upper_arm.obj",
+    r = {0.0, H_base, 0.0},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi), sin(shoulderJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi), cos(shoulderJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi)},
+    length = L1, width = L1, height = L1,
+    color = {220, 62, 6}) "Sculpted upper arm casting"
+    annotation(Placement(transformation(extent={{104,-4},{122,14}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowMotor(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/elbow_motor.obj",
+    r = {L1 * cos(shoulderJoint.phi) * cos(yawJoint.phi), H_base + L1 * sin(shoulderJoint.phi), L1 * cos(shoulderJoint.phi) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi), sin(shoulderJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi), cos(shoulderJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi)},
+    length = L2, width = L2, height = L2,
+    color = {20, 22, 26}) "Elbow servo drive & seal cap"
+    annotation(Placement(transformation(extent={{104,-34},{122,-16}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape forearm(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/forearm.obj",
+    r = {L1 * cos(shoulderJoint.phi) * cos(yawJoint.phi), H_base + L1 * sin(shoulderJoint.phi), L1 * cos(shoulderJoint.phi) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi)},
+    length = L2, width = L2, height = L2,
+    color = {220, 62, 6}) "Forearm & wrist actuator housing"
+    annotation(Placement(transformation(extent={{104,-64},{122,-46}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape gripper(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/gripper.obj",
+    r = {(L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi)) * cos(yawJoint.phi),
+         H_base + L1 * sin(shoulderJoint.phi) + L2 * sin(shoulderJoint.phi + elbowJoint.phi),
+         (L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi)) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi)},
+    length = 0.20, width = 0.20, height = 0.20,
+    color = {20, 22, 26}) "Parallel jaw end-effector gripper"
+    annotation(Placement(transformation(extent={{104,-94},{122,-76}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape conveyorFrame(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor.obj",
+    r = {0.65, 0.0, 0.0},
+    lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {175, 182, 192}) "Soda line extruded conveyor frame"
+    annotation(Placement(transformation(extent={{136,86},{154,104}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape conveyorBelt(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor_belt.obj",
+    r = {0.65, 0.0, 0.0},
+    lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {32, 36, 42}) "Conveyor belt deck"
+    annotation(Placement(transformation(extent={{136,56},{154,74}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape packingStand(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/packing_stand.obj",
+    r = {0.0, 0.0, 0.65},
+    lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {44, 50, 58}) "Packing carton station table"
+    annotation(Placement(transformation(extent={{136,26},{154,44}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape packingBox(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/packing_box.obj",
+    r = {0.0, 0.0, 0.65},
+    lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {194, 152, 102}) "Open-top corrugated packing box"
+    annotation(Placement(transformation(extent={{136,-4},{154,14}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan1(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can1X, can1Y, can1Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 1 (slot +X)"
+    annotation(Placement(transformation(extent={{136,-34},{154,-16}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan2(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can2X, can2Y, can2Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 2 (center slot)"
+    annotation(Placement(transformation(extent={{136,-64},{154,-46}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan3(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can3X, can3Y, can3Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 3 (slot -X)"
+    annotation(Placement(transformation(extent={{136,-94},{154,-76}})));
+
+equation
+  tau = if time < 2.0 then time elseif time < 4.0 then time - 2.0 else time - 4.0;
+  q0Box = if time < 2.0 then 1.401 elseif time < 4.0 then 1.571 else 1.741;
+
+  tcpX = (L1 * cos(shoulderJoint.phi) + (L2 + L_tcp) * cos(shoulderJoint.phi + elbowJoint.phi)) * cos(yawJoint.phi);
+  tcpY = H_base + L1 * sin(shoulderJoint.phi) + (L2 + L_tcp) * sin(shoulderJoint.phi + elbowJoint.phi);
+  tcpZ = (L1 * cos(shoulderJoint.phi) + (L2 + L_tcp) * cos(shoulderJoint.phi + elbowJoint.phi)) * sin(yawJoint.phi);
+
+  beltAdvance1 = if time < 0.55 then 0.0 elseif time < 1.85 then 0.32 * 0.5 * (1.0 - cos(pi * (time - 0.55) / 1.30)) else 0.32;
+  beltAdvance2 = if time < 2.55 then 0.0 elseif time < 3.85 then 0.32 * 0.5 * (1.0 - cos(pi * (time - 2.55) / 1.30)) else 0.32;
+
+  can1X = if time < 0.35 then 0.65 elseif time < 1.45 then tcpX else 0.11;
+  can1Y = if time < 0.35 then 0.28 elseif time < 1.45 then tcpY - 0.07 else 0.20;
+  can1Z = if time < 0.35 then 0.00 elseif time < 1.45 then tcpZ else 0.64;
+
+  can2X = if time < 2.35 then 0.65 elseif time < 3.45 then tcpX else 0.00;
+  can2Y = if time < 2.35 then 0.28 elseif time < 3.45 then tcpY - 0.07 else 0.20;
+  can2Z = if time < 2.35 then -0.32 + beltAdvance1 elseif time < 3.45 then tcpZ else 0.65;
+
+  can3X = if time < 4.35 then 0.65 elseif time < 5.45 then tcpX else -0.11;
+  can3Y = if time < 4.35 then 0.28 elseif time < 5.45 then tcpY - 0.07 else 0.20;
+  can3Z = if time < 4.35 then -0.64 + beltAdvance1 + beltAdvance2 elseif time < 5.45 then tcpZ else 0.64;
+
+  connect(yawCmd.y, yawFb.u1)
+    annotation(Line(points={{-139,75},{-125,75}}, color={0,0,127}));
+  connect(yawEnc.phi, yawFb.u2)
+    annotation(Line(points={{71,75},{84,75},{84,48},{-116,48},{-116,66}}, color={0,0,127}));
+  connect(yawFb.y, yawPid.u)
+    annotation(Line(points={{-107,75},{-96,75}}, color={0,0,127}));
+  connect(yawPid.y, yawDrive.tau)
+    annotation(Line(points={{-74,75},{-52,75}}, color={0,0,127}));
+  connect(yawDrive.flange, yawJoint.flange_a)
+    annotation(Line(points={{-30,75},{0,75}}, color={0,0,0}));
+  connect(yawJoint.flange_b, yawEnc.flange)
+    annotation(Line(points={{20,75},{50,75}}, color={0,0,0}));
+  connect(yawJoint.flange_a, yawDamper.flange_a)
+    annotation(Line(points={{0,75},{-10,75},{-10,105},{0,105}}, color={0,0,0}));
+  connect(yawDamper.flange_b, yawMount.flange)
+    annotation(Line(points={{20,105},{45,105}}, color={0,0,0}));
+
+  connect(shoulderCmd.y, shoulderFb.u1)
+    annotation(Line(points={{-139,0},{-125,0}}, color={0,0,127}));
+  connect(shoulderEnc.phi, shoulderFb.u2)
+    annotation(Line(points={{71,0},{84,0},{84,-27},{-116,-27},{-116,-9}}, color={0,0,127}));
+  connect(shoulderFb.y, shoulderPid.u)
+    annotation(Line(points={{-107,0},{-96,0}}, color={0,0,127}));
+  connect(shoulderPid.y, shoulderDrive.tau)
+    annotation(Line(points={{-74,0},{-52,0}}, color={0,0,127}));
+  connect(shoulderDrive.flange, shoulderJoint.flange_a)
+    annotation(Line(points={{-30,0},{0,0}}, color={0,0,0}));
+  connect(shoulderJoint.flange_b, shoulderEnc.flange)
+    annotation(Line(points={{20,0},{50,0}}, color={0,0,0}));
+  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
+    annotation(Line(points={{0,0},{-10,0},{-10,30},{0,30}}, color={0,0,0}));
+  connect(shoulderDamper.flange_b, shoulderMount.flange)
+    annotation(Line(points={{20,30},{45,30}}, color={0,0,0}));
+
+  connect(elbowCmd.y, elbowFb.u1)
+    annotation(Line(points={{-139,-75},{-125,-75}}, color={0,0,127}));
+  connect(elbowEnc.phi, elbowFb.u2)
+    annotation(Line(points={{71,-75},{84,-75},{84,-102},{-116,-102},{-116,-84}}, color={0,0,127}));
+  connect(elbowFb.y, elbowPid.u)
+    annotation(Line(points={{-107,-75},{-96,-75}}, color={0,0,127}));
+  connect(elbowPid.y, elbowDrive.tau)
+    annotation(Line(points={{-74,-75},{-52,-75}}, color={0,0,127}));
+  connect(elbowDrive.flange, elbowJoint.flange_a)
+    annotation(Line(points={{-30,-75},{0,-75}}, color={0,0,0}));
+  connect(elbowJoint.flange_b, elbowEnc.flange)
+    annotation(Line(points={{20,-75},{50,-75}}, color={0,0,0}));
+  connect(elbowJoint.flange_a, elbowDamper.flange_a)
+    annotation(Line(points={{0,-75},{-10,-75},{-10,-45},{0,-45}}, color={0,0,0}));
+  connect(elbowDamper.flange_b, elbowMount.flange)
+    annotation(Line(points={{20,-45},{45,-45}}, color={0,0,0}));
+
+  annotation(
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-170,-116},{164,122}})),
+    experiment(StartTime = 0.0, StopTime = 6.0, Interval = 0.02),
+    uses(Modelica(version = "4.1.0")));
+end RoboticArmMultiBody;`,
+  },
+  {
     id: "rlc-circuit",
     title: "RLC Resonant Circuit",
     category: "Electrical",

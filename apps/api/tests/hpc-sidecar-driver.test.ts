@@ -62,6 +62,7 @@ test("Simulation Sandbox Sidecar Server & SidecarDriver", async (t) => {
     scratchRoot,
     maxConcurrentJobs: 2,
     defaultMaxWallClockSeconds: 30,
+    allowedCommands: [process.execPath],
   });
 
   t.after(async () => {
@@ -69,7 +70,7 @@ test("Simulation Sandbox Sidecar Server & SidecarDriver", async (t) => {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   });
 
-  await t.test("unauthenticated GET /health succeeds and reports activeJobs and scratchRoot", async () => {
+  await t.test("unauthenticated GET /health succeeds and reports activeJobs without leaking scratchRoot", async () => {
     const driver = new SidecarDriver({ baseUrl, token: TEST_TOKEN });
     const health = await driver.healthCheck();
     assert.strictEqual(health.ok, true);
@@ -77,10 +78,10 @@ test("Simulation Sandbox Sidecar Server & SidecarDriver", async (t) => {
 
     const rawRes = await fetch(`${baseUrl}/health`);
     assert.strictEqual(rawRes.status, 200);
-    const body = (await rawRes.json()) as { status: string; activeJobs: number; scratchRoot: string };
+    const body = (await rawRes.json()) as { status: string; activeJobs: number; scratchRoot?: string };
     assert.strictEqual(body.status, "ok");
     assert.strictEqual(body.activeJobs, 0);
-    assert.strictEqual(body.scratchRoot, path.resolve(scratchRoot));
+    assert.strictEqual(body.scratchRoot, undefined);
   });
 
   await t.test("missing or wrong Bearer token returns 401 on authenticated endpoints", async () => {

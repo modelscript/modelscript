@@ -9,6 +9,49 @@ import yauzl from "yauzl";
 const MAX_ZIP_ENTRIES = 50_000;
 const MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 500 * 1024 * 1024; // 500 MB
+const MAX_COMPRESSION_RATIO = 100;
+
+function isUnixSymlinkEntry(entry: yauzl.Entry): boolean {
+  const unixMode = (entry.externalFileAttributes >>> 16) & 0o170000;
+  return unixMode === 0o120000;
+}
+
+function validateEntryCompression(entry: yauzl.Entry, actualUncompressed?: number): Error | null {
+  const uncompressed = actualUncompressed ?? entry.uncompressedSize;
+  if (uncompressed > MAX_SINGLE_FILE_BYTES) {
+    return new Error(`Zip entry "${entry.fileName}" exceeds maximum single-file size`);
+  }
+  if (uncompressed > 0) {
+    if (entry.compressedSize === 0 || uncompressed / entry.compressedSize > MAX_COMPRESSION_RATIO) {
+      return new Error(`Zip entry "${entry.fileName}" exceeds maximum compression ratio (${MAX_COMPRESSION_RATIO}x)`);
+    }
+  }
+  return null;
+}
+
+function isWithinRealDir(realBaseDir: string, candidatePath: string): boolean {
+  const baseWithSep = realBaseDir.endsWith(path.sep) ? realBaseDir : realBaseDir + path.sep;
+  let probe = candidatePath;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  if (!fs.existsSync(probe)) {
+    return false;
+  }
+  const realProbe = fs.realpathSync(probe);
+  if (realProbe !== realBaseDir && !realProbe.startsWith(baseWithSep)) {
+    return false;
+  }
+  if (fs.existsSync(candidatePath) && fs.lstatSync(candidatePath).isSymbolicLink()) {
+    const realTarget = fs.realpathSync(candidatePath);
+    if (realTarget !== realBaseDir && !realTarget.startsWith(baseWithSep)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /**
  * Extract the content of the root-level package.mo file from a zip buffer.
@@ -19,18 +62,47 @@ const MAX_TOTAL_UNCOMPRESSED_BYTES = 500 * 1024 * 1024; // 500 MB
  */
 export async function extractPackageMoFromZip(buffer: Buffer, preferredName?: string): Promise<string> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error, zipfile?: yauzl.ZipFile) => {
+      if (settled) return;
+      settled = true;
+      try {
+        zipfile?.close();
+      } catch {
+        // Ignore close error
+      }
+      reject(err);
+    };
+
     yauzl.fromBuffer(buffer, { lazyEntries: true }, (err, zipfile) => {
       if (err || !zipfile) {
-        reject(err ?? new Error("Failed to open zip file"));
+        fail(err ?? new Error("Failed to open zip file"));
         return;
       }
 
       let bestMatch: { depth: number; matchesName: boolean; entry: yauzl.Entry } | null = null;
       const cleanPref = preferredName ? preferredName.split("/").pop()!.toLowerCase() : "";
+      let entryCount = 0;
 
       zipfile.readEntry();
 
       zipfile.on("entry", (entry: yauzl.Entry) => {
+        if (settled) return;
+        entryCount++;
+        if (entryCount > MAX_ZIP_ENTRIES) {
+          fail(new Error(`Zip archive exceeds maximum entry count (${MAX_ZIP_ENTRIES})`), zipfile);
+          return;
+        }
+        if (isUnixSymlinkEntry(entry)) {
+          fail(new Error(`Zip entry "${entry.fileName}" is a symbolic link, which is not permitted`), zipfile);
+          return;
+        }
+        const ratioErr = validateEntryCompression(entry);
+        if (ratioErr) {
+          fail(ratioErr, zipfile);
+          return;
+        }
+
         const fileName = entry.fileName;
 
         // Skip directories
@@ -69,15 +141,17 @@ export async function extractPackageMoFromZip(buffer: Buffer, preferredName?: st
       });
 
       zipfile.on("end", () => {
+        if (settled) return;
         if (!bestMatch) {
-          reject(new Error("No package.mo file found in the zip archive"));
+          fail(new Error("No package.mo file found in the zip archive"), zipfile);
           return;
         }
 
+        const matchEntry = bestMatch.entry;
         // Read the best matching entry
-        zipfile.openReadStream(bestMatch.entry, (err, readStream) => {
+        zipfile.openReadStream(matchEntry, (err, readStream) => {
           if (err || !readStream) {
-            reject(err ?? new Error("Failed to read package.mo from zip"));
+            fail(err ?? new Error("Failed to read package.mo from zip"), zipfile);
             return;
           }
 
@@ -85,20 +159,24 @@ export async function extractPackageMoFromZip(buffer: Buffer, preferredName?: st
           let totalRead = 0;
           readStream.on("data", (chunk: Buffer) => {
             totalRead += chunk.length;
-            if (totalRead > MAX_SINGLE_FILE_BYTES) {
-              readStream.destroy(new Error("package.mo exceeds maximum allowed size (50 MB)"));
+            const streamRatioErr = validateEntryCompression(matchEntry, totalRead);
+            if (streamRatioErr) {
+              readStream.destroy(streamRatioErr);
               return;
             }
             chunks.push(chunk);
           });
           readStream.on("end", () => {
-            resolve(Buffer.concat(chunks).toString("utf-8"));
+            if (!settled) {
+              settled = true;
+              resolve(Buffer.concat(chunks).toString("utf-8"));
+            }
           });
-          readStream.on("error", reject);
+          readStream.on("error", (streamErr) => fail(streamErr, zipfile));
         });
       });
 
-      zipfile.on("error", reject);
+      zipfile.on("error", (zipErr) => fail(zipErr, zipfile));
     });
   });
 }
@@ -109,6 +187,9 @@ export async function extractPackageMoFromZip(buffer: Buffer, preferredName?: st
 export async function extractZipToDir(buffer: Buffer, targetDir: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const safeTargetDir = path.resolve(targetDir);
+    fs.mkdirSync(safeTargetDir, { recursive: true });
+    const realTargetDir = fs.realpathSync(safeTargetDir);
+    const realTargetWithSep = realTargetDir.endsWith(path.sep) ? realTargetDir : realTargetDir + path.sep;
     let entryCount = 0;
     let totalBytesWritten = 0;
     let settled = false;
@@ -139,25 +220,52 @@ export async function extractZipToDir(buffer: Buffer, targetDir: string): Promis
           fail(new Error(`Zip archive exceeds maximum entry count (${MAX_ZIP_ENTRIES})`), zipfile);
           return;
         }
+        if (entry.fileName.includes("\0")) {
+          fail(new Error(`Zip Slip path traversal detected: illegal NUL byte in "${entry.fileName}"`), zipfile);
+          return;
+        }
+        if (isUnixSymlinkEntry(entry)) {
+          fail(new Error(`Zip entry "${entry.fileName}" is a symbolic link, which is not permitted`), zipfile);
+          return;
+        }
+        const ratioErr = validateEntryCompression(entry);
+        if (ratioErr) {
+          fail(ratioErr, zipfile);
+          return;
+        }
 
         const entryPath = path.resolve(safeTargetDir, entry.fileName);
         if (!entryPath.startsWith(safeTargetDir + path.sep) && entryPath !== safeTargetDir) {
           fail(new Error(`Zip Slip path traversal detected: illegal entry "${entry.fileName}"`), zipfile);
           return;
         }
+        if (!isWithinRealDir(realTargetDir, entryPath)) {
+          fail(new Error(`Symlink escape detected for zip entry "${entry.fileName}"`), zipfile);
+          return;
+        }
 
         if (entry.fileName.endsWith("/")) {
           fs.mkdirSync(entryPath, { recursive: true });
+          const realDir = fs.realpathSync(entryPath);
+          if (realDir !== realTargetDir && !realDir.startsWith(realTargetWithSep)) {
+            fail(new Error(`Symlink escape detected for zip directory "${entry.fileName}"`), zipfile);
+            return;
+          }
           zipfile.readEntry();
           return;
         }
 
-        if (entry.uncompressedSize > MAX_SINGLE_FILE_BYTES) {
-          fail(new Error(`Zip entry "${entry.fileName}" exceeds maximum single-file size`), zipfile);
+        const parentDir = path.dirname(entryPath);
+        fs.mkdirSync(parentDir, { recursive: true });
+        const realParent = fs.realpathSync(parentDir);
+        if (realParent !== realTargetDir && !realParent.startsWith(realTargetWithSep)) {
+          fail(new Error(`Symlink escape detected for zip entry parent "${entry.fileName}"`), zipfile);
           return;
         }
-
-        fs.mkdirSync(path.dirname(entryPath), { recursive: true });
+        if (fs.existsSync(entryPath) && fs.lstatSync(entryPath).isSymbolicLink()) {
+          fail(new Error(`Refusing to overwrite symbolic link at "${entry.fileName}"`), zipfile);
+          return;
+        }
 
         zipfile.openReadStream(entry, (err, readStream) => {
           if (err || !readStream) {
@@ -170,8 +278,9 @@ export async function extractZipToDir(buffer: Buffer, targetDir: string): Promis
           readStream.on("data", (chunk: Buffer) => {
             entryBytesWritten += chunk.length;
             totalBytesWritten += chunk.length;
-            if (entryBytesWritten > MAX_SINGLE_FILE_BYTES) {
-              readStream.destroy(new Error(`Zip entry "${entry.fileName}" exceeds maximum single-file size`));
+            const streamRatioErr = validateEntryCompression(entry, entryBytesWritten);
+            if (streamRatioErr) {
+              readStream.destroy(streamRatioErr);
               return;
             }
             if (totalBytesWritten > MAX_TOTAL_UNCOMPRESSED_BYTES) {
@@ -235,9 +344,21 @@ export async function extractManifestFromZip(
   options?: { fallbackName?: string | undefined; fallbackVersion?: string | undefined },
 ): Promise<{ type: "json" | "mo"; content: string; format?: string | undefined }> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error, zipfile?: yauzl.ZipFile) => {
+      if (settled) return;
+      settled = true;
+      try {
+        zipfile?.close();
+      } catch {
+        // Ignore close error
+      }
+      reject(err);
+    };
+
     yauzl.fromBuffer(buffer, { lazyEntries: true }, (err, zipfile) => {
       if (err || !zipfile) {
-        reject(err ?? new Error("Failed to open zip file"));
+        fail(err ?? new Error("Failed to open zip file"));
         return;
       }
 
@@ -245,10 +366,33 @@ export async function extractManifestFromZip(
       let bestJson: { depth: number; entry: yauzl.Entry } | null = null;
       let bestMo: { depth: number; entry: yauzl.Entry } | null = null;
       let hasNativeIndicator = false;
+      let entryCount = 0;
+      let totalUncompressedSize = 0;
 
       zipfile.readEntry();
 
       zipfile.on("entry", (entry: yauzl.Entry) => {
+        if (settled) return;
+        entryCount++;
+        if (entryCount > MAX_ZIP_ENTRIES) {
+          fail(new Error(`Zip archive exceeds maximum entry count (${MAX_ZIP_ENTRIES})`), zipfile);
+          return;
+        }
+        if (isUnixSymlinkEntry(entry)) {
+          fail(new Error(`Zip entry "${entry.fileName}" is a symbolic link, which is not permitted`), zipfile);
+          return;
+        }
+        const ratioErr = validateEntryCompression(entry);
+        if (ratioErr) {
+          fail(ratioErr, zipfile);
+          return;
+        }
+        totalUncompressedSize += entry.uncompressedSize;
+        if (totalUncompressedSize > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+          fail(new Error("Zip archive exceeds maximum total uncompressed size (500 MB)"), zipfile);
+          return;
+        }
+
         const fileName = entry.fileName;
         if (fileName.endsWith("/")) {
           zipfile.readEntry();
@@ -286,6 +430,7 @@ export async function extractManifestFromZip(
       });
 
       zipfile.on("end", () => {
+        if (settled) return;
         const target = bestYaml ?? bestJson ?? bestMo;
         if (!target) {
           if (hasNativeIndicator) {
@@ -295,6 +440,7 @@ export async function extractManifestFromZip(
               );
               if (textFiles.size > 0) {
                 const adapted = detectAndAdaptArchiveManifest(textFiles, options);
+                settled = true;
                 resolve({
                   type: "json",
                   content: JSON.stringify(adapted.packageJson, null, 2),
@@ -306,20 +452,22 @@ export async function extractManifestFromZip(
               // Fall through to reject
             }
           }
-          reject(
+          fail(
             new Error(
               "No modelscript.yaml, package.json, modelscript.json, package.mo, or supported native package manifest (.kpar, .fmu, .ssp, .ddp, .aasx, .omex, .reqifz, .slx, package.xml, fpm.toml) found in the zip archive",
             ),
+            zipfile,
           );
           return;
         }
 
         const isYaml = Boolean(bestYaml);
         const manifestType: "json" | "mo" = bestYaml || bestJson ? "json" : "mo";
+        const targetEntry = target.entry;
 
-        zipfile.openReadStream(target.entry, (err, readStream) => {
+        zipfile.openReadStream(targetEntry, (err, readStream) => {
           if (err || !readStream) {
-            reject(err ?? new Error("Failed to read manifest from zip"));
+            fail(err ?? new Error("Failed to read manifest from zip"), zipfile);
             return;
           }
 
@@ -327,30 +475,34 @@ export async function extractManifestFromZip(
           let totalRead = 0;
           readStream.on("data", (chunk: Buffer) => {
             totalRead += chunk.length;
-            if (totalRead > MAX_SINGLE_FILE_BYTES) {
-              readStream.destroy(new Error("Manifest file exceeds maximum allowed size (50 MB)"));
+            const streamRatioErr = validateEntryCompression(targetEntry, totalRead);
+            if (streamRatioErr) {
+              readStream.destroy(streamRatioErr);
               return;
             }
             chunks.push(chunk);
           });
           readStream.on("end", () => {
+            if (settled) return;
             const raw = Buffer.concat(chunks).toString("utf-8");
             if (isYaml) {
               try {
                 const parsed = parseYaml(raw);
+                settled = true;
                 resolve({ type: "json", content: JSON.stringify(parsed ?? {}, null, 2), format: "modelscript.yaml" });
               } catch (yamlErr) {
-                reject(yamlErr);
+                fail(yamlErr instanceof Error ? yamlErr : new Error(String(yamlErr)), zipfile);
               }
               return;
             }
+            settled = true;
             resolve({ type: manifestType, content: raw });
           });
-          readStream.on("error", reject);
+          readStream.on("error", (streamErr) => fail(streamErr, zipfile));
         });
       });
 
-      zipfile.on("error", reject);
+      zipfile.on("error", (zipErr) => fail(zipErr, zipfile));
     });
   });
 }

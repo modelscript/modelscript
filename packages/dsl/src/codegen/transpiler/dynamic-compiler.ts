@@ -2,6 +2,7 @@
 
 import { buildParser, type BuildOptions } from "../../dsl/api.js";
 import type { LanguageOptions } from "../../dsl/language.js";
+import { patchWasmStaticTables } from "../parser/wasm-table-patcher.js";
 
 export interface DynamicCompileOptions extends BuildOptions {
   extensions?: string[] | undefined;
@@ -47,7 +48,7 @@ export async function compileDslToWasm(
   }
 
   // 1. Generate LR tables, recovery sets, Monaco Monarch & TextMate grammars
-  const buildResult = buildParser(langDef, options);
+  const buildResult = buildParser(langDef, { ...options, patchStaticTables: true });
 
   // 2. Prepare Virtual Filesystem Map for in-memory AssemblyScript compilation
   const vfs: Record<string, string> = {};
@@ -131,7 +132,10 @@ export async function compileDslToWasm(
     );
   }
 
-  const wasmBytes = typeof wasmOutput === "string" ? new TextEncoder().encode(wasmOutput) : (wasmOutput as Uint8Array);
+  let wasmBytes = typeof wasmOutput === "string" ? new TextEncoder().encode(wasmOutput) : (wasmOutput as Uint8Array);
+  if (buildResult.staticTablesBlob && buildResult.staticTablesBlob.length > 0) {
+    wasmBytes = patchWasmStaticTables(wasmBytes, buildResult.staticTablesBlob);
+  }
 
   return {
     id,

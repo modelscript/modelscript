@@ -185,7 +185,12 @@ export function checkCollabSessionEntitlement(): EnterpriseEntitlementCheck {
   if (typeof loadedEeModule.verifyEnterpriseCollabSession === "function") {
     return loadedEeModule.verifyEnterpriseCollabSession();
   }
-  return { allowed: true, statusCode: 200 };
+  return {
+    allowed: false,
+    statusCode: 403,
+    code: "EE_VERIFICATION_UNAVAILABLE",
+    reason: "Enterprise collaboration entitlement verification hook is unavailable.",
+  };
 }
 
 /**
@@ -204,21 +209,49 @@ export function checkPrivateVisibilityEntitlement(): EnterpriseEntitlementCheck 
   if (typeof loadedEeModule.verifyPrivateVisibilityEntitlement === "function") {
     return loadedEeModule.verifyPrivateVisibilityEntitlement();
   }
-  return { allowed: true, statusCode: 200 };
+  return {
+    allowed: false,
+    statusCode: 403,
+    code: "EE_VERIFICATION_UNAVAILABLE",
+    reason: "Enterprise private visibility entitlement verification hook is unavailable.",
+  };
 }
 
 /**
  * Returns an Express middleware that applies Enterprise Air-Gap CSP & FERC CEII headers
- * when running in Enterprise Edition (`ee`) mode, or a no-op middleware in Community Edition (`ce`).
+ * when running in Enterprise Edition (`ee`) mode, and applies strict Air-Gap security
+ * headers whenever `AIRGAP_ENFORCED === "true"` regardless of `MSX_EDITION`.
  */
 export function createOptionalEnterpriseHeadersMiddleware(): RequestHandler {
+  const eeAirgapHandler = loadedEeModule ? loadedEeModule.createAirgapSecurityHeadersMiddleware() : null;
   return (req, res, next) => {
-    if (!isEnterpriseEditionActive() || !loadedEeModule) {
-      next();
+    const airgapEnforced = process.env["AIRGAP_ENFORCED"] === "true";
+    if (isEnterpriseEditionActive() && eeAirgapHandler) {
+      eeAirgapHandler(req, res, next);
       return;
     }
-    const handler = loadedEeModule.createAirgapSecurityHeadersMiddleware();
-    handler(req, res, next);
+    if (airgapEnforced) {
+      const isEmbedRoute =
+        req.path === "/embed" ||
+        req.path.startsWith("/embed/") ||
+        req.path === "/static/embed.js" ||
+        req.path === "/api/v1/oembed";
+      const embedFrameAncestors = process.env["EMBED_FRAME_ANCESTORS"] || "*";
+      const frameAncestorsDirective = isEmbedRoute
+        ? `frame-ancestors ${embedFrameAncestors};`
+        : "frame-ancestors 'self';";
+
+      res.header(
+        "Content-Security-Policy",
+        `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; ${frameAncestorsDirective}`,
+      );
+      res.header("X-Permitted-Cross-Domain-Policies", "none");
+      res.header("Cross-Origin-Opener-Policy", "same-origin");
+      if (!isEmbedRoute) {
+        res.header("Cross-Origin-Resource-Policy", "same-origin");
+      }
+    }
+    next();
   };
 }
 

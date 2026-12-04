@@ -206,24 +206,159 @@ export function createCosimWebSocketHandler(
   };
 }
 
+export interface CosimUpgradeAuthResult {
+  ok: boolean;
+  statusCode?: number | undefined;
+  reason?: string | undefined;
+}
+
+export interface AttachCosimWebSocketOptions {
+  /** WebSocket endpoint path (default: "/api/v1/cosim/stream"). */
+  path?: string | undefined;
+  /** Optional explicit allowlist of Origin header values. */
+  allowedOrigins?: string[] | undefined;
+  /** Custom Origin validation callback; returns true to allow upgrade. */
+  validateOrigin?: ((origin: string | undefined, req: IncomingMessage) => boolean) | undefined;
+  /** Optional/required authentication verification callback evaluated on upgrade. */
+  verifyUpgradeAuth?:
+    | ((req: IncomingMessage) => boolean | CosimUpgradeAuthResult | Promise<boolean | CosimUpgradeAuthResult>)
+    | undefined;
+  /** When true, rejects upgrades unless verifyUpgradeAuth is provided and succeeds. */
+  requireAuth?: boolean | undefined;
+}
+
+function isCosimOriginAllowed(req: IncomingMessage, options: AttachCosimWebSocketOptions): boolean {
+  const originHeader = req.headers.origin;
+  if (options.validateOrigin) {
+    return options.validateOrigin(originHeader, req);
+  }
+  const enforceOrigin =
+    process.env["NODE_ENV"] === "production" ||
+    process.env["AIRGAP_ENFORCED"] === "true" ||
+    process.env["ENTERPRISE_APPLIANCE"] === "true" ||
+    Boolean(options.allowedOrigins?.length);
+
+  if (!originHeader || !enforceOrigin) {
+    return true;
+  }
+
+  const allowedOrigins = new Set(
+    [
+      ...(options.allowedOrigins ?? []),
+      process.env["PUBLIC_URL"],
+      ...(process.env["CORS_ALLOWED_ORIGINS"] || "").split(","),
+    ]
+      .map((o) => o?.trim())
+      .filter((o): o is string => Boolean(o)),
+  );
+
+  if (allowedOrigins.has(originHeader)) {
+    return true;
+  }
+  if (req.headers.host) {
+    try {
+      return new URL(originHeader).host === req.headers.host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+function rejectUpgrade(
+  socket: Parameters<WebSocketServer["handleUpgrade"]>[1],
+  statusCode: number,
+  reason: string,
+): void {
+  if (socket.destroyed || !socket.writable) return;
+  const statusText = statusCode === 403 ? "Forbidden" : statusCode === 401 ? "Unauthorized" : "Error";
+  socket.write(
+    `HTTP/1.1 ${statusCode} ${statusText}\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n${reason}\r\n`,
+  );
+  socket.destroy();
+}
+
 /** Attach WebSocket upgrade handler to an HTTP server. */
 export function attachCosimWebSocket(
   server: Server,
   mqttClient: CosimMqttClient | null,
-  path = "/api/v1/cosim/stream",
-): void {
+  optionsOrPath: string | AttachCosimWebSocketOptions = "/api/v1/cosim/stream",
+): WebSocketServer {
+  const options: AttachCosimWebSocketOptions =
+    typeof optionsOrPath === "string" ? { path: optionsOrPath } : (optionsOrPath ?? {});
+  const targetPath = options.path ?? "/api/v1/cosim/stream";
   const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
   const handler = createCosimWebSocketHandler(mqttClient);
 
   server.on("upgrade", (req, socket, head) => {
-    if (req.url?.startsWith(path)) {
+    if (socket.destroyed || !socket.writable) {
+      return;
+    }
+    const pathname = (req.url ?? "").split("?")[0] ?? "";
+    if (pathname !== targetPath && !pathname.startsWith(`${targetPath}/`)) {
+      return;
+    }
+
+    if (!isCosimOriginAllowed(req, options)) {
+      rejectUpgrade(socket, 403, "Cross-Origin WebSocket upgrade forbidden");
+      return;
+    }
+
+    const completeUpgrade = () => {
+      if (socket.destroyed || !socket.writable) return;
       wss.handleUpgrade(req, socket, head, (ws) => {
         handler(ws, req);
       });
-    } else if (!req.url?.startsWith("/api/v1/collab/stream")) {
-      socket.destroy();
+    };
+
+    if (options.verifyUpgradeAuth) {
+      try {
+        const result = options.verifyUpgradeAuth(req);
+        if (result instanceof Promise) {
+          void result
+            .then((resolved) => {
+              if (resolved === true || (typeof resolved === "object" && resolved.ok)) {
+                completeUpgrade();
+              } else {
+                const code = typeof resolved === "object" && resolved.statusCode ? resolved.statusCode : 401;
+                const reason =
+                  typeof resolved === "object" && resolved.reason
+                    ? resolved.reason
+                    : "Authentication required for co-simulation stream";
+                rejectUpgrade(socket, code, reason);
+              }
+            })
+            .catch(() => {
+              rejectUpgrade(socket, 401, "Authentication required for co-simulation stream");
+            });
+          return;
+        }
+        if (result === true || (typeof result === "object" && result.ok)) {
+          completeUpgrade();
+          return;
+        }
+        const code = typeof result === "object" && result.statusCode ? result.statusCode : 401;
+        const reason =
+          typeof result === "object" && result.reason
+            ? result.reason
+            : "Authentication required for co-simulation stream";
+        rejectUpgrade(socket, code, reason);
+        return;
+      } catch {
+        rejectUpgrade(socket, 401, "Authentication required for co-simulation stream");
+        return;
+      }
     }
+
+    if (options.requireAuth) {
+      rejectUpgrade(socket, 401, "Authentication required for co-simulation stream");
+      return;
+    }
+
+    completeUpgrade();
   });
+
+  return wss;
 }
 
 /** Helper to send a typed message. */

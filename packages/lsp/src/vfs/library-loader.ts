@@ -913,7 +913,7 @@ export async function loadDependencyFromRegistry(
 
       if (!cached || !cached.indexJson || !cached.files) {
         const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
-        const res = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`);
+        const res = await fetchWithTimeout(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`, 15_000);
 
         if (!res.ok) {
           // ── Fallback: fetch raw source files and register lazily ──
@@ -923,7 +923,10 @@ export async function loadDependencyFromRegistry(
             `[deps] lsp-bundle not available for ${label} (HTTP ${res.status}), trying /files fallback...`,
           );
 
-          const filesRes = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/files`);
+          const filesRes = await fetchWithTimeout(
+            `${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/files`,
+            15_000,
+          );
           if (!filesRes.ok) {
             throw new Error(
               `Neither lsp-bundle (HTTP ${res.status}) nor /files (HTTP ${filesRes.status}) available for ${label}`,
@@ -957,7 +960,10 @@ export async function loadDependencyFromRegistry(
 
           // Also try to fetch pre-rendered icons for the class tree
           try {
-            const iconsRes = await fetch(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`);
+            const iconsRes = await fetchWithTimeout(
+              `${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/icons`,
+              15_000,
+            );
             if (iconsRes.ok) {
               const iconsData = (await iconsRes.json()) as { icons: Record<string, string> };
               let iconCount = 0;

@@ -326,6 +326,7 @@ export class DistributedCounterBridge {
   private readonly explicitClient?: MinimalRedisClient | undefined;
   private readonly explicitRedisUrl?: string | undefined;
   private cleanupTimer?: NodeJS.Timeout | undefined;
+  private lastFallbackWarnAt = 0;
 
   constructor(options: DistributedCounterBridgeOptions) {
     this.prefix = options.prefix;
@@ -334,6 +335,25 @@ export class DistributedCounterBridge {
     this.explicitClient = options.client;
     this.explicitRedisUrl = options.redisUrl;
     this.cleanupTimer = startExpiringMapCleanup(this.records, options.cleanupIntervalMs ?? 60_000);
+  }
+
+  private warnFallback(operation: string, err?: unknown): void {
+    const now = Date.now();
+    if (now - this.lastFallbackWarnAt < 60_000) {
+      return;
+    }
+    this.lastFallbackWarnAt = now;
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        component: "DistributedCounterBridge",
+        event: "redis_fallback",
+        prefix: this.prefix,
+        operation,
+        error: err instanceof Error ? err.message : err ? String(err) : "redis_unavailable",
+        timestamp: new Date(now).toISOString(),
+      }),
+    );
   }
 
   private resolveClient(): MinimalRedisClient | undefined {
@@ -352,6 +372,44 @@ export class DistributedCounterBridge {
       return undefined;
     }
     return record;
+  }
+
+  public async getAsync(key: string, now = Date.now()): Promise<DistributedCounterRecord | undefined> {
+    const localRecord = this.get(key, now);
+    const client = this.resolveClient();
+    if (!client) {
+      return localRecord;
+    }
+
+    const redisKey = `${this.prefix}${key}`;
+    try {
+      const rawVal = await client.sendCommand(["GET", redisKey]);
+      if (rawVal === null || rawVal === undefined) {
+        return localRecord;
+      }
+      const redisCount = parseInt(String(rawVal), 10);
+      if (!Number.isFinite(redisCount) || redisCount <= 0) {
+        return localRecord;
+      }
+      const rawPttl = await client.sendCommand(["PTTL", redisKey]);
+      const ttlMs = typeof rawPttl === "number" && rawPttl > 0 ? rawPttl : this.windowMs;
+      const mergedResetAt = Math.max(localRecord?.resetAt ?? 0, now + ttlMs);
+      const mergedCount = Math.max(localRecord?.count ?? 0, redisCount);
+
+      if (!localRecord) {
+        enforceMapLimit(this.records, now, this.maxRecords);
+      }
+      const merged: DistributedCounterRecord = {
+        count: mergedCount,
+        resetAt: mergedResetAt,
+        lastEventAt: localRecord?.lastEventAt ?? now,
+      };
+      this.records.set(key, merged);
+      return merged;
+    } catch (err) {
+      this.warnFallback("get", err);
+      return localRecord;
+    }
   }
 
   public increment(key: string, now = Date.now()): DistributedCounterRecord {
@@ -439,8 +497,9 @@ export class DistributedCounterBridge {
             }
           }
         }
-      } catch {
+      } catch (err) {
         // Redis unavailable: local bounded Map remains authoritative
+        this.warnFallback("increment", err);
       }
     })();
   }
@@ -453,8 +512,8 @@ export class DistributedCounterBridge {
     const BATCH_SIZE = 500;
     for (let i = 0; i < keys.length; i += BATCH_SIZE) {
       const batch = keys.slice(i, i + BATCH_SIZE).map((k) => `${this.prefix}${k}`);
-      void client.sendCommand(["DEL", ...batch]).catch(() => {
-        // Redis unavailable: ignore
+      void client.sendCommand(["DEL", ...batch]).catch((err) => {
+        this.warnFallback("delete", err);
       });
     }
   }
@@ -471,6 +530,26 @@ export class RedisRateLimitStore implements Store {
   public readonly prefix: string;
   private readonly fallbackMap = new Map<string, FallbackRecord>();
   private fallbackCleanupTimer?: NodeJS.Timeout | undefined;
+  private lastFallbackWarnAt = 0;
+
+  private warnFallback(operation: string, err?: unknown): void {
+    const now = Date.now();
+    if (now - this.lastFallbackWarnAt < 60_000) {
+      return;
+    }
+    this.lastFallbackWarnAt = now;
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        component: "RedisRateLimitStore",
+        event: "redis_fallback",
+        prefix: this.prefix,
+        operation,
+        error: err instanceof Error ? err.message : err ? String(err) : "redis_unavailable",
+        timestamp: new Date(now).toISOString(),
+      }),
+    );
+  }
 
   constructor(options?: { redisUrl?: string; prefix?: string; client?: MinimalRedisClient }) {
     this.prefix = options?.prefix || "rl:";
@@ -480,11 +559,18 @@ export class RedisRateLimitStore implements Store {
     } else if (url) {
       try {
         this.client = new MinimalRedisClient(url);
-        void this.client.connect().catch(() => {
-          // ignore connection failure; store gracefully uses fallback
-        });
-      } catch {
-        // invalid URL: proceed with local fallback
+        void this.client
+          .connect()
+          .then((ok) => {
+            if (!ok) {
+              this.warnFallback("connect");
+            }
+          })
+          .catch((err) => {
+            this.warnFallback("connect", err);
+          });
+      } catch (err) {
+        this.warnFallback("init", err);
       }
     }
 
@@ -549,8 +635,8 @@ export class RedisRateLimitStore implements Store {
         const ttlMs = (await this.client.sendCommand(["PTTL", redisKey])) as number;
         const resetTime = new Date(Date.now() + (ttlMs > 0 ? ttlMs : this.windowMs));
         return { totalHits: hits, resetTime };
-      } catch {
-        // Fall back to memory map if Redis command fails
+      } catch (err) {
+        this.warnFallback("increment", err);
         return this.fallbackIncrement(key);
       }
     }
@@ -563,8 +649,8 @@ export class RedisRateLimitStore implements Store {
       try {
         await this.client.sendCommand(["DECR", redisKey]);
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        this.warnFallback("decrement", err);
       }
     }
     const record = this.fallbackMap.get(key);
@@ -579,8 +665,8 @@ export class RedisRateLimitStore implements Store {
       try {
         await this.client.sendCommand(["DEL", redisKey]);
         return;
-      } catch {
-        // fallback
+      } catch (err) {
+        this.warnFallback("resetKey", err);
       }
     }
     this.fallbackMap.delete(key);

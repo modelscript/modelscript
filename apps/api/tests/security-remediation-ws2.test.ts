@@ -610,7 +610,7 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
     }
   });
 
-  await t.test("Workstream B: shutdownRateLimiters shuts down all 6 RedisRateLimitStore instances", () => {
+  await t.test("Workstream B: shutdownRateLimiters shuts down all 7 RedisRateLimitStore instances", () => {
     const origShutdown = RedisRateLimitStore.prototype.shutdown;
     const prefixes: string[] = [];
     RedisRateLimitStore.prototype.shutdown = function (this: RedisRateLimitStore): void {
@@ -619,7 +619,7 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
     };
     try {
       shutdownRateLimiters();
-      assert.equal(prefixes.length, 6);
+      assert.equal(prefixes.length, 7);
       assert.deepEqual(prefixes.slice().sort(), [
         "rl:ai:",
         "rl:api:",
@@ -627,6 +627,7 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
         "rl:billing:",
         "rl:publish:",
         "rl:sim:",
+        "rl:waitlist:",
       ]);
     } finally {
       RedisRateLimitStore.prototype.shutdown = origShutdown;

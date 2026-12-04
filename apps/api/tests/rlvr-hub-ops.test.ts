@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express from "express";
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +14,7 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
 import { rlvrRouter } from "../src/routes/rlvr.js";
 import { LibraryStorage } from "../src/storage.js";
 
@@ -44,6 +46,14 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
 
   const db1 = new LibraryDatabase(dbDir1);
   const db2 = new LibraryDatabase(dbDir2);
+  const user1 = db1.createUser("hub_ops_user", "hubops@modelscript.test", "hash_pw", "Hub Ops User");
+  const user2 = db2.createUser("hub_ops_user", "hubops@modelscript.test", "hash_pw", "Hub Ops User");
+  assert.equal(user1.id, user2.id);
+  const authHeader = `Bearer ${jwt.sign(
+    { id: user1.id, username: user1.username, email: user1.email, accountType: user1.account_type },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
 
   t.after(() => {
     try {
@@ -69,6 +79,7 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
       database: db1,
       storage: new LibraryStorage(storageDir),
     });
+    setAuthDatabase(db1);
 
     const pubRes1 = await request(app1).get("/api/v1/rlvr/public-key");
     assert.equal(pubRes1.status, 200);
@@ -82,7 +93,7 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
     assert.equal(initialEnv.status, 200);
     assert.equal(initialEnv.body.leaderboard.length, 0);
 
-    const submitRes = await request(app1).post("/api/v1/rlvr/submit-trace").send({
+    const submitRes = await request(app1).post("/api/v1/rlvr/submit-trace").set("Authorization", authHeader).send({
       envId: "modelscript/rlvr-buck-controller",
       modelId: "persistent-pi-agent",
       seed: 101,
@@ -217,8 +228,9 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
         database: db1,
         storage: new LibraryStorage(storageDir),
       });
+      setAuthDatabase(db1);
 
-      const enqueueGold = await request(app).post("/api/v1/rlvr/eval-jobs").send({
+      const enqueueGold = await request(app).post("/api/v1/rlvr/eval-jobs").set("Authorization", authHeader).send({
         envId: "modelscript/rlvr-buck-controller",
         modelId: "async-eval-gold-agent",
         seed: 202,
@@ -232,7 +244,7 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
       const jobId = enqueueGold.body.jobId as string;
       let polled: Record<string, unknown> = {};
       for (let attempt = 0; attempt < 100; attempt++) {
-        const pollRes = await request(app).get(`/api/v1/rlvr/eval-jobs/${jobId}`);
+        const pollRes = await request(app).get(`/api/v1/rlvr/eval-jobs/${jobId}`).set("Authorization", authHeader);
         assert.equal(pollRes.status, 200);
         assertZeroHiddenLeakage(pollRes.body, "GET /eval-jobs/:jobId");
         polled = pollRes.body as Record<string, unknown>;
@@ -265,12 +277,15 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
         database: db2,
         storage: new LibraryStorage(storageDir),
       });
-      const persistedJobRes = await request(freshApp).get(`/api/v1/rlvr/eval-jobs/${jobId}`);
+      setAuthDatabase(db2);
+      const persistedJobRes = await request(freshApp)
+        .get(`/api/v1/rlvr/eval-jobs/${jobId}`)
+        .set("Authorization", authHeader);
       assert.equal(persistedJobRes.status, 200);
       assert.equal(persistedJobRes.body.status, "completed");
 
       // Enqueue failing hack job
-      const enqueueHack = await request(app).post("/api/v1/rlvr/eval-jobs").send({
+      const enqueueHack = await request(app).post("/api/v1/rlvr/eval-jobs").set("Authorization", authHeader).send({
         envId: "modelscript/rlvr-buck-controller",
         modelId: "async-eval-hack-agent",
         seed: 202,
@@ -281,7 +296,7 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
 
       let hackPolled: Record<string, unknown> = {};
       for (let attempt = 0; attempt < 100; attempt++) {
-        const pollRes = await request(app).get(`/api/v1/rlvr/eval-jobs/${hackJobId}`);
+        const pollRes = await request(app).get(`/api/v1/rlvr/eval-jobs/${hackJobId}`).set("Authorization", authHeader);
         assert.equal(pollRes.status, 200);
         assertZeroHiddenLeakage(pollRes.body, "GET /eval-jobs/:jobId (hack)");
         hackPolled = pollRes.body as Record<string, unknown>;
@@ -301,6 +316,7 @@ test("RLVR Hub durable store, Ed25519 signing, async eval jobs, and public expor
       // Reject path traversal in eval-jobs
       const badPathRes = await request(app)
         .post("/api/v1/rlvr/eval-jobs")
+        .set("Authorization", authHeader)
         .send({
           envId: "modelscript/rlvr-buck-controller",
           submission: { "harness/HiddenLoadStepHarness.mo": "model Hack end Hack;" },

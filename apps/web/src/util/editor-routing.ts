@@ -800,23 +800,33 @@ export function buildEditorUrlForArtifact(options: BuildEditorUrlOptions): strin
   return `/editor${qs ? `?${qs}` : ""}${hash}`;
 }
 
+function getActiveThemeQueryParam(): string {
+  if (typeof document === "undefined") return "";
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "light" || attr === "dark") {
+    return `?theme=${attr}`;
+  }
+  return "";
+}
+
 /**
  * Builds the standalone VS Code Web Workbench URL (`/vscode/workbench#...`) for an artifact.
  */
 function buildVsCodeWorkbenchUrlForArtifact(options: BuildEditorUrlOptions): string {
   const parsedViewConfig = parseViewConfigRecord(options.viewConfig);
+  const themeQuery = getActiveThemeQueryParam();
 
   const artifactId = options.artifactId ?? parsedViewConfig.artifactId ?? parsedViewConfig.id;
   if (artifactId !== undefined && artifactId !== null && String(artifactId) !== "") {
-    return `/vscode/workbench#memfs:${artifactId}`;
+    return `/vscode/workbench${themeQuery}#memfs:${artifactId}`;
   }
 
   const templateId = parsedViewConfig.templateId || parsedViewConfig.template;
   if (typeof templateId === "string" && templateId.trim().length > 0) {
-    return `/vscode/workbench#memfs:${templateId.trim()}`;
+    return `/vscode/workbench${themeQuery}#memfs:${templateId.trim()}`;
   }
 
-  return `/vscode/workbench#memfs:scratch`;
+  return `/vscode/workbench${themeQuery}#memfs:scratch`;
 }
 
 /**
@@ -1002,5 +1012,6 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
 export function buildVsCodeWorkbenchUrlForPackage(name: string, version?: string): string {
   const safeName = name || "model";
   const libSpec = encodeURIComponent(`${safeName}@${version || "latest"}`);
-  return `/vscode/workbench#memfs:package-${safeName}?libs=${libSpec}`;
+  const themeQuery = getActiveThemeQueryParam();
+  return `/vscode/workbench${themeQuery}#memfs:package-${safeName}?libs=${libSpec}`;
 }

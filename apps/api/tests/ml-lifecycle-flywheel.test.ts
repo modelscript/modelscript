@@ -305,9 +305,39 @@ test("End-to-End AI / Geometry / WAM Lifecycle Flywheel across all 6 categories"
       assert.ok(earningsRes.body.retrievalReceiptCount >= 1);
       assert.ok(earningsRes.body.totalEarnedCredits > 0);
 
+      // Non-owner cannot submit feedback or escalate another user's trace (403)
+      await request(app)
+        .post(`/api/v1/ai/traces/${traceId}/feedback`)
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({ userRating: "down" })
+        .expect(403);
+      await request(app)
+        .post(`/api/v1/ai/traces/${traceId}/escalate-arena`)
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({ challengeType: "fix_it_bounty" })
+        .expect(403);
+
+      // Author starts their own AI chat turn to test feedback -> verified fix harvest -> escalate -> revoke
+      const authorChatRes = await request(app)
+        .post("/api/v1/ai/modelscript/chat")
+        .set("Authorization", `Bearer ${authorToken}`)
+        .send({
+          computeDial: "auto-escalate",
+          context: { dialect: "modelica", fileName: "HeatPump.mo", code: "" },
+          messages: [{ role: "user", content: "Explain HeatPump COP equation in Modelica" }],
+        })
+        .expect(200);
+      const authorTraceEvt = authorChatRes.text
+        .split("\n")
+        .filter((l) => l.startsWith("data:"))
+        .map((l) => JSON.parse(l.slice(5).trim()) as Record<string, unknown>)
+        .find((e) => e["type"] === "trace_created");
+      assert.ok(authorTraceEvt && typeof authorTraceEvt["traceId"] === "string");
+      const authorTraceId = authorTraceEvt["traceId"] as string;
+
       // Submit a Gate 1-4 verified manual fix on the chat trace -> auto-harvests to DiskANN + awards +15 cr + readies living recipe
       const fbRes = await request(app)
-        .post(`/api/v1/ai/traces/${traceId}/feedback`)
+        .post(`/api/v1/ai/traces/${authorTraceId}/feedback`)
         .set("Authorization", `Bearer ${authorToken}`)
         .send({
           userRating: "up",
@@ -332,7 +362,7 @@ test("End-to-End AI / Geometry / WAM Lifecycle Flywheel across all 6 categories"
 
       // Escalate chat trace to RLHF Arena
       const escRes = await request(app)
-        .post(`/api/v1/ai/traces/${traceId}/escalate-arena`)
+        .post(`/api/v1/ai/traces/${authorTraceId}/escalate-arena`)
         .set("Authorization", `Bearer ${authorToken}`)
         .send({ challengeType: "fix_it_bounty" })
         .expect(201);

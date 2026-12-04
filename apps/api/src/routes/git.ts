@@ -127,6 +127,60 @@ const GIT_MERGE_REQUEST_ITEM_SCHEMA = {
   },
 } as const;
 
+function canonicalizeGitProjectId(rawParam: string): {
+  lookupIds: string[];
+  namespace: string;
+  invalid: boolean;
+} {
+  let decoded = String(rawParam || "").trim();
+  try {
+    decoded = decodeURIComponent(decoded).trim();
+  } catch {
+    return { lookupIds: [], namespace: "", invalid: true };
+  }
+  if (!decoded || decoded.includes("\0")) {
+    return { lookupIds: [], namespace: "", invalid: true };
+  }
+
+  if (/^https?:\/\//i.test(decoded)) {
+    try {
+      const parsed = new URL(decoded);
+      const cleanPath = parsed.pathname
+        .replace(/\/+/g, "/")
+        .replace(/^\/+|\/+$/g, "")
+        .replace(/\.git$/i, "");
+      const parts = cleanPath.split("/").filter(Boolean);
+      const invalid = parts.some((p) => p === "." || p === "..");
+      const canonicalUrl = `${parsed.protocol}//${parsed.host}/${cleanPath}`;
+      return {
+        lookupIds: Array.from(new Set([cleanPath, canonicalUrl, decoded.replace(/\.git$/i, "")])).filter(Boolean),
+        namespace: parts.length >= 2 ? parts[parts.length - 2] || "" : "",
+        invalid,
+      };
+    } catch {
+      return { lookupIds: [], namespace: "", invalid: true };
+    }
+  }
+
+  if (decoded.startsWith("/") || /^[a-zA-Z]:[\\/]/.test(decoded)) {
+    return { lookupIds: [], namespace: "", invalid: true };
+  }
+
+  const cleanId = decoded
+    .replace(/\\/g, "/")
+    .replace(/\/+/g, "/")
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\.git$/i, "");
+  const parts = cleanId.split("/").filter(Boolean);
+  const invalid = parts.length === 0 || parts.some((p) => p === "." || p === "..");
+  const normalized = parts.join("/");
+  return {
+    lookupIds: normalized ? [normalized] : [],
+    namespace: parts.length >= 2 ? parts[0] || "" : "",
+    invalid,
+  };
+}
+
 function requireGitWriteAuth(req: Request, res: Response, next: NextFunction): void {
   if (process.env["NODE_ENV"] === "production") {
     requireAuth(req, res, next);
@@ -140,16 +194,20 @@ export function gitRouter(database?: LibraryDatabase): Router {
   router.use(requireGitWriteAuth);
 
   router.use("/projects/:id", (req: Request, res: Response, next: NextFunction) => {
+    const { lookupIds, namespace, invalid } = canonicalizeGitProjectId(String(req.params["id"] || ""));
+    if (invalid) {
+      res.status(400).json({ error: "Invalid repository identifier" });
+      return;
+    }
     if (!database || !database.isOpen()) {
       next();
       return;
     }
-    const rawId = decodeURIComponent(String(req.params["id"] || "")).trim();
-    const cleanId = rawId.replace(/\.git$/i, "");
-    const parts = cleanId.split("/").filter(Boolean);
-    const namespace = parts[0] || "";
-    const project = parts.slice(1).join("/");
-    const matchedRepo = database.getLinkedRepoById(cleanId);
+    let matchedRepo: ReturnType<LibraryDatabase["getLinkedRepoById"]>;
+    for (const candidateId of lookupIds) {
+      matchedRepo = database.getLinkedRepoById(candidateId);
+      if (matchedRepo) break;
+    }
     const vis = (matchedRepo as { visibility?: string | undefined } | undefined)?.visibility;
     if (vis !== "private" && vis !== "internal") {
       next();
@@ -164,13 +222,14 @@ export function gitRouter(database?: LibraryDatabase): Router {
       next();
       return;
     }
-    const ownerUser = namespace ? database.getUserByUsername(namespace) : undefined;
-    const org = namespace ? database.getOrganizationBySlug(namespace.toLowerCase()) : undefined;
+    const effectiveNs = matchedRepo?.namespace || namespace;
+    const ownerUser = effectiveNs ? database.getUserByUsername(effectiveNs) : undefined;
+    const org = effectiveNs ? database.getOrganizationBySlug(effectiveNs.toLowerCase()) : undefined;
     const isOwner =
       (ownerUser !== undefined && req.user.id === ownerUser.id) ||
       (matchedRepo !== undefined && req.user.id === matchedRepo.user_id);
     const isOrgMember = org != null && Boolean(database.getOrganizationMemberRole(org.id, req.user.id));
-    if (vis === "private" && !isOwner && !isOrgMember && project) {
+    if (vis === "private" && !isOwner && !isOrgMember) {
       res.status(403).json({ error: "Forbidden: Repository is private" });
       return;
     }

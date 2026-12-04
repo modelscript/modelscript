@@ -40,6 +40,76 @@ export interface NativeSimPrepResult {
   arena: DAEBuilder;
 }
 
+function collectAllowedSimRoots(realWorkDir: string): string[] {
+  const candidates: string[] = [realWorkDir];
+  for (const envKey of ["DATA_DIR", "STORAGE_DIR", "LIBRARIES_DIR"]) {
+    const val = process.env[envKey];
+    if (val && val.trim()) {
+      candidates.push(path.resolve(val.trim()));
+    }
+  }
+  candidates.push(
+    path.resolve(process.cwd(), "data", "libraries"),
+    path.resolve(process.cwd(), "data", "storage"),
+    path.resolve(import.meta.dirname, "../../../../data/libraries"),
+    path.resolve(import.meta.dirname, "../../../../data/storage"),
+  );
+
+  const realRoots = new Set<string>([realWorkDir]);
+  for (const cand of candidates) {
+    try {
+      if (fs.existsSync(cand)) {
+        realRoots.add(fs.realpathSync(cand));
+      }
+    } catch {
+      // Ignore inaccessible candidate root
+    }
+  }
+  return Array.from(realRoots);
+}
+
+function assertContainedSimInputPath(
+  inputPath: string,
+  baseWorkDir: string,
+  allowedRealRoots: readonly string[],
+  label: string,
+): string | null {
+  if (typeof inputPath !== "string" || !inputPath.trim() || inputPath.includes("\0")) {
+    throw new Error(`Invalid simulation ${label} path`);
+  }
+  const resolved = path.resolve(baseWorkDir, inputPath);
+
+  // Check nearest existing ancestor even if target does not exist yet
+  let probe = resolved;
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  if (!fs.existsSync(probe)) {
+    throw new Error(`Simulation ${label} path escapes allowed roots: ${inputPath}`);
+  }
+  const realProbe = fs.realpathSync(probe);
+  const probeAllowed = allowedRealRoots.some(
+    (root) => realProbe === root || realProbe.startsWith(root.endsWith(path.sep) ? root : root + path.sep),
+  );
+  if (!probeAllowed) {
+    throw new Error(`Simulation ${label} path escapes allowed roots: ${inputPath}`);
+  }
+
+  if (!fs.existsSync(resolved)) {
+    return null;
+  }
+  const realTarget = fs.realpathSync(resolved);
+  const targetAllowed = allowedRealRoots.some(
+    (root) => realTarget === root || realTarget.startsWith(root.endsWith(path.sep) ? root : root + path.sep),
+  );
+  if (!targetAllowed) {
+    throw new Error(`Simulation ${label} path resolves outside allowed roots: ${inputPath}`);
+  }
+  return realTarget;
+}
+
 /**
  * Prepares native C simulation files (standalone chunked C source and runner script)
  * inside the given working directory.
@@ -51,21 +121,28 @@ export async function prepareNativeSimulation(
   try {
     await ensureModelicaParser();
 
+    const resolvedWorkDir = path.resolve(workingDir);
+    fs.mkdirSync(resolvedWorkDir, { recursive: true });
+    const realWorkDir = fs.realpathSync(resolvedWorkDir);
+    const allowedRoots = collectAllowedSimRoots(realWorkDir);
+
     const context = Context.createBatch(new NodeFileSystem());
 
     // Add library paths
     if (spec.libraryPaths) {
       for (const libPath of spec.libraryPaths) {
-        if (fs.existsSync(libPath)) {
-          await context.addLibrary(libPath);
+        const safeLibPath = assertContainedSimInputPath(libPath, realWorkDir, allowedRoots, "library");
+        if (safeLibPath) {
+          await context.addLibrary(safeLibPath);
         }
       }
     }
 
     // Add source files
     for (const src of spec.sourceFiles) {
-      if (fs.existsSync(src)) {
-        await context.addLibrary(src);
+      const safeSrcPath = assertContainedSimInputPath(src, realWorkDir, allowedRoots, "source");
+      if (safeSrcPath) {
+        await context.addLibrary(safeSrcPath);
       }
     }
 
@@ -107,7 +184,6 @@ export async function prepareNativeSimulation(
       tolerance: spec.tolerance ?? 1e-6,
     });
 
-    const resolvedWorkDir = path.resolve(workingDir);
     const cFile = path.resolve(resolvedWorkDir, `${fileNamePrefix}_sim.c`);
     const binFile = path.resolve(resolvedWorkDir, `${fileNamePrefix}_sim`);
     const csvFile = path.resolve(resolvedWorkDir, `${fileNamePrefix}_res.csv`);

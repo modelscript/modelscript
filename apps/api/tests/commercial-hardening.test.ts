@@ -217,7 +217,14 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
     assert.ok(oembedData.html.includes(`/embed/editor?modelscript=${created.id}`));
 
     // Signed intranet embed token generation & origin validation
-    const tokenRes = await fetch(`${baseUrl}/api/v1/artifacts/42/embed-token`, {
+    const publicArtId = db.createArtifactView(
+      userId,
+      "modelica-code",
+      "inline",
+      JSON.stringify({ code: modelCode }),
+      "Grid Inverter Artifact",
+    );
+    const tokenRes = await fetch(`${baseUrl}/api/v1/artifacts/${publicArtId}/embed-token`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -232,10 +239,18 @@ describe("Commercial Production Hardening (Pillars 1, 2, & 3)", () => {
     const tokenBody = (await tokenRes.json()) as { embedToken: string };
     assert.ok(tokenBody.embedToken.includes("."));
 
-    const validCheck = verifySignedEmbedToken(tokenBody.embedToken, "42", "https://confluence.corp.internal");
+    const validCheck = verifySignedEmbedToken(
+      tokenBody.embedToken,
+      String(publicArtId),
+      "https://confluence.corp.internal",
+    );
     assert.equal(validCheck.valid, true);
 
-    const wrongOriginCheck = verifySignedEmbedToken(tokenBody.embedToken, "42", "https://evil.example.com");
+    const wrongOriginCheck = verifySignedEmbedToken(
+      tokenBody.embedToken,
+      String(publicArtId),
+      "https://evil.example.com",
+    );
     assert.equal(wrongOriginCheck.valid, false);
   });
 

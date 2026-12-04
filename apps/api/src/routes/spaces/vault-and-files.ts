@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { Router as createRouter, type Request, type Response, type Router } from "express";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import type { LibraryDatabase } from "../../database.js";
-import { optionalAuth } from "../../middleware/auth-middleware.js";
+import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { LocalGitVaultService, normalizeGitFilePath, sanitizeGitRef } from "../../services/local-git-vault.js";
 import {
@@ -13,8 +14,15 @@ import {
   ensureSpaceGitVaultInitialized,
   generateStarterFilesForSpace,
 } from "../../services/spaces/space-git-vault.js";
+import { gitSubprocessEnv } from "../../util/git-hardening.js";
 import { LocalGitProvider } from "../../util/local-git.js";
-import { findSpaceOr404, isCallerAdmin, resolveSpaceBareRepoPath, SPACE_PARAMS_SCHEMA } from "./space-helpers.js";
+import {
+  findSpaceOr404,
+  isCallerAdmin,
+  resolveSpaceBareRepoPath,
+  SPACE_AUTH_SECURITY,
+  SPACE_PARAMS_SCHEMA,
+} from "./space-helpers.js";
 
 export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -67,6 +75,10 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
     ({ req, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const q = typeof query.q === "string" ? query.q : "";
       send(200, { suggestions: database.autocompleteSpaceEntities(space.id, q) });
     },
@@ -342,9 +354,39 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
         return;
       }
 
+      const bareRepoPath = resolveSpaceBareRepoPath(database, localGitVault, space);
+      if (bareRepoPath) {
+        try {
+          const out = execFileSync(
+            "git",
+            ["-C", bareRepoPath, "for-each-ref", "--format=%(refname:short)\t%(objectname)\t%(HEAD)", "refs/heads"],
+            { env: gitSubprocessEnv(), encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] },
+          ).trim();
+          const defaultBranch = space.default_branch || "main";
+          const branches = out
+            ? out
+                .split("\n")
+                .filter(Boolean)
+                .map((line) => {
+                  const [name = "", sha = "", headMark = ""] = line.split("\t");
+                  return {
+                    name,
+                    default: headMark === "*" || name === defaultBranch,
+                    ...(sha ? { commit: { id: sha } } : {}),
+                  };
+                })
+            : [];
+          send(200, {
+            branches: branches.length > 0 ? branches : [{ name: defaultBranch, default: true }],
+          });
+          return;
+        } catch {
+          // Fall through to LocalGitProvider
+        }
+      }
+
       try {
-        const targetId =
-          resolveSpaceBareRepoPath(database, localGitVault, space) || `${space.owner_namespace}/${space.slug}`;
+        const targetId = `${space.owner_namespace}/${space.slug}`;
         const branches = await localGitProvider.getBranches(targetId);
         send(200, {
           branches: branches.length > 0 ? branches : [{ name: space.default_branch || "main", default: true }],
@@ -367,7 +409,8 @@ export function createVaultAndFilesRouter(database: LibraryDatabase): Router {
       path: "/:namespace/:slug/init-template",
       summary: "Initialize Space Git vault with starter domain template",
       tags: ["spaces"],
-      middleware: [optionalAuth],
+      security: SPACE_AUTH_SECURITY,
+      middleware: [requireAuth],
       params: SPACE_PARAMS_SCHEMA,
       responses: {
         200: {

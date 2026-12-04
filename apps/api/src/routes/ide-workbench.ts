@@ -166,8 +166,11 @@ export function ideWorkbenchRouter(database?: LibraryDatabase, featureGuard?: ex
       return;
     }
 
+    const rawTheme = typeof req.query["theme"] === "string" ? req.query["theme"].trim().toLowerCase() : "";
+    const themeOverride: "light" | "dark" | null = rawTheme === "light" || rawTheme === "dark" ? rawTheme : null;
+
     const { protocol, host } = resolveWorkbenchOrigin(req);
-    const { status, html } = renderWorkbenchHtml(protocol, host, parsed.folderConfig, ideRoot);
+    const { status, html } = renderWorkbenchHtml(protocol, host, parsed.folderConfig, ideRoot, themeOverride);
     res.status(status).type("text/html").send(html);
   });
 

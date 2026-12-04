@@ -524,7 +524,26 @@ test("Wave A3: RLHF Priority Queue, Blind A/B, Set-Aware Consensus/Adjudication,
         assert.ok(browseShardRes.body.rows[0].tokenCount >= browseShardRes.body.rows[1].tokenCount);
       }
 
-      // 2. Bulk quarantine selected rows via POST /api/v1/recipes/bulk-action
+      // 2. Non-steward/non-admin receives 403 on bulk-action and release-posttrain; steward succeeds
+      await request(app)
+        .post("/api/v1/recipes/bulk-action")
+        .set("Authorization", bobAuth)
+        .send({
+          action: "quarantine",
+          recipeName: "@ms/wave-a3-recipe",
+          exampleIds: ["models/ThermalSimple.mo"],
+        })
+        .expect(403);
+      await request(app)
+        .post("/api/v1/recipes/release-posttrain")
+        .set("Authorization", bobAuth)
+        .send({ recipeName: "@ms/wave-a3-recipe" })
+        .expect(403);
+
+      db.rlhfArena.grantStewardRole(alice.id, "*", "steward", alice.id);
+      db.rlhfArena.grantStewardRole(dave.id, "*", "release_manager", dave.id);
+
+      // Bulk quarantine selected rows via POST /api/v1/recipes/bulk-action
       const targetExampleId = browseShardRes.body.rows[0].exampleId as string;
       const bulkQuarantineRes = await request(app)
         .post("/api/v1/recipes/bulk-action")

@@ -46,8 +46,11 @@ export function getAuthDatabase(req?: Request): LibraryDatabase | null {
 }
 
 function extractTrustedClientIp(req: Request): string {
-  const remoteAddr = req.socket?.remoteAddress || req.ip || "";
-  if (isIpTrustedProxy(remoteAddr) && typeof req.headers["x-forwarded-for"] === "string") {
+  const explicitDisable = process.env["TRUST_PROXY"] === "false";
+  const remoteAddr = req.socket?.remoteAddress?.trim() || "";
+  const isTest = process.env["NODE_ENV"] === "test";
+  const peerIsTrustedProxy = !explicitDisable && (isTest || (Boolean(remoteAddr) && isIpTrustedProxy(remoteAddr)));
+  if (peerIsTrustedProxy && typeof req.headers["x-forwarded-for"] === "string") {
     const parts = req.headers["x-forwarded-for"]
       .split(",")
       .map((s) => s.trim())
@@ -61,7 +64,7 @@ function extractTrustedClientIp(req: Request): string {
       return parts[0]!;
     }
   }
-  return req.ip || remoteAddr || "127.0.0.1";
+  return (remoteAddr && net.isIP(remoteAddr) !== 0 ? remoteAddr : "") || "127.0.0.1";
 }
 
 export function trackUserLocationFromRequest(req: Request, userId: number): void {
@@ -86,19 +89,52 @@ export function trackUserLocationFromRequest(req: Request, userId: number): void
   }
 }
 
-const isProd = process.env["NODE_ENV"] === "production";
+const nodeEnv = process.env["NODE_ENV"];
+const isTestEnv = nodeEnv === "test";
+const isExplicitLocalDev =
+  nodeEnv === "development" &&
+  (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
 const envJwtSecret = process.env["JWT_SECRET"];
 const isWeakJwtSecret =
   !envJwtSecret ||
   envJwtSecret.length < 32 ||
   /change[_-]?me|change-this|replace|example|placeholder/i.test(envJwtSecret) ||
   /^(secret|changeme|password|modelscript|modelscript-dev-secret|12345678|default)$/i.test(envJwtSecret);
-if (isProd && isWeakJwtSecret) {
+if (!isTestEnv && !isExplicitLocalDev && isWeakJwtSecret) {
   throw new Error(
-    "FATAL: JWT_SECRET must be explicitly configured with a strong key (>= 32 chars, non-placeholder) in production mode.",
+    "FATAL: JWT_SECRET must be explicitly configured with a strong key (>= 32 chars, non-placeholder) outside test/local-dev mode.",
   );
 }
 const JWT_SECRET = envJwtSecret || "modelscript-dev-secret";
+
+export const SESSION_JWT_ISSUER = "modelscript-api";
+export const SESSION_JWT_AUDIENCE = "modelscript-app";
+export const SESSION_JWT_PURPOSE = "session";
+
+export function signSessionJwt(
+  payload: {
+    id: number;
+    username: string;
+    email: string;
+    tokenVersion?: number | undefined;
+    accountType?: string | undefined;
+    role?: string | undefined;
+  },
+  expiresIn: jwt.SignOptions["expiresIn"] = "7d",
+): string {
+  return jwt.sign(
+    {
+      ...payload,
+      purpose: SESSION_JWT_PURPOSE,
+    },
+    JWT_SECRET,
+    {
+      expiresIn,
+      issuer: SESSION_JWT_ISSUER,
+      audience: SESSION_JWT_AUDIENCE,
+    },
+  );
+}
 
 export interface AuthUser {
   id: number;
@@ -249,7 +285,8 @@ export function extractTokenFromRequest(req: Request): string | undefined {
     }
   }
   if (typeof req.query["token"] === "string" && req.query["token"].length > 0) {
-    if (process.env["NODE_ENV"] === "production" && process.env["ALLOW_QUERY_STRING_TOKEN"] !== "true") {
+    const isTest = process.env["NODE_ENV"] === "test";
+    if (!isTest && process.env["ALLOW_QUERY_STRING_TOKEN"] !== "true") {
       return undefined;
     }
     const reqPath = (req.originalUrl || req.path || "").split("?")[0] || "";
@@ -261,7 +298,7 @@ export function extractTokenFromRequest(req: Request): string | undefined {
       reqPath.endsWith("/download") ||
       reqPath.endsWith("/sse") ||
       reqPath.includes("/logs/stream") ||
-      process.env["NODE_ENV"] !== "production";
+      isTest;
     if (isAllowedQueryTokenRoute) {
       return req.query["token"];
     }
@@ -283,7 +320,7 @@ export function isIpTrustedProxy(ip: string): boolean {
     .toLowerCase();
   const trustedList = process.env["TRUSTED_PROXY_IPS"];
   if (trustedList) {
-    if (trustedList === "*" && process.env["NODE_ENV"] !== "production") return true;
+    if (trustedList === "*" && process.env["NODE_ENV"] === "test") return true;
     const entries = trustedList
       .split(",")
       .map((s) => s.trim())
@@ -326,7 +363,7 @@ export function isIpTrustedProxy(ip: string): boolean {
     return false;
   }
 
-  if (process.env["NODE_ENV"] === "production") {
+  if (process.env["NODE_ENV"] !== "test" && process.env["NODE_ENV"] !== "development") {
     return false;
   }
 
@@ -378,7 +415,6 @@ export function tryEnterpriseProxyAuth(req: Request): boolean {
       ? (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim()
       : undefined) ||
     req.socket?.remoteAddress ||
-    req.ip ||
     "";
   if (!clientIp || !isIpTrustedProxy(clientIp)) {
     console.warn(`[EnterpriseAuth] Rejected header auth from untrusted IP: ${clientIp}`);
@@ -509,6 +545,41 @@ export function tryLocalDevAutoAuth(req: Request): boolean {
   return true;
 }
 
+type DecodedSessionJwt = AuthUser & {
+  scope?: string | undefined;
+  purpose?: string | undefined;
+  sudo?: boolean | undefined;
+  iss?: string | undefined;
+  aud?: string | string[] | undefined;
+};
+
+function validateSessionJwtClaims(decoded: DecodedSessionJwt): { valid: boolean; reason?: string } {
+  if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
+    return { valid: false, reason: "Two-factor authentication required" };
+  }
+  if (decoded.scope === "admin_sudo" || decoded.purpose === "admin_sudo" || decoded.sudo === true) {
+    return { valid: false, reason: "Sudo tokens cannot be used for general session authentication" };
+  }
+  if (decoded.purpose !== undefined && decoded.purpose !== SESSION_JWT_PURPOSE) {
+    return { valid: false, reason: "Invalid token purpose" };
+  }
+  if (decoded.iss !== undefined && decoded.iss !== SESSION_JWT_ISSUER) {
+    return { valid: false, reason: "Invalid token issuer" };
+  }
+  if (decoded.aud !== undefined) {
+    const audMatch = Array.isArray(decoded.aud)
+      ? decoded.aud.includes(SESSION_JWT_AUDIENCE)
+      : decoded.aud === SESSION_JWT_AUDIENCE;
+    if (!audMatch) {
+      return { valid: false, reason: "Invalid token audience" };
+    }
+  }
+  if (typeof decoded.id !== "number" || !Number.isFinite(decoded.id)) {
+    return { valid: false, reason: "Invalid or expired token" };
+  }
+  return { valid: true };
+}
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   // 1. Try enterprise reverse proxy / SAML header authentication first
   if (tryEnterpriseProxyAuth(req)) {
@@ -616,14 +687,11 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 
   // Otherwise, handle as a JWT
   try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as AuthUser & {
-      scope?: string | undefined;
-      purpose?: string | undefined;
-    };
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as DecodedSessionJwt;
 
-    // Intermediate 2FA challenge token cannot access authenticated endpoints
-    if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
-      res.status(401).json({ error: "Two-factor authentication required" });
+    const claimCheck = validateSessionJwtClaims(decoded);
+    if (!claimCheck.valid) {
+      res.status(401).json({ error: claimCheck.reason || "Invalid or expired token" });
       return;
     }
 
@@ -823,11 +891,8 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as AuthUser & {
-      scope?: string | undefined;
-      purpose?: string | undefined;
-    };
-    if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as DecodedSessionJwt;
+    if (!validateSessionJwtClaims(decoded).valid) {
       next();
       return;
     }

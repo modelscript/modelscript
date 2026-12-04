@@ -35,6 +35,20 @@ import {
   type BrowsableShardRow,
 } from "./recipe-helpers.js";
 
+function isAdminOrSteward(database: LibraryDatabase, req: Request, domain?: string): boolean {
+  const user = req.user;
+  if (!user) return false;
+  if (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin") {
+    return true;
+  }
+  try {
+    const roles = database.rlhfArena.listStewardRoles(domain);
+    return roles.some((r) => r.user_id === user.id && (r.role === "steward" || r.role === "release_manager"));
+  } catch {
+    return false;
+  }
+}
+
 export function shardBrowserAndReleaseRouter(database: LibraryDatabase, storageDir?: string): Router {
   const router = createRouter();
 
@@ -252,6 +266,11 @@ export function shardBrowserAndReleaseRouter(database: LibraryDatabase, storageD
    */
   router.post("/bulk-action", requireAuth, (req: Request, res: Response) => {
     try {
+      if (!isAdminOrSteward(database, req)) {
+        return res.status(403).json({
+          error: "Forbidden: administrator or domain steward role is required for recipe bulk actions.",
+        });
+      }
       const body = (req.body ?? {}) as {
         action?: unknown;
         recipeName?: unknown;
@@ -580,6 +599,11 @@ export function shardBrowserAndReleaseRouter(database: LibraryDatabase, storageD
         typeof body.dialect === "string" && body.dialect.trim() && body.dialect.trim().toLowerCase() !== "all"
           ? body.dialect.trim().toLowerCase()
           : undefined;
+      if (!isAdminOrSteward(database, req, dialectFilter)) {
+        return res.status(403).json({
+          error: "Forbidden: administrator or domain steward role is required to release post-train snapshots.",
+        });
+      }
       const campaignIdFilter =
         typeof body.campaignId === "number" && Number.isInteger(body.campaignId) && body.campaignId > 0
           ? body.campaignId

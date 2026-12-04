@@ -2,10 +2,30 @@
 // Synchronous head bootstrap for theme/accessibility attributes and surface title/favicon before first paint.
 
 (function () {
+  var urlTheme = null;
   try {
+    var pathname = window.location.pathname || "";
+    var search = window.location.search || "";
+    var rawUrlTheme = search ? new URLSearchParams(search).get("theme") : null;
+    if (rawUrlTheme) {
+      var normalizedUrlTheme = rawUrlTheme.trim().toLowerCase();
+      if (normalizedUrlTheme === "light" || normalizedUrlTheme === "dark") {
+        urlTheme = normalizedUrlTheme;
+      }
+    }
+    var isEmbed = /^\/embed(\/|$)/.test(pathname) || /[?&]embed=(?:1|true)\b/i.test(search);
     var t = localStorage.getItem("ms-theme");
     var theme;
-    if (t === "light" || t === "dark") {
+    if (urlTheme) {
+      theme = urlTheme;
+      if (!isEmbed) {
+        try {
+          localStorage.setItem("ms-theme", urlTheme);
+        } catch {
+          // Ignore storage write errors
+        }
+      }
+    } else if (t === "light" || t === "dark") {
       theme = t;
     } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
       theme = "light";
@@ -33,7 +53,8 @@
       if (p.highContrast) root.setAttribute("data-high-contrast", "true");
     }
   } catch {
-    var fallback = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    var fallback =
+      urlTheme || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
     document.documentElement.setAttribute("data-theme", fallback);
     document.documentElement.setAttribute("data-color-mode", fallback);
     document.documentElement.style.colorScheme = fallback;

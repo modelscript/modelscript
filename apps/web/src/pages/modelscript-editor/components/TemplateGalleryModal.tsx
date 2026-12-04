@@ -116,6 +116,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
 }) => {
   const { colorMode: themeMode, resolvedColorMode } = useTheme();
   const isDark = (resolvedColorMode || themeMode) !== "day";
+  const themePrefix = isDark ? "dark" : "light";
   const allVisibleModelScriptEditorLanguages = useVisibleModelScriptEditorLanguages();
   const visibleModelScriptEditorLanguages = useMemo(
     () =>
@@ -224,7 +225,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
             const seeded: Record<string, DiagramPreviewResultItem> = {};
             for (const m of res.models) {
               if (m.diagramSvg) {
-                seeded[m.id] = { svg: m.diagramSvg, nodeCount: 0, edgeCount: 0 };
+                seeded[`${themePrefix}:${m.id}`] = { svg: m.diagramSvg, nodeCount: 0, edgeCount: 0 };
               }
             }
             if (Object.keys(seeded).length > 0) {
@@ -249,7 +250,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
       controller.abort();
       clearTimeout(timer);
     };
-  }, [isOpen, searchQuery, selectedDomain, packageFilter]);
+  }, [isOpen, searchQuery, selectedDomain, packageFilter, themePrefix]);
 
   const loadMoreModels = useCallback(() => {
     if (!registryHasMore || loadingMoreRef.current) return;
@@ -278,7 +279,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
           const seeded: Record<string, DiagramPreviewResultItem> = {};
           for (const m of res.models) {
             if (m.diagramSvg) {
-              seeded[m.id] = { svg: m.diagramSvg, nodeCount: 0, edgeCount: 0 };
+              seeded[`${themePrefix}:${m.id}`] = { svg: m.diagramSvg, nodeCount: 0, edgeCount: 0 };
             }
           }
           if (Object.keys(seeded).length > 0) {
@@ -292,7 +293,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
         loadingMoreRef.current = false;
         setIsStreaming(false);
       });
-  }, [registryHasMore, searchQuery, selectedDomain, packageFilter, registryOffset]);
+  }, [registryHasMore, searchQuery, selectedDomain, packageFilter, registryOffset, themePrefix]);
 
   const isModelicaSelected = selectedLang.toLowerCase() === "modelica";
 
@@ -305,20 +306,27 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
   // Hydrate missing diagram thumbnails via LSP worker for visible models without diagramSvg
   useEffect(() => {
     if (!isOpen || filteredRegistryModels.length === 0) return;
-    const toHydrate = filteredRegistryModels
-      .slice(0, 24)
-      .filter((m) => !m.diagramSvg && !livePreviews[m.id] && !hydratedIdsRef.current.has(m.id));
+    const toHydrate = filteredRegistryModels.slice(0, 24).filter((m) => {
+      const key = `${themePrefix}:${m.id}`;
+      return !m.diagramSvg && !livePreviews[key] && !hydratedIdsRef.current.has(key);
+    });
     if (toHydrate.length === 0) return;
 
-    for (const m of toHydrate) hydratedIdsRef.current.add(m.id);
+    for (const m of toHydrate) hydratedIdsRef.current.add(`${themePrefix}:${m.id}`);
     let cancelled = false;
     void getDiagramPreviewSvgs(
-      toHydrate.map((m) => ({ id: m.id, fqn: m.fqn })),
+      toHydrate.map((m) => ({ id: m.id, className: m.fqn, prefer3d: true })),
       isDark,
     )
       .then((previews) => {
         if (cancelled || !previews) return;
-        setLivePreviews((prev) => ({ ...prev, ...previews }));
+        const keyed: Record<string, DiagramPreviewResultItem> = {};
+        for (const [id, item] of Object.entries(previews)) {
+          keyed[`${themePrefix}:${id}`] = item;
+        }
+        if (Object.keys(keyed).length > 0) {
+          setLivePreviews((prev) => ({ ...prev, ...keyed }));
+        }
       })
       .catch(() => {
         // ignore when LSP worker has not mounted the package yet
@@ -327,18 +335,13 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, filteredRegistryModels, livePreviews, isDark]);
+  }, [isOpen, filteredRegistryModels, livePreviews, isDark, themePrefix]);
 
   const [selectedDifficulty, _setSelectedDifficulty] = useState<ExampleDifficulty | "all">("all");
   const [loadedChunkByLang, setLoadedChunkByLang] = useState<Record<string, LoadedLanguageExample[]>>({});
 
-  const VR_SHOWCASE_LANG_ID = "__vr_showcase__";
-  const POLYGLOT_SHOWCASE_LANG_ID = "__polyglot_showcase__";
-  const isVrShowcaseSelected = selectedLang === VR_SHOWCASE_LANG_ID;
-  const isPolyglotShowcaseSelected = selectedLang === POLYGLOT_SHOWCASE_LANG_ID;
-
   useEffect(() => {
-    if (!isOpen || isVrShowcaseSelected || isPolyglotShowcaseSelected) return;
+    if (!isOpen) return;
     const norm = selectedLang.toLowerCase();
     if (!EXAMPLE_INDEX_BY_LANG.has(norm)) return;
     const cached = getCachedLanguageExamples(norm);
@@ -355,23 +358,9 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, isVrShowcaseSelected, isPolyglotShowcaseSelected, selectedLang]);
+  }, [isOpen, selectedLang]);
 
   const selectedLangOption = useMemo(() => {
-    if (isVrShowcaseSelected) {
-      return {
-        id: VR_SHOWCASE_LANG_ID,
-        label: "3D & VR Showcase",
-        ext: "VR",
-      };
-    }
-    if (isPolyglotShowcaseSelected) {
-      return {
-        id: POLYGLOT_SHOWCASE_LANG_ID,
-        label: "Polyglot Digital Threads",
-        ext: "Multi",
-      };
-    }
     return (
       visibleModelScriptEditorLanguages.find((l) => l.id === selectedLang) || {
         id: selectedLang,
@@ -379,19 +368,8 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
         ext: `.${selectedLang}`,
       }
     );
-  }, [isVrShowcaseSelected, isPolyglotShowcaseSelected, visibleModelScriptEditorLanguages, selectedLang]);
-  const selectedLangInfo = useMemo(
-    () => getLanguageInfo(isVrShowcaseSelected ? "scad" : isPolyglotShowcaseSelected ? "sysml2" : selectedLang),
-    [isVrShowcaseSelected, isPolyglotShowcaseSelected, selectedLang],
-  );
-
-  const vrShowcaseExamples = useMemo(
-    () =>
-      HERO_EXAMPLES.filter(
-        (ex) => Boolean(ex.tags?.some((t) => t.toLowerCase() === "vr")) || ex.id === "scad-flanged-hub",
-      ),
-    [],
-  );
+  }, [visibleModelScriptEditorLanguages, selectedLang]);
+  const selectedLangInfo = useMemo(() => getLanguageInfo(selectedLang), [selectedLang]);
 
   const polyglotShowcaseExamples = useMemo(
     () =>
@@ -474,11 +452,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
     const ssotLoaded = loadedChunkByLang[normLang];
 
     let baseList: HeroExample[];
-    if (isVrShowcaseSelected) {
-      baseList = vrShowcaseExamples;
-    } else if (isPolyglotShowcaseSelected) {
-      baseList = polyglotShowcaseExamples;
-    } else if (isModelicaSelected && registryFromApi !== false) {
+    if (isModelicaSelected && registryFromApi !== false) {
       if (packageFilter || mountedOnlyFilter) {
         return [];
       }
@@ -529,11 +503,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
       if (selectedDifficulty !== "all" && ex.difficulty && ex.difficulty !== selectedDifficulty) {
         return false;
       }
-      if (
-        (isModelicaSelected || isVrShowcaseSelected || isPolyglotShowcaseSelected) &&
-        selectedDomain !== "all" &&
-        mapHeroDomain(ex) !== selectedDomain
-      ) {
+      if (isModelicaSelected && selectedDomain !== "all" && mapHeroDomain(ex) !== selectedDomain) {
         return false;
       }
       if (!q) return true;
@@ -548,9 +518,6 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
       );
     });
   }, [
-    isVrShowcaseSelected,
-    vrShowcaseExamples,
-    isPolyglotShowcaseSelected,
     polyglotShowcaseExamples,
     isModelicaSelected,
     registryFromApi,
@@ -564,6 +531,66 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
     selectedLangOption,
     loadedChunkByLang,
   ]);
+
+  // Pre-render 3D isometric (preferred) or 2D schematic previews for visible starter tiles
+  useEffect(() => {
+    if (!isOpen || fallbackStarters.length === 0) return;
+    const candidates = fallbackStarters.slice(0, 24).filter((ex) => {
+      const key = `${themePrefix}:${ex.id}`;
+      if (livePreviews[key] || hydratedIdsRef.current.has(key)) return false;
+      const normLang = ex.lang.toLowerCase();
+      if (EXAMPLE_INDEX_BY_LANG.has(normLang)) {
+        const chunk = loadedChunkByLang[normLang];
+        if (!chunk?.some((item) => item.id === ex.id)) return false;
+      }
+      return true;
+    });
+    if (candidates.length === 0) return;
+
+    for (const ex of candidates) hydratedIdsRef.current.add(`${themePrefix}:${ex.id}`);
+    let cancelled = false;
+
+    const requestItems = candidates.map((ex) => {
+      const normLang = ex.lang.toLowerCase();
+      const langMeta = getLanguageInfo(normLang);
+      const firstFileName = ex.files ? Object.keys(ex.files)[0] : undefined;
+      const targetFile = ex.activeFile || firstFileName || `main${langMeta?.extensions?.[0] || `.${normLang}`}`;
+      const activeCode = (ex.files && targetFile ? ex.files[targetFile] : undefined) ?? ex.code;
+      const safeId = ex.id.replace(/[^A-Za-z0-9_.-]/g, "_");
+      return {
+        id: ex.id,
+        uri: `file:///__template_preview_${safeId}__/${targetFile}`,
+        languageId: normLang,
+        documentText: activeCode,
+        prefer3d: true,
+      };
+    });
+
+    void (async () => {
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < requestItems.length; i += BATCH_SIZE) {
+        if (cancelled) return;
+        const batch = requestItems.slice(i, i + BATCH_SIZE);
+        try {
+          const previews = await getDiagramPreviewSvgs(batch, isDark);
+          if (cancelled || !previews) return;
+          const keyed: Record<string, DiagramPreviewResultItem> = {};
+          for (const [id, item] of Object.entries(previews)) {
+            keyed[`${themePrefix}:${id}`] = item;
+          }
+          if (Object.keys(keyed).length > 0) {
+            setLivePreviews((prev) => ({ ...prev, ...keyed }));
+          }
+        } catch {
+          // ignore if LSP worker is not ready yet
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, fallbackStarters, loadedChunkByLang, livePreviews, isDark, themePrefix]);
 
   const ensurePackageMounted = useCallback(
     async (pkgName: string, pkgVersion: string) => {
@@ -714,7 +741,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
     : fallbackStarters.length;
 
   const handleCreateBlank = () => {
-    const blankLang = isVrShowcaseSelected ? "scad" : isPolyglotShowcaseSelected ? "sysml2" : selectedLang;
+    const blankLang = selectedLang;
     const blankCode = selectedLangInfo.defaultCode || (isModelicaSelected ? DEFAULT_EMPTY_MODELICA_CODE : "");
     onSelectTemplate({
       id: `blank-${blankLang}`,
@@ -987,146 +1014,6 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
             </div>
 
             <div style={{ flex: 1, overflowY: "auto", padding: "8px 8px 16px 8px" }}>
-              {!lockedLanguage && !normalizedLangQuery && vrShowcaseExamples.length > 0 && (
-                <div style={{ marginBottom: 10 }}>
-                  <button
-                    type="button"
-                    data-testid="template-gallery-vr-showcase"
-                    onClick={() => {
-                      setSelectedLang(VR_SHOWCASE_LANG_ID);
-                      setSelectedDomain("all");
-                      setPackageFilter(null);
-                      setMountedOnlyFilter(false);
-                    }}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      border: isVrShowcaseSelected
-                        ? "1px solid rgba(14, 165, 233, 0.72)"
-                        : `1px solid ${isDark ? "rgba(56, 189, 248, 0.28)" : "rgba(2, 132, 199, 0.25)"}`,
-                      background: isVrShowcaseSelected
-                        ? isDark
-                          ? "linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(99, 102, 241, 0.28))"
-                          : "linear-gradient(135deg, rgba(14, 165, 233, 0.16), rgba(99, 102, 241, 0.14))"
-                        : isDark
-                          ? "linear-gradient(135deg, rgba(14, 165, 233, 0.12), rgba(99, 102, 241, 0.10))"
-                          : "linear-gradient(135deg, rgba(240, 249, 255, 0.95), rgba(238, 242, 255, 0.92))",
-                      color: isVrShowcaseSelected ? (isDark ? "#e0f2fe" : "#0369a1") : palette.fg,
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      textAlign: "left",
-                      transition: "border-color 0.14s ease, background 0.14s ease",
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        minWidth: 0,
-                        lineHeight: 1.25,
-                      }}
-                    >
-                      <span aria-hidden="true">🥽</span>
-                      <span>3D &amp; VR Showcase</span>
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        padding: "1px 6px",
-                        borderRadius: 999,
-                        backgroundColor: isVrShowcaseSelected
-                          ? "rgba(2, 132, 199, 0.85)"
-                          : isDark
-                            ? "rgba(56, 189, 248, 0.22)"
-                            : "rgba(2, 132, 199, 0.14)",
-                        color: isVrShowcaseSelected ? "#ffffff" : isDark ? "#7dd3fc" : "#0369a1",
-                        fontVariantNumeric: "tabular-nums",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {vrShowcaseExamples.length}
-                    </span>
-                  </button>
-                </div>
-              )}
-              {!lockedLanguage && !normalizedLangQuery && polyglotShowcaseExamples.length > 0 && (
-                <div style={{ marginBottom: 10 }}>
-                  <button
-                    type="button"
-                    data-testid="template-gallery-polyglot-showcase"
-                    onClick={() => {
-                      setSelectedLang(POLYGLOT_SHOWCASE_LANG_ID);
-                      setSelectedDomain("all");
-                      setPackageFilter(null);
-                      setMountedOnlyFilter(false);
-                    }}
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: 8,
-                      padding: "8px 10px",
-                      borderRadius: 10,
-                      border: isPolyglotShowcaseSelected
-                        ? "1px solid rgba(16, 185, 129, 0.72)"
-                        : `1px solid ${isDark ? "rgba(52, 211, 153, 0.28)" : "rgba(5, 150, 105, 0.25)"}`,
-                      background: isPolyglotShowcaseSelected
-                        ? isDark
-                          ? "linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(14, 165, 233, 0.24))"
-                          : "linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(14, 165, 233, 0.14))"
-                        : isDark
-                          ? "linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(14, 165, 233, 0.10))"
-                          : "linear-gradient(135deg, rgba(236, 253, 245, 0.95), rgba(240, 249, 255, 0.92))",
-                      color: isPolyglotShowcaseSelected ? (isDark ? "#d1fae5" : "#047857") : palette.fg,
-                      fontSize: 12.5,
-                      fontWeight: 700,
-                      cursor: "pointer",
-                      textAlign: "left",
-                      transition: "border-color 0.14s ease, background 0.14s ease",
-                    }}
-                  >
-                    <span
-                      style={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        gap: 6,
-                        minWidth: 0,
-                        lineHeight: 1.25,
-                      }}
-                    >
-                      <span aria-hidden="true">🧬</span>
-                      <span>Polyglot Digital Threads</span>
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        padding: "1px 6px",
-                        borderRadius: 999,
-                        backgroundColor: isPolyglotShowcaseSelected
-                          ? "rgba(5, 150, 105, 0.85)"
-                          : isDark
-                            ? "rgba(52, 211, 153, 0.22)"
-                            : "rgba(5, 150, 105, 0.14)",
-                        color: isPolyglotShowcaseSelected ? "#ffffff" : isDark ? "#6ee7b7" : "#047857",
-                        fontVariantNumeric: "tabular-nums",
-                        flexShrink: 0,
-                      }}
-                    >
-                      {polyglotShowcaseExamples.length}
-                    </span>
-                  </button>
-                </div>
-              )}
               {filteredLanguages.length === 0 ? (
                 <div style={{ padding: "20px 12px", textAlign: "center", fontSize: 12, color: palette.muted }}>
                   No languages matching "{langSearch}"
@@ -1295,29 +1182,19 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <span style={{ fontSize: 13.5, fontWeight: 650, color: palette.fg }}>
-                        {isVrShowcaseSelected
-                          ? "Blank 3D CAD Model (OpenSCAD)"
-                          : isPolyglotShowcaseSelected
-                            ? "Blank Polyglot Workspace (SysML v2)"
-                            : `Blank ${selectedLangOption.label} Model`}
+                        {`Blank ${selectedLangOption.label} Model`}
                       </span>
-                      {!isVrShowcaseSelected &&
-                        !isPolyglotShowcaseSelected &&
-                        (() => {
-                          const selectedTierBadge = getLanguageTierBadgeLabel(selectedLang);
-                          return selectedTierBadge ? (
-                            <span style={TIER_BADGE_STYLE} title={`Language maturity: ${selectedTierBadge}`}>
-                              {selectedTierBadge}
-                            </span>
-                          ) : null;
-                        })()}
+                      {(() => {
+                        const selectedTierBadge = getLanguageTierBadgeLabel(selectedLang);
+                        return selectedTierBadge ? (
+                          <span style={TIER_BADGE_STYLE} title={`Language maturity: ${selectedTierBadge}`}>
+                            {selectedTierBadge}
+                          </span>
+                        ) : null;
+                      })()}
                     </div>
                     <div style={{ fontSize: 11.5, color: palette.muted, marginTop: 2 }}>
-                      {isVrShowcaseSelected
-                        ? "Start a fresh parametric 3D CAD & WebXR VR model (.scad), or pick any curated showcase below"
-                        : isPolyglotShowcaseSelected
-                          ? "Start a fresh SysML v2 digital thread (.sysml), or pick a multi-language polyglot workspace below"
-                          : `Start with an empty canvas & editor (${selectedLangOption.ext})`}
+                      {`Start with an empty canvas & editor (${selectedLangOption.ext})`}
                     </div>
                   </div>
                 </div>
@@ -1560,7 +1437,9 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                     const isCurrent = currentTemplateId === ex.id;
                     const isVrFeatured = Boolean(ex.tags?.some((t) => t.toLowerCase() === "vr"));
                     const tierBadge = getLanguageTierBadgeLabel(ex.lang);
-                    const previewSvg = buildEquationFallbackPreviewSvg(ex.title, ex.category, isDark);
+                    const previewKey = `${themePrefix}:${ex.id}`;
+                    const previewSvg =
+                      livePreviews[previewKey]?.svg || buildEquationFallbackPreviewSvg(ex.title, ex.category, isDark);
                     const fileCount = ex.fileCount ?? (ex.files ? Object.keys(ex.files).length : 1);
 
                     return (
@@ -1775,8 +1654,9 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                     const isBusy = busyId === model.id;
                     const isCurrent = currentTemplateId === model.id;
                     const modelTierBadge = getLanguageTierBadgeLabel(model.dialect);
+                    const previewKey = `${themePrefix}:${model.id}`;
                     const previewSvg =
-                      livePreviews[model.id]?.svg ||
+                      livePreviews[previewKey]?.svg ||
                       model.diagramSvg ||
                       buildEquationFallbackPreviewSvg(model.title, model.fqn, isDark);
 

@@ -71,6 +71,20 @@ export class SidecarDriver implements HpcDriver {
 
     this.baseUrl = rawBaseUrl.replace(/\/+$/, "");
     this.token = (options.token ?? process.env["SIM_SIDECAR_TOKEN"] ?? "").trim();
+
+    const hostLower = parsedUrl.hostname.toLowerCase();
+    const isLoopback =
+      hostLower === "localhost" ||
+      hostLower === "127.0.0.1" ||
+      hostLower === "::1" ||
+      hostLower === "[::1]" ||
+      /^127\.\d+\.\d+\.\d+$/.test(hostLower);
+    if (process.env["NODE_ENV"] === "production" && this.token && parsedUrl.protocol !== "https:" && !isLoopback) {
+      throw new Error(
+        "SidecarDriver requires https:// (or loopback http://) in production when an authentication token is configured",
+      );
+    }
+
     this.requestTimeoutMs = options.requestTimeoutMs ?? 10_000;
     this.fetchFn = options.fetchFn ?? globalThis.fetch;
   }

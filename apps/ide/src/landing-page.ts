@@ -2822,8 +2822,12 @@ export function renderLandingPageHtml(): string {
       }
 
       try {
+        var urlTheme = new URLSearchParams(window.location.search).get('theme');
+        var normalizedUrlTheme = urlTheme ? urlTheme.trim().toLowerCase() : '';
         var saved = localStorage.getItem('vitepress-theme-appearance');
-        if (saved === 'light' || saved === 'dark') {
+        if (normalizedUrlTheme === 'light' || normalizedUrlTheme === 'dark') {
+          applyTheme(normalizedUrlTheme, true);
+        } else if (saved === 'light' || saved === 'dark') {
           applyTheme(saved, false);
         } else {
           var prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;

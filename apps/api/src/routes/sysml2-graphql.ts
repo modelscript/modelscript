@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { Router } from "express";
+import type { Request, Router } from "express";
 import { Router as createRouter } from "express";
 import {
   GraphQLBoolean,
+  GraphQLError,
   GraphQLID,
   GraphQLInt,
   GraphQLList,
@@ -11,9 +12,126 @@ import {
   GraphQLObjectType,
   GraphQLSchema,
   GraphQLString,
+  Kind,
+  parse,
+  type FragmentDefinitionNode,
+  type SelectionSetNode,
+  type ValidationRule,
 } from "graphql";
 import { createHandler } from "graphql-http/lib/use/express";
+import type { LibraryDatabase } from "../database.js";
+import type { AuthUser } from "../middleware/auth-middleware.js";
 import type { SysML2OmgService } from "../services/sysml2-omg-service.js";
+
+const MAX_PAGE_LIMIT = 5000;
+
+export interface Sysml2GraphQLContext extends Record<PropertyKey, unknown> {
+  user?: AuthUser | undefined;
+  isAdmin: boolean;
+  scopedSpaceProjectId?: string | undefined;
+  database?: LibraryDatabase | undefined;
+  requireAuthForMutations: boolean;
+}
+
+const NoIntrospectionRule: ValidationRule = (context) => ({
+  Field(node) {
+    if (node.name.value === "__schema" || node.name.value === "__type") {
+      context.reportError(
+        new GraphQLError(`GraphQL introspection is disabled in production (${node.name.value})`, { nodes: node }),
+      );
+    }
+  },
+});
+
+function sliceBounded<T>(items: readonly T[], offset?: number | null, limit?: number | null): T[] {
+  const safeOffset = typeof offset === "number" && Number.isFinite(offset) ? Math.max(0, Math.floor(offset)) : 0;
+  const safeLimit =
+    typeof limit === "number" && Number.isFinite(limit)
+      ? Math.max(0, Math.min(MAX_PAGE_LIMIT, Math.floor(limit)))
+      : MAX_PAGE_LIMIT;
+  return items.slice(safeOffset, safeOffset + safeLimit);
+}
+
+function getContextOrDefault(context: Sysml2GraphQLContext | undefined): Sysml2GraphQLContext {
+  return (
+    context ?? {
+      user: undefined,
+      isAdmin: false,
+      requireAuthForMutations: process.env["NODE_ENV"] === "production",
+    }
+  );
+}
+
+function resolveSpaceForProjectId(projectId: string, database?: LibraryDatabase) {
+  if (!database || !database.isOpen() || !projectId.startsWith("urn:modelscript:space:")) {
+    return undefined;
+  }
+  const rest = projectId.slice("urn:modelscript:space:".length);
+  const colonIdx = rest.indexOf(":");
+  if (colonIdx <= 0) return undefined;
+  const ns = rest.slice(0, colonIdx);
+  const slug = rest.slice(colonIdx + 1);
+  if (!ns || !slug) return undefined;
+  return database.getSpaceByNamespaceAndSlug(ns, slug) ?? database.getSpaceByNamespaceAndSlug(`@${ns}`, slug);
+}
+
+function assertProjectReadAuthorized(ctx: Sysml2GraphQLContext, projectId: string): void {
+  if (ctx.scopedSpaceProjectId && projectId !== ctx.scopedSpaceProjectId) {
+    throw new GraphQLError("Forbidden: projectId does not match the scoped space", {
+      extensions: { code: "FORBIDDEN" },
+    });
+  }
+  if (ctx.isAdmin) return;
+  const space = resolveSpaceForProjectId(projectId, ctx.database);
+  if (space && space.visibility === "private" && ctx.database) {
+    if (!ctx.database.canUserViewSpace(space, ctx.user?.id, ctx.isAdmin)) {
+      throw new GraphQLError("Forbidden: access denied to private space", {
+        extensions: { code: ctx.user ? "FORBIDDEN" : "UNAUTHENTICATED" },
+      });
+    }
+  }
+}
+
+function assertProjectMutationAuthorized(
+  ctx: Sysml2GraphQLContext,
+  omgService: SysML2OmgService,
+  projectId?: string,
+): void {
+  if (ctx.requireAuthForMutations && !ctx.user) {
+    throw new GraphQLError("Authentication required for GraphQL mutations", {
+      extensions: { code: "UNAUTHENTICATED" },
+    });
+  }
+  if (!projectId) return;
+
+  if (ctx.scopedSpaceProjectId && projectId !== ctx.scopedSpaceProjectId) {
+    throw new GraphQLError("Forbidden: projectId does not match the scoped space", {
+      extensions: { code: "FORBIDDEN" },
+    });
+  }
+  if (ctx.isAdmin) return;
+
+  const space = resolveSpaceForProjectId(projectId, ctx.database);
+  if (space && ctx.database) {
+    if (!ctx.user?.id) {
+      throw new GraphQLError("Authentication required for GraphQL mutations", {
+        extensions: { code: "UNAUTHENTICATED" },
+      });
+    }
+    if (!ctx.database.canUserWriteSpace(space, ctx.user.id, ctx.isAdmin)) {
+      throw new GraphQLError("Forbidden: write access to space required", {
+        extensions: { code: "FORBIDDEN" },
+      });
+    }
+  }
+
+  const ownerId = omgService.getProjectOwner(projectId);
+  if (ownerId !== undefined && (!ctx.user?.id || ctx.user.id !== ownerId)) {
+    throw new GraphQLError("Forbidden: only the project owner or an administrator can modify this project", {
+      extensions: { code: "FORBIDDEN" },
+    });
+  }
+}
 
 export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQLSchema {
   const BranchType: GraphQLObjectType = new GraphQLObjectType({
@@ -56,10 +174,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           offset: { type: GraphQLInt },
         },
         resolve: (p, args: { limit?: number; offset?: number }) => {
-          let commits = omgService.listCommits(p["@id"]);
-          if (args.offset) commits = commits.slice(args.offset);
-          if (args.limit) commits = commits.slice(0, args.limit);
-          return commits;
+          return sliceBounded(omgService.listCommits(p["@id"]), args.offset, args.limit);
         },
       },
     }),
@@ -130,10 +245,7 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
         },
         resolve: (c, args: { type?: string; search?: string; limit?: number; offset?: number }) => {
           const res = omgService.getElements(c.projectId, c["@id"], { type: args.type, name: args.search });
-          let elems = res.elements;
-          if (args.offset) elems = elems.slice(args.offset);
-          if (args.limit) elems = elems.slice(0, args.limit);
-          return elems;
+          return sliceBounded(res.elements, args.offset, args.limit);
         },
       },
       relationships: {
@@ -161,21 +273,44 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
     fields: {
       projects: {
         type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(ProjectType))),
-        resolve: () => omgService.listProjects(),
+        resolve: (_root, _args, context: Sysml2GraphQLContext | undefined) => {
+          const ctx = getContextOrDefault(context);
+          if (ctx.scopedSpaceProjectId) {
+            assertProjectReadAuthorized(ctx, ctx.scopedSpaceProjectId);
+            const scoped = omgService.getProject(ctx.scopedSpaceProjectId);
+            return scoped ? [scoped] : [];
+          }
+          return omgService.listProjects().filter((proj) => {
+            if (ctx.isAdmin) return true;
+            const space = resolveSpaceForProjectId(proj["@id"], ctx.database);
+            if (space && space.visibility === "private" && ctx.database) {
+              return ctx.database.canUserViewSpace(space, ctx.user?.id, ctx.isAdmin);
+            }
+            return true;
+          });
+        },
       },
       project: {
         type: ProjectType,
         args: {
           id: { type: new GraphQLNonNull(GraphQLID) },
         },
-        resolve: (_root, args: { id: string }) => omgService.getProject(args.id),
+        resolve: (_root, args: { id: string }, context: Sysml2GraphQLContext | undefined) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectReadAuthorized(ctx, args.id);
+          return omgService.getProject(args.id);
+        },
       },
       commits: {
         type: new GraphQLNonNull(new GraphQLList(new GraphQLNonNull(CommitType))),
         args: {
           projectId: { type: new GraphQLNonNull(GraphQLID) },
         },
-        resolve: (_root, args: { projectId: string }) => omgService.listCommits(args.projectId),
+        resolve: (_root, args: { projectId: string }, context: Sysml2GraphQLContext | undefined) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectReadAuthorized(ctx, args.projectId);
+          return omgService.listCommits(args.projectId);
+        },
       },
       commit: {
         type: CommitType,
@@ -183,8 +318,11 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           projectId: { type: new GraphQLNonNull(GraphQLID) },
           commitId: { type: new GraphQLNonNull(GraphQLID) },
         },
-        resolve: (_root, args: { projectId: string; commitId: string }) =>
-          omgService.getCommit(args.projectId, args.commitId),
+        resolve: (_root, args: { projectId: string; commitId: string }, context: Sysml2GraphQLContext | undefined) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectReadAuthorized(ctx, args.projectId);
+          return omgService.getCommit(args.projectId, args.commitId);
+        },
       },
       element: {
         type: ElementType,
@@ -193,8 +331,15 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           commitId: { type: new GraphQLNonNull(GraphQLID) },
           elementId: { type: new GraphQLNonNull(GraphQLID) },
         },
-        resolve: (_root, args: { projectId: string; commitId: string; elementId: string }) =>
-          omgService.getElementById(args.projectId, args.commitId, args.elementId),
+        resolve: (
+          _root,
+          args: { projectId: string; commitId: string; elementId: string },
+          context: Sysml2GraphQLContext | undefined,
+        ) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectReadAuthorized(ctx, args.projectId);
+          return omgService.getElementById(args.projectId, args.commitId, args.elementId);
+        },
       },
       diff: {
         type: CommitDiffType,
@@ -203,8 +348,15 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           baseCommitId: { type: new GraphQLNonNull(GraphQLID) },
           targetCommitId: { type: new GraphQLNonNull(GraphQLID) },
         },
-        resolve: (_root, args: { projectId: string; baseCommitId: string; targetCommitId: string }) =>
-          omgService.diffCommits(args.projectId, args.baseCommitId, args.targetCommitId),
+        resolve: (
+          _root,
+          args: { projectId: string; baseCommitId: string; targetCommitId: string },
+          context: Sysml2GraphQLContext | undefined,
+        ) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectReadAuthorized(ctx, args.projectId);
+          return omgService.diffCommits(args.projectId, args.baseCommitId, args.targetCommitId);
+        },
       },
     },
   });
@@ -218,8 +370,19 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           name: { type: new GraphQLNonNull(GraphQLString) },
           description: { type: GraphQLString },
         },
-        resolve: (_root, args: { name: string; description?: string }) => {
-          return omgService.createProject(args.name, args.description);
+        resolve: (_root, args: { name: string; description?: string }, context: Sysml2GraphQLContext | undefined) => {
+          const ctx = getContextOrDefault(context);
+          if (ctx.scopedSpaceProjectId) {
+            throw new GraphQLError("Forbidden: cannot create projects from a space-scoped GraphQL endpoint", {
+              extensions: { code: "FORBIDDEN" },
+            });
+          }
+          assertProjectMutationAuthorized(ctx, omgService);
+          const created = omgService.createProject(args.name, args.description);
+          if (ctx.user?.id) {
+            omgService.setProjectOwner(created["@id"], ctx.user.id);
+          }
+          return created;
         },
       },
       ingestModel: {
@@ -230,7 +393,13 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           message: { type: GraphQLString },
           branch: { type: GraphQLString },
         },
-        resolve: async (_root, args: { projectId: string; sourceText: string; message?: string; branch?: string }) => {
+        resolve: async (
+          _root,
+          args: { projectId: string; sourceText: string; message?: string; branch?: string },
+          context: Sysml2GraphQLContext | undefined,
+        ) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectMutationAuthorized(ctx, omgService, args.projectId);
           return omgService.ingestSysML2(
             args.projectId,
             args.message || "GraphQL Model Ingest",
@@ -247,7 +416,13 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
           sourceBranchId: { type: new GraphQLNonNull(GraphQLID) },
           targetBranchId: { type: new GraphQLNonNull(GraphQLID) },
         },
-        resolve: (_root, args: { projectId: string; sourceBranchId: string; targetBranchId: string }) => {
+        resolve: (
+          _root,
+          args: { projectId: string; sourceBranchId: string; targetBranchId: string },
+          context: Sysml2GraphQLContext | undefined,
+        ) => {
+          const ctx = getContextOrDefault(context);
+          assertProjectMutationAuthorized(ctx, omgService, args.projectId);
           return omgService.mergeBranches(args.projectId, args.sourceBranchId, args.targetBranchId);
         },
       },
@@ -260,15 +435,113 @@ export function createSysml2GraphQLSchema(omgService: SysML2OmgService): GraphQL
   });
 }
 
+function validateAstLimits(
+  rawQuery: string,
+  maxDepth: number,
+  maxAliases: number,
+  maxSelections: number,
+): string | null {
+  try {
+    const doc = parse(rawQuery);
+    const fragments = new Map<string, FragmentDefinitionNode>();
+    for (const def of doc.definitions) {
+      if (def.kind === Kind.FRAGMENT_DEFINITION) {
+        fragments.set(def.name.value, def);
+      }
+    }
+
+    let aliasCount = 0;
+    let totalSelections = 0;
+    let hasCycle = false;
+
+    const measureSelectionDepth = (
+      selSet: SelectionSetNode | undefined,
+      currentDepth: number,
+      visitedFragments: Set<string>,
+    ): number => {
+      if (!selSet) return currentDepth;
+      let deepest = currentDepth;
+      for (const sel of selSet.selections) {
+        totalSelections++;
+        if (sel.kind === Kind.FIELD) {
+          if (sel.alias) aliasCount++;
+          const d = measureSelectionDepth(sel.selectionSet, currentDepth + 1, visitedFragments);
+          if (d > deepest) deepest = d;
+        } else if (sel.kind === Kind.INLINE_FRAGMENT) {
+          const d = measureSelectionDepth(sel.selectionSet, currentDepth + 1, visitedFragments);
+          if (d > deepest) deepest = d;
+        } else if (sel.kind === Kind.FRAGMENT_SPREAD) {
+          const fragName = sel.name.value;
+          if (visitedFragments.has(fragName)) {
+            hasCycle = true;
+            return maxDepth + 1;
+          }
+          const fragDef = fragments.get(fragName);
+          if (fragDef) {
+            const nextVisited = new Set(visitedFragments);
+            nextVisited.add(fragName);
+            const d = measureSelectionDepth(fragDef.selectionSet, currentDepth + 1, nextVisited);
+            if (d > deepest) deepest = d;
+          }
+        }
+      }
+      return deepest;
+    };
+
+    for (const def of doc.definitions) {
+      if (def.kind === Kind.OPERATION_DEFINITION) {
+        const astDepth = measureSelectionDepth(def.selectionSet, 0, new Set());
+        if (hasCycle) {
+          return "GraphQL query contains cyclic fragment spreads";
+        }
+        if (astDepth > maxDepth) {
+          return `GraphQL query exceeds maximum nesting depth of ${maxDepth}`;
+        }
+      }
+    }
+
+    if (aliasCount > maxAliases || totalSelections > maxSelections) {
+      return "GraphQL query exceeds maximum allowed field alias or selection complexity";
+    }
+  } catch {
+    // Syntax errors are handled by graphql-http
+  }
+  return null;
+}
+
 export function sysml2GraphQLRouter(
   omgService: SysML2OmgService,
   options?: { requireAuthForMutations?: boolean | undefined },
 ): Router {
   const router = createRouter();
   const schema = createSysml2GraphQLSchema(omgService);
-  const handler = createHandler({ schema });
+  const handler = createHandler<Sysml2GraphQLContext>({
+    schema,
+    validationRules: (_req, _args, specifiedRules) =>
+      process.env["NODE_ENV"] === "production" ? [...specifiedRules, NoIntrospectionRule] : specifiedRules,
+    context: (req) => {
+      const rawReq = ((req as unknown as { raw?: Request }).raw ?? (req as unknown as Request)) as Request & {
+        spaceProjectId?: string | undefined;
+      };
+      const user = rawReq.user;
+      const isAdmin = Boolean(
+        user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"),
+      );
+      const database = rawReq.database ?? (rawReq.app?.locals?.["database"] as LibraryDatabase | undefined);
+      const requireAuthForMutations = options?.requireAuthForMutations ?? process.env["NODE_ENV"] === "production";
+      return {
+        user,
+        isAdmin,
+        scopedSpaceProjectId: rawReq.spaceProjectId,
+        database,
+        requireAuthForMutations,
+      };
+    },
+  });
   const MAX_QUERY_BYTES = 32 * 1024;
   const MAX_DEPTH = 12;
+  const MAX_ALIASES = 30;
+  const MAX_SELECTIONS = 250;
 
   router.use("/", (req, res, next) => {
     const rawQuery =
@@ -276,51 +549,21 @@ export function sysml2GraphQLRouter(
         ? req.body.query
         : typeof req.query["query"] === "string"
           ? req.query["query"]
-          : "";
+          : typeof req.body === "string"
+            ? req.body
+            : "";
 
     if (Buffer.byteLength(rawQuery, "utf8") > MAX_QUERY_BYTES) {
       res.status(413).json({ errors: [{ message: `GraphQL query exceeds maximum size of ${MAX_QUERY_BYTES} bytes` }] });
       return;
     }
 
-    // Enforce nesting depth bound to prevent recursive DoS
-    let depth = 0;
-    let maxDepth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let i = 0; i < rawQuery.length; i++) {
-      const ch = rawQuery[i];
-      if (escaped) {
-        escaped = false;
-        continue;
+    if (rawQuery) {
+      const limitErr = validateAstLimits(rawQuery, MAX_DEPTH, MAX_ALIASES, MAX_SELECTIONS);
+      if (limitErr) {
+        res.status(400).json({ errors: [{ message: limitErr }] });
+        return;
       }
-      if (ch === "\\" && inString) {
-        escaped = true;
-        continue;
-      }
-      if (ch === '"') {
-        inString = !inString;
-        continue;
-      }
-      if (!inString) {
-        if (ch === "{") {
-          depth++;
-          if (depth > maxDepth) maxDepth = depth;
-        } else if (ch === "}") {
-          depth = Math.max(0, depth - 1);
-        }
-      }
-    }
-    if (maxDepth > MAX_DEPTH) {
-      res.status(400).json({ errors: [{ message: `GraphQL query exceeds maximum nesting depth of ${MAX_DEPTH}` }] });
-      return;
-    }
-
-    // Require authentication for mutations when enabled (always in production)
-    const enforceMutationAuth = options?.requireAuthForMutations ?? process.env["NODE_ENV"] === "production";
-    if (enforceMutationAuth && /\bmutation\b/i.test(rawQuery) && !(req as { user?: unknown }).user) {
-      res.status(401).json({ errors: [{ message: "Authentication required for GraphQL mutations" }] });
-      return;
     }
 
     next();

@@ -13,6 +13,7 @@
 
 import type { Request } from "express";
 import type { LibraryDatabase } from "../database.js";
+import { isIpTrustedProxy } from "../middleware/auth-middleware.js";
 import { escapeHtml, escapeXml } from "./escape.js";
 import { extractPostTitle } from "./og-renderer.js";
 
@@ -24,8 +25,10 @@ export function resolveRequestHost(req: Request, fallback: string = "https://mod
     return configuredPublicUrl.replace(/\/+$/, "");
   }
 
-  const forwardedProto = req.headers["x-forwarded-proto"];
-  const forwardedHost = req.headers["x-forwarded-host"];
+  const peerIp = req.socket?.remoteAddress || req.ip || "";
+  const trustForwarded = Boolean(peerIp && isIpTrustedProxy(peerIp));
+  const forwardedProto = trustForwarded ? req.headers["x-forwarded-proto"] : undefined;
+  const forwardedHost = trustForwarded ? req.headers["x-forwarded-host"] : undefined;
   const hostHeader = (forwardedHost || req.headers.host || "").toString().trim();
 
   // If host is absent or points to local loopback (common in unit tests / ephemeral test runners), use default canonical host

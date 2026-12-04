@@ -40,6 +40,12 @@ import {
   VALID_STATUS_TRANSITIONS,
 } from "./attestation-helpers.js";
 
+function isAdminUser(req: Request): boolean {
+  return Boolean(
+    req.user && (req.user.role === "admin" || req.user.accountType === "admin" || req.user.account_type === "admin"),
+  );
+}
+
 export function runsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
 
@@ -574,6 +580,11 @@ export function runsRouter(database: LibraryDatabase): Router {
       if (!run) {
         return res.status(404).json({ error: `Training run '${runUid}' not found.` });
       }
+      if (run.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the run owner or an administrator can record run metrics.",
+        });
+      }
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const stepVal = optionalFiniteNumber(body["step"]);
@@ -638,6 +649,11 @@ export function runsRouter(database: LibraryDatabase): Router {
       if (!run) {
         return res.status(404).json({ error: `Training run '${runUid}' not found.` });
       }
+      if (run.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the run owner or an administrator can update run status.",
+        });
+      }
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const nextStatusRaw = typeof body["status"] === "string" ? body["status"].trim().toLowerCase() : "";
@@ -693,6 +709,11 @@ export function runsRouter(database: LibraryDatabase): Router {
       const run = database.modelsAndRuns.getTrainingRunByUid(runUid);
       if (!run) {
         return res.status(404).json({ error: "Training run not found." });
+      }
+      if (run.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the run owner or an administrator can dispatch this run.",
+        });
       }
 
       const hyperparams = parseJsonSafe<Record<string, unknown>>(run.hyperparams_json, {});

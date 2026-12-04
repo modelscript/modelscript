@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { LibraryDatabase } from "../database.js";
 import { normalizeWorkspaceTemplate } from "../util/snowflake.js";
 import { initSseStream, type SseStreamHandle } from "../util/sse.js";
+import { isStrictAirgapEnv } from "../util/tier-presets.js";
 import type { LocalGitVaultService } from "./local-git-vault.js";
 
 const SERVICES_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -129,6 +130,7 @@ export function renderWorkbenchHtml(
   host: string,
   folderConfig: Record<string, unknown> | null,
   ideRoot = getIdeRoot(),
+  themeOverride?: "light" | "dark" | null,
 ): { status: number; html: string } {
   const testWebDir = getTestWebDir(ideRoot);
   const template = getWorkbenchTemplate(testWebDir);
@@ -204,6 +206,12 @@ export function renderWorkbenchHtml(
       "security.workspace.trust.startupPrompt": "never",
       "security.workspace.trust.banner": "never",
       "modelscript.network.airgapped": isAirgap,
+      ...(themeOverride === "light" || themeOverride === "dark"
+        ? {
+            "workbench.colorTheme": themeOverride === "light" ? "Default Light Modern" : "Default Dark Modern",
+            "window.autoDetectColorScheme": false,
+          }
+        : {}),
       ...(isModelScriptSiteHost ? { "modelscript.statusBar.showSocialFeed": false } : {}),
       ...(trustedOriginsEnv.length > 0 ? { "modelscript.security.trustedOrigins": trustedOriginsEnv } : {}),
       "files.associations": {
@@ -324,6 +332,22 @@ export function renderWorkbenchHtml(
   config.configurationDefaults["security.workspace.trust.startupPrompt"] = "never";
   config.configurationDefaults["security.workspace.trust.banner"] = "never";
   config.configurationDefaults["editor.codeLens"] = true;
+  var requestedTheme = null;
+  try {
+    var rawThemeParam = new URLSearchParams(location.search).get('theme');
+    if (rawThemeParam) {
+      var normalizedThemeParam = rawThemeParam.trim().toLowerCase();
+      if (normalizedThemeParam === 'light' || normalizedThemeParam === 'dark') {
+        requestedTheme = normalizedThemeParam;
+      }
+    }
+  } catch (e) { /* ignore: invalid query string */ }
+  if (requestedTheme) {
+    config.configurationDefaults["workbench.colorTheme"] =
+      requestedTheme === 'light' ? 'Default Light Modern' : 'Default Dark Modern';
+    config.configurationDefaults["window.autoDetectColorScheme"] = false;
+    document.documentElement.style.colorScheme = requestedTheme;
+  }
   config.configurationDefaults["files.associations"] = {
     "*.cfg": "cfd",
     "*.cfgt": "cfd",
@@ -497,30 +521,38 @@ export function renderWorkbenchHtml(
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       var bridgeChannel = new BroadcastChannel('modelscript:host-bridge');
+      var requestedThemeSynced = false;
       bridgeChannel.addEventListener('message', function(ev) {
         handleIncomingBridgeData(ev.data);
-        if (
-          ev.data &&
-          ev.data.type === 'MODELSCRIPT_IDE_HEARTBEAT' &&
-          activeMemfsTemplate &&
-          (activeMemfsTemplate.startsWith('artifact-') || /^\\d+$/.test(activeMemfsTemplate))
-        ) {
-          var artId = activeMemfsTemplate.startsWith('artifact-') ? activeMemfsTemplate.slice(9) : activeMemfsTemplate;
-          var cachedArtifact = readCachedArtifactPayload(artId);
-          if (cachedArtifact && (cachedArtifact.files || cachedArtifact.viewConfig || cachedArtifact.viewType)) {
-            bridgeChannel.postMessage({
-              type: 'MODELSCRIPT_MOUNT_ARTIFACT',
-              artifactId: cachedArtifact.artifactId || cachedArtifact.id || activeMemfsTemplate,
-              title: cachedArtifact.title,
-              viewType: cachedArtifact.viewType,
-              viewConfig: cachedArtifact.viewConfig,
-              files: cachedArtifact.files,
-              primaryFile: cachedArtifact.primaryFile,
-            });
+        if (ev.data && ev.data.type === 'MODELSCRIPT_IDE_HEARTBEAT') {
+          if (requestedTheme && !requestedThemeSynced) {
+            requestedThemeSynced = true;
+            bridgeChannel.postMessage({ type: 'MODELSCRIPT_THEME_SYNC', theme: requestedTheme });
+          }
+          if (
+            activeMemfsTemplate &&
+            (activeMemfsTemplate.startsWith('artifact-') || /^\\d+$/.test(activeMemfsTemplate))
+          ) {
+            var artId = activeMemfsTemplate.startsWith('artifact-') ? activeMemfsTemplate.slice(9) : activeMemfsTemplate;
+            var cachedArtifact = readCachedArtifactPayload(artId);
+            if (cachedArtifact && (cachedArtifact.files || cachedArtifact.viewConfig || cachedArtifact.viewType)) {
+              bridgeChannel.postMessage({
+                type: 'MODELSCRIPT_MOUNT_ARTIFACT',
+                artifactId: cachedArtifact.artifactId || cachedArtifact.id || activeMemfsTemplate,
+                title: cachedArtifact.title,
+                viewType: cachedArtifact.viewType,
+                viewConfig: cachedArtifact.viewConfig,
+                files: cachedArtifact.files,
+                primaryFile: cachedArtifact.primaryFile,
+              });
+            }
           }
         }
       });
       bridgeChannel.postMessage({ type: 'MODELSCRIPT_READY' });
+      if (requestedTheme) {
+        bridgeChannel.postMessage({ type: 'MODELSCRIPT_THEME_SYNC', theme: requestedTheme });
+      }
     } catch (e) { /* BroadcastChannel may be blocked in restricted contexts */ }
   }
 
@@ -920,12 +952,12 @@ export async function proxyGitHubApiRequest(
       return;
     }
 
-    if (process.env["MODELSCRIPT_AIRGAPPED"] === "true") {
+    if (process.env["MODELSCRIPT_AIRGAPPED"] === "true" || isStrictAirgapEnv()) {
       if (tryServeShowcaseFallback()) {
         return;
       }
       res.status(403).json({
-        error: "Outbound GitHub API proxy is disabled when MODELSCRIPT_AIRGAPPED=true",
+        error: "Outbound GitHub API proxy is disabled in air-gapped mode",
       });
       return;
     }

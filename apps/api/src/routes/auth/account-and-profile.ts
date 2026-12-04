@@ -14,7 +14,7 @@ import { isDisposableEmail } from "../../util/email-filter.js";
 import { signEmailVerificationToken } from "../../util/email-verification.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import { isEmailDomainAllowed, resolveBrandInstanceName } from "../../util/registration-policy.js";
-import { verifyTotpCode } from "../../util/totp.js";
+import { verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { AUTH_USER_SCHEMA, isHubModelscriptUrl, isScopedApiToken, stripTrailingSlashes } from "./auth-helpers.js";
 
@@ -244,9 +244,9 @@ export function createAccountAndProfileRouter(database: LibraryDatabase): Router
               }
             }
             if (
-              !verifyTotpCode(state2FA.totp_secret, totpCode.trim(), {
-                preventReplay: process.env["NODE_ENV"] === "production",
-              })
+              !(await verifyTotpCodeAsync(state2FA.totp_secret, totpCode.trim(), {
+                preventReplay: process.env["NODE_ENV"] !== "test",
+              }))
             ) {
               if (!bypassRateLimit) {
                 defaultLoginLimiter.recordFailure(clientIp, userEmail);

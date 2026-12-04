@@ -24,6 +24,7 @@ import {
   type SwitchingOrderStep,
 } from "@modelscript/scada";
 import express from "express";
+import { getAuthDatabase, requireAuth } from "../middleware/auth-middleware.js";
 import { publicErrorMessage } from "../util/http-error.js";
 
 export interface ScadaSessionState {
@@ -48,16 +49,93 @@ export function createScadaSessionState(): ScadaSessionState {
   };
 }
 
+function isAdminUser(user: Express.Request["user"]): boolean {
+  if (!user) return false;
+  return user.role === "admin" || user.accountType === "admin" || user.account_type === "admin";
+}
+
+function isScadaOperatorOrAdmin(user: Express.Request["user"]): boolean {
+  if (!user) return false;
+  const roles = [user.role, user.accountType, user.account_type]
+    .filter((r): r is string => typeof r === "string")
+    .map((r) => r.trim().toLowerCase());
+  return roles.includes("admin") || roles.includes("operator");
+}
+
+function hasOperatorTokenScope(req: express.Request): boolean {
+  if (!req.tokenScopes) return true;
+  return req.tokenScopes.includes("*") || req.tokenScopes.includes("admin") || req.tokenScopes.includes("operator");
+}
+
+function deriveOperatorId(user: NonNullable<Express.Request["user"]>): string {
+  return user.username ? `${user.username}#${user.id}` : `user:${user.id}`;
+}
+
 /**
  * Creates the Express router for `/api/v1/scada`.
  */
 export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   const router = express.Router();
-  const state = externalState ?? createScadaSessionState();
+  router.use(requireAuth);
+
+  const tenantStates = new Map<string, ScadaSessionState>();
+  let seededExternalStateUsed = false;
+
+  const requireScadaOperator: express.RequestHandler = (req, res, next) => {
+    if (!isScadaOperatorOrAdmin(req.user)) {
+      res.status(403).json({ error: "Access denied: SCADA operator or administrator role required" });
+      return;
+    }
+    if (!hasOperatorTokenScope(req)) {
+      res.status(403).json({ error: "Insufficient token scope for SCADA control mutation" });
+      return;
+    }
+    next();
+  };
+
+  function resolveScadaState(req: express.Request, res: express.Response): ScadaSessionState | null {
+    const user = req.user;
+    if (!user) {
+      res.status(401).json({ error: "Authentication required" });
+      return null;
+    }
+
+    let sessionKey = `user:${user.id}`;
+    const rawOrgHeader = req.headers["x-modelscript-org-id"];
+    if (typeof rawOrgHeader === "string" && rawOrgHeader.trim() !== "") {
+      const trimmed = rawOrgHeader.trim();
+      if (!/^\d+$/.test(trimmed)) {
+        res.status(400).json({ error: "Invalid x-modelscript-org-id header" });
+        return null;
+      }
+      const orgId = Number(trimmed);
+      const db = getAuthDatabase(req);
+      if (!isAdminUser(user) && (!db || !db.getOrgMemberRole(orgId, user.id))) {
+        res.status(403).json({ error: "Forbidden: not a member of the requested organization" });
+        return null;
+      }
+      sessionKey = `org:${orgId}`;
+    }
+
+    let state = tenantStates.get(sessionKey);
+    if (!state) {
+      if (externalState && !seededExternalStateUsed) {
+        seededExternalStateUsed = true;
+        state = externalState;
+      } else {
+        state = createScadaSessionState();
+      }
+      tenantStates.set(sessionKey, state);
+    }
+    return state;
+  }
 
   // POST /api/v1/scada/compile — Compile SCL/DNP3/PSS/E/CGMES/Grid into live UNS + SLD + Twin
-  router.post("/compile", (req, res) => {
+  router.post("/compile", requireScadaOperator, (req, res) => {
     try {
+      const state = resolveScadaState(req, res);
+      if (!state) return;
+
       const body = (req.body ?? {}) as {
         balancingAuthority?: string;
         substationName?: string;
@@ -113,7 +191,10 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   });
 
   // GET /api/v1/scada/state — Live substation snapshot
-  router.get("/state", (_req, res) => {
+  router.get("/state", (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
+
     res.json({
       initialized: state.topology !== null,
       substationName: state.topology?.substationName ?? null,
@@ -127,8 +208,11 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   });
 
   // POST /api/v1/scada/tags/:tagId — Ingest live VQT sample
-  router.post("/tags/:tagId", (req, res) => {
+  router.post("/tags/:tagId", requireScadaOperator, (req, res) => {
     try {
+      const state = resolveScadaState(req, res);
+      if (!state) return;
+
       const tagId = String(req.params["tagId"] ?? "");
       const body = (req.body ?? {}) as { value?: number | boolean | string; quality?: string };
       if (body.value === undefined) {
@@ -153,23 +237,37 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
         telemetry?: FdiMeasurementFrame;
         applyIfAllowed?: boolean;
       };
+      if (body.applyIfAllowed && (!isScadaOperatorOrAdmin(req.user) || !hasOperatorTokenScope(req))) {
+        res
+          .status(403)
+          .json({ error: "Access denied: SCADA operator or administrator role required to apply shield commands" });
+        return;
+      }
+
+      const state = resolveScadaState(req, res);
+      if (!state) return;
+
       const topo = body.topology ?? state.topology;
       if (!topo || !body.command) {
         res.status(400).json({ error: "Missing command or compiled grid topology" });
         return;
       }
-      const verdict = state.shield.verifyCommand(body.command, topo, body.telemetry);
+      const derivedCommand: SupervisoryCommand = {
+        ...body.command,
+        operatorId: deriveOperatorId(req.user!),
+      };
+      const verdict = state.shield.verifyCommand(derivedCommand, topo, body.telemetry);
       if (verdict.allowed && body.applyIfAllowed) {
         // Apply approved change to active state & regenerate SLD
-        if (body.command.kind === "SETPOINT_P_MW" && typeof body.command.value === "number") {
-          const gen = topo.generators.find((g) => g.genId === body.command!.targetDeviceId);
-          if (gen) gen.pMw = body.command.value;
+        if (derivedCommand.kind === "SETPOINT_P_MW" && typeof derivedCommand.value === "number") {
+          const gen = topo.generators.find((g) => g.genId === derivedCommand.targetDeviceId);
+          if (gen) gen.pMw = derivedCommand.value;
         } else if (
-          (body.command.kind === "BREAKER_OPEN" || body.command.kind === "BREAKER_CLOSE") &&
-          topo.breakers.some((b) => b.deviceId === body.command!.targetDeviceId)
+          (derivedCommand.kind === "BREAKER_OPEN" || derivedCommand.kind === "BREAKER_CLOSE") &&
+          topo.breakers.some((b) => b.deviceId === derivedCommand.targetDeviceId)
         ) {
-          const brk = topo.breakers.find((b) => b.deviceId === body.command!.targetDeviceId);
-          if (brk) brk.closed = body.command.kind === "BREAKER_CLOSE";
+          const brk = topo.breakers.find((b) => b.deviceId === derivedCommand.targetDeviceId);
+          if (brk) brk.closed = derivedCommand.kind === "BREAKER_CLOSE";
         }
         state.latestSld = buildElectricSldDiagram({
           substationName: topo.substationName,
@@ -186,11 +284,16 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   });
 
   // Alarm lifecycle endpoints (ISA-18.2 + Causal Flood Collapse)
-  router.get("/alarms", (_req, res) => {
+  router.get("/alarms", (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
     res.json({ alarms: state.alarms.listActiveAlarms() });
   });
 
-  router.post("/alarms/raise", (req, res) => {
+  router.post("/alarms/raise", requireScadaOperator, (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
+
     const body = (req.body ?? {}) as {
       alarmId?: string;
       tagId?: string;
@@ -212,15 +315,21 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
     res.json({ alarm, alarms: state.alarms.listActiveAlarms() });
   });
 
-  router.post("/alarms/:alarmId/ack", (req, res) => {
+  router.post("/alarms/:alarmId/ack", requireScadaOperator, (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
+
     const alarmId = String(req.params["alarmId"] ?? "");
-    const operatorId = String((req.body as { operatorId?: string } | undefined)?.operatorId ?? "dispatcher");
+    const operatorId = deriveOperatorId(req.user!);
     const alarm = state.alarms.acknowledge(alarmId, operatorId);
     res.json({ alarm, alarms: state.alarms.listActiveAlarms() });
   });
 
-  router.post("/alarms/:alarmId/shelve", (req, res) => {
+  router.post("/alarms/:alarmId/shelve", requireScadaOperator, (req, res) => {
     try {
+      const state = resolveScadaState(req, res);
+      if (!state) return;
+
       const alarmId = String(req.params["alarmId"] ?? "");
       const body = (req.body ?? {}) as { reason?: string; durationMs?: number };
       const alarm = state.alarms.shelve(alarmId, body.reason ?? "", body.durationMs ?? 300_000);
@@ -231,6 +340,9 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   });
 
   router.post("/alarms/collapse", (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
+
     const topo = (req.body as { topology?: ElectricTopologyModel } | undefined)?.topology ?? state.topology;
     if (!topo) {
       res.status(400).json({ error: "No active grid topology for causal alarm collapse" });
@@ -243,6 +355,9 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   // POST /api/v1/scada/copilot/query — Air-gapped Dynamic-m Zonotope Copilot
   router.post("/copilot/query", async (req, res) => {
     try {
+      const state = resolveScadaState(req, res);
+      if (!state) return;
+
       const body = (req.body ?? {}) as {
         prompt?: string;
         category?: CopilotQueryCategory;
@@ -266,6 +381,9 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
   // POST /api/v1/scada/copilot/switching-card — Sandboxed Pre-Verified Switching Card
   router.post("/copilot/switching-card", (req, res) => {
     try {
+      const state = resolveScadaState(req, res);
+      if (!state) return;
+
       const body = (req.body ?? {}) as {
         goal?: string;
         steps?: SwitchingOrderStep[];
@@ -285,6 +403,9 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
 
   // POST /api/v1/scada/what-if — Sub-millisecond HMI setpoint slider surrogate
   router.post("/what-if", (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
+
     const body = (req.body ?? {}) as {
       genId?: string;
       deltaPMw?: number;
@@ -302,6 +423,9 @@ export function scadaRouter(externalState?: ScadaSessionState): express.Router {
 
   // POST /api/v1/scada/rlvr/evaluate — 4-gate RLVR DERMS dispatch evaluator
   router.post("/rlvr/evaluate", (req, res) => {
+    const state = resolveScadaState(req, res);
+    if (!state) return;
+
     const body = (req.body ?? {}) as {
       candidate?: DermsEpisodeCandidate;
       topology?: ElectricTopologyModel;

@@ -45,6 +45,10 @@ export interface BuildOptions {
   sourceUrl?: string | URL | undefined;
   /** Source code text for in-memory Direct Source AST extraction */
   sourceText?: string | undefined;
+  /** Reserve large tables via `memory.data(size, 4)` and emit `staticTablesBlob` for post-build WASM Data-section patching */
+  patchStaticTables?: boolean | undefined;
+  /** Runtime subsystem profile: `"full"` (default, includes DAE/solvers/TGG/ontology) or `"parser"` (lightweight parser+LSP+lints only). */
+  runtimeProfile?: "full" | "parser" | undefined;
 }
 
 /**
@@ -94,6 +98,8 @@ export interface BuildResult {
   mcpManifest?: McpManifest | undefined;
   /** Generated AssemblyScript & TypeScript artifacts for `kind: "binary"` entries in `languageDef.formats`. */
   binaryCodecs?: GeneratedBinaryCodec[] | undefined;
+  /** Concatenated little-endian binary blob for static parse tables when `BuildOptions.patchStaticTables` is enabled. */
+  staticTablesBlob?: Uint8Array | undefined;
 }
 
 /**
@@ -124,11 +130,18 @@ export function buildParser(languageDef: LanguageOptions, options?: BuildOptions
     statesCount: result.table.actionTable.size,
   };
 
+  const staticTablesOut: { blob?: Uint8Array | undefined } = {};
   const assemblyScriptFiles = generateParserTables(
     languageDef,
     result.grammar,
     result.table,
     languageDef.recovery?.sync || [],
+    "",
+    {
+      patchStaticTables: Boolean(options?.patchStaticTables),
+      staticTablesOut,
+      ...(options?.runtimeProfile ? { runtimeProfile: options.runtimeProfile } : {}),
+    },
   );
 
   const javascriptWrapper = generateJavaScriptWrapper(languageDef, result.grammar);
@@ -182,5 +195,6 @@ export function buildParser(languageDef: LanguageOptions, options?: BuildOptions
     supertypes: result.grammar.supertypes.size > 0 ? Object.fromEntries(result.grammar.supertypes) : undefined,
     mcpManifest,
     binaryCodecs,
+    ...(staticTablesOut.blob ? { staticTablesBlob: staticTablesOut.blob } : {}),
   };
 }

@@ -524,4 +524,83 @@ test("Model Registry, Live Training Runs Telemetry, Formal-Proof-Gated Promotion
       .set("Range", "bytes=999999-1000010")
       .expect(416);
   });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // 4. IDOR Ownership Enforcement on Models & Runs
+  // ───────────────────────────────────────────────────────────────────────────
+  await t.test(
+    "Enforces created_by owner or admin on model promote/weights and run metrics/status/dispatch",
+    async () => {
+      const otherUser = db.createUser("other_ml_user", "other-ml@modelscript.test", "hash_pw", "Other User");
+      const adminUser = db.createUser("admin_ml_user", "admin-ml@modelscript.test", "hash_pw", "Admin User");
+      db.db.prepare(`UPDATE users SET account_type = 'admin' WHERE id = ?`).run(adminUser.id);
+
+      const otherAuth = `Bearer ${jwt.sign(
+        { id: otherUser.id, username: otherUser.username, email: otherUser.email, accountType: "user" },
+        JWT_SECRET,
+        { expiresIn: "1h" },
+      )}`;
+      const adminAuth = `Bearer ${jwt.sign(
+        { id: adminUser.id, username: adminUser.username, email: adminUser.email, role: "admin", accountType: "admin" },
+        JWT_SECRET,
+        { expiresIn: "1h" },
+      )}`;
+
+      // Create a run owned by `user`
+      const runRes = await request(app)
+        .post("/api/v1/runs")
+        .set("Authorization", authHeader)
+        .send({ recipeName: "@ms/owner-check", backend: "pytorch" })
+        .expect(201);
+      const ownedRunUid = runRes.body.run.runUid as string;
+
+      // Non-owner cannot record metrics, update status, or dispatch
+      await request(app)
+        .post(`/api/v1/runs/${ownedRunUid}/metrics`)
+        .set("Authorization", otherAuth)
+        .send({ step: 1, centerLoss: 0.5 })
+        .expect(403);
+      await request(app)
+        .post(`/api/v1/runs/${ownedRunUid}/status`)
+        .set("Authorization", otherAuth)
+        .send({ status: "running" })
+        .expect(403);
+      await request(app)
+        .post(`/api/v1/runs/${ownedRunUid}/dispatch`)
+        .set("Authorization", otherAuth)
+        .send({})
+        .expect(403);
+
+      // Admin can dispatch
+      await request(app)
+        .post(`/api/v1/runs/${ownedRunUid}/dispatch`)
+        .set("Authorization", adminAuth)
+        .send({})
+        .expect(200);
+
+      // Non-owner cannot promote or upload/complete weights on model owned by `user`
+      await request(app)
+        .post("/api/v1/models/zonotope-core/1.0.0/promote")
+        .set("Authorization", otherAuth)
+        .send({ targetStage: "deprecated" })
+        .expect(403);
+      await request(app)
+        .post("/api/v1/models/zonotope-core/1.0.0/weights/upload-chunk")
+        .set("Authorization", otherAuth)
+        .send({ uploadId: "hijack-1", chunkIndex: 0, dataBase64: Buffer.from("bad").toString("base64") })
+        .expect(403);
+      await request(app)
+        .post("/api/v1/models/zonotope-core/1.0.0/weights/complete")
+        .set("Authorization", otherAuth)
+        .send({ uploadId: "upload-core-v2-001" })
+        .expect(403);
+
+      // Admin can promote
+      await request(app)
+        .post("/api/v1/models/zonotope-core/1.0.0/promote")
+        .set("Authorization", adminAuth)
+        .send({ targetStage: "deprecated" })
+        .expect(200);
+    },
+  );
 });

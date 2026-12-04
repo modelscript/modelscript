@@ -48,7 +48,7 @@ import {
   getExpectedTokensForState,
   debugLog,
 } from "./engine";
-import { stateCanAccept, cloneNodeShallow, peekNextTokenInState, lastPeekedTokenLen, lastPeekedTokenEnd, fixNodeLength, lookupActions, findActionEntry, getRightmostLeafSpan } from "./parser-loop";
+import { stateCanAccept, cloneNodeShallow, peekNextTokenInState, lastPeekedTokenLen, lastPeekedTokenEnd, fixNodeLength, lookupActions, lookupActionTagged, getRightmostLeafSpan } from "./parser-loop";
 import {
   getNodePadding,
   setNodePadding,
@@ -157,8 +157,12 @@ export function cachedPeekNextTokenInState(pos: u32, state: i32): i32 {
  * Searches the action table for a SHIFT transition for the given state and terminal token.
  */
 export function findShiftTarget(state: i32, tok: u16): i32 {
-  let matchIdx = findActionEntry(state, tok as i32);
-  if (matchIdx == -1) return -1;
+  let tag = lookupActionTagged(state, tok as i32);
+  if (tag == -1) return -1;
+  if (tag >= 0) {
+    return (tag >> 14) == ACTION_SHIFT ? (tag & 0x3fff) : -1;
+  }
+  let matchIdx = -(tag + 2);
   let actCount = action_data[matchIdx + 1];
   let actPtr = matchIdx + 2;
   for (let a = 0; a < actCount; a++) {
@@ -803,16 +807,21 @@ export function findShiftTargetThroughEpsilons(head: ParseHead, state: i32, sym:
   let maxHops = 10;
 
   while (maxHops-- > 0) {
-    let matchIdx = findActionEntry(currState, sym);
-    if (matchIdx == -1) return null;
+    let tag = lookupActionTagged(currState, sym);
+    if (tag == -1) return null;
 
-    let actCount = action_data[matchIdx + 1];
-    let rIdx = matchIdx + 2;
+    let actCount = 1;
+    let rIdx = 0;
+    if (tag <= -2) {
+      let matchIdx = -(tag + 2);
+      actCount = action_data[matchIdx + 1];
+      rIdx = matchIdx + 2;
+    }
     let found = false;
 
     for (let a = 0; a < actCount; a++) {
-      let aType = action_data[rIdx++];
-      let aTarget = action_data[rIdx++];
+      let aType = tag >= 0 ? (tag >> 14) : action_data[rIdx++];
+      let aTarget = tag >= 0 ? (tag & 0x3fff) : action_data[rIdx++];
       if (aType == ACTION_SHIFT) {
         return allocParseHead(
           aTarget,

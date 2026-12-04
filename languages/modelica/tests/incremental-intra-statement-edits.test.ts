@@ -16,6 +16,7 @@ Context.registerParser(".mo", parser as any);
 
 describe("Incremental Intra-Statement & Boundary Edits Suite", () => {
   it("should incrementally parse keystroke edits inside declarations without falling back to full reparse", async () => {
+    Context.registerParser(".mo", parser as any);
     const fs = new NodeFileSystem();
     const ctx = new Context(fs);
     const uri = "file:///test/BouncingBall.mo";
@@ -119,6 +120,7 @@ end BouncingBall;`,
   });
 
   it("should cleanly handle keystroke-by-keystroke typing inside component modifiers and comments with fresh-parse parity", async () => {
+    Context.registerParser(".mo", parser as any);
     const fs = new NodeFileSystem();
     const ctx = new Context(fs);
     const uri = "file:///test/ModifiersTyping.mo";

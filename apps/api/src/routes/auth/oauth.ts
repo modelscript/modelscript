@@ -5,7 +5,15 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 
 import type { LibraryDatabase } from "../../database.js";
-import { JWT_SECRET, isAccountBlocked, requireAuth } from "../../middleware/auth-middleware.js";
+import {
+  JWT_SECRET,
+  SESSION_JWT_AUDIENCE,
+  SESSION_JWT_ISSUER,
+  isAccountBlocked,
+  requireAuth,
+  signSessionJwt,
+} from "../../middleware/auth-middleware.js";
+import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { isPublicDbModeEnabled, makePublicPlaceholderEmail } from "../../util/public-db-mode.js";
@@ -13,14 +21,35 @@ import { evaluateRegistrationPolicy } from "../../util/registration-policy.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   buildOAuthAuthorizeUrl,
-  consumeOAuthExchangeCode,
+  consumeOAuthExchangeCodeAsync,
+  consumePkceVerifier,
   extractSessionCookieToken,
   isScopedApiToken,
-  issueOAuthExchangeCode,
+  issueOAuthExchangeCodeAsync,
+  issuePkceChallenge,
   resolvePublicBaseUrl,
   setSessionCookie,
+  shouldOmitTokenFromJsonBody,
 } from "./auth-helpers.js";
 import { exchangeOAuthProviderCode, handleFediverseLogin, type OAuthStateData } from "./oauth-providers.js";
+
+function safeDecodeURIComponent(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+function tryResolvePublicBaseUrl(req: Request, res: Response): string | null {
+  try {
+    return resolvePublicBaseUrl(req);
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : "Invalid public host configuration" });
+    return null;
+  }
+}
 
 const OAUTH_EXCHANGE_SCHEMA = {
   type: "object",
@@ -42,10 +71,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
   /**
    * GET /api/v1/auth/login/:provider
    */
-  router.get("/login/:provider", (req: Request, res: Response) => {
+  router.get("/login/:provider", authRateLimiter, (req: Request, res: Response) => {
     const provider =
       typeof req.params["provider"] === "string" ? req.params["provider"] : String(req.params["provider"] ?? "");
-    const frontendUrl = resolvePublicBaseUrl(req);
+    const frontendUrl = tryResolvePublicBaseUrl(req, res);
+    if (!frontendUrl) return;
+    const isTestOrDev = process.env["NODE_ENV"] === "test" || process.env["NODE_ENV"] === "development";
 
     if (provider === "fediverse") {
       handleFediverseLogin(database, req, res, frontendUrl);
@@ -55,14 +86,19 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     const oauthCreds = database.getOAuthCredentials(provider);
     const clientId = oauthCreds.clientId;
     if (!clientId) {
-      if (process.env["NODE_ENV"] === "production") {
+      if (!isTestOrDev) {
         res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
         return;
       }
       res.redirect(`${frontendUrl}/login?error=OAuthNotConfigured&provider=${encodeURIComponent(provider)}`);
       return;
     }
-    const signedState = jwt.sign({ action: "login", provider }, JWT_SECRET, { expiresIn: "10m" });
+    const { pkceId, codeChallenge } = issuePkceChallenge();
+    const signedState = jwt.sign({ action: "login", provider, pkceId, purpose: "oauth_state" }, JWT_SECRET, {
+      expiresIn: "10m",
+      issuer: SESSION_JWT_ISSUER,
+      audience: SESSION_JWT_AUDIENCE,
+    });
     res.cookie("oauth_state", signedState, {
       httpOnly: true,
       secure: process.env["NODE_ENV"] === "production",
@@ -70,12 +106,19 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       maxAge: 10 * 60 * 1000,
       path: "/",
     });
-    const authorizeUrl = buildOAuthAuthorizeUrl(req, provider, clientId, signedState, oauthCreds.baseUrl);
+    const authorizeUrl = buildOAuthAuthorizeUrl(
+      req,
+      provider,
+      clientId,
+      signedState,
+      oauthCreds.baseUrl,
+      codeChallenge,
+    );
     if (authorizeUrl) {
       res.redirect(authorizeUrl);
       return;
     }
-    if (process.env["NODE_ENV"] === "production") {
+    if (!isTestOrDev) {
       res.status(501).json({ error: `Unsupported OAuth provider '${provider}'.` });
       return;
     }
@@ -84,7 +127,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
 
   /**
    * GET /api/v1/auth/link/:provider
-   * Initiated from the browser via an href link. Accepts token via query param or session cookie to verify user.
+   * Initiated from the browser via an href link. Accepts session cookie or Authorization header (query ?token= only in NODE_ENV=test).
    */
   router.get("/link/:provider", (req: Request, res: Response) => {
     const provider =
@@ -92,8 +135,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     const cookieToken = extractSessionCookieToken(req);
     const authHeader = req.headers.authorization || "";
     const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-    const token = (req.query["token"] as string) || cookieToken || bearerToken;
-    const frontendUrl = resolvePublicBaseUrl(req);
+    const queryToken =
+      process.env["NODE_ENV"] === "test" && typeof req.query["token"] === "string" ? req.query["token"] : "";
+    const token = queryToken || cookieToken || bearerToken;
+    const frontendUrl = tryResolvePublicBaseUrl(req, res);
+    if (!frontendUrl) return;
+    const isTestOrDev = process.env["NODE_ENV"] === "test" || process.env["NODE_ENV"] === "development";
 
     if (!token) {
       res.redirect(`${frontendUrl}/settings?error=MissingToken`);
@@ -103,7 +150,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     const oauthCreds = database.getOAuthCredentials(provider);
     const clientId = oauthCreds.clientId;
     if (!clientId) {
-      if (process.env["NODE_ENV"] === "production") {
+      if (!isTestOrDev) {
         res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
         return;
       }
@@ -118,7 +165,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         purpose?: string | undefined;
         tokenVersion?: number | undefined;
       };
-      if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
+      if (
+        decoded.scope === "2fa_challenge" ||
+        decoded.purpose === "2fa_challenge" ||
+        decoded.scope === "admin_sudo" ||
+        decoded.purpose === "admin_sudo"
+      ) {
         res.redirect(`${frontendUrl}/settings?error=InvalidToken`);
         return;
       }
@@ -127,7 +179,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         res.redirect(`${frontendUrl}/settings?error=InvalidToken`);
         return;
       }
-      const signedState = jwt.sign({ action: "link", userId: decoded.id, provider }, JWT_SECRET, { expiresIn: "10m" });
+      const { pkceId, codeChallenge } = issuePkceChallenge();
+      const signedState = jwt.sign(
+        { action: "link", userId: decoded.id, provider, pkceId, purpose: "oauth_state" },
+        JWT_SECRET,
+        { expiresIn: "10m", issuer: SESSION_JWT_ISSUER, audience: SESSION_JWT_AUDIENCE },
+      );
       res.cookie("oauth_state", signedState, {
         httpOnly: true,
         secure: process.env["NODE_ENV"] === "production",
@@ -135,12 +192,19 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         maxAge: 10 * 60 * 1000,
         path: "/",
       });
-      const authorizeUrl = buildOAuthAuthorizeUrl(req, provider, clientId, signedState, oauthCreds.baseUrl);
+      const authorizeUrl = buildOAuthAuthorizeUrl(
+        req,
+        provider,
+        clientId,
+        signedState,
+        oauthCreds.baseUrl,
+        codeChallenge,
+      );
       if (authorizeUrl) {
         res.redirect(authorizeUrl);
         return;
       }
-      if (process.env["NODE_ENV"] === "production") {
+      if (!isTestOrDev) {
         res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
         return;
       }
@@ -215,7 +279,12 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           purpose?: string | undefined;
           tokenVersion?: number | undefined;
         };
-        if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
+        if (
+          decoded.scope === "2fa_challenge" ||
+          decoded.purpose === "2fa_challenge" ||
+          decoded.scope === "admin_sudo" ||
+          decoded.purpose === "admin_sudo"
+        ) {
           res.status(401).json({ error: "Two-factor authentication required" });
           return;
         }
@@ -224,9 +293,16 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           res.status(403).json({ error: "Account is inactive or token is invalid" });
           return;
         }
-        const signedState = jwt.sign({ action: "link", userId: decoded.id, provider }, JWT_SECRET, {
-          expiresIn: "10m",
-        });
+        const { pkceId, codeChallenge } = issuePkceChallenge();
+        const signedState = jwt.sign(
+          { action: "link", userId: decoded.id, provider, pkceId, purpose: "oauth_state" },
+          JWT_SECRET,
+          {
+            expiresIn: "10m",
+            issuer: SESSION_JWT_ISSUER,
+            audience: SESSION_JWT_AUDIENCE,
+          },
+        );
         res.cookie("oauth_state", signedState, {
           httpOnly: true,
           secure: process.env["NODE_ENV"] === "production",
@@ -234,7 +310,14 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           maxAge: 10 * 60 * 1000,
           path: "/",
         });
-        const authorizeUrl = buildOAuthAuthorizeUrl(req, provider, clientId, signedState, oauthCreds.baseUrl);
+        const authorizeUrl = buildOAuthAuthorizeUrl(
+          req,
+          provider,
+          clientId,
+          signedState,
+          oauthCreds.baseUrl,
+          codeChallenge,
+        );
         if (authorizeUrl) {
           send(200, { redirectUrl: authorizeUrl });
           return;
@@ -251,25 +334,30 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
    */
   router.get("/callback/:provider", async (req: Request, res: Response) => {
     const provider = req.params["provider"] as string;
-    const stateParam = req.query["state"] as string;
+    const stateParam = typeof req.query["state"] === "string" ? req.query["state"] : undefined;
     const code = req.query["code"] as string | undefined;
-    const frontendUrl = resolvePublicBaseUrl(req);
-    const isProductionEnv = process.env["NODE_ENV"] === "production";
+    const frontendUrl = tryResolvePublicBaseUrl(req, res);
+    if (!frontendUrl) return;
+    const isTestEnv = process.env["NODE_ENV"] === "test";
     const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
 
     // Validate OAuth state cookie and JWT signature first before making upstream requests
     const cookieHeader = req.headers.cookie || "";
     const oauthCookieMatch = cookieHeader.match(/(?:^|;\s*)oauth_state=([^;]+)/);
-    const cookieState =
-      req.cookies?.["oauth_state"] || (oauthCookieMatch?.[1] ? decodeURIComponent(oauthCookieMatch[1]) : undefined);
+    const cookieState = req.cookies?.["oauth_state"] || safeDecodeURIComponent(oauthCookieMatch?.[1]);
     res.clearCookie("oauth_state", { path: "/" });
-    if (cookieState && stateParam && decodeURIComponent(stateParam) !== cookieState && stateParam !== cookieState) {
+    const decodedStateParam = safeDecodeURIComponent(stateParam);
+    if (stateParam && decodedStateParam === undefined) {
+      res.redirect(`${frontendUrl}/settings?error=InvalidState`);
+      return;
+    }
+    if (cookieState && stateParam && decodedStateParam !== cookieState && stateParam !== cookieState) {
       res.redirect(`${frontendUrl}/settings?error=InvalidState`);
       return;
     }
     if (
-      isProductionEnv &&
-      (!cookieState || !stateParam || (decodeURIComponent(stateParam) !== cookieState && stateParam !== cookieState))
+      !isTestEnv &&
+      (!cookieState || !stateParam || (decodedStateParam !== cookieState && stateParam !== cookieState))
     ) {
       res.redirect(`${frontendUrl}/login?error=InvalidState`);
       return;
@@ -278,7 +366,13 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     let stateData: OAuthStateData | null = null;
     if (stateParam) {
       try {
-        stateData = jwt.verify(decodeURIComponent(stateParam), JWT_SECRET, { algorithms: ["HS256"] }) as OAuthStateData;
+        stateData = jwt.verify(decodedStateParam || stateParam, JWT_SECRET, {
+          algorithms: ["HS256"],
+        }) as OAuthStateData;
+        if (stateData.purpose !== undefined && stateData.purpose !== "oauth_state") {
+          res.redirect(`${frontendUrl}/settings?error=InvalidState`);
+          return;
+        }
         if (stateData.provider && stateData.provider !== provider) {
           res.redirect(`${frontendUrl}/settings?error=InvalidState`);
           return;
@@ -294,8 +388,8 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
     const clientSecret = oauthCreds.clientSecret;
 
     if (provider !== "fediverse" && (!clientId || !clientSecret)) {
-      if (isProductionEnv) {
-        res.status(501).json({ error: `OAuth provider '${provider}' is not configured in production.` });
+      if (!isTestEnv) {
+        res.status(501).json({ error: `OAuth provider '${provider}' is not configured.` });
         return;
       }
       res.redirect(`${frontendUrl}/login?error=OAuthNotConfigured&provider=${encodeURIComponent(provider)}`);
@@ -307,6 +401,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       return;
     }
 
+    const codeVerifier = consumePkceVerifier(stateData?.pkceId);
     const exchangeResult = await exchangeOAuthProviderCode({
       database,
       req,
@@ -317,6 +412,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       clientId,
       clientSecret,
       gitlabBaseUrl: oauthCreds.baseUrl,
+      codeVerifier,
     });
 
     if (!exchangeResult.ok) {
@@ -474,25 +570,22 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           JWT_SECRET,
           {
             expiresIn: "5m",
+            issuer: SESSION_JWT_ISSUER,
+            audience: SESSION_JWT_AUDIENCE,
           },
         );
-        const exchangeCode = issueOAuthExchangeCode({ token: tempToken, requires2FA: true });
+        const exchangeCode = await issueOAuthExchangeCodeAsync({ token: tempToken, requires2FA: true });
         res.redirect(`${frontendUrl}/oauth/callback?code=${encodeURIComponent(exchangeCode)}&requires2FA=true`);
         return;
       }
 
-      const token = jwt.sign(
-        {
-          id: fullUser.id,
-          username: fullUser.username,
-          email: publicDbMode ? effectiveEmail : fullUser.email,
-          tokenVersion: ("token_version" in fullUser ? fullUser.token_version : undefined) ?? 1,
-        },
-        JWT_SECRET,
-        {
-          expiresIn: "7d",
-        },
-      );
+      const token = signSessionJwt({
+        id: fullUser.id,
+        username: fullUser.username,
+        email: publicDbMode ? effectiveEmail : fullUser.email,
+        tokenVersion:
+          "token_version" in fullUser && typeof fullUser.token_version === "number" ? fullUser.token_version : 1,
+      });
 
       setSessionCookie(res, token);
 
@@ -507,7 +600,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         });
       }
 
-      const exchangeCode = issueOAuthExchangeCode({ token });
+      const exchangeCode = await issueOAuthExchangeCodeAsync({ token });
       // Redirect back to the frontend SPA with a short-lived one-time code
       res.redirect(`${frontendUrl}/oauth/callback?code=${encodeURIComponent(exchangeCode)}`);
     } catch (err) {
@@ -531,7 +624,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       path: "/oauth/exchange",
       summary: "Exchange a single-use OAuth/OIDC code for a session token",
       tags: ["auth"],
-      middleware: [express.json()],
+      middleware: [authRateLimiter, express.json()],
       validateRequestBody: true,
       body: OAUTH_EXCHANGE_SCHEMA,
       responses: {
@@ -540,7 +633,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           schema: {
             type: "object",
             properties: {
-              token: { type: "string", required: true },
+              token: { type: "string" },
               requires2FA: { type: "boolean", required: true },
             },
           } as const,
@@ -550,14 +643,14 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         "400": { description: "Missing, invalid, or expired exchange code." },
       },
     },
-    ({ res, body, send }): void => {
+    async ({ req, res, body, send }): Promise<void> => {
       const code = typeof body?.code === "string" ? body.code.trim() : "";
       if (!code) {
         res.status(400).json({ error: "Exchange code is required" });
         return;
       }
 
-      const entry = consumeOAuthExchangeCode(code);
+      const entry = await consumeOAuthExchangeCodeAsync(code);
       if (!entry) {
         res.status(400).json({ error: "Invalid or expired exchange code" });
         return;
@@ -572,8 +665,9 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         setSessionCookie(res, entry.token);
       }
 
+      const omitSessionToken = !entry.requires2FA && shouldOmitTokenFromJsonBody(req);
       send(200, {
-        token: entry.token,
+        ...(omitSessionToken ? {} : { token: entry.token }),
         requires2FA: Boolean(entry.requires2FA),
       });
     },

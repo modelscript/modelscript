@@ -2,10 +2,11 @@
 
 import bcrypt from "bcryptjs";
 import express, { type Router } from "express";
-import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import type { LibraryDatabase } from "../../database.js";
 import { isEnterpriseEditionActive } from "../../ee-loader.js";
-import { JWT_SECRET, optionalAuth } from "../../middleware/auth-middleware.js";
+import { optionalAuth, signSessionJwt } from "../../middleware/auth-middleware.js";
+import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { getClientIp } from "../../util/client-ip.js";
 import { publicErrorMessage } from "../../util/http-error.js";
@@ -14,6 +15,44 @@ import { SETUP_TIER_PRESETS, resolveTierPreset } from "../../util/tier-presets.j
 import { setSessionCookie } from "../auth/auth-helpers.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { adminAuth, staffAuth, type AdminRouteContext } from "./admin-helpers.js";
+
+class SetupHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+const setupMutexes = new WeakMap<LibraryDatabase, Promise<void>>();
+const generatedSetupTokens = new WeakMap<LibraryDatabase, string>();
+
+async function withSetupMutex<T>(db: LibraryDatabase, fn: () => Promise<T>): Promise<T> {
+  const prev = setupMutexes.get(db) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  setupMutexes.set(
+    db,
+    prev.then(() => next),
+  );
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+  }
+}
+
+function timingSafeTokenEqual(expected: string, provided: string): boolean {
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(provided, "utf8");
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 const INSTANCE_RULE_SCHEMA = {
   type: "object",
@@ -76,6 +115,21 @@ const SETUP_STATUS_PROPERTIES = {
 
 export function createInstanceAndSetupRouter({ database, featureFlagService }: AdminRouteContext): Router {
   const router = express.Router();
+
+  const nodeEnv = process.env["NODE_ENV"];
+  const isTestEnvBoot = nodeEnv === "test";
+  const isExplicitLocalDevBoot = nodeEnv === "development" && process.env["ALLOW_DEV_SEEDING"] === "true";
+  if (
+    !isTestEnvBoot &&
+    !isExplicitLocalDevBoot &&
+    !process.env["MSX_SETUP_TOKEN"]?.trim() &&
+    !isPublicDbModeEnabled() &&
+    !database.isInstanceInitialized()
+  ) {
+    const oneTimeToken = crypto.randomBytes(24).toString("hex");
+    generatedSetupTokens.set(database, oneTimeToken);
+    console.info(`[Setup] One-time first-boot setup token (MSX_SETUP_TOKEN): ${oneTimeToken}`);
+  }
 
   // ── Public Instance Banner & First-Run Setup Wizard ──
 
@@ -543,8 +597,12 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         const isProductionOrPreset =
           process.env["NODE_ENV"] === "production" || Boolean(envPreset && envPreset.id !== "local");
         const isTestEnv = process.env["NODE_ENV"] === "test" && !isProductionOrPreset;
+        const isExplicitLocalDev =
+          process.env["NODE_ENV"] === "development" &&
+          process.env["ALLOW_DEV_SEEDING"] === "true" &&
+          !isProductionOrPreset;
 
-        if (!callerIsAdmin && (isProductionOrPreset || (!isTestEnv && database.hasAdminUser()))) {
+        if (!callerIsAdmin && (isProductionOrPreset || (!isTestEnv && !isExplicitLocalDev))) {
           res.status(403).json({
             error: "Only an administrator or development mode session can re-open the setup wizard.",
           });
@@ -557,7 +615,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           action: "instance.setup_reopened",
           resourceType: "instance_settings",
           resourceId: "setup",
-          ipAddress: req.ip || null,
+          ipAddress: getClientIp(req),
           details: { reopenedBy: req.user?.username || "dev-toolbar" },
         });
 
@@ -589,10 +647,11 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
       path: "/setup/complete",
       summary: "Complete first-run instance setup and lock the setup wizard",
       tags: ["setup"],
-      middleware: [optionalAuth, express.json()],
+      middleware: [authRateLimiter, optionalAuth, express.json()],
       body: {
         type: "object",
         properties: {
+          setupToken: { type: "string" },
           profileTier: { type: "string" },
           admin: {
             type: "object",
@@ -723,6 +782,7 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
         }
 
         const {
+          setupToken: bodySetupToken,
           profileTier,
           admin,
           settings: rawSettings,
@@ -736,16 +796,31 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
           migrationBundle,
         } = body ?? {};
 
-        let adminUserId: number;
-        let adminUserRecord: {
-          id: number;
-          username: string;
-          email: string;
-          account_type?: string | undefined;
-          display_name?: string | null | undefined;
-        };
+        if (!callerIsAdmin) {
+          const envSetupToken = (process.env["MSX_SETUP_TOKEN"] || "").trim();
+          const oneTimeToken = generatedSetupTokens.get(database) || "";
+          const requiredSetupToken = envSetupToken || oneTimeToken;
+          if (requiredSetupToken) {
+            const rawProvided =
+              (req.headers["x-setup-token"] as string | undefined) ||
+              (req.headers["x-msx-setup-token"] as string | undefined) ||
+              (typeof bodySetupToken === "string" ? bodySetupToken : "");
+            const providedSetupToken = rawProvided.trim();
+            if (!providedSetupToken || !timingSafeTokenEqual(requiredSetupToken, providedSetupToken)) {
+              res.status(403).json({
+                error: "Invalid or missing setup token",
+                code: "SETUP_TOKEN_INVALID",
+              });
+              return;
+            }
+          }
+        }
 
-        if (!status.hasAdmin && (!callerIsAdmin || admin?.username)) {
+        const willCreateOrUpdateAdmin = !status.hasAdmin && (!callerIsAdmin || Boolean(admin?.username));
+        let validatedAdminInput:
+          { username: string; email: string; passwordHash: string; displayName?: string | undefined } | undefined;
+
+        if (willCreateOrUpdateAdmin) {
           const username = String(admin?.username ?? "").trim();
           const email = String(admin?.email ?? "")
             .trim()
@@ -772,217 +847,282 @@ export function createInstanceAndSetupRouter({ database, featureFlagService }: A
             });
             return;
           }
-
-          const existingUser = database.getUserByUsername(username) || database.getUserByEmail(email);
-          const passwordHash = await bcrypt.hash(password, 10);
-
-          if (existingUser) {
-            if (!callerIsAdmin && !isTestEnv) {
-              res.status(409).json({
-                error:
-                  "An account with this username or email already exists. Sign in as administrator to reconfigure.",
-              });
-              return;
-            }
-            database.setUserAccountType(existingUser.id, "admin");
-            database.updatePassword(existingUser.id, passwordHash);
-            if (displayName) {
-              database.updateProfile(existingUser.id, { display_name: displayName });
-            }
-            adminUserId = existingUser.id;
-            adminUserRecord = {
-              id: existingUser.id,
-              username: existingUser.username,
-              email: existingUser.email,
-              account_type: "admin",
-              display_name: displayName ?? existingUser.display_name ?? null,
-            };
-          } else {
-            const created = database.createUser(username, email, passwordHash, {
-              accountType: "admin",
-              emailVerified: true,
-              initialCredits: 1000.0,
-              status: "active",
-              termsAcceptedAt: new Date().toISOString(),
-              registrationIp: req.ip || "127.0.0.1",
+          if (Buffer.byteLength(password, "utf8") > 72) {
+            res.status(400).json({
+              error: "Founding administrator password must not exceed 72 bytes.",
             });
-            if (displayName) {
-              database.updateProfile(created.id, { display_name: displayName });
-            }
-            adminUserId = created.id;
-            adminUserRecord = {
-              id: created.id,
-              username: created.username,
-              email: created.email,
-              account_type: "admin",
-              display_name: displayName ?? null,
-            };
+            return;
           }
 
-          // Provision instance Ed25519 keys & founding admin RSA federation keys immediately
-          database.getInstanceKeys();
-          database.ensureUserRSAKeys(adminUserId);
-        } else {
-          adminUserId = req.user!.id;
-          const existingAdmin = database.getUserById(adminUserId);
-          adminUserRecord = {
-            id: adminUserId,
-            username: existingAdmin?.username || req.user!.username,
-            email: existingAdmin?.email || req.user!.email,
-            account_type: "admin",
-            display_name: existingAdmin?.display_name ?? null,
+          // Compute expensive bcrypt hash before acquiring SQLite write lock
+          const passwordHash = await bcrypt.hash(password, 10);
+          validatedAdminInput = { username, email, passwordHash, displayName };
+        }
+
+        const clientIp = getClientIp(req);
+
+        const setupResult = await withSetupMutex(database, async () => {
+          const txResult = database.db
+            .transaction(() => {
+              // Re-check setup state atomically inside BEGIN IMMEDIATE transaction
+              const txStatus = database.getSetupStatus();
+              if (txStatus.setupCompleted && (!callerIsAdmin || database.isSetupCompleted())) {
+                throw new SetupHttpError(403, "Instance setup has already been completed and is permanently locked.");
+              }
+              if ((txStatus.hasAdmin || (!isTestEnv && database.hasAdminUser())) && !callerIsAdmin) {
+                throw new SetupHttpError(
+                  403,
+                  "An administrator account already exists on this instance. Sign in as administrator to complete setup.",
+                );
+              }
+
+              let adminUserId: number;
+              let adminUserRecord: {
+                id: number;
+                username: string;
+                email: string;
+                account_type?: string | undefined;
+                display_name?: string | null | undefined;
+              };
+
+              if (!txStatus.hasAdmin && (!callerIsAdmin || admin?.username)) {
+                if (!validatedAdminInput) {
+                  throw new SetupHttpError(400, "Founding administrator details are required.");
+                }
+                const { username, email, passwordHash, displayName } = validatedAdminInput;
+                const existingUser = database.getUserByUsername(username) || database.getUserByEmail(email);
+
+                if (existingUser) {
+                  if (!callerIsAdmin && !isTestEnv) {
+                    throw new SetupHttpError(
+                      409,
+                      "An account with this username or email already exists. Sign in as administrator to reconfigure.",
+                    );
+                  }
+                  database.setUserAccountType(existingUser.id, "admin");
+                  database.updatePassword(existingUser.id, passwordHash);
+                  if (displayName) {
+                    database.updateProfile(existingUser.id, { display_name: displayName });
+                  }
+                  adminUserId = existingUser.id;
+                  adminUserRecord = {
+                    id: existingUser.id,
+                    username: existingUser.username,
+                    email: existingUser.email,
+                    account_type: "admin",
+                    display_name: displayName ?? existingUser.display_name ?? null,
+                  };
+                } else {
+                  const created = database.createUser(username, email, passwordHash, {
+                    accountType: "admin",
+                    emailVerified: true,
+                    initialCredits: 1000.0,
+                    status: "active",
+                    termsAcceptedAt: new Date().toISOString(),
+                    registrationIp: clientIp,
+                  });
+                  if (displayName) {
+                    database.updateProfile(created.id, { display_name: displayName });
+                  }
+                  adminUserId = created.id;
+                  adminUserRecord = {
+                    id: created.id,
+                    username: created.username,
+                    email: created.email,
+                    account_type: "admin",
+                    display_name: displayName ?? null,
+                  };
+                }
+
+                // Provision instance Ed25519 keys & founding admin RSA federation keys immediately
+                database.getInstanceKeys();
+                database.ensureUserRSAKeys(adminUserId);
+              } else {
+                adminUserId = req.user!.id;
+                const existingAdmin = database.getUserById(adminUserId);
+                adminUserRecord = {
+                  id: adminUserId,
+                  username: existingAdmin?.username || req.user!.username,
+                  email: existingAdmin?.email || req.user!.email,
+                  account_type: "admin",
+                  display_name: existingAdmin?.display_name ?? null,
+                };
+              }
+
+              // Apply tier preset + explicit settings overrides
+              const preset = resolveTierPreset(profileTier);
+
+              const mergedSettingsPatch: Record<string, unknown> = {};
+              if (preset) {
+                mergedSettingsPatch["registrationMode"] = preset.registrationMode;
+                mergedSettingsPatch["federationMode"] = preset.federationMode;
+                mergedSettingsPatch["autoQuarantineReportThreshold"] = preset.autoQuarantineReportThreshold;
+                mergedSettingsPatch["backupRetentionCount"] = preset.backupRetentionCount;
+                mergedSettingsPatch["instanceName"] = preset.defaultInstanceName;
+                mergedSettingsPatch["instanceBadge"] = preset.defaultInstanceBadge;
+                mergedSettingsPatch["docsBaseUrl"] = preset.defaultDocsBaseUrl;
+                mergedSettingsPatch["showPoweredBy"] = preset.defaultShowPoweredBy;
+                if ("waitlistEnabled" in preset) mergedSettingsPatch["waitlistEnabled"] = preset.waitlistEnabled;
+                if ("userInvitesEnabled" in preset)
+                  mergedSettingsPatch["userInvitesEnabled"] = preset.userInvitesEnabled;
+                if ("onboardingWizardEnabled" in preset)
+                  mergedSettingsPatch["onboardingWizardEnabled"] = preset.onboardingWizardEnabled;
+                if ("academicFastTrackEnabled" in preset)
+                  mergedSettingsPatch["academicFastTrackEnabled"] = preset.academicFastTrackEnabled;
+                if ("requireAdmin2FA" in preset && preset.requireAdmin2FA !== undefined)
+                  mergedSettingsPatch["requireAdmin2FA"] = preset.requireAdmin2FA;
+              }
+              if (rawSettings && typeof rawSettings === "object") {
+                for (const [k, v] of Object.entries(rawSettings)) {
+                  if (v !== undefined) {
+                    mergedSettingsPatch[k] = v;
+                  }
+                }
+              }
+              if (topLevelIngressMode !== undefined) {
+                mergedSettingsPatch["ingressMode"] = topLevelIngressMode;
+              }
+              if (topLevelTunnelToken !== undefined) {
+                mergedSettingsPatch["tunnelToken"] = topLevelTunnelToken;
+              }
+              if (!mergedSettingsPatch["contactEmail"] && adminUserRecord.email) {
+                mergedSettingsPatch["contactEmail"] = adminUserRecord.email;
+              }
+              if (
+                mergedSettingsPatch["registrationMode"] === "domain_allowlist" &&
+                mergedSettingsPatch["allowedEmailDomains"] === undefined &&
+                adminUserRecord.email
+              ) {
+                const emailDomain = adminUserRecord.email.split("@")[1]?.trim().toLowerCase();
+                if (emailDomain && emailDomain !== "modelscript.org" && emailDomain !== "example.com") {
+                  mergedSettingsPatch["allowedEmailDomains"] = [emailDomain];
+                }
+              }
+
+              let updatedSettings = database.updateInstanceSettings(mergedSettingsPatch, adminUserId);
+
+              // Optional migration bundle import during first-boot wizard
+              let importedBundleResult: ReturnType<LibraryDatabase["importInstanceBundle"]> | null = null;
+              if (migrationBundle && typeof migrationBundle === "object") {
+                importedBundleResult = database.importInstanceBundle(
+                  migrationBundle as Parameters<LibraryDatabase["importInstanceBundle"]>[0],
+                  adminUserId,
+                );
+                updatedSettings = database.getInstanceSettings();
+              }
+
+              // Optional starter invite code generation
+              const inviteCount = Math.min(25, Math.max(0, Number(initialInvitesCount) || 0));
+              const generatedInvites: ReturnType<LibraryDatabase["createInstanceInvite"]>[] = [];
+              for (let i = 0; i < inviteCount; i++) {
+                generatedInvites.push(
+                  database.createInstanceInvite({
+                    createdBy: adminUserId,
+                    maxUses: Number(initialInviteMaxUses) || 5,
+                    initialCredits: initialInviteCredits !== undefined ? Number(initialInviteCredits) : 100,
+                    assignedRole: typeof initialInviteRole === "string" ? initialInviteRole : "user",
+                    note: "Starter invite generated by First-Run Setup Wizard",
+                    expiresInDays: 30,
+                  }),
+                );
+              }
+
+              // Mark setup completed so the wizard self-locks permanently
+              database.markSetupCompleted(adminUserId);
+              if (updatedSettings.federationMode === "open") {
+                database.setFeatureFlag("activitypub_federation", true, "admin,beta_tester,user,guest", 100);
+              } else if (updatedSettings.federationMode === "disabled") {
+                database.setFeatureFlag("activitypub_federation", false, "admin", 100);
+              }
+              try {
+                database.completeUserOnboarding(adminUserId, "physical_systems");
+              } catch {
+                // Ignore if onboarding columns are not yet present
+              }
+
+              return {
+                adminUserId,
+                adminUserRecord,
+                updatedSettings,
+                importedBundleResult,
+                generatedInvites,
+              };
+            })
+            .immediate();
+
+          // Invalidate one-time setup token once setup transaction commits
+          generatedSetupTokens.delete(database);
+
+          // Optional initial baseline hot backup (VACUUM INTO cannot run inside a transaction)
+          let backupSnapshot: ReturnType<LibraryDatabase["createHotBackup"]> | null = null;
+          if (createInitialBackup !== false) {
+            backupSnapshot = database.createHotBackup("first-boot-baseline");
+          }
+
+          database.logAudit({
+            actorId: txResult.adminUserId,
+            action: "instance.setup_completed",
+            resourceType: "instance_settings",
+            resourceId: "setup",
+            ipAddress: clientIp,
+            details: {
+              profileTier: profileTier || "custom",
+              adminUsername: txResult.adminUserRecord.username,
+              registrationMode: txResult.updatedSettings.registrationMode,
+              federationMode: txResult.updatedSettings.federationMode,
+              ingressMode: txResult.updatedSettings.ingressMode,
+              cloudflareTunnelConfigured: txResult.updatedSettings.cloudflareTunnelConfigured,
+              generatedInvites: txResult.generatedInvites.length,
+              backupCreated: Boolean(backupSnapshot),
+              migrationBundleImported: Boolean(txResult.importedBundleResult),
+            },
+          });
+
+          const fullAdmin = database.getUserById(txResult.adminUserId);
+          const token = signSessionJwt({
+            id: txResult.adminUserId,
+            username: txResult.adminUserRecord.username,
+            email: txResult.adminUserRecord.email,
+            tokenVersion: fullAdmin?.token_version ?? 1,
+          });
+
+          return {
+            ...txResult,
+            backupSnapshot,
+            fullAdmin,
+            token,
           };
-        }
-
-        // Apply tier preset + explicit settings overrides
-        const preset = resolveTierPreset(profileTier);
-
-        const mergedSettingsPatch: Record<string, unknown> = {};
-        if (preset) {
-          mergedSettingsPatch["registrationMode"] = preset.registrationMode;
-          mergedSettingsPatch["federationMode"] = preset.federationMode;
-          mergedSettingsPatch["autoQuarantineReportThreshold"] = preset.autoQuarantineReportThreshold;
-          mergedSettingsPatch["backupRetentionCount"] = preset.backupRetentionCount;
-          mergedSettingsPatch["instanceName"] = preset.defaultInstanceName;
-          mergedSettingsPatch["instanceBadge"] = preset.defaultInstanceBadge;
-          mergedSettingsPatch["docsBaseUrl"] = preset.defaultDocsBaseUrl;
-          mergedSettingsPatch["showPoweredBy"] = preset.defaultShowPoweredBy;
-          if ("waitlistEnabled" in preset) mergedSettingsPatch["waitlistEnabled"] = preset.waitlistEnabled;
-          if ("userInvitesEnabled" in preset) mergedSettingsPatch["userInvitesEnabled"] = preset.userInvitesEnabled;
-          if ("onboardingWizardEnabled" in preset)
-            mergedSettingsPatch["onboardingWizardEnabled"] = preset.onboardingWizardEnabled;
-          if ("academicFastTrackEnabled" in preset)
-            mergedSettingsPatch["academicFastTrackEnabled"] = preset.academicFastTrackEnabled;
-          if ("requireAdmin2FA" in preset && preset.requireAdmin2FA !== undefined)
-            mergedSettingsPatch["requireAdmin2FA"] = preset.requireAdmin2FA;
-        }
-        if (rawSettings && typeof rawSettings === "object") {
-          for (const [k, v] of Object.entries(rawSettings)) {
-            if (v !== undefined) {
-              mergedSettingsPatch[k] = v;
-            }
-          }
-        }
-        if (topLevelIngressMode !== undefined) {
-          mergedSettingsPatch["ingressMode"] = topLevelIngressMode;
-        }
-        if (topLevelTunnelToken !== undefined) {
-          mergedSettingsPatch["tunnelToken"] = topLevelTunnelToken;
-        }
-        if (!mergedSettingsPatch["contactEmail"] && adminUserRecord.email) {
-          mergedSettingsPatch["contactEmail"] = adminUserRecord.email;
-        }
-        if (
-          mergedSettingsPatch["registrationMode"] === "domain_allowlist" &&
-          mergedSettingsPatch["allowedEmailDomains"] === undefined &&
-          adminUserRecord.email
-        ) {
-          const emailDomain = adminUserRecord.email.split("@")[1]?.trim().toLowerCase();
-          if (emailDomain && emailDomain !== "modelscript.org" && emailDomain !== "example.com") {
-            mergedSettingsPatch["allowedEmailDomains"] = [emailDomain];
-          }
-        }
-
-        let updatedSettings = database.updateInstanceSettings(mergedSettingsPatch, adminUserId);
-
-        // Optional migration bundle import during first-boot wizard
-        let importedBundleResult: ReturnType<LibraryDatabase["importInstanceBundle"]> | null = null;
-        if (migrationBundle && typeof migrationBundle === "object") {
-          importedBundleResult = database.importInstanceBundle(
-            migrationBundle as Parameters<LibraryDatabase["importInstanceBundle"]>[0],
-            adminUserId,
-          );
-          updatedSettings = database.getInstanceSettings();
-        }
-
-        // Optional starter invite code generation
-        const inviteCount = Math.min(25, Math.max(0, Number(initialInvitesCount) || 0));
-        const generatedInvites: ReturnType<LibraryDatabase["createInstanceInvite"]>[] = [];
-        for (let i = 0; i < inviteCount; i++) {
-          generatedInvites.push(
-            database.createInstanceInvite({
-              createdBy: adminUserId,
-              maxUses: Number(initialInviteMaxUses) || 5,
-              initialCredits: initialInviteCredits !== undefined ? Number(initialInviteCredits) : 100,
-              assignedRole: typeof initialInviteRole === "string" ? initialInviteRole : "user",
-              note: "Starter invite generated by First-Run Setup Wizard",
-              expiresInDays: 30,
-            }),
-          );
-        }
-
-        // Optional initial baseline hot backup
-        let backupSnapshot: ReturnType<LibraryDatabase["createHotBackup"]> | null = null;
-        if (createInitialBackup !== false) {
-          backupSnapshot = database.createHotBackup("first-boot-baseline");
-        }
-
-        // Mark setup completed so the wizard self-locks permanently
-        database.markSetupCompleted(adminUserId);
-        if (updatedSettings.federationMode === "open") {
-          database.setFeatureFlag("activitypub_federation", true, "admin,beta_tester,user,guest", 100);
-        } else if (updatedSettings.federationMode === "disabled") {
-          database.setFeatureFlag("activitypub_federation", false, "admin", 100);
-        }
-        try {
-          database.completeUserOnboarding(adminUserId, "physical_systems");
-        } catch {
-          // Ignore if onboarding columns are not yet present
-        }
-
-        database.logAudit({
-          actorId: adminUserId,
-          action: "instance.setup_completed",
-          resourceType: "instance_settings",
-          resourceId: "setup",
-          ipAddress: req.ip || null,
-          details: {
-            profileTier: profileTier || "custom",
-            adminUsername: adminUserRecord.username,
-            registrationMode: updatedSettings.registrationMode,
-            federationMode: updatedSettings.federationMode,
-            ingressMode: updatedSettings.ingressMode,
-            cloudflareTunnelConfigured: updatedSettings.cloudflareTunnelConfigured,
-            generatedInvites: generatedInvites.length,
-            backupCreated: Boolean(backupSnapshot),
-            migrationBundleImported: Boolean(importedBundleResult),
-          },
         });
 
-        const fullAdmin = database.getUserById(adminUserId);
-        const token = jwt.sign(
-          {
-            id: adminUserId,
-            username: adminUserRecord.username,
-            email: adminUserRecord.email,
-            tokenVersion: fullAdmin?.token_version ?? 1,
-          },
-          JWT_SECRET,
-          { expiresIn: "7d" },
-        );
-
-        setSessionCookie(res, token);
+        setSessionCookie(res, setupResult.token);
 
         send(201, {
           success: true,
           setupCompleted: true,
-          token,
+          token: setupResult.token,
           user: {
-            id: adminUserRecord.id,
-            username: adminUserRecord.username,
-            email: adminUserRecord.email,
-            display_name: adminUserRecord.display_name ?? null,
+            id: setupResult.adminUserRecord.id,
+            username: setupResult.adminUserRecord.username,
+            email: setupResult.adminUserRecord.email,
+            display_name: setupResult.adminUserRecord.display_name ?? null,
             account_type: "admin",
             status: "active",
-            credit_balance: fullAdmin?.credit_balance ?? 1000,
+            credit_balance: setupResult.fullAdmin?.credit_balance ?? 1000,
             onboarding_completed: true,
           },
-          settings: updatedSettings,
-          invites: generatedInvites,
-          backupSnapshot,
-          importedBundle: importedBundleResult,
+          settings: setupResult.updatedSettings,
+          invites: setupResult.generatedInvites,
+          backupSnapshot: setupResult.backupSnapshot,
+          importedBundle: setupResult.importedBundleResult,
         });
       } catch (err: unknown) {
+        if (err instanceof SetupHttpError) {
+          res.status(err.status).json({
+            error: err.message,
+            ...(err.code ? { code: err.code } : {}),
+          });
+          return;
+        }
         console.error("[AdminInstance] POST /setup/complete error:", err);
         res.status(500).json({
           error: publicErrorMessage(err, "Failed to complete instance setup"),

@@ -34,6 +34,12 @@ import {
   VALID_PROMOTION_TARGETS,
 } from "./attestation-helpers.js";
 
+function isAdminUser(req: Request): boolean {
+  return Boolean(
+    req.user && (req.user.role === "admin" || req.user.accountType === "admin" || req.user.account_type === "admin"),
+  );
+}
+
 export function modelsRouter(database: LibraryDatabase, storageDir: string): Router {
   const router = createRouter();
   const { resolvedStorageDir, weightsBaseDir, weightsTmpDir } = resolveModelWeightsStorageDirs(storageDir);
@@ -467,6 +473,12 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
           res.status(404).json({ error: `Model '${name}@${version}' not found.` });
           return;
         }
+        if (row.created_by !== req.user!.id && !isAdminUser(req)) {
+          res.status(403).json({
+            error: "Forbidden: only the model owner or an administrator can promote this model.",
+          });
+          return;
+        }
 
         const safeBody = (body ?? {}) as Record<string, unknown>;
         const targetStageRaw =
@@ -618,6 +630,11 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       if (!row) {
         return res.status(404).json({ error: `Model '${name}@${version}' not found.` });
       }
+      if (row.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the model owner or an administrator can upload model weights.",
+        });
+      }
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const uploadId = typeof body["uploadId"] === "string" ? body["uploadId"].trim() : "";
@@ -638,8 +655,9 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       }
 
       const buf = Buffer.from(dataBase64, "base64");
-      const uploadDir = path.resolve(weightsTmpDir, uploadId);
-      if (!uploadDir.startsWith(weightsTmpDir + path.sep)) {
+      const userWeightsTmpDir = path.resolve(weightsTmpDir, String(req.user!.id));
+      const uploadDir = path.resolve(userWeightsTmpDir, uploadId);
+      if (!uploadDir.startsWith(userWeightsTmpDir + path.sep)) {
         return res.status(400).json({ error: "Invalid uploadId path." });
       }
 
@@ -672,6 +690,11 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       if (!row) {
         return res.status(404).json({ error: `Model '${name}@${version}' not found.` });
       }
+      if (row.created_by !== req.user!.id && !isAdminUser(req)) {
+        return res.status(403).json({
+          error: "Forbidden: only the model owner or an administrator can complete weight upload.",
+        });
+      }
 
       const body = (req.body ?? {}) as Record<string, unknown>;
       const uploadId = typeof body["uploadId"] === "string" ? body["uploadId"].trim() : "";
@@ -690,8 +713,9 @@ export function modelsRouter(database: LibraryDatabase, storageDir: string): Rou
       const totalChunksRaw = body["totalChunks"] ?? body["total_chunks"];
       const totalChunks = optionalFiniteNumber(totalChunksRaw);
 
-      const uploadDir = path.resolve(weightsTmpDir, uploadId);
-      if (!uploadDir.startsWith(weightsTmpDir + path.sep) || !fs.existsSync(uploadDir)) {
+      const userWeightsTmpDir = path.resolve(weightsTmpDir, String(req.user!.id));
+      const uploadDir = path.resolve(userWeightsTmpDir, uploadId);
+      if (!uploadDir.startsWith(userWeightsTmpDir + path.sep) || !fs.existsSync(uploadDir)) {
         return res.status(400).json({ error: `No uploaded chunks found for uploadId '${uploadId}'.` });
       }
 

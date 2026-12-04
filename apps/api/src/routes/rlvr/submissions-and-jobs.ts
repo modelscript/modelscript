@@ -8,6 +8,8 @@
 import { MANIFEST_FILENAME } from "@modelscript/runtime";
 import express from "express";
 import crypto from "node:crypto";
+import { requireAuth } from "../../middleware/auth-middleware.js";
+import { simulateRateLimiter } from "../../middleware/rate-limiter.js";
 import type {
   RlvrCertificatePayloadData,
   RlvrEvalJob,
@@ -35,6 +37,21 @@ function sendSubmissionError(res: express.Response, err: unknown): void {
   res.status(status).json({ error: message });
 }
 
+const evalJobOwners = new Map<string, number>();
+
+function isAdminUser(req: express.Request): boolean {
+  const user = req.user;
+  return Boolean(user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"));
+}
+
+function recordEvalJobOwner(jobId: string, userId: number): void {
+  if (evalJobOwners.size >= 10_000) {
+    const oldest = evalJobOwners.keys().next().value;
+    if (oldest !== undefined) evalJobOwners.delete(oldest);
+  }
+  evalJobOwners.set(jobId, userId);
+}
+
 /**
  * Creates the Express sub-router for RLVR trace submissions, sealed server-side
  * evaluation, Ed25519 public-key/certificate verification, and async eval jobs.
@@ -44,7 +61,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
   let evalJobQueue: Promise<void> = Promise.resolve();
 
   // 3. POST /api/v1/rlvr/submit-trace
-  router.post("/submit-trace", async (req, res) => {
+  router.post("/submit-trace", requireAuth, simulateRateLimiter, async (req, res) => {
     try {
       const body = isRecord(req.body) ? req.body : {};
       const envId = typeof body["envId"] === "string" ? body["envId"].trim() : "";
@@ -129,7 +146,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
   });
 
   // 4. POST /api/v1/rlvr/sealed-submit
-  router.post("/sealed-submit", async (req, res) => {
+  router.post("/sealed-submit", requireAuth, simulateRateLimiter, async (req, res) => {
     try {
       const body = isRecord(req.body) ? req.body : {};
       const envId = typeof body["envId"] === "string" ? body["envId"].trim() : "";
@@ -280,7 +297,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
   });
 
   // 7. POST /api/v1/rlvr/eval-jobs
-  router.post("/eval-jobs", async (req, res) => {
+  router.post("/eval-jobs", requireAuth, simulateRateLimiter, async (req, res) => {
     try {
       const body = isRecord(req.body) ? req.body : {};
       const envId = typeof body["envId"] === "string" ? body["envId"].trim() : "";
@@ -354,6 +371,7 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
         updatedAtMs: now,
       };
       ctx.hubStore.enqueueEvalJob(job);
+      recordEvalJobOwner(jobId, req.user!.id);
 
       const runAsyncJob = async (): Promise<void> => {
         ctx.hubStore.updateEvalJob(jobId, { status: "running", startedAtMs: Date.now() });
@@ -432,18 +450,23 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
   });
 
   // 8. GET /api/v1/rlvr/eval-jobs/:jobId
-  router.get("/eval-jobs/:jobId", (req, res) => {
+  router.get("/eval-jobs/:jobId", requireAuth, (req, res) => {
     const jobId = String(req.params["jobId"] ?? "").trim();
     const job = ctx.hubStore.getEvalJob(jobId);
     if (!job) {
       res.status(404).json({ error: `Evaluation job not found: ${jobId}` });
       return;
     }
+    const ownerId = evalJobOwners.get(jobId);
+    if (!isAdminUser(req) && ownerId !== req.user!.id) {
+      res.status(403).json({ error: "Forbidden: you do not have access to this evaluation job." });
+      return;
+    }
     res.json(sanitizePublicValue(job));
   });
 
   // 9. GET /api/v1/rlvr/eval-jobs
-  router.get("/eval-jobs", (req, res) => {
+  router.get("/eval-jobs", requireAuth, (req, res) => {
     const envIdFilter = typeof req.query["envId"] === "string" ? req.query["envId"].trim() : undefined;
     const statusRaw = typeof req.query["status"] === "string" ? req.query["status"].trim() : undefined;
     const statusFilter: RlvrEvalJobStatus | undefined =
@@ -454,11 +477,15 @@ export function createSubmissionsAndJobsRouter(ctx: RlvrRouterContext): express.
     const limit =
       limitRaw !== undefined && Number.isFinite(limitRaw) && limitRaw >= 0 ? Math.trunc(limitRaw) : undefined;
 
-    const jobs = ctx.hubStore.listEvalJobs({
+    const isAdmin = isAdminUser(req);
+    const allJobs = ctx.hubStore.listEvalJobs({
       ...(envIdFilter ? { envId: envIdFilter } : {}),
       ...(statusFilter ? { status: statusFilter } : {}),
-      ...(limit !== undefined ? { limit } : {}),
     });
+    let jobs = isAdmin ? allJobs : allJobs.filter((j) => evalJobOwners.get(j.jobId) === req.user!.id);
+    if (limit !== undefined) {
+      jobs = jobs.slice(0, limit);
+    }
     res.json({
       jobs: sanitizePublicValue(jobs),
       total: jobs.length,

@@ -6,6 +6,7 @@ import type { LibraryDatabase } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { JiraConnector } from "../../services/integrations/jira-connector.js";
+import { assertSafePublicUrl } from "../../util/ssrf.js";
 import {
   findSpaceOr404,
   isCallerAdmin,
@@ -15,6 +16,16 @@ import {
   SPACE_PARAMS_SCHEMA,
   SPACE_RECORD_SCHEMA,
 } from "./space-helpers.js";
+
+function sanitizeJiraError(err: unknown, operation: string): { status: number; error: string } {
+  const errMsg = err instanceof Error ? err.message : "";
+  if (/SSRF Blocked|Forbidden|Invalid URL|Air-Gap Egress Blocked/i.test(errMsg)) {
+    return { status: 400, error: `${operation}: invalid or forbidden Jira URL` };
+  }
+  const statusMatch = errMsg.match(/\(HTTP (\d{3})\)/);
+  const detail = statusMatch ? ` (upstream HTTP ${statusMatch[1]})` : "";
+  return { status: 502, error: `${operation}${detail}` };
+}
 
 export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -46,6 +57,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       send(200, { issues: database.getSpaceIssues(space.id) });
     },
   );
@@ -88,6 +103,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to create issues in this Space" });
+        return;
+      }
       const title = String(body?.title ?? "").trim();
       const description = String(body?.description ?? "").trim();
       if (!title) {
@@ -142,6 +161,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const issue = database.getSpaceIssueById(space.id, String(params.issueId ?? ""));
       if (!issue) {
         res.status(404).json({ error: "Issue not found" });
@@ -195,6 +218,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to update issues in this Space" });
+        return;
+      }
       const updated = database.updateSpaceIssue({
         spaceId: space.id,
         issueId: String(params.issueId ?? ""),
@@ -252,6 +279,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to comment on issues in this Space" });
+        return;
+      }
       const content = String(body?.content ?? "").trim();
       if (!content) {
         res.status(400).json({ error: "Comment content is required" });
@@ -308,6 +339,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
 
       const saved = (space.settings?.["jira"] as Record<string, unknown> | undefined) || {};
       const baseUrl = String(saved["baseUrl"] ?? saved["jiraBaseUrl"] ?? "");
@@ -402,6 +437,16 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
           ? Boolean(body.autoCommentOnSimulation)
           : saved["autoCommentOnSimulation"] !== false;
 
+      // Validate baseUrl against SSRF rules before saving or testing
+      if (baseUrl) {
+        try {
+          assertSafePublicUrl(baseUrl);
+        } catch {
+          res.status(400).json({ error: "Invalid or forbidden Jira baseUrl" });
+          return;
+        }
+      }
+
       // Optional test connection if requested or when saving new token
       if (body?.testConnection && baseUrl && apiToken) {
         try {
@@ -412,8 +457,8 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
           });
           await connector.searchIssues({ maxResults: 1 });
         } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          res.status(400).json({ error: `Jira connection verification failed: ${msg}` });
+          const sanitized = sanitizeJiraError(err, "Jira connection verification failed");
+          res.status(400).json({ error: sanitized.error });
           return;
         }
       }
@@ -502,16 +547,7 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
 
-      // Check write permissions
-      const memberRole = database.getSpaceMemberRole(space.id, req.user!.id);
-      const isOwner = space.owner_namespace === req.user!.username;
-      const isAdmin = isCallerAdmin(req);
-      const canWrite =
-        isOwner ||
-        isAdmin ||
-        Boolean(memberRole && ["owner", "lead_engineer", "approver", "contributor"].includes(memberRole));
-
-      if (!canWrite) {
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
         res.status(403).json({ error: "Forbidden: insufficient permissions to sync issues for this space" });
         return;
       }
@@ -586,8 +622,8 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
           issues: database.getSpaceIssues(space.id),
         });
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        res.status(502).json({ error: `Jira synchronization failed: ${msg}` });
+        const sanitized = sanitizeJiraError(err, "Jira synchronization failed");
+        res.status(sanitized.status).json({ error: sanitized.error });
       }
     },
   );
@@ -643,6 +679,10 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
     async ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "Forbidden: insufficient permissions to verify Jira issues for this space" });
+        return;
+      }
 
       const savedJira = (space.settings?.["jira"] as Record<string, unknown> | undefined) || {};
       const jiraBaseUrl = String(
@@ -672,8 +712,8 @@ export function createIssuesAndJiraRouter(database: LibraryDatabase): Router {
         const feedback = await connector.postVerificationComment(key, comment);
         send(200, { success: true, commentId: feedback.id });
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        res.status(502).json({ error: `Failed to post verification to Jira: ${msg}` });
+        const sanitized = sanitizeJiraError(err, "Failed to post verification to Jira");
+        res.status(sanitized.status).json({ error: sanitized.error });
       }
     },
   );

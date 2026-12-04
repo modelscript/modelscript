@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -11,6 +12,7 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
 import { AnthropicProvider, OpenAICompatibleProvider } from "../src/services/ai/llm-client.js";
 import { ModelScriptAiService } from "../src/services/ai/modelscript-ai.js";
 import { LibraryStorage } from "../src/storage.js";
@@ -232,8 +234,32 @@ test("POST /api/v1/ai/modelscript/chat wires computeDial (certified-m32 vs fast-
   const originalFetch = globalThis.fetch;
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "modelscript-diskann-chat-"));
   const database = new LibraryDatabase(path.join(tmpDir, "db.sqlite"));
+  setAuthDatabase(database);
   const storage = new LibraryStorage(path.join(tmpDir, "storage"));
   const app = createApp({ database, storage });
+
+  const orgOwner = database.createUser("ai_org_owner", "ai-owner@modelscript.test", "hash_pw", "AI Org Owner");
+  const outsiderUser = database.createUser("ai_outsider", "ai-outsider@modelscript.test", "hash_pw", "AI Outsider");
+  const orgRecord = database.createOrganization({
+    slug: "thermal-org",
+    name: "Thermal Org",
+    createdBy: orgOwner.id,
+  });
+  const orgOwnerToken = `Bearer ${jwt.sign(
+    { id: orgOwner.id, username: orgOwner.username, email: orgOwner.email, accountType: orgOwner.account_type },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+  const outsiderToken = `Bearer ${jwt.sign(
+    {
+      id: outsiderUser.id,
+      username: outsiderUser.username,
+      email: outsiderUser.email,
+      accountType: outsiderUser.account_type,
+    },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
 
   const capturedPayloads: Array<{
     messages?: Array<{ role: string; content: string }>;
@@ -266,10 +292,10 @@ test("POST /api/v1/ai/modelscript/chat wires computeDial (certified-m32 vs fast-
     });
     diskann.upsertChunk({
       sourceKind: "social-post",
-      sourceUri: "org://42/proprietary-heat-capacitor",
+      sourceUri: `org://${orgRecord.id}/proprietary-heat-capacitor`,
       dialect: "modelica",
       tenantScope: "org",
-      orgId: 42,
+      orgId: orgRecord.id,
       formalVerified: true,
       symbolTags: ["HeatCapacitor", "Org42SecretGain"],
       content: "Org42 proprietary HeatCapacitor calibration uses Org42SecretGain = 9.8142.",
@@ -293,9 +319,30 @@ test("POST /api/v1/ai/modelscript/chat wires computeDial (certified-m32 vs fast-
       model: "qwen2.5-coder:32b",
     };
 
-    // 1. certified-m32 with packagePins -> queries DiskANN, injects grounded context, emits SSE memory_retrieval, excludes v2 and Org42 secret
+    // 0. Unauthenticated providerMode="custom" MUST NOT access DiskANN retrieval, org chunks, or write ai_interaction_traces
+    const unauthCustomRes = await request(app)
+      .post("/api/v1/ai/modelscript/chat")
+      .set("x-modelscript-org-id", String(orgRecord.id))
+      .send({
+        messages: [{ role: "user", content: "What is Org42SecretGain and HeatCapacitor?" }],
+        context: { fileName: "ThermalBench.mo", dialect: "modelica", code: "model ThermalBench end ThermalBench;" },
+        computeDial: "certified-m32",
+        providerMode: "custom",
+        customProvider,
+      })
+      .expect(200);
+    assert.doesNotMatch(unauthCustomRes.text, /"type":"memory_retrieval"/);
+    assert.doesNotMatch(unauthCustomRes.text, /"type":"trace_created"/);
+    const traceCountAfterUnauth = (
+      database.db.prepare(`SELECT COUNT(*) AS cnt FROM ai_interaction_traces`).get() as { cnt: number }
+    ).cnt;
+    assert.equal(traceCountAfterUnauth, 0, "Unauthenticated custom mode must not write ai_interaction_traces");
+
+    // 1. Authenticated outsider with packagePins -> queries DiskANN public chunks, excludes v2 and Org private chunk
     const certifiedRes = await request(app)
       .post("/api/v1/ai/modelscript/chat")
+      .set("Authorization", outsiderToken)
+      .set("x-modelscript-org-id", String(orgRecord.id))
       .send({
         messages: [{ role: "user", content: "How does HeatCapacitor connect HeatPort_a and Org42SecretGain?" }],
         context: { fileName: "ThermalBench.mo", dialect: "modelica", code: "model ThermalBench end ThermalBench;" },
@@ -326,20 +373,21 @@ test("POST /api/v1/ai/modelscript/chat wires computeDial (certified-m32 vs fast-
       "Semver pin must exclude v2.0.0 chunk",
     );
     assert.equal(
-      sources.some((s) => s.sourceUri === "org://42/proprietary-heat-capacitor"),
+      sources.some((s) => s.sourceUri === `org://${orgRecord.id}/proprietary-heat-capacitor`),
       false,
-      "Unauthenticated/public caller must not see Org 42 private chunk",
+      "Non-member caller must not see Org private chunk",
     );
 
-    const certifiedSysMsg = capturedPayloads[0]?.messages?.find((m) => m.role === "system")?.content ?? "";
+    const certifiedSysMsg = capturedPayloads[1]?.messages?.find((m) => m.role === "system")?.content ?? "";
     assert.match(certifiedSysMsg, /\[Verified DiskANN Engineering Memory\]/);
     assert.match(certifiedSysMsg, /C \* der\(T\) = port\.Q_flow/);
     assert.doesNotMatch(certifiedSysMsg, /Org42SecretGain/);
-    assert.equal(capturedPayloads[0]?.reasoning_effort, "high");
+    assert.equal(capturedPayloads[1]?.reasoning_effort, "high");
 
     // 2. fast-m0 -> skips DiskANN lookup completely (0 ms overhead, no memory_retrieval SSE event, no memory block)
     const fastRes = await request(app)
       .post("/api/v1/ai/modelscript/chat")
+      .set("Authorization", outsiderToken)
       .send({
         messages: [{ role: "user", content: "How does HeatCapacitor connect HeatPort_a?" }],
         context: { fileName: "ThermalBench.mo", dialect: "modelica", code: "model ThermalBench end ThermalBench;" },
@@ -350,14 +398,15 @@ test("POST /api/v1/ai/modelscript/chat wires computeDial (certified-m32 vs fast-
       .expect(200);
 
     assert.doesNotMatch(fastRes.text, /"type":"memory_retrieval"/);
-    const fastSysMsg = capturedPayloads[1]?.messages?.find((m) => m.role === "system")?.content ?? "";
+    const fastSysMsg = capturedPayloads[2]?.messages?.find((m) => m.role === "system")?.content ?? "";
     assert.doesNotMatch(fastSysMsg, /\[Verified DiskANN Engineering Memory\]/);
-    assert.equal(capturedPayloads[1]?.reasoning_effort, "none");
+    assert.equal(capturedPayloads[2]?.reasoning_effort, "none");
 
-    // 3. Matching Org 42 caller via /api/v1/ai/chat retrieves Org 42 private chunk cleanly
+    // 3. Verified Org member caller via /api/v1/ai/chat retrieves Org private chunk cleanly
     const orgRes = await request(app)
       .post("/api/v1/ai/chat")
-      .set("x-modelscript-org-id", "42")
+      .set("Authorization", orgOwnerToken)
+      .set("x-modelscript-org-id", String(orgRecord.id))
       .send({
         messages: [{ role: "user", content: "What is Org42SecretGain for HeatCapacitor?" }],
         context: { fileName: "ThermalBench.mo", dialect: "modelica", code: "model ThermalBench end ThermalBench;" },
@@ -367,9 +416,35 @@ test("POST /api/v1/ai/modelscript/chat wires computeDial (certified-m32 vs fast-
       })
       .expect(200);
 
-    assert.match(orgRes.text, /org:\/\/42\/proprietary-heat-capacitor/);
-    const orgSysMsg = capturedPayloads[2]?.messages?.find((m) => m.role === "system")?.content ?? "";
+    assert.match(orgRes.text, new RegExp(`org://${orgRecord.id}/proprietary-heat-capacitor`));
+    const orgSysMsg = capturedPayloads[3]?.messages?.find((m) => m.role === "system")?.content ?? "";
     assert.match(orgSysMsg, /Org42SecretGain = 9\.8142/);
+
+    // 4. Trace feedback and escalate-arena enforce trace owner or admin
+    const orgTraceEvt = orgRes.text
+      .split("\n\n")
+      .map((b) => b.trim())
+      .filter((b) => b.startsWith("data:"))
+      .map((b) => JSON.parse(b.slice(5).trim()) as Record<string, unknown>)
+      .find((e) => e["type"] === "trace_created");
+    assert.ok(orgTraceEvt && typeof orgTraceEvt["traceId"] === "string");
+    const traceId = orgTraceEvt["traceId"] as string;
+
+    await request(app)
+      .post(`/api/v1/ai/traces/${traceId}/feedback`)
+      .set("Authorization", outsiderToken)
+      .send({ userRating: "down" })
+      .expect(403);
+    await request(app)
+      .post(`/api/v1/ai/traces/${traceId}/escalate-arena`)
+      .set("Authorization", outsiderToken)
+      .send({ challengeType: "fix_it_bounty" })
+      .expect(403);
+    await request(app)
+      .post(`/api/v1/ai/traces/${traceId}/feedback`)
+      .set("Authorization", orgOwnerToken)
+      .send({ userRating: "up" })
+      .expect(200);
   } finally {
     globalThis.fetch = originalFetch;
     database.close();

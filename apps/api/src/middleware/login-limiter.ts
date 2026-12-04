@@ -36,18 +36,40 @@ export class LoginRateLimiter {
 
     const record = this.counter.get(key, now);
     const ipRecord = this.counter.get(ipKey, now);
+    const emailRecord = email ? this.counter.get(`email:${email.toLowerCase().trim()}`, now) : undefined;
+    return this.evaluateRecords(now, record, ipRecord, emailRecord);
+  }
 
+  public async checkAsync(
+    ip: string,
+    email?: string,
+  ): Promise<{ allowed: boolean; remaining: number; resetInMs: number }> {
+    const now = Date.now();
+    const key = this.buildKey(ip, email);
+    const ipKey = this.buildKey(ip);
+
+    const [record, ipRecord, emailRecord] = await Promise.all([
+      this.counter.getAsync(key, now),
+      key === ipKey ? Promise.resolve(undefined) : this.counter.getAsync(ipKey, now),
+      email ? this.counter.getAsync(`email:${email.toLowerCase().trim()}`, now) : Promise.resolve(undefined),
+    ]);
+    return this.evaluateRecords(now, record, key === ipKey ? record : ipRecord, emailRecord);
+  }
+
+  private evaluateRecords(
+    now: number,
+    record: { count: number; resetAt: number } | undefined,
+    ipRecord: { count: number; resetAt: number } | undefined,
+    emailRecord: { count: number; resetAt: number } | undefined,
+  ): { allowed: boolean; remaining: number; resetInMs: number } {
     // Check account-specific lockout for this IP
     if (record && record.count >= this.maxFailures) {
       return { allowed: false, remaining: 0, resetInMs: record.resetAt - now };
     }
 
     // Check aggregate account lockout across rotating IPs (3x max failures)
-    if (email) {
-      const emailRecord = this.counter.get(`email:${email.toLowerCase().trim()}`, now);
-      if (emailRecord && emailRecord.count >= this.maxFailures * 3) {
-        return { allowed: false, remaining: 0, resetInMs: emailRecord.resetAt - now };
-      }
+    if (emailRecord && emailRecord.count >= this.maxFailures * 3) {
+      return { allowed: false, remaining: 0, resetInMs: emailRecord.resetAt - now };
     }
 
     // Check aggregate IP lockout (e.g. distributed credential stuffing from single IP, allow double max)

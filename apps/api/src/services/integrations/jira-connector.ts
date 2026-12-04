@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { SpaceEcoProposalRecord, SpaceIssueRecord, SpaceRecord } from "../../database.js";
+import { safePublicFetch } from "../../util/ssrf.js";
 import type { EcoSimulationResult } from "../spaces/eco-simulation-gate-service.js";
 
 /**
@@ -284,8 +285,9 @@ export class JiraConnector {
   }
 
   async #fetchWithTimeout(url: string, init?: RequestInit): Promise<Response> {
-    return await fetch(url, {
+    const res = await safePublicFetch(url, {
       ...init,
+      redirect: "error",
       signal: AbortSignal.timeout(this.#timeoutMs),
       headers: {
         Accept: "application/json",
@@ -294,6 +296,11 @@ export class JiraConnector {
         ...(init?.headers || {}),
       },
     });
+    if (res.status >= 300 && res.status < 400) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Jira upstream returned unexpected redirect (HTTP ${res.status})`);
+    }
+    return res;
   }
 
   /**
@@ -343,8 +350,8 @@ export class JiraConnector {
     }
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(`Jira search failed (${res.status}): ${errText || res.statusText}`);
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Jira search failed (HTTP ${res.status})`);
     }
 
     const data = (await res.json()) as {
@@ -472,8 +479,8 @@ export class JiraConnector {
     }
 
     if (!res.ok) {
-      const err = await res.text().catch(() => "");
-      throw new Error(`Failed to post comment to Jira (${res.status}): ${err || res.statusText}`);
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Failed to post comment to Jira (HTTP ${res.status})`);
     }
 
     const data = (await res.json()) as { id?: string };

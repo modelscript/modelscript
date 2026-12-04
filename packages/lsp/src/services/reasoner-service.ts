@@ -17,6 +17,7 @@ export class ReasonerService {
 
   private connection: Connection;
   private workspaceManager: WorkspaceManager;
+  private lastAppliedDelta: Readonly<OWL2AxiomDelta> | null = null;
 
   constructor(connection: Connection, workspaceManager: WorkspaceManager) {
     this.connection = connection;
@@ -68,11 +69,17 @@ export class ReasonerService {
     }
     const storeLastDelta =
       store && "lastDelta" in store ? (store as { lastDelta?: Readonly<OWL2AxiomDelta> }).lastDelta : undefined;
-    if (!delta && storeLastDelta && (storeLastDelta.assertions.length > 0 || storeLastDelta.retractions.length > 0)) {
+    if (
+      !delta &&
+      storeLastDelta &&
+      storeLastDelta !== this.lastAppliedDelta &&
+      (storeLastDelta.assertions.length > 0 || storeLastDelta.retractions.length > 0)
+    ) {
       delta = storeLastDelta;
     }
 
     if (delta && (delta.assertions.length > 0 || delta.retractions.length > 0)) {
+      this.lastAppliedDelta = delta;
       const startTime = performance.now();
 
       // 2. Apply delta to the reasoner and re-classify

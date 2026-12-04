@@ -834,26 +834,42 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
     lexerCode += `  let lastAcceptingLen: u32 = 0;\n`;
 
     const dfaClassRanges = (dfa as unknown as { classRanges: Array<{ s: number; e: number; c: number }> }).classRanges;
+    const asciiClass = new Uint16Array(128);
+    for (const r of dfaClassRanges) {
+      const start = Math.max(0, r.s);
+      const end = Math.min(127, r.e);
+      for (let cp = start; cp <= end; cp++) {
+        asciiClass[cp] = r.c;
+      }
+    }
+    const asciiType = dfa.numClasses <= 255 ? "u8" : "u16";
+    const dfaTableType = dfa.numStates < 32767 ? "i16" : "i32";
     lexerGlobals += `  // DFA Transitions\n`;
+    lexerGlobals += `  const asciiClass: StaticArray<${asciiType}> = [${Array.from(asciiClass).join(",")}];\n`;
     lexerGlobals += `  const classRangesS: StaticArray<i32> = [${dfaClassRanges.map((r) => r.s).join(",")}];\n`;
     lexerGlobals += `  const classRangesE: StaticArray<i32> = [${dfaClassRanges.map((r) => r.e).join(",")}];\n`;
     lexerGlobals += `  const classRangesC: StaticArray<i32> = [${dfaClassRanges.map((r) => r.c).join(",")}];\n`;
-    lexerGlobals += `  const dfaTable: StaticArray<i32> = [${dfa.table.join(",")}];\n`;
+    lexerGlobals += `  const dfaTable: StaticArray<${dfaTableType}> = [${dfa.table.join(",")}];\n`;
 
     lexerCode += `  let nextState = -1;\n`;
     lexerCode += `  while (lexPos + dfaLexLen < inputLength) {\n`;
     lexerCode += `    let c: i32 = peekChar(lexPos + dfaLexLen);\n`;
     lexerCode += `    let charLen: u32 = peekCharLen(lexPos + dfaLexLen);\n`;
-    lexerCode += `    let cls = -1;\n`;
-    lexerCode += `    let l = 0, r = ${dfaClassRanges.length - 1};\n`;
-    lexerCode += `    while (l <= r) {\n`;
-    lexerCode += `      let m = (l + r) >> 1;\n`;
-    lexerCode += `      if (c < classRangesS[m]) r = m - 1;\n`;
-    lexerCode += `      else if (c > classRangesE[m]) l = m + 1;\n`;
-    lexerCode += `      else { cls = classRangesC[m]; break; }\n`;
+    lexerCode += `    let cls = 0;\n`;
+    lexerCode += `    if (c >= 0 && c < 128) {\n`;
+    lexerCode += `      cls = unchecked(asciiClass[c]) as i32;\n`;
+    lexerCode += `    } else {\n`;
+    lexerCode += `      cls = -1;\n`;
+    lexerCode += `      let l = 0, r = ${dfaClassRanges.length - 1};\n`;
+    lexerCode += `      while (l <= r) {\n`;
+    lexerCode += `        let m = (l + r) >> 1;\n`;
+    lexerCode += `        if (c < classRangesS[m]) r = m - 1;\n`;
+    lexerCode += `        else if (c > classRangesE[m]) l = m + 1;\n`;
+    lexerCode += `        else { cls = classRangesC[m]; break; }\n`;
+    lexerCode += `      }\n`;
+    lexerCode += `      if (cls === -1) cls = 0;\n`;
     lexerCode += `    }\n`;
-    lexerCode += `    if (cls === -1) cls = 0;\n`;
-    lexerCode += `    nextState = unchecked(dfaTable[dfaState * ${dfa.numClasses} + cls]);\n`;
+    lexerCode += `    nextState = unchecked(dfaTable[dfaState * ${dfa.numClasses} + cls]) as i32;\n`;
     lexerCode += `    if (nextState === -1) break;\n`;
     lexerCode += `    dfaState = nextState;\n`;
     lexerCode += `    dfaLexLen += charLen;\n`;
@@ -921,6 +937,8 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
     lexerCode += `      return literalToken;\n`;
     lexerCode += `    }\n`;
     lexerCode += `  }\n\n`;
+    let needWordKwHelper = false;
+    let needReservedKwHelper = false;
     lexerCode += `  if (lastAcceptingState !== -1) {\n`;
     lexerCode += `    lexLen = lastAcceptingLen;\n`;
     lexerCode += `    srcLexLen = lexLen;\n`;
@@ -975,45 +993,9 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
             lexerCode += `        if (mwkToken != 0) { return mwkToken; }\n`;
           }
           if (keywordTokens.size > 0) {
-            lexerCode += `        // Keyword extraction optimization (bucketed by length & first code point)\n`;
-            const kwByLen = new Map<number, { kw: string; kwTokenInt: number | undefined; kwCps: number[] }[]>();
-            for (const [kw, _] of keywordTokens.entries()) {
-              const kwTokenInt = normalized.symToInt.get(`"${kw}"`);
-              const kwCps = toCodePoints(kw);
-              if (kwCps.length === 0) continue;
-              let bucket = kwByLen.get(kw.length);
-              if (!bucket) {
-                bucket = [];
-                kwByLen.set(kw.length, bucket);
-              }
-              bucket.push({ kw, kwTokenInt, kwCps });
-            }
-            lexerCode += `        switch (lexLen) {\n`;
-            for (const [len, bucket] of kwByLen.entries()) {
-              lexerCode += `          case ${len}: {\n`;
-              lexerCode += `            let firstCp = peekChar(lexPos);\n`;
-              lexerCode += `            let kwMatch = false;\n`;
-              lexerCode += `            let cPos: u32 = 0;\n`;
-              for (const { kwTokenInt, kwCps } of bucket) {
-                lexerCode += `            if (firstCp == ${kwCps[0]}) {\n`;
-                lexerCode += `              kwMatch = true; cPos = lexPos + peekCharLen(lexPos);\n`;
-                for (let i = 1; i < kwCps.length; i++) {
-                  lexerCode += `              if (kwMatch && peekChar(cPos) == ${kwCps[i]}) { cPos += peekCharLen(cPos); } else { kwMatch = false; }\n`;
-                }
-                lexerCode += `              if (kwMatch && (cPos - lexPos == lexLen)) {\n`;
-                lexerCode += `                if (expected_tokens != 0) {\n`;
-                lexerCode += `                  if (load<u8>(expected_tokens + <u32>SyntaxType.T_${kwTokenInt}) == 1) return SyntaxType.T_${kwTokenInt};\n`;
-                lexerCode += `                  if (load<u8>(expected_tokens + <u32>SyntaxType.${tokenName}) == 0) return SyntaxType.T_${kwTokenInt};\n`;
-                lexerCode += `                } else {\n`;
-                lexerCode += `                  return SyntaxType.T_${kwTokenInt};\n`;
-                lexerCode += `                }\n`;
-                lexerCode += `              }\n`;
-                lexerCode += `            }\n`;
-              }
-              lexerCode += `            break;\n`;
-              lexerCode += `          }\n`;
-            }
-            lexerCode += `        }\n`;
+            needWordKwHelper = true;
+            lexerCode += `        let kwToken = matchWordKeyword(lexPos, lexLen, SyntaxType.${tokenName});\n`;
+            lexerCode += `        if (kwToken != 0) return kwToken;\n`;
           }
         }
 
@@ -1027,62 +1009,9 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
 
         // Reserved keywords overriding (global wordsets always override; contextual wordsets override when expected)
         if (isWordToken && normalized.reservedKeywords.size > 0) {
-          const reservedEntries = new Map<
-            string,
-            { kwTokenInt: number; isGlobal: boolean; rtCps: number[]; len: number }
-          >();
-          for (const [wsName, reservedSet] of normalized.reservedKeywords.entries()) {
-            const isGlobal = wsName === "global" || !normalized.usedReservedWordsets.has(wsName);
-            for (const rt of reservedSet) {
-              const rtVal = rt.startsWith('"') && rt.endsWith('"') ? rt.slice(1, -1) : rt;
-              const kwTokenInt = normalized.symToInt.get(rt) ?? normalized.symToInt.get(`"${rtVal}"`);
-              if (kwTokenInt === undefined) continue;
-              const rtCps = toCodePoints(rtVal);
-              if (rtCps.length === 0) continue;
-              const prev = reservedEntries.get(rtVal);
-              if (!prev || (isGlobal && !prev.isGlobal)) {
-                reservedEntries.set(rtVal, { kwTokenInt, isGlobal, rtCps, len: rtVal.length });
-              }
-            }
-          }
-          if (reservedEntries.size > 0) {
-            lexerCode += `        // Reserved keywords override (bucketed by length & first code point)\n`;
-            const rtByLen = new Map<number, { kwTokenInt: number; isGlobal: boolean; rtCps: number[] }[]>();
-            for (const entry of reservedEntries.values()) {
-              let bucket = rtByLen.get(entry.len);
-              if (!bucket) {
-                bucket = [];
-                rtByLen.set(entry.len, bucket);
-              }
-              bucket.push(entry);
-            }
-            lexerCode += `        switch (lexLen) {\n`;
-            for (const [len, bucket] of rtByLen.entries()) {
-              lexerCode += `          case ${len}: {\n`;
-              lexerCode += `            let firstCp2 = peekChar(lexPos);\n`;
-              lexerCode += `            let kwMatch2 = false;\n`;
-              lexerCode += `            let cPos2: u32 = 0;\n`;
-              for (const { kwTokenInt, isGlobal, rtCps } of bucket) {
-                const rtEnum = idToEnumName.get(kwTokenInt) ?? `T_${kwTokenInt}`;
-                lexerCode += `            if (firstCp2 == ${rtCps[0]}) {\n`;
-                lexerCode += `              kwMatch2 = true; cPos2 = lexPos + peekCharLen(lexPos);\n`;
-                for (let i = 1; i < rtCps.length; i++) {
-                  lexerCode += `              if (kwMatch2 && peekChar(cPos2) == ${rtCps[i]}) { cPos2 += peekCharLen(cPos2); } else { kwMatch2 = false; }\n`;
-                }
-                lexerCode += `              if (kwMatch2 && (cPos2 - lexPos == lexLen)) {\n`;
-                if (isGlobal) {
-                  lexerCode += `                return SyntaxType.${rtEnum};\n`;
-                } else {
-                  lexerCode += `                if (expected_tokens == 0 || load<u8>(expected_tokens + <u32>SyntaxType.${rtEnum}) == 1) return SyntaxType.${rtEnum};\n`;
-                }
-                lexerCode += `              }\n`;
-                lexerCode += `            }\n`;
-              }
-              lexerCode += `            break;\n`;
-              lexerCode += `          }\n`;
-            }
-            lexerCode += `        }\n`;
-          }
+          needReservedKwHelper = true;
+          lexerCode += `        let rtToken = matchReservedKeyword(lexPos, lexLen);\n`;
+          lexerCode += `        if (rtToken != 0) return rtToken;\n`;
         }
 
         if (immediateEnumNames.has(tokenName)) {
@@ -1100,6 +1029,109 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
     }
     lexerCode += `    }\n`;
     lexerCode += `  }\n`;
+    if (needWordKwHelper) {
+      const kwByLen = new Map<number, { kwTokenInt: number | undefined; kwCps: number[] }[]>();
+      for (const [kw] of keywordTokens.entries()) {
+        const kwTokenInt = normalized.symToInt.get(`"${kw}"`);
+        const kwCps = toCodePoints(kw);
+        if (kwCps.length === 0) continue;
+        let bucket = kwByLen.get(kw.length);
+        if (!bucket) {
+          bucket = [];
+          kwByLen.set(kw.length, bucket);
+        }
+        bucket.push({ kwTokenInt, kwCps });
+      }
+      lexerGlobals += `\nfunction matchWordKeyword(kwPos: u32, kwLen: u32, wordSym: i32): i32 {\n`;
+      lexerGlobals += `  let firstCp = peekChar(kwPos);\n`;
+      lexerGlobals += `  switch (kwLen) {\n`;
+      for (const [len, bucket] of kwByLen.entries()) {
+        lexerGlobals += `    case ${len}: {\n`;
+        lexerGlobals += `      let kwMatch = false;\n`;
+        lexerGlobals += `      let cPos: u32 = 0;\n`;
+        for (const { kwTokenInt, kwCps } of bucket) {
+          lexerGlobals += `      if (firstCp == ${kwCps[0]}) {\n`;
+          lexerGlobals += `        kwMatch = true; cPos = kwPos + peekCharLen(kwPos);\n`;
+          for (let i = 1; i < kwCps.length; i++) {
+            lexerGlobals += `        if (kwMatch && peekChar(cPos) == ${kwCps[i]}) { cPos += peekCharLen(cPos); } else { kwMatch = false; }\n`;
+          }
+          lexerGlobals += `        if (kwMatch && (cPos - kwPos == kwLen)) {\n`;
+          lexerGlobals += `          if (expected_tokens != 0) {\n`;
+          lexerGlobals += `            if (load<u8>(expected_tokens + <u32>SyntaxType.T_${kwTokenInt}) == 1) return SyntaxType.T_${kwTokenInt};\n`;
+          lexerGlobals += `            if (load<u8>(expected_tokens + <u32>wordSym) == 0) return SyntaxType.T_${kwTokenInt};\n`;
+          lexerGlobals += `          } else {\n`;
+          lexerGlobals += `            return SyntaxType.T_${kwTokenInt};\n`;
+          lexerGlobals += `          }\n`;
+          lexerGlobals += `        }\n`;
+          lexerGlobals += `      }\n`;
+        }
+        lexerGlobals += `      break;\n`;
+        lexerGlobals += `    }\n`;
+      }
+      lexerGlobals += `  }\n`;
+      lexerGlobals += `  return 0;\n`;
+      lexerGlobals += `}\n`;
+    }
+    if (needReservedKwHelper) {
+      const reservedEntries = new Map<
+        string,
+        { kwTokenInt: number; isGlobal: boolean; rtCps: number[]; len: number }
+      >();
+      for (const [wsName, reservedSet] of normalized.reservedKeywords.entries()) {
+        const isGlobal = wsName === "global" || !normalized.usedReservedWordsets.has(wsName);
+        for (const rt of reservedSet) {
+          const rtVal = rt.startsWith('"') && rt.endsWith('"') ? rt.slice(1, -1) : rt;
+          const kwTokenInt = normalized.symToInt.get(rt) ?? normalized.symToInt.get(`"${rtVal}"`);
+          if (kwTokenInt === undefined) continue;
+          const rtCps = toCodePoints(rtVal);
+          if (rtCps.length === 0) continue;
+          const prev = reservedEntries.get(rtVal);
+          if (!prev || (isGlobal && !prev.isGlobal)) {
+            reservedEntries.set(rtVal, { kwTokenInt, isGlobal, rtCps, len: rtVal.length });
+          }
+        }
+      }
+      lexerGlobals += `\n// Reserved keywords override (bucketed by length & first code point)\nfunction matchReservedKeyword(kwPos: u32, kwLen: u32): i32 {\n`;
+      if (reservedEntries.size > 0) {
+        const rtByLen = new Map<number, { kwTokenInt: number; isGlobal: boolean; rtCps: number[] }[]>();
+        for (const entry of reservedEntries.values()) {
+          let bucket = rtByLen.get(entry.len);
+          if (!bucket) {
+            bucket = [];
+            rtByLen.set(entry.len, bucket);
+          }
+          bucket.push(entry);
+        }
+        lexerGlobals += `  let firstCp2 = peekChar(kwPos);\n`;
+        lexerGlobals += `  switch (kwLen) {\n`;
+        for (const [len, bucket] of rtByLen.entries()) {
+          lexerGlobals += `    case ${len}: {\n`;
+          lexerGlobals += `      let kwMatch2 = false;\n`;
+          lexerGlobals += `      let cPos2: u32 = 0;\n`;
+          for (const { kwTokenInt, isGlobal, rtCps } of bucket) {
+            const rtEnum = idToEnumName.get(kwTokenInt) ?? `T_${kwTokenInt}`;
+            lexerGlobals += `      if (firstCp2 == ${rtCps[0]}) {\n`;
+            lexerGlobals += `        kwMatch2 = true; cPos2 = kwPos + peekCharLen(kwPos);\n`;
+            for (let i = 1; i < rtCps.length; i++) {
+              lexerGlobals += `        if (kwMatch2 && peekChar(cPos2) == ${rtCps[i]}) { cPos2 += peekCharLen(cPos2); } else { kwMatch2 = false; }\n`;
+            }
+            lexerGlobals += `        if (kwMatch2 && (cPos2 - kwPos == kwLen)) {\n`;
+            if (isGlobal) {
+              lexerGlobals += `          return SyntaxType.${rtEnum};\n`;
+            } else {
+              lexerGlobals += `          if (expected_tokens == 0 || load<u8>(expected_tokens + <u32>SyntaxType.${rtEnum}) == 1) return SyntaxType.${rtEnum};\n`;
+            }
+            lexerGlobals += `        }\n`;
+            lexerGlobals += `      }\n`;
+          }
+          lexerGlobals += `      break;\n`;
+          lexerGlobals += `    }\n`;
+        }
+        lexerGlobals += `  }\n`;
+      }
+      lexerGlobals += `  return 0;\n`;
+      lexerGlobals += `}\n`;
+    }
   }
 
   lexerCode += `  if (literalLen > 0) {\n`;

@@ -1,8 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { JobStagingManifest, ObjectStager, StagedDownloadSpec, StagedUploadSpec } from "./staging-types.js";
+
+function isWithinRealRoot(candidateRealPath: string, allowedRealRoots: readonly string[]): boolean {
+  for (const root of allowedRealRoots) {
+    const rootWithSep = root.endsWith(path.sep) ? root : root + path.sep;
+    if (candidateRealPath === root || candidateRealPath.startsWith(rootWithSep)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function resolveRealRootPath(dirPath: string): string {
+  const resolved = path.resolve(dirPath);
+  if (fs.existsSync(resolved)) {
+    return fs.realpathSync(resolved);
+  }
+  let probe = resolved;
+  const tail: string[] = [];
+  while (!fs.existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    tail.unshift(path.basename(probe));
+    probe = parent;
+  }
+  const realBase = fs.existsSync(probe) ? fs.realpathSync(probe) : probe;
+  return tail.length > 0 ? path.join(realBase, ...tail) : realBase;
+}
 
 /**
  * Local filesystem object stager for development or HPC clusters sharing a POSIX/NFS filesystem.
@@ -11,11 +39,32 @@ export class LocalFsObjectStager implements ObjectStager {
   readonly type = "local" as const;
   private readonly storageRoot: string;
   private readonly realStorageRoot: string;
+  private readonly realAllowedDestinationRoots: string[];
 
-  constructor(storageRoot?: string) {
+  constructor(storageRoot?: string, allowedDestinationRoots?: readonly string[]) {
     this.storageRoot = path.resolve(storageRoot || path.join(process.cwd(), "data", "hpc-staging"));
     fs.mkdirSync(this.storageRoot, { recursive: true });
     this.realStorageRoot = fs.realpathSync(this.storageRoot);
+
+    const roots = new Set<string>([this.realStorageRoot]);
+    if (process.env["MSX_STAGING_ROOT"]) {
+      for (const raw of process.env["MSX_STAGING_ROOT"].split(path.delimiter)) {
+        const trimmed = raw.trim();
+        if (trimmed) roots.add(resolveRealRootPath(trimmed));
+      }
+    }
+    if (process.env["SIM_SIDECAR_SCRATCH_ROOT"]) {
+      roots.add(resolveRealRootPath(process.env["SIM_SIDECAR_SCRATCH_ROOT"]));
+    }
+    if (process.env["NODE_ENV"] === "test") {
+      roots.add(resolveRealRootPath(os.tmpdir()));
+    }
+    if (allowedDestinationRoots) {
+      for (const r of allowedDestinationRoots) {
+        if (r && r.trim()) roots.add(resolveRealRootPath(r));
+      }
+    }
+    this.realAllowedDestinationRoots = Array.from(roots);
   }
 
   private assertContainedRealPath(candidatePath: string, label: string): void {
@@ -85,12 +134,33 @@ export class LocalFsObjectStager implements ObjectStager {
       throw new Error("Invalid local destination path");
     }
     const resolved = path.resolve(localDestinationPath);
-    const blockedPrefixes = ["/etc", "/proc", "/sys", "/dev", "/usr", "/bin", "/sbin", "/boot", "/root"];
-    for (const prefix of blockedPrefixes) {
-      if (resolved === prefix || resolved.startsWith(prefix + path.sep)) {
-        throw new Error(`Unsafe local destination path: ${localDestinationPath}`);
+
+    let probe = resolved;
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe);
+      if (parent === probe) break;
+      probe = parent;
+    }
+
+    if (!fs.existsSync(probe)) {
+      throw new Error(`Unsafe local destination path: ${localDestinationPath}`);
+    }
+
+    const realProbe = fs.realpathSync(probe);
+    if (!isWithinRealRoot(realProbe, this.realAllowedDestinationRoots)) {
+      throw new Error(`Unsafe local destination path outside allowlisted staging roots: ${localDestinationPath}`);
+    }
+
+    if (fs.existsSync(resolved)) {
+      const stat = fs.lstatSync(resolved);
+      if (stat.isSymbolicLink()) {
+        const realTarget = fs.realpathSync(resolved);
+        if (!isWithinRealRoot(realTarget, this.realAllowedDestinationRoots)) {
+          throw new Error(`Symlink escape detected for destination path: ${localDestinationPath}`);
+        }
       }
     }
+
     return resolved;
   }
 
@@ -118,6 +188,10 @@ export class LocalFsObjectStager implements ObjectStager {
     }
     const safeDest = this.assertSafeDestinationPath(localDestinationPath);
     fs.mkdirSync(path.dirname(safeDest), { recursive: true });
+    const realParent = fs.realpathSync(path.dirname(safeDest));
+    if (!isWithinRealRoot(realParent, this.realAllowedDestinationRoots)) {
+      throw new Error(`Unsafe local destination path outside allowlisted staging roots: ${localDestinationPath}`);
+    }
     fs.copyFileSync(src, safeDest);
   }
 

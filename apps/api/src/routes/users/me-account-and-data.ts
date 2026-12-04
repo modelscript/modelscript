@@ -14,7 +14,7 @@ import type { FederationWorker } from "../../services/federation-worker.js";
 import { gatherUserDataBundle, generateUserArchiveZip } from "../../services/user-archive.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
-import { verifyTotpCode } from "../../util/totp.js";
+import { verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   getRequestBaseUrl,
@@ -164,9 +164,9 @@ async function verifySensitiveAccountAuth(
       return false;
     }
     if (
-      !verifyTotpCode(state2FA.totp_secret, totpCode, {
-        preventReplay: process.env["NODE_ENV"] === "production",
-      })
+      !(await verifyTotpCodeAsync(state2FA.totp_secret, totpCode, {
+        preventReplay: process.env["NODE_ENV"] !== "test",
+      }))
     ) {
       res.status(401).json({ error: "Invalid two-factor authentication code" });
       return false;

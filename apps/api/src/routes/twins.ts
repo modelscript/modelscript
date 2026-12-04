@@ -3,7 +3,7 @@
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
-import { optionalAuth } from "../middleware/auth-middleware.js";
+import { requireAuth } from "../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../middleware/typed-route.js";
 import { twinManager } from "../services/twin/index.js";
 import { publicErrorMessage } from "../util/http-error.js";
@@ -62,9 +62,69 @@ const TWIN_ADAPTATION_SCHEMA = {
   },
 } as const;
 
+const twinOwnershipCache = new Map<number, { ownerId: number; orgId: number | null }>();
+
+function isAdminUser(req: Request): boolean {
+  const user = req.user;
+  return Boolean(user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"));
+}
+
+function extractTwinOwnership(twin: { id: number; config?: string | undefined }): {
+  ownerId?: number | undefined;
+  orgId?: number | null | undefined;
+} {
+  let ownerId: number | undefined;
+  let orgId: number | null | undefined;
+  if (typeof twin.config === "string" && twin.config.trim()) {
+    try {
+      const parsed = JSON.parse(twin.config) as Record<string, unknown>;
+      if (typeof parsed["ownerId"] === "number" && Number.isFinite(parsed["ownerId"])) {
+        ownerId = parsed["ownerId"];
+      }
+      if (typeof parsed["orgId"] === "number" && Number.isFinite(parsed["orgId"])) {
+        orgId = parsed["orgId"];
+      }
+    } catch {
+      // Ignore malformed config JSON
+    }
+  }
+  const cached = twinOwnershipCache.get(twin.id);
+  if (ownerId === undefined && cached) {
+    ownerId = cached.ownerId;
+  }
+  if (orgId === undefined && cached) {
+    orgId = cached.orgId;
+  }
+  return { ownerId, orgId };
+}
+
+function canAccessTwin(
+  req: Request,
+  twin: { id: number; config?: string | undefined },
+  database: LibraryDatabase,
+): boolean {
+  if (isAdminUser(req)) return true;
+  const userId = req.user?.id;
+  if (!userId) return false;
+  const { ownerId, orgId } = extractTwinOwnership(twin);
+  if (ownerId !== undefined && ownerId === userId) {
+    return true;
+  }
+  if (orgId !== undefined && orgId !== null) {
+    try {
+      if (database.getOrgMemberRole(orgId, userId)) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export function twinsRouter(database: LibraryDatabase): Router {
   const router = createRouter();
-  router.use(optionalAuth);
+  router.use(requireAuth);
 
   /**
    * POST /api/v1/twins
@@ -105,8 +165,8 @@ export function twinsRouter(database: LibraryDatabase): Router {
       },
     },
     ({ req, res, body, send }) => {
-      const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-      if (!authUser && process.env["NODE_ENV"] === "production") {
+      const authUser = req.user;
+      if (!authUser?.id) {
         res.status(401).json({ error: "Authentication required" });
         return;
       }
@@ -123,13 +183,49 @@ export function twinsRouter(database: LibraryDatabase): Router {
         return;
       }
 
+      let orgId: number | null = null;
+      const rawOrgHeader = req.headers["x-modelscript-org-id"];
+      if (typeof rawOrgHeader === "string" && rawOrgHeader.trim() !== "") {
+        const trimmed = rawOrgHeader.trim();
+        if (!/^\d+$/.test(trimmed)) {
+          res.status(400).json({ error: "Invalid x-modelscript-org-id header" });
+          return;
+        }
+        const parsedOrgId = Number(trimmed);
+        if (!isAdminUser(req) && !database.getOrgMemberRole(parsedOrgId, authUser.id)) {
+          res.status(403).json({ error: "Forbidden: not a member of the requested organization" });
+          return;
+        }
+        orgId = parsedOrgId;
+      }
+
       const instance = database.getInstanceBySerialNumber(serialNumber);
       if (!instance) {
         res.status(404).json({ error: `Hardware instance with serial '${serialNumber}' not found` });
         return;
       }
 
-      const twinConfig = config && typeof config === "object" ? JSON.stringify(config) : config || "{}";
+      let configObj: Record<string, unknown> = {};
+      if (config && typeof config === "object" && !Array.isArray(config)) {
+        configObj = { ...(config as Record<string, unknown>) };
+      } else {
+        const rawConfig: unknown = config;
+        if (typeof rawConfig === "string" && rawConfig.trim()) {
+          try {
+            const parsed = JSON.parse(rawConfig);
+            if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+              configObj = parsed as Record<string, unknown>;
+            }
+          } catch {
+            configObj = {};
+          }
+        }
+      }
+      configObj["ownerId"] = authUser.id;
+      if (orgId !== null) {
+        configObj["orgId"] = orgId;
+      }
+      const twinConfig = JSON.stringify(configObj);
       const currentParams =
         initialParameters && typeof initialParameters === "object"
           ? JSON.stringify(initialParameters)
@@ -143,6 +239,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
           config: twinConfig,
           currentParameters: currentParams,
         });
+        twinOwnershipCache.set(twinId, { ownerId: authUser.id, orgId });
 
         const twin = database.getTwin(twinId);
         if (!twin) {
@@ -186,9 +283,9 @@ export function twinsRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ query, send }) => {
+    ({ req, query, send }) => {
       const limit = Math.min(Number(query.limit) || 50, 100);
-      const twins = database.listTwins(limit);
+      const twins = database.listTwins(limit).filter((t) => canAccessTwin(req, t, database));
       send(200, { twins });
     },
   );
@@ -249,7 +346,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    async ({ params, res, send }) => {
+    async ({ req, params, res, send }) => {
       const twinId = Number(params.id);
       if (isNaN(twinId)) {
         res.status(400).json({ error: "Invalid twin ID" });
@@ -259,6 +356,10 @@ export function twinsRouter(database: LibraryDatabase): Router {
       const twin = database.getTwin(twinId);
       if (!twin) {
         res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: you do not have access to this digital twin" });
         return;
       }
 
@@ -290,8 +391,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
    * Ingest real-time telemetry sample batch or single point.
    */
   router.post("/:id/telemetry", async (req: Request, res: Response): Promise<void> => {
-    const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-    if (!authUser && process.env["NODE_ENV"] === "production") {
+    if (!req.user?.id) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
@@ -305,6 +405,16 @@ export function twinsRouter(database: LibraryDatabase): Router {
     const { timestamp, channels, samples } = req.body;
 
     try {
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: you do not have access to this digital twin" });
+        return;
+      }
+
       if (Array.isArray(samples)) {
         if (samples.length > 5000) {
           res.status(400).json({ error: "Telemetry batch exceeds maximum of 5000 samples" });
@@ -359,6 +469,16 @@ export function twinsRouter(database: LibraryDatabase): Router {
     }
 
     try {
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: you do not have access to this digital twin" });
+        return;
+      }
+
       await twinManager.getOrCreateSession(twinId, database);
       activeTwinSseClients++;
 
@@ -398,8 +518,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
    * Trigger on-demand MHE calibration (manual override).
    */
   router.post("/:id/adapt", async (req: Request, res: Response): Promise<void> => {
-    const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-    if (!authUser && process.env["NODE_ENV"] === "production") {
+    if (!req.user?.id) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
@@ -413,6 +532,16 @@ export function twinsRouter(database: LibraryDatabase): Router {
     const reason = req.body?.reason || "manual";
 
     try {
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: you do not have access to this digital twin" });
+        return;
+      }
+
       const result = await twinManager.adaptTwin(twinId, reason, database);
       res.json({
         success: true,
@@ -433,8 +562,7 @@ export function twinsRouter(database: LibraryDatabase): Router {
    * Run forward predictive simulation under projected mission profile; return RUL.
    */
   router.post("/:id/prognostics", async (req: Request, res: Response): Promise<void> => {
-    const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-    if (!authUser && process.env["NODE_ENV"] === "production") {
+    if (!req.user?.id) {
       res.status(401).json({ error: "Authentication required" });
       return;
     }
@@ -449,6 +577,16 @@ export function twinsRouter(database: LibraryDatabase): Router {
     const currentDamage = Number(req.body?.currentDamage) || 0.35;
 
     try {
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: you do not have access to this digital twin" });
+        return;
+      }
+
       const forecast = await twinManager.predictPrognostics(twinId, dutyStressTempK, currentDamage, database);
       res.json(forecast);
     } catch (err: unknown) {
@@ -492,10 +630,20 @@ export function twinsRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ params, query, res, send }) => {
+    ({ req, params, query, res, send }) => {
       const twinId = Number(params.id);
       if (isNaN(twinId)) {
         res.status(400).json({ error: "Invalid twin ID" });
+        return;
+      }
+
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: you do not have access to this digital twin" });
         return;
       }
 
@@ -546,8 +694,8 @@ export function twinsRouter(database: LibraryDatabase): Router {
       },
     },
     async ({ req, params, body, res, send }) => {
-      const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-      if (!authUser && process.env["NODE_ENV"] === "production") {
+      const authUser = req.user;
+      if (!authUser?.id) {
         res.status(401).json({ error: "Authentication required" });
         return;
       }
@@ -559,8 +707,17 @@ export function twinsRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      const reviewerId =
-        Number(authUser?.id) || (process.env["NODE_ENV"] === "test" ? Number(body?.reviewerId) || 1 : 0);
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: only the twin owner, org member, or admin can approve proposals" });
+        return;
+      }
+
+      const reviewerId = authUser.id;
       const notes = body?.notes;
 
       const existingProposal = database.getTwinProposal(proposalId);
@@ -633,8 +790,8 @@ export function twinsRouter(database: LibraryDatabase): Router {
       },
     },
     ({ req, params, body, res, send }) => {
-      const authUser = (req as Request & { user?: { id?: number | undefined } | undefined }).user;
-      if (!authUser && process.env["NODE_ENV"] === "production") {
+      const authUser = req.user;
+      if (!authUser?.id) {
         res.status(401).json({ error: "Authentication required" });
         return;
       }
@@ -646,14 +803,23 @@ export function twinsRouter(database: LibraryDatabase): Router {
         return;
       }
 
+      const twin = database.getTwin(twinId);
+      if (!twin) {
+        res.status(404).json({ error: `Digital Twin #${twinId} not found` });
+        return;
+      }
+      if (!canAccessTwin(req, twin, database)) {
+        res.status(403).json({ error: "Forbidden: only the twin owner, org member, or admin can reject proposals" });
+        return;
+      }
+
       const existingProposal = database.getTwinProposal(proposalId);
       if (!existingProposal || existingProposal.twin_id !== twinId) {
         res.status(404).json({ error: "Proposal not found for this digital twin" });
         return;
       }
 
-      const reviewerId =
-        Number(authUser?.id) || (process.env["NODE_ENV"] === "test" ? Number(body?.reviewerId) || 1 : 0);
+      const reviewerId = authUser.id;
       const notes = body?.notes;
 
       const ok = database.reviewTwinProposal(proposalId, "rejected", reviewerId, notes);

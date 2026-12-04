@@ -16,7 +16,12 @@ export interface SandboxingCheckResult {
  */
 export function checkComputeSandboxing(user?: UserRow | null): SandboxingCheckResult {
   if (!user) {
-    return { sandboxed: false };
+    return {
+      sandboxed: true,
+      code: "COMPUTE_TIER_SANDBOXED",
+      error: "Cloud solver quota requires an authenticated account with verified email or subscription.",
+      fallbackAvailable: "wasm_in_browser",
+    };
   }
 
   const accountType = user.account_type;

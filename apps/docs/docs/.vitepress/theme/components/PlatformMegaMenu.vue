@@ -2,14 +2,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { METRICS } from "../data/metrics";
-import { useNetworkOrigin, useWorkbenchUrls } from "../util/network";
+import { useNetworkOrigin, useThemeMode, useWorkbenchUrls, withThemeParam } from "../util/network";
 import NavMegaMenu, { type MegaMenuColumn, type MegaMenuFeature, type MegaMenuFooterLink } from "./NavMegaMenu.vue";
 
 const props = defineProps<{ screenMenu?: boolean }>();
 
+const themeMode = useThemeMode();
 const { networkOrigin } = useNetworkOrigin();
 const { editorUrl, studioUrl } = useWorkbenchUrls();
-const networkHref = computed(() => `${networkOrigin.value}/explore`);
+const networkHref = computed(() => withThemeParam(`${networkOrigin.value}/explore`, themeMode.value));
 const networkLabel = computed(() => {
   try {
     const host = new URL(networkOrigin.value).host;

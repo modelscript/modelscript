@@ -136,14 +136,15 @@ export async function sendRfc9421SignedRequest(
     Accept: "application/activity+json",
   };
 
-  const sigParams = `("@method" "@path" "date" "content-digest");keyid="${keyId}";alg="${algorithm}"`;
+  const created = Math.floor(Date.now() / 1000);
+  const sigParams = `("@method" "@path" "date" "content-digest");created=${created};keyid="${keyId}";alg="${algorithm}"`;
 
   const signatureBase = [
     `"@method": POST`,
     `"@path": ${url.pathname}`,
     `"date": ${date}`,
     `"content-digest": ${contentDigest}`,
-    `"@signature-params": ("@method" "@path" "date" "content-digest");keyid="${keyId}";alg="${algorithm}"`,
+    `"@signature-params": ${sigParams}`,
   ].join("\n");
 
   let signature: string;

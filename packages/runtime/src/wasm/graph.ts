@@ -32,7 +32,7 @@ import { UnmanagedUint32Array, ChunkedUint32Array, createChunkedUint32Array, Chu
 import { globalAstRoot, globalEnclosingClassRoot, globalEnclosingClassNode, lsp_findNodeOffset, getEncodingStep, lsp_getNodeLeadingPad, lsp_allocDiagnostic, lsp_allocDiagnosticAt, lsp_allocDiagnosticPrefix } from "./lsp";
 import { getChildByFieldId, getChildrenByFieldId, getAncestors, getDescendants, getPathTokens, getSemanticChildren, debugLog, lintRunGeneration } from "./engine";
 import { FieldCursor, AncestorCursor, DescendantCursor, SemanticCursor } from "./engine";
-import { FieldId, SyntaxType, NodeFlag, Property } from "./parser";
+import { FieldId, SyntaxType, NodeFlag, Property } from "./types";
 import { UnmanagedSet64, UnmanagedMap64, createSet64, createMap64, UnmanagedMap64To64, createMap64To64 } from "./hashmap";
 import {
   DaeBuilder,

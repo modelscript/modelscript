@@ -187,10 +187,18 @@ export function physicsRouter(jobQueue: JobQueue, database: LibraryDatabase): Ro
 
   // ── Upload .step geometry with CAS deduplication ──
 
-  router.post("/physics/upload", upload.single("file"), async (req, res) => {
+  const requirePhysicsUploadAuth: express.RequestHandler = (req, res, next) => {
+    if (process.env["NODE_ENV"] !== "test" && !req.user) {
+      res.status(401).json({ error: "Authentication required to upload geometry." });
+      return;
+    }
+    next();
+  };
+
+  router.post("/physics/upload", requirePhysicsUploadAuth, upload.single("file"), async (req, res) => {
     const tmpPath = getSafePhysicsUploadPath(req.file?.path);
     try {
-      if (process.env["NODE_ENV"] === "production" && !req.user) {
+      if (process.env["NODE_ENV"] !== "test" && !req.user) {
         return res.status(401).json({ error: "Authentication required to upload geometry." });
       }
       if (!req.file || (req.file.path && !tmpPath)) {

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { inBrowser, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import rootPkg from "../../../../../../package.json";
+import { METRICS } from "../data/metrics";
 import languageExamplesUrl from "../data/language-examples.generated.json?url";
 import languagesData from "../data/languages.generated.json";
 import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
@@ -2731,9 +2731,9 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
         <div v-if="props.hero" class="sandbox-hero-lead">
           <span class="sandbox-hero-pill">
             <span class="sandbox-hero-dot" aria-hidden="true" />
-            <span>In-Browser WASM Verifier</span>
+            <span>Live playground</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>100% Local</span>
+            <span>Your code never leaves this tab</span>
           </span>
         </div>
         <div v-else>
@@ -2745,18 +2745,11 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           </p>
         </div>
         <div class="sandbox-header-actions">
-          <a
-            v-if="props.hero"
-            class="sandbox-hero-pill sandbox-hero-version-pill"
-            href="https://github.com/modelscript/modelscript/releases"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <span class="sandbox-hero-version">v{{ rootPkg.version }}</span>
+          <a v-if="props.hero" class="sandbox-hero-pill sandbox-hero-version-pill" href="/languages/overview">
+            <span class="sandbox-hero-version">{{ METRICS.languages }}</span>
+            <span>formats supported</span>
             <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>{{ allLanguages.length }} Engineering Formats</span>
-            <span class="sandbox-hero-sep" aria-hidden="true">·</span>
-            <span>Open Core</span>
+            <span>Browse all</span>
             <MsIcon name="arrowRight" :size="12" class="sandbox-hero-arrow" />
           </a>
           <button v-else type="button" class="sb-btn sb-btn-outline" @click="openInEditorWithState">

@@ -1,20 +1,29 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import rootPkg from "../../../../../../package.json";
 import { METRICS } from "../data/metrics";
+import { isHomePolyglotSandboxEnabled } from "../data/feature-flags";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const { editorUrl } = useWorkbenchUrls();
 
-/** Rotating completions for "One compiler for every …". The first entry is the SSR / reduced-motion text. */
+/** Launch announcement shown above the headline. */
+const LAUNCH_POST_URL = "/blog/introducing-modelscript-blog";
+
+/** In-page anchor for the live sandbox rendered directly below the hero. */
+const SANDBOX_ANCHOR = "#polyglot-sandbox";
+
+/** Rotating completions for "One toolchain for every …". The first entry is the SSR / reduced-motion text. */
 const ROTATING_PHRASES = [
   "engineering model",
-  "Modelica & FMU system",
+  "Modelica model",
   "SysML v2 architecture",
-  "SPICE & KiCad circuit",
-  "STEP & CAD assembly",
-  "PSS/E & PSCAD grid",
+  "SPICE netlist",
+  "KiCad board",
+  "STEP assembly",
+  "PSS/E grid case",
 ] as const;
 
 const HOLD_MS = 2600;
@@ -41,6 +50,22 @@ function onVisibilityChange(): void {
   else start();
 }
 
+/**
+ * Smooth-scroll to the live sandbox instead of a hard anchor jump. The link has `target="_self"` so the
+ * capture-phase VitePress router skips it (its hash scroll is instant); without JS it is a plain anchor.
+ */
+function scrollToSandbox(event: MouseEvent): void {
+  const target = document.querySelector<HTMLElement>(SANDBOX_ANCHOR);
+  if (!target) return;
+  event.preventDefault();
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+  // Keep the sandbox header pills clear of the sticky VitePress nav bar.
+  const navHeight = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--vp-nav-height"), 10) || 64;
+  const top = target.getBoundingClientRect().top + window.scrollY - navHeight - 16;
+  window.scrollTo({ top, behavior: reduce ? "auto" : "smooth" });
+  history.replaceState(history.state, "", SANDBOX_ANCHOR);
+}
+
 onMounted(() => {
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) return;
   start();
@@ -58,8 +83,20 @@ onBeforeUnmount(() => {
     <div class="hero-backdrop" aria-hidden="true" />
 
     <div class="ms-container hero-inner">
-      <h1 id="home-hero-title" class="hero-title" aria-label="One compiler for every engineering model">
-        <span class="hero-title-lead" aria-hidden="true">One compiler for every</span>
+      <a class="hero-announce" :href="LAUNCH_POST_URL">
+        <span class="hero-announce-tag">
+          <MsIcon name="sparkles" :size="12" :stroke="2" />
+          v{{ rootPkg.version }}
+        </span>
+        <span class="hero-announce-text">
+          <span class="hero-announce-lead">Public preview is live.</span>
+          Read the launch post
+        </span>
+        <MsIcon name="arrowRight" :size="13" :stroke="2.1" class="hero-announce-arrow" />
+      </a>
+
+      <h1 id="home-hero-title" class="hero-title" aria-label="One toolchain for every engineering model">
+        <span class="hero-title-lead" aria-hidden="true">One toolchain for every</span>
         <span class="hero-rotator" aria-hidden="true">
           <Transition name="hero-roll">
             <span :key="phraseIndex" class="hero-rotator-word">
@@ -70,31 +107,57 @@ onBeforeUnmount(() => {
       </h1>
 
       <p class="hero-subtitle">
-        Open-source and web-native. Parse, lint, simulate, and formally verify {{ METRICS.languages }} engineering
-        formats, from Modelica and SysML v2 to STEP and SPICE, in your browser, your terminal, or an air-gapped
-        cluster.
+        Parse, lint, simulate, and formally verify {{ METRICS.languages }} engineering formats, right in your browser.
+        <strong>No install, no sign-up, and your models never leave your machine.</strong>
       </p>
 
       <div class="hero-actions">
-        <a class="hero-btn hero-btn--primary" :href="editorUrl" target="_blank" rel="noopener noreferrer">
-          <span class="hero-editor-pip" aria-hidden="true" />
+        <a
+          v-if="isHomePolyglotSandboxEnabled"
+          class="hero-btn hero-btn--primary"
+          :href="SANDBOX_ANCHOR"
+          target="_self"
+          @click="scrollToSandbox"
+        >
+          <span>Try it live</span>
+          <MsIcon name="chevronDown" :size="16" :stroke="2.2" class="hero-btn-icon hero-btn-icon--down" />
+        </a>
+        <a v-else class="hero-btn hero-btn--primary" :href="editorUrl" target="_blank" rel="noopener noreferrer">
           <span>Try it in your browser</span>
           <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
         </a>
 
-        <a class="hero-btn hero-btn--secondary" href="/guide/getting-started">
-          <span>Read the quickstart</span>
-          <MsIcon name="arrowRight" :size="15" :stroke="2.1" class="hero-btn-icon" />
+        <a
+          v-if="isHomePolyglotSandboxEnabled"
+          class="hero-btn hero-btn--secondary"
+          :href="editorUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span>Open the full Editor</span>
+          <MsIcon name="arrow-up-right" :size="15" :stroke="2.1" class="hero-btn-icon" />
+        </a>
+
+        <a class="hero-link" href="/guide/getting-started">
+          <span>Quickstart</span>
+          <MsIcon name="arrowRight" :size="14" :stroke="2.1" class="hero-btn-icon" />
         </a>
       </div>
 
-      <p class="hero-meta">
-        <span>AGPL-3.0 &amp; commercial licenses</span>
-        <span class="hero-meta-sep" aria-hidden="true">·</span>
-        <span>No sign-up required</span>
-        <span class="hero-meta-sep" aria-hidden="true">·</span>
-        <span>Self-hostable</span>
-      </p>
+      <ul class="hero-meta">
+        <li>
+          <MsIcon name="github" :size="14" :stroke="2" class="hero-meta-icon" />
+          <span>Open source (AGPL-3.0)</span>
+        </li>
+        <li>
+          <MsIcon name="shield" :size="14" :stroke="2" class="hero-meta-icon" />
+          <span>Runs offline</span>
+        </li>
+        <li>
+          <MsIcon name="terminal" :size="14" :stroke="2" class="hero-meta-icon" />
+          <span>Self-hostable &amp; air-gap ready</span>
+        </li>
+      </ul>
     </div>
   </section>
 </template>
@@ -138,6 +201,61 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   max-width: 1180px;
+}
+
+/* ── Launch announcement ── */
+.hero-announce {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 22px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+  background: color-mix(in srgb, var(--vp-c-bg-elv) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 22%, var(--vp-c-divider));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px -8px rgba(14, 116, 144, 0.35);
+  transition:
+    border-color 0.2s ease,
+    color 0.2s ease,
+    transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.hero-announce:hover {
+  color: var(--vp-c-text-1);
+  border-color: color-mix(in srgb, var(--vp-c-brand-1) 55%, var(--vp-c-divider));
+  transform: translateY(-1px);
+}
+
+.hero-announce:focus-visible {
+  outline: none;
+  box-shadow: var(--ms-focus-ring);
+}
+
+.hero-announce-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--ms-brand) 0%, #0284c7 52%, #4f46e5 100%);
+}
+
+.hero-announce-arrow {
+  transition: transform 0.18s ease;
+}
+
+.hero-announce:hover .hero-announce-arrow {
+  transform: translateX(2px);
 }
 
 /* ── Headline ── */
@@ -254,8 +372,40 @@ onBeforeUnmount(() => {
   transform: translate(2px, 0);
 }
 
-.hero-btn--primary:hover .hero-btn-icon {
+.hero-btn--primary:hover .hero-btn-icon,
+.hero-btn--secondary:hover .hero-btn-icon {
   transform: translate(1px, -1px);
+}
+
+.hero-btn--primary:hover .hero-btn-icon--down {
+  transform: translateY(2px);
+}
+
+.hero-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+  text-decoration: none;
+  border-radius: 999px;
+  transition: color 0.2s ease;
+}
+
+.hero-link:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.hero-link:hover .hero-btn-icon {
+  transform: translateX(2px);
+}
+
+.hero-link:focus-visible {
+  outline: none;
+  box-shadow: var(--ms-focus-ring);
 }
 
 .hero-btn--primary {
@@ -295,42 +445,29 @@ onBeforeUnmount(() => {
     0 8px 22px -6px rgba(56, 189, 248, 0.22);
 }
 
-.hero-editor-pip {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background-color: #34d399;
-  box-shadow: 0 0 8px rgba(52, 211, 153, 0.85);
-  animation: hero-editor-pip-pulse 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-  flex-shrink: 0;
-}
-
-@keyframes hero-editor-pip-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.55;
-    transform: scale(0.85);
-  }
-}
-
 /* ── Reassurance line ── */
 .hero-meta {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 4px 0;
-  margin: 26px 0 0;
+  gap: 6px 22px;
+  margin: 24px 0 0;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
-  color: var(--vp-c-text-3);
+  color: var(--vp-c-text-2);
 }
 
-.hero-meta-sep {
-  margin: 0 10px;
+.hero-meta li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.hero-meta-icon {
+  color: var(--vp-c-brand-1);
+  opacity: 0.85;
 }
 
 @media (max-width: 640px) {
@@ -358,16 +495,12 @@ onBeforeUnmount(() => {
     align-items: center;
   }
 
-  .hero-meta-sep {
+  .hero-announce-lead {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-editor-pip {
-    animation: none;
-  }
-
   .hero-roll-enter-active,
   .hero-roll-leave-active {
     transition: none;
@@ -398,8 +531,18 @@ onBeforeUnmount(() => {
   color: #c4cfdd;
 }
 
+.home-hero .hero-subtitle strong {
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.dark .home-hero .hero-announce {
+  background: rgba(15, 23, 42, 0.66);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
 .dark .home-hero .hero-meta {
-  color: #94a3b8;
+  color: #a8b4c6;
 }
 
 .dark .home-hero .hero-btn--primary {

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +13,7 @@ process.env["NODE_ENV"] = "test";
 import { initBltWasm } from "@modelscript/runtime/wasm_blt.js";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
 
 test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Physics PR Approval", async (t) => {
   await initBltWasm();
@@ -28,15 +30,35 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
     }
   });
 
-  // 1. Seed user and package
+  // 1. Seed users and package
   const user = db.createUser("engineer_alice", "alice@modelscript.test", "hashed_pwd", "Alice Engineer");
+  const bobUser = db.createUser("engineer_bob", "bob@modelscript.test", "hashed_pwd", "Bob Engineer");
+  const adminUser = db.createUser("twin_admin", "admin@modelscript.test", "hashed_pwd", "Twin Admin");
+  db.db.prepare(`UPDATE users SET account_type = 'admin' WHERE id = ?`).run(adminUser.id);
+
+  const aliceAuth = `Bearer ${jwt.sign(
+    { id: user.id, username: user.username, email: user.email, accountType: user.account_type },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+  const bobAuth = `Bearer ${jwt.sign(
+    { id: bobUser.id, username: bobUser.username, email: bobUser.email, accountType: bobUser.account_type },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+  const adminAuth = `Bearer ${jwt.sign(
+    { id: adminUser.id, username: adminUser.username, email: adminUser.email, role: "admin", accountType: "admin" },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+
   const { id: pkgId } = db.getOrCreatePackage("Powertrain");
 
   // 2. Register hardware instance
   const serialNumber = "SN-INVERTER-9901";
   const instanceRes = await request(app)
     .post("/api/v1/instances")
-    .set("Authorization", `Bearer dummy-token`) // or direct auth middleware bypass
+    .set("Authorization", aliceAuth)
     .send({
       serialNumber,
       packageName: "Powertrain",
@@ -58,9 +80,14 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
   }
   assert.ok(instanceId > 0, "Hardware instance registration failed!");
 
-  // 3. Deploy digital twin
+  // Unauthenticated reads and writes must fail with 401
+  await request(app).get("/api/v1/twins").expect(401);
+  await request(app).post("/api/v1/twins").send({ serialNumber, name: "Unauth" }).expect(401);
+
+  // 3. Deploy digital twin (authenticated as Alice)
   const deployRes = await request(app)
     .post("/api/v1/twins")
+    .set("Authorization", aliceAuth)
     .send({
       serialNumber,
       name: "Inverter Cooling Digital Twin",
@@ -98,11 +125,16 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
   assert.strictEqual(twin.health_score, 100.0);
   const twinId = twin.id;
 
-  // 4. Query twin state
-  const getRes = await request(app).get(`/api/v1/twins/${twinId}`);
+  // 4. Query twin state (Alice allowed; Bob denied 403 and list filtered)
+  const getRes = await request(app).get(`/api/v1/twins/${twinId}`).set("Authorization", aliceAuth);
   assert.strictEqual(getRes.status, 200);
   assert.strictEqual(getRes.body.twin.id, twinId);
   assert.strictEqual(getRes.body.activeSession.healthScore, 100.0);
+
+  await request(app).get(`/api/v1/twins/${twinId}`).set("Authorization", bobAuth).expect(403);
+  await request(app).get(`/api/v1/twins/${twinId}/stream`).set("Authorization", bobAuth).expect(403);
+  const bobListRes = await request(app).get("/api/v1/twins").set("Authorization", bobAuth).expect(200);
+  assert.strictEqual(bobListRes.body.twins.length, 0);
 
   // 5. Ingest nominal telemetry without triggering drift
   const nominalSamples: { t: number; y: number[] }[] = [];
@@ -113,12 +145,23 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
     nominalSamples.push({ t, y: [expectedT] });
   }
 
-  const nomIngestRes = await request(app).post(`/api/v1/twins/${twinId}/telemetry`).send({ samples: nominalSamples });
+  // Bob cannot ingest telemetry (403)
+  await request(app)
+    .post(`/api/v1/twins/${twinId}/telemetry`)
+    .set("Authorization", bobAuth)
+    .send({ samples: nominalSamples })
+    .expect(403);
+
+  const nomIngestRes = await request(app)
+    .post(`/api/v1/twins/${twinId}/telemetry`)
+    .set("Authorization", aliceAuth)
+    .send({ samples: nominalSamples });
   assert.strictEqual(nomIngestRes.status, 200);
   assert.strictEqual(nomIngestRes.body.processed, 20);
 
   // Assert no adaptations or proposals opened yet
-  const propRes0 = await request(app).get(`/api/v1/twins/${twinId}/proposals`);
+  const propRes0 = await request(app).get(`/api/v1/twins/${twinId}/proposals`).set("Authorization", aliceAuth);
+  assert.strictEqual(propRes0.status, 200);
   assert.strictEqual(propRes0.body.proposals.length, 0);
 
   // 6. Introduce structural wear & telemetry drift (+10 K shift over degraded thermal resistance R_th = 0.25)
@@ -132,6 +175,7 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
 
   const driftIngestRes = await request(app)
     .post(`/api/v1/twins/${twinId}/telemetry`)
+    .set("Authorization", aliceAuth)
     .send({ samples: degradedSamples });
   assert.strictEqual(driftIngestRes.status, 200);
 
@@ -159,13 +203,25 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
   assert.strictEqual(viewConfig.twinId, twinId);
   assert.strictEqual(viewConfig.instanceSerial, serialNumber);
 
-  // 8. Review and approve the Physics Pull Request
+  // Bob cannot approve, adapt, or run prognostics on Alice's twin (403)
+  await request(app)
+    .post(`/api/v1/twins/${twinId}/proposals/${proposal.id}/approve`)
+    .set("Authorization", bobAuth)
+    .send({ notes: "IDOR attempt" })
+    .expect(403);
+  await request(app).post(`/api/v1/twins/${twinId}/adapt`).set("Authorization", bobAuth).send({}).expect(403);
+  await request(app).post(`/api/v1/twins/${twinId}/prognostics`).set("Authorization", bobAuth).send({}).expect(403);
+
+  // 8. Review and approve the Physics Pull Request (Alice allowed)
   const approveRes = await request(app)
     .post(`/api/v1/twins/${twinId}/proposals/${proposal.id}/approve`)
-    .send({ reviewerId: user.id, notes: "Approved: field telemetry confirms thermal pad wear." });
+    .set("Authorization", aliceAuth)
+    .send({ reviewerId: bobUser.id, notes: "Approved: field telemetry confirms thermal pad wear." });
 
   assert.strictEqual(approveRes.status, 200);
   assert.strictEqual(approveRes.body.status, "approved");
+  // reviewer_id must be derived from req.user, not spoofed bobUser.id
+  assert.strictEqual(approveRes.body.proposal.reviewer_id, user.id);
 
   // Verify twin's active parameters now reflect calibrated values
   const updatedTwin = db.getTwin(twinId);
@@ -176,8 +232,11 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
     `Approved parameter R_th should be calibrated higher than nominal 0.12 (got ${updatedParams["R_th"]})`,
   );
 
-  // 9. Test on-demand manual MHE calibration endpoint over full window
-  const adaptRes = await request(app).post(`/api/v1/twins/${twinId}/adapt`).send({ reason: "scheduled_review" });
+  // 9. Test on-demand manual MHE calibration endpoint over full window (admin also permitted)
+  const adaptRes = await request(app)
+    .post(`/api/v1/twins/${twinId}/adapt`)
+    .set("Authorization", adminAuth)
+    .send({ reason: "scheduled_review" });
   assert.strictEqual(adaptRes.status, 200);
   assert.ok(
     adaptRes.body.calibratedParameters["R_th"] > 0.2,
@@ -187,6 +246,7 @@ test("Operational Digital Twin - End-to-End Ingress, Drift, MHE Adaptation & Phy
   // 10. Predict remaining useful life (RUL) under duty cycle
   const progRes = await request(app)
     .post(`/api/v1/twins/${twinId}/prognostics`)
+    .set("Authorization", aliceAuth)
     .send({ dutyStressTempK: 348.15, currentDamage: 0.4 });
 
   assert.strictEqual(progRes.status, 200);

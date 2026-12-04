@@ -102,7 +102,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       summary: "Run pending database migrations",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       body: {
         type: "object",
         properties: {
@@ -328,34 +328,39 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
    * GET /api/v1/admin/backups/:fileName/download
    * Streams a hot SQLite snapshot file with SHA-256 verification header
    */
-  router.get("/admin/backups/:fileName/download", adminAuth, (req: express.Request, res: express.Response) => {
-    try {
-      const fileName = req.params["fileName"] as string;
-      const backup = database.getBackupByFileName(fileName);
-      if (!backup) {
-        res.status(404).json({ error: "Backup snapshot not found" });
-        return;
+  router.get(
+    "/admin/backups/:fileName/download",
+    adminAuth,
+    verifyAdminSudo,
+    (req: express.Request, res: express.Response) => {
+      try {
+        const fileName = req.params["fileName"] as string;
+        const backup = database.getBackupByFileName(fileName);
+        if (!backup) {
+          res.status(404).json({ error: "Backup snapshot not found" });
+          return;
+        }
+
+        database.logAudit({
+          actorId: req.user?.id || null,
+          action: "database_backup_downloaded",
+          resourceType: "database",
+          resourceId: backup.fileName,
+          ipAddress: getClientIp(req),
+          details: { fileName: backup.fileName, sizeBytes: backup.sizeBytes, sha256: backup.sha256 },
+        });
+
+        res.setHeader("Content-Type", "application/vnd.sqlite3");
+        res.setHeader("Content-Length", String(backup.sizeBytes));
+        res.setHeader("Content-Disposition", `attachment; filename="${backup.fileName}"`);
+        res.setHeader("X-Backup-SHA256", backup.sha256);
+        const stream = fs.createReadStream(backup.backupPath);
+        stream.pipe(res);
+      } catch (err: unknown) {
+        res.status(500).json({ error: publicErrorMessage(err, "Failed to download backup snapshot") });
       }
-
-      database.logAudit({
-        actorId: req.user?.id || null,
-        action: "database_backup_downloaded",
-        resourceType: "database",
-        resourceId: backup.fileName,
-        ipAddress: getClientIp(req),
-        details: { fileName: backup.fileName, sizeBytes: backup.sizeBytes, sha256: backup.sha256 },
-      });
-
-      res.setHeader("Content-Type", "application/vnd.sqlite3");
-      res.setHeader("Content-Length", String(backup.sizeBytes));
-      res.setHeader("Content-Disposition", `attachment; filename="${backup.fileName}"`);
-      res.setHeader("X-Backup-SHA256", backup.sha256);
-      const stream = fs.createReadStream(backup.backupPath);
-      stream.pipe(res);
-    } catch (err: unknown) {
-      res.status(500).json({ error: publicErrorMessage(err, "Failed to download backup snapshot") });
-    }
-  });
+    },
+  );
 
   /**
    * DELETE /api/v1/admin/backups/:fileName
@@ -370,7 +375,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       summary: "Delete a database backup snapshot",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth],
+      middleware: [adminAuth, verifyAdminSudo],
       params: {
         type: "object",
         properties: {
@@ -427,7 +432,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       summary: "Prune older database backup snapshots",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json()],
+      middleware: [adminAuth, express.json(), verifyAdminSudo],
       query: {
         type: "object",
         properties: {
@@ -736,7 +741,7 @@ export function createDatabaseAndBackupsRouter({ database, verifyAdminSudo }: Ad
       summary: "Import a portable instance migration bundle",
       tags: ["admin"],
       security: AUTH_SECURITY,
-      middleware: [adminAuth, express.json({ limit: "10mb" })],
+      middleware: [adminAuth, express.json({ limit: "10mb" }), verifyAdminSudo],
       body: {
         type: "object",
         properties: {

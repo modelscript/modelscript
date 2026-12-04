@@ -16,6 +16,7 @@ export interface SidecarServerOptions {
   defaultMaxWallClockSeconds?: number | undefined;
   maxCompletedRecords?: number | undefined;
   allowedEnvKeys?: readonly string[] | undefined;
+  allowedCommands?: readonly string[] | undefined;
 }
 
 export interface SidecarSubmitPayload {
@@ -68,7 +69,61 @@ const DEFAULT_ALLOWED_JOB_ENV_KEYS = new Set([
 ]);
 
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_WALL_CLOCK_CEILING_SECONDS = 86_400;
 const SAFE_JOB_ID_RE = /^[a-zA-Z0-9_.-]{1,128}$/;
+const SAFE_BARE_COMMAND_RE = /^[a-zA-Z0-9._+-]+$/;
+const DEFAULT_ALLOWED_COMMANDS = new Set<string>([
+  "msx-hpc-worker",
+  "omc",
+  "SU2_CFD",
+  "ccx",
+  "CalculiX",
+  "gmsh",
+  "openfoam",
+  "simpleFoam",
+  "interFoam",
+  "ElmerSolver",
+  "fmu-runner",
+  "ModelScript",
+]);
+const TRUSTED_COMMAND_PREFIXES = ["/usr/bin/", "/usr/local/bin/", "/bin/", "/opt/"];
+
+function resolveAllowedCommands(optionCommands?: readonly string[]): Set<string> {
+  if (optionCommands) {
+    return new Set(optionCommands.map((c) => c.trim()).filter(Boolean));
+  }
+  const envRaw = process.env["SIDECAR_ALLOWED_COMMANDS"];
+  if (envRaw && envRaw.trim().length > 0) {
+    return new Set(
+      envRaw
+        .split(",")
+        .map((c) => c.trim())
+        .filter(Boolean),
+    );
+  }
+  return new Set(DEFAULT_ALLOWED_COMMANDS);
+}
+
+function isAllowedSidecarCommand(command: string, allowed: ReadonlySet<string>): boolean {
+  if (!command || command.includes("\0") || command.startsWith("-") || /\s/.test(command)) {
+    return false;
+  }
+  if (allowed.has(command)) {
+    return true;
+  }
+  if (command.includes("/") || command.includes("\\")) {
+    if (!command.startsWith("/") || command.includes("..")) {
+      return false;
+    }
+    const normalized = path.posix.normalize(command);
+    if (normalized !== command) {
+      return false;
+    }
+    const base = path.posix.basename(normalized);
+    return TRUSTED_COMMAND_PREFIXES.some((prefix) => normalized.startsWith(prefix)) && allowed.has(base);
+  }
+  return SAFE_BARE_COMMAND_RE.test(command) && allowed.has(command);
+}
 
 function isSafeJobId(jobId: string): boolean {
   return SAFE_JOB_ID_RE.test(jobId) && !jobId.startsWith("-") && !jobId.includes("..");
@@ -240,14 +295,18 @@ export function createSidecarServer(options: SidecarServerOptions = {}): http.Se
     1,
     Math.floor(options.maxConcurrentJobs ?? (Number(process.env["SIM_SIDECAR_MAX_CONCURRENT_JOBS"]) || 4)),
   );
-  const defaultMaxWallClockSeconds = Math.max(
-    1,
-    Math.floor(
-      options.defaultMaxWallClockSeconds ?? (Number(process.env["SIM_SIDECAR_MAX_WALL_CLOCK_SECONDS"]) || 1800),
+  const defaultMaxWallClockSeconds = Math.min(
+    MAX_WALL_CLOCK_CEILING_SECONDS,
+    Math.max(
+      1,
+      Math.floor(
+        options.defaultMaxWallClockSeconds ?? (Number(process.env["SIM_SIDECAR_MAX_WALL_CLOCK_SECONDS"]) || 1800),
+      ),
     ),
   );
   const maxCompletedRecords = Math.max(1, Math.floor(options.maxCompletedRecords ?? 500));
   const allowedEnvKeys = new Set<string>(options.allowedEnvKeys ?? DEFAULT_ALLOWED_JOB_ENV_KEYS);
+  const allowedCommands = resolveAllowedCommands(options.allowedCommands);
 
   const jobs = new Map<string, InternalSidecarJob>();
 
@@ -299,12 +358,11 @@ export function createSidecarServer(options: SidecarServerOptions = {}): http.Se
       return;
     }
 
-    // 1. Unauthenticated health probe
+    // 1. Unauthenticated health probe (omit internal filesystem paths such as scratchRoot)
     if (method === "GET" && pathname === "/health") {
       sendJson(res, 200, {
         status: "ok",
         activeJobs: countActiveJobs(),
-        scratchRoot,
       });
       return;
     }
@@ -359,6 +417,10 @@ export function createSidecarServer(options: SidecarServerOptions = {}): http.Se
         sendJson(res, 400, { error: "Invalid or missing command" });
         return;
       }
+      if (!isAllowedSidecarCommand(command, allowedCommands)) {
+        sendJson(res, 400, { error: `Command '${command}' is not in the sidecar executable allowlist` });
+        return;
+      }
       if (!Array.isArray(argsRaw) || argsRaw.some((a) => typeof a !== "string" || a.includes("\0"))) {
         sendJson(res, 400, { error: "args must be an array of strings" });
         return;
@@ -407,7 +469,7 @@ export function createSidecarServer(options: SidecarServerOptions = {}): http.Se
           sendJson(res, 400, { error: "maxWallClockSeconds must be a positive number" });
           return;
         }
-        maxWallClockSeconds = maxWallClockRaw;
+        maxWallClockSeconds = Math.min(maxWallClockRaw, defaultMaxWallClockSeconds, MAX_WALL_CLOCK_CEILING_SECONDS);
       }
 
       const logPath = path.join(safeWorkingDir, "output.log");

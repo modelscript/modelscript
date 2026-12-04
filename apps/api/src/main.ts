@@ -15,9 +15,11 @@
 import "./setup.js";
 
 import { CosimMqttClient, HistorianRecorder, attachCosimWebSocket } from "@modelscript/exchange/cosim";
+import jwt from "jsonwebtoken";
 import os from "node:os";
 import v8 from "node:v8";
 import { createApp } from "./app.js";
+import { JWT_SECRET, isAccountBlocked, isIpTrustedProxy } from "./middleware/auth-middleware.js";
 import { shutdownRateLimiters } from "./middleware/rate-limiter.js";
 import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
@@ -151,6 +153,10 @@ const server = app.listen(port, () => {
   }
 });
 
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
+server.requestTimeout = 300_000;
+
 // ── WebSocket streaming ──
 
 const database = app.locals["database"] as import("./database.js").LibraryDatabase | undefined;
@@ -182,7 +188,102 @@ server.on("upgrade", (req, socket) => {
   }
 });
 
-attachCosimWebSocket(server, mqttClient);
+attachCosimWebSocket(server, mqttClient, {
+  verifyUpgradeAuth: (req) => {
+    if (process.env["NODE_ENV"] !== "production" && process.env["COSIM_REQUIRE_AUTH"] !== "true") {
+      return true;
+    }
+
+    if (process.env["ENTERPRISE_HEADER_AUTH"] === "true") {
+      const remoteAddr = req.socket?.remoteAddress || "";
+      const forwardedFor = String(req.headers["x-forwarded-for"] || "")
+        .split(",")[0]
+        ?.trim();
+      const checkIp =
+        process.env["NODE_ENV"] === "test" && process.env["TRUST_PROXY"] === "true" && forwardedFor
+          ? forwardedFor
+          : remoteAddr;
+      const rawProxyUser = req.headers["x-forwarded-user"] || req.headers["x-remote-user"];
+      const proxyUser = Array.isArray(rawProxyUser) ? rawProxyUser[0] : rawProxyUser;
+      if (proxyUser && isIpTrustedProxy(checkIp)) {
+        if (!database) return true;
+        const cleanUsername = String(proxyUser)
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_.-]/g, "_");
+        const dbUser = cleanUsername ? database.getUserByUsername(cleanUsername) : undefined;
+        if (dbUser && !isAccountBlocked(dbUser.status)) {
+          return true;
+        }
+        if (!dbUser && process.env["NODE_ENV"] === "test") {
+          return true;
+        }
+      }
+    }
+
+    let token = "";
+    const authHeader = req.headers.authorization;
+    if (authHeader?.startsWith("Bearer ")) {
+      token = authHeader.slice(7).trim();
+    }
+    const allowQueryStringToken =
+      process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
+    if (!token && allowQueryStringToken && req.url) {
+      try {
+        const parsedReqUrl = new URL(req.url, "http://localhost");
+        token = parsedReqUrl.searchParams.get("token") || "";
+      } catch {
+        // ignore
+      }
+    }
+    if (!token && req.headers.cookie) {
+      for (const pair of req.headers.cookie.split(";")) {
+        const eqIdx = pair.indexOf("=");
+        if (eqIdx === -1) continue;
+        const k = pair.slice(0, eqIdx).trim();
+        const v = pair.slice(eqIdx + 1).trim();
+        if (k === "modelscript_token" && v) {
+          try {
+            token = decodeURIComponent(v);
+          } catch {
+            token = v;
+          }
+          break;
+        }
+      }
+    }
+
+    if (!token) {
+      return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
+    }
+
+    try {
+      const secret = process.env["JWT_SECRET"] || JWT_SECRET;
+      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
+        id?: number;
+        scope?: string;
+        purpose?: string;
+        tokenVersion?: number;
+      };
+      if (!decoded || decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
+        return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
+      }
+      const dbUser = database && decoded.id ? database.getUserById(decoded.id) : undefined;
+      if (dbUser) {
+        if (!isAccountBlocked(dbUser.status) && (decoded.tokenVersion ?? 1) === (dbUser.token_version ?? 1)) {
+          return true;
+        }
+        return { ok: false, statusCode: 401, reason: "Session expired or account blocked" };
+      }
+      if (!database || process.env["NODE_ENV"] === "test") {
+        return true;
+      }
+      return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
+    } catch {
+      return { ok: false, statusCode: 401, reason: "Invalid or expired authentication token" };
+    }
+  },
+});
 attachCollabWebSocket(server);
 attachCanvasWebSocket(server);
 console.log("WebSocket co-simulation stream available at /api/v1/cosim/stream");

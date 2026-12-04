@@ -9,6 +9,7 @@
  */
 
 import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, type WebSocket as WsWebSocket } from "ws";
 import { checkCollabSessionEntitlement } from "../ee-loader.js";
@@ -124,10 +125,316 @@ function broadcastToRoom(room: CollabRoom, payload: unknown, excludePeerId?: str
 
 const MAX_ROOMS = 200;
 const MAX_PEERS_PER_ROOM = 50;
+const MAX_COLLAB_CONNECTIONS = 1000;
 const MAX_DOC_BYTES = 2 * 1024 * 1024;
 const MAX_SYMBOL_SPANS = 2000;
 
-export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/stream"): void {
+interface CollabSocketAuth {
+  userId?: number | undefined;
+  username?: string | undefined;
+  isAdmin: boolean;
+}
+
+const socketAuthState = new WeakMap<WsWebSocket, CollabSocketAuth>();
+
+function resolveCollabUpgradeAuth(req: IncomingMessage): { authenticated: boolean; auth: CollabSocketAuth } {
+  const authDb = getAuthDatabase();
+
+  // 1. Check trusted enterprise reverse-proxy header
+  if (process.env["ENTERPRISE_HEADER_AUTH"] === "true") {
+    const remoteAddr = req.socket?.remoteAddress || "";
+    const forwardedFor = String(req.headers["x-forwarded-for"] || "")
+      .split(",")[0]
+      ?.trim();
+    const checkIp =
+      process.env["NODE_ENV"] === "test" && process.env["TRUST_PROXY"] === "true" && forwardedFor
+        ? forwardedFor
+        : remoteAddr;
+    const rawProxyUser = req.headers["x-forwarded-user"] || req.headers["x-remote-user"];
+    const proxyUser = Array.isArray(rawProxyUser) ? rawProxyUser[0] : rawProxyUser;
+    if (proxyUser && isIpTrustedProxy(checkIp)) {
+      const cleanUsername = String(proxyUser)
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_.-]/g, "_");
+      if (cleanUsername) {
+        const dbUser = authDb ? authDb.getUserByUsername(cleanUsername) : undefined;
+        if (dbUser) {
+          if (!isAccountBlocked(dbUser.status)) {
+            return {
+              authenticated: true,
+              auth: {
+                userId: dbUser.id,
+                username: dbUser.username,
+                isAdmin: dbUser.account_type === "admin",
+              },
+            };
+          }
+        } else if (!authDb || process.env["NODE_ENV"] === "test") {
+          return {
+            authenticated: true,
+            auth: { username: cleanUsername, isAdmin: false },
+          };
+        }
+      }
+    }
+  }
+
+  // 2. Check Bearer token, query token, or session cookie
+  let token = "";
+  const authHeader = req.headers.authorization;
+  if (authHeader?.startsWith("Bearer ")) {
+    token = authHeader.slice(7).trim();
+  }
+  const allowQueryStringToken =
+    process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
+  if (!token && allowQueryStringToken && req.url) {
+    try {
+      const parsedReqUrl = new URL(req.url, "http://localhost");
+      token = parsedReqUrl.searchParams.get("token") || "";
+    } catch {
+      // ignore
+    }
+  }
+  if (!token && req.headers.cookie) {
+    for (const pair of req.headers.cookie.split(";")) {
+      const eqIdx = pair.indexOf("=");
+      if (eqIdx === -1) continue;
+      const k = pair.slice(0, eqIdx).trim();
+      const v = pair.slice(eqIdx + 1).trim();
+      if (k === "modelscript_token" && v) {
+        try {
+          token = decodeURIComponent(v);
+        } catch {
+          token = v;
+        }
+        break;
+      }
+    }
+  }
+
+  if (token) {
+    if (token.startsWith("ms_pat_") && authDb) {
+      const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+      const tokenRecord = authDb.getApiTokenByHash(tokenHash);
+      if (tokenRecord) {
+        const expires = tokenRecord.expires_at ? new Date(tokenRecord.expires_at).getTime() : NaN;
+        const isExpired = Boolean(tokenRecord.expires_at) && !Number.isNaN(expires) && expires < Date.now();
+        if (!isExpired) {
+          const dbUser = authDb.getUserById(tokenRecord.user_id);
+          if (dbUser && !isAccountBlocked(dbUser.status)) {
+            const hasAdminScope =
+              !tokenRecord.scopes || tokenRecord.scopes.includes("*") || tokenRecord.scopes.includes("admin");
+            return {
+              authenticated: true,
+              auth: {
+                userId: dbUser.id,
+                username: dbUser.username,
+                isAdmin: dbUser.account_type === "admin" && hasAdminScope,
+              },
+            };
+          }
+        }
+      }
+      return { authenticated: false, auth: { isAdmin: false } };
+    }
+
+    try {
+      const secret = process.env["JWT_SECRET"] || JWT_SECRET;
+      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
+        id?: number;
+        username?: string;
+        role?: string;
+        accountType?: string;
+        scope?: string;
+        purpose?: string;
+        tokenVersion?: number;
+      };
+      if (decoded && decoded.scope !== "2fa_challenge" && decoded.purpose !== "2fa_challenge") {
+        const dbUser = authDb && decoded.id ? authDb.getUserById(decoded.id) : undefined;
+        if (dbUser) {
+          if (!isAccountBlocked(dbUser.status) && (decoded.tokenVersion ?? 1) === (dbUser.token_version ?? 1)) {
+            return {
+              authenticated: true,
+              auth: {
+                userId: dbUser.id,
+                username: dbUser.username,
+                isAdmin: dbUser.account_type === "admin",
+              },
+            };
+          }
+        } else if (!authDb || process.env["NODE_ENV"] === "test") {
+          return {
+            authenticated: true,
+            auth: {
+              userId: typeof decoded.id === "number" ? decoded.id : undefined,
+              username: typeof decoded.username === "string" ? decoded.username : undefined,
+              isAdmin: !authDb && (decoded.accountType === "admin" || decoded.role === "admin"),
+            },
+          };
+        }
+      }
+    } catch {
+      return { authenticated: false, auth: { isAdmin: false } };
+    }
+  }
+
+  return { authenticated: false, auth: { isAdmin: false } };
+}
+
+function authorizeSpaceSubscriptionTarget(
+  authDb: NonNullable<ReturnType<typeof getAuthDatabase>>,
+  targetId: string,
+  auth: CollabSocketAuth,
+): boolean {
+  const channel = authDb.spaces.getSpaceChannelById(targetId);
+  if (channel) {
+    const space = authDb.getSpaceById(channel.space_id);
+    if (!space || !authDb.canUserViewSpace(space, auth.userId, auth.isAdmin)) {
+      return false;
+    }
+    if (channel.is_private) {
+      if (!auth.userId) return false;
+      if (auth.isAdmin) return true;
+      if (space.owner_type === "user" && space.user_id === auth.userId) return true;
+      if (authDb.getSpaceMemberRole(space.id, auth.userId)) return true;
+      if (space.owner_type === "organization" && space.organization_id) {
+        const orgRole = authDb.getOrganizationMemberRole(space.organization_id, auth.userId);
+        return orgRole === "owner" || orgRole === "maintainer";
+      }
+      return false;
+    }
+    return true;
+  }
+
+  const space = authDb.getSpaceById(targetId);
+  if (space) {
+    return authDb.canUserViewSpace(space, auth.userId, auth.isAdmin);
+  }
+  return false;
+}
+
+function resolveDocumentAccess(
+  documentUri: string,
+  auth: CollabSocketAuth,
+): { allowed: boolean; canWrite: boolean; reason?: string } {
+  const authDb = getAuthDatabase();
+  const trimmed = documentUri.trim();
+
+  let spaceIdCandidate: string | null = null;
+  let spaceNsSlug: [string, string] | null = null;
+  let pkgNameCandidate: string | null = null;
+  let repoNamespaceProject: [string, string] | null = null;
+
+  if (trimmed.startsWith("space://") || trimmed.startsWith("ms-space://")) {
+    const rest = trimmed.replace(/^(?:ms-)?space:\/\//, "").split(/[?#]/)[0] ?? "";
+    const parts = rest.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      spaceNsSlug = [parts[0]!, parts[1]!];
+    }
+    if (parts.length >= 1) {
+      spaceIdCandidate = parts[0]!;
+    }
+  } else if (trimmed.startsWith("space:")) {
+    const rest = trimmed.slice("space:".length).split(/[?#]/)[0] ?? "";
+    const parts = rest.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      spaceNsSlug = [parts[0]!, parts[1]!];
+    } else if (parts.length === 1) {
+      spaceIdCandidate = parts[0]!;
+    }
+  } else if (trimmed.startsWith("/spaces/") || trimmed.startsWith("spaces/")) {
+    const rest = trimmed.replace(/^\/?spaces\//, "").split(/[?#]/)[0] ?? "";
+    const parts = rest.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      spaceNsSlug = [parts[0]!, parts[1]!];
+    } else if (parts.length === 1) {
+      spaceIdCandidate = parts[0]!;
+    }
+  } else if (trimmed.startsWith("pkg://") || trimmed.startsWith("package://") || trimmed.startsWith("modelscript://")) {
+    const rest = trimmed.replace(/^(?:pkg|package|modelscript):\/\//, "").split(/[?#]/)[0] ?? "";
+    const parts = rest.split("/").filter(Boolean);
+    if (parts.length >= 2 && parts[0]!.startsWith("@")) {
+      pkgNameCandidate = `${parts[0]}/${parts[1]}`;
+    } else if (parts.length >= 1) {
+      pkgNameCandidate = parts[0]!;
+    }
+  } else if (trimmed.startsWith("repo://") || trimmed.startsWith("/repos/") || trimmed.startsWith("repos/")) {
+    const rest = trimmed.replace(/^(?:repo:\/\/|\/?repos\/)/, "").split(/[?#]/)[0] ?? "";
+    const parts = rest.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      repoNamespaceProject = [parts[0]!, parts[1]!];
+    }
+  }
+
+  const isSpaceRef = Boolean(spaceIdCandidate || spaceNsSlug);
+  if (isSpaceRef) {
+    if (!authDb) {
+      return { allowed: false, canWrite: false, reason: "Authorization database unavailable for space access" };
+    }
+    const space =
+      (spaceIdCandidate ? authDb.getSpaceById(spaceIdCandidate) : null) ??
+      (spaceNsSlug ? authDb.getSpaceByNamespaceAndSlug(spaceNsSlug[0], spaceNsSlug[1]) : null);
+    if (!space) {
+      return { allowed: false, canWrite: false, reason: "Space not found" };
+    }
+    if (!authDb.canUserViewSpace(space, auth.userId, auth.isAdmin)) {
+      return { allowed: false, canWrite: false, reason: "Forbidden: insufficient permissions to view space" };
+    }
+    return {
+      allowed: true,
+      canWrite: authDb.canUserWriteSpace(space, auth.userId, auth.isAdmin),
+    };
+  }
+
+  if (pkgNameCandidate && authDb) {
+    const pkgRow = authDb.db.prepare(`SELECT id, space_id FROM packages WHERE name = ?`).get(pkgNameCandidate) as
+      { id: number; space_id?: string | null } | undefined;
+    if (pkgRow?.space_id) {
+      const space = authDb.getSpaceById(pkgRow.space_id);
+      if (space) {
+        if (!authDb.canUserViewSpace(space, auth.userId, auth.isAdmin)) {
+          return { allowed: false, canWrite: false, reason: "Forbidden: private package space access denied" };
+        }
+        return {
+          allowed: true,
+          canWrite: authDb.canUserWriteSpace(space, auth.userId, auth.isAdmin),
+        };
+      }
+    }
+  }
+
+  if (repoNamespaceProject && authDb) {
+    const repoRow = authDb.db
+      .prepare(
+        `SELECT id, user_id, visibility, space_id FROM linked_repos WHERE LOWER(namespace) = ? AND LOWER(project) = ?`,
+      )
+      .get(repoNamespaceProject[0].toLowerCase(), repoNamespaceProject[1].toLowerCase()) as
+      { id: number; user_id: number; visibility?: string | null; space_id?: string | null } | undefined;
+    if (repoRow?.space_id) {
+      const space = authDb.getSpaceById(repoRow.space_id);
+      if (space) {
+        if (!authDb.canUserViewSpace(space, auth.userId, auth.isAdmin)) {
+          return { allowed: false, canWrite: false, reason: "Forbidden: private repository space access denied" };
+        }
+        return {
+          allowed: true,
+          canWrite: authDb.canUserWriteSpace(space, auth.userId, auth.isAdmin),
+        };
+      }
+    }
+    if (repoRow && repoRow.visibility && repoRow.visibility !== "public") {
+      const isOwnerOrAdmin = Boolean(auth.isAdmin || (auth.userId !== undefined && repoRow.user_id === auth.userId));
+      if (!isOwnerOrAdmin) {
+        return { allowed: false, canWrite: false, reason: "Forbidden: private repository access denied" };
+      }
+    }
+  }
+
+  return { allowed: true, canWrite: true };
+}
+
+export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/stream"): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   const rooms = new Map<string, CollabRoom>();
 
@@ -154,6 +461,31 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
   wss.on("connection", (ws: WsWebSocket, _req: IncomingMessage) => {
     let joinedRoomUri: string | null = null;
     let joinedPeerId: string | null = null;
+    let joinedCanWrite = true;
+    chatSubscriptions.set(ws, new Set<string>());
+    const socketAuth = socketAuthState.get(ws) ?? { isAdmin: false };
+
+    const leaveCurrentRoom = () => {
+      if (joinedRoomUri && joinedPeerId) {
+        const prevRoom = rooms.get(joinedRoomUri);
+        if (prevRoom) {
+          prevRoom.peers.delete(joinedPeerId);
+          prevRoom.sockets.delete(joinedPeerId);
+          broadcastToRoom(prevRoom, {
+            type: "peer_left",
+            documentUri: prevRoom.documentUri,
+            peerId: joinedPeerId,
+            peers: Array.from(prevRoom.peers.values()),
+            collisions: computeCollisions(prevRoom),
+          });
+          if (prevRoom.peers.size === 0) {
+            rooms.delete(joinedRoomUri);
+          }
+        }
+      }
+      joinedRoomUri = null;
+      joinedPeerId = null;
+    };
 
     ws.on("message", (raw: Buffer | string) => {
       let msg: {
@@ -183,8 +515,14 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
 
       if (msg.type === "join") {
         const documentUri = String(msg.documentUri || "untitled:model.mo").slice(0, 512);
+        const access = resolveDocumentAccess(documentUri, socketAuth);
+        if (!access.allowed) {
+          sendJson(ws, { type: "error", message: access.reason || "Forbidden" });
+          return;
+        }
+
         const peerId = String(msg.peerId || `peer-${Math.random().toString(36).slice(2, 8)}`).slice(0, 128);
-        const displayName = String(msg.displayName || peerId).slice(0, 128);
+        const displayName = (socketAuth.username || String(msg.displayName || peerId)).slice(0, 128);
         const room = getOrCreateRoom(documentUri, typeof msg.initialContent === "string" ? msg.initialContent : "");
         if (!room) {
           sendJson(ws, { type: "error", message: "Maximum active collaboration rooms reached" });
@@ -199,7 +537,11 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
           return;
         }
 
-        if (Array.isArray(msg.symbolSpans)) {
+        if (joinedRoomUri && (joinedRoomUri !== documentUri || joinedPeerId !== peerId)) {
+          leaveCurrentRoom();
+        }
+
+        if (access.canWrite && Array.isArray(msg.symbolSpans)) {
           room.symbolSpans = msg.symbolSpans.slice(0, MAX_SYMBOL_SPANS);
         }
 
@@ -222,6 +564,7 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
 
         joinedRoomUri = documentUri;
         joinedPeerId = peerId;
+        joinedCanWrite = access.canWrite;
         room.peers.set(peerId, peerState);
         room.sockets.set(peerId, ws);
 
@@ -260,21 +603,54 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
           : singleChannel
             ? [String(singleChannel)]
             : [];
-        chatSubscriptions.set(ws, new Set(list));
-        sendJson(ws, { type: "chat:subscribed", channelIds: list });
+
+        const authDb = getAuthDatabase();
+        let authorizedList: string[];
+        if (!authDb) {
+          if (process.env["NODE_ENV"] === "production") {
+            sendJson(ws, { type: "error", message: "Forbidden: authorization database unavailable" });
+            return;
+          }
+          authorizedList = list;
+        } else {
+          authorizedList = list.filter((id) => authorizeSpaceSubscriptionTarget(authDb, id, socketAuth));
+          if (list.length > 0 && authorizedList.length === 0) {
+            sendJson(ws, { type: "error", message: "Forbidden: cannot subscribe to unauthorized space or channel" });
+            return;
+          }
+        }
+
+        chatSubscriptions.set(ws, new Set(authorizedList));
+        sendJson(ws, { type: "chat:subscribed", channelIds: authorizedList });
         return;
       }
 
       if (msg.type === "chat:typing") {
         const channelId = String((msg as { channelId?: unknown }).channelId || "");
-        const username = String((msg as { username?: unknown }).username || msg.displayName || "engineer");
-        if (channelId) {
-          broadcastSpaceChatEvent({
-            type: "chat:typing",
-            channelId,
-            username,
-          });
+        if (!channelId) return;
+
+        const authDb = getAuthDatabase();
+        if (!socketAuth.userId || !socketAuth.username) {
+          sendJson(ws, { type: "error", message: "Authentication required to send typing events" });
+          return;
         }
+        if (!authDb) {
+          sendJson(ws, { type: "error", message: "Forbidden: authorization database unavailable" });
+          return;
+        }
+        const channel = authDb.spaces.getSpaceChannelById(channelId);
+        const space = channel ? authDb.getSpaceById(channel.space_id) : authDb.getSpaceById(channelId);
+        if (!space || !authDb.canUserWriteSpace(space, socketAuth.userId, socketAuth.isAdmin)) {
+          sendJson(ws, { type: "error", message: "Forbidden: write access required to send typing events" });
+          return;
+        }
+
+        broadcastSpaceChatEvent({
+          type: "chat:typing",
+          channelId,
+          spaceId: space.id,
+          username: socketAuth.username,
+        });
         return;
       }
 
@@ -287,6 +663,10 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
       if (!room) return;
 
       if (msg.type === "symbol_spans" && Array.isArray(msg.symbolSpans)) {
+        if (!joinedCanWrite) {
+          sendJson(ws, { type: "error", message: "Forbidden: write access required to update symbols" });
+          return;
+        }
         room.symbolSpans = msg.symbolSpans.slice(0, MAX_SYMBOL_SPANS);
         for (const p of room.peers.values()) {
           p.activeSymbolName = findSymbolAtOffset(room.symbolSpans, p.cursorOffset)?.name;
@@ -336,6 +716,10 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
       }
 
       if (msg.type === "text_operation") {
+        if (!joinedCanWrite) {
+          sendJson(ws, { type: "error", message: "Forbidden: write access required to edit document" });
+          return;
+        }
         const baseVersion = typeof msg.baseVersion === "number" ? msg.baseVersion : room.version;
         let start = Number(msg.startOffset ?? 0);
         let end = Number(msg.endOffset ?? start);
@@ -487,88 +871,24 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
         }
       }
 
-      if (process.env["NODE_ENV"] === "production" || process.env["COLLAB_REQUIRE_AUTH"] === "true") {
-        let authenticated = false;
+      if (wss.clients.size >= MAX_COLLAB_CONNECTIONS) {
+        socket.write(
+          "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nMaximum collaborative connections reached\r\n",
+        );
+        socket.destroy();
+        return;
+      }
 
-        // 1. Check trusted enterprise reverse-proxy header
-        if (process.env["ENTERPRISE_HEADER_AUTH"] === "true") {
-          const remoteAddr = req.socket?.remoteAddress || "";
-          const forwardedFor = String(req.headers["x-forwarded-for"] || "")
-            .split(",")[0]
-            ?.trim();
-          const checkIp =
-            process.env["NODE_ENV"] === "test" && process.env["TRUST_PROXY"] === "true" && forwardedFor
-              ? forwardedFor
-              : remoteAddr;
-          const proxyUser = req.headers["x-forwarded-user"] || req.headers["x-remote-user"];
-          if (proxyUser && isIpTrustedProxy(checkIp)) {
-            authenticated = true;
-          }
-        }
-
-        // 2. Check Bearer token, query token, or session cookie
-        if (!authenticated) {
-          let token = "";
-          const authHeader = req.headers.authorization;
-          if (authHeader?.startsWith("Bearer ")) {
-            token = authHeader.slice(7).trim();
-          }
-          const allowQueryStringToken =
-            process.env["NODE_ENV"] !== "production" || process.env["ALLOW_QUERY_STRING_TOKEN"] === "true";
-          if (!token && allowQueryStringToken && req.url) {
-            try {
-              const parsedReqUrl = new URL(req.url, "http://localhost");
-              token = parsedReqUrl.searchParams.get("token") || "";
-            } catch {
-              // ignore
-            }
-          }
-          if (!token && req.headers.cookie) {
-            for (const pair of req.headers.cookie.split(";")) {
-              const [k, v] = pair.split("=");
-              if (k?.trim() === "modelscript_token" && v) {
-                try {
-                  token = decodeURIComponent(v.trim());
-                } catch {
-                  token = "";
-                }
-                break;
-              }
-            }
-          }
-          if (token) {
-            try {
-              const secret = process.env["JWT_SECRET"] || JWT_SECRET;
-              const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
-                id?: number;
-                scope?: string;
-                purpose?: string;
-                tokenVersion?: number;
-              };
-              if (decoded && decoded.scope !== "2fa_challenge" && decoded.purpose !== "2fa_challenge") {
-                const authDb = getAuthDatabase();
-                const dbUser = authDb && decoded.id ? authDb.getUserById(decoded.id) : undefined;
-                if (dbUser) {
-                  if (!isAccountBlocked(dbUser.status) && (decoded.tokenVersion ?? 1) === (dbUser.token_version ?? 1)) {
-                    authenticated = true;
-                  }
-                } else if (!authDb || process.env["NODE_ENV"] === "test") {
-                  authenticated = true;
-                }
-              }
-            } catch {
-              authenticated = false;
-            }
-          }
-        }
-
-        if (!authenticated) {
-          socket.write(
-            "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthentication required for collaborative editing\r\n",
-          );
-          socket.destroy();
-          return;
-        }
+      const resolved = resolveCollabUpgradeAuth(req);
+      if (
+        (process.env["NODE_ENV"] === "production" || process.env["COLLAB_REQUIRE_AUTH"] === "true") &&
+        !resolved.authenticated
+      ) {
+        socket.write(
+          "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nAuthentication required for collaborative editing\r\n",
+        );
+        socket.destroy();
+        return;
       }
 
       const entitlement = checkCollabSessionEntitlement();
@@ -586,12 +906,14 @@ export function attachCollabWebSocket(server: Server, path = "/api/v1/collab/str
         return;
       }
       wss.handleUpgrade(req, socket, head, (ws) => {
+        socketAuthState.set(ws, resolved.auth);
         wss.emit("connection", ws, req);
       });
     }
   });
 
   activeWss = wss;
+  return wss;
 }
 
 export function attachWebSocketMaintenanceGate(
@@ -646,7 +968,8 @@ export function broadcastSpaceChatEvent(event: {
   for (const client of activeWss.clients) {
     if (client.readyState !== 1) continue;
     const subs = chatSubscriptions.get(client);
-    if (!subs || subs.has(event.channelId) || (event.spaceId && subs.has(event.spaceId))) {
+    if (!subs || subs.size === 0) continue;
+    if (subs.has(event.channelId) || (event.spaceId && subs.has(event.spaceId))) {
       try {
         client.send(payload);
       } catch {

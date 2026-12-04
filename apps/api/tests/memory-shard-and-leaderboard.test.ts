@@ -40,6 +40,15 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
     { expiresIn: "1h" },
   )}`;
 
+  const adminUser = db.createUser("ml_admin", "admin@modelscript.test", "hash_pw", "ML Admin");
+  assert.ok(adminUser);
+  db.db.prepare(`UPDATE users SET account_type = 'admin' WHERE id = ?`).run(adminUser.id);
+  const adminAuthHeader = `Bearer ${jwt.sign(
+    { id: adminUser.id, username: adminUser.username, email: adminUser.email, role: "admin", accountType: "admin" },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+
   const trustedSigner = generateDatasetSigningKeyPair();
   const untrustedSigner = generateDatasetSigningKeyPair();
 
@@ -102,10 +111,24 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
       assert.equal(listRes.body.shards[0].datasetKind, "memory-shard");
       assert.equal(listRes.body.shards[0].memoryContract.embedderId, "modelscript-embed-v1");
 
-      // 3. Ed25519 sign & verify a memory-shard manifest
-      const signRes = await request(app)
+      // 3. Ed25519 sign & verify a memory-shard manifest (admin-only for sign-manifest)
+      await request(app)
         .post("/api/v1/memory/federated/sign-manifest")
         .set("Authorization", authHeader)
+        .send({
+          manifest: {
+            datasetKind: "memory-shard",
+            recipeName: "@modelica/msl-memory",
+            recipeVersion: "4.0.0",
+            memoryContract,
+          },
+          privateKeyPem: trustedSigner.privateKeyPem,
+        })
+        .expect(403);
+
+      const signRes = await request(app)
+        .post("/api/v1/memory/federated/sign-manifest")
+        .set("Authorization", adminAuthHeader)
         .send({
           manifest: {
             datasetKind: "memory-shard",
@@ -264,10 +287,25 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
       const peerA = generateDatasetSigningKeyPair();
       const peerB = generateDatasetSigningKeyPair();
 
+      // Non-admin cannot record federated attestations (403)
+      await request(app)
+        .post("/api/v1/memory/federated/attest")
+        .set("Authorization", authHeader)
+        .send({
+          type: "msnet:VerificationAttestation",
+          targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
+          manifestCid: shardBId,
+          verifierNode: "lab-a.edu",
+          verifierPubkey: peerA.publicKeyMultibase,
+          passedGates: { gate1: true, gate2: true, gate3: true, gate4: true },
+          verifiedAtIso: new Date().toISOString(),
+        })
+        .expect(403);
+
       // Attestation #1 from lab-a.edu -> independentReproductions = 1
       const att1 = await request(app)
         .post("/api/v1/memory/federated/attest")
-        .set("Authorization", authHeader)
+        .set("Authorization", adminAuthHeader)
         .send({
           type: "msnet:VerificationAttestation",
           targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
@@ -284,7 +322,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
       // Attestation #2 from lab-b.org -> independentReproductions = 2
       const att2 = await request(app)
         .post("/api/v1/memory/federated/attest")
-        .set("Authorization", authHeader)
+        .set("Authorization", adminAuthHeader)
         .send({
           type: "msnet:VerificationAttestation",
           targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
@@ -300,7 +338,7 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
       // Re-attesting from lab-b.org is idempotent (still 2)
       const att2Dup = await request(app)
         .post("/api/v1/memory/federated/attest")
-        .set("Authorization", authHeader)
+        .set("Authorization", adminAuthHeader)
         .send({
           type: "msnet:VerificationAttestation",
           targetReleaseId: "@ms/thermal-1.5b-recipe@2.0.0",
@@ -388,5 +426,55 @@ test("Gap #1 & #4: Memory-Shard Contracts, Federated Attestations, Domain Leader
       .expect(200);
     assert.equal(repeatRes.body.computeCreditsAwarded, 0);
     assert.equal(db.billing.getUserCreditBalance(user.id), initialBalance + 25);
+  });
+
+  await t.test("enforces admin-only compact/peers and owner/admin on chunk quarantine & delete", async () => {
+    const otherUser = db.createUser("other_researcher", "other@modelscript.test", "hash_pw", "Other");
+    assert.ok(otherUser);
+    const otherAuth = `Bearer ${jwt.sign(
+      { id: otherUser.id, username: otherUser.username, email: otherUser.email, accountType: "user" },
+      JWT_SECRET,
+      { expiresIn: "1h" },
+    )}`;
+
+    // Index a social chunk owned by `user`
+    const idxRes = await request(app)
+      .post("/api/v1/memory/index/social")
+      .set("Authorization", authHeader)
+      .send({
+        sourceKind: "social-post",
+        sourceUri: "social://owner-test/1",
+        dialect: "modelica",
+        content: "model OwnerChunk Real x; equation x = 1.0; end OwnerChunk;",
+      })
+      .expect(201);
+    const chunkId = idxRes.body.chunkId as string;
+
+    // Non-owner cannot quarantine or delete chunk
+    await request(app)
+      .post(`/api/v1/memory/chunks/${chunkId}/quarantine`)
+      .set("Authorization", otherAuth)
+      .send({ quarantined: true })
+      .expect(403);
+    await request(app).delete(`/api/v1/memory/chunks/${chunkId}`).set("Authorization", otherAuth).expect(403);
+
+    // Non-admin cannot compact or manage federated peers
+    await request(app).post("/api/v1/memory/compact").set("Authorization", authHeader).expect(403);
+    await request(app)
+      .post("/api/v1/memory/federated/peers")
+      .set("Authorization", authHeader)
+      .send({ peerUrl: "https://example.com/peer" })
+      .expect(403);
+
+    // Owner can quarantine & delete their own chunk
+    await request(app)
+      .post(`/api/v1/memory/chunks/${chunkId}/quarantine`)
+      .set("Authorization", authHeader)
+      .send({ quarantined: true })
+      .expect(200);
+    await request(app).delete(`/api/v1/memory/chunks/${chunkId}`).set("Authorization", authHeader).expect(200);
+
+    // Admin can compact
+    await request(app).post("/api/v1/memory/compact").set("Authorization", adminAuthHeader).expect(200);
   });
 });

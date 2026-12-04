@@ -88,6 +88,10 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserViewSpace(space, req.user?.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const page = database.getSpacePageBySlug(space.id, String(params.docSlug ?? ""));
       if (!page) {
         res.status(404).json({ error: "Living Doc page not found" });
@@ -235,7 +239,25 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
-      send(200, { channels: database.getSpaceChannels(space.id, req.user?.id) });
+      const isAdmin = isCallerAdmin(req);
+      if (!database.canUserViewSpace(space, req.user?.id, isAdmin)) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
+      const isMemberOrAdmin =
+        isAdmin ||
+        (space.owner_type === "user" && space.user_id === req.user?.id) ||
+        Boolean(req.user?.id && database.getSpaceMemberRole(space.id, req.user.id)) ||
+        Boolean(
+          space.owner_type === "organization" &&
+          space.organization_id &&
+          req.user?.id &&
+          database.getOrganizationMemberRole(space.organization_id, req.user.id),
+        );
+      const channels = database
+        .getSpaceChannels(space.id, req.user?.id)
+        .filter((ch) => !ch.is_private || isMemberOrAdmin);
+      send(200, { channels });
     },
   );
 
@@ -342,10 +364,31 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, query, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      const isAdmin = isCallerAdmin(req);
+      if (!database.canUserViewSpace(space, req.user?.id, isAdmin)) {
+        res.status(403).json({ error: "You do not have permission to view this Space" });
+        return;
+      }
       const channel = database.getSpaceChannelBySlug(space.id, String(params.channelSlug ?? ""));
       if (!channel) {
         res.status(404).json({ error: "Channel not found" });
         return;
+      }
+      if (channel.is_private) {
+        const isMemberOrAdmin =
+          isAdmin ||
+          (space.owner_type === "user" && space.user_id === req.user?.id) ||
+          Boolean(req.user?.id && database.getSpaceMemberRole(space.id, req.user.id)) ||
+          Boolean(
+            space.owner_type === "organization" &&
+            space.organization_id &&
+            req.user?.id &&
+            database.getOrganizationMemberRole(space.organization_id, req.user.id),
+          );
+        if (!isMemberOrAdmin) {
+          res.status(403).json({ error: "You do not have permission to view this private channel" });
+          return;
+        }
       }
       const parentMessageId = typeof query.parentMessageId === "string" ? query.parentMessageId.trim() : undefined;
       const messages = database.getSpaceMessages(channel.id, {
@@ -402,6 +445,10 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to post messages in this Space" });
+        return;
+      }
       const channel = database.getSpaceChannelBySlug(space.id, String(params.channelSlug ?? ""));
       if (!channel) {
         res.status(404).json({ error: "Channel not found" });
@@ -496,10 +543,25 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to react to messages in this Space" });
+        return;
+      }
+      const channel = database.getSpaceChannelBySlug(space.id, String(params.channelSlug ?? ""));
+      if (!channel) {
+        res.status(404).json({ error: "Channel not found" });
+        return;
+      }
+      const messageId = String(params.messageId ?? "");
+      const existingMsg = database.spaces.getSpaceMessageById(messageId);
+      if (!existingMsg || existingMsg.space_id !== space.id || existingMsg.channel_id !== channel.id) {
+        res.status(404).json({ error: "Message not found" });
+        return;
+      }
       const emoji = String(body?.emoji ?? "🚀")
         .trim()
         .slice(0, 16);
-      const updated = database.toggleSpaceMessageReaction(String(params.messageId ?? ""), req.user!.username, emoji);
+      const updated = database.toggleSpaceMessageReaction(messageId, req.user!.username, emoji);
       if (!updated) {
         res.status(404).json({ error: "Message not found" });
         return;
@@ -561,12 +623,27 @@ export function createDocsAndChatRouter(database: LibraryDatabase): Router {
     ({ req, params, body, res, send }) => {
       const space = findSpaceOr404(database, req, res);
       if (!space) return;
+      if (!database.canUserWriteSpace(space, req.user!.id, isCallerAdmin(req))) {
+        res.status(403).json({ error: "You do not have write access to promote messages in this Space" });
+        return;
+      }
+      const channel = database.getSpaceChannelBySlug(space.id, String(params.channelSlug ?? ""));
+      if (!channel) {
+        res.status(404).json({ error: "Channel not found" });
+        return;
+      }
+      const messageId = String(params.messageId ?? "");
+      const existingMsg = database.spaces.getSpaceMessageById(messageId);
+      if (!existingMsg || existingMsg.space_id !== space.id || existingMsg.channel_id !== channel.id) {
+        res.status(404).json({ error: "Message not found" });
+        return;
+      }
       const targetType: "doc" | "eco" = body?.targetType === "eco" ? "eco" : "doc";
       const title = typeof body?.title === "string" ? body.title.trim() : undefined;
 
       try {
         const result = database.promoteSpaceMessage({
-          messageId: String(params.messageId ?? ""),
+          messageId,
           targetType,
           actorUserId: req.user!.id,
           title,

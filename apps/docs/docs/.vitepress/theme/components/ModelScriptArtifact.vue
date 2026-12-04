@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { useData } from "vitepress";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useNetworkOrigin } from "../util/network";
+import { useNetworkOrigin, withThemeParam } from "../util/network";
 
 const props = withDefaults(
   defineProps<{
@@ -87,10 +87,11 @@ const iframeSrc = computed(() => {
 
 const externalUrl = computed(() => {
   const origin = networkOrigin.value.replace(/\/$/, "");
+  const theme = isDark.value ? "dark" : "light";
   if (isHostedArtifact.value) {
-    return `${origin}/render-artifact/${encodeURIComponent(props.artifactId!.trim())}`;
+    return withThemeParam(`${origin}/render-artifact/${encodeURIComponent(props.artifactId!.trim())}`, theme);
   }
-  return `${origin}/studio#${hashPayload.value}`;
+  return withThemeParam(`${origin}/studio#${hashPayload.value}`, theme);
 });
 
 const normalizedKind = computed(() => (props.kind || "simulation").toLowerCase());

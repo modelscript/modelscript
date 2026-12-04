@@ -1,34 +1,58 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
+import { getSharedRedisClient, type MinimalRedisClient } from "../middleware/redis-store.js";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const ENCRYPTED_TOTP_PREFIX = "enc:v1:";
+const BACKUP_CODE_HMAC_PREFIX = "hmac-v1:";
 
 let warnedTotpJwtFallback = false;
 
-function deriveTotpEncryptionKey(): Buffer {
+function resolveSecretKeyMaterial(): string {
   const dedicatedKey = (process.env["TOTP_ENCRYPTION_KEY"] || process.env["BOT_SECRET_ENCRYPTION_KEY"] || "").trim();
   const jwtFallback = (process.env["JWT_SECRET"] || "").trim();
   const configuredMaterial = dedicatedKey || jwtFallback;
-  if (!configuredMaterial && process.env["NODE_ENV"] === "production") {
+  const nodeEnv = process.env["NODE_ENV"];
+  const isTestEnv = nodeEnv === "test";
+  const isExplicitLocalDev =
+    nodeEnv === "development" &&
+    (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
+  if (!configuredMaterial && !isTestEnv && !isExplicitLocalDev) {
     throw new Error(
-      "TOTP secret encryption requires TOTP_ENCRYPTION_KEY, BOT_SECRET_ENCRYPTION_KEY, or JWT_SECRET to be configured in production.",
+      "TOTP secret encryption requires TOTP_ENCRYPTION_KEY, BOT_SECRET_ENCRYPTION_KEY, or JWT_SECRET to be configured.",
     );
   }
-  if (!dedicatedKey && jwtFallback && process.env["NODE_ENV"] === "production" && !warnedTotpJwtFallback) {
+  if (!dedicatedKey && jwtFallback && !isTestEnv && !warnedTotpJwtFallback) {
     warnedTotpJwtFallback = true;
     console.warn(
       "[Security] WARNING: TOTP_ENCRYPTION_KEY / BOT_SECRET_ENCRYPTION_KEY is not set; falling back to JWT_SECRET for at-rest secret encryption. Configure a dedicated TOTP_ENCRYPTION_KEY in production.",
     );
   }
-  const rawMaterial = configuredMaterial || "modelscript-dev-totp-fallback-key";
+  return configuredMaterial || "modelscript-dev-totp-fallback-key";
+}
+
+function deriveTotpEncryptionKey(): Buffer {
+  const rawMaterial = resolveSecretKeyMaterial();
   return Buffer.from(
     crypto.hkdfSync(
       "sha256",
       Buffer.from(rawMaterial, "utf8"),
       Buffer.from("modelscript-totp-salt-v1", "utf8"),
       Buffer.from("totp-secret-aes256gcm", "utf8"),
+      32,
+    ),
+  );
+}
+
+function deriveBackupCodeHmacKey(): Buffer {
+  const rawMaterial = resolveSecretKeyMaterial();
+  return Buffer.from(
+    crypto.hkdfSync(
+      "sha256",
+      Buffer.from(rawMaterial, "utf8"),
+      Buffer.from("modelscript-backup-code-salt-v1", "utf8"),
+      Buffer.from("backup-code-hmac-sha256", "utf8"),
       32,
     ),
   );
@@ -196,6 +220,9 @@ export function generateTotpCode(secret: string, timestampMs: number = Date.now(
 const MAX_REPLAY_ENTRIES = 10_000;
 const consumedTotpSteps = new Map<string, number>();
 
+const TOTP_REPLAY_LUA =
+  "local prev = tonumber(redis.call('GET', KEYS[1])); if prev and tonumber(ARGV[1]) <= prev then return 0 end; redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2]); return 1";
+
 export function clearTotpReplayCache(): void {
   consumedTotpSteps.clear();
 }
@@ -204,6 +231,51 @@ export interface VerifyTotpOptions {
   windowSteps?: number | undefined;
   timestampMs?: number | undefined;
   preventReplay?: boolean | undefined;
+  redisClient?: MinimalRedisClient | undefined;
+}
+
+function recordConsumedTotpStep(secretKey: string, matchedStep: number): void {
+  if (consumedTotpSteps.size >= MAX_REPLAY_ENTRIES) {
+    const oldestKey = consumedTotpSteps.keys().next().value;
+    if (oldestKey !== undefined) {
+      consumedTotpSteps.delete(oldestKey);
+    }
+  }
+  consumedTotpSteps.set(secretKey, matchedStep);
+}
+
+function findMatchedTotpStep(
+  secret: string,
+  inputCode: string,
+  windowSteps: number,
+  effectiveTimestampMs: number,
+): { matchedStep: number; secretKey: string } | null {
+  if (!secret || !inputCode) return null;
+  let plainSecret: string;
+  try {
+    plainSecret = decryptTotpSecret(secret);
+  } catch {
+    return null;
+  }
+  const cleanCode = inputCode.replace(/\s+/g, "").trim();
+  if (cleanCode.length !== 6 || !/^\d{6}$/.test(cleanCode)) {
+    return null;
+  }
+
+  const inputBuf = Buffer.from(cleanCode, "utf8");
+  for (let step = -windowSteps; step <= windowSteps; step++) {
+    const candidateTime = effectiveTimestampMs + step * 30_000;
+    const expected = generateTotpCode(plainSecret, candidateTime);
+    const expectedBuf = Buffer.from(expected, "utf8");
+
+    if (expectedBuf.length === inputBuf.length && crypto.timingSafeEqual(expectedBuf, inputBuf)) {
+      const matchedStep = Math.floor(candidateTime / 1000 / 30);
+      const secretKey = crypto.createHash("sha256").update(plainSecret).digest("hex");
+      return { matchedStep, secretKey };
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -217,18 +289,6 @@ export function verifyTotpCode(
   timestampMs: number = Date.now(),
   options?: { preventReplay?: boolean | undefined },
 ): boolean {
-  if (!secret || !inputCode) return false;
-  let plainSecret: string;
-  try {
-    plainSecret = decryptTotpSecret(secret);
-  } catch {
-    return false;
-  }
-  const cleanCode = inputCode.replace(/\s+/g, "").trim();
-  if (cleanCode.length !== 6 || !/^\d{6}$/.test(cleanCode)) {
-    return false;
-  }
-
   const windowSteps =
     typeof windowStepsOrOptions === "number" ? windowStepsOrOptions : (windowStepsOrOptions.windowSteps ?? 1);
   const effectiveTimestampMs =
@@ -240,46 +300,91 @@ export function verifyTotpCode(
       ? Boolean(windowStepsOrOptions.preventReplay)
       : Boolean(options?.preventReplay);
 
-  const inputBuf = Buffer.from(cleanCode, "utf8");
+  const match = findMatchedTotpStep(secret, inputCode, windowSteps, effectiveTimestampMs);
+  if (!match) return false;
 
-  for (let step = -windowSteps; step <= windowSteps; step++) {
-    const candidateTime = effectiveTimestampMs + step * 30_000;
-    const expected = generateTotpCode(plainSecret, candidateTime);
-    const expectedBuf = Buffer.from(expected, "utf8");
+  if (preventReplay) {
+    const lastStep = consumedTotpSteps.get(match.secretKey);
+    if (lastStep !== undefined && match.matchedStep <= lastStep) {
+      return false;
+    }
+  }
+  recordConsumedTotpStep(match.secretKey, match.matchedStep);
+  return true;
+}
 
-    if (expectedBuf.length === inputBuf.length && crypto.timingSafeEqual(expectedBuf, inputBuf)) {
-      const matchedStep = Math.floor(candidateTime / 1000 / 30);
-      const secretKey = crypto.createHash("sha256").update(plainSecret).digest("hex");
-      if (preventReplay) {
-        const lastStep = consumedTotpSteps.get(secretKey);
-        if (lastStep !== undefined && matchedStep <= lastStep) {
+/**
+ * Async TOTP verification that shares consumed time-steps across API replicas via Redis
+ * when `REDIS_URL` (or an explicit `redisClient`) is configured, falling back gracefully
+ * to the local bounded `consumedTotpSteps` Map if Redis is unavailable.
+ */
+export async function verifyTotpCodeAsync(
+  secret: string,
+  inputCode: string,
+  windowStepsOrOptions: number | VerifyTotpOptions = 1,
+  timestampMs: number = Date.now(),
+  options?: { preventReplay?: boolean | undefined; redisClient?: MinimalRedisClient | undefined },
+): Promise<boolean> {
+  const windowSteps =
+    typeof windowStepsOrOptions === "number" ? windowStepsOrOptions : (windowStepsOrOptions.windowSteps ?? 1);
+  const effectiveTimestampMs =
+    typeof windowStepsOrOptions === "object" && windowStepsOrOptions.timestampMs !== undefined
+      ? windowStepsOrOptions.timestampMs
+      : timestampMs;
+  const preventReplay =
+    typeof windowStepsOrOptions === "object"
+      ? Boolean(windowStepsOrOptions.preventReplay)
+      : Boolean(options?.preventReplay);
+  const explicitRedisClient =
+    typeof windowStepsOrOptions === "object" ? windowStepsOrOptions.redisClient : options?.redisClient;
+
+  const match = findMatchedTotpStep(secret, inputCode, windowSteps, effectiveTimestampMs);
+  if (!match) return false;
+
+  if (preventReplay) {
+    const lastStep = consumedTotpSteps.get(match.secretKey);
+    if (lastStep !== undefined && match.matchedStep <= lastStep) {
+      return false;
+    }
+
+    const redisClient = explicitRedisClient ?? getSharedRedisClient();
+    if (redisClient) {
+      try {
+        const ttlMs = Math.max(60_000, (windowSteps + 2) * 30_000);
+        const res = await redisClient.sendCommand([
+          "EVAL",
+          TOTP_REPLAY_LUA,
+          "1",
+          `totp:replay:${match.secretKey}`,
+          String(match.matchedStep),
+          String(ttlMs),
+        ]);
+        if (Number(res) === 0) {
+          recordConsumedTotpStep(match.secretKey, match.matchedStep);
           return false;
         }
+      } catch {
+        // Fall back to local process replay cache if Redis is unavailable
       }
-      if (consumedTotpSteps.size >= MAX_REPLAY_ENTRIES) {
-        const oldestKey = consumedTotpSteps.keys().next().value;
-        if (oldestKey !== undefined) {
-          consumedTotpSteps.delete(oldestKey);
-        }
-      }
-      consumedTotpSteps.set(secretKey, matchedStep);
-      return true;
     }
   }
 
-  return false;
+  recordConsumedTotpStep(match.secretKey, match.matchedStep);
+  return true;
 }
 
 /**
- * Computes the SHA-256 hash of a backup recovery code for secure database storage.
+ * Computes the keyed HMAC-SHA256 digest of a backup recovery code for secure database storage.
  */
 export function hashBackupCode(code: string): string {
   const normalized = code.replace(/[\s-]/g, "").toUpperCase();
-  return crypto.createHash("sha256").update(normalized).digest("hex");
+  const key = deriveBackupCodeHmacKey();
+  const digest = crypto.createHmac("sha256", key).update(normalized).digest("hex");
+  return `${BACKUP_CODE_HMAC_PREFIX}${digest}`;
 }
 
 /**
- * Generates an array of single-use emergency backup recovery codes (e.g. 10 codes formatted as XXXX-XXXX).
+ * Generates an array of single-use emergency backup recovery codes (10 codes formatted as XXXX-XXXX-XXXX-XXXX, 64 bits entropy).
  */
 export function generateBackupCodes(count: number = 10): {
   plainCodes: string[];
@@ -289,8 +394,8 @@ export function generateBackupCodes(count: number = 10): {
   const hashedCodes: string[] = [];
 
   for (let i = 0; i < count; i++) {
-    const raw = crypto.randomBytes(4).toString("hex").toUpperCase(); // 8 characters
-    const formatted = `${raw.slice(0, 4)}-${raw.slice(4, 8)}`;
+    const raw = crypto.randomBytes(8).toString("hex").toUpperCase(); // 16 characters = 8 bytes (64 bits)
+    const formatted = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}-${raw.slice(12, 16)}`;
     plainCodes.push(formatted);
     hashedCodes.push(hashBackupCode(formatted));
   }
@@ -299,7 +404,7 @@ export function generateBackupCodes(count: number = 10): {
 }
 
 /**
- * Validates a backup recovery code against a stored list of SHA-256 hashed codes.
+ * Validates a backup recovery code against a stored list of hashed codes (HMAC-SHA256, with legacy SHA-256 fallback).
  * If valid, returns the matched hash and remaining code hashes so the consumed code can be removed.
  */
 export function verifyAndConsumeBackupCode(
@@ -310,13 +415,16 @@ export function verifyAndConsumeBackupCode(
     return { valid: false, remainingHashes: storedHashedCodes || [] };
   }
 
-  const inputHash = hashBackupCode(inputCode);
-  const inputHashBuf = Buffer.from(inputHash, "utf8");
+  const normalized = inputCode.replace(/[\s-]/g, "").toUpperCase();
+  const hmacHashBuf = Buffer.from(hashBackupCode(normalized), "utf8");
+  const legacyHashBuf = Buffer.from(crypto.createHash("sha256").update(normalized).digest("hex"), "utf8");
 
   let matchIndex = -1;
   for (let i = 0; i < storedHashedCodes.length; i++) {
-    const candidateBuf = Buffer.from(storedHashedCodes[i]!, "utf8");
-    if (candidateBuf.length === inputHashBuf.length && crypto.timingSafeEqual(candidateBuf, inputHashBuf)) {
+    const candidate = storedHashedCodes[i]!;
+    const expectedBuf = candidate.startsWith(BACKUP_CODE_HMAC_PREFIX) ? hmacHashBuf : legacyHashBuf;
+    const candidateBuf = Buffer.from(candidate, "utf8");
+    if (candidateBuf.length === expectedBuf.length && crypto.timingSafeEqual(candidateBuf, expectedBuf)) {
       matchIndex = i;
       break;
     }

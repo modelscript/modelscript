@@ -369,9 +369,12 @@ export function oembedRouter(database: LibraryDatabase): Router {
 
   // ── Standalone Browser Bundle for <modelscript-editor> / <modelscript-viewer> ──
   router.get("/embed.js", (req: Request, res: Response): void => {
-    const origin = resolveRequestHost(req, "http://localhost:3001");
+    const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
+    const origin = configuredPublicUrl
+      ? configuredPublicUrl.replace(/\/+$/, "")
+      : resolveRequestHost(req, "http://localhost:3001");
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Cache-Control", configuredPublicUrl ? "public, max-age=3600" : "private, no-store");
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
 
@@ -514,7 +517,13 @@ export function oembedRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ params, res, send }) => {
+    ({ req, params, res, send }) => {
+      if (requiresCorporateEmbedAuth(database) && !req.user) {
+        res
+          .status(401)
+          .json({ error: "Authentication required to view modelscripts on corporate air-gapped instances." });
+        return;
+      }
       const id = params.id;
       if (!id) {
         res.status(400).json({ error: "Missing modelscript ID" });
@@ -593,27 +602,27 @@ export function oembedRouter(database: LibraryDatabase): Router {
         return;
       }
       const artifact = database.getArtifactView(artifactId);
-      if (artifact) {
-        let isPrivate = false;
-        try {
-          const cfg =
-            typeof artifact.view_config === "string"
-              ? (JSON.parse(artifact.view_config) as Record<string, unknown>)
-              : (artifact.view_config as Record<string, unknown> | undefined);
-          if (cfg && (cfg["private"] === true || cfg["visibility"] === "private")) {
-            isPrivate = true;
-          }
-        } catch {
-          // Default to non-private when view_config JSON is malformed
+      if (!artifact) {
+        res.status(404).json({ error: "Artifact not found" });
+        return;
+      }
+      let isPrivate = false;
+      try {
+        const cfg =
+          typeof artifact.view_config === "string"
+            ? (JSON.parse(artifact.view_config) as Record<string, unknown>)
+            : (artifact.view_config as Record<string, unknown> | undefined);
+        if (cfg && (cfg["private"] === true || cfg["visibility"] === "private" || cfg["visibility"] === "direct")) {
+          isPrivate = true;
         }
-        const ownerId = artifact.creator_id ?? artifact.author_id;
-        const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
-        if (isPrivate && !isAdmin && (!req.user || (ownerId && ownerId !== req.user.id))) {
-          res
-            .status(403)
-            .json({ error: "Forbidden: Only the owner of a private artifact can generate an embed token" });
-          return;
-        }
+      } catch {
+        // Default to non-private when view_config JSON is malformed
+      }
+      const ownerId = artifact.creator_id ?? artifact.author_id;
+      const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
+      if (isPrivate && !isAdmin && (!req.user || !ownerId || ownerId !== req.user.id)) {
+        res.status(403).json({ error: "Forbidden: Only the owner of a private artifact can generate an embed token" });
+        return;
       }
       const { allowedOrigins, ttlSeconds } = body ?? {};
       const ttl = Math.min(Math.max(Number(ttlSeconds) || 86400 * 7, 60), 86400 * 365);
@@ -890,7 +899,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
           .replace(/>/g, "&gt;");
 
       const safeEmbedSrc = escapeHtmlAttr(embedSrc);
-      const iframeHtml = `<iframe src="${safeEmbedSrc}" width="100%" height="${height}" frameborder="0" allow="camera; microphone; display-capture; fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads" style="border: 1px solid rgba(6,182,212,0.3); border-radius: 8px;"></iframe>`;
+      const iframeHtml = `<iframe src="${safeEmbedSrc}" width="100%" height="${height}" frameborder="0" allow="fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads" style="border: 1px solid rgba(6,182,212,0.3); border-radius: 8px;"></iframe>`;
 
       res.setHeader("Content-Type", "application/json");
       res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=86400"); // 24h cache on public tiers

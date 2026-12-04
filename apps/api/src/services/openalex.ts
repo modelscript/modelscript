@@ -6,6 +6,8 @@ import readline from "node:readline";
 import { Readable } from "node:stream";
 import zlib from "node:zlib";
 import type { LibraryDatabase } from "../database.js";
+import { safePublicFetch } from "../util/ssrf.js";
+import { isStrictAirgapEnv } from "../util/tier-presets.js";
 
 export interface ScholarlyAuthor {
   name: string;
@@ -531,7 +533,7 @@ const OPENALEX_USER_AGENT = "ModelScript-ModelScript/1.0 (https://modelscript.ne
  * Live `api.openalex.org` calls are only enabled if `OPENALEX_USE_API=true` or `OPENALEX_API_KEY` is set.
  */
 export function isOnlineOpenAlexAllowed(): boolean {
-  if (process.env["AIRGAP_MODE"] === "true" || process.env["STRICT_AIRGAP"] === "true") {
+  if (isStrictAirgapEnv() || process.env["AIRGAP_MODE"] === "true" || process.env["STRICT_AIRGAP"] === "true") {
     return false;
   }
   if (process.env["DISABLE_OPENALEX_NETWORK"] === "true" || process.env["OPENALEX_LIVE_FETCH"] === "0") {
@@ -574,7 +576,7 @@ export async function fetchOpenAlexWorksLive(params: {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch(url.toString(), {
+    const resp = await safePublicFetch(url.toString(), {
       headers: {
         Accept: "application/json",
         "User-Agent": OPENALEX_USER_AGENT,
@@ -616,7 +618,7 @@ export async function fetchSingleOpenAlexWorkLive(urn: string): Promise<Scholarl
     const url = `https://api.openalex.org/works/${encodeURIComponent(pathSegment)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
-    const resp = await fetch(url, {
+    const resp = await safePublicFetch(url, {
       headers: {
         Accept: "application/json",
         "User-Agent": OPENALEX_USER_AGENT,
@@ -1563,22 +1565,55 @@ export interface OpenAlexSnapshotIngestResult {
   sampleUrns: string[];
 }
 
+const ALLOWED_OPENALEX_S3_ORIGIN = "https://openalex.s3.amazonaws.com";
+
 /**
  * Converts an `s3://openalex/data/...` URI or relative `data/...` path into a direct
  * anonymous HTTPS URL on the public OpenAlex S3 bucket (`https://openalex.s3.amazonaws.com/data/...`).
+ * Strictly restricts all HTTP/HTTPS targets to `https://openalex.s3.amazonaws.com/`.
  */
 export function s3UriToHttpsUrl(s3UriOrPath: string): string {
   const clean = String(s3UriOrPath || "").trim();
   if (!clean) return "";
+
   if (clean.startsWith("https://") || clean.startsWith("http://")) {
-    return clean;
+    let parsed: URL;
+    try {
+      parsed = new URL(clean);
+    } catch {
+      throw new Error(`Invalid OpenAlex S3 URL: ${clean}`);
+    }
+    if (parsed.origin !== ALLOWED_OPENALEX_S3_ORIGIN) {
+      throw new Error(`Forbidden OpenAlex S3 URL origin '${parsed.origin}': must be ${ALLOWED_OPENALEX_S3_ORIGIN}`);
+    }
+    return parsed.href;
   }
-  if (clean.startsWith("s3://openalex/")) {
-    const rel = clean.slice("s3://openalex/".length);
-    return `${OPENALEX_S3_HTTPS_BASE.replace(/\/$/, "")}/${rel}`;
+
+  if (clean.startsWith("s3://")) {
+    if (!clean.startsWith("s3://openalex/")) {
+      throw new Error(`Forbidden OpenAlex S3 bucket URI: must start with s3://openalex/`);
+    }
+    const rel = clean.slice("s3://openalex/".length).replace(/^\/+/, "");
+    if (!rel || rel.includes("..")) {
+      throw new Error(`Invalid OpenAlex S3 path: ${clean}`);
+    }
+    const built = new URL(`${ALLOWED_OPENALEX_S3_ORIGIN}/${rel}`);
+    if (built.origin !== ALLOWED_OPENALEX_S3_ORIGIN) {
+      throw new Error(`Invalid OpenAlex S3 URL: ${clean}`);
+    }
+    return built.href;
   }
+
   const rel = clean.replace(/^\/+/, "");
-  return `${OPENALEX_S3_HTTPS_BASE.replace(/\/$/, "")}/${rel.startsWith("data/") ? rel : `data/${rel}`}`;
+  if (rel.includes("..")) {
+    throw new Error(`Invalid OpenAlex S3 relative path: ${clean}`);
+  }
+  const normalizedRel = rel.startsWith("data/") ? rel : `data/${rel}`;
+  const built = new URL(`${ALLOWED_OPENALEX_S3_ORIGIN}/${normalizedRel}`);
+  if (built.origin !== ALLOWED_OPENALEX_S3_ORIGIN) {
+    throw new Error(`Invalid OpenAlex S3 URL: ${clean}`);
+  }
+  return built.href;
 }
 
 export interface RawOpenAlexManifestEntry {
@@ -1685,7 +1720,7 @@ export async function fetchOpenAlexS3Manifest(
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const resp = await fetch(manifestUrl, {
+      const resp = await safePublicFetch(manifestUrl, {
         headers: {
           Accept: "application/json",
           "User-Agent": OPENALEX_USER_AGENT,
@@ -1924,7 +1959,7 @@ export async function downloadAndCacheOpenAlexFile(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const resp = await fetch(httpsUrl, {
+    const resp = await safePublicFetch(httpsUrl, {
       headers: {
         "User-Agent": OPENALEX_USER_AGENT,
       },
@@ -2192,6 +2227,10 @@ export async function ingestOpenAlexFromS3OrFile(
 
   if (options.s3PartitionUrl) {
     const s3Url = options.s3PartitionUrl;
+    const validatedHttpsUrl = s3UriToHttpsUrl(s3Url);
+    if (!validatedHttpsUrl.startsWith(`${ALLOWED_OPENALEX_S3_ORIGIN}/`)) {
+      throw new Error(`Invalid S3 partition URL: ${s3Url}`);
+    }
     const cacheDir = options.cacheDir || getOpenAlexCacheDirectory(database);
     const useCache = options.useCache !== false;
 
@@ -2226,26 +2265,22 @@ export async function ingestOpenAlexFromS3OrFile(
       }
     }
 
-    const httpsUrl = s3UriToHttpsUrl(s3Url);
-    if (!httpsUrl.startsWith("https://") && !httpsUrl.startsWith("http://")) {
-      throw new Error(`Invalid S3 partition URL: ${s3Url}`);
-    }
     const controller = new AbortController();
-    const resp = await fetch(httpsUrl, {
+    const resp = await safePublicFetch(validatedHttpsUrl, {
       headers: {
         "User-Agent": OPENALEX_USER_AGENT,
       },
       signal: controller.signal,
     });
     if (!resp.ok || !resp.body) {
-      throw new Error(`Failed to stream S3 partition ${httpsUrl}: HTTP ${resp.status}`);
+      throw new Error(`Failed to stream S3 partition ${validatedHttpsUrl}: HTTP ${resp.status}`);
     }
     const nodeStream = Readable.fromWeb(resp.body as Parameters<typeof Readable.fromWeb>[0]);
-    const isGzipped = httpsUrl.endsWith(".gz");
+    const isGzipped = validatedHttpsUrl.endsWith(".gz");
     return ingestOpenAlexJsonlStream(nodeStream, database, {
       ...options,
       isGzipped,
-      sourceLabel: httpsUrl,
+      sourceLabel: validatedHttpsUrl,
       partitionUrl: options.partitionUrl || options.s3PartitionUrl,
       onAbortStream: () => controller.abort(),
     });

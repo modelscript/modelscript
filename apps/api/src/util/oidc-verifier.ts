@@ -229,7 +229,10 @@ export async function verifyOidcToken(token: string, options?: OidcVerifyOptions
 
   // 1. Validate Expiration & Timestamps
   const now = Math.floor(Date.now() / 1000);
-  if (typeof payload["exp"] === "number" && payload["exp"] < now) {
+  if (typeof payload["exp"] !== "number" || !Number.isFinite(payload["exp"])) {
+    return { valid: false, error: "OIDC token missing 'exp' claim" };
+  }
+  if (payload["exp"] < now) {
     return { valid: false, error: `OIDC token has expired (exp: ${payload["exp"]}, now: ${now})` };
   }
   if (typeof payload["nbf"] === "number" && payload["nbf"] > now + 60) {
@@ -243,7 +246,6 @@ export async function verifyOidcToken(token: string, options?: OidcVerifyOptions
   }
 
   const isTestEnv = process.env["NODE_ENV"] === "test";
-  const isProdEnv = process.env["NODE_ENV"] === "production";
   const allowedIssuers = options?.allowedIssuers ?? getDefaultAllowedIssuers();
 
   let parsedIssuerUrl: URL | null = null;
@@ -262,7 +264,7 @@ export async function verifyOidcToken(token: string, options?: OidcVerifyOptions
       (parsedIssuerUrl !== null && isTrustedCircleCiIssuer(parsedIssuerUrl) && allowed === "https://oidc.circleci.com"),
   );
 
-  if (!isAllowedIssuer && (isProdEnv || !isTestEnv)) {
+  if (!isAllowedIssuer) {
     return { valid: false, error: `OIDC token issuer '${issuer}' is not in the trusted issuer registry` };
   }
 
@@ -287,8 +289,8 @@ export async function verifyOidcToken(token: string, options?: OidcVerifyOptions
 
   let signatureVerified = false;
 
-  // Check in-memory registered test keys strictly in non-production environments
-  if (!isProdEnv && kid && testPublicKeyRegistry.has(kid)) {
+  // Check in-memory registered test keys strictly in NODE_ENV === 'test'
+  if (isTestEnv && kid && testPublicKeyRegistry.has(kid)) {
     const testKey = testPublicKeyRegistry.get(kid)!;
     try {
       const verifier = crypto.createVerify("RSA-SHA256");
@@ -297,7 +299,7 @@ export async function verifyOidcToken(token: string, options?: OidcVerifyOptions
     } catch {
       signatureVerified = false;
     }
-  } else if (!isProdEnv && testPublicKeyRegistry.has(issuer)) {
+  } else if (isTestEnv && testPublicKeyRegistry.has(issuer)) {
     const testKey = testPublicKeyRegistry.get(issuer)!;
     try {
       const verifier = crypto.createVerify("RSA-SHA256");
@@ -438,20 +440,20 @@ export function verifyOidcPackageAuthorization(
   const repoOwner = (attestation.repositoryOwner || repoParts[0] || "").toLowerCase();
   const repoName = (repoParts[1] || "").toLowerCase();
 
-  // 1. Database linked repo or registered owner/collaborator verification (authoritative)
+  // 1. Database explicit repository linkage verification (matching provider + repo)
   if (database) {
-    const linked = database.getLinkedRepoById(attestation.repository);
-    if (linked) {
+    const linkedRows = database.db
+      ? (database.db
+          .prepare(
+            `SELECT user_id, provider FROM linked_repos
+             WHERE LOWER(namespace || '/' || project) = LOWER(?)
+               AND LOWER(provider) = LOWER(?)
+             ORDER BY id ASC`,
+          )
+          .all(attestation.repository, attestation.provider) as Array<{ user_id: number; provider: string }>)
+      : [];
+    for (const linked of linkedRows) {
       const allowed = database.canUserPublishPackage(packageName, linked.user_id);
-      if (allowed.allowed) {
-        return { authorized: true };
-      }
-    }
-
-    // Check if user with repoOwner username is collaborator/owner
-    const ownerUser = database.getUserByUsername(repoOwner);
-    if (ownerUser) {
-      const allowed = database.canUserPublishPackage(packageName, ownerUser.id);
       if (allowed.allowed) {
         return { authorized: true };
       }
@@ -459,10 +461,13 @@ export function verifyOidcPackageAuthorization(
   }
 
   // 2. Scoped exact-namespace bootstrap: `@scope/name` matches `scope/name` repository only if
-  // the package has not yet been registered in the database (existing packages require DB ACL check above)
+  // neither the package nor a claiming user/organization exists in the database
   if (isScoped && repoOwner === scope.toLowerCase() && repoName === baseName.toLowerCase()) {
+    const scopeLower = scope.toLowerCase();
     const existingPkg = database?.getPackage(packageName);
-    if (!existingPkg) {
+    const claimingUser = database?.getUserByUsername(scopeLower);
+    const claimingOrg = database?.getOrganizationBySlug(scopeLower);
+    if (!existingPkg && !claimingUser && !claimingOrg) {
       return { authorized: true };
     }
   }

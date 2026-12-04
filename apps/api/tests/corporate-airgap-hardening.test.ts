@@ -262,7 +262,12 @@ describe("Corporate Air-Gapped Tier Security Hardening vs Flagship & Federated T
         .send({ code: "model Relay end Relay;", dialect: "modelica", title: "Relay" });
       assert.equal(authModelScript.status, 201);
 
-      const getModelScript = await request(corpApp).get(`/api/v1/editor-snippets/${authModelScript.body.id}`);
+      const unauthGetModelScript = await request(corpApp).get(`/api/v1/editor-snippets/${authModelScript.body.id}`);
+      assert.equal(unauthGetModelScript.status, 401);
+
+      const getModelScript = await request(corpApp)
+        .get(`/api/v1/editor-snippets/${authModelScript.body.id}`)
+        .set("Authorization", `Bearer ${corpToken}`);
       assert.equal(getModelScript.status, 200);
       assert.equal(getModelScript.headers["cache-control"], "private, no-store");
 

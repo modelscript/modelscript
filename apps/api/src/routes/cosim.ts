@@ -100,6 +100,14 @@ export function getCosimSessionForHistorian(sessionId: string): {
   };
 }
 
+export function getCosimSessionOwnerForHistorian(sessionId: string): number | undefined {
+  return cosimSessionOwners.get(sessionId);
+}
+
+function isAdminUser(user: express.Request["user"] | undefined): boolean {
+  return Boolean(user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"));
+}
+
 /**
  * Create the co-simulation router.
  * @param mqttClient         Optional MQTT client (null in environments without MQTT broker)
@@ -114,8 +122,8 @@ export function cosimRouter(
   const router = express.Router();
 
   const requireCosimAuthInProd: express.RequestHandler = (req, res, next) => {
-    if (process.env["NODE_ENV"] === "production") {
-      const user = (req as express.Request & { user?: { id?: number | undefined } | undefined }).user;
+    if (process.env["NODE_ENV"] !== "test") {
+      const user = req.user;
       if (!user?.id) {
         res.status(401).json({ error: "Authentication required" });
         return;
@@ -126,11 +134,19 @@ export function cosimRouter(
 
   function checkSessionOwnership(req: express.Request, res: express.Response, sessionId: string): boolean {
     const ownerId = cosimSessionOwners.get(sessionId);
-    if (ownerId === undefined) return true;
-    const user = (
-      req as express.Request & { user?: { id?: number | undefined; isAdmin?: boolean | undefined } | undefined }
-    ).user;
-    if (!user?.id || (user.id !== ownerId && !user.isAdmin)) {
+    const user = req.user;
+    if (ownerId === undefined) {
+      if (process.env["NODE_ENV"] !== "test" && !isAdminUser(user)) {
+        res
+          .status(403)
+          .json({
+            error: "Forbidden: only the session owner or an administrator can access this co-simulation session",
+          });
+        return false;
+      }
+      return true;
+    }
+    if (!user?.id || (user.id !== ownerId && !isAdminUser(user))) {
       res
         .status(403)
         .json({ error: "Forbidden: only the session owner or an administrator can modify this co-simulation session" });
@@ -290,6 +306,8 @@ export function cosimRouter(
       path: "/sessions",
       summary: "List active co-simulation sessions",
       tags: ["cosim"],
+      security: AUTH_SECURITY,
+      middleware: [optionalAuth, requireCosimAuthInProd],
       responses: {
         200: {
           description: "Active co-simulation sessions",
@@ -306,19 +324,33 @@ export function cosimRouter(
         },
       },
     },
-    ({ send }) => {
+    ({ req, send }) => {
       pruneExpiredCosimSessions();
-      const sessions = sessionManager.listSessions().map((s) => s.toJSON());
+      const reqUser = req.user;
+      const isAdmin = isAdminUser(reqUser);
+      const sessions = sessionManager
+        .listSessions()
+        .filter((s) => {
+          if (isAdmin) return true;
+          const ownerId = cosimSessionOwners.get(s.sessionId);
+          if (reqUser?.id) {
+            return ownerId === reqUser.id;
+          }
+          return ownerId === undefined;
+        })
+        .map((s) => s.toJSON());
       send(200, { sessions });
     },
   );
 
   // GET /api/v1/cosim/sessions/:id — Get session status
-  router.get("/sessions/:id", (req, res) => {
-    const session = sessionManager.getSession(req.params["id"] ?? "");
+  router.get("/sessions/:id", optionalAuth, requireCosimAuthInProd, (req, res) => {
+    const sessionId = String(req.params["id"] ?? "");
+    const session = sessionManager.getSession(sessionId);
     if (!session) {
       return res.status(404).json({ error: "Session not found" });
     }
+    if (!checkSessionOwnership(req, res, sessionId)) return;
     res.json(session.toJSON());
     return;
   });
@@ -361,11 +393,13 @@ export function cosimRouter(
   });
 
   // GET /api/v1/cosim/sessions/:id/participants — List session participants
-  router.get("/sessions/:id/participants", (req, res) => {
-    const session = sessionManager.getSession(String(req.params["id"] ?? ""));
+  router.get("/sessions/:id/participants", optionalAuth, requireCosimAuthInProd, (req, res) => {
+    const sessionId = String(req.params["id"] ?? "");
+    const session = sessionManager.getSession(sessionId);
     if (!session) {
       return res.status(404).json({ error: "Session not found" });
     }
+    if (!checkSessionOwnership(req, res, sessionId)) return;
 
     const participants = Array.from(session.participants.values()).map((p) => ({
       id: p.id,

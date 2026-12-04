@@ -15,6 +15,8 @@ import { registerTypedRoute } from "../middleware/typed-route.js";
 import type { LibraryStorage } from "../storage.js";
 import { publicErrorMessage } from "../util/http-error.js";
 import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
+import { safePublicFetch } from "../util/ssrf.js";
+import { isStrictAirgapEnv } from "../util/tier-presets.js";
 
 function isModelScriptAuthHeader(authHeader: string): boolean {
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -279,7 +281,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
       }
 
       const gitlabToken = process.env["GITLAB_TOKEN"] || "";
-      if (process.env["AIRGAP_ENFORCED"] === "true" || process.env["ENTERPRISE_APPLIANCE"] === "true" || !gitlabToken) {
+      if (isStrictAirgapEnv() || !gitlabToken) {
         return res.status(404).json({ error: "Package not found" });
       }
 
@@ -313,7 +315,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
         headers,
       };
 
-      const response = await fetch(targetUrl, fetchOptions);
+      const response = await safePublicFetch(targetUrl, fetchOptions);
 
       // Copy status
       res.status(response.status);

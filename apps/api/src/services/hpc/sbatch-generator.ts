@@ -233,24 +233,34 @@ export function generateSbatchScript(spec: HpcJobSpec, stagingManifest?: JobStag
   lines.push("");
   lines.push("# --- Execution Command ---");
 
-  const safeCommand = quoteShellArg(spec.command);
+  const cleanCommand = String(spec.command || "")
+    .replace(/\0/g, "")
+    .trim();
+  if (!cleanCommand || cleanCommand.startsWith("-")) {
+    throw new Error("Invalid HPC command: must be non-empty and must not start with '-'");
+  }
+  const safeCommand = quoteShellArg(cleanCommand);
   const fullArgs = spec.args.map((a) => quoteShellArg(String(a))).join(" ");
   let baseCmd = fullArgs ? `${safeCommand} ${fullArgs}` : safeCommand;
 
   // Wrap in Apptainer / Singularity if specified
   if (spec.apptainerImage) {
+    const cleanImage = String(spec.apptainerImage).replace(/\0/g, "").trim();
+    if (!cleanImage || cleanImage.startsWith("-")) {
+      throw new Error("Invalid apptainerImage: must be non-empty and must not start with '-'");
+    }
     const gpuFlag = r.gpus && r.gpus > 0 ? " --nv" : "";
     const netFlag = networkIsolation ? " --net --network none" : "";
-    const safeImage = quoteShellArg(spec.apptainerImage);
+    const safeImage = quoteShellArg(cleanImage);
     baseCmd = `apptainer exec${gpuFlag}${netFlag} ${safeImage} ${baseCmd}`;
   } else if (networkIsolation) {
     // Native network namespace isolation (zero-egress sandbox)
-    baseCmd = `unshare -n -r ${baseCmd}`;
+    baseCmd = `unshare -n -r -- ${baseCmd}`;
   }
 
   // Wrap in srun for parallel MPI collective execution
   if (tasksPerNode > 1 || nodes > 1) {
-    lines.push(`srun ${baseCmd}`);
+    lines.push(`srun -- ${baseCmd}`);
   } else {
     lines.push(baseCmd);
   }

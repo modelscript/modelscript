@@ -242,7 +242,7 @@ export class ParserService {
         );
       }
       if ((norm === "sysml2" || norm === "sysml") && resolvedParser) {
-        void import("@modelscript/sysml2")
+        void import("@modelscript/sysml2/cst-utils")
           .then((sysmlMod) => {
             if (typeof sysmlMod.registerSysmlWasmParser === "function") {
               sysmlMod.registerSysmlWasmParser(

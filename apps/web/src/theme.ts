@@ -34,6 +34,67 @@ export function getStoredThemeOverride(): Theme | null {
   return null;
 }
 
+/** Returns true when the current route is an embedded iframe surface where URL theme should not clobber stored prefs. */
+export function isEmbedRoute(pathname?: string, search?: string): boolean {
+  const path = pathname ?? (typeof window !== "undefined" ? window.location.pathname : "");
+  const qs = search ?? (typeof window !== "undefined" ? window.location.search : "");
+  return /^\/embed(\/|$)/.test(path) || /[?&]embed=(?:1|true)\b/i.test(qs);
+}
+
+/** Parses an explicit `?theme=light|dark` query parameter override (case-insensitive). */
+export function getUrlThemeOverride(search?: string): Theme | null {
+  try {
+    const qs = search ?? (typeof window !== "undefined" ? window.location.search : "");
+    if (!qs) return null;
+    const queryOnly = qs.split("#")[0] ?? "";
+    if (!queryOnly) return null;
+    const raw = new URLSearchParams(queryOnly).get("theme");
+    if (!raw) return null;
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === "light" || normalized === "dark") {
+      return normalized;
+    }
+  } catch {
+    // Ignore URL parse errors
+  }
+  return null;
+}
+
+/**
+ * Resolves the initial theme override with precedence:
+ * `?theme=light|dark` > `localStorage["ms-theme"]` > `null` (system preference).
+ */
+export function resolveInitialThemeOverride(): Theme | null {
+  const urlTheme = getUrlThemeOverride();
+  if (urlTheme) {
+    if (!isEmbedRoute()) {
+      try {
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(STORAGE_KEY, urlTheme);
+        }
+      } catch {
+        // Ignore storage write errors
+      }
+    }
+    return urlTheme;
+  }
+  return getStoredThemeOverride();
+}
+
+function stripThemeQueryParam(): void {
+  try {
+    if (typeof window === "undefined" || !window.location.search) return;
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has("theme")) return;
+    params.delete("theme");
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    window.history?.replaceState?.(window.history.state, "", nextUrl);
+  } catch {
+    // Ignore history API errors
+  }
+}
+
 const ThemeContext = createContext<ThemeContextValue>({
   theme: "dark",
   toggleTheme: () => {},
@@ -110,7 +171,7 @@ export function applyThemeToDom(nextTheme: Theme): void {
 }
 
 export function ThemeContextProvider({ children }: { children: React.ReactNode }) {
-  const [themeOverride, setThemeOverride] = useState<Theme | null>(() => getStoredThemeOverride());
+  const [themeOverride, setThemeOverride] = useState<Theme | null>(() => resolveInitialThemeOverride());
   const [systemTheme, setSystemTheme] = useState<Theme>(() => getSystemPreferredTheme());
 
   const theme: Theme = themeOverride ?? systemTheme;
@@ -186,6 +247,7 @@ export function ThemeContextProvider({ children }: { children: React.ReactNode }
     } catch {
       // Ignore storage write errors
     }
+    stripThemeQueryParam();
     setThemeOverride(newTheme);
   }, []);
 
@@ -197,6 +259,7 @@ export function ThemeContextProvider({ children }: { children: React.ReactNode }
     } catch {
       // Ignore storage write errors
     }
+    stripThemeQueryParam();
     const targetTheme = getSystemPreferredTheme();
     if (typeof document !== "undefined") {
       const root = document.documentElement;

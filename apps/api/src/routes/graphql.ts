@@ -3,6 +3,7 @@
 import type { Request, Router } from "express";
 import { Router as createRouter } from "express";
 import {
+  GraphQLError,
   GraphQLList,
   GraphQLNonNull,
   GraphQLObjectType,
@@ -12,8 +13,19 @@ import {
   parse,
   type FragmentDefinitionNode,
   type SelectionSetNode,
+  type ValidationRule,
 } from "graphql";
 import { createHandler } from "graphql-http/lib/use/express";
+
+const NoIntrospectionRule: ValidationRule = (context) => ({
+  Field(node) {
+    if (node.name.value === "__schema" || node.name.value === "__type") {
+      context.reportError(
+        new GraphQLError(`GraphQL introspection is disabled in production (${node.name.value})`, { nodes: node }),
+      );
+    }
+  },
+});
 
 import type { LibraryDatabase } from "../database.js";
 
@@ -125,6 +137,8 @@ export function graphqlRouter(database: LibraryDatabase): Router {
   const router = createRouter();
   const handler = createHandler<GraphQLContext>({
     schema: librarySchema,
+    validationRules: (_req, _args, specifiedRules) =>
+      process.env["NODE_ENV"] === "production" ? [...specifiedRules, NoIntrospectionRule] : specifiedRules,
     context: (req) =>
       ((req as unknown as { raw?: RequestWithGqlContext }).raw ?? (req as unknown as RequestWithGqlContext))
         .__gqlContext as GraphQLContext,

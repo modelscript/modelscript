@@ -65,12 +65,14 @@ export function canvasRouter(manager: CanvasRoomManager = defaultCanvasRoomManag
     }
     const isAdmin =
       req.user?.role === "admin" || req.user?.accountType === "admin" || req.user?.account_type === "admin";
-    const ownerId = manager.getBoardOwner(boardId);
-    if (ownerId !== undefined && req.user?.id !== ownerId && !isAdmin) {
-      res.status(403).json({ error: "Forbidden: only the board owner or an admin can update this canvas board." });
+    const existingBoard = manager.getBoard(boardId);
+    if (existingBoard && !manager.canUserWriteBoard(boardId, req.user?.id, isAdmin)) {
+      res.status(403).json({
+        error: "Forbidden: only the board owner, an authorized collaborator, or an admin can update this canvas board.",
+      });
       return;
     }
-    const result = manager.replaceBoard(boardId, req.body);
+    const result = manager.replaceBoard(boardId, req.body, { ownerId: req.user?.id });
     if (!result.ok) {
       res.status(400).json({ error: "Invalid .mscanvas document", details: result.errors });
       return;

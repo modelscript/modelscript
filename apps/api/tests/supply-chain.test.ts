@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express from "express";
+import jwt from "jsonwebtoken";
 import assert from "node:assert";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
+import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
 import { supplyChainRouter } from "../src/routes/supply-chain.js";
 import { DigiKeyConnector } from "../src/services/supply-chain/digikey-connector.js";
 import { MouserConnector } from "../src/services/supply-chain/mouser-connector.js";
@@ -109,6 +115,16 @@ describe("Hybrid Multi-Tier Supply Chain & Sourcing Service", () => {
   });
 
   it("handles REST API requests for BOM scrubbing and part search", async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "supply-chain-route-test-"));
+    const db = new LibraryDatabase(tmpDir);
+    setAuthDatabase(db);
+    const user = db.createUser("scm_user", "scm@modelscript.test", "hash_pw", "SCM User");
+    const authToken = jwt.sign(
+      { id: user.id, username: user.username, email: user.email, accountType: user.account_type },
+      JWT_SECRET,
+      { expiresIn: "1h" },
+    );
+
     const orchestrator = new SupplyChainOrchestrator({
       nexarConnector: new NexarConnector({ mockMode: true }),
       digiKeyConnector: new DigiKeyConnector({ mockMode: true }),
@@ -116,6 +132,7 @@ describe("Hybrid Multi-Tier Supply Chain & Sourcing Service", () => {
     });
 
     const app = express();
+    app.locals["database"] = db;
     app.use(express.json());
     app.use("/api/v1/supply-chain", supplyChainRouter(orchestrator));
 
@@ -125,8 +142,20 @@ describe("Hybrid Multi-Tier Supply Chain & Sourcing Service", () => {
     const baseUrl = `http://127.0.0.1:${port}/api/v1/supply-chain`;
 
     try {
+      // Unauthenticated requests must be rejected with 401
+      const unauthPart = await fetch(`${baseUrl}/part/STM32H743IIT6`);
+      assert.strictEqual(unauthPart.status, 401);
+      const unauthScrub = await fetch(`${baseUrl}/scrub-bom`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ components: [{ refDes: "U1", mpn: "STM32H743IIT6" }] }),
+      });
+      assert.strictEqual(unauthScrub.status, 401);
+
       // 1. GET /part/:mpn
-      const partRes = await fetch(`${baseUrl}/part/STM32H743IIT6`);
+      const partRes = await fetch(`${baseUrl}/part/STM32H743IIT6`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
       assert.strictEqual(partRes.status, 200);
       const partData = (await partRes.json()) as any;
       assert.strictEqual(partData.mpn, "STM32H743IIT6");
@@ -135,7 +164,7 @@ describe("Hybrid Multi-Tier Supply Chain & Sourcing Service", () => {
       // 2. POST /scrub-bom
       const scrubRes = await fetch(`${baseUrl}/scrub-bom`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({
           components: [
             { refDes: "U1", mpn: "STM32H743IIT6" },
@@ -150,8 +179,26 @@ describe("Hybrid Multi-Tier Supply Chain & Sourcing Service", () => {
       assert.strictEqual(scrubData.targetBuildQuantity, 500);
       assert.strictEqual(scrubData.uniqueParts, 2);
       assert(typeof scrubData.overallHealthScore === "number");
+
+      // 3. Reject > 100 components
+      const oversizedComponents = Array.from({ length: 101 }, (_, i) => ({
+        refDes: `R${i + 1}`,
+        mpn: "RC0603FR-0710KL",
+      }));
+      const oversizedRes = await fetch(`${baseUrl}/scrub-bom`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
+        body: JSON.stringify({ components: oversizedComponents, targetQuantity: 10 }),
+      });
+      assert.strictEqual(oversizedRes.status, 400);
     } finally {
       server.close();
+      try {
+        db.db.close();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      } catch {
+        // ignore cleanup error
+      }
     }
   });
 });

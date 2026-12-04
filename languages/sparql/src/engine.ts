@@ -122,6 +122,47 @@ export interface SparqlExecutionOptions {
   disallowService?: boolean | undefined;
   /** Maximum number of SELECT bindings returned (default: 50000). */
   maxBindings?: number | undefined;
+  /** Maximum wall-clock execution budget in milliseconds (default: 5000; 0 disables). */
+  maxExecutionMs?: number | undefined;
+  /** Maximum evaluation steps before aborting (default: 1000000; 0 disables). */
+  maxSteps?: number | undefined;
+}
+
+/**
+ * Thrown when SPARQL query execution exceeds its configured wall-clock or step budget.
+ */
+export class SparqlTimeoutError extends Error {
+  readonly code = "SPARQL_TIMEOUT";
+  constructor(message: string) {
+    super(message);
+    this.name = "SparqlTimeoutError";
+  }
+}
+
+interface SparqlExecutionBudget {
+  check(stepCost?: number): void;
+}
+
+function createExecutionBudget(startMs: number, options: SparqlExecutionOptions): SparqlExecutionBudget {
+  const maxExecutionMs = options.maxExecutionMs === undefined ? 5000 : options.maxExecutionMs;
+  const maxSteps = options.maxSteps === undefined ? 1_000_000 : options.maxSteps;
+  let steps = 0;
+  let nextTimeCheck = 0;
+
+  return {
+    check(stepCost = 1): void {
+      steps += stepCost;
+      if (maxSteps > 0 && steps > maxSteps) {
+        throw new SparqlTimeoutError(`SPARQL query exceeded maximum evaluation step budget (${maxSteps})`);
+      }
+      if (maxExecutionMs > 0 && steps >= nextTimeCheck) {
+        nextTimeCheck = steps + 64;
+        if (performance.now() - startMs > maxExecutionMs) {
+          throw new SparqlTimeoutError(`SPARQL query exceeded execution time budget (${maxExecutionMs}ms)`);
+        }
+      }
+    },
+  };
 }
 
 const XSD_NS = "http://www.w3.org/2001/XMLSchema#";
@@ -831,26 +872,30 @@ function evalPathPairs(
   boundSubj: Exclude<SparqlTerm, { termType: "Variable" }> | null,
   boundObj: Exclude<SparqlTerm, { termType: "Variable" }> | null,
   graph: { termType: "NamedNode"; value: string } | null,
+  budget?: SparqlExecutionBudget,
 ): Array<[Exclude<SparqlTerm, { termType: "Variable" }>, Exclude<SparqlTerm, { termType: "Variable" }>]> {
+  budget?.check();
   switch (path.kind) {
     case "iri": {
       const pred: { termType: "NamedNode"; value: string } = { termType: "NamedNode", value: path.iri };
       const out: Array<[Exclude<SparqlTerm, { termType: "Variable" }>, Exclude<SparqlTerm, { termType: "Variable" }>]> =
         [];
       for (const q of source.match(boundSubj, pred, boundObj, graph)) {
+        budget?.check();
         out.push([q.subject, q.object]);
       }
       return out;
     }
     case "inverse": {
-      return evalPathPairs(path.path, source, boundObj, boundSubj, graph).map(([s, o]) => [o, s]);
+      return evalPathPairs(path.path, source, boundObj, boundSubj, graph, budget).map(([s, o]) => [o, s]);
     }
     case "alternation": {
       const seen = new Set<string>();
       const out: Array<[Exclude<SparqlTerm, { termType: "Variable" }>, Exclude<SparqlTerm, { termType: "Variable" }>]> =
         [];
       for (const b of path.branches) {
-        for (const pair of evalPathPairs(b, source, boundSubj, boundObj, graph)) {
+        for (const pair of evalPathPairs(b, source, boundSubj, boundObj, graph, budget)) {
+          budget?.check();
           const k = `${termKey(pair[0])}\0${termKey(pair[1])}`;
           if (!seen.has(k)) {
             seen.add(k);
@@ -862,7 +907,7 @@ function evalPathPairs(
     }
     case "sequence": {
       if (path.steps.length === 0) return [];
-      let curr = evalPathPairs(path.steps[0]!, source, boundSubj, null, graph);
+      let curr = evalPathPairs(path.steps[0]!, source, boundSubj, null, graph, budget);
       for (let i = 1; i < path.steps.length; i++) {
         const step = path.steps[i]!;
         const isLast = i === path.steps.length - 1;
@@ -871,7 +916,9 @@ function evalPathPairs(
         > = [];
         const seen = new Set<string>();
         for (const [start, mid] of curr) {
-          for (const [, end] of evalPathPairs(step, source, mid, isLast ? boundObj : null, graph)) {
+          budget?.check();
+          for (const [, end] of evalPathPairs(step, source, mid, isLast ? boundObj : null, graph, budget)) {
+            budget?.check();
             const k = `${termKey(start)}\0${termKey(end)}`;
             if (!seen.has(k)) {
               seen.add(k);
@@ -895,7 +942,8 @@ function evalPathPairs(
         seen.add(`${termKey(boundObj)}\0${termKey(boundObj)}`);
         out.push([boundObj, boundObj]);
       }
-      for (const pair of evalPathPairs(path.path, source, boundSubj, boundObj, graph)) {
+      for (const pair of evalPathPairs(path.path, source, boundSubj, boundObj, graph, budget)) {
+        budget?.check();
         const k = `${termKey(pair[0])}\0${termKey(pair[1])}`;
         if (!seen.has(k)) {
           seen.add(k);
@@ -909,6 +957,7 @@ function evalPathPairs(
       const out: Array<[Exclude<SparqlTerm, { termType: "Variable" }>, Exclude<SparqlTerm, { termType: "Variable" }>]> =
         [];
       for (const q of source.match(boundSubj, null, boundObj, graph)) {
+        budget?.check();
         if (!excluded.has(q.predicate.value)) {
           out.push([q.subject, q.object]);
         }
@@ -923,7 +972,8 @@ function evalPathPairs(
         allStarts.push(boundSubj);
       } else {
         const seenStart = new Set<string>();
-        for (const [s] of evalPathPairs(path.path, source, null, null, graph)) {
+        for (const [s] of evalPathPairs(path.path, source, null, null, graph, budget)) {
+          budget?.check();
           const k = termKey(s);
           if (!seenStart.has(k)) {
             seenStart.add(k);
@@ -935,6 +985,7 @@ function evalPathPairs(
       const out: Array<[Exclude<SparqlTerm, { termType: "Variable" }>, Exclude<SparqlTerm, { termType: "Variable" }>]> =
         [];
       for (const start of allStarts) {
+        budget?.check();
         const visited = new Set<string>();
         const queue: Exclude<SparqlTerm, { termType: "Variable" }>[] = [start];
         if (includeZero) {
@@ -943,8 +994,10 @@ function evalPathPairs(
         }
         let head = 0;
         while (head < queue.length) {
+          budget?.check();
           const cur = queue[head++]!;
-          for (const [, nxt] of evalPathPairs(path.path, source, cur, null, graph)) {
+          for (const [, nxt] of evalPathPairs(path.path, source, cur, null, graph, budget)) {
+            budget?.check();
             const nk = termKey(nxt);
             if (!visited.has(nk)) {
               visited.add(nk);
@@ -964,14 +1017,17 @@ function evalTriplePattern(
   envs: SparqlBindingRow[],
   source: SparqlTripleSource,
   graph: { termType: "NamedNode"; value: string } | null,
+  budget?: SparqlExecutionBudget,
 ): SparqlBindingRow[] {
   const next: SparqlBindingRow[] = [];
   for (const env of envs) {
+    budget?.check();
     const sVal = resolveTermInEnv(pat.subject, env);
     const oVal = resolveTermInEnv(pat.object, env);
 
     if (pat.predicate.termType === "PropertyPath") {
-      for (const [s, o] of evalPathPairs(pat.predicate.path, source, sVal, oVal, graph)) {
+      for (const [s, o] of evalPathPairs(pat.predicate.path, source, sVal, oVal, graph, budget)) {
+        budget?.check();
         if (
           pat.subject.termType === "Variable" &&
           pat.object.termType === "Variable" &&
@@ -993,6 +1049,7 @@ function evalTriplePattern(
     if (pVal && pVal.termType !== "NamedNode") continue;
 
     for (const q of source.match(sVal, pNamed, oVal, graph)) {
+      budget?.check();
       if (
         pat.subject.termType === "Variable" &&
         pat.object.termType === "Variable" &&
@@ -1076,6 +1133,7 @@ function evalBgpLeapfrog(
   initialEnvs: SparqlBindingRow[],
   source: SparqlTripleSource,
   graph: { termType: "NamedNode"; value: string } | null,
+  budget?: SparqlExecutionBudget,
 ): SparqlBindingRow[] {
   const orderedVars = planBgpJoinOrder(triples, source, graph).map((entry) => entry.variable);
 
@@ -1113,6 +1171,7 @@ function evalBgpLeapfrog(
     };
 
     while (true) {
+      budget?.check();
       const listIdx = order[p]!;
       const arr = lists[listIdx]!;
       const curKey = arr[idxs[listIdx]!]!.key;
@@ -1136,6 +1195,7 @@ function evalBgpLeapfrog(
   const results: SparqlBindingRow[] = [];
 
   const search = (env: SparqlBindingRow, varIdx: number): void => {
+    budget?.check();
     // Check any fully bound patterns early (pruning)
     for (const tp of triples) {
       if (tp.predicate.termType === "PropertyPath") continue;
@@ -1180,6 +1240,7 @@ function evalBgpLeapfrog(
 
       const uniq = new Map<string, Exclude<SparqlTerm, { termType: "Variable" }>>();
       for (const q of source.match(sVal, pNamed, oVal, graph)) {
+        budget?.check();
         const cand = inS ? q.subject : inP ? q.predicate : q.object;
         if (inS && inO && !termsEqual(q.subject, q.object)) continue;
         if (inS && inP && !termsEqual(q.subject, q.predicate)) continue;
@@ -1195,11 +1256,13 @@ function evalBgpLeapfrog(
 
     const commonTerms = leapfrogIntersect(candidateLists);
     for (const term of commonTerms) {
+      budget?.check();
       search({ ...env, [vName]: term }, varIdx + 1);
     }
   };
 
   for (const env of initialEnvs) {
+    budget?.check();
     search(env, 0);
   }
   return results;
@@ -1211,7 +1274,9 @@ function evalGraphPattern(
   source: SparqlTripleSource,
   graph: { termType: "NamedNode"; value: string } | null,
   options: SparqlExecutionOptions,
+  budget?: SparqlExecutionBudget,
 ): SparqlBindingRow[] {
+  budget?.check();
   switch (pat.kind) {
     case "bgp": {
       if (pat.triples.length >= 2 && pat.triples.every((t) => t.predicate.termType !== "PropertyPath")) {
@@ -1224,27 +1289,29 @@ function evalGraphPattern(
             const joined: SparqlBindingRow[] = [];
             for (const l of envs) {
               for (const r of fast) {
+                budget?.check();
                 if (areCompatible(l, r)) joined.push({ ...l, ...r });
               }
             }
             return joined;
           }
         }
-        return evalBgpLeapfrog(pat.triples, envs, source, graph);
+        return evalBgpLeapfrog(pat.triples, envs, source, graph, budget);
       }
       let cur = envs;
       for (const tp of pat.triples) {
-        cur = evalTriplePattern(tp, cur, source, graph);
+        cur = evalTriplePattern(tp, cur, source, graph, budget);
         if (cur.length === 0) break;
       }
       return cur;
     }
     case "subselect": {
-      const subRes = executeSparqlAlgebra(pat.query, source, options);
+      const subRes = executeSparqlAlgebraInternal(pat.query, source, options, budget);
       if (subRes.queryType !== "SELECT") return envs;
       const out: SparqlBindingRow[] = [];
       for (const l of envs) {
         for (const r of subRes.bindings) {
+          budget?.check();
           if (areCompatible(l, r)) out.push({ ...l, ...r });
         }
       }
@@ -1331,11 +1398,13 @@ function evalGraphPattern(
               if (Number.isFinite(rng.min) || Number.isFinite(rng.max)) {
                 const next: SparqlBindingRow[] = [];
                 for (const env of cur) {
+                  budget?.check();
                   const sVal = resolveTermInEnv(tp.subject, env);
                   const oVal = resolveTermInEnv(tp.object, env);
                   if (oVal) {
                     // Already bound; defer to standard match
                     for (const q of source.match(sVal, tp.predicate, oVal, graph)) {
+                      budget?.check();
                       const row: SparqlBindingRow = { ...env };
                       if (tp.subject.termType === "Variable") row[tp.subject.value] = q.subject;
                       next.push(row);
@@ -1350,6 +1419,7 @@ function evalGraphPattern(
                       rng.maxInclusive,
                       graph,
                     )) {
+                      budget?.check();
                       const row: SparqlBindingRow = { ...env };
                       if (tp.subject.termType === "Variable") row[tp.subject.value] = q.subject;
                       row[tp.object.value] = q.object;
@@ -1365,10 +1435,10 @@ function evalGraphPattern(
             remaining.push(tp);
           }
           if (cur.length > 0 && remaining.length > 0) {
-            cur = evalGraphPattern({ kind: "bgp", triples: remaining }, cur, source, graph, options);
+            cur = evalGraphPattern({ kind: "bgp", triples: remaining }, cur, source, graph, options, budget);
           }
         } else {
-          cur = evalGraphPattern(sub, cur, source, graph, options);
+          cur = evalGraphPattern(sub, cur, source, graph, options, budget);
         }
         if (cur.length === 0 && sub.kind !== "optional") break;
       }
@@ -1377,7 +1447,8 @@ function evalGraphPattern(
     case "optional": {
       const out: SparqlBindingRow[] = [];
       for (const env of envs) {
-        const matched = evalGraphPattern(pat.pattern, [env], source, graph, options);
+        budget?.check();
+        const matched = evalGraphPattern(pat.pattern, [env], source, graph, options, budget);
         if (matched.length > 0) out.push(...matched);
         else out.push(env);
       }
@@ -1386,15 +1457,18 @@ function evalGraphPattern(
     case "union": {
       const out: SparqlBindingRow[] = [];
       for (const branch of pat.branches) {
-        out.push(...evalGraphPattern(branch, envs, source, graph, options));
+        budget?.check();
+        out.push(...evalGraphPattern(branch, envs, source, graph, options, budget));
       }
       return out;
     }
     case "minus": {
-      const rhs = evalGraphPattern(pat.pattern, [{}], source, graph, options);
+      const rhs = evalGraphPattern(pat.pattern, [{}], source, graph, options, budget);
       return envs.filter((l) => {
+        budget?.check();
         const lKeys = new Set(Object.keys(l));
         return !rhs.some((r) => {
+          budget?.check();
           const rKeys = Object.keys(r);
           const sharesVar = rKeys.some((k) => lKeys.has(k));
           return sharesVar && areCompatible(l, r);
@@ -1403,16 +1477,20 @@ function evalGraphPattern(
     }
     case "graph": {
       if (pat.graph.termType === "NamedNode") {
-        return evalGraphPattern(pat.pattern, envs, source, pat.graph, options);
+        return evalGraphPattern(pat.pattern, envs, source, pat.graph, options, budget);
       }
       // Variable named graph: `GRAPH ?g { ... }`
       const varName = pat.graph.value;
       const graphNodes: Array<{ termType: "NamedNode"; value: string }> = [];
       if (source.listGraphs) {
-        for (const g of source.listGraphs()) graphNodes.push(g);
+        for (const g of source.listGraphs()) {
+          budget?.check();
+          graphNodes.push(g);
+        }
       } else {
         const seenG = new Set<string>();
         for (const q of source.match(null, null, null, null)) {
+          budget?.check();
           if (q.graph && !seenG.has(q.graph.value)) {
             seenG.add(q.graph.value);
             graphNodes.push(q.graph);
@@ -1421,14 +1499,17 @@ function evalGraphPattern(
       }
       const out: SparqlBindingRow[] = [];
       for (const env of envs) {
+        budget?.check();
         const boundG = env[varName];
         if (boundG) {
           if (boundG.termType !== "NamedNode") continue;
-          out.push(...evalGraphPattern(pat.pattern, [env], source, boundG, options));
+          out.push(...evalGraphPattern(pat.pattern, [env], source, boundG, options, budget));
         } else {
           for (const g of graphNodes) {
-            const subRows = evalGraphPattern(pat.pattern, [env], source, g, options);
+            budget?.check();
+            const subRows = evalGraphPattern(pat.pattern, [env], source, g, options, budget);
             for (const r of subRows) {
+              budget?.check();
               out.push({ ...r, [varName]: g });
             }
           }
@@ -1443,10 +1524,14 @@ function evalGraphPattern(
       return pat.silent ? envs : [];
     }
     case "filter": {
-      return envs.filter((env) => effectiveBooleanValue(evalExpr(pat.expr, env)));
+      return envs.filter((env) => {
+        budget?.check();
+        return effectiveBooleanValue(evalExpr(pat.expr, env));
+      });
     }
     case "bind": {
       return envs.map((env) => {
+        budget?.check();
         const val = evalExpr(pat.expr, env);
         return val !== undefined ? { ...env, [pat.variable]: val } : env;
       });
@@ -1455,6 +1540,7 @@ function evalGraphPattern(
       const out: SparqlBindingRow[] = [];
       for (const env of envs) {
         for (const r of pat.rows) {
+          budget?.check();
           const cand: SparqlBindingRow = { ...env };
           let ok = true;
           for (let i = 0; i < pat.variables.length; i++) {
@@ -1496,13 +1582,25 @@ export function executeSparqlAlgebra(
   options: SparqlExecutionOptions = {},
 ): SparqlExecutionResult {
   const start = performance.now();
+  const budget = createExecutionBudget(start, options);
+  return executeSparqlAlgebraInternal(query, source, options, budget, start);
+}
+
+function executeSparqlAlgebraInternal(
+  query: SparqlQuery,
+  source: SparqlTripleSource,
+  options: SparqlExecutionOptions = {},
+  budget?: SparqlExecutionBudget,
+  start = performance.now(),
+): SparqlExecutionResult {
+  budget?.check();
   if (query.hasServiceClause && options.disallowService !== false) {
     throw new Error("Federated SPARQL SERVICE clauses are not permitted");
   }
 
-  let rows = evalGraphPattern(query.where, [{}], source, null, options);
+  let rows = evalGraphPattern(query.where, [{}], source, null, options, budget);
   if (query.trailingValues) {
-    rows = evalGraphPattern({ kind: "values", ...query.trailingValues }, rows, source, null, options);
+    rows = evalGraphPattern({ kind: "values", ...query.trailingValues }, rows, source, null, options, budget);
   }
 
   if (query.queryType === "ASK") {
@@ -1522,6 +1620,7 @@ export function executeSparqlAlgebra(
   if (needsAggregation) {
     const groups = new Map<string, { keyRow: SparqlBindingRow; rows: SparqlBindingRow[] }>();
     for (const r of rows) {
+      budget?.check();
       const keyParts: string[] = [];
       const keyRow: SparqlBindingRow = {};
       for (const gc of query.modifier.groupBy) {
@@ -1545,6 +1644,7 @@ export function executeSparqlAlgebra(
 
     const aggregatedRows: SparqlBindingRow[] = [];
     for (const { keyRow, rows: gRows } of groups.values()) {
+      budget?.check();
       const baseRow: SparqlBindingRow = { ...(gRows[0] ?? {}), ...keyRow };
       if (query.modifier.having.length > 0) {
         const ok = query.modifier.having.every((h) => effectiveBooleanValue(evalExpr(h, baseRow, gRows)));
@@ -1566,6 +1666,7 @@ export function executeSparqlAlgebra(
     rows = aggregatedRows;
   } else if (query.queryType === "SELECT" && !query.star && query.projections) {
     rows = rows.map((r) => {
+      budget?.check();
       const projRow: SparqlBindingRow = {};
       for (const p of query.projections!) {
         if (p.expr) {
@@ -1582,6 +1683,7 @@ export function executeSparqlAlgebra(
   // ORDER BY
   if (query.modifier.orderBy.length > 0) {
     rows = [...rows].sort((a, b) => {
+      budget?.check();
       for (const cond of query.modifier.orderBy) {
         const av = evalExpr(cond.expr, a);
         const bv = evalExpr(cond.expr, b);
@@ -1602,6 +1704,7 @@ export function executeSparqlAlgebra(
     const seen = new Set<string>();
     const deduped: SparqlBindingRow[] = [];
     for (const r of rows) {
+      budget?.check();
       const key = Object.keys(r)
         .sort()
         .map((k) => `${k}=${termKey(r[k]!)}`)
@@ -1624,6 +1727,7 @@ export function executeSparqlAlgebra(
     const quads: SparqlQuad[] = [];
     const seen = new Set<string>();
     for (const env of rows) {
+      budget?.check();
       for (const tp of query.template ?? []) {
         const s = resolveTermInEnv(tp.subject, env);
         const p = tp.predicate.termType === "PropertyPath" ? null : resolveTermInEnv(tp.predicate, env);
@@ -1651,12 +1755,14 @@ export function executeSparqlAlgebra(
     };
     if (query.star) {
       for (const env of rows) {
+        budget?.check();
         for (const v of Object.values(env)) addTarget(v);
       }
     } else {
       for (const t of query.describeTargets ?? []) {
         if (t.termType === "Variable") {
           for (const env of rows) {
+            budget?.check();
             const v = env[t.value];
             if (v) addTarget(v);
           }
@@ -1669,6 +1775,7 @@ export function executeSparqlAlgebra(
     const seen = new Set<string>();
     for (const t of targets) {
       for (const q of source.match(t, null, null, null)) {
+        budget?.check();
         const k = `${termKey(q.subject)}\0${q.predicate.value}\0${termKey(q.object)}`;
         if (!seen.has(k)) {
           seen.add(k);
@@ -1685,6 +1792,7 @@ export function executeSparqlAlgebra(
     : (query.projections ?? []).map((p) => p.variable);
 
   const jsonBindings = rows.map((r) => {
+    budget?.check();
     const out: Record<string, SparqlJsonTerm> = {};
     for (const v of variables) {
       const t = r[v];
@@ -1713,6 +1821,7 @@ export function executeSparqlUpdate(
   options: SparqlExecutionOptions = {},
 ): SparqlUpdateResult {
   const start = performance.now();
+  const budget = createExecutionBudget(start, options);
   const tree = parser.parse(updateText);
   const root = tree?.rootNode;
   if (!root) throw new Error("SPARQL parser returned an empty parse tree");
@@ -1752,10 +1861,11 @@ export function executeSparqlUpdate(
       if (source.deleteQuad(q)) deletedCount++;
     }
   } else {
-    const rows = evalGraphPattern(algebra.where, [{}], source, null, options);
+    const rows = evalGraphPattern(algebra.where, [{}], source, null, options, budget);
     const toDelete: SparqlQuad[] = [];
     const toInsert: SparqlQuad[] = [];
     for (const env of rows) {
+      budget.check();
       toDelete.push(...instantiateQuads(algebra.deleteTemplate, env));
       toInsert.push(...instantiateQuads(algebra.insertTemplate, env));
     }

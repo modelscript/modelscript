@@ -75,7 +75,8 @@ test("TOTP Utility - Single-use backup codes generation and consumption", () => 
   assert.strictEqual(hashedCodes.length, 10);
 
   const codeToUse = plainCodes[0]!;
-  assert.match(codeToUse, /^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.match(codeToUse, /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.ok(hashedCodes[0]!.startsWith("hmac-v1:"));
 
   // Consume first code
   const result1 = verifyAndConsumeBackupCode(codeToUse, hashedCodes);
@@ -89,6 +90,6 @@ test("TOTP Utility - Single-use backup codes generation and consumption", () => 
   assert.strictEqual(result2.remainingHashes.length, 9);
 
   // Invalid code consumption
-  const invalidResult = verifyAndConsumeBackupCode("FFFF-FFFF", result1.remainingHashes);
+  const invalidResult = verifyAndConsumeBackupCode("FFFF-FFFF-FFFF-FFFF", result1.remainingHashes);
   assert.strictEqual(invalidResult.valid, false);
 });

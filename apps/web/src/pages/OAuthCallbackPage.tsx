@@ -63,7 +63,7 @@ const OAuthCallbackPage: React.FC = () => {
             setRequires2FA(true);
             return;
           }
-          if (user || token) {
+          if (!needs2FA || user || token) {
             window.location.href = "/"; // Hard reload to re-init auth context from HttpOnly cookie
             return;
           }

@@ -344,6 +344,22 @@ function renderStaticWorkbench(): string {
   config.configurationDefaults = config.configurationDefaults || {};
   config.configurationDefaults["editor.codeLens"] = true;
   config.configurationDefaults["files.associations"] = ${JSON.stringify(DEFAULT_FILES_ASSOCIATIONS)};
+  var requestedTheme = null;
+  try {
+    var rawThemeParam = new URLSearchParams(location.search).get('theme');
+    if (rawThemeParam) {
+      var normalizedThemeParam = rawThemeParam.trim().toLowerCase();
+      if (normalizedThemeParam === 'light' || normalizedThemeParam === 'dark') {
+        requestedTheme = normalizedThemeParam;
+      }
+    }
+  } catch (e) { /* ignore: invalid query string */ }
+  if (requestedTheme) {
+    config.configurationDefaults["workbench.colorTheme"] =
+      requestedTheme === 'light' ? 'Default Light Modern' : 'Default Dark Modern';
+    config.configurationDefaults["window.autoDetectColorScheme"] = false;
+    document.documentElement.style.colorScheme = requestedTheme;
+  }
   var activeMemfsTemplate = null;
   function readCachedArtifactPayload(artId) {
     try {
@@ -483,30 +499,35 @@ function renderStaticWorkbench(): string {
   if (typeof BroadcastChannel !== 'undefined') {
     try {
       var bridgeChannel = new BroadcastChannel('modelscript:host-bridge');
+      var requestedThemeSynced = false;
       bridgeChannel.addEventListener('message', function(ev) {
         handleIncomingBridgeData(ev.data);
-        if (
-          ev.data &&
-          ev.data.type === 'MODELSCRIPT_IDE_HEARTBEAT' &&
-          activeMemfsTemplate &&
-          activeMemfsTemplate.startsWith('artifact-')
-        ) {
-          var artId = activeMemfsTemplate.slice(9);
-          var cachedArtifact = readCachedArtifactPayload(artId);
-          if (cachedArtifact && (cachedArtifact.files || cachedArtifact.viewConfig || cachedArtifact.viewType)) {
-            bridgeChannel.postMessage({
-              type: 'MODELSCRIPT_MOUNT_ARTIFACT',
-              artifactId: cachedArtifact.artifactId || cachedArtifact.id || activeMemfsTemplate,
-              title: cachedArtifact.title,
-              viewType: cachedArtifact.viewType,
-              viewConfig: cachedArtifact.viewConfig,
-              files: cachedArtifact.files,
-              primaryFile: cachedArtifact.primaryFile,
-            });
+        if (ev.data && ev.data.type === 'MODELSCRIPT_IDE_HEARTBEAT') {
+          if (requestedTheme && !requestedThemeSynced) {
+            requestedThemeSynced = true;
+            bridgeChannel.postMessage({ type: 'MODELSCRIPT_THEME_SYNC', theme: requestedTheme });
+          }
+          if (activeMemfsTemplate && activeMemfsTemplate.startsWith('artifact-')) {
+            var artId = activeMemfsTemplate.slice(9);
+            var cachedArtifact = readCachedArtifactPayload(artId);
+            if (cachedArtifact && (cachedArtifact.files || cachedArtifact.viewConfig || cachedArtifact.viewType)) {
+              bridgeChannel.postMessage({
+                type: 'MODELSCRIPT_MOUNT_ARTIFACT',
+                artifactId: cachedArtifact.artifactId || cachedArtifact.id || activeMemfsTemplate,
+                title: cachedArtifact.title,
+                viewType: cachedArtifact.viewType,
+                viewConfig: cachedArtifact.viewConfig,
+                files: cachedArtifact.files,
+                primaryFile: cachedArtifact.primaryFile,
+              });
+            }
           }
         }
       });
       bridgeChannel.postMessage({ type: 'MODELSCRIPT_READY' });
+      if (requestedTheme) {
+        bridgeChannel.postMessage({ type: 'MODELSCRIPT_THEME_SYNC', theme: requestedTheme });
+      }
     } catch (e) { /* ignore: BroadcastChannel unavailable in opaque/sandboxed origin */ }
   }
 

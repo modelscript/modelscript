@@ -151,20 +151,35 @@ export interface GeneratedFile {
  * @param preprocessorHook The name of the lexer entry function (default: "lex")
  * @returns Array of AssemblyScript file payloads to be compiled by `asc`
  */
+export interface GenerateParserTablesOptions {
+  patchStaticTables?: boolean | undefined;
+  staticTablesOut?: { blob?: Uint8Array | undefined } | undefined;
+  runtimeProfile?: "full" | "parser" | undefined;
+}
+
 export function generateParserTables(
   originalGrammar: LanguageOptions,
   grammar: NormalizedGrammar,
   table: GLRTable,
   syncTokens: string[] = [],
   preprocessorHook = "",
+  options?: GenerateParserTablesOptions,
 ): GeneratedFile[] {
   (originalGrammar as LanguageOptions & { fieldToInt?: Map<string, number> }).fieldToInt = grammar.fieldToInt;
   const LEX_FN = preprocessorHook ? preprocessorHook : "lex";
-  let code = `import { ChunkedUint32Array, ChunkedInt32Array, UnmanagedUint32Array } from "./array";\nimport { allocNode, getInputBuffer, atomicChunkAlloc, getArenaOffset, getNodeType, getNodeFirstChild, getNodeNextSibling } from "./arena";\nimport { DaeBuilder } from "./dae";\nimport { allocDiagnostic } from "./graph";\nimport { CorrespondenceIndex } from "./correspondence";\nimport { PolyglotArena } from "./polyglot_arena";\nexport { getInputBuffer } from "./arena";\nimport { decodeHexIntArray, decodeHexU16Array, decodeHexByteArray } from "./encoding";\nexport { decodeHexIntArray, decodeHexU16Array, decodeHexByteArray };\n\n@external("parser", "logInt")\nexport declare function logInt(val: i32): void;\n\nexport let expected_tokens: usize = 0;\n\n`;
+  const isParserOnly = options?.runtimeProfile === "parser";
+  const STATIC_TABLES_PLACEHOLDER = "/* __STATIC_TABLES_BASE__ */\n";
+  const needsDaeInParser =
+    !isParserOnly || Boolean(originalGrammar.simplification?.rules && originalGrammar.simplification.rules.length > 0);
+  const fullOnlyImports = !isParserOnly
+    ? `import { CorrespondenceIndex } from "./correspondence";\nimport { PolyglotArena } from "./polyglot_arena";\n`
+    : "";
+  const daeImportLine = needsDaeInParser ? `import { DaeBuilder } from "./dae";\n` : "";
+  let code = `import { ChunkedUint32Array, ChunkedInt32Array, UnmanagedUint32Array } from "./array";\nimport { allocNode, getInputBuffer, atomicChunkAlloc, getArenaOffset, getNodeType, getNodeFirstChild, getNodeNextSibling } from "./arena";\n${daeImportLine}import { allocDiagnostic } from "./graph";\n${fullOnlyImports}export { getInputBuffer } from "./arena";\nimport { decodeHexIntArray, decodeHexU16Array, decodeHexByteArray, decodePackedIntArray, decodePackedU16Array, decodePackedByteArray } from "./encoding";\nexport { decodeHexIntArray, decodeHexU16Array, decodeHexByteArray, decodePackedIntArray, decodePackedU16Array, decodePackedByteArray };\n\n@external("parser", "logInt")\nexport declare function logInt(val: i32): void;\n\nexport let expected_tokens: usize = 0;\n\n${STATIC_TABLES_PLACEHOLDER}`;
 
-  // Types & SyntaxType enum
+  // Types & SyntaxType enum (kept internal to WASM; JS/TS reads them from generated types/constants)
   const typesContent = generateTypes(originalGrammar, grammar);
-  code += `\nexport * from "./types";\n`;
+  code += `\nimport { SyntaxType, FieldId, NodeFlag } from "./types";\n`;
 
   code += `\n// GLR Parser Tables\n`;
   code += `// Generated for ${grammar.productions.length} productions and ${table.actionTable.size} states\n\n`;
@@ -204,18 +219,25 @@ export function generateParserTables(
   // (and breaking ties by production ID) so higher-priority reductions are explored first.
   const actionOffsets: number[] = [];
   const actionData: number[] = [];
-  const actionEntryOffsets: number[] = [];
-  const actionEntryData: number[] = [];
   const actionDispRows: Array<[number, number][]> = [];
+  const actionMultiOffsets: number[] = [];
+  if (table.actionTable.size >= 16384 || grammar.productions.length >= 16384) {
+    throw new Error(
+      `Grammar '${originalGrammar.name}' exceeds 14-bit inline action tag limit (${table.actionTable.size} states, ${grammar.productions.length} productions; max 16383).`,
+    );
+  }
+  const laStrideBytes = (maxTerminalId + 2 + 7) >> 3;
+  const pureReduceLaRow = new Uint16Array(table.actionTable.size).fill(0xffff);
+  const pureReduceLaSeen = new Map<string, number>();
+  const pureReduceLaUnique: Uint8Array[] = [];
 
   const prodById = new Map<number, (typeof grammar.productions)[0]>(grammar.productions.map((p) => [p.id, p]));
 
   for (let stateId = 0; stateId < table.actionTable.size; stateId++) {
     actionOffsets.push(actionData.length);
-    actionEntryOffsets.push(actionEntryData.length);
     const actions = table.actionTable.get(stateId)!;
 
-    const entries: { symId: number; acts: Array<{ type: number; target?: number | undefined }> }[] = [];
+    let entries: { symId: number; acts: Array<{ type: number; target?: number | undefined }> }[] = [];
     for (const [sym, acts] of actions.entries()) {
       const sortedActs = [...acts].sort((a, b) => {
         if (a.type !== b.type) return a.type - b.type;
@@ -238,14 +260,79 @@ export function generateParserTables(
 
     entries.sort((a, b) => a.symId - b.symId);
 
+    // Lossless bitset-guarded pure-reduce folding: when > 1 lookaheads all perform the
+    // exact same single REDUCE action, store their exact lookahead bitset in a deduplicated
+    // bitmap table (`pure_reduce_la_row` / `pure_reduce_la_bits`) and emit 1 canonical entry.
+    let isBitsetPureReduce = false;
+    if (entries.length > 1 && entries[0]!.acts.length === 1 && entries[0]!.acts[0]!.type === 1) {
+      const targetProd = entries[0]!.acts[0]!.target;
+      let qualifies = true;
+      for (let i = 0; i < entries.length; i++) {
+        const ent = entries[i]!;
+        const acts = ent.acts;
+        const dispSym = ent.symId === eofSymId ? maxTerminalId + 1 : ent.symId;
+        if (
+          acts.length !== 1 ||
+          acts[0]!.type !== 1 ||
+          acts[0]!.target !== targetProd ||
+          ent.symId === 0 ||
+          dispSym < 0 ||
+          dispSym > maxTerminalId + 1
+        ) {
+          qualifies = false;
+          break;
+        }
+      }
+      if (qualifies) {
+        const bits = new Uint8Array(laStrideBytes);
+        for (let i = 0; i < entries.length; i++) {
+          const ent = entries[i]!;
+          const dispSym = ent.symId === eofSymId ? maxTerminalId + 1 : ent.symId;
+          bits[dispSym >> 3] = bits[dispSym >> 3]! | (1 << (dispSym & 7));
+        }
+        let key = "";
+        for (let b = 0; b < laStrideBytes; b++) {
+          const v = bits[b]!;
+          if (v !== 0) key += `${b}:${v},`;
+        }
+        let rowIdx = pureReduceLaSeen.get(key);
+        if (rowIdx === undefined) {
+          if (pureReduceLaUnique.length >= 65535) {
+            qualifies = false;
+          } else {
+            rowIdx = pureReduceLaUnique.length;
+            pureReduceLaSeen.set(key, rowIdx);
+            pureReduceLaUnique.push(bits);
+          }
+        }
+        if (qualifies && rowIdx !== undefined) {
+          pureReduceLaRow[stateId] = rowIdx;
+          entries = [{ symId: 0, acts: [{ type: 1, target: targetProd }] }];
+          isBitsetPureReduce = true;
+        }
+      }
+    }
+
     const dispRow: [number, number][] = [];
     actionData.push(entries.length);
     for (const entry of entries) {
       const matchIdx = actionData.length;
-      actionEntryData.push(matchIdx);
-      const dispSym = entry.symId === eofSymId ? maxTerminalId + 1 : entry.symId;
-      if (dispSym >= 0 && dispSym <= maxTerminalId + 1) {
-        dispRow.push([dispSym, matchIdx]);
+      if (!isBitsetPureReduce) {
+        const dispSym = entry.symId === eofSymId ? maxTerminalId + 1 : entry.symId;
+        if (dispSym >= 0 && dispSym <= maxTerminalId + 1) {
+          if (entry.acts.length === 1) {
+            const act = entry.acts[0]!;
+            const tagged = ((act.type & 0x3) << 14) | ((act.target || 0) & 0x3fff);
+            dispRow.push([dispSym, tagged]);
+          } else {
+            const multiIdx = actionMultiOffsets.length;
+            if (multiIdx >= 16383) {
+              throw new Error(`Grammar '${originalGrammar.name}' exceeds 14-bit GLR conflict cell limit (16382).`);
+            }
+            actionMultiOffsets.push(matchIdx);
+            dispRow.push([dispSym, 0xc000 | multiIdx]);
+          }
+        }
       }
       actionData.push(entry.symId);
       actionData.push(entry.acts.length);
@@ -260,20 +347,54 @@ export function generateParserTables(
   // Tarjan-Yao comb-compressed row-displacement builder for O(1) 2-load ACTION & GOTO tables.
   const buildRowDisplacement = (rows: Array<[number, number][]>) => {
     const numStates = rows.length;
-    const base = new Array<number>(numStates).fill(-1);
-    const check: number[] = [];
-    const val: number[] = [];
+    if (numStates >= 65535) {
+      throw new Error(`Parser has ${numStates} states, exceeding 16-bit displacement sentinel limit (65534).`);
+    }
+    const base = new Int32Array(numStates).fill(-1);
+    let cap = Math.max(256, numStates * 4);
+    let check = new Int32Array(cap).fill(-1);
+    let val = new Int32Array(cap).fill(-1);
+    let usedLen = 0;
+
+    const rowSyms = new Array<Int32Array | null>(numStates);
+    const rowVals = new Array<Int32Array | null>(numStates);
+    for (let s = 0; s < numStates; s++) {
+      const row = rows[s]!;
+      const len = row.length;
+      if (len === 0) {
+        rowSyms[s] = null;
+        rowVals[s] = null;
+        continue;
+      }
+      const syms = new Int32Array(len);
+      const vals = new Int32Array(len);
+      for (let k = 0; k < len; k++) {
+        syms[k] = row[k]![0];
+        vals[k] = row[k]![1];
+      }
+      rowSyms[s] = syms;
+      rowVals[s] = vals;
+    }
+
     const order = Array.from({ length: numStates }, (_, i) => i).sort((a, b) => rows[b]!.length - rows[a]!.length);
     let minFree = 0;
-    for (const stateId of order) {
-      const row = rows[stateId]!;
-      if (row.length === 0) continue;
-      let offset = minFree;
+    for (let oi = 0; oi < order.length; oi++) {
+      const stateId = order[oi]!;
+      const syms = rowSyms[stateId];
+      if (!syms) continue;
+      const vals = rowVals[stateId]!;
+      const rowLen = syms.length;
+      const s0 = syms[0]!;
+      let offset = minFree > s0 ? minFree - s0 : 0;
       while (true) {
+        if (offset + s0 < usedLen && check[offset + s0] !== -1) {
+          offset++;
+          continue;
+        }
         let fits = true;
-        for (let k = 0; k < row.length; k++) {
-          const slot = offset + row[k]![0];
-          if (slot < check.length && check[slot] !== -1) {
+        for (let k = 1; k < rowLen; k++) {
+          const slot = offset + syms[k]!;
+          if (slot < usedLen && check[slot] !== -1) {
             fits = false;
             break;
           }
@@ -282,40 +403,100 @@ export function generateParserTables(
         offset++;
       }
       base[stateId] = offset;
-      for (let k = 0; k < row.length; k++) {
-        const slot = offset + row[k]![0];
-        while (check.length <= slot) {
-          check.push(-1);
-          val.push(-1);
-        }
-        check[slot] = stateId;
-        val[slot] = row[k]![1];
+      let maxSlot = usedLen - 1;
+      for (let k = 0; k < rowLen; k++) {
+        const slot = offset + syms[k]!;
+        if (slot > maxSlot) maxSlot = slot;
       }
-      while (minFree < check.length && check[minFree] !== -1) minFree++;
+      if (maxSlot + 1 > cap) {
+        let nextCap = cap;
+        while (nextCap <= maxSlot) nextCap *= 2;
+        const nextCheck = new Int32Array(nextCap).fill(-1);
+        nextCheck.set(check.subarray(0, usedLen));
+        const nextVal = new Int32Array(nextCap).fill(-1);
+        nextVal.set(val.subarray(0, usedLen));
+        check = nextCheck;
+        val = nextVal;
+        cap = nextCap;
+      }
+      if (maxSlot + 1 > usedLen) {
+        usedLen = maxSlot + 1;
+      }
+      for (let k = 0; k < rowLen; k++) {
+        const slot = offset + syms[k]!;
+        check[slot] = stateId;
+        val[slot] = vals[k]!;
+      }
+      while (minFree < usedLen && check[minFree] !== -1) minFree++;
     }
-    return { base, check, val };
+    return {
+      base,
+      check: check.subarray(0, usedLen),
+      val: val.subarray(0, usedLen),
+    };
   };
 
   // Emit static binary WASM data segments (`memory.data<i32>`) for normal-sized tables
-  // (4x smaller than UTF-16 hex strings, zero startup allocation/decoding), falling back
-  // to hex decoding only for very large tables (> 16,384 words) to keep `asc` parse times fast.
+  // (zero startup allocation/decoding), falling back to 15-bit-per-UTF16-char packed
+  // strings for very large tables (> 16,384 words) to keep `asc` parse times fast and
+  // avoid 4x UTF-16 hex bloat.
   const MAX_STATIC_DATA_WORDS = 16384;
 
-  const generateStaticArray = (arr: number[], name: string) => {
+  const encodePacked15 = (bytes: Uint8Array): string => {
+    const chunks: string[] = [];
+    let acc = 0;
+    let bits = 0;
+    for (let i = 0; i < bytes.length; i++) {
+      acc |= bytes[i]! << bits;
+      bits += 8;
+      if (bits >= 15) {
+        chunks.push(String.fromCharCode(0x4e00 + (acc & 0x7fff)));
+        acc >>>= 15;
+        bits -= 15;
+      }
+    }
+    if (bits > 0) {
+      chunks.push(String.fromCharCode(0x4e00 + (acc & 0x7fff)));
+    }
+    return chunks.join("");
+  };
+
+  const patchStaticTables = Boolean(options?.patchStaticTables);
+  const patchedChunks: Uint8Array[] = [];
+  let totalPatchedBytes = 0;
+
+  const appendPatchedTable = (numElements: number, rawPayload: Uint8Array, name: string): string => {
+    const alignedLen = (4 + rawPayload.length + 3) & ~3;
+    const chunk = new Uint8Array(alignedLen);
+    const dv = new DataView(chunk.buffer);
+    dv.setInt32(0, numElements | 0, true);
+    chunk.set(rawPayload, 4);
+    const offset = totalPatchedBytes;
+    totalPatchedBytes += alignedLen;
+    patchedChunks.push(chunk);
+    return `export const ${name}: usize = __parse_tables_base + ${offset + 4};\n`;
+  };
+
+  const generateStaticArray = (arr: ArrayLike<number>, name: string) => {
     if (arr.length === 0) return `export const ${name}: usize = memory.data<i32>([0, 0]) + 4;\n`;
     if (arr.length <= MAX_STATIC_DATA_WORDS) {
       const words: number[] = [arr.length];
-      for (const item of arr) {
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i];
         words.push((item === undefined ? 1 : item) | 0);
       }
       return `export const ${name}: usize = memory.data<i32>([${words.join(",")}]) + 4;\n`;
     }
-    let hex = "";
-    for (const item of arr) {
-      const val = item === undefined ? 1 : item;
-      hex += (val >>> 0).toString(16).padStart(8, "0");
+    const bytes = new Uint8Array(arr.length * 4);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      view.setInt32(i * 4, item === undefined ? 1 : item | 0, true);
     }
-    return `export const ${name}: usize = decodeHexIntArray("${hex}", ${arr.length});\n`;
+    if (patchStaticTables) {
+      return appendPatchedTable(arr.length, bytes, name);
+    }
+    return `export const ${name}: usize = decodePackedIntArray("${encodePacked15(bytes)}", ${arr.length});\n`;
   };
 
   const generateStaticU16Array = (arr: ArrayLike<number>, name: string) => {
@@ -330,12 +511,15 @@ export function generateParserTables(
       }
       return `export const ${name}: usize = memory.data<i32>([${words.join(",")}]) + 4;\n`;
     }
-    let hex = "";
+    const bytes = new Uint8Array(arr.length * 2);
+    const view = new DataView(bytes.buffer);
     for (let i = 0; i < arr.length; i++) {
-      const val = arr[i] === undefined ? 0 : arr[i]! & 0xffff;
-      hex += val.toString(16).padStart(4, "0");
+      view.setUint16(i * 2, arr[i] === undefined ? 0 : arr[i]! & 0xffff, true);
     }
-    return `export const ${name}: usize = decodeHexU16Array("${hex}", ${arr.length});\n`;
+    if (patchStaticTables) {
+      return appendPatchedTable(arr.length, bytes, name);
+    }
+    return `export const ${name}: usize = decodePackedU16Array("${encodePacked15(bytes)}", ${arr.length});\n`;
   };
 
   const generateStaticByteArray = (arr: ArrayLike<number>, name: string) => {
@@ -352,53 +536,73 @@ export function generateParserTables(
       }
       return `export const ${name}: usize = memory.data<i32>([${words.join(",")}]) + 4;\n`;
     }
-    let hex = "";
+    const bytes = new Uint8Array(arr.length);
     for (let i = 0; i < arr.length; i++) {
-      const val = arr[i] === undefined ? 0 : arr[i]! & 0xff;
-      hex += val.toString(16).padStart(2, "0");
+      bytes[i] = arr[i] === undefined ? 0 : arr[i]! & 0xff;
     }
-    return `export const ${name}: usize = decodeHexByteArray("${hex}", ${arr.length});\n`;
+    if (patchStaticTables) {
+      return appendPatchedTable(arr.length, bytes, name);
+    }
+    return `export const ${name}: usize = decodePackedByteArray("${encodePacked15(bytes)}", ${arr.length});\n`;
   };
 
+  const toU16WithSentinel = (arr: Int32Array): Uint16Array => {
+    const out = new Uint16Array(arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const v = arr[i]!;
+      out[i] = v < 0 ? 0xffff : v & 0xffff;
+    }
+    return out;
+  };
+
+  for (let i = 0; i < actionData.length; i++) {
+    const v = actionData[i]!;
+    if (v < 0 || v > 65535) {
+      throw new Error(`action_data[${i}]=${v} exceeds 16-bit unsigned table range.`);
+    }
+  }
   code += generateStaticArray(actionOffsets, "action_offsets");
-  code += generateStaticArray(actionData, "action_data");
-  code += generateStaticArray(actionEntryOffsets, "action_entry_offsets");
-  code += generateStaticArray(actionEntryData, "action_entry_data");
+  code += generateStaticU16Array(actionData, "action_data");
+  code += generateStaticArray([], "action_entry_offsets");
+  code += generateStaticArray([], "action_entry_data");
   const actionDisp = buildRowDisplacement(actionDispRows);
   code += generateStaticArray(actionDisp.base, "action_disp_base");
-  code += generateStaticArray(actionDisp.check, "action_disp_check");
-  code += generateStaticArray(actionDisp.val, "action_disp_val");
+  code += generateStaticU16Array(toU16WithSentinel(actionDisp.check), "action_disp_check");
+  code += generateStaticU16Array(toU16WithSentinel(actionDisp.val), "action_disp_val");
+  code += generateStaticArray(actionMultiOffsets, "action_multi_offsets");
+  const pureReduceLaBits = new Uint8Array(pureReduceLaUnique.length * laStrideBytes);
+  for (let i = 0; i < pureReduceLaUnique.length; i++) {
+    pureReduceLaBits.set(pureReduceLaUnique[i]!, i * laStrideBytes);
+  }
+  code += generateStaticU16Array(pureReduceLaRow, "pure_reduce_la_row");
+  code += generateStaticByteArray(pureReduceLaBits, "pure_reduce_la_bits");
 
-  // Section 3: Flatten GLR GOTO Table
-  // Entries are sorted by non-terminal symbol ID to allow binary search during `constructReducedParentNode` / GOTO lookup.
-  const gotoOffsets: number[] = [];
-  const gotoData: number[] = [];
+  // Section 3: Flatten GLR GOTO Table (row-displaced O(1) lookup via `goto_disp_*`; legacy arrays left empty)
   const gotoDispRows: Array<[number, number][]> = [];
 
   for (let stateId = 0; stateId < table.gotoTable.size; stateId++) {
-    gotoOffsets.push(gotoData.length);
     const gotos = table.gotoTable.get(stateId)!;
-    gotoData.push(gotos.size);
-    const sortedGotos = Array.from(gotos.entries())
-      .map(([sym, target]) => [symToInt.get(sym)!, target] as const)
-      .sort((a, b) => a[0] - b[0]);
     const gRow: [number, number][] = [];
-    for (const [symId, target] of sortedGotos) {
-      gotoData.push(symId);
-      gotoData.push(target);
+    const sortedSyms: Array<[number, number]> = [];
+    for (const [sym, target] of gotos.entries()) {
+      const symId = symToInt.get(sym)!;
       if (symId >= 0 && symId <= maxSymbolId) {
-        gRow.push([symId, target]);
+        sortedSyms.push([symId, target]);
       }
+    }
+    sortedSyms.sort((a, b) => a[0] - b[0]);
+    for (const pair of sortedSyms) {
+      gRow.push(pair);
     }
     gotoDispRows.push(gRow);
   }
 
-  code += generateStaticArray(gotoOffsets, "goto_offsets");
-  code += generateStaticArray(gotoData, "goto_data");
+  code += generateStaticArray([], "goto_offsets");
+  code += generateStaticArray([], "goto_data");
   const gotoDisp = buildRowDisplacement(gotoDispRows);
   code += generateStaticArray(gotoDisp.base, "goto_disp_base");
-  code += generateStaticArray(gotoDisp.check, "goto_disp_check");
-  code += generateStaticArray(gotoDisp.val, "goto_disp_val");
+  code += generateStaticU16Array(toU16WithSentinel(gotoDisp.check), "goto_disp_check");
+  code += generateStaticU16Array(toU16WithSentinel(gotoDisp.val), "goto_disp_val");
 
   // Section 4: Error Recovery Cost & Reachability Tables
   const mrd = table.automaton.computeMRD().map((v) => Math.min(255, v));
@@ -527,23 +731,43 @@ export function generateParserTables(
     "terminals",
   );
 
-  // Build reverse transition index (targetState:sym -> predecessor states) to find exact post-reduction GOTO targets
-  const reverseTransitions = new Map<string, Set<number>>();
-  const addReverseTrans = (key: string, fromState: number) => {
-    let set = reverseTransitions.get(key);
+  // Build integer-keyed reverse transition index (targetState * symStride + symId -> predecessor states)
+  const extraSymIds = new Map<string, number>();
+  let nextExtraSymId = maxSymbolId + 1;
+  const getSymNumericId = (sym: string): number => {
+    const id = symToInt.get(sym);
+    if (id !== undefined) return id;
+    let extra = extraSymIds.get(sym);
+    if (extra === undefined) {
+      extra = nextExtraSymId++;
+      extraSymIds.set(sym, extra);
+    }
+    return extra;
+  };
+  const symStride = maxSymbolId + table.grammar.terminals.size + table.grammar.nonTerminals.size + 16;
+  const reverseTransitions = new Map<number, number[]>();
+  const reverseTransitionSets = new Map<number, Set<number>>();
+  const addReverseTrans = (targetState: number, sym: string, fromState: number) => {
+    const key = targetState * symStride + getSymNumericId(sym);
+    let set = reverseTransitionSets.get(key);
     if (!set) {
       set = new Set<number>();
-      reverseTransitions.set(key, set);
+      reverseTransitionSets.set(key, set);
+      reverseTransitions.set(key, []);
     }
-    set.add(fromState);
+    if (!set.has(fromState)) {
+      set.add(fromState);
+      reverseTransitions.get(key)!.push(fromState);
+    }
   };
   for (let s = 0; s < table.actionTable.size; s++) {
     const actions = table.actionTable.get(s);
     if (actions) {
       for (const [sym, acts] of actions.entries()) {
-        for (const act of acts) {
+        for (let a = 0; a < acts.length; a++) {
+          const act = acts[a]!;
           if (act.type === 0 && act.target !== undefined) {
-            addReverseTrans(`${act.target}:${sym}`, s);
+            addReverseTrans(act.target, sym, s);
           }
         }
       }
@@ -551,119 +775,180 @@ export function generateParserTables(
     const gotos = table.gotoTable.get(s);
     if (gotos) {
       for (const [sym, target] of gotos.entries()) {
-        addReverseTrans(`${target}:${sym}`, s);
+        addReverseTrans(target, sym, s);
       }
     }
+  }
+
+  const numStates = table.actionTable.size;
+  const numProds = table.grammar.productions.length;
+  const prodLeftIds = new Int32Array(numProds);
+  const prodRhsSymIds: Int32Array[] = new Array(numProds);
+  for (let pIdx = 0; pIdx < numProds; pIdx++) {
+    const prod = table.grammar.productions[pIdx]!;
+    prodLeftIds[pIdx] = getSymNumericId(prod.left);
+    const rhs = new Int32Array(prod.right.length);
+    for (let r = 0; r < prod.right.length; r++) {
+      rhs[r] = getSymNumericId(prod.right[r]!);
+    }
+    prodRhsSymIds[pIdx] = rhs;
   }
 
   // Helper that walks backward through `reverseTransitions` for each symbol on the RHS of `prodIdx`
   // from `stateId` to find all valid source states, then resolves their post-reduction `GOTO(sourceState, prod.left)` targets.
-  const reduceGotoTargets = new Map<string, number[]>();
-  const getReduceTargets = (stateId: number, prodIdx: number): number[] => {
-    const cacheKey = `${stateId}:${prodIdx}`;
+  const reduceGotoTargets = new Map<number, Int32Array>();
+  const getReduceTargets = (stateId: number, prodIdx: number): Int32Array => {
+    const cacheKey = stateId * numProds + prodIdx;
     const cached = reduceGotoTargets.get(cacheKey);
     if (cached) return cached;
     const prod = table.grammar.productions[prodIdx]!;
-    let currStates = new Set<number>([stateId]);
+    const rhsIds = prodRhsSymIds[prodIdx]!;
+    let currStates: number[] = [stateId];
     // Walk RHS symbols in reverse order to simulate popping `prod.right.length` states off the LR automaton stack.
-    for (let i = prod.right.length - 1; i >= 0; i--) {
-      const rhsSym = prod.right[i];
-      const prevStates = new Set<number>();
-      for (const st of currStates) {
-        const preds = reverseTransitions.get(`${st}:${rhsSym}`);
+    for (let i = rhsIds.length - 1; i >= 0; i--) {
+      const rhsSymId = rhsIds[i]!;
+      const prevSet = new Set<number>();
+      const prevStates: number[] = [];
+      for (let c = 0; c < currStates.length; c++) {
+        const preds = reverseTransitions.get(currStates[c]! * symStride + rhsSymId);
         if (preds) {
-          for (const p of preds) prevStates.add(p);
+          for (let p = 0; p < preds.length; p++) {
+            const pred = preds[p]!;
+            if (!prevSet.has(pred)) {
+              prevSet.add(pred);
+              prevStates.push(pred);
+            }
+          }
         }
       }
       currStates = prevStates;
-      if (currStates.size === 0) break;
+      if (currStates.length === 0) break;
     }
     // From each reachable stack bottom state, follow the non-terminal GOTO transition for `prod.left`.
     const targetSet = new Set<number>();
-    for (const sourceState of currStates) {
-      const nextState = table.gotoTable.get(sourceState)?.get(prod.left);
-      if (nextState !== undefined) {
+    const targetArr: number[] = [];
+    for (let c = 0; c < currStates.length; c++) {
+      const nextState = table.gotoTable.get(currStates[c]!)?.get(prod.left);
+      if (nextState !== undefined && !targetSet.has(nextState)) {
         targetSet.add(nextState);
+        targetArr.push(nextState);
       }
     }
-    const targets = Array.from(targetSet);
+    const targets = new Int32Array(targetArr);
     reduceGotoTargets.set(cacheKey, targets);
     return targets;
   };
 
-  // Precompute aggregated transitions per state for fast Bellman-Ford propagation
-  interface ShiftEdge {
-    nextState: number;
-    cost: number;
-  }
-  interface ReduceEdge {
-    nextStates: number[];
-    isDefault: boolean;
-    symId: number;
-  }
-
+  // Precompute deduplicated flat TypedArray transitions per state for fast Bellman-Ford propagation
   const stride = maxTerminalId + 1;
-  const stateShiftEdges: ShiftEdge[][] = [];
-  const stateReduceEdges: ReduceEdge[][] = [];
+  const stateShiftOffsets = new Array<Int32Array>(numStates);
+  const stateShiftCosts = new Array<Int32Array>(numStates);
+  const stateDefReduceOffsets = new Array<Int32Array>(numStates);
+  const stateNonDefReduceOffsets = new Array<Int32Array>(numStates);
+  const stateExactReduceOffsets = new Array<Int32Array>(numStates);
+  const stateExactReduceSyms = new Array<Int32Array>(numStates);
 
-  for (let stateId = 0; stateId < table.actionTable.size; stateId++) {
-    const shiftEdges: ShiftEdge[] = [];
-    const reduceEdges: ReduceEdge[] = [];
-    stateShiftEdges.push(shiftEdges);
-    stateReduceEdges.push(reduceEdges);
-
+  for (let stateId = 0; stateId < numStates; stateId++) {
     const actions = table.actionTable.get(stateId);
     const gotos = table.gotoTable.get(stateId);
 
-    // Shifts: deduplicate nextState, keeping min cost = 1
-    const shiftTargets = new Set<number>();
+    // Shifts & Gotos: deduplicate nextState, keeping min cost (1 for shift, >=1 for goto)
+    const edgeMinCost = new Map<number, number>();
     if (actions) {
       for (const [, acts] of actions.entries()) {
-        for (const act of acts) {
+        for (let a = 0; a < acts.length; a++) {
+          const act = acts[a]!;
           if (act.type === 0 && act.target !== undefined) {
-            shiftTargets.add(act.target);
+            edgeMinCost.set(act.target, 1);
           }
         }
       }
     }
-    for (const target of shiftTargets) {
-      shiftEdges.push({ nextState: target, cost: 1 });
-    }
-
-    // Gotos: deduplicate nextState, keeping min yield cost
     if (gotos) {
-      const gotoMinCost = new Map<number, number>();
       for (const [sym, nextState] of gotos.entries()) {
         const yieldLen = minYieldMap.get(sym)?.length ?? 1;
-        const cost = Math.max(1, yieldLen);
-        const existing = gotoMinCost.get(nextState);
+        const cost = yieldLen > 1 ? yieldLen : 1;
+        const existing = edgeMinCost.get(nextState);
         if (existing === undefined || cost < existing) {
-          gotoMinCost.set(nextState, cost);
+          edgeMinCost.set(nextState, cost);
         }
       }
-      for (const [nextState, cost] of gotoMinCost.entries()) {
-        shiftEdges.push({ nextState, cost });
-      }
     }
+    const sOffs = new Int32Array(edgeMinCost.size);
+    const sCosts = new Int32Array(edgeMinCost.size);
+    let si = 0;
+    for (const [nextState, cost] of edgeMinCost.entries()) {
+      sOffs[si] = nextState * stride;
+      sCosts[si] = cost;
+      si++;
+    }
+    stateShiftOffsets[stateId] = sOffs;
+    stateShiftCosts[stateId] = sCosts;
 
-    // Reduces: pre-resolve targets and lookahead matching
+    // Reduces: deduplicate into default targets, non-default targets, and exact (nextState, symId) pairs
+    const defTargets = new Set<number>();
+    const nonDefTargets = new Set<number>();
+    const exactPairs = new Map<number, number[]>();
+    const exactSeen = new Set<number>();
+
     if (actions) {
       for (const [sym, acts] of actions.entries()) {
-        const symId = sym === "$default" ? 0 : (symToInt.get(sym) ?? -1);
-        for (const act of acts) {
+        const isDef = sym === "$default";
+        const symId = isDef ? 0 : (symToInt.get(sym) ?? -1);
+        for (let a = 0; a < acts.length; a++) {
+          const act = acts[a]!;
           if (act.type === 1 && act.target !== undefined) {
             const targets = getReduceTargets(stateId, act.target);
-            if (targets.length > 0) {
-              reduceEdges.push({
-                nextStates: targets,
-                isDefault: sym === "$default",
-                symId,
-              });
+            for (let j = 0; j < targets.length; j++) {
+              const target = targets[j]!;
+              if (isDef) {
+                defTargets.add(target);
+              } else {
+                nonDefTargets.add(target);
+                if (symId >= 1 && symId <= maxTerminalId) {
+                  const pairKey = target * stride + symId;
+                  if (!exactSeen.has(pairKey)) {
+                    exactSeen.add(pairKey);
+                    let list = exactPairs.get(target);
+                    if (!list) {
+                      list = [];
+                      exactPairs.set(target, list);
+                    }
+                    list.push(symId);
+                  }
+                }
+              }
             }
           }
         }
       }
     }
+
+    const defOffs = new Int32Array(defTargets.size);
+    let di = 0;
+    for (const target of defTargets) {
+      defOffs[di++] = target * stride;
+    }
+    stateDefReduceOffsets[stateId] = defOffs;
+
+    const nonDefList: number[] = [];
+    for (const target of nonDefTargets) {
+      if (!defTargets.has(target)) nonDefList.push(target * stride);
+    }
+    stateNonDefReduceOffsets[stateId] = new Int32Array(nonDefList);
+
+    const exactOffList: number[] = [];
+    const exactSymList: number[] = [];
+    for (const [target, syms] of exactPairs.entries()) {
+      if (defTargets.has(target)) continue;
+      const targetOff = target * stride;
+      for (let k = 0; k < syms.length; k++) {
+        exactOffList.push(targetOff);
+        exactSymList.push(syms[k]!);
+      }
+    }
+    stateExactReduceOffsets[stateId] = new Int32Array(exactOffList);
+    stateExactReduceSyms[stateId] = new Int32Array(exactSymList);
   }
 
   // Alternating forward-backward Gauss-Seidel Bellman-Ford reachability relaxation:
@@ -672,19 +957,19 @@ export function generateParserTables(
   for (let iter = 0; iter < MAX_REACHABILITY_DEPTH; iter++) {
     let matrixChanged = false;
     const forward = iter % 2 === 0;
-    const startState = forward ? 0 : table.actionTable.size - 1;
-    const endState = forward ? table.actionTable.size : -1;
+    const startState = forward ? 0 : numStates - 1;
+    const endState = forward ? numStates : -1;
     const step = forward ? 1 : -1;
 
     for (let stateId = startState; stateId !== endState; stateId += step) {
       const stateOffset = stateId * stride;
 
       // Relax across SHIFT and non-terminal GOTO edges
-      const shifts = stateShiftEdges[stateId] ?? [];
-      for (let i = 0; i < shifts.length; i++) {
-        const edge = shifts[i]!;
-        const nextOffset = edge.nextState * stride;
-        const cost = edge.cost;
+      const sOffs = stateShiftOffsets[stateId]!;
+      const sCosts = stateShiftCosts[stateId]!;
+      for (let i = 0; i < sOffs.length; i++) {
+        const nextOffset = sOffs[i]!;
+        const cost = sCosts[i]!;
         for (let t = 1; t <= maxTerminalId; t++) {
           const baseCost = reachabilityMatrix[nextOffset + t]!;
           if (baseCost >= 254) continue;
@@ -696,23 +981,42 @@ export function generateParserTables(
         }
       }
 
-      // Relax across REDUCE transitions
-      const reduces = stateReduceEdges[stateId] ?? [];
-      for (let i = 0; i < reduces.length; i++) {
-        const edge = reduces[i]!;
-        const isDef = edge.isDefault;
-        const symId = edge.symId;
-        for (let j = 0; j < edge.nextStates.length; j++) {
-          const nextOffset = edge.nextStates[j]! * stride;
-          for (let t = 1; t <= maxTerminalId; t++) {
-            const baseCost = reachabilityMatrix[nextOffset + t]!;
-            if (baseCost >= 254) continue;
-            const altCost = isDef || t === symId ? baseCost : baseCost === 0 ? 1 : baseCost;
-            if (altCost < reachabilityMatrix[stateOffset + t]!) {
-              reachabilityMatrix[stateOffset + t] = altCost;
-              matrixChanged = true;
-            }
+      // Relax across deduplicated $default REDUCE transitions (exact cost)
+      const defOffs = stateDefReduceOffsets[stateId]!;
+      for (let i = 0; i < defOffs.length; i++) {
+        const nextOffset = defOffs[i]!;
+        for (let t = 1; t <= maxTerminalId; t++) {
+          const baseCost = reachabilityMatrix[nextOffset + t]!;
+          if (baseCost < reachabilityMatrix[stateOffset + t]!) {
+            reachabilityMatrix[stateOffset + t] = baseCost;
+            matrixChanged = true;
           }
+        }
+      }
+
+      // Relax across deduplicated non-$default REDUCE transitions (min cost >= 1)
+      const nonDefOffs = stateNonDefReduceOffsets[stateId]!;
+      for (let i = 0; i < nonDefOffs.length; i++) {
+        const nextOffset = nonDefOffs[i]!;
+        for (let t = 1; t <= maxTerminalId; t++) {
+          const baseCost = reachabilityMatrix[nextOffset + t]!;
+          if (baseCost >= 254) continue;
+          const altCost = baseCost === 0 ? 1 : baseCost;
+          if (altCost < reachabilityMatrix[stateOffset + t]!) {
+            reachabilityMatrix[stateOffset + t] = altCost;
+            matrixChanged = true;
+          }
+        }
+      }
+
+      // Relax exact lookahead symbols where target is at distance 0
+      const exactOffs = stateExactReduceOffsets[stateId]!;
+      const exactSyms = stateExactReduceSyms[stateId]!;
+      for (let i = 0; i < exactOffs.length; i++) {
+        const symId = exactSyms[i]!;
+        if (reachabilityMatrix[exactOffs[i]! + symId] === 0 && reachabilityMatrix[stateOffset + symId]! > 0) {
+          reachabilityMatrix[stateOffset + symId] = 0;
+          matrixChanged = true;
         }
       }
     }
@@ -791,9 +1095,51 @@ export function generateParserTables(
       reachabilityBitset[i >> 3] = reachabilityBitset[i >> 3]! | (1 << (i & 7));
     }
   }
+  // Deduplicate identical rows in `precomputedRepairs` and `precomputedNtRepairs` so sparse/repeated states share a single row.
+  const deduplicateU16Rows = (
+    flat: Uint16Array,
+    numRows: number,
+    stride: number,
+  ): { rowIndex: Uint16Array; uniqueData: Uint16Array } => {
+    if (numRows >= 65535) {
+      throw new Error(`Parser has ${numRows} rows, exceeding 16-bit row index limit.`);
+    }
+    const rowIndex = new Uint16Array(numRows);
+    const seen = new Map<string, number>();
+    const uniqueRows: Uint16Array[] = [];
+    for (let r = 0; r < numRows; r++) {
+      const off = r * stride;
+      let key = "";
+      for (let j = 0; j < stride; j++) {
+        const v = flat[off + j]!;
+        if (v !== 0) {
+          key += `${j}:${v},`;
+        }
+      }
+      let idx = seen.get(key);
+      if (idx === undefined) {
+        idx = uniqueRows.length;
+        seen.set(key, idx);
+        uniqueRows.push(flat.subarray(off, off + stride));
+      }
+      rowIndex[r] = idx;
+    }
+    const uniqueData = new Uint16Array(uniqueRows.length * stride);
+    for (let i = 0; i < uniqueRows.length; i++) {
+      uniqueData.set(uniqueRows[i]!, i * stride);
+    }
+    return { rowIndex, uniqueData };
+  };
+
+  const repairStride = maxTerminalId + 1;
+  const repDedup = deduplicateU16Rows(precomputedRepairs, table.actionTable.size, repairStride);
+  const ntRepDedup = deduplicateU16Rows(precomputedNtRepairs, table.actionTable.size, repairStride);
+
   code += generateStaticByteArray(reachabilityBitset, "reachability_matrix");
-  code += generateStaticU16Array(precomputedRepairs, "precomputed_repairs");
-  code += generateStaticU16Array(precomputedNtRepairs, "precomputed_nt_repairs");
+  code += generateStaticU16Array(repDedup.rowIndex, "precomputed_repairs_row");
+  code += generateStaticU16Array(repDedup.uniqueData, "precomputed_repairs");
+  code += generateStaticU16Array(ntRepDedup.rowIndex, "precomputed_nt_repairs_row");
+  code += generateStaticU16Array(ntRepDedup.uniqueData, "precomputed_nt_repairs");
 
   // Literal terminal strings for keyword/symbol similarity matching
   const tokenStringOffsets: number[] = new Array(maxSymbolId + 1).fill(-1);
@@ -1338,6 +1684,9 @@ export function generateParserTables(
       "action_disp_base",
       "action_disp_check",
       "action_disp_val",
+      "action_multi_offsets",
+      "pure_reduce_la_row",
+      "pure_reduce_la_bits",
       "token_bracket_deltas",
       "open_bracket_chars",
       "close_bracket_chars",
@@ -1352,7 +1701,9 @@ export function generateParserTables(
       "token_delete_costs",
       "token_is_word",
       "reachability_matrix",
+      "precomputed_repairs_row",
       "precomputed_repairs",
+      "precomputed_nt_repairs_row",
       "precomputed_nt_repairs",
       "token_string_offsets",
       "token_string_bytes",
@@ -1432,12 +1783,14 @@ export function generateParserTables(
   code += extractExports(gssCode, "./parser/gss");
   code += extractExports(recoveryCode, "./parser/recovery");
 
-  code += extractExports(bltCode, "./structural/blt");
-  code += extractExports(correspondenceCode, "./indexing/correspondence");
-  code += extractExports(polyglot_arenaCode, "./polyglot/polyglot_arena");
-  code += extractExports(tgg_reconcilerCode, "./polyglot/tgg_reconciler");
-  code += extractExports(groebnerCode, "./solvers/groebner");
-  code += extractExports(linalgCode, "./solvers/linalg");
+  if (!isParserOnly) {
+    code += extractExports(bltCode, "./structural/blt");
+    code += extractExports(correspondenceCode, "./indexing/correspondence");
+    code += extractExports(polyglot_arenaCode, "./polyglot/polyglot_arena");
+    code += extractExports(tgg_reconcilerCode, "./polyglot/tgg_reconciler");
+    code += extractExports(groebnerCode, "./solvers/groebner");
+    code += extractExports(linalgCode, "./solvers/linalg");
+  }
 
   let generatedTypeSystemCode: string | undefined;
   if (originalGrammar.typeSystem) {
@@ -1485,7 +1838,8 @@ export function generateParserTables(
         originalGrammar.simplification.rules as Parameters<typeof generateEGraphEngine>[1],
       );
   } else {
-    code += `\nexport function saturateEGraph(): void {}\nexport function initDPExtractor(): void {}\nexport function extractAst(rootClass: u32, dae: DaeBuilder): u32 { return 0; }\nexport function simplifyAst(exprId: u32, dae: DaeBuilder): u32 { return exprId; }\nexport function proveInductive(rootNode: u32, dae: DaeBuilder): boolean { return false; }\n`;
+    const daeParam = needsDaeInParser ? "DaeBuilder" : "u32";
+    code += `\nexport function saturateEGraph(): void {}\nexport function initDPExtractor(): void {}\nexport function extractAst(rootClass: u32, dae: ${daeParam}): u32 { return 0; }\nexport function simplifyAst(exprId: u32, dae: ${daeParam}): u32 { return exprId; }\nexport function proveInductive(rootNode: u32, dae: ${daeParam}): boolean { return false; }\n`;
   }
 
   let engineCodeTemplate = engineCode;
@@ -1500,7 +1854,7 @@ export function generateParserTables(
     .replace("export const CHAR_RPAREN: u8 = 41;", `export const CHAR_RPAREN: u8 = ${hasToken(")") ? 41 : 0};`);
   let lspCodeTemplate = lspCode;
 
-  let lspImports = `import { inputLength, inputEncoding, logInt, SyntaxType, peekChar, peekCharLen, peekPrevChar, peekPrevCharLen, type_semantics, type_semantic_data, type_is_folding, type_is_outline, MAX_TERMINAL_ID, MAX_SYMBOL_ID, executeLints, HAS_COMPILED_LINTS } from "../parser";\n`;
+  let lspImports = `import { inputLength, inputEncoding, logInt, peekChar, peekCharLen, peekPrevChar, peekPrevCharLen, type_semantics, type_semantic_data, type_is_folding, type_is_outline, MAX_TERMINAL_ID, MAX_SYMBOL_ID, executeLints, HAS_COMPILED_LINTS } from "../parser";\nimport { SyntaxType } from "../types";\n`;
   let importedLints = new Set<string>();
   if (originalGrammar.lints) {
     for (const lintName of Object.keys(originalGrammar.lints)) {
@@ -1514,6 +1868,22 @@ export function generateParserTables(
   }
 
   lspCodeTemplate = lspCodeTemplate.replace(/import\s*\{[^}]*\}\s*from\s*"[^"]*parser";/, lspImports);
+
+  if (patchedChunks.length > 0 && options?.staticTablesOut) {
+    const blob = new Uint8Array(totalPatchedBytes);
+    let pos = 0;
+    for (const chunk of patchedChunks) {
+      blob.set(chunk, pos);
+      pos += chunk.length;
+    }
+    options.staticTablesOut.blob = blob;
+    code = code.replace(
+      STATIC_TABLES_PLACEHOLDER,
+      `export const __parse_tables_base: usize = memory.data(${totalPatchedBytes}, 4);\n\n`,
+    );
+  } else {
+    code = code.replace(STATIC_TABLES_PLACEHOLDER, "");
+  }
 
   const outFiles: GeneratedFile[] = [
     { filename: "parser.ts", content: code },
@@ -1656,46 +2026,48 @@ export function generateParserTables(
     outFiles.push({ filename: "mcp.ts", content: generatedMcpCode });
   }
 
-  code += extractExports(daeBuilderCode, "./dae/builder");
-  code += extractExports(daeTypesCode, "./dae/types");
-  code += extractExports(daeAccessorsCode, "./dae/accessors");
-  code += extractExports(aliasCode, "./dae/alias");
-  code += extractExports(evalCode, "./dae/eval");
-  code += extractExports(eventsCode, "./simulation/events");
-  code += extractExports(integratorsCode, "./solvers/integrators");
-  code += extractExports(matrixCode, "./solvers/matrix");
-  code += extractExports(builtins_mathCode, "./dae/builtins_math");
-  code += extractExports(casCode, "./dae/cas");
-  code += extractExports(tapeCode, "./autodiff/tape");
-  code += extractExports(foldCode, "./dae/fold");
-  code += extractExports(tearingCode, "./structural/tearing");
-  code += extractExports(pantelidesCode, "./structural/pantelides");
-  code += extractExports(isolationCode, "./optimization/isolation");
-  code += extractExports(scalarizeCode, "./dae/scalarize");
-  code += extractExports(cseCode, "./cse");
-  code += extractExports(coloringCode, "./autodiff/coloring");
-  code += extractExports(sparse_luCode, "./solvers/sparse_lu");
-  code += extractExports(sparse_choleskyCode, "./solvers/sparse_cholesky");
-  code += extractExports(bdfCode, "./solvers/bdf");
-  code += extractExports(homotopyCode, "./simulation/homotopy");
-  code += extractExports(delayCode, "./simulation/delay");
-  code += extractExports(fmi2_wasmCode, "./fmi/fmi2_wasm");
-  code += extractExports(fmi3_wasmCode, "./fmi/fmi3_wasm");
-  code += extractExports(vmapCode, "./simulation/vmap");
-  code += extractExports(integrateCode, "./solvers/integrate");
-  code += extractExports(intervalCode, "./autodiff/interval");
-  code += extractExports(mccormickCode, "./autodiff/mccormick");
-  code += extractExports(branch_and_boundCode, "./optimization/branch_and_bound");
-  code += extractExports(dualCode, "./autodiff/dual");
-  code += extractExports(monte_carloCode, "./simulation/monte_carlo");
-  code += extractExports(doeCode, "./simulation/doe");
-  code += extractExports(statementsCode, "./dae/statements");
-  code += extractExports(verifierCode, "./simulation/verifier");
+  if (!isParserOnly) {
+    code += extractExports(daeBuilderCode, "./dae/builder");
+    code += extractExports(daeTypesCode, "./dae/types");
+    code += extractExports(daeAccessorsCode, "./dae/accessors");
+    code += extractExports(aliasCode, "./dae/alias");
+    code += extractExports(evalCode, "./dae/eval");
+    code += extractExports(eventsCode, "./simulation/events");
+    code += extractExports(integratorsCode, "./solvers/integrators");
+    code += extractExports(matrixCode, "./solvers/matrix");
+    code += extractExports(builtins_mathCode, "./dae/builtins_math");
+    code += extractExports(casCode, "./dae/cas");
+    code += extractExports(tapeCode, "./autodiff/tape");
+    code += extractExports(foldCode, "./dae/fold");
+    code += extractExports(tearingCode, "./structural/tearing");
+    code += extractExports(pantelidesCode, "./structural/pantelides");
+    code += extractExports(isolationCode, "./optimization/isolation");
+    code += extractExports(scalarizeCode, "./dae/scalarize");
+    code += extractExports(cseCode, "./cse");
+    code += extractExports(coloringCode, "./autodiff/coloring");
+    code += extractExports(sparse_luCode, "./solvers/sparse_lu");
+    code += extractExports(sparse_choleskyCode, "./solvers/sparse_cholesky");
+    code += extractExports(bdfCode, "./solvers/bdf");
+    code += extractExports(homotopyCode, "./simulation/homotopy");
+    code += extractExports(delayCode, "./simulation/delay");
+    code += extractExports(fmi2_wasmCode, "./fmi/fmi2_wasm");
+    code += extractExports(fmi3_wasmCode, "./fmi/fmi3_wasm");
+    code += extractExports(vmapCode, "./simulation/vmap");
+    code += extractExports(integrateCode, "./solvers/integrate");
+    code += extractExports(intervalCode, "./autodiff/interval");
+    code += extractExports(mccormickCode, "./autodiff/mccormick");
+    code += extractExports(branch_and_boundCode, "./optimization/branch_and_bound");
+    code += extractExports(dualCode, "./autodiff/dual");
+    code += extractExports(monte_carloCode, "./simulation/monte_carlo");
+    code += extractExports(doeCode, "./simulation/doe");
+    code += extractExports(statementsCode, "./dae/statements");
+    code += extractExports(verifierCode, "./simulation/verifier");
+    code += extractExports(ontologyCode, "./ontology_module/ontology");
+    code += extractExports(ontology_projectionCode, "./ontology_module/ontology_projection");
+  }
 
   code += extractExports(stubCode, "./indexing/stub");
   code += extractExports(trigramCode, "./indexing/trigram");
-  code += extractExports(ontologyCode, "./ontology_module/ontology");
-  code += extractExports(ontology_projectionCode, "./ontology_module/ontology_projection");
   code += extractExports(scope_stackCode, "./core/scope_stack");
   code += extractExports(string_poolCode, "./core/string_pool");
   code += extractExports(hashmapCode, "./core/hashmap");

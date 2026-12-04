@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// --- Fast Linear-Memory Hex Array Decoder ---
+// --- Fast Linear-Memory Hex & Packed15 Array Decoders ---
 
 import { atomicChunkAlloc } from "../arena";
 import { UnmanagedUint8Array, UnmanagedUint16Array, UnmanagedUint32Array } from "./array";
+
+const PACKED15_OFFSET: u32 = 0x4e00;
 
 export function decodeHexIntArray(hex: string, numElements: i32): usize {
   let raw = atomicChunkAlloc(4 + numElements * 4 + 4);
@@ -58,3 +60,93 @@ export function decodeHexByteArray(hex: string, numElements: i32): usize {
   return dataPtr;
 }
 
+/**
+ * Decodes a 15-bit-per-UTF16-code-unit packed string (offset by 0x0100) into a
+ * length-prefixed little-endian `u32` array in linear memory.
+ */
+export function decodePackedIntArray(packed: string, numElements: i32): usize {
+  let raw = atomicChunkAlloc(4 + numElements * 4 + 4);
+  let ptr = (raw + 3) & ~3;
+  store<i32>(ptr, numElements);
+  let dataPtr = ptr + 4;
+  let arr = changetype<UnmanagedUint32Array>(dataPtr);
+  let pos: u32 = 0;
+  let acc: u32 = 0;
+  let bits: u32 = 0;
+  for (let i = 0; i < numElements; i++) {
+    while (bits < 16) {
+      let chunk = (packed.charCodeAt(pos) as u32) - PACKED15_OFFSET;
+      pos++;
+      acc |= chunk << bits;
+      bits += 15;
+    }
+    let lo = acc & 0xffff;
+    acc >>>= 16;
+    bits -= 16;
+    while (bits < 16) {
+      let chunk = (packed.charCodeAt(pos) as u32) - PACKED15_OFFSET;
+      pos++;
+      acc |= chunk << bits;
+      bits += 15;
+    }
+    let hi = acc & 0xffff;
+    acc >>>= 16;
+    bits -= 16;
+    arr[i] = lo | (hi << 16);
+  }
+  return dataPtr;
+}
+
+/**
+ * Decodes a 15-bit-per-UTF16-code-unit packed string (offset by 0x0100) into a
+ * length-prefixed little-endian `u16` array in linear memory.
+ */
+export function decodePackedU16Array(packed: string, numElements: i32): usize {
+  let raw = atomicChunkAlloc(4 + numElements * 2 + 4);
+  let ptr = (raw + 3) & ~3;
+  store<i32>(ptr, numElements);
+  let dataPtr = ptr + 4;
+  let arr = changetype<UnmanagedUint16Array>(dataPtr);
+  let pos: u32 = 0;
+  let acc: u32 = 0;
+  let bits: u32 = 0;
+  for (let i = 0; i < numElements; i++) {
+    while (bits < 16) {
+      let chunk = (packed.charCodeAt(pos) as u32) - PACKED15_OFFSET;
+      pos++;
+      acc |= chunk << bits;
+      bits += 15;
+    }
+    arr[i] = (acc & 0xffff) as u16;
+    acc >>>= 16;
+    bits -= 16;
+  }
+  return dataPtr;
+}
+
+/**
+ * Decodes a 15-bit-per-UTF16-code-unit packed string (offset by 0x0100) into a
+ * length-prefixed byte array in linear memory.
+ */
+export function decodePackedByteArray(packed: string, numElements: i32): usize {
+  let raw = atomicChunkAlloc(4 + numElements + 4);
+  let ptr = (raw + 3) & ~3;
+  store<i32>(ptr, numElements);
+  let dataPtr = ptr + 4;
+  let arr = changetype<UnmanagedUint8Array>(dataPtr);
+  let pos: u32 = 0;
+  let acc: u32 = 0;
+  let bits: u32 = 0;
+  for (let i = 0; i < numElements; i++) {
+    while (bits < 8) {
+      let chunk = (packed.charCodeAt(pos) as u32) - PACKED15_OFFSET;
+      pos++;
+      acc |= chunk << bits;
+      bits += 15;
+    }
+    arr[i] = (acc & 0xff) as u8;
+    acc >>>= 8;
+    bits -= 8;
+  }
+  return dataPtr;
+}

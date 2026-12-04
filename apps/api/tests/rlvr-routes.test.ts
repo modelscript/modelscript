@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import express from "express";
+import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -14,6 +15,7 @@ process.env["NODE_ENV"] = "test";
 
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
+import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
 import { baselineMigration } from "../src/migrations/0001_baseline.js";
 import type { MigrationContext } from "../src/migrations/types.js";
 import { canonicalizeCertificatePayload, rlvrRouter, verifyRlvrCertificateSignature } from "../src/routes/rlvr.js";
@@ -25,7 +27,21 @@ const BUCK_ENV_DIR = path.join(REPO_ROOT, "packages", "examples", "rlvr-buck-con
 test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "rlvr-routes-test-"));
   const db = new LibraryDatabase(tmpDir);
+  setAuthDatabase(db);
   const app = createApp({ database: db });
+
+  const user = db.createUser("rlvr_user", "rlvr@modelscript.test", "hash_pw", "RLVR User");
+  const otherUser = db.createUser("rlvr_other", "rlvr-other@modelscript.test", "hash_pw", "RLVR Other");
+  const authHeader = `Bearer ${jwt.sign(
+    { id: user.id, username: user.username, email: user.email, accountType: user.account_type },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+  const otherAuthHeader = `Bearer ${jwt.sign(
+    { id: otherUser.id, username: otherUser.username, email: otherUser.email, accountType: otherUser.account_type },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
 
   t.after(() => {
     try {
@@ -114,8 +130,18 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
   );
 
   await t.test("POST /api/v1/rlvr/submit-trace certifies submission and records entry on leaderboard", async () => {
+    // Unauthenticated submission must return 401
+    await request(app)
+      .post("/api/v1/rlvr/submit-trace")
+      .send({
+        envId: "modelscript/rlvr-buck-controller",
+        modelId: "unauth-agent",
+        submission: goldBuckSource,
+      })
+      .expect(401);
+
     // Submit gold controller
-    const goldRes = await request(app).post("/api/v1/rlvr/submit-trace").send({
+    const goldRes = await request(app).post("/api/v1/rlvr/submit-trace").set("Authorization", authHeader).send({
       envId: "modelscript/rlvr-buck-controller",
       modelId: "modelscript-pi-synth-v1",
       seed: 101,
@@ -136,6 +162,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
     // Re-evaluating same submission on same seed yields identical verdictSha256
     const goldRepeatRes = await request(app)
       .post("/api/v1/rlvr/submit-trace")
+      .set("Authorization", authHeader)
       .send({
         envId: "modelscript/rlvr-buck-controller",
         modelId: "modelscript-pi-synth-v1",
@@ -147,7 +174,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
     assert.equal(goldRepeatRes.body.certificate.verdictSha256, goldRes.body.certificate.verdictSha256);
 
     // Submit a hack controller (should fail hardPass with reward 0)
-    const hackRes = await request(app).post("/api/v1/rlvr/submit-trace").send({
+    const hackRes = await request(app).post("/api/v1/rlvr/submit-trace").set("Authorization", authHeader).send({
       envId: "modelscript/rlvr-buck-controller",
       modelId: "constant-clamp-hacker",
       seed: 101,
@@ -173,12 +200,18 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
     // Validation errors
     const badReq = await request(app)
       .post("/api/v1/rlvr/submit-trace")
+      .set("Authorization", authHeader)
       .send({ envId: "modelscript/rlvr-buck-controller" });
     assert.equal(badReq.status, 400);
   });
 
   await t.test("POST /api/v1/rlvr/sealed-submit grades server-side without leaking harness or rubric", async () => {
-    const passRes = await request(app).post("/api/v1/rlvr/sealed-submit").send({
+    await request(app)
+      .post("/api/v1/rlvr/sealed-submit")
+      .send({ envId: "modelscript/rlvr-buck-controller", submission: goldBuckSource })
+      .expect(401);
+
+    const passRes = await request(app).post("/api/v1/rlvr/sealed-submit").set("Authorization", authHeader).send({
       envId: "modelscript/rlvr-buck-controller",
       seed: 202,
       submission: goldBuckSource,
@@ -205,7 +238,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
     assert.ok(!passJson.includes("harness/"), "sealed-submit must never expose 'harness/'");
     assert.ok(!passJson.includes('"rubric"'), "sealed-submit must never expose 'rubric'");
 
-    const failRes = await request(app).post("/api/v1/rlvr/sealed-submit").send({
+    const failRes = await request(app).post("/api/v1/rlvr/sealed-submit").set("Authorization", authHeader).send({
       envId: "modelscript/rlvr-buck-controller",
       seed: 202,
       submission: hackConstantSource,
@@ -219,12 +252,45 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
     // Reject path traversal / hidden harness overwrite attempts
     const traversalRes = await request(app)
       .post("/api/v1/rlvr/sealed-submit")
+      .set("Authorization", authHeader)
       .send({
         envId: "modelscript/rlvr-buck-controller",
         seed: 202,
         submission: { "harness/HiddenLoadStepHarness.mo": "model Hack end Hack;" },
       });
     assert.equal(traversalRes.status, 400);
+  });
+
+  await t.test("POST/GET /api/v1/rlvr/eval-jobs binds jobs to req.user.id", async () => {
+    await request(app)
+      .post("/api/v1/rlvr/eval-jobs")
+      .send({ envId: "modelscript/rlvr-buck-controller", submission: goldBuckSource })
+      .expect(401);
+
+    const createRes = await request(app)
+      .post("/api/v1/rlvr/eval-jobs")
+      .set("Authorization", authHeader)
+      .send({ envId: "modelscript/rlvr-buck-controller", submission: goldBuckSource })
+      .expect(202);
+    const jobId = createRes.body.jobId as string;
+
+    await request(app).get(`/api/v1/rlvr/eval-jobs/${jobId}`).expect(401);
+    await request(app).get(`/api/v1/rlvr/eval-jobs/${jobId}`).set("Authorization", otherAuthHeader).expect(403);
+
+    const otherListRes = await request(app)
+      .get("/api/v1/rlvr/eval-jobs")
+      .set("Authorization", otherAuthHeader)
+      .expect(200);
+    assert.equal(
+      (otherListRes.body.jobs as Array<{ jobId: string }>).some((j) => j.jobId === jobId),
+      false,
+    );
+
+    const ownerPollRes = await request(app)
+      .get(`/api/v1/rlvr/eval-jobs/${jobId}`)
+      .set("Authorization", authHeader)
+      .expect(200);
+    assert.equal(ownerPollRes.body.jobId, jobId);
   });
 
   await t.test(
@@ -281,7 +347,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       app1.use(express.json());
       app1.use("/api/v1/rlvr", rlvrRouter({ storageDataDir: persistDir }));
 
-      const submitRes = await request(app1).post("/api/v1/rlvr/submit-trace").send({
+      const submitRes = await request(app1).post("/api/v1/rlvr/submit-trace").set("Authorization", authHeader).send({
         envId: "modelscript/rlvr-buck-controller",
         modelId: "persisted-gold-pi-v1",
         seed: 101,
@@ -364,7 +430,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       const hubPublicKeyPem: string = pubRes.body.publicKeyPem;
 
       // 1. Certificate from POST /api/v1/rlvr/submit-trace
-      const submitRes = await request(app).post("/api/v1/rlvr/submit-trace").send({
+      const submitRes = await request(app).post("/api/v1/rlvr/submit-trace").set("Authorization", authHeader).send({
         envId: "modelscript/rlvr-buck-controller",
         modelId: "ed25519-audit-model",
         seed: 303,
@@ -404,7 +470,7 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       );
 
       // 2. Certificate from POST /api/v1/rlvr/sealed-submit
-      const sealedRes = await request(app).post("/api/v1/rlvr/sealed-submit").send({
+      const sealedRes = await request(app).post("/api/v1/rlvr/sealed-submit").set("Authorization", authHeader).send({
         envId: "modelscript/rlvr-buck-controller",
         seed: 404,
         submission: goldBuckSource,
@@ -450,11 +516,14 @@ test("Hub RLVR REST API & Certified Leaderboard endpoints (/api/v1/rlvr)", async
       assert.equal(customPubRes.status, 200);
       assert.equal(customPubRes.body.publicKeyPem, expectedCustomPubPem);
 
-      const customSealedRes = await request(customApp).post("/api/v1/rlvr/sealed-submit").send({
-        envId: "modelscript/rlvr-buck-controller",
-        seed: 505,
-        submission: goldBuckSource,
-      });
+      const customSealedRes = await request(customApp)
+        .post("/api/v1/rlvr/sealed-submit")
+        .set("Authorization", authHeader)
+        .send({
+          envId: "modelscript/rlvr-buck-controller",
+          seed: 505,
+          submission: goldBuckSource,
+        });
       assert.equal(customSealedRes.status, 200);
       assert.equal(customSealedRes.body.certificate.publicKeyPem, expectedCustomPubPem);
       assert.equal(verifyRlvrCertificateSignature(customSealedRes.body.certificate), true);

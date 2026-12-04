@@ -667,6 +667,23 @@ export class HostBridgeService implements vscode.Disposable {
     }
   }
 
+  private async handleThemeSync(mode: "light" | "dark"): Promise<void> {
+    try {
+      await workspace
+        .getConfiguration("window")
+        .update("autoDetectColorScheme", false, vscode.ConfigurationTarget.Global);
+      await workspace
+        .getConfiguration("workbench")
+        .update(
+          "colorTheme",
+          mode === "light" ? "Default Light Modern" : "Default Dark Modern",
+          vscode.ConfigurationTarget.Global,
+        );
+    } catch (e) {
+      console.warn("[host-bridge] Theme sync error:", e);
+    }
+  }
+
   private handleIncomingBridgeMessage(data: unknown): void {
     if (!data || typeof data !== "object") return;
     const msg = data as Record<string, unknown>;
@@ -703,6 +720,17 @@ export class HostBridgeService implements vscode.Disposable {
       this.sendShareToFeed();
     } else if (msg["type"] === "MODELSCRIPT_RESTART_LSP") {
       vscode.commands.executeCommand("modelscript.restartLsp");
+    } else if (msg["type"] === "MODELSCRIPT_THEME_SYNC" && typeof msg["theme"] === "string") {
+      const rawTheme = msg["theme"].trim().toLowerCase();
+      const mode: "light" | "dark" | null =
+        rawTheme === "light" || rawTheme === "day"
+          ? "light"
+          : rawTheme === "dark" || rawTheme === "night"
+            ? "dark"
+            : null;
+      if (mode) {
+        this.handleThemeSync(mode).catch((e) => console.warn("[host-bridge] Theme sync error:", e));
+      }
     }
   }
 

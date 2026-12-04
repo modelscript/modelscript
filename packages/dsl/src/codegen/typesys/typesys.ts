@@ -147,7 +147,7 @@ import { atomicChunkAlloc, getNodeType, getNodeFirstChild, getNodeNextSibling, g
 import { lsp_allocDiagnostic as allocDiagnostic } from "./lsp";
 import { factExists } from "./reasoner";
 import { resolveFqnSymbol } from "../shared/graph";
-import { SyntaxType } from "../parser/parser";
+import { SyntaxType } from "./types";
 
 // Semantic Analysis & Type System Engine
 // Generated for language: ${grammar.name}

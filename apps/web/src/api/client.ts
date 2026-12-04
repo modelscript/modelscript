@@ -97,6 +97,10 @@ api.interceptors.request.use((config) => {
     return Promise.reject(fastFailErr);
   }
   try {
+    const reqUrl = String(config.url || "");
+    if (reqUrl.includes("/auth/")) {
+      config.headers["X-Auth-Transport"] = "cookie";
+    }
     const method = String(config.method || "GET").toUpperCase();
     if (MUTATING_METHODS.has(method)) {
       const csrfToken = getCsrfToken();

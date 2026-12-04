@@ -13,7 +13,7 @@ import {
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { MemoryShardManifestDbRow } from "../../database/repositories/memory.js";
-import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { optionalAuth, requireAdmin, requireAuth } from "../../middleware/auth-middleware.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { GitDiffFileChange, MemorySourceKind } from "../../services/diskann-memory.js";
 import { publicErrorMessage } from "../../util/http-error.js";
@@ -418,6 +418,7 @@ export function createQueryAndIndexingRouter(ctx: MemoryRouterContext): Router {
         formalVerified: body.formalVerified ?? sourceKind === "rlhf-verified-fix",
         tenantScope: body.tenantScope ?? "public",
         orgId: body.orgId ?? resolveCallerOrgId(req),
+        authorUserId: req.user!.id,
         embedding: body.embedding,
       });
 
@@ -552,6 +553,12 @@ export function createQueryAndIndexingRouter(ctx: MemoryRouterContext): Router {
     },
   );
 
+  function isAdminCaller(req: Request): boolean {
+    return Boolean(
+      req.user && (req.user.role === "admin" || req.user.accountType === "admin" || req.user.account_type === "admin"),
+    );
+  }
+
   /**
    * POST /api/v1/memory/chunks/:chunkId/quarantine
    * Quarantines or restores a DiskANN memory chunk so it is immediately excluded from RAG retrieval.
@@ -560,6 +567,19 @@ export function createQueryAndIndexingRouter(ctx: MemoryRouterContext): Router {
     try {
       const chunkId = String(req.params["chunkId"] ?? "").trim();
       if (!chunkId) return res.status(400).json({ error: "chunkId is required." });
+
+      const chunkRow = database.db
+        .prepare(`SELECT author_user_id FROM memory_chunks WHERE chunk_id = ?`)
+        .get(chunkId) as { author_user_id: number | null } | undefined;
+      if (!chunkRow) {
+        return res.status(404).json({ error: "Memory chunk not found." });
+      }
+      if (!isAdminCaller(req) && chunkRow.author_user_id !== req.user!.id) {
+        return res.status(403).json({
+          error: "Forbidden: only the chunk owner or an administrator can quarantine this chunk.",
+        });
+      }
+
       const quarantined = (req.body as { quarantined?: boolean } | undefined)?.quarantined !== false;
       const updated = diskann.setChunkQuarantined(chunkId, quarantined);
       if (!updated) {
@@ -579,6 +599,19 @@ export function createQueryAndIndexingRouter(ctx: MemoryRouterContext): Router {
     try {
       const chunkId = String(req.params["chunkId"] ?? "").trim();
       if (!chunkId) return res.status(400).json({ error: "chunkId is required." });
+
+      const chunkRow = database.db
+        .prepare(`SELECT author_user_id FROM memory_chunks WHERE chunk_id = ?`)
+        .get(chunkId) as { author_user_id: number | null } | undefined;
+      if (!chunkRow) {
+        return res.status(404).json({ error: "Memory chunk not found." });
+      }
+      if (!isAdminCaller(req) && chunkRow.author_user_id !== req.user!.id) {
+        return res.status(403).json({
+          error: "Forbidden: only the chunk owner or an administrator can delete this chunk.",
+        });
+      }
+
       const hardDelete = req.query["hard"] !== "false";
       const deleted = diskann.deleteChunk(chunkId, hardDelete);
       if (!deleted) {
@@ -594,7 +627,7 @@ export function createQueryAndIndexingRouter(ctx: MemoryRouterContext): Router {
    * POST /api/v1/memory/compact
    * Compacts `diskann_vectors.f32`, purges tombstones, deduplicates content hashes, and rebuilds Vamana edges.
    */
-  router.post("/compact", requireAuth, (_req: Request, res: Response) => {
+  router.post("/compact", requireAdmin, (_req: Request, res: Response) => {
     try {
       const result = diskann.compactIndex();
       return res.json({ success: true, backend: "diskann", ...result });

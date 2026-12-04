@@ -277,6 +277,26 @@ interface AssertionMethodKey {
   publicKeyPem?: string | undefined;
 }
 
+function verifyProductionHostHeader(req: Request): string | null {
+  if (process.env["NODE_ENV"] !== "production") {
+    return null;
+  }
+  const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
+  if (!configuredPublicUrl) {
+    return null;
+  }
+  try {
+    const expectedHost = new URL(configuredPublicUrl).host.toLowerCase();
+    const reqHost = (req.headers["host"] || "").toString().split(",")[0]!.trim().toLowerCase();
+    if (!reqHost || reqHost !== expectedHost) {
+      return "Host header does not match configured PUBLIC_URL";
+    }
+  } catch {
+    // Ignore malformed PUBLIC_URL
+  }
+  return null;
+}
+
 export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
   return async function verifyActivityPubSignature(req: Request, res: Response, next: NextFunction): Promise<void> {
     const db: LibraryDatabase | undefined =
@@ -345,7 +365,7 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
           .map((c) => c.replace(/^"|"$/g, ""))
           .filter(Boolean);
 
-        if (process.env["NODE_ENV"] === "production") {
+        if (process.env["NODE_ENV"] !== "test") {
           const coversTarget =
             coveredComponents.includes("@request-target") ||
             (coveredComponents.includes("@method") &&
@@ -356,6 +376,12 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
             });
             return;
           }
+        }
+
+        const hostError = verifyProductionHostHeader(req);
+        if (hostError) {
+          res.status(401).json({ error: hostError });
+          return;
         }
 
         const paramsPart = innerParams.slice(closeParen + 1);
@@ -383,8 +409,8 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
           return;
         }
 
-        if (process.env["NODE_ENV"] === "production" && !params["created"]) {
-          res.status(401).json({ error: "Production RFC 9421 signatures require 'created' timestamp parameter" });
+        if (process.env["NODE_ENV"] !== "test" && !params["created"]) {
+          res.status(401).json({ error: "RFC 9421 signatures require 'created' timestamp parameter" });
           return;
         }
         if (params["created"]) {
@@ -427,10 +453,10 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
           return;
         }
 
-        // Validate Content-Digest if present in covered components (required on POST in production)
+        // Validate Content-Digest if present in covered components (required on POST outside test)
         if (
           req.method === "POST" &&
-          process.env["NODE_ENV"] === "production" &&
+          process.env["NODE_ENV"] !== "test" &&
           !coveredComponents.includes("content-digest")
         ) {
           res.status(401).json({ error: "POST requests require content-digest in Signature-Input covered components" });
@@ -651,6 +677,64 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
         }
       }
 
+      const hostError = verifyProductionHostHeader(req);
+      if (hostError) {
+        res.status(401).json({ error: hostError });
+        return;
+      }
+
+      // Validate signed header coverage, timestamp freshness (±300s), and Digest BEFORE fetching remote keys
+      const headersList = parts["headers"].split(/\s+/).filter(Boolean);
+
+      if (process.env["NODE_ENV"] !== "test") {
+        if (!headersList.includes("(request-target)") || !headersList.includes("host")) {
+          res.status(401).json({
+            error: "HTTP signatures require '(request-target)' and 'host' in signed headers",
+          });
+          return;
+        }
+        if (req.method === "POST" && !headersList.includes("digest")) {
+          res.status(401).json({ error: "POST requests require digest in signed headers" });
+          return;
+        }
+        if (!headersList.includes("date")) {
+          res.status(401).json({ error: "HTTP signatures require 'date' in signed headers to prevent replay attacks" });
+          return;
+        }
+      }
+
+      if (headersList.includes("date")) {
+        const dateHeader = req.headers["date"];
+        if (!dateHeader) {
+          res.status(401).json({ error: "Missing Date header" });
+          return;
+        }
+        const parsedDate = Date.parse(String(dateHeader));
+        if (Number.isNaN(parsedDate) || Math.abs(Date.now() - parsedDate) > 5 * 60 * 1000) {
+          res.status(401).json({ error: "Signature Date header is invalid, expired, or outside ±300s window" });
+          return;
+        }
+      }
+
+      if (headersList.includes("digest")) {
+        const digestHeader = req.headers["digest"] as string | undefined;
+        if (!digestHeader) {
+          res.status(401).json({ error: "Missing Digest header" });
+          return;
+        }
+        const rawBody = Buffer.isBuffer(req.rawBody)
+          ? req.rawBody
+          : typeof req.rawBody === "string"
+            ? req.rawBody
+            : req.body
+              ? JSON.stringify(req.body)
+              : "";
+        if (!verifyDigestHeader(digestHeader, rawBody)) {
+          res.status(401).json({ error: "Digest header mismatch" });
+          return;
+        }
+      }
+
       // Retrieve public key: First check 24-hour cache to avoid network DoS & CPU burn
       let publicKeyPem: string | undefined;
       let actor: Record<string, unknown> | undefined;
@@ -708,62 +792,6 @@ export function createActivityPubVerifier(databaseInstance?: LibraryDatabase) {
       if (ownershipError) {
         res.status(401).json({ error: ownershipError });
         return;
-      }
-
-      // Reconstruct the string to sign
-      const headersList = parts["headers"].split(" ");
-
-      if (process.env["NODE_ENV"] === "production") {
-        if (!headersList.includes("(request-target)") || !headersList.includes("host")) {
-          res.status(401).json({
-            error: "Production HTTP signatures require '(request-target)' and 'host' in signed headers",
-          });
-          return;
-        }
-      }
-
-      if (req.method === "POST" && process.env["NODE_ENV"] === "production" && !headersList.includes("digest")) {
-        res.status(401).json({ error: "POST requests require digest in signed headers" });
-        return;
-      }
-
-      if (headersList.includes("digest")) {
-        const digestHeader = req.headers["digest"] as string | undefined;
-        if (!digestHeader) {
-          res.status(401).json({ error: "Missing Digest header" });
-          return;
-        }
-        const rawBody = Buffer.isBuffer(req.rawBody)
-          ? req.rawBody
-          : typeof req.rawBody === "string"
-            ? req.rawBody
-            : req.body
-              ? JSON.stringify(req.body)
-              : "";
-        if (!verifyDigestHeader(digestHeader, rawBody)) {
-          res.status(401).json({ error: "Digest header mismatch" });
-          return;
-        }
-      }
-
-      if (process.env["NODE_ENV"] === "production" && !headersList.includes("date")) {
-        res
-          .status(401)
-          .json({ error: "Production HTTP signatures require 'date' in signed headers to prevent replay attacks" });
-        return;
-      }
-
-      if (headersList.includes("date")) {
-        const dateHeader = req.headers["date"];
-        if (!dateHeader) {
-          res.status(401).json({ error: "Missing Date header" });
-          return;
-        }
-        const parsedDate = Date.parse(String(dateHeader));
-        if (Number.isNaN(parsedDate) || Math.abs(Date.now() - parsedDate) > 15 * 60 * 1000) {
-          res.status(401).json({ error: "Signature Date header is invalid, expired, or too far in the future" });
-          return;
-        }
       }
 
       const signedString = headersList

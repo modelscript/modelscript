@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import express from "express";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import crypto from "node:crypto";
@@ -15,6 +16,7 @@ import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
+import { physicsRouter } from "../src/routes/physics.js";
 
 test("Physics, Scripts, and Instance Lifecycle REST Routes", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "physics-scripts-test-"));
@@ -105,6 +107,29 @@ test("Physics, Scripts, and Instance Lifecycle REST Routes", async (t) => {
     assert.strictEqual(res2.body.hash, expectedHash);
     assert.strictEqual(res2.body.cached, true);
   });
+
+  await t.test(
+    "Physics: POST /api/v1/physics/upload rejects unauthenticated upload before multer writes to disk in non-test mode",
+    async () => {
+      const uploadsDir = path.join(physicsCacheDir, "uploads");
+      const beforeFiles = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
+      const physicsDirectApp = express();
+      physicsDirectApp.use("/api/v1", physicsRouter(jobQueue, db));
+      const prevNodeEnv = process.env["NODE_ENV"];
+      process.env["NODE_ENV"] = "production";
+      try {
+        const dummyStep = Buffer.from("ISO-10303-21; /* unauth pre-multer check */ END-ISO-10303-21;");
+        const res = await request(physicsDirectApp)
+          .post("/api/v1/physics/upload")
+          .attach("file", dummyStep, "unauth.step");
+        assert.strictEqual(res.status, 401);
+        const afterFiles = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];
+        assert.deepStrictEqual(afterFiles, beforeFiles, "Auth check must run before multer writes upload temp files");
+      } finally {
+        process.env["NODE_ENV"] = prevNodeEnv;
+      }
+    },
+  );
 
   await t.test("Physics: HEAD /api/v1/physics/upload/:hash checks geometry existence", async () => {
     const headOk = await request(app).head(`/api/v1/physics/upload/${uploadedHash}`);

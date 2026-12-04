@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: flex-start;
   position: absolute;
-  left: -8px;
+  left: 6px;
   top: -96px;
   color: var(--vp-c-brand-1, #0284c7);
   opacity: 0.85;

@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 
 import type { LibraryDatabase } from "../../database.js";
 import { requireAuth } from "../../middleware/auth-middleware.js";
+import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { isValidIpOrCidr, parseIpAllowlist } from "../../util/cidr-matcher.js";
 import { getClientIp } from "../../util/client-ip.js";
@@ -205,7 +206,7 @@ export function createKeysAndTokensRouter(database: LibraryDatabase): Router {
       summary: "List active personal access tokens",
       tags: ["auth"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [authRateLimiter, requireAuth],
       responses: {
         200: {
           description: "Active personal access tokens",
@@ -241,7 +242,7 @@ export function createKeysAndTokensRouter(database: LibraryDatabase): Router {
       summary: "Create a personal access token (PAT)",
       tags: ["auth"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [authRateLimiter, requireAuth],
       body: {
         type: "object",
         properties: {
@@ -409,7 +410,7 @@ export function createKeysAndTokensRouter(database: LibraryDatabase): Router {
       summary: "Revoke a personal access token",
       tags: ["auth"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [authRateLimiter, requireAuth],
       params: {
         type: "object",
         properties: {

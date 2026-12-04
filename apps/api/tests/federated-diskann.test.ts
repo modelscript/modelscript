@@ -56,6 +56,15 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
     { expiresIn: "1h" },
   )}`;
 
+  const adminUser = db.createUser("fed_admin", "fed-admin@modelscript.test", "hash_pw", "Federated Admin");
+  assert.ok(adminUser);
+  db.db.prepare(`UPDATE users SET account_type = 'admin' WHERE id = ?`).run(adminUser.id);
+  const adminAuthHeader = `Bearer ${jwt.sign(
+    { id: adminUser.id, username: adminUser.username, email: adminUser.email, role: "admin", accountType: "admin" },
+    JWT_SECRET,
+    { expiresIn: "1h" },
+  )}`;
+
   await t.test("Ed25519 signs dataset manifests and rejects payload/proof tampering and untrusted keys", () => {
     const keyPairA = generateDatasetSigningKeyPair();
     const keyPairB = generateDatasetSigningKeyPair();
@@ -314,12 +323,17 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
       const peerPort = (peerServer.address() as AddressInfo).port;
       const peerUrl = `http://127.0.0.1:${peerPort}`;
 
-      // 3. Register peer via /api/v1/memory/federated/peers (requires auth)
+      // 3. Register peer via /api/v1/memory/federated/peers (requires admin)
       await request(app).post("/api/v1/memory/federated/peers").send({ peerUrl, label: "Aero Peer Node" }).expect(401);
+      await request(app)
+        .post("/api/v1/memory/federated/peers")
+        .set("Authorization", authHeader)
+        .send({ peerUrl, label: "Aero Peer Node" })
+        .expect(403);
 
       const regRes = await request(app)
         .post("/api/v1/memory/federated/peers")
-        .set("Authorization", authHeader)
+        .set("Authorization", adminAuthHeader)
         .send({ peerUrl, label: "Aero Peer Node" })
         .expect(201);
       assert.equal(regRes.body.success, true);
@@ -407,13 +421,18 @@ test("Tier 1 Auto-Indexing & Tier 3 Federated DiskANN + Ed25519 Signed Dataset S
         ],
       };
 
-      // Unauthenticated sign-manifest MUST return 401
+      // Unauthenticated sign-manifest MUST return 401; non-admin MUST return 403
       await request(app).post("/api/v1/memory/federated/sign-manifest").send({ manifest }).expect(401);
-
-      // Authenticated sign-manifest succeeds
-      const signRes = await request(app)
+      await request(app)
         .post("/api/v1/memory/federated/sign-manifest")
         .set("Authorization", authHeader)
+        .send({ manifest })
+        .expect(403);
+
+      // Authenticated admin sign-manifest succeeds
+      const signRes = await request(app)
+        .post("/api/v1/memory/federated/sign-manifest")
+        .set("Authorization", adminAuthHeader)
         .send({ manifest })
         .expect(200);
       assert.equal(signRes.body.proof.cryptosuite, "eddsa-jcs-2022");

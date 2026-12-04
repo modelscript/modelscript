@@ -313,7 +313,7 @@ test("ModelScript Spaces, Polymorphic Containers, Living Docs, PLM ECOs & Slack-
 
     assert.equal(approveRes.body.eco.status, "approved");
     assert.equal(approveRes.body.eco.approvals.length, 1);
-    assert.equal(approveRes.body.eco.approvals[0].role, "Lead Systems Architect");
+    assert.equal(approveRes.body.eco.approvals[0].role, "owner");
     assert.ok(approveRes.body.eco.approvals[0].comment.includes("ISO 26262 ASIL-D"));
     assert.ok(approveRes.body.eco.approvals[0].signature_hex.length >= 32);
 

@@ -7,7 +7,7 @@
 import { ParseHead, t_activeHeads, activeHeadsCount, allocParseHead, globalCursorDepth, cursorNodeStack, cursorContentStartStack, saveCursorCheckpoint, restoreCursorCheckpoint, rebuildFrontierSummary } from "../gss";
 import { allocNode, allocLeafNode, getNodeType, setNodeType, getNodeFlags, getNodePadding, getNodeLeadingPad, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, FLAG_IS_LIST, FLAG_INVISIBLE, FLAG_HAS_ERROR, FLAG_IS_TAINED, FLAG_IS_INSERTED, FLAG_EXTRACTED, FLAG_FRAGILE, getNodeEnvHash, setNodeReductionInfo, getInputBuffer, setNodeMerkleHash, getNodeMerkleHash, getNodeRawMerkleHash, EPHEMERAL_FLAGS } from "../../arena";
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength, peekChar, peekCharLen, inputEncoding } from "../../parser";
-import { TOKEN_EOF, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, token_bracket_deltas, isOpenBracketChar, isCloseBracketChar, updateBalanceHash, prod_lengths, prod_lhs, prod_is_invisible, prod_is_list, prod_aliases, alias_data, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, tempActions, initGlobalCursor, MAX_TERMINAL_ID, isReachableZeroDist, lookupGoto, action_disp_base, action_disp_check, action_disp_val, goto_disp_base, goto_disp_check, goto_disp_val } from "../engine";
+import { TOKEN_EOF, ACTION_SHIFT, ACTION_REDUCE, ACTION_ACCEPT, action_offsets, action_data, token_bracket_deltas, isOpenBracketChar, isCloseBracketChar, updateBalanceHash, prod_lengths, prod_lhs, prod_is_invisible, prod_is_list, prod_aliases, alias_data, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, lrStackDepth, MODE_LR, MODE_GLR, currentParserMode, debugLog, tempActions, initGlobalCursor, MAX_TERMINAL_ID, isReachableZeroDist, lookupGoto, action_disp_base, action_disp_check, action_disp_val, goto_disp_base, goto_disp_check, goto_disp_val, pure_reduce_la_row, pure_reduce_la_bits } from "../engine";
 import { lookupActions, resetFrontierLexMemo, stateCanAcceptFnBool, invokeLexer, g_skipPos, g_skipPad, skipExtraTokens, restoreLexerState, g_reduceLookahead } from "./loop-actions";
 import { cloneNodeShallow, isMutable } from "./loop-tree";
 import { g_lastSlicedEnd, concatLists, appendToList, extractListSlice } from "./loop-lists";
@@ -97,13 +97,18 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
   let dispValPtr: usize = changetype<usize>(action_disp_val);
   let dispBaseLen: i32 = dispBasePtr != 0 ? action_disp_base.length : 0;
   let dispCheckLen: i32 = dispCheckPtr != 0 ? action_disp_check.length : 0;
+  let actOffPtr: usize = changetype<usize>(action_offsets);
   let actDataPtr: usize = changetype<usize>(action_data);
+  let pureLaRowPtr: usize = changetype<usize>(pure_reduce_la_row);
+  let pureLaRowLen: i32 = pureLaRowPtr != 0 ? pure_reduce_la_row.length : 0;
+  let pureLaBitsPtr: usize = changetype<usize>(pure_reduce_la_bits);
   let gDispBasePtr: usize = changetype<usize>(goto_disp_base);
   let gDispCheckPtr: usize = changetype<usize>(goto_disp_check);
   let gDispValPtr: usize = changetype<usize>(goto_disp_val);
   let gDispBaseLen: i32 = gDispBasePtr != 0 ? goto_disp_base.length : 0;
   let gDispCheckLen: i32 = gDispCheckPtr != 0 ? goto_disp_check.length : 0;
   let eofSlot: i32 = MAX_TERMINAL_ID + 1;
+  let pureLaStride: i32 = (eofSlot + 8) >> 3;
   let hasEdit: bool = g_editNewEnd > 0 || g_editOldEnd > 0 || t_editRangesCount > 0;
 
   while (currentParserMode == MODE_LR) {
@@ -117,20 +122,36 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
       let base = load<i32>(dispBasePtr + ((currentState as usize) << 2));
       if (base >= 0) {
         let sym = token == TOKEN_EOF ? eofSlot : token;
-        let matchIdx: i32 = -1;
+        let encoded: i32 = -1;
         if (sym >= 0 && sym <= eofSlot) {
           let slot = base + sym;
-          if (slot < dispCheckLen && load<i32>(dispCheckPtr + ((slot as usize) << 2)) == currentState) {
-            matchIdx = load<i32>(dispValPtr + ((slot as usize) << 2));
-          } else if (sym != 0 && base < dispCheckLen && load<i32>(dispCheckPtr + ((base as usize) << 2)) == currentState) {
-            matchIdx = load<i32>(dispValPtr + ((base as usize) << 2));
+          if (slot < dispCheckLen && (load<u16>(dispCheckPtr + ((slot as usize) << 1)) as i32) == currentState) {
+            encoded = load<u16>(dispValPtr + ((slot as usize) << 1)) as i32;
+          } else if (sym != 0 && base < dispCheckLen && (load<u16>(dispCheckPtr + ((base as usize) << 1)) as i32) == currentState) {
+            encoded = load<u16>(dispValPtr + ((base as usize) << 1)) as i32;
           }
         }
-        if (matchIdx != -1) {
-          actionCount = load<i32>(actDataPtr + (((matchIdx + 1) as usize) << 2));
-          if (actionCount == 1) {
-            type = load<i32>(actDataPtr + (((matchIdx + 2) as usize) << 2)) as u32;
-            target = load<i32>(actDataPtr + (((matchIdx + 3) as usize) << 2));
+        if (encoded != -1 && encoded != 0xffff) {
+          if (encoded < 0xc000) {
+            actionCount = 1;
+            type = (encoded >> 14) as u32;
+            target = encoded & 0x3fff;
+          } else {
+            actionCount = 2;
+          }
+        }
+      } else if (pureLaRowPtr != 0 && currentState < pureLaRowLen) {
+        let laRow = load<u16>(pureLaRowPtr + ((currentState as usize) << 1)) as i32;
+        if (laRow != 0xffff) {
+          let sym = token == TOKEN_EOF ? eofSlot : token;
+          if (sym >= 0 && sym <= eofSlot) {
+            let bitByte = load<u8>(pureLaBitsPtr + (((laRow * pureLaStride) + (sym >> 3)) as usize)) as i32;
+            if ((bitByte & (1 << (sym & 7))) != 0) {
+              let matchIdx = load<i32>(actOffPtr + ((currentState as usize) << 2)) + 1;
+              actionCount = 1;
+              type = ACTION_REDUCE as u32;
+              target = load<u16>(actDataPtr + (((matchIdx + 3) as usize) << 1)) as i32;
+            }
           }
         }
       }
@@ -557,8 +578,8 @@ export function parseLR(startPos: u32 = 0, startToken: i32 = -1, startPendingPad
         let gBase = load<i32>(gDispBasePtr + ((prevState as usize) << 2));
         if (gBase >= 0) {
           let gSlot = gBase + (lhsSym as i32);
-          if (gSlot >= 0 && gSlot < gDispCheckLen && load<i32>(gDispCheckPtr + ((gSlot as usize) << 2)) == prevState) {
-            nextState = load<i32>(gDispValPtr + ((gSlot as usize) << 2));
+          if (gSlot >= 0 && gSlot < gDispCheckLen && (load<u16>(gDispCheckPtr + ((gSlot as usize) << 1)) as i32) == prevState) {
+            nextState = load<u16>(gDispValPtr + ((gSlot as usize) << 1)) as i32;
           }
         }
       } else {

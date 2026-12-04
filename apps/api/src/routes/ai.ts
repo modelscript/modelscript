@@ -15,6 +15,7 @@ import {
 } from "../services/ai/modelscript-ai.js";
 import {
   escalateTraceToRlhfArena,
+  getChatInteractionTraceOwner,
   processChatFeedbackAndHarvest,
   recordChatInteractionTrace,
 } from "../services/chat-harvest-pipeline.js";
@@ -52,6 +53,11 @@ function sanitizePackagePins(raw: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function isAdminUser(req: Request): boolean {
+  const user = req.user;
+  return Boolean(user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"));
+}
+
 function resolveCallerOrgId(req: Request, database: LibraryDatabase, userId?: number): number | null {
   const rawHeader = req.headers["x-modelscript-org-id"];
   if (typeof rawHeader !== "string" || !/^\d+$/.test(rawHeader)) {
@@ -61,17 +67,14 @@ function resolveCallerOrgId(req: Request, database: LibraryDatabase, userId?: nu
   if (!Number.isSafeInteger(requestedOrgId) || requestedOrgId <= 0) {
     return null;
   }
-  if (!userId && process.env["NODE_ENV"] === "production") {
+  if (!userId) {
     return null;
   }
-  if (userId) {
-    const orgRecord = database.getOrganizationById(requestedOrgId);
-    if (orgRecord) {
-      const memberRole = database.getOrgMemberRole(requestedOrgId, userId);
-      if (!memberRole) return null;
-    }
+  if (isAdminUser(req)) {
+    return requestedOrgId;
   }
-  return requestedOrgId;
+  const memberRole = database.getOrgMemberRole(requestedOrgId, userId);
+  return memberRole ? requestedOrgId : null;
 }
 
 function formatDiskAnnMemoryBlock(computeDial: ModelScriptComputeDial, chunks: MemoryChunkResult[]): string {
@@ -118,17 +121,18 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     }
 
     const userId = (req as Request & { user?: { id?: number } }).user?.id;
+    const isAuthenticated = typeof userId === "number" && Number.isFinite(userId) && userId > 0;
     const computeDial = normalizeComputeDial(body.computeDial);
     const creditCost = computeDialCreditCost(computeDial);
     const isCustomMode = body.providerMode === "custom";
     if (!isCustomMode) {
-      if (!userId && process.env["NODE_ENV"] !== "test") {
+      if (!isAuthenticated && process.env["NODE_ENV"] !== "test") {
         res.status(401).json({
           error: "Authentication required to use ModelScript hosted AI. Sign in or configure a custom/local provider.",
         });
         return;
       }
-      if (userId) {
+      if (isAuthenticated) {
         const quota = checkComputeQuota(userId, undefined, database, creditCost);
         if (!quota.allowed) {
           res.status(429).json({ error: quota.reason || "Compute quota exceeded" });
@@ -152,14 +156,14 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     res.setHeader("Connection", process.env["NODE_ENV"] === "test" ? "close" : "keep-alive");
     res.flushHeaders?.();
 
-    // Test-Time Compute Dial -> DiskANN Engineering Memory Injection
+    // Test-Time Compute Dial -> DiskANN Engineering Memory Injection (requires authenticated user)
     let memoryContext: string | undefined;
     let retrievedChunks: MemoryChunkResult[] = [];
     const deltaTBefore = computeDial === "fast-m0" ? 0.0 : computeDial === "certified-m32" ? 0.85 : 0.55;
     let deltaTAfter = deltaTBefore;
     const diskann = getOrCreateDiskAnnService(database, resolvedDiskAnnDir);
 
-    if (computeDial === "auto-escalate" || computeDial === "certified-m32") {
+    if (isAuthenticated && (computeDial === "auto-escalate" || computeDial === "certified-m32")) {
       if (latestUserMessage) {
         try {
           const dialects = activeDialect ? Array.from(new Set([activeDialect, "markdown", "owl2", "text"])) : undefined;
@@ -258,11 +262,11 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
           }
         }
 
-        if (database.isOpen()) {
+        if (isAuthenticated && database.isOpen()) {
           recordChatInteractionTrace(database, {
             traceId,
             sessionId: body.sessionId ?? "",
-            userId: userId ?? null,
+            userId,
             orgId: callerOrgId,
             tenantScope: callerOrgId ? "org" : "public",
             dialect: activeDialect,
@@ -289,21 +293,21 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
           if (creditsCharged > 0 && retrievedChunks.length > 0) {
             distributeCreditRoyalties(database, {
               spendCredits: creditsCharged,
-              payerUserId: userId ?? null,
+              payerUserId: userId,
               traceId,
             });
           }
-        }
 
-        res.write(
-          `data: ${JSON.stringify({
-            type: "trace_created",
-            traceId,
-            deltaTBefore,
-            deltaTAfter,
-            creditsCharged,
-          })}\n\n`,
-        );
+          res.write(
+            `data: ${JSON.stringify({
+              type: "trace_created",
+              traceId,
+              deltaTBefore,
+              deltaTAfter,
+              creditsCharged,
+            })}\n\n`,
+          );
+        }
       } catch {
         // Non-fatal telemetry close
       }
@@ -323,6 +327,17 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     try {
       const traceId = String(req.params["traceId"] ?? "").trim();
       if (!traceId) return res.status(400).json({ error: "traceId is required." });
+
+      const traceOwner = getChatInteractionTraceOwner(database, traceId);
+      if (!traceOwner.exists) {
+        return res.status(404).json({ error: "AI interaction trace not found." });
+      }
+      if (!isAdminUser(req) && traceOwner.userId !== req.user!.id) {
+        return res.status(403).json({
+          error: "Forbidden: only the trace owner or an administrator can submit trace feedback.",
+        });
+      }
+
       const body = (req.body ?? {}) as {
         userRating?: "up" | "down" | null | undefined;
         failureTags?: string[] | undefined;
@@ -350,6 +365,17 @@ export function aiRouter(database: LibraryDatabase, storageDir?: string): Router
     try {
       const traceId = String(req.params["traceId"] ?? "").trim();
       if (!traceId) return res.status(400).json({ error: "traceId is required." });
+
+      const traceOwner = getChatInteractionTraceOwner(database, traceId);
+      if (!traceOwner.exists) {
+        return res.status(404).json({ error: "AI interaction trace not found." });
+      }
+      if (!isAdminUser(req) && traceOwner.userId !== req.user!.id) {
+        return res.status(403).json({
+          error: "Forbidden: only the trace owner or an administrator can escalate this trace.",
+        });
+      }
+
       const body = (req.body ?? {}) as {
         title?: string | undefined;
         challengeType?: "fix_it_bounty" | "pairwise_arena" | "tolerance_labeling" | undefined;

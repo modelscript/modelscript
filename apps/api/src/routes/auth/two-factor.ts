@@ -5,7 +5,7 @@ import express, { Router as createRouter, type Router } from "express";
 import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
-import { JWT_SECRET, isAccountBlocked, requireAuth } from "../../middleware/auth-middleware.js";
+import { JWT_SECRET, isAccountBlocked, requireAuth, signSessionJwt } from "../../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../../middleware/login-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
@@ -18,10 +18,10 @@ import {
   generateTotpSecret,
   generateTotpUri,
   verifyAndConsumeBackupCode,
-  verifyTotpCode,
+  verifyTotpCodeAsync,
 } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
-import { AUTH_USER_SCHEMA, isScopedApiToken, setSessionCookie } from "./auth-helpers.js";
+import { AUTH_USER_SCHEMA, isScopedApiToken, setSessionCookie, shouldOmitTokenFromJsonBody } from "./auth-helpers.js";
 
 export function createTwoFactorRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -56,7 +56,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
           schema: {
             type: "object",
             properties: {
-              token: { type: "string", required: true },
+              token: { type: "string" },
               user: { ...AUTH_USER_SCHEMA, required: true },
               usedBackupCode: { type: "boolean", required: true },
               backupCodesRemaining: { type: "number", required: true },
@@ -65,13 +65,13 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ req, res, body, send }) => {
+    async ({ req, res, body, send }): Promise<void> => {
       const { tempToken, code } = body || {};
       const clientIp = getClientIp(req);
       const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
       if (!bypassRateLimit) {
-        const ipRateCheck = defaultLoginLimiter.check(clientIp);
+        const ipRateCheck = await defaultLoginLimiter.checkAsync(clientIp);
         if (!ipRateCheck.allowed) {
           res.status(429).json({
             error: "Too many failed 2FA attempts. Please try again in 15 minutes.",
@@ -106,7 +106,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         }
 
         if (!bypassRateLimit && decoded.email) {
-          const rateCheck = defaultLoginLimiter.check(clientIp, decoded.email);
+          const rateCheck = await defaultLoginLimiter.checkAsync(clientIp, decoded.email);
           if (!rateCheck.allowed) {
             res.status(429).json({
               error: "Too many failed 2FA attempts. Please try again in 15 minutes.",
@@ -144,8 +144,8 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
 
         // 1. Check if it's a valid 6-digit TOTP code
         if (/^\d{6}$/.test(cleanCode.replace(/\s+/g, ""))) {
-          verified = verifyTotpCode(state2FA.totp_secret, cleanCode, {
-            preventReplay: process.env["NODE_ENV"] === "production",
+          verified = await verifyTotpCodeAsync(state2FA.totp_secret, cleanCode, {
+            preventReplay: process.env["NODE_ENV"] !== "test",
           });
         }
 
@@ -175,13 +175,12 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
 
         defaultLoginLimiter.recordSuccess(clientIp, user.email);
 
-        const sessionToken = jwt.sign(
-          { id: user.id, username: user.username, email: user.email, tokenVersion: user.token_version ?? 1 },
-          JWT_SECRET,
-          {
-            expiresIn: "7d",
-          },
-        );
+        const sessionToken = signSessionJwt({
+          id: user.id,
+          username: user.username,
+          email: user.email,
+          tokenVersion: user.token_version ?? 1,
+        });
 
         setSessionCookie(res, sessionToken);
         defaultLoginLimiter.recordSuccess(clientIp, user.email);
@@ -225,7 +224,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         } = user;
 
         send(200, {
-          token: sessionToken,
+          ...(shouldOmitTokenFromJsonBody(req) ? {} : { token: sessionToken }),
           user: {
             ...safeUser,
             banner_url: user.banner_url ?? null,
@@ -360,7 +359,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ req, res, body, send }): void => {
+    async ({ req, res, body, send }): Promise<void> => {
       if (isPublicDbModeEnabled()) {
         res.status(403).json({ error: "Managed by your OAuth2 provider in Public-Database Mode." });
         return;
@@ -383,7 +382,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
       const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
       if (!bypassRateLimit) {
-        const rateCheck = defaultLoginLimiter.check(clientIp, userEmail);
+        const rateCheck = await defaultLoginLimiter.checkAsync(clientIp, userEmail);
         if (!rateCheck.allowed) {
           res.status(429).json({
             error: "Too many failed 2FA verification attempts. Please try again in 15 minutes.",
@@ -402,9 +401,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         return;
       }
       const clientSuppliedSecret =
-        process.env["NODE_ENV"] !== "production" && typeof secret === "string" && secret.trim()
-          ? secret.trim()
-          : undefined;
+        process.env["NODE_ENV"] === "test" && typeof secret === "string" && secret.trim() ? secret.trim() : undefined;
       const resolvedSecret = pendingSecret || clientSuppliedSecret;
 
       if (!resolvedSecret) {
@@ -417,8 +414,8 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         return;
       }
 
-      const valid = verifyTotpCode(resolvedSecret, code, {
-        preventReplay: process.env["NODE_ENV"] === "production",
+      const valid = await verifyTotpCodeAsync(resolvedSecret, code, {
+        preventReplay: process.env["NODE_ENV"] !== "test",
       });
       if (!valid) {
         if (!bypassRateLimit) {
@@ -531,7 +528,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
       const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
       if (!bypassRateLimit) {
-        const rateCheck = defaultLoginLimiter.check(clientIp, userEmail);
+        const rateCheck = await defaultLoginLimiter.checkAsync(clientIp, userEmail);
         if (!rateCheck.allowed) {
           res.status(429).json({
             error: "Too many failed 2FA attempts. Please try again in 15 minutes.",
@@ -582,8 +579,8 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
 
         let codeValid = false;
         if (state2FA.totp_secret && /^\d{6}$/.test(code.trim().replace(/\s+/g, ""))) {
-          codeValid = verifyTotpCode(state2FA.totp_secret, code.trim(), {
-            preventReplay: process.env["NODE_ENV"] === "production",
+          codeValid = await verifyTotpCodeAsync(state2FA.totp_secret, code.trim(), {
+            preventReplay: process.env["NODE_ENV"] !== "test",
           });
         }
         if (!codeValid && state2FA.backup_codes.length > 0) {
@@ -607,11 +604,12 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
         let refreshedToken: string | undefined;
         if (revokeOtherSessions && userRecord) {
           const newVersion = database.incrementTokenVersion(userId);
-          refreshedToken = jwt.sign(
-            { id: userRecord.id, username: userRecord.username, email: userRecord.email, tokenVersion: newVersion },
-            JWT_SECRET,
-            { expiresIn: "7d" },
-          );
+          refreshedToken = signSessionJwt({
+            id: userRecord.id,
+            username: userRecord.username,
+            email: userRecord.email,
+            tokenVersion: newVersion,
+          });
           setSessionCookie(res, refreshedToken);
         }
 
@@ -707,7 +705,7 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
       const bypassRateLimit = process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true";
 
       if (!bypassRateLimit) {
-        const rateCheck = defaultLoginLimiter.check(clientIp, userEmail);
+        const rateCheck = await defaultLoginLimiter.checkAsync(clientIp, userEmail);
         if (!rateCheck.allowed) {
           res.status(429).json({
             error: "Too many failed 2FA attempts. Please try again in 15 minutes.",
@@ -745,8 +743,8 @@ export function createTwoFactorRouter(database: LibraryDatabase): Router {
           return;
         }
 
-        const validTotp = verifyTotpCode(state2FA.totp_secret, code.trim(), {
-          preventReplay: process.env["NODE_ENV"] === "production",
+        const validTotp = await verifyTotpCodeAsync(state2FA.totp_secret, code.trim(), {
+          preventReplay: process.env["NODE_ENV"] !== "test",
         });
         if (!validTotp) {
           if (!bypassRateLimit) {

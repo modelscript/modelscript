@@ -562,7 +562,7 @@ export class DiagramService {
     // PSCAD — generate AntV X6 diagram data directly (with content hash caching)
     if (/\.(pscx|pslx|pswx|psmx)($|\?|#)/i.test(params.uri)) {
       try {
-        let text = this.documentManager.documents.get(params.uri)?.getText();
+        let text = params.documentText ?? this.documentManager.documents.get(params.uri)?.getText();
         if (!text) {
           const filePath = params.uri.startsWith("file://") ? fileURLToPath(params.uri) : params.uri;
           try {
@@ -1082,11 +1082,27 @@ export class DiagramService {
               }
             }
             if (layout && data) {
+              const nodeSymMap = new Map<
+                string,
+                { id: number; name?: string | undefined; resourceId?: string | undefined }
+              >();
+              const resSymIds = unified.symbolsByResource?.get(params.uri);
+              if (resSymIds) {
+                for (const id of resSymIds) {
+                  const s = unified.symbols.get(id);
+                  if (s) nodeSymMap.set(`n_${s.id}`, s);
+                }
+              } else {
+                for (const s of unified.symbols.values()) {
+                  if (s.resourceId === params.uri) {
+                    nodeSymMap.set(`n_${s.id}`, s);
+                  }
+                }
+              }
+
               const nodeIdToName = new Map<string, string>();
               for (const node of data.nodes ?? []) {
-                const sym = [...unified.symbols.values()].find(
-                  (s) => `n_${s.id}` === node.id && s.resourceId === params.uri,
-                );
+                const sym = nodeSymMap.get(node.id);
                 const resolvedName = sym?.name ?? node.name ?? node.label;
                 if (resolvedName) {
                   nodeIdToName.set(node.id, resolvedName);
@@ -1097,9 +1113,7 @@ export class DiagramService {
                 const nodeById = new Map<string, (typeof data.nodes)[number]>();
                 for (const node of data.nodes) {
                   nodeById.set(node.id, node);
-                  const sym = [...unified.symbols.values()].find(
-                    (s) => `n_${s.id}` === node.id && s.resourceId === params.uri,
-                  );
+                  const sym = nodeSymMap.get(node.id);
                   const name = sym?.name;
                   const symbolId = sym ? String(sym.id) : undefined;
                   const el = sysmlOps.findElementLayout

@@ -26,7 +26,7 @@ import { enforceExportCompliance } from "../util/compliance.js";
 import { signEmailVerificationToken } from "../util/email-verification.js";
 import { publicErrorMessage } from "../util/http-error.js";
 import { evaluateRegistrationPolicy, resolveBrandInstanceName } from "../util/registration-policy.js";
-import { verifyAndConsumeBackupCode, verifyTotpCode } from "../util/totp.js";
+import { verifyAndConsumeBackupCode, verifyTotpCodeAsync } from "../util/totp.js";
 
 export function npmAuthRouter(database: LibraryDatabase): Router {
   const router = createRouter();
@@ -127,8 +127,8 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
               let usedBackupCode = false;
 
               if (/^\d{6}$/.test(cleanOtp)) {
-                otpVerified = verifyTotpCode(state2FA.totp_secret, cleanOtp, {
-                  preventReplay: process.env["NODE_ENV"] === "production",
+                otpVerified = await verifyTotpCodeAsync(state2FA.totp_secret, cleanOtp, {
+                  preventReplay: process.env["NODE_ENV"] !== "test",
                 });
               } else {
                 const backupResult = verifyAndConsumeBackupCode(cleanOtp, state2FA.backup_codes);

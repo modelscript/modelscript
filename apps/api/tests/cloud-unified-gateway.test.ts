@@ -132,6 +132,19 @@ test("Unified Cloud Gateway API Lifecycle", async (t) => {
         assert.ok(html.includes("&quot;github.vscode-pull-request-github&quot;:[]"));
       }
 
+      const lightWb = renderWorkbenchHtml("https", "modelscript.net", null, undefined, "light");
+      if (lightWb.status === 200) {
+        assert.ok(lightWb.html.includes("&quot;workbench.colorTheme&quot;:&quot;Default Light Modern&quot;"));
+        assert.ok(lightWb.html.includes("&quot;window.autoDetectColorScheme&quot;:false"));
+        assert.ok(lightWb.html.includes("MODELSCRIPT_THEME_SYNC"));
+      }
+
+      const darkWb = renderWorkbenchHtml("https", "modelscript.net", null, undefined, "dark");
+      if (darkWb.status === 200) {
+        assert.ok(darkWb.html.includes("&quot;workbench.colorTheme&quot;:&quot;Default Dark Modern&quot;"));
+        assert.ok(darkWb.html.includes("&quot;window.autoDetectColorScheme&quot;:false"));
+      }
+
       const preRes = await request(app).get("/vscode-static/out/vs/workbench/contrib/webview/browser/pre/index.html");
       if (preRes.status === 200) {
         assert.ok(preRes.text.includes("location.origin === parentOrigin"));

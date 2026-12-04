@@ -50,7 +50,7 @@ function ensureSysml2ParserLoaded(): void {
           fetch(`${origin}/lsp/server/dist/sysml2.wasm`),
           import("@modelscript/sysml2/parser"),
           import("@modelscript/dsl/bindings"),
-          import("@modelscript/sysml2"),
+          import("@modelscript/sysml2/cst-utils"),
         ]);
       if (!resp.ok) return;
       const buf = await resp.arrayBuffer();
@@ -133,7 +133,7 @@ self.onmessage = async (event: MessageEvent<CstEditWorkerRequest>) => {
     const langLower = msg.langId.toLowerCase();
     if (langLower === "psse") {
       ensurePsseParserLoaded();
-    } else if (langLower === "sysml2") {
+    } else if (langLower === "sysml2" && msg.type === "applyActions") {
       ensureSysml2ParserLoaded();
     } else if (langLower === "modelica") {
       ensureModelicaParserLoaded();

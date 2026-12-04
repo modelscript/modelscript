@@ -40,9 +40,16 @@ export function createAdminSudoVerifier(database: LibraryDatabase): AdminMiddlew
     const rawSudoToken =
       (req.headers["x-admin-sudo-token"] as string | undefined) ||
       (typeof req.body?.sudoToken === "string" ? req.body.sudoToken : undefined);
-    const isProd = process.env["NODE_ENV"] === "production";
+    const nodeEnv = process.env["NODE_ENV"];
+    const isTestEnv = nodeEnv === "test";
+    const isExplicitLocalDev =
+      nodeEnv === "development" &&
+      process.env["ALLOW_DEV_SEEDING"] === "true" &&
+      process.env["REQUIRE_ADMIN_SUDO"] !== "true";
     const enforceSudo =
-      process.env["REQUIRE_ADMIN_SUDO"] === "true" || req.headers["x-enforce-sudo"] === "true" || isProd;
+      process.env["REQUIRE_ADMIN_SUDO"] === "true" ||
+      (isTestEnv && req.headers["x-enforce-sudo"] === "true") ||
+      (!isTestEnv && !isExplicitLocalDev);
 
     if (!rawSudoToken) {
       if (enforceSudo) {
@@ -60,9 +67,17 @@ export function createAdminSudoVerifier(database: LibraryDatabase): AdminMiddlew
       const decoded = jwt.verify(rawSudoToken.trim(), JWT_SECRET, { algorithms: ["HS256"] }) as {
         id?: number | undefined;
         sudo?: boolean | undefined;
+        scope?: string | undefined;
+        purpose?: string | undefined;
         tokenVersion?: number | undefined;
       };
-      if (!decoded.sudo || !decoded.id || (req.user?.id && decoded.id !== req.user.id)) {
+      if (
+        !decoded.sudo ||
+        !decoded.id ||
+        (decoded.scope !== undefined && decoded.scope !== "admin_sudo") ||
+        (decoded.purpose !== undefined && decoded.purpose !== "admin_sudo") ||
+        (req.user?.id && decoded.id !== req.user.id)
+      ) {
         res.status(403).json({ error: "Invalid administrator sudo token", code: "SUDO_INVALID" });
         return;
       }

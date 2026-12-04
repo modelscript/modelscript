@@ -73,8 +73,11 @@ export function getMasterKeyBytes(): Buffer {
   if (envKey && envKey.length >= 32) {
     return crypto.createHash("sha256").update(envKey, "utf8").digest();
   }
-  if (process.env["NODE_ENV"] === "production" && isPublicDbModeEnabled()) {
-    throw new Error("MSX_MASTER_KEY must be set to at least 32 characters in production when MSX_EDITION=fe.");
+  const nodeEnv = process.env["NODE_ENV"];
+  if (nodeEnv !== "development" && nodeEnv !== "test" && isPublicDbModeEnabled()) {
+    throw new Error(
+      "MSX_MASTER_KEY must be set to at least 32 characters outside development/test when MSX_EDITION=fe.",
+    );
   }
   if (!warnedDevMasterKey) {
     warnedDevMasterKey = true;
@@ -120,6 +123,12 @@ export function getPublicDbActorRsaKeypair(): { publicKey: string; privateKey: s
     };
     cachedRsaEnvSource = envPem;
     return cachedActorRsaKeypair;
+  }
+  const nodeEnv = process.env["NODE_ENV"];
+  if (nodeEnv !== "development" && nodeEnv !== "test") {
+    throw new Error(
+      "MSX_FEDERATION_RSA_PRIVATE_KEY must be configured outside development/test in Public-Database Mode.",
+    );
   }
   const generated = crypto.generateKeyPairSync("rsa", {
     modulusLength: 2048,
@@ -184,6 +193,34 @@ const FORBIDDEN_USER_NON_NULL_COLUMNS = [
 const FORBIDDEN_OAUTH_NON_NULL_COLUMNS = ["access_token", "refresh_token", "expires_at"] as const;
 
 const SECRET_SETTING_KEY_REGEX = /(secret|token|password|private_key|vapid|smtp|oauth|api_key|ed25519_keys)/i;
+const SPACE_SETTINGS_SECRET_KEY_REGEX =
+  /(?:api[_-]?token|access[_-]?token|refresh[_-]?token|bot[_-]?token|auth[_-]?token|webhook[_-]?secret|client[_-]?secret|private[_-]?key|signing[_-]?key|api[_-]?key|password|secret)/i;
+
+function findSecretKeysInJson(value: unknown, pathPrefix = ""): string[] {
+  const hits: string[] = [];
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      hits.push(...findSecretKeysInJson(value[i], `${pathPrefix}[${i}]`));
+    }
+    return hits;
+  }
+  if (value && typeof value === "object") {
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      const fullKey = pathPrefix ? `${pathPrefix}.${key}` : key;
+      const isNonEmpty =
+        typeof val === "string"
+          ? val.trim().length > 0
+          : val !== null && val !== undefined && typeof val !== "boolean" && typeof val !== "object";
+      if (SPACE_SETTINGS_SECRET_KEY_REGEX.test(key) && isNonEmpty) {
+        hits.push(fullKey);
+      }
+      if (val && typeof val === "object") {
+        hits.push(...findSecretKeysInJson(val, fullKey));
+      }
+    }
+  }
+  return hits;
+}
 
 function getExistingTables(db: Database.Database): Set<string> {
   const rows = db
@@ -405,6 +442,74 @@ export function verifyPublicDbSafety(db: Database.Database): PublicDbAuditReport
         count: secretInstanceKeys.length,
         reason: `Table 'instance_settings' contains ${secretInstanceKeys.length} secret setting key(s): ${secretInstanceKeys.map((k) => k.key).join(", ")}.`,
       });
+    }
+  }
+
+  if (existingTables.has("spaces")) {
+    const spaceCols = getTableColumns(db, "spaces");
+    for (const col of ["settings_json", "settings"] as const) {
+      if (!spaceCols.has(col)) continue;
+      const spaceSettingRows = db
+        .prepare(
+          `SELECT "${col}" AS raw_settings FROM spaces WHERE "${col}" IS NOT NULL AND TRIM("${col}") NOT IN ('', '{}')`,
+        )
+        .all() as Array<{ raw_settings: string }>;
+      let secretSpacesCount = 0;
+      const foundKeys = new Set<string>();
+      for (const row of spaceSettingRows) {
+        try {
+          const parsed = JSON.parse(row.raw_settings) as unknown;
+          const hits = findSecretKeysInJson(parsed);
+          if (hits.length > 0) {
+            secretSpacesCount += 1;
+            for (const h of hits) foundKeys.add(h);
+          }
+        } catch {
+          if (SPACE_SETTINGS_SECRET_KEY_REGEX.test(row.raw_settings)) {
+            secretSpacesCount += 1;
+            foundKeys.add("<malformed_json>");
+          }
+        }
+      }
+      if (secretSpacesCount > 0) {
+        violations.push({
+          table: "spaces",
+          column: col,
+          count: secretSpacesCount,
+          reason: `Table 'spaces.${col}' contains ${secretSpacesCount} row(s) with secret key(s): ${Array.from(foundKeys).join(", ")}.`,
+        });
+      }
+    }
+  }
+
+  if (existingTables.has("artifact_views")) {
+    const artCols = getTableColumns(db, "artifact_views");
+    if (artCols.has("view_config")) {
+      const artRows = db
+        .prepare(`SELECT view_config FROM artifact_views WHERE view_config IS NOT NULL AND TRIM(view_config) != ''`)
+        .all() as Array<{ view_config: string }>;
+      let privateArtifactCount = 0;
+      for (const row of artRows) {
+        try {
+          const cfg = JSON.parse(row.view_config) as Record<string, unknown> | null;
+          if (cfg && typeof cfg === "object") {
+            const vis = typeof cfg["visibility"] === "string" ? cfg["visibility"].trim().toLowerCase() : "";
+            if (cfg["private"] === true || vis === "private" || vis === "direct") {
+              privateArtifactCount += 1;
+            }
+          }
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
+      if (privateArtifactCount > 0) {
+        violations.push({
+          table: "artifact_views",
+          column: "view_config",
+          count: privateArtifactCount,
+          reason: `Table 'artifact_views' contains ${privateArtifactCount} private/direct artifact view(s).`,
+        });
+      }
     }
   }
 

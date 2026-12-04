@@ -15,9 +15,9 @@ function isValidIp(ip: string | undefined): boolean {
  */
 export function getClientIp(req: Request): string {
   const explicitDisable = process.env["TRUST_PROXY"] === "false";
-  const socketIp = req.socket?.remoteAddress || req.ip || "";
+  const socketIp = req.socket?.remoteAddress?.trim() || "";
   const isTest = process.env["NODE_ENV"] === "test";
-  const peerIsTrustedProxy = isTest || !socketIp || isIpTrustedProxy(socketIp);
+  const peerIsTrustedProxy = isTest || (Boolean(socketIp) && isIpTrustedProxy(socketIp));
   const hasCfTunnel = Boolean(
     process.env["CLOUDFLARE_TUNNEL_TOKEN"]?.trim() && req.headers["cf-ray"] && peerIsTrustedProxy,
   );
@@ -56,6 +56,7 @@ export function getClientIp(req: Request): string {
     }
   }
 
-  const fallback = req.ip || req.socket?.remoteAddress || "127.0.0.1";
+  // Never fall back to Express's req.ip when the peer is untrusted or TRUST_PROXY === "false"
+  const fallback = socketIp || "127.0.0.1";
   return isValidIp(fallback) ? fallback.trim() : "127.0.0.1";
 }

@@ -100,7 +100,7 @@ export function buildCFG(rootNodeId: u32): u32 { return 0; }
 
   let code = `
 import { allocGen0, getNodeType, getNodeFirstChild, getNodeNextSibling, getNodeFlags, FLAG_IS_SYNTHETIC } from "./arena";
-import { SyntaxType } from "./parser";
+import { SyntaxType } from "./types";
 import { BLOCK_SIZE, BLOCK_TRUE_BRANCH, BLOCK_FALSE_BRANCH, BLOCK_NEXT, BLOCK_PREV } from "./ir_layout";
 
 ${cfgBuilderCode}

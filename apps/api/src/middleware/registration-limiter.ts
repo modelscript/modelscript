@@ -25,7 +25,19 @@ export class RegistrationRateLimiter {
   public check(ip: string): { allowed: boolean; remaining: number; resetInMs: number } {
     const now = Date.now();
     const record = this.counter.get(ip, now);
+    return this.evaluateRecord(now, record);
+  }
 
+  public async checkAsync(ip: string): Promise<{ allowed: boolean; remaining: number; resetInMs: number }> {
+    const now = Date.now();
+    const record = await this.counter.getAsync(ip, now);
+    return this.evaluateRecord(now, record);
+  }
+
+  private evaluateRecord(
+    now: number,
+    record: { count: number; resetAt: number } | undefined,
+  ): { allowed: boolean; remaining: number; resetInMs: number } {
     if (!record) {
       return { allowed: true, remaining: this.maxPerHour - 1, resetInMs: this.windowMs };
     }
@@ -54,7 +66,7 @@ export class RegistrationRateLimiter {
   }
 
   public middleware() {
-    return (req: Request, res: Response, next: NextFunction): void => {
+    return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       // In test mode, allow header override or bypass unless explicitly testing rate limits
       if (process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true") {
         next();
@@ -62,7 +74,7 @@ export class RegistrationRateLimiter {
       }
 
       const clientIp = getClientIp(req);
-      const status = this.check(clientIp);
+      const status = await this.checkAsync(clientIp);
 
       if (!status.allowed) {
         res.status(429).json({

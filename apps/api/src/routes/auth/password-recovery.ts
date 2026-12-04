@@ -2,10 +2,9 @@
 
 import bcrypt from "bcryptjs";
 import { Router as createRouter, type Router } from "express";
-import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
-import { JWT_SECRET, isAccountBlocked, requireAuth } from "../../middleware/auth-middleware.js";
+import { isAccountBlocked, requireAuth, signSessionJwt } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { defaultMailer } from "../../services/mailer.js";
@@ -18,6 +17,7 @@ import {
 } from "../../util/password-reset.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { resolveBrandInstanceName } from "../../util/registration-policy.js";
+import { verifyAndConsumeBackupCode, verifyTotpCodeAsync } from "../../util/totp.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
 import { isScopedApiToken, setSessionCookie } from "./auth-helpers.js";
 
@@ -279,6 +279,8 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
         properties: {
           oldPassword: { type: "string" },
           newPassword: { type: "string" },
+          totpCode: { type: "string" },
+          code: { type: "string" },
         },
       } as const,
       responses: {
@@ -305,6 +307,12 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
         return;
       }
       const { oldPassword, newPassword } = body ?? {};
+      const totpCode =
+        typeof body?.totpCode === "string"
+          ? body.totpCode.trim()
+          : typeof body?.code === "string"
+            ? body.code.trim()
+            : "";
       const userId = req.user!.id;
       const currentUser = database.getUserById(userId);
       if (currentUser?.account_type === "bot" || req.user?.accountType === "bot" || req.user?.account_type === "bot") {
@@ -335,15 +343,42 @@ export function createPasswordRecoveryRouter(database: LibraryDatabase): Router 
           }
         }
 
+        const state2FA = database.getUser2FAState(userId);
+        if (state2FA && state2FA.totp_enabled === 1 && state2FA.totp_secret) {
+          if (!totpCode) {
+            res.status(401).json({
+              error: "Two-factor authentication code is required to change password",
+              requires2FA: true,
+            });
+            return;
+          }
+          let totpValid = false;
+          if (/^\d{6}$/.test(totpCode.replace(/\s+/g, ""))) {
+            totpValid = await verifyTotpCodeAsync(state2FA.totp_secret, totpCode, {
+              preventReplay: process.env["NODE_ENV"] !== "test",
+            });
+          } else if (state2FA.backup_codes.length > 0) {
+            const backupResult = verifyAndConsumeBackupCode(totpCode, state2FA.backup_codes);
+            if (backupResult.valid && backupResult.matchedHash) {
+              totpValid = database.consumeBackupCode(userId, backupResult.matchedHash);
+            }
+          }
+          if (!totpValid) {
+            res.status(401).json({ error: "Invalid two-factor authentication code" });
+            return;
+          }
+        }
+
         const newHash = await bcrypt.hash(newPassword, 10);
         database.updatePassword(userId, newHash);
 
         const user = database.getUserById(userId);
-        const newToken = jwt.sign(
-          { id: user!.id, username: user!.username, email: user!.email, tokenVersion: user!.token_version ?? 1 },
-          JWT_SECRET,
-          { expiresIn: "7d" },
-        );
+        const newToken = signSessionJwt({
+          id: user!.id,
+          username: user!.username,
+          email: user!.email,
+          tokenVersion: user!.token_version ?? 1,
+        });
 
         setSessionCookie(res, newToken);
 
