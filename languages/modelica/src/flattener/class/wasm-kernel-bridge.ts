@@ -238,6 +238,9 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
               return rk.includes("function");
             };
             const resolveFnSymbol = (callName: string) => {
+              if (BUILTIN_FUNCTIONS.has(callName) || SCALAR_VECTORIZABLE_FUNCTIONS.has(callName)) {
+                return undefined;
+              }
               if (callName.includes(".")) {
                 const parts = callName.split(".");
                 const roots = ctx.db.byName(parts[0]!) ?? [];
@@ -282,7 +285,14 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
                   if (cur && isFunctionSym(cur)) return cur;
                 }
               } else {
-                const cands = (ctx.db.byName(callName) ?? []).filter((s) => isFunctionSym(s));
+                const scoped =
+                  ctx.db.query<NameResolverFn | null>("resolveName", rootClassId)?.(callName) ??
+                  ctx.db.query<NameResolverFn | null>("resolveSimpleName", rootClassId)?.(callName);
+                if (scoped && isFunctionSym(scoped)) return scoped;
+                const rootResId = ctx.db.symbol(rootClassId)?.resourceId;
+                const cands = (ctx.db.byName(callName) ?? []).filter(
+                  (s) => isFunctionSym(s) && (!rootResId || s.resourceId === rootResId),
+                );
                 if (cands.length === 1) return cands[0];
               }
               return undefined;
@@ -397,10 +407,50 @@ export function tryFlattenWithWasmKernel(params: WasmKernelFlattenParams): WasmK
                 }
                 return null;
               };
+              const findMemberComponent = (classId: SymbolId, segName: string): SymbolEntry | undefined => {
+                const direct = ctx.db.childrenOf(classId).find((c) => c.kind === "Component" && c.name === segName);
+                if (direct) return direct;
+                const elems = ctx.db.query<SymbolId[] | null>("instantiate", classId);
+                if (elems) {
+                  for (const eid of elems) {
+                    const eSym = ctx.db.symbol(eid);
+                    if (eSym && eSym.kind === "Component" && eSym.name === segName) return eSym;
+                  }
+                }
+                return undefined;
+              };
+              const resolveComponentPath = (baseName: string): SymbolEntry | undefined => {
+                const segments = baseName
+                  .split(".")
+                  .map((s) => s.replace(/\[[^\]]*\]$/, "").trim())
+                  .filter(Boolean);
+                if (segments.length === 0) return undefined;
+                let curClassId: SymbolId | null = rootClassId;
+                for (let i = 0; i < segments.length; i++) {
+                  if (curClassId === null) return undefined;
+                  const comp = findMemberComponent(curClassId, segments[i]!);
+                  if (!comp) return undefined;
+                  if (i === segments.length - 1) return comp;
+                  const compInst = ctx.db.query<ComponentInstanceQueryData | null>("componentInstance", comp.id);
+                  const targetClassId: SymbolId | null | undefined =
+                    ctx.db.query<SymbolId | null>("classInstance", comp.id) ??
+                    compInst?.classInstance ??
+                    compInst?.classTargetId;
+                  if (targetClassId !== null && targetClassId !== undefined) {
+                    curClassId = targetClassId;
+                  } else if (compInst?.typeSpecifier) {
+                    curClassId = resolveClassInScope(compInst.typeSpecifier, curClassId)?.id ?? null;
+                  } else {
+                    return undefined;
+                  }
+                }
+                return undefined;
+              };
               const renameMap = new Map<string, string>();
               for (const [baseName, entries] of arrayBaseIndices) {
-                const leaf = baseName.includes(".") ? baseName.slice(baseName.lastIndexOf(".") + 1) : baseName;
-                const compSyms = (ctx.db.byName(leaf) ?? []).filter((s) => s.kind === "Component");
+                const resolvedComp = resolveComponentPath(baseName);
+                if (!resolvedComp) continue;
+                const compSyms = [resolvedComp];
                 let dimEnums: Array<string[] | null> | null = null;
                 for (const compSym of compSyms) {
                   const cst = ctx.db.cstNode(compSym.id) as CstNodeLike | null;

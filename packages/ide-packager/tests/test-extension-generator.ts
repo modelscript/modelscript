@@ -113,6 +113,9 @@ async function main() {
   );
   const commandIds = new Set((pkg.contributes.commands ?? []).map((c: any) => c.command));
   for (const expectedCmd of [
+    "modelscript.openHome",
+    "modelscript.openExamplePlayground",
+    "modelscript.saveExampleLocalCopy",
     "modelscript.libraryView.importUrl",
     "modelscript.trainingStudio.open",
     "modelscript.trainingStudio.toggleGroupIdOverlay",
@@ -121,6 +124,11 @@ async function main() {
   ]) {
     assert.ok(commandIds.has(expectedCmd), `Expected command ${expectedCmd}`);
   }
+  assert.ok(
+    Array.isArray(pkg.contributes.walkthroughs) &&
+      pkg.contributes.walkthroughs.some((w: any) => w.id === "modelscript.gettingStarted"),
+    "Expected modelscript.gettingStarted walkthrough",
+  );
   assert.ok(pkg.contributes.menus["editor/title"]);
   const openDiagMenu = pkg.contributes.menus["editor/title"].find((m: any) => m.command === "modelscript.openDiagram");
   assert.ok(openDiagMenu, "Expected modelscript.openDiagram in editor/title menus");
@@ -134,6 +142,7 @@ async function main() {
   );
   assert.ok(openSourceMenu, "Expected modelscript.openDiagramSource in editor/title menus");
   assert.ok(!pkg.activationEvents.includes("*"), "Expected '*' to be excluded from activationEvents");
+  assert.ok(pkg.activationEvents.includes("onStartupFinished"), "Expected 'onStartupFinished' in activationEvents");
   assert.ok(pkg.activationEvents.includes("onUri"), "Expected 'onUri' in activationEvents");
   assert.strictEqual(pkg.engines.vscode, "^1.90.0");
   assert.strictEqual(pkg.capabilities?.virtualWorkspaces, true);
@@ -150,6 +159,7 @@ async function main() {
   );
   assert.strictEqual(allConfigProps["modelscript.llm.apiKey"]?.scope, "application");
   assert.strictEqual(allConfigProps["modelscript.cloud.apiKey"]?.scope, "application");
+  assert.strictEqual(allConfigProps["modelscript.home.showOnStartup"]?.default, "emptyWorkspace");
   assert.ok(Array.isArray(pkg.contributes.iconThemes) && pkg.contributes.iconThemes.length > 0);
   assert.strictEqual(pkg.contributes.iconThemes[0].id, "modelscript-file-icons");
   assert.strictEqual(pkg.contributes.iconThemes[0].path, "./file-icons/theme.json");

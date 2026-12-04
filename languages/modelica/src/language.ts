@@ -26,8 +26,21 @@ import { modelicaWriteback } from "./writeback.js";
 
 export { allModelicaLints, modelicaWriteback };
 
+interface OpenDocumentLike {
+  uri: string;
+  getText?: (() => string) | undefined;
+}
+
+interface DocumentCollectionLike {
+  get?: ((uri: string) => OpenDocumentLike | undefined) | undefined;
+  all?: (() => OpenDocumentLike[]) | undefined;
+  values?: (() => Iterable<OpenDocumentLike>) | undefined;
+}
+
 interface ModelicaLspRequestContext extends LanguageRequestContext {
   parserService?: { sharedContext?: unknown } | undefined;
+  documentManager?: { documents?: DocumentCollectionLike | undefined } | undefined;
+  documents?: DocumentCollectionLike | undefined;
   workspaceManager?:
     | {
         unifiedWorkspace?:
@@ -809,8 +822,31 @@ export const modelicaLanguage = language({
         }
 
         if (!targetClassName) return [];
-        const { extractModelicaCadComponents } = await import("./extensions/cad.js");
-        return extractModelicaCadComponents(sharedContext, targetClassName, targetSymbolId, params.uri);
+        const { createModelicaResourceResolver, extractModelicaCadComponents, uriToFsPath } =
+          await import("./extensions/cad.js");
+        const packageRoots = new Map<string, string>();
+        for (const entry of unifiedIndex.symbols.values()) {
+          if (entry.parentId === null && entry.resourceId && entry.name) {
+            const fsPath = uriToFsPath(entry.resourceId);
+            const idx = fsPath.lastIndexOf("/");
+            if (idx > 0) {
+              packageRoots.set(entry.name, fsPath.slice(0, idx));
+            }
+          }
+        }
+        const sharedFs =
+          (ctx.workspaceManager as { fs?: unknown } | undefined)?.fs ??
+          (sharedContext as { fs?: unknown } | undefined)?.fs ??
+          (ctx.parserService as { sharedFs?: unknown } | undefined)?.sharedFs;
+        const resolveResource = createModelicaResourceResolver({
+          openDocuments: ctx.documents ?? ctx.documentManager?.documents,
+          fs: sharedFs as Parameters<typeof createModelicaResourceResolver>[0]["fs"],
+          documentUri: params.uri,
+          packageRoots,
+        });
+        return extractModelicaCadComponents(sharedContext, targetClassName, targetSymbolId, params.uri, {
+          resolveResource,
+        });
       },
       // Compiles a Modelica shape/multibody assembly into ISO 10303 STEP format
       "modelscript/exportShapeToStep": async (

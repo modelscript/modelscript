@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ModelScriptEditorLoadingScreen } from "@modelscript/editor/workbench/ModelScriptEditorLoadingScreen";
-import { BaseStyles, ThemeProvider } from "@primer/react";
+import { BaseStyles, Button, ThemeProvider } from "@primer/react";
 import React, { Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { recordPageViewBeacon } from "./api/admin";
@@ -20,6 +20,7 @@ import { FeatureFlagProvider, useFeatureFlag } from "./FeatureFlagContext";
 import { InstanceBrandingProvider, useInstanceBranding } from "./InstanceBrandingContext";
 import { ModelingPreferencesProvider } from "./ModelingPreferencesContext";
 import { ThemeContextProvider, useTheme } from "./theme";
+import { isModelScriptOrgHost } from "./util/host-mode";
 
 const CHUNK_RELOAD_KEY = "modelscript:chunk-reload-attempted";
 
@@ -403,6 +404,7 @@ function PageViewTracker() {
   const location = useLocation();
   const navigate = useNavigate();
   const { justLoggedOut, clearJustLoggedOut } = useAuth();
+  const hasAnalytics = useFeatureFlag("analytics_api");
   const lastPathRef = React.useRef<string>("");
   const visitedLogoutPageRef = React.useRef<boolean>(false);
 
@@ -426,13 +428,47 @@ function PageViewTracker() {
       clearJustLoggedOut();
     }
 
+    if (!hasAnalytics) return;
+
     // Skip root redirect path `/`, maintenance fallback, and automated scanner probe paths
     const scannerProbeRe =
       /(?:^|\/)\.[^/]*|\.(?:php|asp|aspx|jsp|cgi|env|swp|swo|bak)(?:\/|$)|^\/(?:maintenance\.html|wp-admin|wp-login(?:\.php)?|wp-content|wp-includes|xmlrpc\.php|phpmyadmin|pma|adminer)(?:\/|$)/i;
     if (pathname === "/" || pathname === lastPathRef.current || scannerProbeRe.test(pathname)) return;
     lastPathRef.current = pathname;
     recordPageViewBeacon(pathname, "web");
-  }, [location.pathname, justLoggedOut, clearJustLoggedOut]);
+  }, [location.pathname, justLoggedOut, clearJustLoggedOut, hasAnalytics]);
+
+  return null;
+}
+
+function SocialNotificationPoller() {
+  const { user, token, refreshUnreadCount } = useAuth();
+  const hasSocial = useFeatureFlag("community_social");
+
+  React.useEffect(() => {
+    if (!hasSocial || (!token && !user) || isModelScriptOrgHost()) {
+      return;
+    }
+    refreshUnreadCount();
+    const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      refreshUnreadCount();
+    }, 10000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        refreshUnreadCount();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [hasSocial, token, user, refreshUnreadCount]);
 
   return null;
 }
@@ -499,33 +535,21 @@ export function InstanceAnnouncementBanner({
           padding: "10px 16px",
           fontSize: "13px",
           fontWeight: 600,
-          backgroundColor: "rgba(37, 99, 235, 0.16)",
-          borderBottom: "1px solid rgba(37, 99, 235, 0.45)",
-          color: "#3b82f6",
+          backgroundColor: "var(--ms-status-info-bg)",
+          borderBottom: "1px solid var(--ms-status-info-border)",
+          color: "var(--ms-status-info-fg)",
         }}
       >
         <div>
-          <strong style={{ marginRight: "8px" }}>[FIRST-BOOT SETUP]</strong>
+          <strong style={{ marginRight: "8px" }}>First-boot setup:</strong>
           <span>
             Welcome to your new {banner.instanceName || "ModelScript Network"} instance! No administrator account has
             been configured yet.
           </span>
         </div>
-        <Link
-          to="/setup"
-          style={{
-            padding: "5px 12px",
-            borderRadius: "6px",
-            backgroundColor: "#2563eb",
-            color: "#ffffff",
-            textDecoration: "none",
-            fontSize: "12px",
-            fontWeight: 700,
-            whiteSpace: "nowrap",
-          }}
-        >
+        <Button as={Link} to="/setup" size="small" variant="primary" style={{ whiteSpace: "nowrap" }}>
           Launch Install Wizard →
-        </Link>
+        </Button>
       </div>
     );
   }
@@ -549,21 +573,29 @@ export function InstanceAnnouncementBanner({
         fontSize: "13px",
         fontWeight: 600,
         backgroundColor: isCritical
-          ? "rgba(239, 68, 68, 0.16)"
+          ? "var(--ms-status-fail-bg)"
           : isWarning
-            ? "rgba(245, 158, 11, 0.16)"
-            : "rgba(59, 130, 246, 0.14)",
+            ? "var(--ms-status-warn-bg)"
+            : "var(--ms-status-info-bg)",
         borderBottom: `1px solid ${
-          isCritical ? "rgba(239, 68, 68, 0.4)" : isWarning ? "rgba(245, 158, 11, 0.4)" : "rgba(59, 130, 246, 0.35)"
+          isCritical
+            ? "var(--ms-status-fail-border)"
+            : isWarning
+              ? "var(--ms-status-warn-border)"
+              : "var(--ms-status-info-border)"
         }`,
-        color: isCritical ? "#ef4444" : isWarning ? "#f59e0b" : "#3b82f6",
+        color: isCritical
+          ? "var(--ms-status-fail-fg)"
+          : isWarning
+            ? "var(--ms-status-warn-fg)"
+            : "var(--ms-status-info-fg)",
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
         {banner.maintenanceMode && (
-          <strong>{banner.maintenanceLevel === "lockdown" ? "[LOCKDOWN MAINTENANCE]" : "[MAINTENANCE MODE]"}</strong>
+          <strong>{banner.maintenanceLevel === "lockdown" ? "Lockdown maintenance:" : "Maintenance mode:"}</strong>
         )}
-        {!banner.maintenanceMode && isScheduled && <strong>[UPCOMING MAINTENANCE]</strong>}
+        {!banner.maintenanceMode && isScheduled && <strong>Upcoming maintenance:</strong>}
         <span>{banner.announcementBanner || "Scheduled instance maintenance is currently in progress."}</span>
         {banner.maintenanceEta && (
           <span
@@ -571,28 +603,18 @@ export function InstanceAnnouncementBanner({
               padding: "1px 7px",
               borderRadius: "999px",
               fontSize: "11px",
-              fontFamily: "monospace",
-              background: "rgba(0, 0, 0, 0.15)",
+              fontFamily: "var(--ms-font-mono)",
+              background: "var(--ms-surface-hover)",
+              border: "1px solid var(--ms-border)",
             }}
           >
             ETA: {banner.maintenanceEta}
           </span>
         )}
       </div>
-      <button
-        type="button"
-        onClick={() => setDismissed(true)}
-        style={{
-          background: "transparent",
-          border: "none",
-          color: "inherit",
-          cursor: "pointer",
-          fontSize: "12px",
-          fontWeight: 700,
-        }}
-      >
+      <Button size="small" variant="invisible" onClick={() => setDismissed(true)} style={{ color: "inherit" }}>
         Dismiss
-      </button>
+      </Button>
     </div>
   );
 }
@@ -609,6 +631,7 @@ function AppShellChrome() {
     <>
       <ScrollToTop />
       <PageViewTracker />
+      <SocialNotificationPoller />
       {!isEmbedRoute && <OfflineBanner />}
       <InstanceAnnouncementBanner />
       <MaintenanceExperienceHost />
@@ -638,6 +661,7 @@ function App() {
   const hasDigitalTwins = useFeatureFlag("digital_twins");
   const hasOpenData = useFeatureFlag("public_open_data");
   const hasPackages = useFeatureFlag("package_browser");
+  const hasSignup = useFeatureFlag("user_signup");
 
   const fallbackPath = hasPackages ? "/packages" : "/login";
   const defaultLandingPath = user
@@ -675,7 +699,7 @@ function App() {
                     <Route path="/setup" element={<SetupWizardPage onLoginSuccess={setSession} />} />
                     <Route path="/login" element={<LoginPage />} />
                     <Route path="/logout" element={<LogoutPage />} />
-                    <Route path="/signup" element={<SignupPage />} />
+                    <Route path="/signup" element={hasSignup ? <SignupPage /> : <Navigate to="/login" replace />} />
                     <Route path="/terms" element={<TermsPage />} />
                     <Route path="/privacy" element={<PrivacyPage />} />
                     <Route path="/cookies" element={<CookiesPage />} />
@@ -993,71 +1017,59 @@ function App() {
                       <Route
                         path="/:username"
                         element={
-                          hasSocial ? (
-                            <UserRootRouteGuard element={<ProfilePage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={hasSocial ? <ProfilePage /> : <Navigate to={fallbackPath} replace />}
+                          />
                         }
                       />
                       <Route
                         path="/:username/about"
                         element={
-                          hasSocial ? (
-                            <UserRootRouteGuard element={<AboutAccountPage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={hasSocial ? <AboutAccountPage /> : <Navigate to={fallbackPath} replace />}
+                          />
                         }
                       />
                       <Route
                         path="/:username/status/:id"
                         element={
-                          hasSocial ? (
-                            <UserRootRouteGuard element={<PostDetailPage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={hasSocial ? <PostDetailPage /> : <Navigate to={fallbackPath} replace />}
+                          />
                         }
                       />
                       <Route
                         path="/:username/status/:id/activity"
                         element={
-                          hasSocial ? (
-                            <UserRootRouteGuard element={<PostActivityPage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={hasSocial ? <PostActivityPage /> : <Navigate to={fallbackPath} replace />}
+                          />
                         }
                       />
                       <Route
                         path="/:username/followers"
                         element={
-                          hasSocial ? (
-                            <UserRootRouteGuard element={<FollowersPage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={hasSocial ? <FollowersPage /> : <Navigate to={fallbackPath} replace />}
+                          />
                         }
                       />
                       <Route
                         path="/:username/following"
                         element={
-                          hasSocial ? (
-                            <UserRootRouteGuard element={<FollowingPage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={hasSocial ? <FollowingPage /> : <Navigate to={fallbackPath} replace />}
+                          />
                         }
                       />
                       <Route
                         path="/:namespace/:spaceSlug"
                         element={
-                          hasSpaces || hasSocial ? (
-                            <UserRootRouteGuard element={<NamespaceItemPage />} />
-                          ) : (
-                            <Navigate to={fallbackPath} replace />
-                          )
+                          <UserRootRouteGuard
+                            element={
+                              hasSpaces || hasSocial ? <NamespaceItemPage /> : <Navigate to={fallbackPath} replace />
+                            }
+                          />
                         }
                       />
                       <Route

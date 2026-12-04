@@ -997,6 +997,7 @@ export function createApp(options?: AppOptions): express.Express {
   const digitalThreadFeatureGuard = requireFeatureFlag(() => featureFlagService, "digital_thread_explorer");
   const publicOpenDataFeatureGuard = requireFeatureFlag(() => featureFlagService, "public_open_data");
   const heavyVscodeIdeFeatureGuard = requireFeatureFlag(() => featureFlagService, "heavy_vscode_ide");
+  const userSignupFeatureGuard = requireFeatureFlag(() => featureFlagService, "user_signup");
 
   // ── Enterprise Edition (ee/) Subsystems (Batches A–I) ──
   // Mounted before authRouter so EE/CE guards on /api/v1/auth/oidc execute prior to auth routes.
@@ -1068,6 +1069,7 @@ export function createApp(options?: AppOptions): express.Express {
   );
 
   // Auth & Community routes
+  app.use("/api/v1/auth/register", userSignupFeatureGuard);
   app.use("/api/v1/auth", authRouter(database));
   app.use("/api/v1/waitlist", invitesFeatureGuard, waitlistRouter(database));
   const mountedUsersRouter = usersRouter(database, federationWorker);
@@ -1076,7 +1078,7 @@ export function createApp(options?: AppOptions): express.Express {
   app.use("/api/v1/posts", communitySocialFeatureGuard, createPostEvidenceRouter(database));
   app.use("/api/v1/solutions", communitySocialFeatureGuard, solutionsRouter(database));
   app.use("/api/v1/canvas", modelScriptEditorFeatureGuard, canvasRouter());
-  app.use("/api/v1/diagram", modelicaSimFeatureGuard, diagramRouter());
+  app.use("/api/v1/diagram", modelScriptEditorFeatureGuard, diagramRouter());
   app.use("/api/v1/spaces", spacesHubFeatureGuard, spacesRouter(database));
   app.use("/api/v1/spaces", spacesHubFeatureGuard, rfqRouter(database));
   app.use("/api/v1/supply-chain", supplyChainRouter());
@@ -1276,7 +1278,7 @@ export function createApp(options?: AppOptions): express.Express {
       termsOfService: "https://modelscript.net/terms",
       privacyPolicy: "https://modelscript.net/privacy",
       cookiesPolicy: "https://modelscript.net/cookies",
-      exportPolicy: "https://modelscript.net/export-compliance",
+      exportPolicy: "https://modelscript.org/security",
       securityPolicy: "https://modelscript.org/.well-known/security.txt",
       sourceCode: "https://github.com/modelscript/modelscript",
       agplNotice:

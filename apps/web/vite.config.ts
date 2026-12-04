@@ -145,6 +145,27 @@ function discoverAvailableFileIcons(): Record<string, string> {
   return map;
 }
 
+function discoverLanguageMaturityTiers(): Record<string, "beta" | "alpha" | "pre-alpha"> {
+  const languagesRoot = path.resolve(import.meta.dirname, "../../languages");
+  const map: Record<string, "beta" | "alpha" | "pre-alpha"> = {};
+  if (!fs.existsSync(languagesRoot)) return map;
+  for (const entry of fs.readdirSync(languagesRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const pkgPath = path.join(languagesRoot, entry.name, "package.json");
+    if (!fs.existsSync(pkgPath)) continue;
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as {
+        modelscript?: { tier?: unknown };
+      };
+      const tier = pkg.modelscript?.tier;
+      map[entry.name.toLowerCase()] = tier === "beta" || tier === "alpha" || tier === "pre-alpha" ? tier : "pre-alpha";
+    } catch {
+      map[entry.name.toLowerCase()] = "pre-alpha";
+    }
+  }
+  return map;
+}
+
 function discoverLanguageWasmTargets(): {
   targets: StaticCopyTarget[];
   manifest: { id: string; extensions: string[]; wasm: string }[];
@@ -1077,6 +1098,7 @@ export default defineConfig({
     "process.browser": true,
     "process.versions": {},
     __AVAILABLE_FILE_ICONS__: JSON.stringify(discoverAvailableFileIcons()),
+    __LANGUAGE_MATURITY_TIERS__: JSON.stringify(discoverLanguageMaturityTiers()),
     __APP_RELEASE__: JSON.stringify(
       process.env["VITE_APP_RELEASE"] || process.env["GITHUB_SHA"]?.slice(0, 12) || "dev",
     ),

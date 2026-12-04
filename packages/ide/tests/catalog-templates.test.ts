@@ -13,6 +13,7 @@ import {
   scaffoldTemplateFiles,
   type IMemoryFileSystemProvider,
 } from "../src/templates/catalog.js";
+import { sanitizeModelicaIdentifier } from "../src/templates/domains/artifact-workspace.js";
 
 class MemoryFsMock implements IMemoryFileSystemProvider {
   files = new Map<string, Uint8Array>();
@@ -378,5 +379,11 @@ describe("66-Language Catalog & 2-Level Example Templates Suite", () => {
     assert.ok(memFsSpiceDeps.files.has("/artifact-1002/package.json"));
     const spiceCode = new TextDecoder().decode(memFsSpiceDeps.files.get("/artifact-1002/RlcFilter.cir")!);
     assert.ok(spiceCode.includes('.include "SPICE-Standard.cir"'));
+
+    // 12. Sanitize fallback identifiers containing hyphens or non-identifier characters
+    assert.strictEqual(
+      sanitizeModelicaIdentifier(undefined, "ArtifactModel_studio-modelica"),
+      "ArtifactModel_studio_modelica",
+    );
   });
 });

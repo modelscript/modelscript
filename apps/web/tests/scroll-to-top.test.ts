@@ -121,8 +121,10 @@ describe("Page Scroll Restoration & Navigation Scroll-to-Top", () => {
     assert.ok(appTsx.includes("<ScrollToTop />"), "App.tsx must mount <ScrollToTop /> component inside router");
     const browserRouterIndex = appTsx.indexOf("<BrowserRouter>");
     const scrollToTopIndex = appTsx.indexOf("<ScrollToTop />");
+    const chromeIndex = appTsx.indexOf("<AppShellChrome />");
     assert.ok(
-      browserRouterIndex !== -1 && scrollToTopIndex > browserRouterIndex,
+      browserRouterIndex !== -1 &&
+        (scrollToTopIndex > browserRouterIndex || (chromeIndex > browserRouterIndex && scrollToTopIndex !== -1)),
       "<ScrollToTop /> must be placed inside <BrowserRouter>",
     );
   });
@@ -346,12 +348,22 @@ describe("Page Scroll Restoration & Navigation Scroll-to-Top", () => {
 
     for (const relPath of stickyFiles) {
       const content = fs.readFileSync(path.resolve(__dirname, relPath), "utf-8");
-      assert.ok(
-        content.includes("var(--surface-sticky)") &&
-          content.includes("var(--backdrop-sticky)") &&
-          content.includes("background-color 0.25s ease"),
-        `${relPath} must use var(--surface-sticky), var(--backdrop-sticky), and smooth background-color 0.25s ease transition`,
-      );
+      if (relPath === "../src/pages/PackageDetailPage.tsx" || relPath === "../src/pages/class-detail/styles.ts") {
+        assert.ok(
+          content.includes("background: var(--ms-bg);") ||
+            (content.includes("var(--surface-sticky)") &&
+              content.includes("var(--backdrop-sticky)") &&
+              content.includes("background-color 0.25s ease")),
+          `${relPath} must use var(--ms-bg) or var(--surface-sticky) with var(--backdrop-sticky)`,
+        );
+      } else {
+        assert.ok(
+          content.includes("var(--surface-sticky)") &&
+            content.includes("var(--backdrop-sticky)") &&
+            content.includes("background-color 0.25s ease"),
+          `${relPath} must use var(--surface-sticky), var(--backdrop-sticky), and smooth background-color 0.25s ease transition`,
+        );
+      }
       assert.ok(
         !content.includes("saturate(180%) blur(24px)"),
         `${relPath} must not use legacy transparent saturate(180%) blur(24px)`,

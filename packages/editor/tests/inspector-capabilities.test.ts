@@ -19,27 +19,27 @@ describe("Inspector Dialect Normalization & Capability Gating", () => {
     assert.equal(normalizeInspectorDialect("sysml"), "sysml2");
   });
 
-  it("shows only Domain Inspector for single-file PSS/E (eliminating blind 6-tab clutter)", () => {
+  it("exposes Domain Inspector and Parity & B2B for single-file PSS/E (eliminating unrelated tabs)", () => {
     const tabs = getAvailableInspectorSubtabs("psse", { "ieee14.raw": "..." });
     assert.deepEqual(
       tabs.map((t) => t.id),
-      ["domain"],
+      ["domain", "parity"],
     );
   });
 
-  it("shows only Domain Inspector and Digital Thread for multi-file PSS/E (.raw + .dyr)", () => {
+  it("exposes Domain Inspector, Digital Thread, and Parity & B2B for multi-file PSS/E (.raw + .dyr)", () => {
     const tabs = getAvailableInspectorSubtabs("psse", { "case.raw": "...", "case.dyr": "..." });
     assert.deepEqual(
       tabs.map((t) => t.id),
-      ["domain", "thread"],
+      ["domain", "thread", "parity"],
     );
   });
 
-  it("exposes Modelica capabilities (Calibration, RTM, Opt/UQ, REPL) for Modelica models", () => {
+  it("exposes Modelica capabilities (Parity & B2B, Calibration, RTM, Opt/UQ, REPL) for Modelica models", () => {
     const tabs = getAvailableInspectorSubtabs("mo", { "pendulum.mo": "model Pendulum end Pendulum;" });
     assert.deepEqual(
       tabs.map((t) => t.id),
-      ["domain", "calibrate", "rtm", "uq", "repl"],
+      ["domain", "parity", "calibrate", "rtm", "uq", "repl"],
     );
   });
 
@@ -81,7 +81,7 @@ describe("Inspector Dialect Normalization & Capability Gating", () => {
     );
     assert.deepEqual(
       plainModelica.map((t) => t.id),
-      ["domain", "calibrate", "uq", "repl"],
+      ["domain", "parity", "calibrate", "uq", "repl"],
     );
 
     const contractModelica = getAvailableInspectorSubtabs(
@@ -91,7 +91,7 @@ describe("Inspector Dialect Normalization & Capability Gating", () => {
     );
     assert.deepEqual(
       contractModelica.map((t) => t.id),
-      ["domain", "calibrate", "rtm", "uq", "repl"],
+      ["domain", "parity", "calibrate", "rtm", "uq", "repl"],
     );
   });
 });

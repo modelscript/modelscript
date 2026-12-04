@@ -96,7 +96,7 @@ services:
       start_period: 10s
 
   hpc-worker:
-    image: ghcr.io/modelscript/hpc-worker:${IMAGE_TAG:-latest}
+    image: ghcr.io/modelscript/sim-runner:${IMAGE_TAG:-latest}
     profiles:
       - appliance-hpc
     container_name: modelscript-hpc-worker
@@ -132,7 +132,7 @@ networks:
   # and remove the host `ports:` mapping).
   appliance-net:
     driver: bridge
-    internal: true
+    internal: false
 
 volumes:
   appliance-data:

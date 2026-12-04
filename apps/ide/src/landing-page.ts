@@ -2670,7 +2670,7 @@ export function renderLandingPageHtml(): string {
         <span class="ms-brand-pill">Polyglot IDE</span>
       </a>
       <div class="ms-nav-actions">
-        <a href="https://modelscript.org/languages/" target="_blank" rel="noopener" class="ms-nav-link">66 Languages Docs</a>
+        <a href="https://modelscript.org/languages/" target="_blank" rel="noopener" class="ms-nav-link">${LANDING_LANGUAGE_TILES.length} Languages Docs</a>
         <a href="https://github.com/modelscript/modelscript" target="_blank" rel="noopener" class="ms-nav-link">GitHub</a>
         <button id="theme-toggle" type="button" class="ms-theme-toggle" aria-label="Toggle color theme">
           <span id="theme-label">Dark Blueprint</span>
@@ -2683,11 +2683,11 @@ export function renderLandingPageHtml(): string {
     <section class="ms-hero-header">
       <div class="ms-eyebrow">
         <span class="ms-eyebrow-dot"></span>
-        <span>66 Polyglot Engineering Languages &bull; WebAssembly GLR &bull; Zero-Glue Simulation</span>
+        <span>${LANDING_LANGUAGE_TILES.length} Polyglot Engineering Languages &bull; WebAssembly GLR &bull; Zero-Glue Simulation</span>
       </div>
       <h1 class="ms-title">ModelScript Polyglot Engineering IDE</h1>
       <p class="ms-subtitle">
-        Start with a clean empty workspace or explore verified examples across all 66 systems, multi-physics, CAD/FEA/CFD, aerospace, automotive, power grid, subsurface, semiconductor, biological, and clinical medical languages.
+        Start with a clean empty workspace or explore verified examples across ${LANDING_LANGUAGE_TILES.length} systems, multi-physics, CAD/FEA/CFD, aerospace, automotive, power grid, subsurface, semiconductor, biological, and clinical medical languages.
       </p>
     </section>
 
@@ -2700,7 +2700,7 @@ export function renderLandingPageHtml(): string {
             <div>
               <div class="ms-empty-heading">Empty Polyglot Workspace</div>
               <p class="ms-empty-desc">
-                Launch a clean in-memory workspace with all 66 language grammars, WebAssembly GLR parsers, real-time linters, CodeLens actions, interactive schematics, and numerical solvers ready out of the box.
+                Launch a clean in-memory workspace with ${LANDING_LANGUAGE_TILES.length} language grammars, WebAssembly GLR parsers, real-time linters, CodeLens actions, interactive schematics, and numerical solvers ready out of the box.
               </p>
             </div>
           </div>
@@ -2734,12 +2734,12 @@ export function renderLandingPageHtml(): string {
       </div>
     </section>
 
-    <!-- LEVEL 1: 66 Language Tiles -->
+    <!-- LEVEL 1: Polyglot Language Tiles -->
     <section id="level-1-view" aria-label="Level 1 Language Catalog">
       <div class="ms-section-bar">
         <div class="ms-section-heading">
           <span>Step 1 &mdash; Select a Language</span>
-          <span id="lang-count-badge" class="ms-count-badge">66 Languages</span>
+          <span id="lang-count-badge" class="ms-count-badge">${LANDING_LANGUAGE_TILES.length} Languages</span>
         </div>
         <div class="ms-search-wrap">
           <input
@@ -2761,7 +2761,7 @@ export function renderLandingPageHtml(): string {
       <div class="ms-level2-header">
         <div class="ms-breadcrumb-row">
           <button type="button" class="ms-back-btn" onclick="window.showAllLanguages()">
-            &larr; All 66 Languages
+            &larr; All ${LANDING_LANGUAGE_TILES.length} Languages
           </button>
           <div style="display: flex; gap: 0.65rem; align-items: center;">
             <a id="level2-docs-link" href="https://modelscript.org/languages/" target="_blank" rel="noopener" class="ms-nav-link">

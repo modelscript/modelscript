@@ -26,6 +26,8 @@ interface AnimationTimelineProps {
   missionPhases?: readonly MissionPhaseBand[] | undefined;
   operationLog?: readonly OperationLogEvent[] | undefined;
   fitInsets?: { top: number; right: number; bottom: number; left: number } | undefined;
+  /** When true, renders as a relative-positioned flex child inside a safe-area dock rather than a floating overlay. */
+  docked?: boolean | undefined;
 }
 
 const SPEED_OPTIONS = [
@@ -53,6 +55,7 @@ export function AnimationTimeline({
   missionPhases,
   operationLog,
   fitInsets,
+  docked = false,
 }: AnimationTimelineProps) {
   const [state, setState] = useState<AnimationState>(controller.state);
   const [logExpanded, setLogExpanded] = useState(false);
@@ -174,26 +177,38 @@ export function AnimationTimeline({
     <div
       className="animation-timeline"
       style={{
-        position: "absolute",
-        bottom: fitInsets ? fitInsets.bottom + 56 : 72,
-        left: fitInsets ? `calc(50% + ${(fitInsets.left - fitInsets.right) / 2}px)` : "50%",
-        transform: "translateX(-50%)",
+        ...(docked
+          ? {
+              position: "relative",
+              pointerEvents: "auto",
+              zIndex: 12,
+              width: "min(520px, 100%)",
+              minWidth: 0,
+              maxWidth: "100%",
+              padding: "6px 12px",
+            }
+          : {
+              position: "absolute",
+              bottom: fitInsets ? fitInsets.bottom + 56 : 72,
+              left: fitInsets ? `calc(50% + ${(fitInsets.left - fitInsets.right) / 2}px)` : "50%",
+              transform: "translateX(-50%)",
+              zIndex: 100,
+              minWidth: fitInsets
+                ? `min(420px, calc(100% - ${fitInsets.left + fitInsets.right + 24}px))`
+                : "min(420px, calc(100% - 24px))",
+              maxWidth: fitInsets ? `calc(100% - ${fitInsets.left + fitInsets.right + 24}px)` : "calc(100% - 24px)",
+              padding: "8px 16px",
+            }),
         display: "flex",
         flexWrap: "wrap",
         alignItems: "center",
         boxSizing: "border-box",
         gap: 8,
-        padding: "8px 16px",
         borderRadius: 12,
         background: "var(--color-canvas-overlay, rgba(30, 30, 30, 0.9))",
         backdropFilter: "blur(12px)",
         border: "1px solid var(--color-border-default, rgba(255,255,255,0.1))",
         boxShadow: "0 4px 24px rgba(0,0,0,0.3)",
-        zIndex: 100,
-        minWidth: fitInsets
-          ? `min(420px, calc(100% - ${fitInsets.left + fitInsets.right + 24}px))`
-          : "min(420px, calc(100% - 24px))",
-        maxWidth: fitInsets ? `calc(100% - ${fitInsets.left + fitInsets.right + 24}px)` : "calc(100% - 24px)",
         userSelect: "none",
         color: "var(--color-fg-default, #e6edf3)",
         fontSize: 13,
@@ -223,7 +238,7 @@ export function AnimationTimeline({
       <span
         style={{
           fontVariantNumeric: "tabular-nums",
-          minWidth: 100,
+          minWidth: docked ? 88 : 100,
           textAlign: "center",
           fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
           fontSize: 12,
@@ -238,7 +253,7 @@ export function AnimationTimeline({
       </span>
 
       {/* Scrubber slider + Mission Phase Bands + Operator Action / Breach Markers */}
-      <div style={{ flex: 1, position: "relative", minWidth: 140 }}>
+      <div style={{ flex: 1, position: "relative", minWidth: docked ? 88 : 140 }}>
         {missionPhases && missionPhases.length > 0 && state.stopTime > state.startTime && (
           <div
             data-testid="timeline-mission-phases"

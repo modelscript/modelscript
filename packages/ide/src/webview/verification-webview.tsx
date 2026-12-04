@@ -106,18 +106,83 @@ export interface UnifiedVerificationReport {
 
 export interface B2BResult {
   success?: boolean;
-  stage?: { passed: boolean };
+  stage?: { passed: boolean; summary?: string };
   complianceLevel?: string;
+  maxDiscrepancy?: number;
   maxDifference?: number;
   tolerance?: number;
+  worstVariable?: string;
   worstDivergingVariable?: string;
   c99SourceSha?: string;
+  sha256CSource?: string;
+}
+
+export interface ProjectionParitySignalMetric {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string;
+  traceKey?: string;
+  rmse: number;
+  nrmse: number;
+  maxAbsError: number;
+  passed: boolean;
+}
+
+export interface ProjectionParityOverlaySeries {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string;
+  traceKey?: string;
+  native: number[];
+  projected: number[];
+  residual: number[];
+}
+
+export interface ProjectionParityResult {
+  passed: boolean;
+  languageId: string;
+  targetName: string;
+  scope: "plant" | "full";
+  summary: {
+    overallRmse: number;
+    maxAbsError: number;
+    nativeMs: number;
+    projectedMs: number;
+    matchedSignals: number;
+    tolerance: number;
+  };
+  perSignalMetrics: ProjectionParitySignalMetric[];
+  overlay: {
+    t: number[];
+    series: ProjectionParityOverlaySeries[];
+  };
+  generatedModel: {
+    filename: string;
+    uri: string;
+    modelName: string;
+    source: string;
+    targetName: string;
+    traceMap?: Record<string, { startLine: number; endLine: number }>;
+  };
+  projectedError?: string;
+  nativeError?: string;
+}
+
+function formatParityNum(val: number | undefined): string {
+  if (val === undefined || !Number.isFinite(val)) return "—";
+  return Math.abs(val) >= 1e-2 && Math.abs(val) < 1e3 ? val.toFixed(4) : val.toExponential(2);
 }
 
 export function VerificationApp() {
   const [requirements, setRequirements] = useState<VerificationRequirement[]>([]);
   const [unifiedReport, setUnifiedReport] = useState<UnifiedVerificationReport | null>(null);
   const [b2bResult, setB2bResult] = useState<B2BResult | null>(null);
+  const [parityResult, setParityResult] = useState<ProjectionParityResult | null>(null);
+  const [parityScope, setParityScope] = useState<"plant" | "full">("plant");
+  const [selectedParitySignal, setSelectedParitySignal] = useState<number>(0);
+  const [showParityResidual, setShowParityResidual] = useState<boolean>(false);
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -146,6 +211,14 @@ export function VerificationApp() {
           setIsRunning(false);
           if (msg.b2bResult) {
             setB2bResult(msg.b2bResult);
+          }
+          break;
+
+        case "projectionParityComplete":
+          setIsRunning(false);
+          if (msg.parityResult) {
+            setParityResult(msg.parityResult);
+            setSelectedParitySignal(0);
           }
           break;
 
@@ -194,10 +267,81 @@ export function VerificationApp() {
       else failed++;
     }
 
-    const total = requirements.length + (unifiedReport?.summary?.totalStages || 0) + (b2bResult ? 1 : 0);
+    if (parityResult) {
+      if (parityResult.passed) passed++;
+      else failed++;
+    }
+
+    const total =
+      requirements.length + (unifiedReport?.summary?.totalStages || 0) + (b2bResult ? 1 : 0) + (parityResult ? 1 : 0);
 
     return { totalCount: total, passedCount: passed, failedCount: failed, pendingCount: pending };
-  }, [requirements, unifiedReport, b2bResult]);
+  }, [requirements, unifiedReport, b2bResult, parityResult]);
+
+  const activeParitySeries = useMemo(() => {
+    const list = parityResult?.overlay?.series;
+    if (!list || list.length === 0) return null;
+    return list[selectedParitySignal] ?? list[0] ?? null;
+  }, [parityResult, selectedParitySignal]);
+
+  const paritySvgPlot = useMemo(() => {
+    const t = parityResult?.overlay?.t ?? [];
+    if (!activeParitySeries || t.length < 2) return null;
+    const W = 540;
+    const H = 156;
+    const padL = 46;
+    const padR = 14;
+    const padT = 12;
+    const padB = 22;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const tMin = t[0]!;
+    const tMax = t[t.length - 1]!;
+    const tSpan = Math.max(1e-9, tMax - tMin);
+
+    const vals: number[] = [];
+    if (showParityResidual) {
+      for (const v of activeParitySeries.residual) if (Number.isFinite(v)) vals.push(v);
+    } else {
+      for (const v of activeParitySeries.native) if (Number.isFinite(v)) vals.push(v);
+      for (const v of activeParitySeries.projected) if (Number.isFinite(v)) vals.push(v);
+    }
+    if (vals.length === 0) return null;
+    let yMin = Math.min(...vals);
+    let yMax = Math.max(...vals);
+    if (Math.abs(yMax - yMin) < 1e-6) {
+      yMin -= 0.05;
+      yMax += 0.05;
+    } else {
+      const pad = (yMax - yMin) * 0.1;
+      yMin -= pad;
+      yMax += pad;
+    }
+    const ySpan = Math.max(1e-9, yMax - yMin);
+    const toX = (tv: number) => (padL + ((tv - tMin) / tSpan) * plotW).toFixed(1);
+    const toY = (yv: number) => (padT + (1 - (yv - yMin) / ySpan) * plotH).toFixed(1);
+    const toPts = (arr: number[]) =>
+      arr
+        .map((yv, idx) => (Number.isFinite(yv) ? `${toX(t[idx]!)},${toY(yv)}` : null))
+        .filter((pt): pt is string => pt !== null)
+        .join(" ");
+
+    return {
+      W,
+      H,
+      padL,
+      padT,
+      plotW,
+      plotH,
+      tMin: tMin.toFixed(2),
+      tMax: tMax.toFixed(2),
+      yMinLabel: Math.abs(yMin) >= 100 || Math.abs(yMin) < 0.01 ? yMin.toExponential(1) : yMin.toFixed(3),
+      yMaxLabel: Math.abs(yMax) >= 100 || Math.abs(yMax) < 0.01 ? yMax.toExponential(1) : yMax.toFixed(3),
+      nativePts: toPts(activeParitySeries.native),
+      projectedPts: toPts(activeParitySeries.projected),
+      residualPts: toPts(activeParitySeries.residual),
+    };
+  }, [activeParitySeries, parityResult?.overlay?.t, showParityResidual]);
 
   const columns = useMemo<DataGridColumn<VerificationRequirement>[]>(() => {
     return [
@@ -383,6 +527,41 @@ export function VerificationApp() {
           >
             🛡️ B2B Equiv (ASIL D)
           </button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+            <select
+              aria-label="Projection parity scope"
+              value={parityScope}
+              onChange={(e) => setParityScope(e.target.value === "full" ? "full" : "plant")}
+              disabled={isRunning}
+              style={{
+                padding: "5px 6px",
+                background: "var(--vscode-dropdown-background, #3c3c3c)",
+                color: "var(--vscode-dropdown-foreground, #cccccc)",
+                border: "1px solid var(--vscode-panel-border, #333)",
+                borderRadius: "4px",
+                fontSize: "12px",
+              }}
+            >
+              <option value="plant">Plant SMIB</option>
+              <option value="full">Full Grid</option>
+            </select>
+            <button
+              onClick={() => vscode?.postMessage({ type: "runProjectionParity", scope: parityScope })}
+              disabled={isRunning}
+              style={{
+                padding: "6px 12px",
+                background: "var(--vscode-button-secondaryBackground, #3a3d41)",
+                color: "var(--vscode-button-secondaryForeground, #fff)",
+                border: "1px solid var(--vscode-panel-border, #333)",
+                borderRadius: "4px",
+                cursor: isRunning ? "not-allowed" : "pointer",
+                fontSize: "12px",
+              }}
+              title="Run dual-engine domain vs OpenIPSL 3.1.0 projection parity"
+            >
+              ⚡ Cross-Verify (OpenIPSL)
+            </button>
+          </div>
           <button
             onClick={() => vscode?.postMessage({ type: "exportDhf" })}
             style={{
@@ -508,13 +687,283 @@ export function VerificationApp() {
           <div style={{ display: "flex", gap: "16px", fontSize: "12px", opacity: 0.8 }}>
             <span>Target: {b2bResult.complianceLevel || "ASIL D"}</span>
             <span>
-              Max Diff: {b2bResult.maxDifference !== undefined ? b2bResult.maxDifference.toExponential(2) : "0.00e+0"}
+              Max Diff:{" "}
+              {(b2bResult.maxDiscrepancy ?? b2bResult.maxDifference) !== undefined
+                ? (b2bResult.maxDiscrepancy ?? b2bResult.maxDifference)!.toExponential(2)
+                : "0.00e+0"}
             </span>
             <span>
-              Tolerance: {b2bResult.tolerance !== undefined ? b2bResult.tolerance.toExponential(2) : "1.00e-6"}
+              Tolerance: {b2bResult.tolerance !== undefined ? b2bResult.tolerance.toExponential(2) : "1.00e-4"}
             </span>
-            <span>Worst Var: {b2bResult.worstDivergingVariable || "none"}</span>
+            <span>Worst Var: {b2bResult.worstVariable ?? b2bResult.worstDivergingVariable ?? "none"}</span>
           </div>
+        </div>
+      )}
+
+      {/* Dual-Engine Projection Parity Panel */}
+      {parityResult && (
+        <div
+          style={{
+            margin: "12px 16px",
+            padding: "12px 16px",
+            borderRadius: "6px",
+            border: "1px solid var(--vscode-panel-border, #333)",
+            background: "var(--vscode-editorWidget-background, #202020)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <span style={{ fontWeight: 600, fontSize: "13px" }}>
+                Dual-Engine Projection Parity ({parityResult.languageId.toUpperCase()} ↔ {parityResult.targetName})
+              </span>
+              <span
+                style={{
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  padding: "2px 8px",
+                  borderRadius: "10px",
+                  color: parityResult.passed ? "#4ec9b0" : "#f14c4c",
+                  background: parityResult.passed ? "rgba(78,201,176,0.15)" : "rgba(241,76,76,0.15)",
+                  border: `1px solid ${parityResult.passed ? "#4ec9b0" : "#f14c4c"}`,
+                }}
+              >
+                {parityResult.passed ? "✓ PASS" : "✗ DIVERGENT"} · RMSE{" "}
+                {formatParityNum(parityResult.summary?.overallRmse)}
+              </span>
+            </div>
+
+            {parityResult.generatedModel?.source && (
+              <button
+                type="button"
+                onClick={() => vscode?.postMessage({ type: "openGeneratedModel" })}
+                style={{
+                  padding: "4px 10px",
+                  background: "var(--vscode-button-secondaryBackground, #3a3d41)",
+                  color: "var(--vscode-button-secondaryForeground, #fff)",
+                  border: "1px solid var(--vscode-panel-border, #333)",
+                  borderRadius: "4px",
+                  cursor: "pointer",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                }}
+              >
+                Inspect Generated .mo ({parityResult.generatedModel.filename})
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", gap: "16px", fontSize: "12px", opacity: 0.85, flexWrap: "wrap" }}>
+            <span>Scope: {parityResult.scope === "plant" ? "Plant SMIB" : "Full Grid"}</span>
+            <span>Max Abs Error: {formatParityNum(parityResult.summary?.maxAbsError)}</span>
+            <span>
+              Matched: {parityResult.summary?.matchedSignals ?? 0} / {parityResult.perSignalMetrics?.length ?? 0}
+            </span>
+            <span>
+              Native {parityResult.summary?.nativeMs?.toFixed(0) ?? 0}ms · OpenIPSL{" "}
+              {parityResult.summary?.projectedMs?.toFixed(0) ?? 0}ms
+            </span>
+          </div>
+
+          {(parityResult.nativeError || parityResult.projectedError) && (
+            <div
+              style={{
+                padding: "6px 10px",
+                borderRadius: "4px",
+                background: "rgba(245, 158, 11, 0.14)",
+                border: "1px solid rgba(245, 158, 11, 0.4)",
+                color: "#fcd34d",
+                fontSize: "11px",
+              }}
+            >
+              {parityResult.nativeError && <div>Native solver note: {parityResult.nativeError}</div>}
+              {parityResult.projectedError && <div>OpenIPSL simulation note: {parityResult.projectedError}</div>}
+            </div>
+          )}
+
+          {paritySvgPlot && activeParitySeries && (
+            <div style={{ border: "1px solid var(--vscode-panel-border, #333)", borderRadius: "4px", padding: "8px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: "6px",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <select
+                  aria-label="Select parity signal"
+                  value={selectedParitySignal}
+                  onChange={(e) => setSelectedParitySignal(Number(e.target.value))}
+                  style={{
+                    padding: "3px 6px",
+                    background: "var(--vscode-dropdown-background, #3c3c3c)",
+                    color: "var(--vscode-dropdown-foreground, #cccccc)",
+                    border: "1px solid var(--vscode-panel-border, #333)",
+                    borderRadius: "4px",
+                    fontSize: "11px",
+                  }}
+                >
+                  {parityResult.overlay.series.map((s, idx) => (
+                    <option key={`${s.nativeSignal}-${idx}`} value={idx}>
+                      {s.label} ({s.nativeSignal} vs {s.modelicaSignal})
+                    </option>
+                  ))}
+                </select>
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "4px",
+                    fontSize: "11px",
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={showParityResidual}
+                    onChange={(e) => setShowParityResidual(e.target.checked)}
+                  />
+                  Residual (Δ)
+                </label>
+              </div>
+              <svg
+                viewBox={`0 0 ${paritySvgPlot.W} ${paritySvgPlot.H}`}
+                style={{ width: "100%", height: "156px", display: "block" }}
+              >
+                <rect
+                  x={paritySvgPlot.padL}
+                  y={paritySvgPlot.padT}
+                  width={paritySvgPlot.plotW}
+                  height={paritySvgPlot.plotH}
+                  fill="rgba(0,0,0,0.22)"
+                  stroke="var(--vscode-panel-border, #333)"
+                />
+                {showParityResidual ? (
+                  <polyline fill="none" stroke="#f59e0b" strokeWidth="1.8" points={paritySvgPlot.residualPts} />
+                ) : (
+                  <>
+                    <polyline fill="none" stroke="#3794ff" strokeWidth="1.8" points={paritySvgPlot.nativePts} />
+                    <polyline
+                      fill="none"
+                      stroke="#4ec9b0"
+                      strokeWidth="1.8"
+                      strokeDasharray="4 3"
+                      points={paritySvgPlot.projectedPts}
+                    />
+                  </>
+                )}
+                <text x="4" y={paritySvgPlot.padT + 9} fontSize="9" fill="#999" fontFamily="monospace">
+                  {paritySvgPlot.yMaxLabel}
+                </text>
+                <text
+                  x="4"
+                  y={paritySvgPlot.padT + paritySvgPlot.plotH}
+                  fontSize="9"
+                  fill="#999"
+                  fontFamily="monospace"
+                >
+                  {paritySvgPlot.yMinLabel}
+                </text>
+                <text x={paritySvgPlot.padL} y={paritySvgPlot.H - 4} fontSize="9" fill="#999" fontFamily="monospace">
+                  {paritySvgPlot.tMin}s
+                </text>
+                <text
+                  x={paritySvgPlot.padL + paritySvgPlot.plotW - 28}
+                  y={paritySvgPlot.H - 4}
+                  fontSize="9"
+                  fill="#999"
+                  fontFamily="monospace"
+                >
+                  {paritySvgPlot.tMax}s
+                </text>
+              </svg>
+            </div>
+          )}
+
+          {parityResult.perSignalMetrics?.length > 0 && (
+            <div
+              style={{ overflowX: "auto", border: "1px solid var(--vscode-panel-border, #333)", borderRadius: "4px" }}
+            >
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11px" }}>
+                <thead>
+                  <tr
+                    style={{
+                      borderBottom: "1px solid var(--vscode-panel-border, #333)",
+                      textAlign: "left",
+                      opacity: 0.75,
+                    }}
+                  >
+                    <th style={{ padding: "5px 8px" }}>Signal</th>
+                    <th style={{ padding: "5px 8px" }}>Mapping</th>
+                    <th style={{ padding: "5px 8px", textAlign: "right" }}>RMSE</th>
+                    <th style={{ padding: "5px 8px", textAlign: "right" }}>Max Error</th>
+                    <th style={{ padding: "5px 8px", textAlign: "center" }}>Pass</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {parityResult.perSignalMetrics.map((m, idx) => {
+                    const span = m.traceKey ? parityResult.generatedModel?.traceMap?.[m.traceKey] : undefined;
+                    return (
+                      <tr
+                        key={`${m.nativeSignal}-${idx}`}
+                        onClick={() => {
+                          setSelectedParitySignal(idx);
+                          vscode?.postMessage({
+                            type: "traceProjectionSignal",
+                            signal: m.nativeSignal,
+                            startLine: span?.startLine ?? 1,
+                            endLine: span?.endLine ?? span?.startLine ?? 1,
+                          });
+                        }}
+                        style={{
+                          cursor: "pointer",
+                          borderBottom: "1px solid var(--vscode-panel-border, #333)",
+                          background: idx === selectedParitySignal ? "rgba(55, 148, 255, 0.12)" : "transparent",
+                        }}
+                        title={span ? `Jump to line ${span.startLine} in generated .mo` : "Click to plot signal"}
+                      >
+                        <td style={{ padding: "4px 8px", fontWeight: 600 }}>
+                          {m.label}
+                          {span && (
+                            <span style={{ marginLeft: "6px", color: "#3794ff", fontSize: "10px" }}>
+                              L{span.startLine}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: "4px 8px", fontFamily: "monospace", opacity: 0.8 }}>
+                          {m.nativeSignal} → {m.modelicaSignal}
+                        </td>
+                        <td style={{ padding: "4px 8px", textAlign: "right", fontFamily: "monospace" }}>
+                          {formatParityNum(m.rmse)}
+                        </td>
+                        <td style={{ padding: "4px 8px", textAlign: "right", fontFamily: "monospace" }}>
+                          {formatParityNum(m.maxAbsError)}
+                        </td>
+                        <td
+                          style={{ padding: "4px 8px", textAlign: "center", color: m.passed ? "#4ec9b0" : "#f14c4c" }}
+                        >
+                          {m.passed ? "✓" : "✗"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
@@ -586,7 +1035,7 @@ export function VerificationApp() {
             {unifiedReport.polyglotDigitalThread.hypergraphNodes.map((node, i) => (
               <div
                 key={`${node.fileName}-${i}`}
-                onClick={() => node.uri && postMessageToExtension({ type: "openLocation", uri: node.uri, line: 1 })}
+                onClick={() => node.uri && vscode?.postMessage({ type: "openLocation", uri: node.uri, line: 1 })}
                 style={{
                   cursor: node.uri ? "pointer" : "default",
                   background: "rgba(255, 255, 255, 0.03)",
@@ -634,7 +1083,7 @@ export function VerificationApp() {
                     type="button"
                     onClick={() =>
                       art.uri &&
-                      postMessageToExtension({
+                      vscode?.postMessage({
                         type: "openLocation",
                         uri: art.uri,
                         line: diag.startLine ?? 1,
@@ -679,7 +1128,7 @@ export function VerificationApp() {
               <button
                 type="button"
                 onClick={() =>
-                  postMessageToExtension({
+                  vscode?.postMessage({
                     type: "applyDigitalThreadSync",
                     suggestedEdits: unifiedReport.polyglotDigitalThread!.suggestedEdits,
                   })
@@ -704,7 +1153,7 @@ export function VerificationApp() {
 
       {/* Main Requirements Table Dogfooding EngineeringDataGrid */}
       <div style={{ flex: 1, padding: "0 16px 16px 16px", overflow: "hidden" }}>
-        {requirements.length === 0 && !unifiedReport && !b2bResult ? (
+        {requirements.length === 0 && !unifiedReport && !b2bResult && !parityResult ? (
           <div style={{ padding: "48px 16px", textAlign: "center", opacity: 0.7 }}>
             <h3>No verification results loaded</h3>
             <p style={{ marginTop: "8px", fontSize: "12px" }}>

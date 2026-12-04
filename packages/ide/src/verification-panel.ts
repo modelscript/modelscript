@@ -14,6 +14,9 @@ export class VerificationPanel extends BaseWebviewPanel {
   public static currentPanel: VerificationPanel | undefined;
   public static readonly viewType = "modelscript.verificationDashboard";
 
+  private lastTargetUri: string | undefined;
+  private lastGeneratedModel: { fileName: string; content: string; docUri?: vscode.Uri | undefined } | null = null;
+
   private constructor(
     panel: vscode.WebviewPanel,
     extensionUri: vscode.Uri,
@@ -31,6 +34,7 @@ export class VerificationPanel extends BaseWebviewPanel {
               return;
             }
             const uri = editor.document.uri.toString();
+            this.lastTargetUri = uri;
             this._panel.webview.postMessage({ type: "verificationStarted" });
             try {
               await this.client.sendRequest("modelscript/runVerification", { uri });
@@ -66,6 +70,7 @@ export class VerificationPanel extends BaseWebviewPanel {
               return;
             }
             const uri = editor.document.uri.toString();
+            this.lastTargetUri = uri;
             this._panel.webview.postMessage({ type: "verificationStarted" });
             try {
               const b2bResult = await this.client.sendRequest<unknown>("modelscript/verifyB2B", {
@@ -78,6 +83,35 @@ export class VerificationPanel extends BaseWebviewPanel {
                 type: "verificationError",
                 message: `${e}`,
               });
+            }
+            break;
+          }
+
+          case "runProjectionParity": {
+            await this.runProjectionParity(
+              typeof msg.uri === "string" ? msg.uri : undefined,
+              msg.scope === "full" ? "full" : "plant",
+            );
+            break;
+          }
+
+          case "openGeneratedModel": {
+            await this.openGeneratedModelEditor();
+            break;
+          }
+
+          case "traceProjectionSignal": {
+            const editor = await this.openGeneratedModelEditor();
+            if (editor && msg.startLine !== undefined) {
+              const startLine = Math.max(1, Number(msg.startLine ?? 1));
+              const endLine = Math.max(startLine, Number(msg.endLine ?? startLine));
+              const maxLine = Math.max(0, editor.document.lineCount - 1);
+              const sLine = Math.min(maxLine, startLine - 1);
+              const eLine = Math.min(maxLine, endLine - 1);
+              const endCol = editor.document.lineAt(eLine).text.length;
+              const range = new vscode.Range(sLine, 0, eLine, endCol);
+              editor.selection = new vscode.Selection(range.start, range.end);
+              editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
             }
             break;
           }
@@ -242,6 +276,85 @@ export class VerificationPanel extends BaseWebviewPanel {
       type: "verificationComplete",
       requirements,
       unifiedReport,
+    });
+  }
+
+  public async runProjectionParity(uri?: string, scope: "plant" | "full" = "plant"): Promise<void> {
+    const activeUri = vscode.window.activeTextEditor?.document.uri.toString();
+    // Prefer an active domain source file if the currently focused editor is not our generated untitled .mo
+    const activeIsGenerated =
+      activeUri !== undefined &&
+      this.lastGeneratedModel?.docUri !== undefined &&
+      activeUri === this.lastGeneratedModel.docUri.toString();
+    const targetUri = uri || (!activeIsGenerated ? activeUri : undefined) || this.lastTargetUri || activeUri;
+
+    if (!targetUri) {
+      vscode.window.showWarningMessage(
+        "Open a PSS/E (.raw/.dyr), CGMES, or PowerFactory file first to run OpenIPSL projection parity.",
+      );
+      return;
+    }
+
+    this.lastTargetUri = targetUri;
+    this._panel.webview.postMessage({ type: "verificationStarted" });
+
+    try {
+      const parityResult = await this.client.sendRequest<{
+        generatedModel?: { filename?: string; source?: string };
+      }>("modelscript/verifyProjectionParity", {
+        uri: targetUri,
+        scope,
+        stopTime: 2.0,
+        interval: 0.02,
+        tolerance: 0.15,
+      });
+
+      if (parityResult?.generatedModel?.source) {
+        this.lastGeneratedModel = {
+          fileName: parityResult.generatedModel.filename || "ProjectedModel.openipsl.mo",
+          content: parityResult.generatedModel.source,
+        };
+      }
+
+      this._panel.webview.postMessage({
+        type: "projectionParityComplete",
+        parityResult,
+      });
+    } catch (e: unknown) {
+      const message = e instanceof Error ? e.message : String(e);
+      this._panel.webview.postMessage({
+        type: "verificationError",
+        message,
+      });
+    }
+  }
+
+  private async openGeneratedModelEditor(): Promise<vscode.TextEditor | undefined> {
+    if (!this.lastGeneratedModel?.content) {
+      vscode.window.showWarningMessage("Run Cross-Verify (OpenIPSL) first to generate a Modelica projection.");
+      return undefined;
+    }
+
+    if (this.lastGeneratedModel.docUri) {
+      const existing = vscode.window.visibleTextEditors.find(
+        (ed) => ed.document.uri.toString() === this.lastGeneratedModel?.docUri?.toString(),
+      );
+      if (existing && existing.document.getText() === this.lastGeneratedModel.content) {
+        return vscode.window.showTextDocument(existing.document, {
+          viewColumn: existing.viewColumn ?? vscode.ViewColumn.Beside,
+          preserveFocus: false,
+        });
+      }
+    }
+
+    const doc = await vscode.workspace.openTextDocument({
+      content: this.lastGeneratedModel.content,
+      language: "modelica",
+    });
+    this.lastGeneratedModel.docUri = doc.uri;
+    return vscode.window.showTextDocument(doc, {
+      viewColumn: vscode.ViewColumn.Beside,
+      preserveFocus: false,
     });
   }
 

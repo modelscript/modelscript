@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { LspContext } from "../lsp-context.js";
+import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { dispatchLanguageRequest } from "./languageProtocolRouter.js";
 
 export interface ApplyCadEditSourceMetadata {
   uri?: string | undefined;
@@ -19,6 +21,10 @@ export interface ApplyCadEditSourceMetadata {
   rotation?: [number, number, number] | undefined;
   scale?: [number, number, number] | undefined;
   primitiveType?: string | undefined;
+  refdes?: string | undefined;
+  boardScale?: number | undefined;
+  linkName?: string | undefined;
+  visualIndex?: number | undefined;
 }
 
 export interface ApplyCadEditParams {
@@ -42,6 +48,7 @@ export interface ApplyCadEditResult {
 interface CadEditPayload {
   sourceMetadata?: ApplyCadEditSourceMetadata | undefined;
   mode?: "translate" | "rotate" | "scale" | undefined;
+  delta?: [number, number, number] | undefined;
   newPosition?: [number, number, number] | undefined;
   newRotation?: [number, number, number] | undefined;
   newScale?: [number, number, number] | undefined;
@@ -64,16 +71,37 @@ export async function handleApplyCadEdit(context: LspContext, params: ApplyCadEd
     return { applied: false, error: "Invalid CAD edit request." };
   }
 
-  const doc = context.documents.get(params.uri);
+  const doc = context.documents?.get?.(params.uri);
   const source = params.documentText ?? doc?.getText() ?? "";
   if (!source) {
     return { applied: false, error: "Empty document source." };
+  }
+
+  // ── 0. Language plugin custom handler override ──
+  const registeredHandler = globalLanguageRegistry.getHandlerForUri(params.uri, "modelscript/applyCadEdit");
+  if (registeredHandler) {
+    try {
+      const pluginRes = await dispatchLanguageRequest<ApplyCadEditResult | undefined>(
+        context,
+        "modelscript/applyCadEdit",
+        params.uri,
+        params,
+      );
+      if (pluginRes && typeof pluginRes.applied === "boolean") {
+        return pluginRes;
+      }
+    } catch (err: unknown) {
+      return { applied: false, error: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   const lowerUri = params.uri.split(/[?#]/)[0]?.toLowerCase() ?? "";
   const langId = (params.languageId ?? doc?.languageId ?? "").toLowerCase();
   const isScad = langId === "scad" || lowerUri.endsWith(".scad");
   const isModelica = langId === "modelica" || langId === "modelscript" || lowerUri.endsWith(".mo");
+  const isUrdf = langId === "urdf" || lowerUri.endsWith(".urdf");
+  const isKicadPcb =
+    lowerUri.endsWith(".kicad_pcb") || (langId === "kicad" && source.trimStart().startsWith("(kicad_pcb"));
 
   const payload = params.payload as CadEditPayload;
   const sourceMetadata = payload.sourceMetadata;
@@ -264,24 +292,31 @@ export async function handleApplyCadEdit(context: LspContext, params: ApplyCadEd
     try {
       const cachedTree = context.documentManager?.documentTrees?.get(params.uri)?.tree;
       const rootCst = cachedTree && "edit" in cachedTree ? cachedTree.rootNode : undefined;
-      const { patchModelicaCadAnnotation, patchModelicaCadPortAnnotation, patchModelicaAssemblyJoint } =
+      const { patchModelicaMultiBodyTransform, patchModelicaCadPortAnnotation, patchModelicaAssemblyJoint } =
         await import("@modelscript/cad");
 
       if (params.kind === "gizmo") {
         const mode: "translate" | "rotate" | "scale" = payload.mode ?? "translate";
-        const propName = mode === "rotate" ? "rotation" : mode === "scale" ? "scale" : "position";
-        const vec =
-          mode === "rotate"
-            ? (payload.newRotation ?? [0, 0, 0])
-            : mode === "scale"
-              ? (payload.newScale ?? [1, 1, 1])
-              : (payload.newPosition ?? [0, 0, 0]);
-        const patch = patchModelicaCadAnnotation(
+        const patch = patchModelicaMultiBodyTransform(
           source,
           String(payload.componentName ?? ""),
-          { [propName]: vec },
+          {
+            mode,
+            position: payload.newPosition,
+            delta: payload.delta,
+            rotation: payload.newRotation,
+            deltaRotation: mode === "rotate" ? payload.delta : undefined,
+            scale: payload.newScale,
+          },
           { rootCst },
         );
+        if (patch.locked) {
+          return {
+            applied: false,
+            locked: true,
+            lockReason: patch.lockReason ?? "Modelica component transform is locked.",
+          };
+        }
         if (patch.updatedSource !== source) {
           return {
             applied: true,
@@ -340,6 +375,72 @@ export async function handleApplyCadEdit(context: LspContext, params: ApplyCadEd
         }
         return { applied: false };
       }
+    } catch (err: unknown) {
+      return { applied: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // ── 3. URDF (.urdf) CST-backed writeback via @modelscript/urdf ──
+  if (isUrdf && params.kind === "gizmo") {
+    try {
+      const { patchUrdfOriginTransform } = await import("@modelscript/urdf");
+      const mode: "translate" | "rotate" | "scale" = payload.mode ?? "translate";
+      const patch = patchUrdfOriginTransform(source, String(payload.componentName ?? ""), {
+        mode,
+        delta: payload.delta,
+        newPosition: payload.newPosition,
+        newRotation: payload.newRotation,
+        linkName: sourceMetadata?.linkName,
+        visualIndex: sourceMetadata?.visualIndex,
+      });
+      if (patch.locked) {
+        return {
+          applied: false,
+          locked: true,
+          lockReason: patch.lockReason ?? "URDF transform is locked.",
+        };
+      }
+      if (patch.applied) {
+        return {
+          applied: true,
+          updatedSource: patch.updatedSource,
+          ...(patch.replacedRange ? { replacedRange: patch.replacedRange, newText: patch.newText } : {}),
+        };
+      }
+      return { applied: false };
+    } catch (err: unknown) {
+      return { applied: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  // ── 4. KiCad PCB (.kicad_pcb) footprint writeback via @modelscript/kicad ──
+  if (isKicadPcb && params.kind === "gizmo") {
+    try {
+      const { patchKiCadFootprintTransform } = await import("@modelscript/kicad");
+      const mode: "translate" | "rotate" | "scale" = payload.mode ?? "translate";
+      const patch = patchKiCadFootprintTransform(source, String(payload.componentName ?? ""), {
+        mode,
+        delta: payload.delta,
+        newPosition: payload.newPosition,
+        newRotation: payload.newRotation,
+        refdes: sourceMetadata?.refdes,
+        boardScale: sourceMetadata?.boardScale,
+      });
+      if (patch.locked) {
+        return {
+          applied: false,
+          locked: true,
+          lockReason: patch.lockReason ?? "KiCad footprint transform is locked.",
+        };
+      }
+      if (patch.applied) {
+        return {
+          applied: true,
+          updatedSource: patch.updatedSource,
+          ...(patch.replacedRange ? { replacedRange: patch.replacedRange, newText: patch.newText } : {}),
+        };
+      }
+      return { applied: false };
     } catch (err: unknown) {
       return { applied: false, error: err instanceof Error ? err.message : String(err) };
     }

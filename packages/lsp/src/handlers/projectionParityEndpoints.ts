@@ -1,0 +1,437 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { isSecondaryOutputName } from "@modelscript/modelica/factory";
+import { getDefaultWasmExports, initBltWasm } from "@modelscript/runtime";
+import { simulateArenaAsync } from "@modelscript/simulate";
+import { TextDocument } from "vscode-languageserver-textdocument";
+import type { LspContext } from "../lsp-context.js";
+import {
+  getProjectionProvider,
+  listSupportedProjectionLanguages,
+  type NativeSimulationSample,
+  type ProjectedSignalMap,
+  type ProjectionDisturbanceSpec,
+  type ProjectionScope,
+} from "../projections/projection-registry.js";
+import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { getArenaOutputStringIds } from "../utils/arena-utils.js";
+import { mountedLibraryMetadata } from "../utils/hierarchy-utils.js";
+import { ensureLibraryVersionMounted } from "../vfs/library-loader.js";
+import { executeSimulateRequest } from "./simulation/arena-sim-runner.js";
+import { flattenTargetClass } from "./simulation/target-resolution.js";
+
+export interface VerifyProjectionParityParams {
+  uri: string;
+  targetName?: string | undefined;
+  scope?: ProjectionScope | undefined;
+  focusBus?: number | undefined;
+  stopTime?: number | undefined;
+  interval?: number | undefined;
+  tolerance?: number | undefined;
+  customModelicaSource?: string | undefined;
+  customModelName?: string | undefined;
+  disturbance?: ProjectionDisturbanceSpec | undefined;
+}
+
+export interface SignalParityMetric {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string | undefined;
+  traceKey?: string | undefined;
+  rmse: number;
+  nrmse: number;
+  maxAbsError: number;
+  passed: boolean;
+}
+
+export interface ParityOverlaySeries {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string | undefined;
+  traceKey?: string | undefined;
+  native: number[];
+  projected: number[];
+  residual: number[];
+}
+
+export interface VerifyProjectionParityResponse {
+  passed: boolean;
+  languageId: string;
+  targetName: string;
+  scope: ProjectionScope;
+  summary: {
+    overallRmse: number;
+    maxAbsError: number;
+    nativeMs: number;
+    projectedMs: number;
+    matchedSignals: number;
+    tolerance: number;
+  };
+  perSignalMetrics: SignalParityMetric[];
+  overlay: {
+    t: number[];
+    series: ParityOverlaySeries[];
+  };
+  generatedModel: {
+    filename: string;
+    uri: string;
+    modelName: string;
+    source: string;
+    targetName: string;
+    traceMap?: Record<string, { startLine: number; endLine: number }> | undefined;
+  };
+  projectedError?: string | undefined;
+  nativeError?: string | undefined;
+}
+
+const DEFAULT_LIBRARY_VERSIONS: Record<string, string> = {
+  Modelica: "4.1.0",
+  OpenIPSL: "3.1.0",
+  SysML: "2026.3.0",
+};
+
+let virtualDocRev = 1;
+
+function inferLanguageIdFromUri(uri: string, doc: TextDocument | undefined): string {
+  if (doc?.languageId) return doc.languageId;
+  const plugin = globalLanguageRegistry.getPluginForUri(uri);
+  if (plugin?.id) return plugin.id;
+  const lower = uri.toLowerCase();
+  if (/\.(raw|dyr|seq|sav)($|\?|#)/.test(lower)) return "psse";
+  if (/\.(xml|rdf)($|\?|#)/.test(lower)) return "cgmes";
+  if (/\.(dz|pfd|dsl)($|\?|#)/.test(lower)) return "powerfactory";
+  if (/\.(mo)($|\?|#)/.test(lower)) return "modelica";
+  return "";
+}
+
+function collectWorkspaceFiles(context: LspContext, activeUri: string, activeText: string): Map<string, string> {
+  const files = new Map<string, string>();
+  if (activeUri && activeText) {
+    files.set(activeUri, activeText);
+  }
+  for (const d of context.documents?.all?.() ?? []) {
+    if (!files.has(d.uri)) {
+      files.set(d.uri, d.getText());
+    }
+  }
+  const treeMap = (context.documentManager as { documentTrees?: Map<string, { text?: string }> } | undefined)
+    ?.documentTrees;
+  if (treeMap) {
+    for (const [u, entry] of treeMap.entries()) {
+      if (!files.has(u) && typeof entry?.text === "string") {
+        files.set(u, entry.text);
+      }
+    }
+  }
+  return files;
+}
+
+/**
+ * Linearly interpolates series `yVals(tSrc)` onto `tTarget`.
+ */
+function resampleSeries(tSrc: number[], yVals: number[], tTarget: number[]): number[] {
+  const nSrc = tSrc.length;
+  if (nSrc === 0 || yVals.length === 0) return tTarget.map(() => 0);
+  const out = new Array<number>(tTarget.length);
+  let idx = 0;
+  for (let i = 0; i < tTarget.length; i++) {
+    const t = tTarget[i]!;
+    if (t <= tSrc[0]!) {
+      out[i] = yVals[0] ?? 0;
+      continue;
+    }
+    if (t >= tSrc[nSrc - 1]!) {
+      out[i] = yVals[nSrc - 1] ?? 0;
+      continue;
+    }
+    while (idx + 1 < nSrc && tSrc[idx + 1]! < t) {
+      idx++;
+    }
+    const t0 = tSrc[idx]!;
+    const t1 = tSrc[idx + 1]!;
+    const y0 = yVals[idx] ?? 0;
+    const y1 = yVals[idx + 1] ?? y0;
+    const span = t1 - t0;
+    const alpha = span > 1e-12 ? (t - t0) / span : 0;
+    out[i] = y0 + alpha * (y1 - y0);
+  }
+  return out;
+}
+
+function extractColumn(rows: number[][], colIdx: number): number[] {
+  const out = new Array<number>(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    out[i] = rows[i]?.[colIdx] ?? 0;
+  }
+  return out;
+}
+
+async function ensureRequiredLibrariesLoaded(context: LspContext, libs: string[]): Promise<void> {
+  const loaderCtx = context.parserService?.getOrCreateLoaderContext?.();
+  if (!loaderCtx) return;
+  const distBase = context.parserService?.getServerDistBase?.() || "";
+  const unifiedByName = context.workspaceManager?.unifiedWorkspace?.getIndex?.()?.byName;
+
+  for (const lib of libs) {
+    const version = DEFAULT_LIBRARY_VERSIONS[lib] ?? "1.0.0";
+    if (mountedLibraryMetadata.has(lib)) continue;
+    if (unifiedByName?.has(lib)) continue;
+    if (!distBase && !loaderCtx.registryUrl) continue;
+    await ensureLibraryVersionMounted({ name: lib, version }, loaderCtx, distBase, false);
+  }
+}
+
+export function registerProjectionParityEndpoints(context: LspContext): void {
+  context.connection.onRequest("modelscript/listProjectionProviders", () => {
+    return { languages: listSupportedProjectionLanguages() };
+  });
+
+  context.connection.onRequest(
+    "modelscript/verifyProjectionParity",
+    async (params: VerifyProjectionParityParams): Promise<VerifyProjectionParityResponse> => {
+      const doc = context.documents.get(params.uri);
+      const activeText = doc?.getText() ?? context.state.sharedContext?.fs?.read?.(params.uri) ?? "";
+      const languageId = inferLanguageIdFromUri(params.uri, doc);
+      const scope: ProjectionScope = params.scope ?? "full";
+      const stopTime = params.stopTime ?? 2.0;
+      const interval = params.interval ?? 0.02;
+      const tolerance = params.tolerance ?? 0.05;
+
+      const provider = getProjectionProvider(languageId, params.targetName);
+      if (!provider) {
+        throw new Error(`No Modelica projection provider registered for language '${languageId || params.uri}'.`);
+      }
+
+      const workspaceFiles = collectWorkspaceFiles(context, params.uri, activeText);
+      const projCtx = {
+        uri: params.uri,
+        text: activeText,
+        workspaceFiles,
+        unifiedWorkspace: context.workspaceManager?.unifiedWorkspace,
+        options: {
+          scope,
+          focusBus: params.focusBus,
+          stopTime,
+          timeStep: interval,
+          disturbance: params.disturbance,
+        },
+      };
+
+      const projected = await provider.project(projCtx);
+      const effectiveSource = params.customModelicaSource ?? projected.source;
+      const effectiveModelName = params.customModelName ?? projected.modelName;
+      const virtualUri = `file:///sandbox/__generated__/${projected.filename}`;
+
+      // 1. Run native simulation
+      let nativeSim: NativeSimulationSample;
+      if (provider.runNativeSimulation) {
+        nativeSim = await provider.runNativeSimulation(projCtx, projected);
+      } else {
+        const simT0 = Date.now();
+        const simResp = await executeSimulateRequest(
+          context,
+          { uri: params.uri, startTime: 0, stopTime, interval },
+          doc,
+          new Map(),
+        );
+        nativeSim = {
+          t: simResp.t,
+          states: simResp.states,
+          y: simResp.y,
+          executionTimeMs: simResp.telemetry?.executionTimeMs ?? Date.now() - simT0,
+          error: simResp.error,
+        };
+      }
+
+      // 2. Lazy-mount required Modelica libraries (e.g. MSL + OpenIPSL 3.1.0) and compile/simulate generated .mo
+      let projectedError: string | undefined;
+      let projT: number[] = [];
+      let projStates: string[] = [];
+      let projY: number[][] = [];
+      let projectedMs = 0;
+
+      try {
+        if (!getDefaultWasmExports()) {
+          await initBltWasm();
+        }
+        await ensureRequiredLibrariesLoaded(context, projected.requiredLibraries);
+
+        const virtualDoc = TextDocument.create(virtualUri, "modelica", virtualDocRev++, effectiveSource);
+        if (context.validationService?.validateTextDocument) {
+          await context.validationService.validateTextDocument(virtualDoc);
+        }
+
+        const flat = flattenTargetClass(context, virtualUri, effectiveModelName);
+        if ("error" in flat) {
+          projectedError = flat.error;
+        } else {
+          const { arena } = flat;
+          const outputIds = new Set<number>(getArenaOutputStringIds(arena, { isSecondaryName: isSecondaryOutputName }));
+          for (const sig of projected.signalMap) {
+            const vIdx = arena.getVarIdxByName(sig.modelicaSignal);
+            if (vIdx >= 0) {
+              const nameId = arena.getVarNameId(vIdx);
+              if (nameId >= 0) outputIds.add(nameId);
+            }
+          }
+
+          const simT0 = Date.now();
+          const simRes = await simulateArenaAsync(arena, {
+            startTime: 0,
+            stopTime,
+            step: interval,
+            solver: "dopri5",
+            rtol: 1e-5,
+            atol: 1e-6,
+            outputStringIds: Array.from(outputIds),
+          });
+          projectedMs = Date.now() - simT0;
+          projT = simRes.t;
+          projStates = simRes.states;
+          projY = simRes.y;
+        }
+      } catch (err: unknown) {
+        projectedError = err instanceof Error ? err.message : String(err);
+      }
+
+      // 3. Align & compare matched signals
+      const tGrid = nativeSim.t.length > 0 ? nativeSim.t : projT;
+      const perSignalMetrics: SignalParityMetric[] = [];
+      const series: ParityOverlaySeries[] = [];
+      let sumSqTotal = 0;
+      let countTotal = 0;
+      let maxAbsOverall = 0;
+
+      const nativeColByName = new Map<string, number>();
+      nativeSim.states.forEach((s, idx) => nativeColByName.set(s, idx));
+      const projColByName = new Map<string, number>();
+      projStates.forEach((s, idx) => projColByName.set(s, idx));
+
+      const matchedPairs: ProjectedSignalMap[] = [];
+      for (const sig of projected.signalMap) {
+        if (nativeColByName.has(sig.nativeSignal)) {
+          matchedPairs.push(sig);
+        }
+      }
+
+      for (const sig of matchedPairs) {
+        const natIdx = nativeColByName.get(sig.nativeSignal)!;
+        const rawNative = extractColumn(nativeSim.y, natIdx);
+        const nativeAligned = nativeSim.t === tGrid ? rawNative : resampleSeries(nativeSim.t, rawNative, tGrid);
+
+        const modIdx = projColByName.get(sig.modelicaSignal);
+        let projAligned: number[];
+        let hasProjSignal = false;
+        if (modIdx !== undefined && projT.length > 0) {
+          hasProjSignal = true;
+          const rawMod = extractColumn(projY, modIdx);
+          const scale = sig.scale ?? 1;
+          const offset = sig.offset ?? 0;
+          const scaledMod = rawMod.map((v) => v * scale + offset);
+          projAligned = resampleSeries(projT, scaledMod, tGrid);
+        } else {
+          projAligned = nativeAligned.map(() => Number.NaN);
+        }
+
+        const residual = new Array<number>(tGrid.length);
+        let sqErr = 0;
+        let maxAbs = 0;
+        let minVal = Infinity;
+        let maxVal = -Infinity;
+        let validCount = 0;
+
+        for (let i = 0; i < tGrid.length; i++) {
+          const a = nativeAligned[i]!;
+          const b = projAligned[i]!;
+          if (Number.isFinite(a)) {
+            if (a < minVal) minVal = a;
+            if (a > maxVal) maxVal = a;
+          }
+          if (hasProjSignal && Number.isFinite(a) && Number.isFinite(b)) {
+            const diff = a - b;
+            residual[i] = diff;
+            sqErr += diff * diff;
+            const absDiff = Math.abs(diff);
+            if (absDiff > maxAbs) maxAbs = absDiff;
+            validCount++;
+          } else {
+            residual[i] = 0;
+          }
+        }
+
+        const rmse = validCount > 0 ? Math.sqrt(sqErr / validCount) : Number.NaN;
+        const range = Math.max(1e-6, maxVal - minVal, Math.abs(maxVal), 1.0);
+        const nrmse = Number.isFinite(rmse) ? rmse / range : Number.NaN;
+
+        if (Number.isFinite(rmse)) {
+          sumSqTotal += sqErr;
+          countTotal += validCount;
+          if (maxAbs > maxAbsOverall) maxAbsOverall = maxAbs;
+        }
+
+        const sigPassed = hasProjSignal && Number.isFinite(nrmse) && nrmse <= tolerance;
+        perSignalMetrics.push({
+          label: sig.label,
+          nativeSignal: sig.nativeSignal,
+          modelicaSignal: sig.modelicaSignal,
+          unit: sig.unit,
+          traceKey: sig.traceKey,
+          rmse,
+          nrmse,
+          maxAbsError: maxAbs,
+          passed: sigPassed,
+        });
+        series.push({
+          label: sig.label,
+          nativeSignal: sig.nativeSignal,
+          modelicaSignal: sig.modelicaSignal,
+          unit: sig.unit,
+          traceKey: sig.traceKey,
+          native: nativeAligned,
+          projected: projAligned,
+          residual,
+        });
+      }
+
+      const overallRmse = countTotal > 0 ? Math.sqrt(sumSqTotal / countTotal) : Number.NaN;
+      const passed =
+        !projectedError &&
+        !nativeSim.error &&
+        perSignalMetrics.length > 0 &&
+        perSignalMetrics.some((m) => Number.isFinite(m.rmse)) &&
+        perSignalMetrics.every((m) => m.passed);
+
+      return {
+        passed,
+        languageId,
+        targetName: provider.targetName,
+        scope,
+        summary: {
+          overallRmse: Number.isFinite(overallRmse) ? overallRmse : 0,
+          maxAbsError: maxAbsOverall,
+          nativeMs: nativeSim.executionTimeMs,
+          projectedMs,
+          matchedSignals: perSignalMetrics.filter((m) => Number.isFinite(m.rmse)).length,
+          tolerance,
+        },
+        perSignalMetrics,
+        overlay: {
+          t: tGrid,
+          series,
+        },
+        generatedModel: {
+          filename: projected.filename,
+          uri: virtualUri,
+          modelName: effectiveModelName,
+          source: effectiveSource,
+          targetName: provider.targetName,
+          traceMap: projected.traceMap,
+        },
+        ...(projectedError ? { projectedError } : {}),
+        ...(nativeSim.error ? { nativeError: nativeSim.error } : {}),
+      };
+    },
+  );
+}

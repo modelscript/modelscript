@@ -103,20 +103,21 @@ export function registerWorkspaceConfigController(
           {
             label: "🟢 Stable (Default)",
             description: currentChannel === "stable" ? "Active" : "",
-            detail: "Core LSP, 1-click Simulate CodeLens, 2D/3D viewers, Libraries & Experiments views",
+            detail: "Core LSP, 1-click Simulate CodeLens, 2D/3D viewers, and Libraries view",
             channel: "stable",
           },
           {
             label: "🟡 Preview",
             description: currentChannel === "preview" ? "Active" : "",
-            detail: "Adds Formal Verification, DAE structural proofs, CAE mesh/study workbench, and FMI Co-Simulation",
+            detail:
+              "Adds Experiments & Studies, Verification Gates, DAE structural proofs, CAE mesh/study workbench, and FMI Co-Simulation",
             channel: "preview",
           },
           {
             label: "🧪 Experimental",
             description: currentChannel === "experimental" ? "Active" : "",
             detail:
-              "Adds Cross-Domain Digital Thread, Polyglot Model Projection, Multi-Domain Scaffolding, and AI Copilot",
+              "Adds Dynamic-m Training Studio, Cross-Domain Digital Thread, Polyglot Model Projection, Multi-Domain Scaffolding, and AI Copilot",
             channel: "experimental",
           },
           {

@@ -628,7 +628,9 @@ jobs:
             fi
           fi
       - name: Build VS Code Extension
-        run: npx tsx apps/cli/src/main.ts generate extension --outdir dist/extension
+        run: |
+          pnpm --filter @modelscript/ide-packager run build
+          npx tsx apps/ide/scripts/build-extension.ts --outdir apps/ide/dist/extension
       - name: Check Web Entry Bundle Budget
         run: |
           if [ -f apps/web/dist/index.html ]; then
@@ -663,13 +665,26 @@ jobs:
           path: apps-build.tar
           retention-days: 1
       - name: Package VS Code Extension
-        run: npx --yes @vscode/vsce@3.3.2 package --no-dependencies --allow-star-activation
-        working-directory: dist/extension
+        run: |
+          test -f server/dist/modelica.wasm
+          test -f server/dist/sysml2.wasm
+          test -f server/dist/asset-hashes.json
+          test -f dist/markdown-preview.js
+          npx --yes @vscode/vsce@3.3.2 package --no-dependencies
+          VSIX_FILE=$(ls -1 *.vsix | head -n 1)
+          test -n "${VSIX_FILE}"
+          VSIX_BYTES=$(stat -c%s "${VSIX_FILE}")
+          echo "Slim VSIX (${VSIX_FILE}): ${VSIX_BYTES} bytes"
+          if [ "${VSIX_BYTES}" -gt 41943040 ]; then
+            echo "::error::Slim VSIX exceeds 40 MB CI size cap (${VSIX_BYTES} bytes)"
+            exit 1
+          fi
+        working-directory: apps/ide/dist/extension
       - name: Upload VSIX Artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: modelscript-vsix
-          path: dist/extension/*.vsix
+          path: apps/ide/dist/extension/*.vsix
           retention-days: 14
 
   cross_os_smoke:

@@ -718,7 +718,7 @@ describe("Admin Console & Moderation UI Components Suite", () => {
     assert.ok(hostHtml.includes("Client-Side WASM Compiler &amp; Local DAE Solver"));
 
     const staticMaintHtml = fs.readFileSync(new URL("../public/maintenance.html", import.meta.url), "utf-8");
-    assert.ok(staticMaintHtml.includes("Launch Offline WASM Editor"));
+    assert.ok(staticMaintHtml.includes("Return to Package Registry"));
     assert.ok(staticMaintHtml.includes("/api/v1/instance/banner"));
   });
 

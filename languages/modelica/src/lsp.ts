@@ -124,6 +124,7 @@ interface LibraryComponentAdapter {
   name: string;
   typeName: string;
   classInstance: LibraryClassAdapter | null;
+  parent?: LibraryClassAdapter;
   description: string;
   declaration: SymbolEntry;
   readonly cstNode: ReturnType<QueryDB["cstNode"]>;
@@ -262,17 +263,20 @@ function resolveLibraryClassInstanceSync(
           (typeof db.query === "function" ? db.query<string | null>("typeSpecifier", child.id) : null) ||
           getMetadataString(child.metadata, "typeSpecifier") ||
           "";
-        if (!typeSpec || isPrimitiveModelicaType(typeSpec)) continue;
+        if (!typeSpec) continue;
         let compClassInst: LibraryClassAdapter | null = null;
-        for (const cand of resolveRelativeModelicaFqn(typeSpec, compositeName)) {
-          compClassInst = resolveLibraryClassInstanceSync(ctx, cand, visiting, depth + 1, skipCache);
-          if (compClassInst) break;
+        if (!isPrimitiveModelicaType(typeSpec)) {
+          for (const cand of resolveRelativeModelicaFqn(typeSpec, compositeName)) {
+            compClassInst = resolveLibraryClassInstanceSync(ctx, cand, visiting, depth + 1, skipCache);
+            if (compClassInst) break;
+          }
         }
         const compAnnCache = new Map<string, unknown>();
         components.push({
           name: child.name,
           typeName: typeSpec,
           classInstance: compClassInst,
+          parent: adapter,
           description: getMetadataString(child.metadata, "description") ?? "",
           declaration: child,
           get cstNode() {

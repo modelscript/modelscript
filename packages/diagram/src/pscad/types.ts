@@ -202,6 +202,19 @@ export interface PortAnchor {
   world: { x: number; y: number };
 }
 
+export interface BusRenderInfo {
+  id: string;
+  isVertical: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  axisCoord: number;
+  color: string;
+  portItems: Record<string, unknown>[];
+  portSig: Record<string, unknown>;
+}
+
 export interface CategoryCardInfo {
   id: string;
   minX: number;

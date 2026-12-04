@@ -10,6 +10,7 @@ export * from "./languageProtocolRouter.js";
 export * from "./miscEndpoints.js";
 export * from "./modelscriptParticipant.js";
 export * from "./polyglotEndpoints.js";
+export * from "./projectionParityEndpoints.js";
 export * from "./replEndpoints.js";
 export * from "./rtmEndpoints.js";
 export * from "./simulationEndpoints.js";

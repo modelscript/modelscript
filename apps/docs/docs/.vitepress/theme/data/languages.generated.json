@@ -89,7 +89,11 @@
       "export",
       "import",
       "check",
+      "eval",
+      "verify",
+      "query",
       "info",
+      "render",
       "sync"
     ],
     "capabilities": {
@@ -109,7 +113,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 115
+    "ruleCount": 119
   },
   {
     "slug": "reqif",

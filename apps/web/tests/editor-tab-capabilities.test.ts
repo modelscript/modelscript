@@ -80,11 +80,16 @@ describe("ModelScript Language Capability Tab Hiding", () => {
     assert.ok(csvHtml.includes(">Code<"), "CSV should still show Code tab");
     assert.ok(csvHtml.includes(">Inspect<"), "CSV should still show Inspect tab");
 
-    // C supports diagram, NOT simulation or 3D
+    // C tabs match its declared language capabilities
+    const cInfo = getLanguageInfo("c");
     const cHtml = renderMobileBar("c");
-    assert.ok(!cHtml.includes(">Results<"), "C should hide Results tab");
-    assert.ok(cHtml.includes(">Diagram<"), "C should show Diagram tab");
-    assert.ok(!cHtml.includes(">3D<"), "C should hide 3D tab");
+    assert.equal(
+      cHtml.includes(">Results<"),
+      cInfo.supportsSimulation,
+      "C Results tab should match supportsSimulation",
+    );
+    assert.equal(cHtml.includes(">Diagram<"), cInfo.supportsDiagram, "C Diagram tab should match supportsDiagram");
+    assert.equal(cHtml.includes(">3D<"), cInfo.supports3d, "C 3D tab should match supports3d");
   });
 
   it("verifies ModelScriptEditorNavbar gates Diagram, Icon, 3D, and Simulation tabs strictly by language capabilities", () => {

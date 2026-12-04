@@ -43,9 +43,9 @@ export const PendingTransfersBanner: React.FC<PendingTransfersBannerProps> = ({
           mb={4}
           p={3}
           style={{
-            borderRadius: 12,
-            background: "rgba(139, 92, 246, 0.08)",
-            border: "1px solid rgba(139, 92, 246, 0.35)",
+            borderRadius: "var(--ms-radius-lg, 12px)",
+            background: "var(--ms-status-info-bg)",
+            border: "1px solid var(--ms-status-info-border)",
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -70,29 +70,23 @@ export const PendingTransfersBanner: React.FC<PendingTransfersBannerProps> = ({
                 p={2}
                 style={{
                   borderRadius: 8,
-                  background: "var(--color-bg-card)",
-                  border: "1px solid var(--color-border)",
+                  background: "var(--ms-bg-elv)",
+                  border: "1px solid var(--ms-border)",
                 }}
               >
                 <Box display="flex" alignItems="center" gap={2}>
-                  <SyncIcon size={16} fill="#a855f7" />
+                  <SyncIcon size={16} fill="var(--ms-brand)" />
                   {isIncoming ? (
                     <Text style={{ fontSize: 13, color: "var(--color-text-primary)" }}>
                       <strong>@{tr.from_username || "User"}</strong> invited you to accept ownership of{" "}
-                      <Link
-                        to={`/packages/${tr.package_name}`}
-                        style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}
-                      >
+                      <Link to={`/packages/${tr.package_name}`} style={{ color: "var(--ms-link)", fontWeight: 600 }}>
                         {tr.package_name}
                       </Link>
                     </Text>
                   ) : (
                     <Text style={{ fontSize: 13, color: "var(--color-text-primary)" }}>
                       Outgoing transfer of{" "}
-                      <Link
-                        to={`/packages/${tr.package_name}`}
-                        style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}
-                      >
+                      <Link to={`/packages/${tr.package_name}`} style={{ color: "var(--ms-link)", fontWeight: 600 }}>
                         {tr.package_name}
                       </Link>{" "}
                       to <strong>@{tr.to_username || "recipient"}</strong> (awaiting acceptance)

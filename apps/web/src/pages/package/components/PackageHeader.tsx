@@ -5,7 +5,6 @@ import {
   AlertFillIcon,
   AlertIcon,
   CheckIcon,
-  ChevronDownIcon,
   CodeIcon,
   CopyIcon,
   DownloadIcon,
@@ -20,7 +19,7 @@ import {
   TrashIcon,
   VerifiedIcon,
 } from "@primer/octicons-react";
-import { ActionList, ActionMenu, Button, Flash, Heading, Label, Text } from "@primer/react";
+import { ActionList, ActionMenu, Button, CounterLabel, Flash, Heading, Label, Text } from "@primer/react";
 import React, { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import styledImport from "styled-components";
@@ -80,29 +79,7 @@ const NavLeft = styled.div`
   min-width: 0;
 `;
 
-const BrowseSymbolsBtn = styled(Button)`
-  height: 32px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ms-brand, var(--color-accent-cyan, #06b6d4));
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--ms-border, var(--color-border));
-  background: var(--ms-surface-hover, rgba(255, 255, 255, 0.04));
-  transition: all 0.15s ease;
-
-  &:hover {
-    background: var(--ms-surface-selected);
-    border-color: var(--ms-brand);
-  }
-
-  .symbol-count {
-    margin-left: 5px;
-    font-size: 11px;
-    opacity: 0.75;
-    font-weight: 500;
-  }
-`;
+const BrowseSymbolsBtn = styled(Button)``;
 
 const ActionToolbar = styled.div`
   display: inline-flex;
@@ -116,66 +93,7 @@ const ActionToolbar = styled.div`
   }
 `;
 
-const OpenIdeButton = styled.a`
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  background: var(--ms-brand);
-  color: var(--ms-brand-contrast, #ffffff) !important;
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  box-sizing: border-box;
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--ms-brand) 30%, transparent);
-  transition: all 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-  white-space: nowrap;
-
-  &:hover {
-    background: var(--ms-brand-hover, var(--ms-brand));
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--ms-brand) 40%, transparent);
-    transform: translateY(-1px);
-    text-decoration: none;
-    color: var(--ms-brand-contrast, #ffffff) !important;
-  }
-
-  &:active {
-    transform: translateY(0);
-  }
-`;
-
-const ActionBtnLink = styled.a`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 11px;
-  border-radius: 8px;
-  background: var(--ms-surface-hover, var(--color-canvas-subtle));
-  border: 1px solid var(--ms-border, var(--color-border));
-  color: var(--ms-text-1, var(--color-text-primary));
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  box-sizing: border-box;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-
-  &:hover {
-    background: var(--ms-surface-selected);
-    border-color: var(--ms-border-strong);
-    color: var(--ms-text-1);
-    text-decoration: none;
-    transform: translateY(-1px);
-  }
-
-  &:active {
-    transform: translateY(0);
-  }
-`;
+const OpenIdeButton = styled(Button)``;
 
 /* ─── Hero Identity Section ─── */
 
@@ -270,43 +188,6 @@ const ScopeSlash = styled.span`
 const NamePart = styled.span`
   color: var(--ms-text-1, var(--color-text-heading));
   font-weight: 700;
-`;
-
-const StatusPill = styled.span<{ $variant?: "success" | "brand" | "muted" }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 9999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  box-sizing: border-box;
-  text-transform: ${(p) => (p.$variant === "success" ? "uppercase" : "none")};
-
-  ${(p) => {
-    switch (p.$variant) {
-      case "success":
-        return `
-          background: color-mix(in srgb, var(--ms-success, #10b981) 12%, transparent);
-          border: 1px solid color-mix(in srgb, var(--ms-success, #10b981) 32%, transparent);
-          color: var(--ms-success, #10b981);
-        `;
-      case "brand":
-        return `
-          background: color-mix(in srgb, var(--ms-brand, #06b6d4) 12%, transparent);
-          border: 1px solid color-mix(in srgb, var(--ms-brand, #06b6d4) 30%, transparent);
-          color: var(--ms-brand, #06b6d4);
-        `;
-      default:
-        return `
-          background: var(--ms-surface-hover, var(--color-canvas-subtle));
-          border: 1px solid var(--ms-border, var(--color-border));
-          color: var(--ms-text-2, var(--color-text-muted));
-        `;
-    }
-  }}
 `;
 
 const DescriptionParagraph = styled(Text)`
@@ -701,16 +582,18 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
             {treeCollapsed && onToggleTreeCollapse && (
               <BrowseSymbolsBtn
                 size="small"
-                variant="invisible"
+                variant="default"
                 leadingVisual={SidebarExpandIcon}
+                trailingVisual={
+                  typeof classCount === "number" && classCount > 0
+                    ? () => <CounterLabel>{classCount.toLocaleString()}</CounterLabel>
+                    : undefined
+                }
                 onClick={onToggleTreeCollapse}
                 aria-label="Browse symbols"
                 title="Expand symbol explorer"
               >
                 Browse Symbols
-                {typeof classCount === "number" && classCount > 0 && (
-                  <span className="symbol-count">({classCount.toLocaleString()})</span>
-                )}
               </BrowseSymbolsBtn>
             )}
             <Breadcrumbs
@@ -725,25 +608,33 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
           <ActionToolbar>
             {hasIde && (
               <OpenIdeButton
+                as="a"
+                size="small"
+                variant="primary"
                 href={buildVsCodeWorkbenchUrlForPackage(name || "", version)}
                 target="_blank"
                 rel="noopener noreferrer"
                 title="Open interactive Studio workspace with this package"
               >
-                <CodeIcon size={14} />
-                <span>Open in Studio</span>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <CodeIcon size={14} />
+                  <span>Open in Studio</span>
+                </span>
               </OpenIdeButton>
             )}
 
             {name && version && (
-              <ActionBtnLink
+              <Button
+                as="a"
+                size="small"
+                variant="default"
+                leadingVisual={FileZipIcon}
                 href={getPackageDownloadUrl(name, version)}
                 download
                 title={`Download ${name} v${version} source archive (.zip)`}
               >
-                <FileZipIcon size={14} style={{ color: "#eab308" }} />
-                <span>Source (.zip)</span>
-              </ActionBtnLink>
+                Source (.zip)
+              </Button>
             )}
 
             <CiteButton
@@ -763,11 +654,7 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
 
             {canManage && (
               <ActionMenu>
-                <ActionMenu.Button
-                  size="small"
-                  leadingVisual={GearIcon}
-                  style={{ height: 32, borderRadius: 8, fontSize: 12.5, fontWeight: 600 }}
-                >
+                <ActionMenu.Button size="small" leadingVisual={GearIcon}>
                   Manage
                 </ActionMenu.Button>
                 <ActionMenu.Overlay align="end">
@@ -807,9 +694,7 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
                       <ActionList.LeadingVisual>
                         <AlertFillIcon
                           size={14}
-                          fill={
-                            isCurrentYanked ? "var(--color-success-fg, #2da44e)" : "var(--color-danger-fg, #cf222e)"
-                          }
+                          fill={isCurrentYanked ? "var(--ms-status-pass-fg)" : "var(--ms-status-fail-fg)"}
                         />
                       </ActionList.LeadingVisual>
                       {isCurrentYanked ? "Restore (Unyank) Release" : "Yank Release"}
@@ -822,7 +707,7 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
                       }}
                     >
                       <ActionList.LeadingVisual>
-                        <AlertIcon size={14} fill="#d97706" />
+                        <AlertIcon size={14} fill="var(--ms-status-warn-fg)" />
                       </ActionList.LeadingVisual>
                       {isCurrentDeprecated ? "Remove Deprecation" : "Deprecate Release"}
                     </ActionList.Item>
@@ -862,33 +747,19 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
               (hasLogs || jobStatus === "failed" || jobStatus === "pending" || jobStatus === "running") && (
                 <Button
                   size="small"
+                  variant={jobStatus === "failed" ? "danger" : "default"}
                   leadingVisual={TerminalIcon}
                   onClick={onOpenLogs}
                   title="View background ingestion & indexing logs"
-                  style={{
-                    height: 32,
-                    borderRadius: 8,
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    borderColor:
-                      jobStatus === "failed"
-                        ? "color-mix(in srgb, var(--color-danger-fg, #cf222e) 40%, transparent)"
-                        : undefined,
-                    background:
-                      jobStatus === "failed"
-                        ? "color-mix(in srgb, var(--color-danger-fg, #cf222e) 8%, transparent)"
-                        : undefined,
-                    color: jobStatus === "failed" ? "var(--color-danger-fg, #cf222e)" : undefined,
-                  }}
                 >
                   Logs
                   {jobStatus === "failed" && (
-                    <Label variant="danger" style={{ marginLeft: 6, fontSize: 10 }}>
+                    <Label variant="danger" style={{ marginLeft: 6 }}>
                       Failed
                     </Label>
                   )}
                   {(jobStatus === "pending" || jobStatus === "running") && (
-                    <Label variant="attention" style={{ marginLeft: 6, fontSize: 10 }}>
+                    <Label variant="attention" style={{ marginLeft: 6 }}>
                       Live
                     </Label>
                   )}
@@ -929,26 +800,8 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
 
               {versionList && versionList.length > 1 ? (
                 <ActionMenu>
-                  <ActionMenu.Button
-                    size="small"
-                    style={{
-                      fontSize: 12,
-                      padding: "2px 8px",
-                      fontWeight: 600,
-                      fontFamily: "var(--font-mono, monospace)",
-                      borderRadius: 6,
-                      background: "var(--ms-surface-hover, var(--color-canvas-subtle))",
-                      border: "1px solid var(--ms-border, var(--color-border))",
-                      color: "var(--ms-text-1, var(--color-text-primary))",
-                      cursor: "pointer",
-                      height: 24,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 4,
-                    }}
-                  >
-                    <span>v{version}</span>
-                    <ChevronDownIcon size={12} style={{ opacity: 0.6 }} />
+                  <ActionMenu.Button size="small" style={{ fontFamily: "var(--font-mono, monospace)" }}>
+                    v{version}
                   </ActionMenu.Button>
                   <ActionMenu.Overlay align="start">
                     <ActionList style={{ maxHeight: 260, overflowY: "auto" }}>
@@ -966,9 +819,7 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
                             v{v}
                             {v === effectiveLatest && (
                               <ActionList.TrailingVisual>
-                                <Label variant="accent" style={{ fontSize: 10 }}>
-                                  latest
-                                </Label>
+                                <Label variant="accent">latest</Label>
                               </ActionList.TrailingVisual>
                             )}
                           </ActionList.Item>
@@ -978,36 +829,40 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
                   </ActionMenu.Overlay>
                 </ActionMenu>
               ) : (
-                <StatusPill $variant="muted" style={{ fontFamily: "var(--font-mono, monospace)" }}>
+                <Label variant="secondary" style={{ fontFamily: "var(--font-mono, monospace)" }}>
                   v{version}
-                </StatusPill>
+                </Label>
               )}
 
               {isLatestVersion && (
-                <StatusPill $variant="success" title="Latest released version">
+                <Label variant="success" title="Latest released version">
                   latest
-                </StatusPill>
+                </Label>
               )}
 
               {packageSignature && (
-                <StatusPill $variant="brand" title="Cryptographically verified package signature">
-                  <VerifiedIcon size={11} />
-                  <span>Verified</span>
-                </StatusPill>
+                <Label variant="accent" title="Cryptographically verified package signature">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <VerifiedIcon size={11} />
+                    <span>Verified</span>
+                  </span>
+                </Label>
               )}
 
-              <StatusPill
-                as="a"
+              <a
                 href={`/api/v1/libraries/${name.startsWith("@") ? name.split("/").map(encodeURIComponent).join("/") : encodeURIComponent(name)}/${encodeURIComponent(version)}/provenance.json`}
                 target="_blank"
                 rel="noopener noreferrer"
-                $variant="success"
                 title="SLSA Level 3 in-toto build provenance attestation"
-                style={{ textDecoration: "none", cursor: "pointer" }}
+                style={{ textDecoration: "none", display: "inline-flex" }}
               >
-                <ShieldCheckIcon size={11} />
-                <span>SLSA Level 3</span>
-              </StatusPill>
+                <Label variant="success" style={{ cursor: "pointer" }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                    <ShieldCheckIcon size={11} />
+                    <span>SLSA Level 3</span>
+                  </span>
+                </Label>
+              </a>
             </TitleRow>
 
             {description && <DescriptionParagraph as="p">{description}</DescriptionParagraph>}
@@ -1294,9 +1149,9 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
                 mb={3}
                 p={3}
                 style={{
-                  borderRadius: 10,
-                  background: "rgba(139, 92, 246, 0.12)",
-                  border: "1px solid rgba(139, 92, 246, 0.4)",
+                  borderRadius: "var(--ms-radius-md, 10px)",
+                  background: "var(--ms-status-info-bg)",
+                  border: "1px solid var(--ms-status-info-border)",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "space-between",
@@ -1305,7 +1160,7 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
                 }}
               >
                 <Box display="flex" alignItems="center" gap={2}>
-                  <SyncIcon size={18} fill="#a855f7" />
+                  <SyncIcon size={18} fill="var(--ms-brand)" />
                   <Text style={{ fontSize: 13, color: "var(--color-text-primary)" }}>
                     {isIncoming ? (
                       <>

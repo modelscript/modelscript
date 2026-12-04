@@ -845,7 +845,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     const csp = [
       "default-src 'none'",
       `style-src 'unsafe-inline'`,
-      `script-src 'nonce-${nonce}' 'wasm-unsafe-eval'`,
+      `script-src ${webview.cspSource} 'nonce-${nonce}' 'wasm-unsafe-eval'`,
       `img-src ${webview.cspSource}`,
       `connect-src http: https:`,
     ].join(";");
@@ -1412,7 +1412,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
     </div>
   </div>
   <script nonce="${nonce}">var MODEL_BASE_URL = "${modelBaseUrl}"; var OLLAMA_BASE_URL = "${ollamaEndpoint}"; var OLLAMA_MODEL = "${ollamaModel}";</script>
-  <script nonce="${nonce}" src="${scriptUri}?t=${Date.now()}"></script>
+  <script type="module" nonce="${nonce}" src="${scriptUri}?t=${Date.now()}"></script>
 </body>
 </html>`;
   }

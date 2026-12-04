@@ -4,6 +4,7 @@ import { busbarGlyph } from "../glyphs.js";
 import type { X6Markup } from "../polyglot-diagram-builder.js";
 import { wrapStickyText } from "./svg-markup-parser.js";
 import type {
+  BusRenderInfo,
   CategoryCardInfo,
   PortAnchor,
   PscadModuleLike,
@@ -18,6 +19,7 @@ export function emitPscadBusNodes(
   isInViewport: ViewportPredicate,
   portAnchorMap: Map<string, PortAnchor>,
   cells: X6CellData[],
+  busInfoMap?: Map<string, BusRenderInfo>,
 ): void {
   for (const bus of mod.buses) {
     const v0 = bus.vertices && bus.vertices.length >= 2 ? bus.vertices[0]! : undefined;
@@ -79,6 +81,50 @@ export function emitPscadBusNodes(
       ],
     };
 
+    const portItems: Record<string, unknown>[] = [
+      {
+        id: busInId,
+        group: "busIn",
+        domain: "power",
+        connectorType: "PscadElectricalTerminal",
+        portSignature: busPortSig,
+      },
+      {
+        id: busOutId,
+        group: "busOut",
+        domain: "power",
+        connectorType: "PscadElectricalTerminal",
+        portSignature: busPortSig,
+      },
+      {
+        id: busMidId,
+        group: "busMid",
+        domain: "power",
+        connectorType: "PscadElectricalTerminal",
+        portSignature: busPortSig,
+      },
+      {
+        id: busPortId,
+        group: "busIn",
+        domain: "power",
+        connectorType: "PscadElectricalTerminal",
+        portSignature: busPortSig,
+      },
+    ];
+
+    busInfoMap?.set(bus.id, {
+      id: bus.id,
+      isVertical,
+      x: busX,
+      y: busY,
+      width,
+      height,
+      axisCoord: isVertical ? anchorX : anchorY,
+      color,
+      portItems,
+      portSig: busPortSig,
+    });
+
     cells.push({
       id: bus.id,
       shape: "rect",
@@ -130,37 +176,14 @@ export function emitPscadBusNodes(
               circle: { r: 3.5, fill: color, stroke: "#0f172a", strokeWidth: 1, magnet: true },
             },
           },
+          exact: {
+            position: { name: "absolute" },
+            attrs: {
+              circle: { r: 2.5, fill: color, stroke: "#0f172a", strokeWidth: 0.8, magnet: true },
+            },
+          },
         },
-        items: [
-          {
-            id: busInId,
-            group: "busIn",
-            domain: "power",
-            connectorType: "PscadElectricalTerminal",
-            portSignature: busPortSig,
-          },
-          {
-            id: busOutId,
-            group: "busOut",
-            domain: "power",
-            connectorType: "PscadElectricalTerminal",
-            portSignature: busPortSig,
-          },
-          {
-            id: busMidId,
-            group: "busMid",
-            domain: "power",
-            connectorType: "PscadElectricalTerminal",
-            portSignature: busPortSig,
-          },
-          {
-            id: busPortId,
-            group: "busIn",
-            domain: "power",
-            connectorType: "PscadElectricalTerminal",
-            portSignature: busPortSig,
-          },
-        ],
+        items: portItems,
       },
       properties: busProps,
       data: {
@@ -334,9 +357,10 @@ export function emitPscadWireEdges(opts: {
   isLibraryMode: boolean;
   isInViewport: ViewportPredicate;
   portAnchorMap: Map<string, PortAnchor>;
+  busInfoMap?: Map<string, BusRenderInfo>;
   cells: X6CellData[];
 }): void {
-  const { mod, hasViewport, isLibraryMode, isInViewport, portAnchorMap, cells } = opts;
+  const { mod, hasViewport, isLibraryMode, isInViewport, portAnchorMap, busInfoMap, cells } = opts;
 
   const signalPortIdSet = new Set<string>();
   for (const cmp of mod.components) {
@@ -376,6 +400,61 @@ export function emitPscadWireEdges(opts: {
     }
   }
 
+  const createBusTapAnchor = (bus: BusRenderInfo, pt: { x: number; y: number }): PortAnchor => {
+    const offset = bus.isVertical
+      ? Math.max(0, Math.min(bus.height, Math.round(pt.y - bus.y)))
+      : Math.max(0, Math.min(bus.width, Math.round(pt.x - bus.x)));
+    const tapPortId = `${bus.id}_tap_${offset}`;
+    if (!bus.portItems.some((item) => item["id"] === tapPortId)) {
+      bus.portItems.push({
+        id: tapPortId,
+        group: "exact",
+        domain: "power",
+        connectorType: "PscadElectricalTerminal",
+        portSignature: bus.portSig,
+        args: bus.isVertical
+          ? { x: Math.round(bus.width / 2), y: offset }
+          : { x: offset, y: Math.round(bus.height / 2) },
+      });
+    }
+    return {
+      cell: bus.id,
+      port: tapPortId,
+      world: bus.isVertical ? { x: bus.axisCoord, y: bus.y + offset } : { x: bus.x + offset, y: bus.axisCoord },
+    };
+  };
+
+  const resolveBusTapAnchor = (pt: { x: number; y: number }, preferredId?: string): PortAnchor | undefined => {
+    if (!busInfoMap || busInfoMap.size === 0) return undefined;
+    if (preferredId) {
+      const normalizedId = preferredId.replace(/_(bus|in|out|mid)$/i, "");
+      const prefBus = busInfoMap.get(preferredId) ?? busInfoMap.get(normalizedId);
+      if (prefBus) {
+        const perpDist = prefBus.isVertical ? Math.abs(pt.x - prefBus.axisCoord) : Math.abs(pt.y - prefBus.axisCoord);
+        const alongMin = prefBus.isVertical ? prefBus.y - 16 : prefBus.x - 16;
+        const alongMax = prefBus.isVertical ? prefBus.y + prefBus.height + 16 : prefBus.x + prefBus.width + 16;
+        const alongCoord = prefBus.isVertical ? pt.y : pt.x;
+        if (perpDist <= 16 && alongCoord >= alongMin && alongCoord <= alongMax) {
+          return createBusTapAnchor(prefBus, pt);
+        }
+      }
+    }
+    let bestBus: BusRenderInfo | undefined;
+    let bestPerp = 14;
+    for (const bus of busInfoMap.values()) {
+      const perpDist = bus.isVertical ? Math.abs(pt.x - bus.axisCoord) : Math.abs(pt.y - bus.axisCoord);
+      if (perpDist > bestPerp) continue;
+      const alongMin = bus.isVertical ? bus.y - 14 : bus.x - 14;
+      const alongMax = bus.isVertical ? bus.y + bus.height + 14 : bus.x + bus.width + 14;
+      const alongCoord = bus.isVertical ? pt.y : pt.x;
+      if (alongCoord >= alongMin && alongCoord <= alongMax) {
+        bestPerp = perpDist;
+        bestBus = bus;
+      }
+    }
+    return bestBus ? createBusTapAnchor(bestBus, pt) : undefined;
+  };
+
   const findNearestPortAnchor = (pt: { x: number; y: number }, preferredId?: string) => {
     if (preferredId) {
       let bestCellAnchor: PortAnchor | undefined;
@@ -392,8 +471,9 @@ export function emitPscadWireEdges(opts: {
       if (bestCellAnchor && bestCellDist <= 25.0) {
         return bestCellAnchor;
       }
-      if (portAnchorMap.has(preferredId)) {
-        return portAnchorMap.get(preferredId)!;
+      const direct = portAnchorMap.get(preferredId);
+      if (direct && Math.hypot(pt.x - direct.world.x, pt.y - direct.world.y) <= 28.0) {
+        return direct;
       }
     }
     let best: PortAnchor | undefined;
@@ -420,8 +500,26 @@ export function emitPscadWireEdges(opts: {
       ) {
         continue;
       }
-      const srcAnchor = findNearestPortAnchor(firstPt, wire.startPortId);
-      const tgtAnchor = findNearestPortAnchor(lastPt, wire.endPortId);
+      const srcAnchor =
+        resolveBusTapAnchor(firstPt, wire.startPortId) ?? findNearestPortAnchor(firstPt, wire.startPortId);
+      const tgtAnchor = resolveBusTapAnchor(lastPt, wire.endPortId) ?? findNearestPortAnchor(lastPt, wire.endPortId);
+      const midVertices = wire.vertices.slice(1, -1).map((v) => ({ x: v.x, y: v.y }));
+      if (midVertices.length > 0 && srcAnchor) {
+        const v0 = midVertices[0]!;
+        if (firstPt.x === v0.x && Math.abs(srcAnchor.world.x - firstPt.x) <= 12) {
+          v0.x = srcAnchor.world.x;
+        } else if (firstPt.y === v0.y && Math.abs(srcAnchor.world.y - firstPt.y) <= 12) {
+          v0.y = srcAnchor.world.y;
+        }
+      }
+      if (midVertices.length > 0 && tgtAnchor) {
+        const vLast = midVertices[midVertices.length - 1]!;
+        if (lastPt.x === vLast.x && Math.abs(tgtAnchor.world.x - lastPt.x) <= 12) {
+          vLast.x = tgtAnchor.world.x;
+        } else if (lastPt.y === vLast.y && Math.abs(tgtAnchor.world.y - lastPt.y) <= 12) {
+          vLast.y = tgtAnchor.world.y;
+        }
+      }
 
       const portIdsLower = (wire.connectedPortIds ?? []).map((pid) => pid.toLowerCase());
       const isSignalWire =
@@ -453,7 +551,7 @@ export function emitPscadWireEdges(opts: {
         shape: "edge",
         source: srcAnchor ? { cell: srcAnchor.cell, port: srcAnchor.port } : { x: firstPt.x, y: firstPt.y },
         target: tgtAnchor ? { cell: tgtAnchor.cell, port: tgtAnchor.port } : { x: lastPt.x, y: lastPt.y },
-        vertices: wire.vertices.slice(1, -1),
+        vertices: midVertices,
         router: { name: "normal" },
         attrs: {
           line: {
@@ -530,16 +628,24 @@ export function emitPscadStickiesAndPlots(opts: {
       if (!isInViewport(sticky.position.x, sticky.position.y, sticky.width, sticky.height)) continue;
       const isBanner = sticky.width > 400;
       const isTitle = sticky.height <= 40;
-      const fontSize = isTitle ? 13 : isBanner ? 12 : 11;
-      const padX = isTitle ? 12 : 20;
-      const wrappedText = wrapStickyText(sticky.text, Math.max(40, sticky.width - padX), fontSize);
+      const padX = 24;
+      const maxTextWidth = Math.max(40, sticky.width - padX);
+      let fontSize = isTitle ? 11.5 : isBanner ? 11.5 : 11;
+      if (isTitle) {
+        while (wrapStickyText(sticky.text, maxTextWidth, fontSize, true).includes("\n") && fontSize > 9.0) {
+          fontSize -= 0.5;
+        }
+      }
+      const wrappedText = wrapStickyText(sticky.text, maxTextWidth, fontSize, isTitle);
+      const lineCount = wrappedText.split("\n").length;
+      const boxHeight = Math.max(sticky.height, lineCount * Math.ceil(fontSize * 1.4) + 12);
       cells.push({
         id: sticky.id,
         shape: "rect",
         x: sticky.position.x,
         y: sticky.position.y,
         width: sticky.width,
-        height: sticky.height,
+        height: boxHeight,
         attrs: {
           body: {
             fill: isBanner ? "#fffbeb" : isTitle ? "#fef3c7" : "#fffdf0",
@@ -553,9 +659,10 @@ export function emitPscadStickiesAndPlots(opts: {
             fill: "#1e293b",
             fontSize,
             fontWeight: isTitle ? "bold" : "normal",
+            fontFamily: "system-ui, -apple-system, sans-serif",
             textAnchor: isTitle ? "middle" : "start",
             textVerticalAnchor: isTitle ? "middle" : "top",
-            refX: isTitle ? 0.5 : 10,
+            refX: isTitle ? 0.5 : 12,
             refY: isTitle ? 0.5 : 10,
           },
         },

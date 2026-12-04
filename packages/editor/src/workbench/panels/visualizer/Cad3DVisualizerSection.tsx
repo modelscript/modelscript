@@ -564,11 +564,13 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                   display: "flex",
                   alignItems: "center",
                   gap: 6,
-                  padding: "4px 8px",
+                  padding: "4px 6px",
                   borderRadius: 999,
-                  backgroundColor: colorMode === "dark" ? "rgba(13, 17, 23, 0.84)" : "rgba(255, 255, 255, 0.9)",
+                  backgroundColor: colorMode === "dark" ? "rgba(13, 17, 23, 0.88)" : "rgba(255, 255, 255, 0.94)",
                   border: `1px solid ${colorMode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)"}`,
-                  backdropFilter: "blur(8px)",
+                  boxShadow:
+                    colorMode === "dark" ? "0 4px 16px rgba(0, 0, 0, 0.45)" : "0 4px 14px rgba(15, 23, 42, 0.08)",
+                  backdropFilter: "blur(10px)",
                   fontSize: 11,
                   fontWeight: 600,
                   color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
@@ -580,17 +582,42 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     aria-pressed={showEnsembleTubes}
                     onClick={() => setShowEnsembleTubes((v) => !v)}
                     style={{
-                      padding: "2px 7px",
+                      height: 24,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "0 9px",
                       borderRadius: 999,
-                      border: showEnsembleTubes ? "1px solid #38bdf8" : "1px solid transparent",
-                      background: showEnsembleTubes ? "rgba(56, 189, 248, 0.18)" : "transparent",
+                      border: showEnsembleTubes
+                        ? "1px solid rgba(56, 189, 248, 0.75)"
+                        : `1px solid ${colorMode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)"}`,
+                      background: showEnsembleTubes
+                        ? colorMode === "dark"
+                          ? "rgba(56, 189, 248, 0.18)"
+                          : "rgba(14, 165, 233, 0.12)"
+                        : "transparent",
                       color: "inherit",
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: 600,
+                      lineHeight: 1,
                       cursor: "pointer",
+                      transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
                     }}
                   >
-                    Path Tubes
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        backgroundColor: showEnsembleTubes
+                          ? "#38bdf8"
+                          : colorMode === "dark"
+                            ? "rgba(255,255,255,0.35)"
+                            : "rgba(15,23,42,0.32)",
+                      }}
+                    />
+                    <span>Path Tubes</span>
                   </button>
                 )}
                 {ensembleResult.ghostPoseSamples && ensembleResult.ghostPoseSamples.length > 0 && (
@@ -599,64 +626,150 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     aria-pressed={showGhostPoses}
                     onClick={() => setShowGhostPoses((v) => !v)}
                     style={{
-                      padding: "2px 7px",
+                      height: 24,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 5,
+                      padding: "0 9px",
                       borderRadius: 999,
-                      border: showGhostPoses ? "1px solid #a855f7" : "1px solid transparent",
-                      background: showGhostPoses ? "rgba(168, 85, 247, 0.18)" : "transparent",
+                      border: showGhostPoses
+                        ? "1px solid rgba(168, 85, 247, 0.75)"
+                        : `1px solid ${colorMode === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)"}`,
+                      background: showGhostPoses
+                        ? colorMode === "dark"
+                          ? "rgba(168, 85, 247, 0.2)"
+                          : "rgba(168, 85, 247, 0.12)"
+                        : "transparent",
                       color: "inherit",
-                      fontSize: 10.5,
+                      fontSize: 11,
                       fontWeight: 600,
+                      lineHeight: 1,
                       cursor: "pointer",
+                      transition: "background-color 140ms ease, border-color 140ms ease, color 140ms ease",
                     }}
                   >
-                    Ghosts
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: "50%",
+                        backgroundColor: showGhostPoses
+                          ? "#a855f7"
+                          : colorMode === "dark"
+                            ? "rgba(255,255,255,0.35)"
+                            : "rgba(15,23,42,0.32)",
+                      }}
+                    />
+                    <span>Ghosts</span>
                   </button>
                 )}
                 {showEnsembleTubes && ensembleResult.tubes3D && ensembleResult.tubes3D.length > 0 && (
-                  <select
-                    aria-label="3D Tube Color Metric"
-                    value={ensembleTubeColorMode}
-                    onChange={(e) => setEnsembleTubeColorMode(e.target.value as EnsembleTubeColorMode)}
+                  <span
+                    aria-hidden="true"
                     style={{
-                      height: 20,
-                      fontSize: 10.5,
-                      borderRadius: 999,
-                      border: "1px solid rgba(128,128,128,0.3)",
-                      background: "transparent",
-                      color: "inherit",
-                      padding: "0 6px",
+                      width: 1,
+                      height: 14,
+                      backgroundColor: colorMode === "dark" ? "rgba(255,255,255,0.14)" : "rgba(15,23,42,0.12)",
+                      flexShrink: 0,
                     }}
-                  >
-                    <option value="robustness">Safety</option>
-                    <option value="spread">Spread</option>
-                    <option value="time">Time</option>
-                  </select>
+                  />
                 )}
-                {showEnsembleTubes && ensembleResult.tubes3D && ensembleResult.tubes3D.length > 1 && (
-                  <select
-                    aria-label="3D Tracked Body"
-                    value={selectedEnsembleFrameId}
-                    onChange={(e) => setSelectedEnsembleFrameId(e.target.value)}
-                    style={{
-                      height: 20,
-                      maxWidth: 130,
-                      fontSize: 10.5,
-                      borderRadius: 999,
-                      border: "1px solid rgba(128,128,128,0.3)",
-                      background: "transparent",
-                      color: "inherit",
-                      padding: "0 6px",
-                    }}
-                  >
-                    <option value="auto">Auto ({ensembleResult.tubes3D.length > 2 ? "Tip" : "All"})</option>
-                    <option value="all">All ({ensembleResult.tubes3D.length})</option>
-                    {ensembleResult.tubes3D.map((t) => (
-                      <option key={t.frameId} value={t.frameId}>
-                        {t.bodyName}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                {showEnsembleTubes &&
+                  ensembleResult.tubes3D &&
+                  ensembleResult.tubes3D.length > 0 &&
+                  [
+                    {
+                      key: "metric",
+                      ariaLabel: "3D Tube Color Metric",
+                      value: ensembleTubeColorMode,
+                      onChange: (val: string) => setEnsembleTubeColorMode(val as EnsembleTubeColorMode),
+                      maxWidth: undefined as number | undefined,
+                      options: [
+                        { value: "robustness", label: "Safety" },
+                        { value: "spread", label: "Spread" },
+                        { value: "time", label: "Time" },
+                      ],
+                    },
+                    ...(ensembleResult.tubes3D.length > 1
+                      ? [
+                          {
+                            key: "body",
+                            ariaLabel: "3D Tracked Body",
+                            value: selectedEnsembleFrameId,
+                            onChange: (val: string) => setSelectedEnsembleFrameId(val),
+                            maxWidth: 138 as number | undefined,
+                            options: [
+                              { value: "auto", label: `Auto (${ensembleResult.tubes3D.length > 2 ? "Tip" : "All"})` },
+                              { value: "all", label: `All (${ensembleResult.tubes3D.length})` },
+                              ...ensembleResult.tubes3D.map((t) => ({ value: t.frameId, label: t.bodyName })),
+                            ],
+                          },
+                        ]
+                      : []),
+                  ].map((sel) => (
+                    <div
+                      key={sel.key}
+                      style={{
+                        position: "relative",
+                        display: "inline-flex",
+                        alignItems: "center",
+                      }}
+                    >
+                      <select
+                        aria-label={sel.ariaLabel}
+                        value={sel.value}
+                        onChange={(e) => sel.onChange(e.target.value)}
+                        style={{
+                          appearance: "none",
+                          WebkitAppearance: "none",
+                          MozAppearance: "none",
+                          colorScheme: colorMode === "dark" ? "dark" : "light",
+                          height: 24,
+                          maxWidth: sel.maxWidth,
+                          fontSize: 11,
+                          fontWeight: 500,
+                          lineHeight: 1,
+                          borderRadius: 999,
+                          border: `1px solid ${
+                            colorMode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.14)"
+                          }`,
+                          backgroundColor: colorMode === "dark" ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.045)",
+                          color: "inherit",
+                          padding: "0 22px 0 9px",
+                          cursor: "pointer",
+                          outline: "none",
+                        }}
+                      >
+                        {sel.options.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                      <svg
+                        width="10"
+                        height="10"
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        aria-hidden="true"
+                        style={{
+                          position: "absolute",
+                          right: 7,
+                          pointerEvents: "none",
+                          opacity: 0.65,
+                        }}
+                      >
+                        <path
+                          d="M4 6L8 10L12 6"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </div>
+                  ))}
               </div>
             )}
           {(dialect === "kicad" || dialect === "atopile" || dialect === "gerber") && onChangePcbSolderMaskColor && (

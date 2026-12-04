@@ -60,11 +60,9 @@ export const AiSearchBar = styled.div`
 
   &:hover,
   &:focus-visible {
-    border-color: color-mix(in srgb, var(--ms-brand) 55%, transparent);
-    background: color-mix(in srgb, var(--color-bg-primary) 92%, var(--color-search-bg, rgba(255, 255, 255, 0.07)));
-    box-shadow:
-      0 0 16px color-mix(in srgb, var(--ms-brand) 22%, transparent),
-      0 0 0 1px color-mix(in srgb, var(--ms-brand) 30%, transparent);
+    border-color: var(--ms-brand);
+    background: color-mix(in srgb, var(--color-bg-primary) 92%, var(--color-search-bg));
+    box-shadow: var(--ms-focus-ring);
     color: var(--color-text-primary);
     outline: none;
   }
@@ -86,30 +84,31 @@ export const AiSearchBar = styled.div`
   }
 
   kbd {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid var(--color-border-glass, rgba(255, 255, 255, 0.12));
+    background: var(--ms-surface-hover);
+    border: 1px solid var(--ms-border);
     padding: 2px 6px;
     border-radius: 4px;
     font-family: var(--font-mono, monospace);
     font-size: 11px;
-    color: var(--color-text-tertiary);
+    color: var(--color-text-secondary);
     flex-shrink: 0;
   }
 `;
 
 export const Card = styled.div`
-  background: var(--color-bg-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--color-border-glass);
-  border-radius: 16px;
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
   padding: 18px 20px;
   margin-bottom: 16px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 
   &:hover {
-    border-color: var(--color-glass-border-hover);
-    box-shadow: var(--glow-card);
+    border-color: var(--ms-border-strong);
+    box-shadow: var(--ms-shadow-card);
   }
 `;
 

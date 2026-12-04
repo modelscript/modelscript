@@ -1,6 +1,6 @@
 ---
 title: Diagnostics Reference
-description: Redirecting to the ModelScript Linter Rules Reference across all 173 languages.
+description: Redirecting to the ModelScript Linter Rules Reference across all {{metrics.languages}} languages.
 ---
 
 # Diagnostics Reference

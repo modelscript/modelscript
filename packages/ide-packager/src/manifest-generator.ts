@@ -10,6 +10,24 @@ import {
 
 const BUILTIN_COMMANDS: Record<string, unknown>[] = [
   {
+    command: "modelscript.openHome",
+    title: "ModelScript: Open Home",
+    category: "ModelScript",
+    icon: "$(home)",
+  },
+  {
+    command: "modelscript.openExamplePlayground",
+    title: "ModelScript: Open Example Workspace (Playground)...",
+    category: "ModelScript",
+    icon: "$(beaker)",
+  },
+  {
+    command: "modelscript.saveExampleLocalCopy",
+    title: "ModelScript: Save Example Workspace to Local Folder...",
+    category: "ModelScript",
+    icon: "$(folder-opened)",
+  },
+  {
     command: "modelscript.configureFeatures",
     title: "ModelScript: Configure Features & Release Channel...",
     category: "ModelScript",
@@ -550,9 +568,9 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           enum: ["stable", "preview", "experimental", "dev"],
           default: "stable",
           enumDescriptions: [
-            "🟢 Stable: Core LSP, 1-click Simulate CodeLens, 2D/3D viewers, Libraries (+ ModelScript search) & Experiments views.",
-            "🟡 Preview: Adds Formal Verification, DAE structural proofs, and CAE mesh/study workbench.",
-            "🧪 Experimental: Adds FMI Co-Simulation & MQTT, Cloud HPC, Cross-Domain Digital Thread, Polyglot Projection, Multi-Domain Scaffolding, and AI Copilot.",
+            "🟢 Stable: Core LSP, 1-click Simulate CodeLens, 2D/3D viewers, and Libraries view.",
+            "🟡 Preview: Adds Experiments & Studies, Verification Gates, DAE structural proofs, and CAE mesh/study workbench.",
+            "🧪 Experimental: Adds Dynamic-m Training Studio, FMI Co-Simulation & MQTT, Cloud HPC, Cross-Domain Digital Thread, Polyglot Projection, Multi-Domain Scaffolding, and AI Copilot.",
             "🔬 Dev / Showcase: Enables all internal vertical demos, Trade Study Tier 1-3 CodeLenses, and medical/VR showcases.",
           ],
           markdownDescription:
@@ -563,6 +581,11 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           default: true,
           markdownDescription:
             "**[🟢 Stable]** Enable inline `▶ Simulate` and `▶ Run Study` CodeLens actions above executable declarations.",
+        },
+        "modelscript.features.experiments": {
+          type: "boolean",
+          markdownDescription:
+            "**[🟡 Preview]** Enable the Experiments & Studies sidebar view for managing simulation studies and parameter sweeps.",
         },
         "modelscript.features.formalVerification": {
           type: "boolean",
@@ -602,6 +625,11 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           type: "boolean",
           markdownDescription:
             "**[🧪 Experimental]** Enable ModelScript AI Copilot sidebar view and compiler-in-the-loop synthesis.",
+        },
+        "modelscript.features.trainingStudio": {
+          type: "boolean",
+          markdownDescription:
+            "**[🧪 Experimental]** Enable the Dynamic-m Training Studio sidebar view (zonotope compute dial, RLVR gates, and DiskANN memory).",
         },
         "modelscript.features.demos": {
           type: "boolean",
@@ -657,6 +685,17 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
           type: "boolean",
           default: true,
           description: "Consolidate ModelScript auxiliary tree views inside the ModelScript activity bar sidebar.",
+        },
+        "modelscript.home.showOnStartup": {
+          type: "string",
+          enum: ["emptyWorkspace", "firstTime", "never"],
+          default: "emptyWorkspace",
+          enumDescriptions: [
+            "Open ModelScript Home automatically whenever VS Code starts with no workspace folder open.",
+            "Open ModelScript Home automatically only on first install.",
+            "Do not open ModelScript Home automatically on startup.",
+          ],
+          description: "Controls when the ModelScript Home page opens automatically on startup.",
         },
       },
     },
@@ -862,19 +901,19 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
         "modelscript.apiUrl": {
           type: "string",
           scope: "machine",
-          default: "http://localhost:3001/api/v1",
+          default: "https://modelscript.net/api/v1",
           description: "Base URL for the ModelScript backend API server. Configured at machine/user scope.",
         },
         "modelscript.registry.url": {
           type: "string",
           scope: "machine",
-          default: "https://api.modelscript.org",
+          default: "https://modelscript.net",
           description: "Base URL for the ModelScript package registry.",
         },
         "modelscript.registryUrl": {
           type: "string",
           scope: "machine",
-          default: "https://api.modelscript.org",
+          default: "https://modelscript.net",
           markdownDeprecationMessage: "Use `#modelscript.registry.url#` instead.",
           description: "Base URL for the ModelScript package registry and backend API.",
         },
@@ -910,26 +949,26 @@ function buildConfigurationSections(languages: NormalizedLanguage[]): Record<str
         "modelscript.cosim.brokerUrl": {
           type: "string",
           scope: "machine",
-          default: "ws://localhost:9001",
+          default: "",
           description: "WebSocket MQTT broker URL for live digital twin and co-simulation streaming.",
         },
         "modelscript.mqtt.brokerUrl": {
           type: "string",
           scope: "machine",
-          default: "ws://localhost:9001",
+          default: "",
           markdownDeprecationMessage: "Use `#modelscript.cosim.brokerUrl#` instead.",
           description: "WebSocket MQTT broker URL for live digital twin and hardware-in-the-loop streaming.",
         },
         "modelscript.collab.signalingUrl": {
           type: "string",
           scope: "machine",
-          default: "ws://localhost:3001/collab",
+          default: "wss://modelscript.net/api/v1/collab",
           description: "WebSocket signaling URL for live multi-user collaborative editing.",
         },
         "modelscript.cloud.apiUrl": {
           type: "string",
           scope: "machine",
-          default: "https://api.modelscript.org",
+          default: "https://modelscript.net",
           description: "Endpoint URL for ModelScript Cloud HPC simulation jobs.",
         },
         "modelscript.cloud.apiKey": {
@@ -993,10 +1032,30 @@ export function generatePackageJson(
       ? "ModelScript Studio — Complete multi-language modeling, diagramming, and simulation environment for VS Code powered by ModelScript."
       : `VS Code support for ${primaryLang.displayName} with syntax highlighting, diagnostics, and diagram editing.`);
 
+  const RESERVED_BUILTIN_EXTENSIONS = new Set([
+    ".json",
+    ".xml",
+    ".yaml",
+    ".yml",
+    ".txt",
+    ".md",
+    ".html",
+    ".htm",
+    ".css",
+    ".js",
+    ".ts",
+    ".py",
+  ]);
   const contributesLanguages: Record<string, unknown>[] = [];
   const contributesGrammars: Record<string, unknown>[] = [];
   const customEditors: Record<string, unknown>[] = [];
-  const activationEvents: string[] = ["onUri", "onFileSystem:memfs", "onFileSystem:modelica", "onFileSystem:github"];
+  const activationEvents: string[] = [
+    "onStartupFinished",
+    "onUri",
+    "onFileSystem:memfs",
+    "onFileSystem:modelica",
+    "onFileSystem:github",
+  ];
 
   for (const lang of languages) {
     const aliases = [lang.displayName, lang.name];
@@ -1006,10 +1065,11 @@ export function generatePackageJson(
       }
     }
 
+    const filteredExtensions = lang.fileExtensions.filter((ext) => !RESERVED_BUILTIN_EXTENSIONS.has(ext.toLowerCase()));
     const langEntry: Record<string, unknown> = {
       id: lang.id,
       aliases,
-      extensions: lang.fileExtensions,
+      extensions: filteredExtensions,
       configuration: `./language-configuration-${lang.id}.json`,
     };
 
@@ -1124,7 +1184,7 @@ export function generatePackageJson(
       viewType: "modelscript.gcodeViewer",
       displayName: "3D G-Code Toolpath Viewer",
       selector: [{ filenamePattern: "*.gcode" }, { filenamePattern: "*.nc" }],
-      priority: "default",
+      priority: "option",
     },
   );
 
@@ -1517,8 +1577,17 @@ export function generatePackageJson(
     });
   }
 
+  const MAX_LM_TOOLS = 96;
   const registeredToolNames = new Set<string>();
   const moreActionsLangIds = new Set<string>(["modelica", "sysml2", "sysml", "fea", "cfd", "scad"]);
+
+  // Register standard built-in modelscript LM tools first so they are never crowded out by per-language tools
+  for (const stdTool of STANDARD_LM_TOOLS) {
+    if (!registeredToolNames.has(stdTool.name) && languageModelTools.length < MAX_LM_TOOLS) {
+      registeredToolNames.add(stdTool.name);
+      languageModelTools.push(stdTool);
+    }
+  }
 
   for (const lang of languages) {
     const actions: LanguageAction[] = [...(lang.options.actions || [])];
@@ -1643,9 +1712,10 @@ export function generatePackageJson(
         });
       }
 
-      // 6. Language Model Tools
+      // 6. Language Model Tools (stay within Copilot Chat's 128-tool cap; prioritize non-experimental languages)
       const toolName = action.ui?.languageModelTool?.name || `modelscript_${action.id}`;
-      if (!registeredToolNames.has(toolName)) {
+      const allowLangTool = lang.maturity !== "experimental" || Boolean(action.ui?.languageModelTool);
+      if (allowLangTool && !registeredToolNames.has(toolName) && languageModelTools.length < MAX_LM_TOOLS) {
         registeredToolNames.add(toolName);
 
         const properties: Record<string, unknown> = {};
@@ -1742,14 +1812,6 @@ export function generatePackageJson(
       when: `(${moreWhen}) && config.modelscript.ui.editorTitleActions == 'compact'`,
       group: "navigation@99",
     });
-  }
-
-  // Defensively ensure standard built-in modelscript LM tools are always contributed
-  for (const stdTool of STANDARD_LM_TOOLS) {
-    if (!registeredToolNames.has(stdTool.name)) {
-      registeredToolNames.add(stdTool.name);
-      languageModelTools.push(stdTool);
-    }
   }
 
   commands.push(
@@ -1970,7 +2032,7 @@ export function generatePackageJson(
       {
         id: "modelscript-sidebar",
         title: "ModelScript",
-        icon: "assets/modelscript/icon.svg",
+        icon: "assets/modelscript/activitybar-icon.svg",
       },
     ],
   };
@@ -2000,12 +2062,21 @@ export function generatePackageJson(
     "modelscript-sidebar": [
       ...extraSidebarViews,
       { id: "modelscript.libraryTree", name: "Libraries" },
-      { id: "modelscript.experimentsView", name: "Experiments & Studies" },
-      { id: "modelscript.verificationGatesView", name: "Verification Gates" },
+      {
+        id: "modelscript.experimentsView",
+        name: "Experiments & Studies",
+        when: "modelscript.feature.experiments || config.modelscript.features.experiments || config.modelscript.features.channel == 'preview' || config.modelscript.features.channel == 'experimental' || config.modelscript.features.channel == 'dev'",
+      },
+      {
+        id: "modelscript.verificationGatesView",
+        name: "Verification Gates",
+        when: "modelscript.feature.formalVerification || config.modelscript.features.formalVerification || config.modelscript.features.channel == 'preview' || config.modelscript.features.channel == 'experimental' || config.modelscript.features.channel == 'dev'",
+      },
       {
         id: "modelscript.trainingStudio",
         name: "Dynamic-m Training Studio",
         type: "webview",
+        when: "modelscript.feature.trainingStudio || config.modelscript.features.trainingStudio || config.modelscript.features.channel == 'experimental' || config.modelscript.features.channel == 'dev'",
       },
       {
         id: "modelscript.chat",
@@ -2038,7 +2109,27 @@ export function generatePackageJson(
     {
       view: "modelscript.libraryTree",
       contents:
-        "No libraries are mounted in this workspace yet.\n[$(add) Add Package from ModelScript](command:modelscript.libraryView.addPackage)\n[$(file-zip) Import Library (.zip)](command:modelscript.libraryView.importZip)\n[$(cloud-download) Import Library from URL](command:modelscript.libraryView.importUrl)",
+        "No libraries are mounted in this workspace yet.\n[$(home) Open ModelScript Home & Examples](command:modelscript.openHome)\n[$(add) Add Package from ModelScript](command:modelscript.libraryView.addPackage)\n[$(file-zip) Import Library (.zip)](command:modelscript.libraryView.importZip)\n[$(cloud-download) Import Library from URL](command:modelscript.libraryView.importUrl)",
+    },
+  ];
+
+  contributes["walkthroughs"] = [
+    {
+      id: "modelscript.gettingStarted",
+      title: "Get Started with ModelScript Studio",
+      description: "Explore polyglot engineering examples, diagrams, and simulations.",
+      steps: [
+        {
+          id: "modelscript.gettingStarted.openHome",
+          title: "Open an Example Workspace",
+          description:
+            "Browse starter workspaces across Modelica, SysML v2, CAD, FEA, and more — launch an instant playground or save a local copy.\n[Open ModelScript Home](command:modelscript.openHome)",
+          media: {
+            markdown: "README.md",
+          },
+          completionEvents: ["onCommand:modelscript.openHome"],
+        },
+      ],
     },
   ];
 

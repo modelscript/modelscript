@@ -48,7 +48,7 @@ Designed for power systems planners, semiconductor/PCB verification teams, and c
 
 See the [HPC Batch Sweeps](/guide/hpc-batch-sweeps) guide for sweep templates, sharding configuration, and Slurm/Kubernetes runner setup.
 
-<HpcRoiCalculator />
+<!-- <HpcRoiCalculator /> -->
 
 ---
 

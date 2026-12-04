@@ -18,10 +18,17 @@
 
 services:
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -49,7 +56,7 @@ services:
       web:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/metrics || caddy version >/dev/null"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/config/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -81,6 +88,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3001
+      - NODE_OPTIONS=${NODE_OPTIONS:---max-old-space-size=1400}
       - MSX_EDITION=${MSX_EDITION:-ce}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-false}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
@@ -134,6 +142,13 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=101,gid=101
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m,uid=101,gid=101
+      - /var/run:rw,noexec,nosuid,size=16m,uid=101,gid=101
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -148,14 +163,14 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/healthz || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 5s
 
   timescaledb:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:latest-pg16@sha256:6f3411aa5a369291e3962b5cfc0d17eafb2da95d4f14ee15bdea09c570845f58
     profiles: ["historian"]
     restart: unless-stopped
     security_opt:
@@ -185,11 +200,13 @@ services:
       retries: 5
 
   mqtt:
-    image: eclipse-mosquitto:2
+    image: eclipse-mosquitto:2@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
     profiles: ["historian"]
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -218,11 +235,14 @@ services:
       retries: 3
 
   tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     profiles: ["tunnel"]
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -238,7 +258,13 @@ services:
     networks:
       - frontend
     depends_on:
-      - caddy
+      caddy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cloudflared", "--version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 networks:
   frontend:

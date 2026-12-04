@@ -276,7 +276,13 @@ function getEnumLiteralIndex(text: string, db: QueryDB): number | null {
   const candidateSyms: SymbolEntry[] = typeName
     ? db.byName(typeName)
     : dbWithIndex.index?.symbols
-      ? Array.from(dbWithIndex.index.symbols.values()).filter((s) => s.kind === "Class")
+      ? Array.from(dbWithIndex.index.symbols.values()).filter((s) => {
+          if (s.kind !== "Class" && s.kind !== "Type") return false;
+          const m = s.metadata as Record<string, unknown> | undefined;
+          if (Array.isArray(m?.["literals"])) return true;
+          const ck = String(m?.["classKind"] ?? m?.["classPrefixes"] ?? "").toLowerCase();
+          return ck.includes("enumeration") || s.ruleName === "enumeration_type";
+        })
       : [];
   for (const s of candidateSyms) {
     // 1. Check indexed metadata literals

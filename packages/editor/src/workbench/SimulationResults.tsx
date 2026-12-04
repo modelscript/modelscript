@@ -6,10 +6,10 @@ import Papa from "papaparse";
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorHost, useEditorTheme as useTheme } from "../host";
 import { downloadParquetFile } from "../internal/binary-export";
-import Spinner from "../internal/Spinner";
 import { SIMULATION_COLORS } from "./constants";
 import { InteractiveLegend } from "./simulation-results/components/InteractiveLegend";
 import { MeasurementHud } from "./simulation-results/components/MeasurementHud";
+import { SimulationProgressCard } from "./simulation-results/components/SimulationProgressCard";
 import { SimulationToolbar } from "./simulation-results/components/SimulationToolbar";
 import { StatisticsDrawer } from "./simulation-results/components/StatisticsDrawer";
 import { TrajectoryChart } from "./simulation-results/components/TrajectoryChart";
@@ -62,6 +62,7 @@ export function SimulationResults({
   onSelectTime,
   onApplyWorstParams,
   simulationVariables,
+  simulationStatus,
   error: externalError,
   selectedVariables: propSelectedVariables,
   onVariablesLoaded,
@@ -1038,11 +1039,11 @@ export function SimulationResults({
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
+          padding: 24,
           height: "100%",
         }}
       >
-        <Spinner size="large" />
-        <div style={{ marginTop: "16px" }}>Loading simulation results...</div>
+        <SimulationProgressCard status={simulationStatus} colorMode={colorMode} />
       </div>
     );
   }

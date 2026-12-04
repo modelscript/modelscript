@@ -19,7 +19,7 @@ import { lintPsse } from "../lints/index.js";
 import { parseDyr } from "../parser/dyr-parser.js";
 import { parseRaw } from "../parser/raw-parser.js";
 import { ensurePsseWasmParser, isPsseWasmParserReady } from "../parser/wasm-loader.js";
-import { psseToModelica } from "../projections/psse-to-modelica.js";
+import { projectPsseToOpenIpsl, psseToModelica } from "../projections/psse-to-modelica.js";
 import {
   analyzeN1Contingencies,
   calculateShortCircuit,
@@ -768,6 +768,20 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
     }
   };
 
+  const handleExportOpenIpsl = () => {
+    if (!computed.parsed || (!host.exportFile && !host.onUpdateProjectFile)) return;
+    const proj = projectPsseToOpenIpsl(computed.parsed, {
+      modelName: title.replace(/[^a-zA-Z0-9_]/g, "_") || "psse_grid",
+      scope: "full",
+    });
+    if (host.onUpdateProjectFile) {
+      host.onUpdateProjectFile(proj.filename, proj.source, { select: true });
+      host.notify?.("info", `Exported OpenIPSL 3.1.0 model ${proj.filename}`);
+    } else if (host.exportFile) {
+      host.exportFile(proj.filename, proj.source, "text/plain");
+    }
+  };
+
   const handleRunStudy = (kind: PsseStudyKind) => {
     setStudyKind(kind);
     setStudyError(null);
@@ -965,7 +979,10 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
               </PanelButton>
             )}
             {mode !== "artifact" && computed.parsed && (host.exportFile || host.onUpdateProjectFile) && (
-              <PanelButton onClick={handleExportModelica}>Export Modelica</PanelButton>
+              <>
+                <PanelButton onClick={handleExportModelica}>Export Modelica</PanelButton>
+                <PanelButton onClick={handleExportOpenIpsl}>Export OpenIPSL</PanelButton>
+              </>
             )}
             {mode === "artifact" && host.openInModelScriptEditor && code && (
               <PanelButton

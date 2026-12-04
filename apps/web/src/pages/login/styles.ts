@@ -13,15 +13,11 @@ export const PageWrapper = styled.div`
 export const Card = styled.div`
   width: 100%;
   max-width: 440px;
-  background: var(--surface-overlay, rgba(14, 20, 36, 0.9));
-  border: 1px solid var(--color-border-glass, rgba(255, 255, 255, 0.12));
-  border-radius: var(--radius-xl, 16px);
-  padding: 40px 32px;
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  box-shadow:
-    0 20px 48px -12px rgba(0, 0, 0, 0.4),
-    var(--glow-card);
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
+  padding: 36px 32px;
+  box-shadow: var(--ms-shadow-card);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -67,12 +63,12 @@ export const Form = styled.form`
 `;
 
 export const Input = styled.input`
-  height: 44px;
-  padding: 0 14px;
-  background: var(--color-search-bg, rgba(255, 255, 255, 0.04));
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md, 8px);
-  color: var(--color-text-primary);
+  height: 40px;
+  padding: 0 12px;
+  background: var(--ms-bg-inset);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-sm, 6px);
+  color: var(--ms-text-1);
   font-size: 14px;
   outline: none;
   transition:
@@ -82,29 +78,27 @@ export const Input = styled.input`
   box-sizing: border-box;
 
   &::placeholder {
-    color: var(--color-text-muted);
+    color: var(--ms-text-3);
   }
 
   &:focus {
-    border-color: var(--color-accent-cyan, #06b6d4);
-    box-shadow: 0 0 0 3px rgba(6, 182, 212, 0.18);
+    border-color: var(--ms-brand);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 
 export const Button = styled.button`
-  height: 44px;
-  background: var(--gradient-cta);
-  color: #ffffff;
-  border: none;
-  border-radius: 9999px;
-  font-size: 15px;
-  font-weight: 700;
+  height: 40px;
+  background: var(--ms-brand);
+  color: var(--ms-brand-contrast);
+  border: 1px solid transparent;
+  border-radius: var(--ms-radius-sm, 6px);
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    opacity 0.2s,
-    transform 0.15s ease,
-    box-shadow 0.2s;
-  box-shadow: 0 4px 14px rgba(6, 182, 212, 0.35);
+    background-color 0.15s ease,
+    opacity 0.15s ease;
   margin-top: 6px;
   width: 100%;
   display: flex;
@@ -113,28 +107,30 @@ export const Button = styled.button`
   gap: 8px;
 
   &:hover {
-    opacity: 0.95;
-    transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(6, 182, 212, 0.45);
+    background: var(--ms-brand-hover);
   }
 
   &:active {
-    transform: translateY(0);
+    background: var(--ms-brand-active);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--ms-focus-ring);
   }
 
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-    transform: none;
   }
 `;
 
 export const GhostButton = styled.button`
-  height: 38px;
+  height: 36px;
   background: transparent;
-  color: var(--color-text-muted);
-  border: 1px solid var(--color-border);
-  border-radius: 9999px;
+  color: var(--ms-text-2);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-sm, 6px);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -142,9 +138,9 @@ export const GhostButton = styled.button`
   width: 100%;
 
   &:hover {
-    background: var(--surface-row-hover, rgba(255, 255, 255, 0.04));
-    color: var(--color-text-primary);
-    border-color: var(--color-text-muted);
+    background: var(--ms-surface-hover);
+    color: var(--ms-text-1);
+    border-color: var(--ms-border-strong);
   }
 `;
 
@@ -153,26 +149,27 @@ export const ProviderButton = styled.button`
   align-items: center;
   justify-content: center;
   gap: 10px;
-  height: 42px;
-  background: var(--surface-overlay, var(--color-canvas-subtle));
-  color: var(--color-text-primary, var(--color-fg-default));
-  border: 1px solid var(--color-border);
-  border-radius: 9999px;
+  height: 40px;
+  background: var(--ms-bg-soft);
+  color: var(--ms-text-1);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-sm, 6px);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
   width: 100%;
 
   &:hover {
-    background: var(--surface-row-hover, var(--color-canvas-default));
-    border-color: var(--color-accent-cyan, #06b6d4);
-    box-shadow: 0 2px 8px rgba(6, 182, 212, 0.15);
-    transform: translateY(-1px);
+    background: var(--ms-surface-hover);
+    border-color: var(--ms-border-strong);
   }
 
-  &:active {
-    transform: translateY(0);
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 

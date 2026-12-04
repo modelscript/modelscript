@@ -22,6 +22,7 @@ import {
   SlidersIcon,
   XIcon,
 } from "@primer/octicons-react";
+import { Button, Flash } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
@@ -84,45 +85,29 @@ export class SettingsTabErrorBoundary extends React.Component<
   override render(): React.ReactNode {
     if (this.state.hasError) {
       return (
-        <div
-          role="alert"
-          style={{
-            margin: "24px 16px",
-            padding: "20px",
-            borderRadius: "10px",
-            border: "1px solid var(--color-danger-muted, rgba(248, 81, 73, 0.4))",
-            backgroundColor: "var(--color-danger-subtle, rgba(248, 81, 73, 0.1))",
-            color: "var(--color-text-primary)",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "flex-start",
-            gap: "12px",
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 600, fontSize: "15px" }}>
-            <AlertIcon size={18} />
-            <span>Something went wrong loading this settings section.</span>
-          </div>
-          {this.state.error?.message && (
-            <div style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>{this.state.error.message}</div>
-          )}
-          <button
-            type="button"
-            onClick={this.handleReset}
+        <Box p={3}>
+          <Flash
+            variant="danger"
+            role="alert"
             style={{
-              padding: "8px 16px",
-              borderRadius: "9999px",
-              border: "1px solid var(--color-border-default)",
-              backgroundColor: "var(--color-bg-primary)",
-              color: "var(--color-text-primary)",
-              fontSize: "13px",
-              fontWeight: 600,
-              cursor: "pointer",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              gap: "12px",
             }}
           >
-            Try Again
-          </button>
-        </div>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 600, fontSize: "15px" }}>
+              <AlertIcon size={18} />
+              <span>Something went wrong loading this settings section.</span>
+            </div>
+            {this.state.error?.message && (
+              <div style={{ fontSize: "13px", color: "var(--color-text-muted)" }}>{this.state.error.message}</div>
+            )}
+            <Button size="small" onClick={this.handleReset}>
+              Try Again
+            </Button>
+          </Flash>
+        </Box>
       );
     }
     return this.props.children;

@@ -10,9 +10,9 @@ import { ContactShadows, GizmoHelper, GizmoViewport, Grid, OrbitControls } from 
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useXR } from "@react-three/xr";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import type { AnimationController } from "./animation-controller";
+import type { AnimationController, AnimationState } from "./animation-controller";
 import type { AssemblyVisibilityState } from "./assembly-visibility";
 import { computeOptimalCameraView } from "./auto-camera-framing";
 import { BarrierShellOverlay } from "./BarrierShellOverlay";
@@ -255,6 +255,11 @@ export function SceneContents({
   const assemblyGroupRef = useRef<THREE.Group>(null);
   const handledMeasureClicksRef = useRef<WeakSet<Event>>(new WeakSet());
   const framedSignatureRef = useRef<string>("");
+  const modelSignatureRef = useRef<string | null>(null);
+  const userHasInteractedRef = useRef(false);
+  const [hasTimelineBar, setHasTimelineBar] = useState<boolean>(() =>
+    Boolean(animationController && (animationController.hasData || animationController.mode === "live")),
+  );
   const sweepPhaseRef = useRef(0);
   const tourElapsedRef = useRef(0);
   const lastReportedStopRef = useRef(-1);
@@ -375,7 +380,32 @@ export function SceneContents({
     };
   }, [isInXr, scene, gl, dark]);
 
-  // Offset camera frustum so the model orbits and centers within the visible area (excluding floating sidebars/panels)
+  useEffect(() => {
+    if (!animationController) {
+      setHasTimelineBar(false);
+      return;
+    }
+    const syncTimelineState = (st: AnimationState) => {
+      setHasTimelineBar(Boolean(st.hasData || st.mode === "live"));
+    };
+    syncTimelineState(animationController.state);
+    return animationController.onStateChange(syncTimelineState);
+  }, [animationController]);
+
+  const effectiveCameraFitInsets = useMemo(() => {
+    const top = fitInsets?.top ?? 0;
+    const right = fitInsets?.right ?? 0;
+    const left = fitInsets?.left ?? 0;
+    const rawBottom = (fitInsets?.bottom ?? 0) + 56 + (hasTimelineBar ? 54 : 0);
+    const maxAllowedBottom =
+      size.height > 0
+        ? Math.max(fitInsets?.bottom ?? 0, size.height - top - Math.max(120, size.height * 0.35))
+        : rawBottom;
+    const bottom = Math.min(rawBottom, maxAllowedBottom);
+    return { top, right, bottom, left };
+  }, [fitInsets, hasTimelineBar, size.height]);
+
+  // Offset camera frustum so the model orbits and centers within the visible area (excluding floating sidebars/panels and bottom chrome)
   useEffect(() => {
     if (!(camera instanceof THREE.PerspectiveCamera)) return;
     if (isInXr) {
@@ -385,10 +415,7 @@ export function SceneContents({
     }
     if (size.width <= 0 || size.height <= 0) return;
 
-    const top = fitInsets?.top ?? 0;
-    const right = fitInsets?.right ?? 0;
-    const bottom = fitInsets?.bottom ?? 0;
-    const left = fitInsets?.left ?? 0;
+    const { top, right, bottom, left } = effectiveCameraFitInsets;
 
     if (top === 0 && right === 0 && bottom === 0 && left === 0) {
       camera.clearViewOffset();
@@ -398,23 +425,28 @@ export function SceneContents({
       camera.setViewOffset(size.width, size.height, offsetX, offsetY, size.width, size.height);
     }
     camera.updateProjectionMatrix();
-  }, [camera, isInXr, size.width, size.height, fitInsets?.top, fitInsets?.right, fitInsets?.bottom, fitInsets?.left]);
+  }, [camera, isInXr, size.width, size.height, effectiveCameraFitInsets]);
 
   const isPcbScene = useMemo(() => components.some((c) => c.cad?.uri?.startsWith("pcb://")), [components]);
 
   useEffect(() => {
     if (isInXr || tourPlaying) return;
-    if (components.length === 0) return;
-    const centerSig = sceneBounds.center.map((v) => v.toFixed(2)).join(",");
-    const sig = `${isPcbScene ? "pcb" : "cad"}:${components.length}:${sceneBounds.radius.toFixed(3)}:${centerSig}:${cameraResetTick}`;
-    if (framedSignatureRef.current === sig) return;
-    framedSignatureRef.current = sig;
+    if (components.length === 0 || size.width <= 0 || size.height <= 0) return;
+    const partNamesSig = components.map((c) => c.name).join(",");
+    const modelSig = `${isPcbScene ? "pcb" : "cad"}:${components.length}:${partNamesSig}:${cameraResetTick}`;
+    if (modelSignatureRef.current !== modelSig) {
+      userHasInteractedRef.current = false;
+      modelSignatureRef.current = modelSig;
+    }
+    if (framedSignatureRef.current === modelSig || userHasInteractedRef.current) return;
+    framedSignatureRef.current = modelSig;
 
     const view = computeOptimalCameraView(components, sceneBounds, {
       width: size.width,
       height: size.height,
       fovDeg: camera instanceof THREE.PerspectiveCamera ? camera.fov : 50,
-      fitInsets,
+      fitInsets: effectiveCameraFitInsets,
+      fillFraction: isPcbScene ? 0.7 : 0.56,
     });
     const fitDist = view.distance;
     const [tx, ty, tz] = view.target;
@@ -444,7 +476,7 @@ export function SceneContents({
     camera,
     size.width,
     size.height,
-    fitInsets,
+    effectiveCameraFitInsets,
     cameraResetTick,
     invalidate,
     isPcbScene,
@@ -473,6 +505,7 @@ export function SceneContents({
 
       pendingZoomLogRef.current = accumulateWheelZoomLog(pendingZoomLogRef.current, dy);
       if (!tourIsWritingCameraRef.current) {
+        userHasInteractedRef.current = true;
         onUserCameraInteract?.();
       }
       invalidate();
@@ -547,19 +580,6 @@ export function SceneContents({
       tourIsWritingCameraRef.current = false;
     }
   }, [tourSeekRequest, cameraTour, camera, isInXr, tourLoop]);
-
-  // Smoothly orbit and focus camera on target component anchor
-  useEffect(() => {
-    if (isInXr || tourPlaying || !selectedName || !controlsRef.current) return;
-    const targetComp = components.find((c) => c.name === selectedName);
-    if (!targetComp?.cad?.position) return;
-    const [tx, ty, tz] = targetComp.cad.position;
-    const targetVec = new THREE.Vector3(tx, ty, tz);
-    if (controlsRef.current.target) {
-      controlsRef.current.target.lerp(targetVec, 0.8);
-      controlsRef.current.update();
-    }
-  }, [isInXr, tourPlaying, selectedName, components]);
 
   // Drive the animation clock, camera flythrough, & optional split-section sweep from the render loop
   useFrame((_, delta) => {
@@ -987,6 +1007,7 @@ export function SceneContents({
           autoRotateSpeed={1.6}
           onStart={() => {
             if (!tourIsWritingCameraRef.current) {
+              userHasInteractedRef.current = true;
               onUserCameraInteract?.();
             }
           }}

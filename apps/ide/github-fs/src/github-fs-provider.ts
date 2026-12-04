@@ -48,12 +48,20 @@ const INFLIGHT_FILES = new Map<string, Promise<Uint8Array>>();
 const TREE_TTL = 5 * 60 * 1000; // 5 minutes
 const MAX_FILE_CACHE_SIZE = 100 * 1024 * 1024; // 100 MB
 let fileCacheSize = 0;
+let sameOriginProxyAvailable: boolean | null = null;
 
 // ── API helpers ──
 
-function getApiBase(): { baseUrl: string; isSameOriginProxy: boolean } {
-  // Use the proxy on the same origin as the extension host worker
-  if (typeof self !== "undefined" && self.location && self.location.origin && self.location.origin !== "null") {
+function getApiBase(forceDirect = false): { baseUrl: string; isSameOriginProxy: boolean } {
+  // Use the proxy on the same origin as the extension host worker when available
+  if (
+    !forceDirect &&
+    sameOriginProxyAvailable !== false &&
+    typeof self !== "undefined" &&
+    self.location &&
+    self.location.origin &&
+    self.location.origin !== "null"
+  ) {
     return { baseUrl: `${self.location.origin}/api/github`, isSameOriginProxy: true };
   }
   const airgapped = vscode.workspace.getConfiguration("modelscript").get<boolean>("network.airgapped", false);
@@ -67,26 +75,45 @@ function getApiBase(): { baseUrl: string; isSameOriginProxy: boolean } {
 }
 
 async function githubFetch(apiPath: string): Promise<Response> {
-  const { baseUrl, isSameOriginProxy } = getApiBase();
-  const url = `${baseUrl}${apiPath}`;
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github.v3+json",
-    "User-Agent": "ModelScript-IDE",
-  };
-  const ghToken = vscode.workspace.getConfiguration("github-fs").get<string>("token")?.trim();
-  const msConfig = vscode.workspace.getConfiguration("modelscript");
-  const modelscriptToken = msConfig.get<string>("cloud.authToken")?.trim() || msConfig.get<string>("apiKey")?.trim();
-  if (ghToken) {
-    headers["Authorization"] = `Bearer ${ghToken}`;
-  } else if (isSameOriginProxy && modelscriptToken) {
-    // Authenticate private/internal ModelScript Spaces via the same-origin /api/github endpoint
-    headers["Authorization"] = `Bearer ${modelscriptToken}`;
-  }
+  const sendRequest = async (forceDirect: boolean): Promise<Response> => {
+    const { baseUrl, isSameOriginProxy } = getApiBase(forceDirect);
+    const url = `${baseUrl}${apiPath}`;
+    const headers: Record<string, string> = {
+      Accept: "application/vnd.github.v3+json",
+      "User-Agent": "ModelScript-IDE",
+    };
+    const ghToken = vscode.workspace.getConfiguration("github-fs").get<string>("token")?.trim();
+    const msConfig = vscode.workspace.getConfiguration("modelscript");
+    const modelscriptToken = msConfig.get<string>("cloud.authToken")?.trim() || msConfig.get<string>("apiKey")?.trim();
+    if (ghToken) {
+      headers["Authorization"] = `Bearer ${ghToken}`;
+    } else if (isSameOriginProxy && modelscriptToken) {
+      // Authenticate private/internal ModelScript Spaces via the same-origin /api/github endpoint
+      headers["Authorization"] = `Bearer ${modelscriptToken}`;
+    }
 
-  const response = await fetch(url, {
-    headers,
-    ...(isSameOriginProxy ? { credentials: "include" as RequestCredentials } : {}),
-  });
+    const response = await fetch(url, {
+      headers,
+      ...(isSameOriginProxy ? { credentials: "include" as RequestCredentials } : {}),
+    });
+
+    if (isSameOriginProxy) {
+      const contentType = response.headers.get("content-type") || "";
+      const isHtmlFallback = contentType.includes("text/html");
+      // Static deployments (e.g. GitHub Pages / preview-static) have no /api/github backend and return 404 or HTML fallback
+      if (response.status === 404 || isHtmlFallback) {
+        sameOriginProxyAvailable = false;
+        return sendRequest(true);
+      }
+      if (response.ok) {
+        sameOriginProxyAvailable = true;
+      }
+    }
+
+    return response;
+  };
+
+  const response = await sendRequest(false);
 
   if (!response.ok) {
     if (response.status === 404) {

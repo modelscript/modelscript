@@ -847,6 +847,11 @@ export class ValidationService {
       return;
     }
 
+    if (textDocument.languageId?.toLowerCase() === "markdown" || /\.(md|markdown)($|\?|#)/i.test(uri)) {
+      this.connection.sendDiagnostics({ uri, diagnostics: [] });
+      return;
+    }
+
     const text = textDocument.getText();
     if (
       !options?.skipLibrarySync &&

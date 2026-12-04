@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-export type InspectorSubtabId = "domain" | "thread" | "calibrate" | "rtm" | "uq" | "repl" | "studio" | "rlvr-sandbox";
+export type InspectorSubtabId =
+  "domain" | "thread" | "parity" | "calibrate" | "rtm" | "uq" | "repl" | "studio" | "rlvr-sandbox";
 
 export interface InspectorSubtabDescriptor {
   id: InspectorSubtabId;
@@ -67,10 +68,19 @@ export function getAvailableInspectorSubtabs(
     hasModelicaReqSupport ||
     hasReqFile;
 
+  const hasProjectionArtifact =
+    canonical === "psse" ||
+    canonical === "cgmes" ||
+    canonical === "powerfactory" ||
+    fileNames.some((f) => /\.(raw|dyr|dgs)$/i.test(f));
+
   const tabs: InspectorSubtabDescriptor[] = [{ id: "domain", label: "Domain Inspector" }];
 
   if (hasMultiFile) {
     tabs.push({ id: "thread", label: "Digital Thread" });
+  }
+  if (!isEmbed && (hasProjectionArtifact || hasModelicaFile)) {
+    tabs.push({ id: "parity", label: "Parity & B2B" });
   }
   if (!isEmbed && hasModelicaFile) {
     tabs.push({ id: "calibrate", label: "Calibration" });

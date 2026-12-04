@@ -449,6 +449,8 @@ const AppShell: React.FC = () => {
   const hasExplore = useFeatureFlag("explore_page");
   const hasEditor = useFeatureFlag("modelscript_editor");
   const hasMlArena = useFeatureFlag("ml_arena");
+  const hasSignup = useFeatureFlag("user_signup");
+  const hasBilling = useFeatureFlag("billing_stripe_live");
   const branding = useInstanceBranding();
   const brandName =
     !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
@@ -658,6 +660,7 @@ const AppShell: React.FC = () => {
       setIsComposeOpen(true);
     };
     const handleOpenTopUp = () => {
+      if (!hasBilling) return;
       setIsTopUpModalOpen(true);
     };
     const handleToggleDev = () => {
@@ -689,7 +692,7 @@ const AppShell: React.FC = () => {
         window.removeEventListener("modelscript:open-reset-db", handleOpenResetDb);
       }
     };
-  }, [handleToggleDevHeader, hasSocial, isDev]);
+  }, [handleToggleDevHeader, hasBilling, hasSocial, isDev]);
 
   const hasGuestBanner = !loading && !user;
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
@@ -785,12 +788,14 @@ const AppShell: React.FC = () => {
                     <BannerSubtitle>Share models, simulations, and results with engineers worldwide.</BannerSubtitle>
                   </Box>
                   <BannerActions>
-                    <button className="ms-btn ms-btn-secondary ms-btn-sm" onClick={() => handleNavWithScroll("/login")}>
+                    <Button size="small" variant="default" onClick={() => handleNavWithScroll("/login")}>
                       Log in
-                    </button>
-                    <button className="ms-btn ms-btn-primary ms-btn-sm" onClick={() => handleNavWithScroll("/signup")}>
-                      Sign up
-                    </button>
+                    </Button>
+                    {hasSignup && (
+                      <Button size="small" variant="primary" onClick={() => handleNavWithScroll("/signup")}>
+                        Sign up
+                      </Button>
+                    )}
                   </BannerActions>
                 </BannerContent>
               </Banner>
@@ -1075,13 +1080,15 @@ const AppShell: React.FC = () => {
                       >
                         Log in
                       </Link>
-                      <Link
-                        to="/signup"
-                        className="ms-btn ms-btn-primary ms-btn-lg"
-                        onClick={() => handleMoreLinkClick("/signup")}
-                      >
-                        Sign up
-                      </Link>
+                      {hasSignup && (
+                        <Link
+                          to="/signup"
+                          className="ms-btn ms-btn-primary ms-btn-lg"
+                          onClick={() => handleMoreLinkClick("/signup")}
+                        >
+                          Sign up
+                        </Link>
+                      )}
                     </div>
                   )}
                 </MoreSheet>
@@ -1153,7 +1160,7 @@ const AppShell: React.FC = () => {
           </Dialog>
         )}
 
-        {isTopUpModalOpen && (
+        {hasBilling && isTopUpModalOpen && (
           <Dialog
             title="Compute Wallet & Cloud Credits"
             onClose={() => {

@@ -50,7 +50,7 @@ flowchart LR
 | :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
 | **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
-| **Static Analysis**          | Checked manually during design reviews                      | **2,631 static lint rules** across **173 formats** evaluated on every keystroke and CI push |
+| **Static Analysis**          | Checked manually during design reviews                      | **2,635 static lint rules** across **173 formats** evaluated on every keystroke and CI push |
 | **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
 | **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
 | **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |
@@ -578,7 +578,7 @@ sequenceDiagram
     participant Verify as 22 Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
-    MCP->>Core: Parse CST & evaluate 2,631 static lint rules
+    MCP->>Core: Parse CST & evaluate 2,635 static lint rules
     Core-->>Agent: Structured diagnostics (line, col, rule, fix)
     Agent->>MCP: 2. modelscript_closed_loop_synthesize
     MCP->>Verify: Flatten DAE -> Integrate -> Check STL robustness
@@ -733,7 +733,7 @@ flowchart LR
 
 | Stage                      | Command                                        | Output Format                             | Purpose                                                                                                                         |
 | :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,631 static syntax, type, unit, and structural rules across 173 documented formats. |
+| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,635 static syntax, type, unit, and structural rules across 173 documented formats. |
 | **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                                             |
 | **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                                         |
 | **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab.                         |
@@ -1417,8 +1417,8 @@ CANONICAL URL: https://modelscript.org/guide/administration
 The **ModelScript Enterprise Hub** (`@modelscript/api`, `@modelscript/web`, and `@modelscript/ee`) provides a self-hostable or cloud-managed control plane for polyglot package management, Git Smart HTTP hosting, OMG SysML v2 / Semantic Web APIs, Slurm HPC simulation offload, operational digital twins, and cryptographically verifiable regulatory compliance.
 
 > [!IMPORTANT]
-> **Community (`MSX_EDITION=ce`) vs. Enterprise Edition (`MSX_EDITION=ee`)**:
-> The core package registry, Git server, GraphQL/SPARQL endpoints, and local simulation runtime are licensed under **AGPL-3.0-or-later**. Enterprise subsystems located in `ee/` (`@modelscript/ee`) — including Corporate SAML/OIDC SSO & Org RBAC (`saml_oidc_sso`), Air-Gap NERC CIP / FERC CEII & ITAR/EAR Compliance (`airgap_compliance`), FDA 21 CFR Part 11 DHF Attestations (`dhf_attestation`), Slurm HPC & Compute Billing (`slurm_hpc`), Operational Digital Twins & Historian (`digital_twins`), Digital Thread Governance (`digital_thread_governance`), OMG SysML v2 REST (`sysml2_omg_api`), Hosted MCP SSE Gateway (`mcp_sse_gateway`), Real-Time HIL Codegen (`hil_codegen`), and Enterprise PLM/CAE Connectors (`plm_connectors`) — are licensed under `LicenseRef-ModelScript-Enterprise` and verified offline via an Ed25519-signed `MSX_LICENSE_KEY`.
+> **Community (`MSX_EDITION=ce`), Flagship (`MSX_EDITION=fe`), and Enterprise Edition (`MSX_EDITION=ee`)**:
+> The core package registry, Git server, GraphQL/SPARQL endpoints, and browser-side WebAssembly simulation runtime are licensed under **AGPL-3.0-or-later**. Subsystems located in `ee/` (`@modelscript/ee`) — including Corporate SAML/OIDC SSO & Org RBAC (`saml_oidc_sso`), Air-Gap NERC CIP / FERC CEII & ITAR/EAR Compliance (`airgap_compliance`), FDA 21 CFR Part 11 DHF Attestations (`dhf_attestation`), Server-Side Slurm HPC & Compute Billing (`slurm_hpc`), Operational Digital Twins & Historian (`digital_twins`), Digital Thread Governance (`digital_thread_governance`), OMG SysML v2 REST (`sysml2_omg_api`), Hosted MCP SSE Gateway (`mcp_sse_gateway`), Real-Time HIL Codegen (`hil_codegen`), and Enterprise PLM/CAE Connectors (`plm_connectors`) — are licensed under `LicenseRef-ModelScript-Enterprise` and verified offline via an Ed25519-signed `MSX_LICENSE_KEY`. Setting `MSX_EDITION=fe` runs Flagship Public-Database Mode (OAuth2-only login, zero-PII daily `.db.gz` snapshots, HKDF actor keys, and GitHub Sponsors HPC quotas with zero free server-side compute).
 
 ---
 
@@ -1624,16 +1624,16 @@ Enterprise teams can connect cloud AI agents and internal copilot orchestrators 
 
 ModelScript publishes distinct **Community Edition (`-ce`)** and **Enterprise Edition (`-ee`)** container images to GitHub Container Registry (`ghcr.io/modelscript/*`). Choose the deployment scenario below that matches your environment.
 
-| Container Image                    |                   Edition                    |      `/app/ee` Included?      | Default Environment                                                                               | Target Scenario                                          |
-| :--------------------------------- | :------------------------------------------: | :---------------------------: | :------------------------------------------------------------------------------------------------ | :------------------------------------------------------- |
-| `ghcr.io/modelscript/api-ce`       |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Self-Hosted Community Edition                            |
-| `ghcr.io/modelscript/cli-ce`       |         **CE** (`AGPL-3.0-or-later`)         | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Open-core CI/CD runner                                   |
-| `ghcr.io/modelscript/api-ee`       | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Corporate EE Cluster & `modelscript.org` Cloud           |
-| `ghcr.io/modelscript/cli-ee`       | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Licensed Enterprise CI/CD & HIL codegen runner           |
-| `ghcr.io/modelscript/appliance`    | **EE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true` | Single-container Air-Gapped Intranet Appliance (`:8080`) |
-| `ghcr.io/modelscript/web`          |                    Shared                    |              N/A              | Nginx SPA (`/`) + Docs (`/docs`) + IDE (`/ide`)                                                   | Self-hosted Web UI & Documentation Portal                |
-| `ghcr.io/modelscript/web-flagship` |                    Shared                    |              N/A              | Dual-domain flagship SPA (`modelscript.net` + `modelscript.org`)                                  | Official `modelscript.org` / `modelscript.net` cluster   |
-| `ghcr.io/modelscript/sim-runner`   |                    Shared                    |              N/A              | Rootless isolated simulation sidecar (`HPC_BACKEND=sidecar`)                                      | Sandboxed worker simulation execution                    |
+| Container Image                    |                      Edition                      |      `/app/ee` Included?      | Default Environment                                                                               | Target Scenario                                                          |
+| :--------------------------------- | :-----------------------------------------------: | :---------------------------: | :------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------- |
+| `ghcr.io/modelscript/api-ce`       |           **CE** (`AGPL-3.0-or-later`)            | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Self-Hosted Community Edition                                            |
+| `ghcr.io/modelscript/cli-ce`       |           **CE** (`AGPL-3.0-or-later`)            | **No** _(physically omitted)_ | `MSX_EDITION=ce`                                                                                  | Open-core CI/CD runner                                                   |
+| `ghcr.io/modelscript/api-ee`       | **EE / FE** (`LicenseRef-ModelScript-Enterprise`) |            **Yes**            | `MSX_EDITION=ee` (or `fe`), `MSX_LICENSE_ENFORCE=true`                                            | Corporate EE Cluster (`ee`) & Flagship `modelscript.org` / `.net` (`fe`) |
+| `ghcr.io/modelscript/cli-ee`       |   **EE** (`LicenseRef-ModelScript-Enterprise`)    |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`                                                      | Licensed Enterprise CI/CD & HIL codegen runner                           |
+| `ghcr.io/modelscript/appliance`    |   **EE** (`LicenseRef-ModelScript-Enterprise`)    |            **Yes**            | `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true` | Single-container Air-Gapped Intranet Appliance (`:8080`)                 |
+| `ghcr.io/modelscript/web`          |                      Shared                       |              N/A              | Nginx SPA (`/`) + Docs (`/docs`) + IDE (`/ide`)                                                   | Self-hosted Web UI & Documentation Portal                                |
+| `ghcr.io/modelscript/web-flagship` |                      Shared                       |              N/A              | Dual-domain flagship SPA (`modelscript.net` + `modelscript.org`)                                  | Official `modelscript.org` / `modelscript.net` cluster                   |
+| `ghcr.io/modelscript/sim-runner`   |                      Shared                       |              N/A              | Rootless isolated simulation sidecar (`HPC_BACKEND=sidecar`)                                      | Sandboxed worker simulation execution                                    |
 
 _(Release builds in `.github/workflows/release.yml` also publish specialized HPC/solver images: `hpc-worker`, `hpc-worker-cuda`, `solver-calculix`, and `solver-su2`.)_
 
@@ -1644,8 +1644,8 @@ _(Release builds in `.github/workflows/release.yml` also publish specialized HPC
 For individual engineers, universities, and open-source teams running under **GNU AGPLv3** without a commercial license key:
 
 - Uses `ghcr.io/modelscript/api-ce:latest` (which physically excludes `/app/ee`) or sets `MSX_EDITION=ce`.
-- Includes the full 173-format polyglot compiler, DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
-- Enterprise-only endpoints (`/api/v1/ee/*`, `/api/v1/admin/stats`, `/api/v1/admin/ee/*`, `/api/v1/organizations`, `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/twins`, `/api/v1/cosim`, `/api/v1/threads`, `/api/v1/sysml2`, `/api/v1/mcp`, `/api/v1/webhooks`, etc.) return `501 Not Implemented`.
+- Includes the full 173-format polyglot compiler, browser-side WebAssembly DAE simulation engine, local package registry, public repositories, GraphQL/RDF queries, Studio workbench, and the core **Instance Admin Console** (`/admin` and `/api/v1/admin/*` for content moderation, federation domain governance, DMCA takedowns, audit logs, and online SQLite backups).
+- Enterprise-only and server-side HPC endpoints (`/api/v1/ee/*`, `/api/v1/admin/stats`, `/api/v1/admin/ee/*`, `/api/v1/organizations`, `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/hpc`, `/api/v1/simulate`, `/api/v1/physics`, `/api/v1/jobs`, `/api/v1/billing`, `/api/v1/twins`, `/api/v1/cosim`, `/api/v1/threads`, `/api/v1/sysml2`, `/api/v1/mcp`, `/api/v1/webhooks`, etc.) return `501 Not Implemented`.
 
 ```bash
 # Option 1: Run the physically isolated Community Edition API container directly
@@ -1653,11 +1653,13 @@ docker run -d \
   --name modelscript-api-ce \
   -p 3001:3001 \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e AUDIT_HMAC_SECRET="$(openssl rand -hex 32)" \
   -v modelscript-data:/app/apps/api/data \
   ghcr.io/modelscript/api-ce:latest
 
 # Option 2: Run the full multi-container Community Edition stack (Caddy + API-CE + Web)
 export JWT_SECRET="$(openssl rand -hex 32)"
+export AUDIT_HMAC_SECRET="$(openssl rand -hex 32)"
 export PUBLIC_DOMAIN=localhost
 docker compose -f docker-compose.federated.yml up -d
 # Or from root compose: docker compose --profile ce up -d
@@ -1689,6 +1691,8 @@ docker run -d \
   -e MSX_LICENSE_ENFORCE=true \
   -e MSX_LICENSE_KEY="msx_lic_<PAYLOAD>.<SIGNATURE>" \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e AUDIT_HMAC_SECRET="$(openssl rand -hex 32)" \
+  -e TOTP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
   -v modelscript-data:/app/apps/api/data \
   -v modelscript-uploads:/app/apps/api/uploads \
   ghcr.io/modelscript/appliance:latest
@@ -1699,6 +1703,8 @@ Or via Docker Compose using [`ee/deploy/docker-compose.yml`](https://github.com/
 ```bash
 export MSX_LICENSE_KEY="msx_lic_<PAYLOAD>.<SIGNATURE>"
 export JWT_SECRET="$(openssl rand -hex 32)"
+export AUDIT_HMAC_SECRET="$(openssl rand -hex 32)"
+export TOTP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
 docker compose --profile appliance up -d
 ```
 
@@ -1715,6 +1721,8 @@ cp .env.production.example .env.enterprise
 #   MSX_LICENSE_ENFORCE=true
 #   MSX_LICENSE_KEY=msx_lic_<PAYLOAD>.<SIGNATURE>
 #   JWT_SECRET=<64-hex-secret>
+#   AUDIT_HMAC_SECRET=<64-hex-secret>
+#   TOTP_ENCRYPTION_KEY=<64-hex-secret>
 
 # Ensure ./config/mosquitto.passwd is provisioned and TIMESCALE_PASSWORD is set in .env.enterprise
 docker compose --env-file .env.enterprise --profile federated --profile historian up -d
@@ -1728,7 +1736,9 @@ Apply the hardened Kubernetes manifest at [`ee/deploy/kubernetes-appliance.yaml`
 kubectl create namespace modelscript-system
 kubectl -n modelscript-system create secret generic modelscript-enterprise-secrets \
   --from-literal=license-key="msx_lic_<PAYLOAD>.<SIGNATURE>" \
-  --from-literal=jwt-secret="$(openssl rand -hex 32)"
+  --from-literal=jwt-secret="$(openssl rand -hex 32)" \
+  --from-literal=audit-hmac-secret="$(openssl rand -hex 32)" \
+  --from-literal=totp-encryption-key="$(openssl rand -hex 32)"
 kubectl apply -f ee/deploy/kubernetes-appliance.yaml
 ```
 
@@ -1744,9 +1754,9 @@ curl -s http://localhost:8080/api/v1/compliance/airgap | jq .
 
 ---
 
-### Scenario C: Official `modelscript.org` & `modelscript.net` Cloud Production Deployment
+### Scenario C: Official `modelscript.org` & `modelscript.net` Flagship Deployment (`MSX_EDITION=fe`)
 
-`modelscript.org` and `modelscript.net` run on a shared multi-container **Enterprise Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship` or `--profile federated`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=modelscript.net`, `DOCS_DOMAIN=modelscript.org`). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/network/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **ModelScript Network Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `modelscript.net`, alongside Studio (`/studio`, `/vscode`) and Enterprise API (`/api/*`, `/git/*`).
+`modelscript.org` and `modelscript.net` run on a shared multi-container **Flagship Edition** stack via [`docker-compose.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.yml) + [`docker-compose.prod.yml`](https://github.com/modelscript/modelscript/blob/main/docker-compose.prod.yml) (`--profile flagship`) behind Caddy automatic multi-domain TLS (`PUBLIC_DOMAIN=modelscript.net`, `DOCS_DOMAIN=modelscript.org`). Flagship Edition enforces **Public-Database Mode**: zero-PII OAuth2 authentication, HKDF-derived ActivityPub actor keys (`MSX_MASTER_KEY`), daily SHA-256-verified `.db.gz` snapshots (`/open-data` and `/api/v1/public-db/*`), stdout-only audit logs, and GitHub Sponsors server-side HPC quotas (zero free server-side HPC; non-sponsors run browser WASM simulation). Host-based routing in Nginx serves the **Unified VitePress Documentation & PDF Manual** (`/` and `/docs`, `/guide/*`, `/network/*`, `/languages/*`, `/pricing`) on `modelscript.org` and the **ModelScript Network Federated Web SPA** (`/`, `/home`, `/explore`, `/packages`, `/repos`, `/editor`) on `modelscript.net`, alongside Studio (`/studio`, `/vscode`) and API (`/api/*`, `/git/*`).
 
 #### C.1 Initial Server Provisioning (`/opt/modelscript`)
 
@@ -1758,18 +1768,22 @@ cd /opt/modelscript
 cp .env.production.example .env.production
 chmod 600 .env.production
 
-# Edit .env.production to set production secrets:
+# Edit .env.production to set production secrets for Flagship (MSX_EDITION=fe):
 #   PUBLIC_DOMAIN=modelscript.net
 #   DOCS_DOMAIN=modelscript.org
 #   PUBLIC_URL=https://modelscript.net
 #   CORS_ALLOWED_ORIGINS=https://modelscript.net,https://modelscript.org
-#   MSX_EDITION=ee
+#   DEPLOYMENT_PRESET=flagship
+#   MSX_EDITION=fe
 #   MSX_LICENSE_ENFORCE=true
-#   MSX_LICENSE_KEY=<pre-minted modelscript-cloud-prod Ed25519 token>
+#   MSX_LICENSE_KEY=<pre-minted modelscript-flagship Ed25519 token with slurm_hpc>
+#   MSX_MASTER_KEY=<production-64-char-hex-secret; back up securely for HKDF actor keys>
 #   JWT_SECRET=<production-64-char-hex-secret>
-#   TOTP_ENCRYPTION_KEY=<production-64-char-hex-key>
-#   STRIPE_SECRET_KEY=sk_live_...
-#   STRIPE_WEBHOOK_SECRET=whsec_...
+#   OAUTH_GITHUB_CLIENT_ID=... / OAUTH_GITHUB_CLIENT_SECRET=...
+#   GITHUB_SPONSORS_TOKEN=<PAT with read:user/sponsorshipsAsMaintainer>
+#   GITHUB_SPONSORS_LOGIN=<GitHub user/org slug receiving sponsorships>
+#   GITHUB_SPONSORS_WEBHOOK_SECRET=<GitHub Sponsors webhook HMAC secret>
+#   SIM_SIDECAR_TOKEN=<production-64-char-hex-secret if using sim-runner sidecar>
 
 # Pull prebuilt GHCR images and launch the production stack
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
@@ -1779,19 +1793,54 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   --env-file .env.production --profile flagship up -d --wait --remove-orphans
 ```
 
-#### C.2 Automated CI/CD Rollouts (`.github/workflows/ci.yml` & `.github/workflows/release.yml`)
+#### C.2 Automated CI/CD Rollouts & GitHub Repository Secrets/Variables
 
-Every push to `main` and every tagged release in GitHub Actions builds and pushes core Docker images (`api-ee`, `api-ce`, `web`, `web-flagship`, `cli-ee`, `cli-ce`, `appliance`, `sim-runner`) to `ghcr.io/modelscript/*` (plus `hpc-worker`, `hpc-worker-cuda`, `solver-calculix`, `solver-su2` on release tags) and triggers the `deploy_production` rollout job under a shared `production-deploy` concurrency lock. Before rolling out new containers, the deployment job executes an online SQLite `VACUUM INTO` snapshot inside the running `api` container (`/app/apps/api/data/backups/pre-deploy-<timestamp>.db`). Configure either SSH or Webhook secrets in GitHub repository settings:
+Every push to `main` and every tagged release in `.github/workflows/ci.yml` and `.github/workflows/release.yml` builds and pushes Docker images to `ghcr.io/modelscript/*` and triggers `deploy_production` via `.github/actions/deploy-production`. Before rolling out new containers, the action executes an online SQLite `VACUUM INTO` snapshot inside the running `api` container (`/app/apps/api/data/backups/pre-deploy-<timestamp>.db`).
+
+If upgrading an existing pre-Flagship database for the first time, back it up and run `pnpm --filter @modelscript/api exec tsx scripts/scrub-public-db.ts` (plus delete legacy `audit.db` / `analytics.db` files) before booting `MSX_EDITION=fe`.
+
+**Deployment Transport Secrets:**
 
 | GitHub Secret                          | Description                                                                                  |
 | :------------------------------------- | :------------------------------------------------------------------------------------------- |
-| `PROD_SSH_HOST`                        | Hostname or IP of the shared `modelscript.org` / `modelscript.net` production server         |
+| `PROD_SSH_HOST`                        | Hostname or IP of the production server                                                      |
 | `PROD_SSH_USER`                        | Deployment SSH user (with `docker` group permissions)                                        |
 | `PROD_SSH_KEY`                         | Ed25519 private SSH key for `PROD_SSH_USER`                                                  |
 | `PROD_SSH_KNOWN_HOSTS` _(optional)_    | Pinned SSH host key entry for `PROD_SSH_HOST` (falls back to `ssh-keyscan` if omitted)       |
 | `PROD_DEPLOY_PATH`                     | Directory on the production host (defaults to `/opt/modelscript`)                            |
+| `PROD_ENV_FILE` _(optional)_           | Full `.env.production` override; if set, skips synthesizing `.env.production` from secrets   |
 | `PROD_DEPLOY_WEBHOOK_URL` _(optional)_ | Webhook URL if triggering rollouts via an external orchestrator (Portainer / Coolify / Argo) |
 | `PROD_DEPLOY_TOKEN` _(optional)_       | Bearer token for `PROD_DEPLOY_WEBHOOK_URL`                                                   |
+
+**Application Secrets (synthesized into `.env.production` when `PROD_ENV_FILE` is unset):**
+
+| GitHub Secret                                                                                                    | Modes            | Purpose                                                                                                 |
+| :--------------------------------------------------------------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------------ |
+| `JWT_SECRET`                                                                                                     | All              | Signs user session JWTs (`>= 32` chars)                                                                 |
+| `MSX_LICENSE_KEY`                                                                                                | `fe`, `ee`       | Offline Ed25519 license unlocking `ee/` routes (needs `slurm_hpc` for server-side HPC)                  |
+| `MSX_MASTER_KEY`                                                                                                 | `fe`             | 32+ char HKDF master secret deriving deterministic ActivityPub actor keys in Public-Database Mode       |
+| `GITHUB_SPONSORS_TOKEN`                                                                                          | `fe`             | GitHub PAT with GraphQL `sponsorshipsAsMaintainer` read access for Sponsor tier reconciliation          |
+| `GITHUB_SPONSORS_WEBHOOK_SECRET`                                                                                 | `fe`             | HMAC secret verifying `sponsorship` events sent to `/api/v1/public-db/sponsors/webhook`                 |
+| `OAUTH_GITHUB_CLIENT_ID` / `_SECRET`                                                                             | `fe`, `ce`, `ee` | GitHub OAuth app credentials (primary login mechanism in Flagship `fe`)                                 |
+| `GITLAB_CLIENT_ID` / `_SECRET` _(or `OAUTH_*`)_                                                                  | Optional         | GitLab OAuth app credentials                                                                            |
+| `SIM_SIDECAR_TOKEN`                                                                                              | `fe`, `ee`       | Shared secret for isolated `sim-runner` container when `HPC_BACKEND=sidecar`                            |
+| `CLOUDFLARE_TUNNEL_TOKEN`                                                                                        | Optional         | Cloudflare Zero Trust Tunnel ingress token                                                              |
+| `TOTP_ENCRYPTION_KEY`, `BOT_SECRET_ENCRYPTION_KEY`, `AUDIT_HMAC_SECRET`, `ADMIN_INIT_PASSWORD`, `RESEND_API_KEY` | `ee` / `ce`      | Symmetric encryption keys for 2FA/bot vaults, HMAC audit log chaining, seeded admin password, and email |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`                                                   | `ee` only        | Stripe billing & compute wallet top-ups (unused in `fe` / `ce`)                                         |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `LEAD_INQUIRY_EMAIL`      | Optional         | Web Push VAPID keys, Cloudflare Turnstile anti-bot keys, and enterprise inquiry routing                 |
+
+**Repository Variables (`vars.*`, non-secret configuration):**
+
+| GitHub Variable                                                                                                                                                                                       | Default                                                            | Modes      | Purpose                                                                                       |
+| :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------- | :--------- | :-------------------------------------------------------------------------------------------- |
+| `MSX_EDITION`                                                                                                                                                                                         | `fe`                                                               | All        | Set `fe` (Flagship), `ee` (Commercial Enterprise), or `ce` (Federated)                        |
+| `DEPLOYMENT_PRESET`                                                                                                                                                                                   | `flagship`                                                         | All        | Setup preset (`flagship`, `enterprise`, `federated`, `local`)                                 |
+| `DEPLOY_PROFILE`                                                                                                                                                                                      | `flagship`                                                         | All        | Docker Compose `--profile` passed by `action.yml`                                             |
+| `PUBLIC_DOMAIN` / `DOCS_DOMAIN` / `PUBLIC_URL`                                                                                                                                                        | `modelscript.net` / `.org`                                         | All        | Domain routing and ActivityPub/WebFinger origin                                               |
+| `GITHUB_SPONSORS_LOGIN`                                                                                                                                                                               | —                                                                  | `fe`       | GitHub maintainer/org login owning the Sponsors profile                                       |
+| `MSX_SPONSORS_URL` / `MSX_SPONSOR_TIERS_JSON`                                                                                                                                                         | GitHub Sponsors URL / default tiers                                | `fe`       | Custom Sponsors CTA URL and JSON override for CPU/GPU tier thresholds                         |
+| `MSX_PUBLIC_DB_STRICT`, `MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT`, `MSX_PUBLIC_DB_RETENTION_DAYS`, `MSX_PUBLIC_DB_INTERVAL_HOURS`, `MSX_PUBLIC_DB_CDN_BASE_URL`, `MSX_PUBLIC_DB_S3_PREFIX`, `MSX_AUDIT_STDOUT` | `true` / `true` / `7` / `24` / unset / `public-snapshots` / `true` | `fe`       | Controls strict boot PII audit, daily snapshot cadence, CDN base URL, and stdout SIEM logging |
+| `HPC_BACKEND` / `SIM_SIDECAR_URL`                                                                                                                                                                     | `sidecar` / `http://sim-runner:3009`                               | `fe`, `ee` | Selects server-side HPC execution driver                                                      |
 
 #### C.3 Issuing & Verifying Customer License Keys (Maintainer Runbook)
 
@@ -2463,7 +2512,7 @@ When a job is submitted via the **Cloud Simulation Modal** in `/editor` or via `
 1. **Deterministic Workspace Packaging**: The compiler resolves `modelscript.lock` dependencies, verifies SHA-256 digests, and packs the model, compiled `.wasm` arena snapshot, and solver configuration into a content-addressed bundle.
 2. **Rootless Apptainer / Singularity Execution**: The Slurm job script runs inside an immutable, network-isolated Apptainer image (`modelscript-hpc-runtime.sif`) containing SUNDIALS 7.x (KLU/SuperLU_MT sparse linear solvers), CalculiX, SU2, and OpenMPI.
 3. **Live Checkpointing & Preemption Recovery**: Long-running transient integrations periodically flush binary DAE state checkpoints (`checkpoint_<step>.bin`) to scratch storage so preempted spot allocations resume without losing progress.
-4. **Local Development Backends**: For local cluster testing without a live Slurm controller, ModelScript provides `docker-compose.slurm.yml` (Slurm + `slurmrestd` + MinIO stack) as well as `HPC_BACKEND=sidecar` paired with `--profile sim-sandbox` (`sim-runner` container in `docker-compose.yml`).
+4. **Local Development Backends**: For local cluster testing without a live Slurm controller, ModelScript provides `docker/hpc/docker-compose.slurm.yml` (Slurm + `slurmrestd` + MinIO stack) as well as `HPC_BACKEND=sidecar` paired with `--profile sim-sandbox` (`sim-runner` container in `docker-compose.yml`).
 
 ---
 
@@ -2510,19 +2559,57 @@ ModelScript Network can be deployed as an independent federated instance, a publ
 
 ---
 
+## Deployment Modes (Local, Federated, Commercial, Flagship)
+
+| Mode                                        |   `MSX_EDITION`    | `DEPLOYMENT_PRESET` | Auth & Database Privacy                                                                                                                    | Federation (ActivityPub S2S)    | Server-Side HPC                                                                                                                                                                           |
+| :------------------------------------------ | :----------------: | :-----------------: | :----------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Local** _(Dev / Workstation)_             | `ce` / `ee` / `fe` |       `local`       | Local dev auto-auth (in non-production), embedded SQLite WAL                                                                               | Disabled                        | Browser WASM always; server-side HPC available locally in dev (`ee`/`fe`) or disabled under `ce`                                                                                          |
+| **Federated** _(Self-Hosted CE)_            |        `ce`        |     `federated`     | Private instance DB (password + TOTP/2FA + OAuth), `invite_only`                                                                           | Open ActivityPub S2S            | **Disabled (`501`)** — browser WASM simulation only; `/api/v1/cae`, `/api/v1/cloud`, `/api/v1/hpc`, `/api/v1/simulate`, `/api/v1/physics`, `/api/v1/jobs`, `/api/v1/billing` return `501` |
+| **Commercial** _(Enterprise EE)_            |        `ee`        |    `enterprise`     | Private DB, SAML/OIDC SSO, Org RBAC, compliance audit logs (`audit.db`), `domain_allowlist`                                                | Disabled (air-gapped) or custom | **Licensed EE** (`MSX_LICENSE_KEY` with `slurm_hpc`): Slurm / PBS / KubeRay / K8s / sidecar + Stripe & org credit wallets                                                                 |
+| **Flagship** _(`modelscript.org` / `.net`)_ |        `fe`        |     `flagship`      | **Public Zero-PII DB** (OAuth2 only, HKDF-derived actor keys, daily verified `.db.gz` + `.sha256` snapshots, no `audit.db`/`analytics.db`) | Open ActivityPub S2S            | **GitHub Sponsors Quotas** (zero free server-side HPC; `$0`/free uses browser WASM; paid Sponsors unlock CPU/GPU via `slurm_hpc` license)                                                 |
+
+---
+
 ## Deployment Architecture Profiles
 
 ModelScript Network offers targeted deployment profiles to match your infrastructure sizing and operational goals:
 
-| Deployment File / Profile                        | Active Containers                                      | Target Use Case                                                                 | Database Engine                     | Min. RAM   |
-| :----------------------------------------------- | :----------------------------------------------------- | :------------------------------------------------------------------------------ | :---------------------------------- | :--------- |
-| **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                       | **Recommended** self-hosted federated node (homelab, university, lab VPS)       | **SQLite WAL only**                 | **1–2 GB** |
-| **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`           | Federated research lab with live IoT simulation telemetry streaming             | SQLite WAL + TimescaleDB            | 4 GB       |
-| **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                           | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO)  | SQLite WAL (embedded)               | 2–4 GB     |
-| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing | SQLite WAL (+ optional TimescaleDB) | 4–8 GB     |
-| **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                  | Zero-config demo with ephemeral `trycloudflare.com` URL                         | SQLite WAL only                     | 1.5 GB     |
+| Deployment File / Profile                        | Active Containers                                                        | Target Use Case                                                                 | Database Engine                               | Min. RAM   |
+| :----------------------------------------------- | :----------------------------------------------------------------------- | :------------------------------------------------------------------------------ | :-------------------------------------------- | :--------- |
+| **`docker-compose.federated.yml`** _(default)_   | `caddy`, `web`, `api` (`api-ce`)                                         | **Recommended** self-hosted federated node (homelab, university, lab VPS)       | **SQLite WAL only**                           | **1–2 GB** |
+| **`docker-compose.federated.yml` + `historian`** | `caddy`, `web`, `api`, `timescaledb`, `mqtt`                             | Federated research lab with live IoT simulation telemetry streaming             | SQLite WAL + TimescaleDB                      | 4 GB       |
+| **`ee/deploy/docker-compose.yml`**               | `modelscript-appliance` (EE)                                             | Hardened air-gapped Enterprise Intranet Appliance (NERC CIP / FERC CEII / SSO)  | SQLite WAL (embedded)                         | 2–4 GB     |
+| **`docker-compose.yml` + `flagship`**            | `caddy`, `web`, `api` (`api-ee`, `MSX_EDITION=fe`) (+ optional `tunnel`) | `modelscript.org` + `modelscript.net` flagship cluster with dual-domain routing | SQLite WAL (+ daily public `.db.gz` snapshot) | 4–8 GB     |
+| **`docker-compose.yml` + `quick-tunnel`**        | `caddy`, `web`, `api`, `quick-tunnel`                                    | Zero-config demo with ephemeral `trycloudflare.com` URL                         | SQLite WAL only                               | 1.5 GB     |
 
 _(Add `--profile tunnel` to either `docker-compose.federated.yml` or `docker-compose.yml` to enable Cloudflare Zero Trust Tunnel ingress; add `--profile historian` with `ENABLE_TIMESCALE=true ENABLE_MQTT=true` to enable TimescaleDB + Mosquitto, or `--profile sim-sandbox` on `docker-compose.yml` for the isolated `sim-runner` simulation sidecar.)_
+
+---
+
+## Environment Variables by Deployment Mode
+
+### Local (Workstation Development)
+
+- `DEPLOYMENT_PRESET=local`, `NODE_ENV=development`
+- Optional `MSX_EDITION=ce | ee | fe` (leave unset for `ee` when `ee/` is present; set `MSX_EDITION=fe` with `MSX_MASTER_KEY` to test Flagship Public-Database Mode locally)
+- Optional `HPC_BACKEND=local | sidecar | slurm | slurm-rest`
+
+### Federated (`MSX_EDITION=ce`)
+
+- **Required:** `MSX_EDITION=ce`, `DEPLOYMENT_PRESET=federated`, `PUBLIC_DOMAIN`, `PUBLIC_URL`, `JWT_SECRET`, `AUDIT_HMAC_SECRET`
+- **Optional:** `TOTP_ENCRYPTION_KEY`, `AUTO_SEED_ADMIN=true`, `ADMIN_INIT_USERNAME`, `ADMIN_INIT_PASSWORD`, `CLOUDFLARE_TUNNEL_TOKEN`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `GITLAB_CLIENT_ID` / `GITLAB_CLIENT_SECRET`, `ENABLE_TIMESCALE=true` + `TIMESCALE_PASSWORD` + `ENABLE_MQTT=true`
+
+### Commercial / Enterprise (`MSX_EDITION=ee`)
+
+- **Required:** `MSX_EDITION=ee`, `MSX_LICENSE_ENFORCE=true`, `MSX_LICENSE_KEY`, `JWT_SECRET`, `TOTP_ENCRYPTION_KEY`, `BOT_SECRET_ENCRYPTION_KEY`, `AUDIT_HMAC_SECRET`
+- **SSO / Compliance (optional):** `DEPLOYMENT_PRESET=enterprise`, `ENTERPRISE_APPLIANCE=true`, `AIRGAP_ENFORCED=true`, `OIDC_ISSUER_URL`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`, `MSX_ATTESTATION_PRIVATE_KEY`
+- **HPC & Stripe Billing (optional):** `HPC_BACKEND=sidecar | slurm | slurm-rest | pbs | kuberay | k8s-indexed-job`, `SIM_SIDECAR_URL`, `SIM_SIDECAR_TOKEN`, `SLURM_REST_URL`, `SLURM_USER`, `SLURM_JWT_TOKEN`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_*`
+
+### Flagship (`MSX_EDITION=fe`)
+
+- **Required:** `MSX_EDITION=fe`, `DEPLOYMENT_PRESET=flagship`, `MSX_LICENSE_ENFORCE=true`, `MSX_LICENSE_KEY`, `MSX_MASTER_KEY` (`>= 32` chars for HKDF actor keys — back up securely), `JWT_SECRET`, `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` (OAuth2-only user sign-in)
+- **Public DB & Snapshots:** `MSX_PUBLIC_DB_STRICT=true`, `MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT=true`, `MSX_PUBLIC_DB_RETENTION_DAYS=7`, `MSX_PUBLIC_DB_INTERVAL_HOURS=24`, `MSX_PUBLIC_DB_CDN_BASE_URL`, `MSX_PUBLIC_DB_S3_PREFIX=public-snapshots`, `MSX_AUDIT_STDOUT=true`
+- **GitHub Sponsors HPC Quotas:** `GITHUB_SPONSORS_TOKEN`, `GITHUB_SPONSORS_LOGIN`, `GITHUB_SPONSORS_WEBHOOK_SECRET`, `MSX_SPONSORS_URL`, `MSX_SPONSOR_TIERS_JSON`, `HPC_BACKEND=sidecar`, `SIM_SIDECAR_URL`, `SIM_SIDECAR_TOKEN`
 
 ---
 
@@ -2565,6 +2652,7 @@ PUBLIC_DOMAIN=hub.mycompany.org
 PUBLIC_URL=https://hub.mycompany.org
 NODE_ENV=production
 JWT_SECRET=generate-with-openssl-rand-hex-32
+AUDIT_HMAC_SECRET=generate-with-openssl-rand-hex-32
 
 # Cloudflare Tunnel (optional for zero-port ingress; leave blank for direct Caddy ACME)
 CLOUDFLARE_TUNNEL_TOKEN=
@@ -2597,7 +2685,7 @@ docker compose -f docker-compose.federated.yml --profile historian up -d
 #### Option C: Hardened Enterprise Intranet Appliance (Air-Gapped EE)
 
 ```bash
-MSX_LICENSE_KEY=msx_lic_... JWT_SECRET=$(openssl rand -hex 32) \
+MSX_LICENSE_KEY=msx_lic_... JWT_SECRET=$(openssl rand -hex 32) AUDIT_HMAC_SECRET=$(openssl rand -hex 32) \
   docker compose -f ee/deploy/docker-compose.yml up -d
 ```
 
@@ -2818,6 +2906,7 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/webgpu-slm`     | `packages/webgpu-slm`     | AssemblyScript WASM & WebGPU Small Language Model trainer, GGUF/Ollama exporter, and wllama runner                                                                                                                                                                                                                          |
 | `modelscript-trainer`         | `packages/ml-trainer`     | Tier 2 GPU training kernels (PyTorch + Triton) for Dynamic-$m$ Relational Zonotope Small LLMs                                                                                                                                                                                                                               |
 | `@modelscript/sdk`            | `packages/sdk`            | TypeScript and AssemblyScript SDK for authoring user-defined ModelScript capabilities, visual artifacts, and WASM kernels                                                                                                                                                                                                   |
+| `modelscript-sysml`           | `packages/python-sdk`     | Python SDK and OMG SysML v2 Systems Modeling REST API (ptc/2024-02-03) stdlib client                                                                                                                                                                                                                                        |
 | `@modelscript/editor`         | `packages/editor`         | Host-agnostic visual modeling & code editor core, LSP transport abstraction, and host context adapter for web, embed, and single-language editor environments                                                                                                                                                               |
 | `@modelscript/ide-client`     | `packages/ide`            | Reusable WebAssembly IDE client components, Monaco/CodeMirror language bindings, and dockable engineering viewports with 3D verification overlays                                                                                                                                                                           |
 | `@modelscript/ide-packager`   | `packages/ide-packager`   | VS Code extension packager, workspace language discovery, manifest generator, and esbuild bundler                                                                                                                                                                                                                           |
@@ -6269,7 +6358,7 @@ The CLI parser (`apps/cli/src/main.ts`) intercepts global execution flags prior 
 | `NO_COLOR`              | Unset                    | When set to any non-empty value, disables ANSI color sequences in terminal diagnostics, tables, and diff output.                                                                                                                                                                                                             |
 | `MODELSCRIPT_API_URL`   | `http://localhost:3001`  | Base URL for the ModelScript Network, Package Registry, and Cloud HPC dispatch API (`~/.modelscriptrc` fallback).                                                                                                                                                                                                            |
 | `MODELSCRIPT_API_TOKEN` | Unset                    | Bearer token (`JWT` or `ms_bot_*` service token) used for non-interactive authentication against the Registry, Cloud HPC, and Hub APIs (also accepts `MODELSCRIPT_TOKEN`).                                                                                                                                                   |
-| `MSX_EDITION`           | `ee`                     | Runtime edition selector (`ee` for Enterprise Edition, `ce` for pure `AGPL-3.0-or-later` Community Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and subsystems.                                                                                                                                |
+| `MSX_EDITION`           | `ee`                     | Runtime edition selector (`ee` for Commercial Enterprise Edition, `fe` for Flagship Public-Database Edition, `ce` for pure `AGPL-3.0-or-later` Community/Federated Edition). Setting `MSX_EDITION=ce` disables all `@modelscript/ee` commands and server-side HPC subsystems.                                                |
 | `MSX_LICENSE_KEY`       | Unset                    | Offline Ed25519-signed Enterprise license token (`msx_lic_<payload>.<sig>`) unlocking Enterprise CLI commands (`autosar`, `plcopen`, `oslc`, `reqif`, `ddp`, `simulink`, `gtsuite`, `adams`, `easy5`, `rocets`, `aspen`, `olga`, `relap5`, `eclipse`, `psse`, `pslf`, `powerfactory`, `pf`, `dossier`, `gatekeeper`, `dhf`). |
 | `MSX_LICENSE_ENFORCE`   | `false` (`true` in prod) | When `true`, strictly requires a valid `MSX_LICENSE_KEY` before executing Enterprise CLI commands (otherwise runs in 30-day local evaluation mode).                                                                                                                                                                          |
 
@@ -6947,6 +7036,9 @@ Options:
   - `--equiv <boolean>`: verify relational equivalence |ref(x) - target(x)| <= eps across two C/Fortran/Modelica files (default: false)
   - `--eps <number>`: maximum allowable tolerance epsilon for --equiv relational verification (default: 0.0001)
   - `--closed-loop <boolean>`: verify closed-loop safety of a Modelica plant coupled with a C/Fortran controller and emit ProofManifest (default: false)
+  - `--ranges <boolean>`: run exact-rational interval propagation on SysML v2 constraints (default: false)
+  - `--solve <boolean>`: dispatch residual undecided SysML v2 constraints to SMT (default: false)
+  - `--z3 <string>`: optional path to Z3 binary for SysML v2 residual solving (implies --solve)
 
 ```bash
 # Verify a controller and emit a GitHub Code Scanning SARIF report
@@ -10636,7 +10728,7 @@ CANONICAL URL: https://modelscript.org/languages/sysml2
 
 - **Structural Modeling**: `package`, `part def`, `part`, `attribute def`, `attribute`, `item def`, `item`, `port def`, `port`, `connection def`, `connection`, `interface def`, `interface`, `flow`, `allocation def`, `allocate`
 - **Behavioral & State Modeling**: `action def`, `action`, `state def`, `state`, `transition`, `First` / `then` succession flows, `fork`, `join`, `decide`, `merge`, `calc def`, `calc`
-- **Requirements & Verification**: `requirement def`, `requirement`, `satisfy`, `verify`, `verification def`, `concern`, `stakeholder`, `view`, `viewpoint`, `constraint def`, `constraint`, `assume`, `require` (see [SysML v2 Lints & Formal Verification](./sysml2-lints.md) for all `115` diagnostic rules)
+- **Requirements & Verification**: `requirement def`, `requirement`, `satisfy`, `verify`, `verification def`, `concern`, `stakeholder`, `view`, `viewpoint`, `constraint def`, `constraint`, `assume`, `require` (see [SysML v2 Lints & Formal Verification](./sysml2-lints.md) for all `119` diagnostic rules)
 
 ---
 
@@ -10685,7 +10777,7 @@ CANONICAL URL: https://modelscript.org/languages/sysml2
 
 ## Diagnostic Rules
 
-### Diagnostics for SysML v2 / KerML (115 rules)
+### Diagnostics for SysML v2 / KerML (119 rules)
 | Code | Severity | Identifier | Summary |
 | :--- | :--- | :--- | :--- |
 | `S1001` | error | `parse-error` | Parse error: <detail>. |
@@ -10707,7 +10799,7 @@ CANONICAL URL: https://modelscript.org/languages/sysml2
 | `S3001` | error | `type-mismatch` | Type mismatch: cannot assign value of type '<actualType>' to feature '<featureName>' with declared type '<declaredType>'. |
 | `S3002` | error | `incompatible-port-connection` | Incompatible port connection between '<p1>' (<t1>) and '<p2>' (<t2>). |
 | `S3003` | error | `dimensional-mismatch` | Dimensional mismatch: cannot assign value of dimension '<actualDim>' to feature '<featureName>' with declared dimension '<targetDim>'. |
-| `S3004` | error | `invalid-multiplicity-bounds` | Invalid multiplicity bounds: lower bound (<lower>) cannot be greater than upper bound (<upper>). |
+| `S3004` | error | `validate-multiplicity-bounds` | Invalid multiplicity bounds: lower bound (<lowerOrDetail>) cannot be greater than upper bound (<upper>). |
 | `S3005` | error | `target-not-requirement` | Target '<target>' is not a Requirement |
 | `S3006` | error | `verify-target-not-a-requirement` | Verify target '<target>' is not a Requirement |
 | `S3007` | error | `dimensional-connection-mismatch` | Dimensional mismatch in connection between '<sourceName>' (<sourceDim>) and '<targetName>' (<targetDim>). |
@@ -10722,6 +10814,7 @@ CANONICAL URL: https://modelscript.org/languages/sysml2
 | `S3016` | error | `trigger-expression-type-mismatch` | '<construct>' expression expects '<expectedType>', got '<actualType>'. |
 | `S3017` | error | `multiplicity-bound-not-natural` | Multiplicity bound '<boundText>' must evaluate to a non-negative integer ('Natural') or '*'. |
 | `S3018` | warning | `invalid-cast-or-type-test` | Invalid '<op>' expression: '<sourceType>' and '<targetType>' are mutually disjoint types. |
+| `S3019` | error | `validate-constructor-arg-type` | Invalid constructor argument for '<typeName>': <detail>. |
 | `S4001` | error | `circular-specialization` | Circular specialization: '<name>' transitively specializes itself |
 | `S4002` | error | `circular-satisfaction` | Circular satisfaction: '<name>' transitively satisfies itself |
 | `S4003` | info | `empty-definition` | Definition '<name>' has no members |
@@ -10748,6 +10841,9 @@ CANONICAL URL: https://modelscript.org/languages/sysml2
 | `S4024` | info | `incose-requirement-quality` | Requirement '<reqName>' documentation contains ambiguous or unverified term '<term>' (INCOSE GtWR). |
 | `S4025` | error | `individual-or-portion-misuse` | Invalid individual/portion usage on '<name>': <detail>. |
 | `S4026` | error | `metadata-annotation-invalid` | Invalid metadata annotation '<metaName>': <detail>. |
+| `S4027` | error | `validate-feature-value-overriding` | Feature '<featureName>' cannot override non-default value binding of '<targetName>'. |
+| `S4028` | error | `validate-element-filter-evaluability` | Element filter '<filterText>' is not model-level evaluable: <reason>. |
+| `S4029` | error | `validate-body-context-legality` | '<itemKind>' is not legal inside '<containerKind>': <detail>. |
 | `S4080` | warning | `tgg-conformance-missing-port` | TGG conformance warning: '<targetName>' (<targetLang>) is missing counterpart port '<portName>' (<portType>) expected by '<sourceName>'. |
 | `S4081` | warning | `tgg-conformance-param-mismatch` | TGG conformance warning: parameter or port '<paramName>' type '<actualType>' is incompatible with '<expectedType>'. |
 | `S4082` | warning | `tgg-conformance-missing-component` | TGG conformance warning: '<targetName>' (<targetLang>) is missing expected component '<compName>' : '<compType>'. |
@@ -29952,7 +30048,7 @@ CANONICAL URL: https://modelscript.org/reference/linter-rules
 
 # Linter Rules Reference
 
-ModelScript ships **2642 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **2646 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -29975,7 +30071,7 @@ The **CLI** column below shows which command reports each language's rules.
 | :---------------------------------------- | :-------------------------- | ----: | :---------------------- |
 | [Modelica](#modelica)                     | `@modelscript/modelica`     |   334 | `msx lint`              |
 | [AMPL](#ampl)                             | `@modelscript/ampl`         |    19 | `msx lint`              |
-| [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`       |   115 | `msx lint`              |
+| [SysML v2 / KerML](#sysml2)               | `@modelscript/sysml2`       |   119 | `msx lint`              |
 | [ReqIF](#reqif)                           | `@modelscript/reqif`        |    13 | `msx reqif lint`        |
 | [MagicDraw / Cameo](#magicdraw)           | `@modelscript/magicdraw`    |    14 | `msx magicdraw lint`    |
 | [NIST OSCAL](#oscal)                      | `@modelscript/oscal`        |    13 | `msx oscal`             |
@@ -30549,7 +30645,7 @@ Mathematical programming & optimization (LP, MILP, NLP). **19 rules** · `@model
 
 ## SysML v2 / KerML {#sysml2}
 
-Systems architecture & requirements. **115 rules** · `@modelscript/sysml2` · Source: `languages/sysml2/src/errors.ts` · [Language guide](../languages/sysml2.md)
+Systems architecture & requirements. **119 rules** · `@modelscript/sysml2` · Source: `languages/sysml2/src/errors.ts` · [Language guide](../languages/sysml2.md)
 
 **`S1xxx` — Syntax, parsing & naming conventions**
 
@@ -30584,7 +30680,7 @@ Systems architecture & requirements. **115 rules** · `@modelscript/sysml2` · S
 | <span id="sysml2-s3001"></span>`S3001` | `type-mismatch`                      | [error]    | Type mismatch: cannot assign value of type '<code>&lt;actualType&gt;</code>' to feature '<code>&lt;featureName&gt;</code>' with declared type '<code>&lt;declaredType&gt;</code>'.                 |
 | <span id="sysml2-s3002"></span>`S3002` | `incompatible-port-connection`       | [error]    | Incompatible port connection between '<code>&lt;p1&gt;</code>' (<code>&lt;t1&gt;</code>) and '<code>&lt;p2&gt;</code>' (<code>&lt;t2&gt;</code>).                                                  |
 | <span id="sysml2-s3003"></span>`S3003` | `dimensional-mismatch`               | [error]    | Dimensional mismatch: cannot assign value of dimension '<code>&lt;actualDim&gt;</code>' to feature '<code>&lt;featureName&gt;</code>' with declared dimension '<code>&lt;targetDim&gt;</code>'.    |
-| <span id="sysml2-s3004"></span>`S3004` | `invalid-multiplicity-bounds`        | [error]    | Invalid multiplicity bounds: lower bound (<code>&lt;lower&gt;</code>) cannot be greater than upper bound (<code>&lt;upper&gt;</code>).                                                             |
+| <span id="sysml2-s3004"></span>`S3004` | `validate-multiplicity-bounds`       | [error]    | Invalid multiplicity bounds: lower bound (<code>&lt;lowerOrDetail&gt;</code>) cannot be greater than upper bound (<code>&lt;upper&gt;</code>).                                                     |
 | <span id="sysml2-s3005"></span>`S3005` | `target-not-requirement`             | [error]    | Target '<code>&lt;target&gt;</code>' is not a Requirement                                                                                                                                          |
 | <span id="sysml2-s3006"></span>`S3006` | `verify-target-not-a-requirement`    | [error]    | Verify target '<code>&lt;target&gt;</code>' is not a Requirement                                                                                                                                   |
 | <span id="sysml2-s3007"></span>`S3007` | `dimensional-connection-mismatch`    | [error]    | Dimensional mismatch in connection between '<code>&lt;sourceName&gt;</code>' (<code>&lt;sourceDim&gt;</code>) and '<code>&lt;targetName&gt;</code>' (<code>&lt;targetDim&gt;</code>).              |
@@ -30599,41 +30695,45 @@ Systems architecture & requirements. **115 rules** · `@modelscript/sysml2` · S
 | <span id="sysml2-s3016"></span>`S3016` | `trigger-expression-type-mismatch`   | [error]    | '<code>&lt;construct&gt;</code>' expression expects '<code>&lt;expectedType&gt;</code>', got '<code>&lt;actualType&gt;</code>'.                                                                    |
 | <span id="sysml2-s3017"></span>`S3017` | `multiplicity-bound-not-natural`     | [error]    | Multiplicity bound '<code>&lt;boundText&gt;</code>' must evaluate to a non-negative integer ('Natural') or '&#42;'.                                                                                |
 | <span id="sysml2-s3018"></span>`S3018` | `invalid-cast-or-type-test`          | [warning] | Invalid '<code>&lt;op&gt;</code>' expression: '<code>&lt;sourceType&gt;</code>' and '<code>&lt;targetType&gt;</code>' are mutually disjoint types.                                                 |
+| <span id="sysml2-s3019"></span>`S3019` | `validate-constructor-arg-type`      | [error]    | Invalid constructor argument for '<code>&lt;typeName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                     |
 
 **`S4xxx` — Structural & metamodel semantics**
 
-| Code                                   | Rule                                | Severity                                | Message                                                                                                                                                                                                                                 |
-| :------------------------------------- | :---------------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span id="sysml2-s4001"></span>`S4001` | `circular-specialization`           | [error]    | Circular specialization: '<code>&lt;name&gt;</code>' transitively specializes itself                                                                                                                                                    |
-| <span id="sysml2-s4002"></span>`S4002` | `circular-satisfaction`             | [error]    | Circular satisfaction: '<code>&lt;name&gt;</code>' transitively satisfies itself                                                                                                                                                        |
-| <span id="sysml2-s4003"></span>`S4003` | `empty-definition`                  | [info]       | Definition '<code>&lt;name&gt;</code>' has no members                                                                                                                                                                                   |
-| <span id="sysml2-s4004"></span>`S4004` | `abstract-requirement-violation`    | [error]    | Cannot make an existing concrete requirement abstract.                                                                                                                                                                                  |
-| <span id="sysml2-s4005"></span>`S4005` | `ontological-inconsistency`         | [error]    | Ontological inconsistency detected in '<code>&lt;name&gt;</code>'<code>&lt;detail&gt;</code>                                                                                                                                            |
-| <span id="sysml2-s4006"></span>`S4006` | `missing-subject`                   | [info]       | Requirement '<code>&lt;name&gt;</code>' should have a specified subject or satisfy relation                                                                                                                                             |
-| <span id="sysml2-s4007"></span>`S4007` | `empty-package`                     | [info]       | Package '<code>&lt;name&gt;</code>' has no members                                                                                                                                                                                      |
-| <span id="sysml2-s4008"></span>`S4008` | `requirement-without-constraint`    | [info]       | Requirement '<code>&lt;name&gt;</code>' has no constraints or textual documentation                                                                                                                                                     |
-| <span id="sysml2-s4009"></span>`S4009` | `empty-verification-case`           | [info]       | Verification case '<code>&lt;name&gt;</code>' has no verify requirements or sub-actions                                                                                                                                                 |
-| <span id="sysml2-s4010"></span>`S4010` | `missing-verification-objective`    | [warning] | Verification case '<code>&lt;name&gt;</code>' has no verification objective or verify statement                                                                                                                                         |
-| <span id="sysml2-s4011"></span>`S4011` | `unverified-requirement`            | [warning] | Requirement '<code>&lt;name&gt;</code>' is not verified by any verification case in package '<code>&lt;pkgName&gt;</code>'                                                                                                              |
-| <span id="sysml2-s4012"></span>`S4012` | `calc-return-missing`               | [warning] | Calculation '<code>&lt;name&gt;</code>' has a body without a return parameter or result expression.                                                                                                                                     |
-| <span id="sysml2-s4013"></span>`S4013` | `expose-target-invalid`             | [error]    | Exposed target '<code>&lt;target&gt;</code>' in view '<code>&lt;viewName&gt;</code>' could not be resolved.                                                                                                                             |
-| <span id="sysml2-s4014"></span>`S4014` | `variation-variant-misuse`          | [error]    | Invalid variation/variant usage on '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                            |
-| <span id="sysml2-s4015"></span>`S4015` | `abstract-or-composite-misuse`      | [error]    | Invalid modifier or composite ownership on '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                    |
-| <span id="sysml2-s4016"></span>`S4016` | `parallel-state-invalid-transition` | [error]    | Parallel state '<code>&lt;stateName&gt;</code>' cannot directly own transitions or successions.                                                                                                                                         |
-| <span id="sysml2-s4017"></span>`S4017` | `unsatisfied-critical-requirement`  | [warning] | Critical requirement '<code>&lt;reqName&gt;</code>' has no incoming satisfy or verify relationship.                                                                                                                                     |
-| <span id="sysml2-s4018"></span>`S4018` | `circular-port-delegation`          | [error]    | Port '<code>&lt;portName&gt;</code>' delegation connection chain contains a cyclic dependency.                                                                                                                                          |
-| <span id="sysml2-s4019"></span>`S4019` | `incompatible-flow-dimensions`      | [error]    | Flow connection links incompatible physical dimensions ('<code>&lt;sourceFlow&gt;</code>' to '<code>&lt;targetFlow&gt;</code>').                                                                                                        |
-| <span id="sysml2-s4020"></span>`S4020` | `duplicate-singleton-member`        | [error]    | '<code>&lt;ownerName&gt;</code>' may have at most one '<code>&lt;memberKind&gt;</code>' member.                                                                                                                                         |
-| <span id="sysml2-s4021"></span>`S4021` | `send-to-port-without-via`          | [warning] | Sending to port '<code>&lt;portName&gt;</code>' should use 'via <code>&lt;portName&gt;</code>' instead of 'to <code>&lt;portName&gt;</code>'.                                                                                           |
-| <span id="sysml2-s4022"></span>`S4022` | `interface-end-not-port`            | [error]    | Interface end '<code>&lt;endName&gt;</code>' in '<code>&lt;ifaceName&gt;</code>' must be a port usage.                                                                                                                                  |
-| <span id="sysml2-s4023"></span>`S4023` | `binding-connector-not-binary`      | [error]    | Binding connector '<code>&lt;name&gt;</code>' must connect exactly two features.                                                                                                                                                        |
-| <span id="sysml2-s4024"></span>`S4024` | `incose-requirement-quality`        | [info]       | Requirement '<code>&lt;reqName&gt;</code>' documentation contains ambiguous or unverified term '<code>&lt;term&gt;</code>' (INCOSE GtWR).                                                                                               |
-| <span id="sysml2-s4025"></span>`S4025` | `individual-or-portion-misuse`      | [error]    | Invalid individual/portion usage on '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                           |
-| <span id="sysml2-s4026"></span>`S4026` | `metadata-annotation-invalid`       | [error]    | Invalid metadata annotation '<code>&lt;metaName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                               |
-| <span id="sysml2-s4080"></span>`S4080` | `tgg-conformance-missing-port`      | [warning] | TGG conformance warning: '<code>&lt;targetName&gt;</code>' (<code>&lt;targetLang&gt;</code>) is missing counterpart port '<code>&lt;portName&gt;</code>' (<code>&lt;portType&gt;</code>) expected by '<code>&lt;sourceName&gt;</code>'. |
-| <span id="sysml2-s4081"></span>`S4081` | `tgg-conformance-param-mismatch`    | [warning] | TGG conformance warning: parameter or port '<code>&lt;paramName&gt;</code>' type '<code>&lt;actualType&gt;</code>' is incompatible with '<code>&lt;expectedType&gt;</code>'.                                                            |
-| <span id="sysml2-s4082"></span>`S4082` | `tgg-conformance-missing-component` | [warning] | TGG conformance warning: '<code>&lt;targetName&gt;</code>' (<code>&lt;targetLang&gt;</code>) is missing expected component '<code>&lt;compName&gt;</code>' : '<code>&lt;compType&gt;</code>'.                                           |
-| <span id="sysml2-s4083"></span>`S4083` | `tgg-conformance-unresolved-target` | [error]    | Counterpart element referenced by '<code>&lt;sourceName&gt;</code>' could not be resolved in '<code>&lt;targetLang&gt;</code>'.                                                                                                         |
+| Code                                   | Rule                                   | Severity                                | Message                                                                                                                                                                                                                                 |
+| :------------------------------------- | :------------------------------------- | :-------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span id="sysml2-s4001"></span>`S4001` | `circular-specialization`              | [error]    | Circular specialization: '<code>&lt;name&gt;</code>' transitively specializes itself                                                                                                                                                    |
+| <span id="sysml2-s4002"></span>`S4002` | `circular-satisfaction`                | [error]    | Circular satisfaction: '<code>&lt;name&gt;</code>' transitively satisfies itself                                                                                                                                                        |
+| <span id="sysml2-s4003"></span>`S4003` | `empty-definition`                     | [info]       | Definition '<code>&lt;name&gt;</code>' has no members                                                                                                                                                                                   |
+| <span id="sysml2-s4004"></span>`S4004` | `abstract-requirement-violation`       | [error]    | Cannot make an existing concrete requirement abstract.                                                                                                                                                                                  |
+| <span id="sysml2-s4005"></span>`S4005` | `ontological-inconsistency`            | [error]    | Ontological inconsistency detected in '<code>&lt;name&gt;</code>'<code>&lt;detail&gt;</code>                                                                                                                                            |
+| <span id="sysml2-s4006"></span>`S4006` | `missing-subject`                      | [info]       | Requirement '<code>&lt;name&gt;</code>' should have a specified subject or satisfy relation                                                                                                                                             |
+| <span id="sysml2-s4007"></span>`S4007` | `empty-package`                        | [info]       | Package '<code>&lt;name&gt;</code>' has no members                                                                                                                                                                                      |
+| <span id="sysml2-s4008"></span>`S4008` | `requirement-without-constraint`       | [info]       | Requirement '<code>&lt;name&gt;</code>' has no constraints or textual documentation                                                                                                                                                     |
+| <span id="sysml2-s4009"></span>`S4009` | `empty-verification-case`              | [info]       | Verification case '<code>&lt;name&gt;</code>' has no verify requirements or sub-actions                                                                                                                                                 |
+| <span id="sysml2-s4010"></span>`S4010` | `missing-verification-objective`       | [warning] | Verification case '<code>&lt;name&gt;</code>' has no verification objective or verify statement                                                                                                                                         |
+| <span id="sysml2-s4011"></span>`S4011` | `unverified-requirement`               | [warning] | Requirement '<code>&lt;name&gt;</code>' is not verified by any verification case in package '<code>&lt;pkgName&gt;</code>'                                                                                                              |
+| <span id="sysml2-s4012"></span>`S4012` | `calc-return-missing`                  | [warning] | Calculation '<code>&lt;name&gt;</code>' has a body without a return parameter or result expression.                                                                                                                                     |
+| <span id="sysml2-s4013"></span>`S4013` | `expose-target-invalid`                | [error]    | Exposed target '<code>&lt;target&gt;</code>' in view '<code>&lt;viewName&gt;</code>' could not be resolved.                                                                                                                             |
+| <span id="sysml2-s4014"></span>`S4014` | `variation-variant-misuse`             | [error]    | Invalid variation/variant usage on '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                            |
+| <span id="sysml2-s4015"></span>`S4015` | `abstract-or-composite-misuse`         | [error]    | Invalid modifier or composite ownership on '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                    |
+| <span id="sysml2-s4016"></span>`S4016` | `parallel-state-invalid-transition`    | [error]    | Parallel state '<code>&lt;stateName&gt;</code>' cannot directly own transitions or successions.                                                                                                                                         |
+| <span id="sysml2-s4017"></span>`S4017` | `unsatisfied-critical-requirement`     | [warning] | Critical requirement '<code>&lt;reqName&gt;</code>' has no incoming satisfy or verify relationship.                                                                                                                                     |
+| <span id="sysml2-s4018"></span>`S4018` | `circular-port-delegation`             | [error]    | Port '<code>&lt;portName&gt;</code>' delegation connection chain contains a cyclic dependency.                                                                                                                                          |
+| <span id="sysml2-s4019"></span>`S4019` | `incompatible-flow-dimensions`         | [error]    | Flow connection links incompatible physical dimensions ('<code>&lt;sourceFlow&gt;</code>' to '<code>&lt;targetFlow&gt;</code>').                                                                                                        |
+| <span id="sysml2-s4020"></span>`S4020` | `duplicate-singleton-member`           | [error]    | '<code>&lt;ownerName&gt;</code>' may have at most one '<code>&lt;memberKind&gt;</code>' member.                                                                                                                                         |
+| <span id="sysml2-s4021"></span>`S4021` | `send-to-port-without-via`             | [warning] | Sending to port '<code>&lt;portName&gt;</code>' should use 'via <code>&lt;portName&gt;</code>' instead of 'to <code>&lt;portName&gt;</code>'.                                                                                           |
+| <span id="sysml2-s4022"></span>`S4022` | `interface-end-not-port`               | [error]    | Interface end '<code>&lt;endName&gt;</code>' in '<code>&lt;ifaceName&gt;</code>' must be a port usage.                                                                                                                                  |
+| <span id="sysml2-s4023"></span>`S4023` | `binding-connector-not-binary`         | [error]    | Binding connector '<code>&lt;name&gt;</code>' must connect exactly two features.                                                                                                                                                        |
+| <span id="sysml2-s4024"></span>`S4024` | `incose-requirement-quality`           | [info]       | Requirement '<code>&lt;reqName&gt;</code>' documentation contains ambiguous or unverified term '<code>&lt;term&gt;</code>' (INCOSE GtWR).                                                                                               |
+| <span id="sysml2-s4025"></span>`S4025` | `individual-or-portion-misuse`         | [error]    | Invalid individual/portion usage on '<code>&lt;name&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                           |
+| <span id="sysml2-s4026"></span>`S4026` | `metadata-annotation-invalid`          | [error]    | Invalid metadata annotation '<code>&lt;metaName&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                                               |
+| <span id="sysml2-s4027"></span>`S4027` | `validate-feature-value-overriding`    | [error]    | Feature '<code>&lt;featureName&gt;</code>' cannot override non-default value binding of '<code>&lt;targetName&gt;</code>'.                                                                                                              |
+| <span id="sysml2-s4028"></span>`S4028` | `validate-element-filter-evaluability` | [error]    | Element filter '<code>&lt;filterText&gt;</code>' is not model-level evaluable: <code>&lt;reason&gt;</code>.                                                                                                                             |
+| <span id="sysml2-s4029"></span>`S4029` | `validate-body-context-legality`       | [error]    | '<code>&lt;itemKind&gt;</code>' is not legal inside '<code>&lt;containerKind&gt;</code>': <code>&lt;detail&gt;</code>.                                                                                                                  |
+| <span id="sysml2-s4080"></span>`S4080` | `tgg-conformance-missing-port`         | [warning] | TGG conformance warning: '<code>&lt;targetName&gt;</code>' (<code>&lt;targetLang&gt;</code>) is missing counterpart port '<code>&lt;portName&gt;</code>' (<code>&lt;portType&gt;</code>) expected by '<code>&lt;sourceName&gt;</code>'. |
+| <span id="sysml2-s4081"></span>`S4081` | `tgg-conformance-param-mismatch`       | [warning] | TGG conformance warning: parameter or port '<code>&lt;paramName&gt;</code>' type '<code>&lt;actualType&gt;</code>' is incompatible with '<code>&lt;expectedType&gt;</code>'.                                                            |
+| <span id="sysml2-s4082"></span>`S4082` | `tgg-conformance-missing-component`    | [warning] | TGG conformance warning: '<code>&lt;targetName&gt;</code>' (<code>&lt;targetLang&gt;</code>) is missing expected component '<code>&lt;compName&gt;</code>' : '<code>&lt;compType&gt;</code>'.                                           |
+| <span id="sysml2-s4083"></span>`S4083` | `tgg-conformance-unresolved-target`    | [error]    | Counterpart element referenced by '<code>&lt;sourceName&gt;</code>' could not be resolved in '<code>&lt;targetLang&gt;</code>'.                                                                                                         |
 
 **`S5xxx` — Behavior, state machines & formal verification**
 
@@ -34752,7 +34852,7 @@ The official ModelScript extension (`modelscript.modelscript`, source in `apps/i
 
 A single unified Language Server Protocol instance provides incremental language intelligence across all 173 documented engineering formats (`.mo`, `.sysml`, `.kerml`, `.msx`, `.mod`, `.pscx`, `.pswx`, `.raw`, `.dyr`, `.dsl`, `.dgs`, `.epc`, `.dyd`, `.dss`, `.ocpp`, `.oadr`, `.opt`, `.ran`, `.fbr`, `.inp`, `.ras`, `.tough`, `.nam`, `.lgm`, `.gtfs`, `.scad`, `.stp`, `.step`, `.usda`, `.owl`, `.ssp`, `.ssd`, `.ssv`, `.csv`, `.su2`, `.cfg`, `.gbr`, `.qif`, `.oscal.json`, `.aml`, `.osim`, `.rtplan`, `.cellml`, `.mlxtran`, `.3mf`, `.igtl`, and more):
 
-- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 2,631 static diagnostic rules.
+- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 2,635 static diagnostic rules.
 - **Navigation & Refactoring**: Go-to-Definition, Find All References (across `.sysml` $\leftrightarrow$ `.mo` $\leftrightarrow$ `.msx` boundaries), Workspace Symbol Search, Rename Symbol, and Document Outline.
 - **Code Lenses & Inlay Hints**: Inline equation/variable balance badges (`[Balanced: 14 vars / 14 eqs]`), inferred SI unit inlay hints, and one-click `▶ Simulate`, `⚡ Verify`, and `📐 Render Diagram` CodeLenses above every `model`, `part def`, and `verification def`.
 

@@ -94,9 +94,9 @@ if [ "${TOTAL_RAM_MB:-0}" -gt 0 ] && [ "${TOTAL_RAM_MB:-0}" -le 2500 ] && [ "${T
 fi
 
 # Step 1: Detect and record currently running immutable image IDs for automated rollback
-PREV_API_CID="$(${COMPOSE_CMD} ps -q api 2>/dev/null | head -n1 || true)"
-PREV_WEB_CID="$(${COMPOSE_CMD} ps -q web 2>/dev/null | head -n1 || true)"
-PREV_SIM_CID="$(${COMPOSE_CMD} ps -q sim-runner 2>/dev/null | head -n1 || true)"
+PREV_API_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q api 2>/dev/null | head -n1 || true)"
+PREV_WEB_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q web 2>/dev/null | head -n1 || true)"
+PREV_SIM_CID="$(${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps -q sim-runner 2>/dev/null | head -n1 || true)"
 PREV_API_IMAGE_ID=""
 PREV_WEB_IMAGE_ID=""
 PREV_SIM_IMAGE_ID=""
@@ -157,32 +157,34 @@ IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" pull
 
 # Step 4: Normalize volume permissions & execute Production Hardening Pre-Flight Sentinel
 echo "==> Normalizing volume permissions for unprivileged node user (uid 1000)..."
-for vol in api-data api-backups api-uploads api-thumbnails api-packages; do
+for vol in api-data api-backups api-uploads api-thumbnails api-packages sim-scratch; do
   vol_name="$(docker volume ls --filter "label=com.docker.compose.volume=${vol}" --format '{{.Name}}' 2>/dev/null | head -n1 || true)"
   if [ -z "${vol_name}" ]; then
     vol_name="modelscript_${vol}"
   fi
   vol_dir=$(docker volume inspect "${vol_name}" --format '{{.Mountpoint}}' 2>/dev/null || docker volume inspect "${vol}" --format '{{.Mountpoint}}' 2>/dev/null || true)
   if [ -n "${vol_dir}" ] && [ -d "${vol_dir}" ]; then
-    mkdir -p "${vol_dir}/uploads" "${vol_dir}/libraries" "${vol_dir}/backups" 2>/dev/null || true
+    case "${vol}" in
+      api-data)
+        mkdir -p "${vol_dir}/backups" 2>/dev/null || true
+        ;;
+      api-backups)
+        mkdir -p "${vol_dir}" 2>/dev/null || true
+        ;;
+      api-uploads)
+        mkdir -p "${vol_dir}/uploads" 2>/dev/null || true
+        ;;
+      api-packages)
+        mkdir -p "${vol_dir}/libraries" 2>/dev/null || true
+        ;;
+    esac
     chown -R 1000:1000 "${vol_dir}" 2>/dev/null || true
   fi
 done
 
 PREFLIGHT_SCRIPT="$(resolve_ops_script "preflight-audit.ts")"
 echo "==> Executing Production Hardening Pre-Flight Sentinel..."
-if command -v npx >/dev/null 2>&1 && [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
-  (
-    set -a
-    [ -f "${TARGET_DIR}/.env.production" ] && source "${TARGET_DIR}/.env.production"
-    set +a
-    npx tsx "${PREFLIGHT_SCRIPT}"
-  ) || {
-    echo "🚨 ERROR: Production Hardening Pre-Flight Sentinel reported critical security failures!"
-    exit 1
-  }
-elif [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
-  echo "    npx not found on host; executing preflight-audit inside pulled api container..."
+if [ -n "${PREFLIGHT_SCRIPT}" ] && [ -f "${PREFLIGHT_SCRIPT}" ]; then
   if ! IMAGE_TAG="${IMAGE_TAG}" ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" run --rm --no-deps -T \
     -e MSX_PREFLIGHT_CONTAINER=true \
     -v "${PREFLIGHT_SCRIPT}:/tmp/preflight-audit.ts:ro" \
@@ -265,6 +267,18 @@ if [ "${ROLLOUT_FAILED}" = "false" ]; then
   else
     echo "    ✓ ModelScript Network platform, embeds, and browser LSP assets are healthy."
   fi
+
+  if ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^caddy$"; then
+    echo "    Checking Caddy reverse proxy (${PUBLIC_DOMAIN} & ${DOCS_DOMAIN})..."
+    if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T caddy wget -q --spider http://127.0.0.1:2019/config/ \
+      || ! curl --fail --silent --show-error --insecure --resolve "${PUBLIC_DOMAIN}:443:127.0.0.1" "https://${PUBLIC_DOMAIN}/healthz" >/dev/null \
+      || ! curl --fail --silent --show-error --insecure --resolve "${DOCS_DOMAIN}:443:127.0.0.1" "https://${DOCS_DOMAIN}/" >/dev/null; then
+      echo "🚨 FAIL: Caddy ingress smoke probe failed."
+      ROLLOUT_FAILED=true
+    else
+      echo "    ✓ Caddy reverse proxy ingress is healthy for ${PUBLIC_DOMAIN} and ${DOCS_DOMAIN}."
+    fi
+  fi
 fi
 
 # Step 6: Automated instant rollback if any failure occurred
@@ -273,7 +287,7 @@ if [ "${ROLLOUT_FAILED}" = "true" ]; then
   echo "🚨 DEPLOYMENT FAILURE DETECTED: INITIATING AUTOMATED ROLLBACK"
   echo "================================================================================"
   echo "Dumping container failure logs:"
-  ${COMPOSE_CMD} logs --tail=100 api web || true
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" logs --tail=100 api web || true
 
   ROLLBACK_TAG="rollback-$(date -u +%Y%m%d%H%M%S)"
   ROLLED_BACK_IMAGES=false

@@ -600,6 +600,7 @@ ${tailSlice}`;
         !f.endsWith(".d.ts") &&
         f !== "notebook-renderer.ts" &&
         f !== "notebookRenderer.ts" &&
+        f !== "markdown-preview.ts" &&
         f !== "chat-worker.ts" &&
         f !== "training-studio-panel.ts" &&
         !f.startsWith("base-")
@@ -744,7 +745,36 @@ ${tailSlice}`;
     });
   }
 
-  const CORE_WASM_DESTS = new Set<string>();
+  // Build Markdown preview script as classic IIFE (VS Code injects markdown.previewScripts via classic <script>)
+  const markdownPreviewPath = path.join(ideDir, "webview", "markdown-preview.ts");
+  if (fs.existsSync(markdownPreviewPath)) {
+    await esbuild.build({
+      entryPoints: [markdownPreviewPath],
+      outfile: path.join(outDir, "dist", "markdown-preview.js"),
+      bundle: true,
+      splitting: false,
+      format: "iife",
+      platform: "browser",
+      target: "es2022",
+      minify: shouldMinify,
+      legalComments: "none",
+      sourcemap: shouldSourcemap,
+      define: {
+        "process.env": JSON.stringify({}),
+        "process.browser": "true",
+      },
+      logOverride: {
+        "duplicate-object-key": "silent",
+        "empty-import-meta": "silent",
+      },
+      banner: {
+        js: BROWSER_BUFFER_BANNER,
+      },
+      plugins: webviewPlugins,
+    });
+  }
+
+  const CORE_WASM_DESTS = new Set<string>(["server/dist/modelica.wasm", "server/dist/sysml2.wasm"]);
   const cryptoMod = "node" + ":crypto";
   const crypto = (await import(/* @vite-ignore */ cryptoMod)) as typeof CryptoTypes;
   const assetHashes: Record<string, string> = {};
@@ -810,6 +840,10 @@ ${tailSlice}`;
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.wasm"), "server/dist/sundials.wasm"],
     [path.join(repoRoot, "packages/simulate/src/wasm/sundials.js"), "server/dist/sundials.js"],
     [path.join(repoRoot, "languages/modelscript/assets/icon.svg"), "assets/modelscript/icon.svg"],
+    [
+      path.join(repoRoot, "languages/modelscript/assets/activitybar-icon.svg"),
+      "assets/modelscript/activitybar-icon.svg",
+    ],
     ...(bundleAllAssets
       ? ([
           [

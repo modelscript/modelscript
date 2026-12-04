@@ -19,6 +19,7 @@ export interface ReadmeFloatingBubbleProps {
   defaultExpanded?: boolean | undefined;
   rightOffset?: number | undefined;
   bottomOffset?: number | string | undefined;
+  onExpandedRightInsetChange?: ((insetPx: number) => void) | undefined;
   onOpenReadme: (fileName: string) => void;
   onStartTour?: (() => void) | undefined;
 }
@@ -132,6 +133,7 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
   defaultExpanded = true,
   rightOffset = 16,
   bottomOffset = 16,
+  onExpandedRightInsetChange,
   onOpenReadme,
   onStartTour,
 }) => {
@@ -147,8 +149,18 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
     setIsExpanded(defaultExpanded);
   }, [resetIdentity, defaultExpanded]);
 
-  if (!readme || isDismissed) return null;
-  if (activeFileName === readme.fileName || isReadmeFileName(activeFileName)) return null;
+  const isVisible = Boolean(
+    readme && !isDismissed && activeFileName !== readme.fileName && !isReadmeFileName(activeFileName),
+  );
+
+  useEffect(() => {
+    onExpandedRightInsetChange?.(isVisible && isExpanded ? 436 : 0);
+    return () => {
+      onExpandedRightInsetChange?.(0);
+    };
+  }, [isVisible, isExpanded, onExpandedRightInsetChange]);
+
+  if (!readme || !isVisible) return null;
 
   const isDark = colorMode === "dark";
   const baseName = readme.fileName.split("/").pop() || "README.md";
@@ -191,7 +203,7 @@ export const ReadmeFloatingBubble: React.FC<ReadmeFloatingBubbleProps> = ({
         position: "absolute",
         right: rightOffset,
         bottom: bottomOffset,
-        zIndex: 60,
+        zIndex: 35,
         width: isExpanded ? "min(420px, calc(100% - 24px))" : undefined,
         maxWidth: isExpanded ? "calc(100% - 24px)" : "min(340px, calc(100% - 24px))",
         borderRadius: 12,

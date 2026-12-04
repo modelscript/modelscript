@@ -30,12 +30,16 @@ import {
 } from "@modelscript/cad";
 import { BinOp, EqKind, ExprKind, UnaryOp } from "@modelscript/runtime";
 import { stripOuterDoubleQuotes } from "../flattener/expressions/cst-utils.js";
+import { resolveBuiltinModelicaResource } from "./robot-arm-meshes.js";
 
 export interface ProceduralMeshPayload {
   vertices: number[];
   normals: number[];
   indices: number[];
   color?: [number, number, number, number] | undefined;
+  material?: string | undefined;
+  metallic?: number | undefined;
+  roughness?: number | undefined;
 }
 
 export interface ExtractArenaVisualizersOptions {
@@ -978,21 +982,24 @@ class ArenaVisualizerInspector {
   public evalVarString(name: string, visited = new Set<string>()): string | null {
     if (visited.has(name)) return null;
     visited.add(name);
-
-    const varIdx = this.varByName.get(name);
-    if (varIdx !== undefined) {
-      const exprId = this.arena.getVarExpression?.(varIdx);
-      if (exprId !== undefined && exprId >= 0) {
-        const s = this.evalExprString(exprId, visited);
+    try {
+      const varIdx = this.varByName.get(name);
+      if (varIdx !== undefined) {
+        const exprId = this.arena.getVarExpression?.(varIdx);
+        if (exprId !== undefined && exprId >= 0) {
+          const s = this.evalExprString(exprId, visited);
+          if (s !== null) return s;
+        }
+      }
+      const eqRhs = this.eqRhsByVar.get(name);
+      if (eqRhs !== undefined && eqRhs >= 0) {
+        const s = this.evalExprString(eqRhs, visited);
         if (s !== null) return s;
       }
+      return null;
+    } finally {
+      visited.delete(name);
     }
-    const eqRhs = this.eqRhsByVar.get(name);
-    if (eqRhs !== undefined && eqRhs >= 0) {
-      const s = this.evalExprString(eqRhs, visited);
-      if (s !== null) return s;
-    }
-    return null;
   }
 
   public evalExprString(exprId: number, visited = new Set<string>()): string | null {
@@ -1019,23 +1026,26 @@ class ArenaVisualizerInspector {
   public evalVarBool(name: string, fallback = false, visited = new Set<string>()): boolean {
     if (visited.has(name)) return fallback;
     visited.add(name);
-
-    const varIdx = this.varByName.get(name);
-    if (varIdx !== undefined) {
-      const exprId = this.arena.getVarExpression?.(varIdx);
-      if (exprId !== undefined && exprId >= 0) {
-        const b = this.evalExprBool(exprId, visited);
+    try {
+      const varIdx = this.varByName.get(name);
+      if (varIdx !== undefined) {
+        const exprId = this.arena.getVarExpression?.(varIdx);
+        if (exprId !== undefined && exprId >= 0) {
+          const b = this.evalExprBool(exprId, visited);
+          if (b !== null) return b;
+        }
+        const startVal = this.arena.getVarStartValue?.(varIdx);
+        if (startVal !== undefined && startVal !== 0) return true;
+      }
+      const eqRhs = this.eqRhsByVar.get(name);
+      if (eqRhs !== undefined && eqRhs >= 0) {
+        const b = this.evalExprBool(eqRhs, visited);
         if (b !== null) return b;
       }
-      const startVal = this.arena.getVarStartValue?.(varIdx);
-      if (startVal !== undefined && startVal !== 0) return true;
+      return fallback;
+    } finally {
+      visited.delete(name);
     }
-    const eqRhs = this.eqRhsByVar.get(name);
-    if (eqRhs !== undefined && eqRhs >= 0) {
-      const b = this.evalExprBool(eqRhs, visited);
-      if (b !== null) return b;
-    }
-    return fallback;
   }
 
   public evalExprBool(exprId: number, visited = new Set<string>()): boolean | null {
@@ -1093,64 +1103,67 @@ class ArenaVisualizerInspector {
   public tryEvalVarNum(name: string, visited = new Set<string>()): number | null {
     if (visited.has(name)) return null;
     visited.add(name);
+    try {
+      const varIdx = this.varByName.get(name);
+      if (varIdx !== undefined) {
+        const exprId = this.arena.getVarExpression?.(varIdx);
+        if (exprId !== undefined && exprId >= 0) {
+          const val = this.evalExprNum(exprId, visited);
+          if (val !== null && Number.isFinite(val)) return val;
+        }
+        const startExprId = this.arena.getVarAttrExprId?.(varIdx, "start");
+        if (startExprId !== undefined && startExprId >= 0) {
+          const val = this.evalExprNum(startExprId, visited);
+          if (val !== null && Number.isFinite(val)) return val;
+        }
+      }
 
-    const varIdx = this.varByName.get(name);
-    if (varIdx !== undefined) {
-      const exprId = this.arena.getVarExpression?.(varIdx);
-      if (exprId !== undefined && exprId >= 0) {
-        const val = this.evalExprNum(exprId, visited);
+      const eqRhs = this.eqRhsByVar.get(name);
+      if (eqRhs !== undefined && eqRhs >= 0) {
+        const val = this.evalExprNum(eqRhs, visited);
         if (val !== null && Number.isFinite(val)) return val;
       }
-    }
 
-    const eqRhs = this.eqRhsByVar.get(name);
-    if (eqRhs !== undefined && eqRhs >= 0) {
-      const val = this.evalExprNum(eqRhs, visited);
-      if (val !== null && Number.isFinite(val)) return val;
-    }
-
-    // Check unsubscripted array binding if name is e.g. `vis.lengthDirection[1]` or `vis.R_T[1,1]`
-    const bracketIdx = name.indexOf("[");
-    if (bracketIdx > 0 && name.endsWith("]")) {
-      const baseName = name.slice(0, bracketIdx);
-      const subStr = name.slice(bracketIdx + 1, -1);
-      const subIndices = subStr.split(",").map((s) => parseInt(s.trim(), 10));
-      if (subIndices.length >= 1 && subIndices.every((idx) => !isNaN(idx))) {
-        const baseIdx = this.varByName.get(baseName);
-        let currExpr = baseIdx !== undefined ? this.arena.getVarExpression?.(baseIdx) : undefined;
-        if (currExpr === undefined || currExpr < 0) {
-          currExpr = this.eqRhsByVar.get(baseName);
-        }
-        if (currExpr !== undefined && currExpr >= 0) {
-          for (const subIdx of subIndices) {
-            const nextExpr = this.getArrayElementExpr(currExpr, subIdx - 1);
-            if (nextExpr === null) {
-              currExpr = undefined;
-              break;
-            }
-            currExpr = nextExpr;
+      // Check unsubscripted array binding if name is e.g. `vis.lengthDirection[1]` or `vis.R_T[1,1]`
+      const bracketIdx = name.indexOf("[");
+      if (bracketIdx > 0 && name.endsWith("]")) {
+        const baseName = name.slice(0, bracketIdx);
+        const subStr = name.slice(bracketIdx + 1, -1);
+        const subIndices = subStr.split(",").map((s) => parseInt(s.trim(), 10));
+        if (subIndices.length >= 1 && subIndices.every((idx) => !isNaN(idx))) {
+          const baseIdx = this.varByName.get(baseName);
+          let currExpr = baseIdx !== undefined ? this.arena.getVarExpression?.(baseIdx) : undefined;
+          if (currExpr === undefined || currExpr < 0) {
+            currExpr = this.eqRhsByVar.get(baseName);
           }
           if (currExpr !== undefined && currExpr >= 0) {
-            const val = this.evalExprNum(currExpr, visited);
-            if (val !== null && Number.isFinite(val)) return val;
+            for (const subIdx of subIndices) {
+              const nextExpr = this.getArrayElementExpr(currExpr, subIdx - 1);
+              if (nextExpr === null) {
+                currExpr = undefined;
+                break;
+              }
+              currExpr = nextExpr;
+            }
+            if (currExpr !== undefined && currExpr >= 0) {
+              const val = this.evalExprNum(currExpr, visited);
+              if (val !== null && Number.isFinite(val)) return val;
+            }
           }
         }
       }
-    }
 
-    if (varIdx !== undefined) {
-      const startExprId = this.arena.getVarAttrExprId?.(varIdx, "start");
-      if (startExprId !== undefined && startExprId >= 0) {
-        const val = this.evalExprNum(startExprId, visited);
-        if (val !== null && Number.isFinite(val)) return val;
+      if (varIdx !== undefined) {
+        const startVal = this.arena.getVarStartValue?.(varIdx);
+        if (startVal !== undefined && Number.isFinite(startVal)) {
+          return startVal;
+        }
       }
-      const startVal = this.arena.getVarStartValue?.(varIdx);
-      if (startVal !== undefined && Number.isFinite(startVal)) {
-        return startVal;
-      }
-    }
 
-    return null;
+      return null;
+    } finally {
+      visited.delete(name);
+    }
   }
 
   private getArrayElementExpr(exprId: number, zeroBasedIdx: number): number | null {
@@ -1329,33 +1342,54 @@ class ArenaVisualizerInspector {
   }
 }
 
-function resolveExternalCadMesh(
+export function resolveExternalCadMesh(
   uri: string,
   rgba: [number, number, number, number],
   resolveResource?: (uri: string) => string | Uint8Array | undefined,
 ): { proceduralMesh: ProceduralMeshPayload; unresolvedExternalUri?: string | undefined } {
   const cleanPath = (uri.trim().toLowerCase().split(/[?#]/)[0] ?? "").trim();
-  if (resolveResource) {
+  const externalResource = resolveResource ? resolveResource(uri) : undefined;
+  const builtinResource = externalResource === undefined ? resolveBuiltinModelicaResource(uri) : undefined;
+  const resource = externalResource ?? builtinResource;
+  if (resource !== undefined && (typeof resource === "string" ? resource.length > 0 : resource.byteLength > 0)) {
     try {
-      const resource = resolveResource(uri);
-      if (resource !== undefined && (typeof resource === "string" ? resource.length > 0 : resource.byteLength > 0)) {
-        let loaded: LoadedMeshBuffers | undefined;
-        if (cleanPath.endsWith(".stl")) {
-          loaded = parseStlMesh(resource);
-        } else if (cleanPath.endsWith(".obj")) {
-          const objText = typeof resource === "string" ? resource : new TextDecoder().decode(resource);
-          loaded = parseObjMesh(objText);
+      let loaded: LoadedMeshBuffers | undefined;
+      if (cleanPath.endsWith(".stl")) {
+        loaded = parseStlMesh(resource);
+      } else if (cleanPath.endsWith(".obj")) {
+        const objText = typeof resource === "string" ? resource : new TextDecoder().decode(resource);
+        loaded = parseObjMesh(objText);
+      }
+      if (loaded && loaded.vertices.length >= 9) {
+        let materialHint: string | undefined;
+        let metallicHint: number | undefined;
+        let roughnessHint: number | undefined;
+        if (builtinResource !== undefined) {
+          if (cleanPath.endsWith("/soda_can.obj")) {
+            materialHint = "anodized-aluminum";
+          } else if (cleanPath.endsWith("/packing_box.obj")) {
+            metallicHint = 0.0;
+            roughnessHint = 0.9;
+          } else if (cleanPath.endsWith("/conveyor.obj")) {
+            materialHint = "stainless-steel";
+          } else if (cleanPath.endsWith("/conveyor_belt.obj") || cleanPath.endsWith("/packing_stand.obj")) {
+            materialHint = "elastomer-rubber";
+          } else {
+            const lum = 0.2126 * rgba[0] + 0.7152 * rgba[1] + 0.0722 * rgba[2];
+            materialHint = lum > 0.2 ? "safety-orange-accent" : "elastomer-rubber";
+          }
         }
-        if (loaded && loaded.vertices.length >= 9) {
-          return {
-            proceduralMesh: {
-              vertices: Array.from(loaded.vertices),
-              normals: Array.from(loaded.normals),
-              indices: Array.from(loaded.indices),
-              color: rgba,
-            },
-          };
-        }
+        return {
+          proceduralMesh: {
+            vertices: Array.from(loaded.vertices),
+            normals: Array.from(loaded.normals),
+            indices: Array.from(loaded.indices),
+            color: rgba,
+            ...(materialHint ? { material: materialHint } : {}),
+            ...(metallicHint !== undefined ? { metallic: metallicHint } : {}),
+            ...(roughnessHint !== undefined ? { roughness: roughnessHint } : {}),
+          },
+        };
       }
     } catch {
       // Fall through to descriptive translucent placeholder when external resource parsing fails.
@@ -1492,6 +1526,7 @@ export function extractArenaVisualizers(
     const isExternalUri =
       lowerShapeType.startsWith("modelica://") ||
       lowerShapeType.startsWith("file://") ||
+      lowerShapeType.startsWith("memfs://") ||
       lowerShapeType.startsWith("http://") ||
       lowerShapeType.startsWith("https://") ||
       lowerShapeType.endsWith(".stl") ||

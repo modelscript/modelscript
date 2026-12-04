@@ -1,6 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { useData } from "vitepress";
 import { computed, ref, watch } from "vue";
 import benchmarksData from "../data/benchmarks.generated.json";
 import { isBenchmarksEnabled } from "../data/feature-flags";
@@ -11,12 +10,11 @@ import mcpToolsData from "../data/mcp-tools.generated.json";
 import { buildEditorHref, useWorkbenchUrls } from "../util/network";
 import { loadLanguageExample, type LanguageExampleItem } from "../util/example-loader";
 import MsIcon from "./MsIcon.vue";
-import DocsWorkbenchBlock from "./DocsWorkbenchBlock.vue";
+import VerificationEditorStage from "./VerificationEditorStage.vue";
 
 const props = defineProps<{ slug: string }>();
 
 const { editorUrl } = useWorkbenchUrls();
-const { isDark } = useData();
 
 type IndustryExampleItem = LanguageExampleItem;
 
@@ -79,8 +77,6 @@ const MCP_BY_NAME: Record<string, McpToolMeta> = Object.fromEntries(
 
 const activeTrackId = ref<string>("all");
 const activeExampleIdx = ref<number>(0);
-const workbenchView = ref<"split" | "code" | "diagram">("split");
-const copiedExample = ref<boolean>(false);
 const copiedCli = ref<boolean>(false);
 
 watch(
@@ -88,8 +84,6 @@ watch(
   () => {
     activeTrackId.value = "all";
     activeExampleIdx.value = 0;
-    workbenchView.value = "split";
-    copiedExample.value = false;
     copiedCli.value = false;
   },
 );
@@ -145,13 +139,13 @@ const activeExample = computed<IndustryExampleItem | undefined>(() => {
   return industryExamples.value[activeExampleIdx.value] ?? industryExamples.value[0];
 });
 
-const activeCodeLines = computed<string[]>(() => {
-  return activeExample.value ? activeExample.value.code.split("\n") : [];
-});
-
-const activeExampleSvg = computed<string>(() => {
-  if (!activeExample.value) return "";
-  return isDark.value ? activeExample.value.svgDark : activeExample.value.svgLight;
+const activeExampleSlug = computed<string>(() => {
+  return (
+    activeExample.value?.slug ??
+    industry.value?.featuredExamples?.[activeExampleIdx.value] ??
+    industry.value?.featuredExamples?.[0] ??
+    ""
+  );
 });
 
 function editorHrefFor(ex: IndustryExampleItem | undefined): string {
@@ -236,21 +230,14 @@ function formatThreshold(metricTarget: string, threshold: number): string {
   return `${label} < ${threshold}`;
 }
 
-async function copyText(text: string, which: "cli" | "example") {
+async function copyText(text: string) {
   if (typeof navigator === "undefined" || !navigator.clipboard) return;
   try {
     await navigator.clipboard.writeText(text);
-    if (which === "cli") {
-      copiedCli.value = true;
-      setTimeout(() => {
-        copiedCli.value = false;
-      }, 1800);
-    } else {
-      copiedExample.value = true;
-      setTimeout(() => {
-        copiedExample.value = false;
-      }, 1800);
-    }
+    copiedCli.value = true;
+    setTimeout(() => {
+      copiedCli.value = false;
+    }, 1800);
   } catch {
     /* ignore clipboard permission errors */
   }
@@ -311,7 +298,7 @@ async function copyText(text: string, which: "cli" | "example") {
               type="button"
               class="term-copy"
               :aria-label="copiedCli ? 'CLI commands copied' : 'Copy CLI commands'"
-              @click="copyText(industry.cli.join('\n'), 'cli')"
+              @click="copyText(industry.cli.join('\n'))"
             >
               <MsIcon :name="copiedCli ? 'check' : 'copy'" :size="12" />
               <span>{{ copiedCli ? "Copied" : "Copy" }}</span>
@@ -326,41 +313,26 @@ async function copyText(text: string, which: "cli" | "example") {
     </section>
 
     <!-- Interactive Model & Schematic Workbench -->
-    <section v-if="industryExamples.length && activeExample" class="ms-section">
+    <section v-if="activeExampleSlug" class="ms-section">
       <div class="ms-container">
         <header class="ms-section-head">
-          <span class="ms-eyebrow">Interactive Workbench</span>
-          <h2 class="ms-h2">Inspect live {{ industry.name.toLowerCase() }} models &amp; schematics</h2>
+          <span class="ms-eyebrow">Interactive Verification Editor</span>
+          <h2 class="ms-h2">Verify live {{ industry.name.toLowerCase() }} models in your browser</h2>
           <p class="ms-lead">
-            Pre-rendered from the same parser, diagram layout engine, and ModelScript WebAssembly runtime used in
-            production.
+            Powered by the same WebAssembly GLR parser, structural linter, diagram layout engine, and solver runtime
+            used in production. Click the preview below to launch the live editor.
           </p>
         </header>
 
-        <DocsWorkbenchBlock
-          :code="activeExample.code"
-          :dialect="activeExample.slug"
-          :filename="activeExample.filename"
-          :title="activeExample.title"
-          :description="activeExample.description"
-          :highlighted-lines="activeExample.highlightedLines"
-          :permalink-token="activeExample.permalinkToken"
-          :preview-svg-dark="activeExample.svgDark"
-          :preview-svg-light="activeExample.svgLight"
-          :preview-view-label="activeExample.viewLabel"
-          :editor-key="`ind-${industry.slug}-${activeExample.slug}`"
-          badge="Interactive Workbench"
-          height="560px"
-          initial-view="split"
+        <VerificationEditorStage
+          :language-slug="activeExampleSlug"
+          :example="activeExample"
+          :domain-label="industry.name"
+          :reset-key="industry.slug"
+          card-class="ind-editor-card"
         >
-          <template #header-actions>
-            <a :href="`/languages/${activeExample.slug}`" class="wb-lang-link">
-              {{ activeExample.name }} docs <MsIcon name="arrowRight" :size="12" />
-            </a>
-          </template>
-
-          <template #sub-toolbar>
-            <div class="wb-topbar">
+          <template #before-stage>
+            <div v-if="industryExamples.length" class="wb-topbar">
               <div class="wb-model-tabs" role="tablist" aria-label="Featured domain models">
                 <button
                   v-for="(ex, idx) in industryExamples"
@@ -376,9 +348,12 @@ async function copyText(text: string, which: "cli" | "example") {
                   <span class="wb-model-name">{{ ex.name }}</span>
                 </button>
               </div>
+              <a v-if="activeExample" :href="`/languages/${activeExample.slug}`" class="wb-lang-link">
+                {{ activeExample.name }} docs <MsIcon name="arrowRight" :size="12" />
+              </a>
             </div>
           </template>
-        </DocsWorkbenchBlock>
+        </VerificationEditorStage>
       </div>
     </section>
 
@@ -1316,9 +1291,7 @@ async function copyText(text: string, which: "cli" | "example") {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
-  background: var(--vp-c-bg-soft);
-  border-bottom: 1px solid var(--vp-c-divider);
+  margin-bottom: 14px;
 }
 
 .wb-model-tabs {
@@ -1336,8 +1309,8 @@ async function copyText(text: string, which: "cli" | "example") {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--vp-c-text-2);
-  background: transparent;
-  border: 1px solid transparent;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
   cursor: pointer;
   transition: all 0.18s ease;
 }

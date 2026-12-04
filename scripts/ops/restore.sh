@@ -58,6 +58,17 @@ ACTION="${ACTION:-list}"
 
 cd "${TARGET_DIR}"
 
+DEPLOY_PROFILE="${DEPLOY_PROFILE:-flagship,historian}"
+PROFILE_ARGS=()
+IFS=',' read -ra _RESTORE_PROFILES <<< "${DEPLOY_PROFILE}"
+for _p in "${_RESTORE_PROFILES[@]}"; do
+  _p="${_p#"${_p%%[![:space:]]*}"}"
+  _p="${_p%"${_p##*[![:space:]]}"}"
+  if [ -n "${_p}" ]; then
+    PROFILE_ARGS+=(--profile "${_p}")
+  fi
+done
+
 if [ "${TIMESCALE_MODE}" = "false" ] && { [ "${ACTION}" = "list" ] || [ "${ACTION}" = "--list" ] || [ "${ACTION}" = "-l" ]; }; then
   echo "================================================================================"
   echo " ModelScript Production Database Snapshots (${BACKUP_DIR})"
@@ -165,39 +176,39 @@ if [ -f "${BACKUP_SCRIPT}" ]; then
 fi
 
 if [ "${TIMESCALE_MODE}" = "true" ]; then
-  if ! ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^timescaledb$"; then
+  if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^timescaledb$"; then
     echo "ERROR: timescaledb service is not running. Start the historian profile before restoring TimescaleDB." >&2
     exit 1
   fi
 
   API_WAS_RUNNING=false
-  if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^api$"; then
+  if ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^api$"; then
     API_WAS_RUNNING=true
     echo "    [2/5] Pausing API service before TimescaleDB restore..."
-    ${COMPOSE_CMD} stop api || true
+    ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" stop api || true
   else
     echo "    [2/5] API service not running; proceeding directly with TimescaleDB restore..."
   fi
 
   echo "    [3/5] Preparing target TimescaleDB database (timescaledb_pre_restore)..."
-  if ! ${COMPOSE_CMD} exec -T timescaledb sh -c \
+  if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T timescaledb sh -c \
     'PGPASSWORD="${POSTGRES_PASSWORD:-}" psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-modelscript}" -d postgres -c "DROP DATABASE IF EXISTS \"${POSTGRES_DB:-modelscript_historian}\";" -c "CREATE DATABASE \"${POSTGRES_DB:-modelscript_historian}\";"' ; then
     echo "ERROR: Failed to recreate TimescaleDB database for restore." >&2
     exit 1
   fi
-  if ! ${COMPOSE_CMD} exec -T timescaledb sh -c \
+  if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T timescaledb sh -c \
     'PGPASSWORD="${POSTGRES_PASSWORD:-}" psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-modelscript}" -d "${POSTGRES_DB:-modelscript_historian}" -c "CREATE EXTENSION IF NOT EXISTS timescaledb; SELECT timescaledb_pre_restore();"' ; then
     echo "ERROR: Failed to run timescaledb_pre_restore()." >&2
     exit 1
   fi
 
   echo "    [4/5] Streaming compressed SQL dump into TimescaleDB..."
-  if ! gunzip -c "${TARGET_FILE}" | ${COMPOSE_CMD} exec -T timescaledb sh -c \
+  if ! gunzip -c "${TARGET_FILE}" | ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T timescaledb sh -c \
     'PGPASSWORD="${POSTGRES_PASSWORD:-}" psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-modelscript}" -d "${POSTGRES_DB:-modelscript_historian}"' ; then
     echo "ERROR: TimescaleDB SQL restore failed." >&2
     exit 1
   fi
-  if ! ${COMPOSE_CMD} exec -T timescaledb sh -c \
+  if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T timescaledb sh -c \
     'PGPASSWORD="${POSTGRES_PASSWORD:-}" psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-modelscript}" -d "${POSTGRES_DB:-modelscript_historian}" -c "SELECT timescaledb_post_restore();"' ; then
     echo "ERROR: Failed to run timescaledb_post_restore()." >&2
     exit 1
@@ -205,7 +216,7 @@ if [ "${TIMESCALE_MODE}" = "true" ]; then
 
   if [ "${API_WAS_RUNNING}" = "true" ]; then
     echo "    [5/5] Restarting API service and checking health..."
-    ${COMPOSE_CMD} up -d --wait api
+    ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" up -d --wait api
   else
     echo "    [5/5] TimescaleDB restore complete (API was stopped prior to restore)."
     echo "================================================================================"
@@ -217,7 +228,7 @@ if [ "${TIMESCALE_MODE}" = "true" ]; then
 else
   # Step 2: Stop API service gracefully to ensure no concurrent writes
   echo "    [2/5] Pausing API service for atomic database replacement..."
-  ${COMPOSE_CMD} stop api || true
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" stop api || true
 
   # Step 3: Locate active volume mount
   echo "    [3/5] Locating api-data volume mount..."
@@ -232,17 +243,24 @@ else
     exit 1
   fi
 
-  # Step 4: Atomically restore database file and clear stale WAL/SHM locks
+  # Step 4: Atomically restore database file (and cold WAL if present; otherwise clear stale WAL/SHM)
   echo "    [4/5] Restoring database to ${VOLUME_PATH}/modelscript.db..."
   cp -p "${TARGET_FILE}" "${VOLUME_PATH}/modelscript.db"
-  # Remove stale write-ahead log & shared memory files so SQLite re-opens cleanly
-  rm -f "${VOLUME_PATH}/modelscript.db-wal" "${VOLUME_PATH}/modelscript.db-shm"
+  rm -f "${VOLUME_PATH}/modelscript.db-shm"
+  if [ -f "${TARGET_FILE}-wal" ]; then
+    echo "    Restoring accompanying cold-backup WAL file..."
+    cp -p "${TARGET_FILE}-wal" "${VOLUME_PATH}/modelscript.db-wal"
+    chmod 600 "${VOLUME_PATH}/modelscript.db-wal"
+    chown 1000:1000 "${VOLUME_PATH}/modelscript.db-wal" 2>/dev/null || true
+  else
+    rm -f "${VOLUME_PATH}/modelscript.db-wal"
+  fi
   chmod 600 "${VOLUME_PATH}/modelscript.db"
   chown 1000:1000 "${VOLUME_PATH}/modelscript.db" 2>/dev/null || true
 
   # Step 5: Restart API service and verify health
   echo "    [5/5] Restarting API service and checking health..."
-  ${COMPOSE_CMD} up -d --wait api
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" up -d --wait api
 fi
 
 HEALTHY=false

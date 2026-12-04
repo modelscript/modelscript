@@ -65,10 +65,17 @@ describe("Workspace Language Discovery & Extension Generator", () => {
       publisher: "modelscript",
     }) as any;
 
-    // 1. Never hijack .ts (TypeScript)
+    // 1. Never hijack built-in VS Code extensions (.json, .xml, .yaml, .yml, .txt, .ts, .js, .py)
+    const reservedExts = [".json", ".xml", ".yaml", ".yml", ".txt", ".ts", ".js", ".py"];
     for (const lang of pkg.contributes.languages) {
-      assert.ok(!lang.extensions.includes(".ts"), `Language '${lang.id}' must not claim TypeScript extension '.ts'`);
+      for (const ext of reservedExts) {
+        assert.ok(!lang.extensions.includes(ext), `Language '${lang.id}' must not claim built-in extension '${ext}'`);
+      }
     }
+
+    const gcodeEditor = pkg.contributes.customEditors.find((ce: any) => ce.viewType === "modelscript.gcodeViewer");
+    assert.ok(gcodeEditor, "Should contribute modelscript.gcodeViewer");
+    assert.strictEqual(gcodeEditor.priority, "option", "gcodeViewer should not override *.nc by default");
 
     // 2. Submenu for overflow editor title actions exists
     assert.ok(
@@ -105,6 +112,24 @@ describe("Workspace Language Discovery & Extension Generator", () => {
     assert.ok(
       langProps["modelscript.languages.touchstone.enabled"].markdownDescription.includes("🟡 Beta"),
       "Touchstone (alpha package tier) should be labeled 🟡 Beta",
+    );
+
+    const cloudSection = configSections.find((s: any) => s.title?.includes("Cloud"));
+    assert.ok(cloudSection, "Should include Cloud, Registry & AI configuration section");
+    assert.ok(
+      !String(cloudSection.properties["modelscript.apiUrl"].default).includes("localhost"),
+      "modelscript.apiUrl default must not point to localhost",
+    );
+    assert.ok(
+      !String(cloudSection.properties["modelscript.collab.signalingUrl"].default).includes("localhost"),
+      "modelscript.collab.signalingUrl default must not point to localhost",
+    );
+
+    assert.ok(
+      Array.isArray(pkg.contributes.languageModelTools) &&
+        pkg.contributes.languageModelTools.length > 0 &&
+        pkg.contributes.languageModelTools.length <= 128,
+      `languageModelTools (${pkg.contributes.languageModelTools?.length}) must stay within Copilot Chat's 128-tool cap`,
     );
   });
 

@@ -97,6 +97,7 @@ function NumericParameterRow({
   onUpdateEnsembleParam?: ((patch: Partial<EnsembleParameterSpec>) => void) | undefined;
 }) {
   const [editValue, setEditValue] = useState(String(currentValue));
+  const [isFocused, setIsFocused] = useState(false);
 
   // Sync local edit value when external value changes (e.g. after reset)
   const prevValueRef = useRef(currentValue);
@@ -131,6 +132,38 @@ function NumericParameterRow({
     }
   }, [onToggleEnsembleParam, isLegacySweeping, info.name, currentValue, onSweepChange]);
 
+  const sweepToggleButton =
+    onToggleEnsembleParam || onSweepChange ? (
+      <button
+        type="button"
+        aria-label="Toggle Sweep"
+        aria-pressed={isSweeping}
+        title={isSweeping ? "Remove from ensemble / sweep" : "Add to Sweep / Monte Carlo / Formal Set"}
+        onClick={toggleSweep}
+        style={{
+          width: 24,
+          height: 24,
+          padding: 0,
+          borderRadius: 6,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+          cursor: "pointer",
+          border: isSweeping
+            ? "1px solid var(--fgColor-accent, var(--ms-brand, #0969da))"
+            : "1px solid var(--borderColor-muted, rgba(128,128,128,0.22))",
+          background: isSweeping
+            ? "color-mix(in srgb, var(--fgColor-accent, var(--ms-brand, #0969da)) 12%, transparent)"
+            : "transparent",
+          color: isSweeping ? "var(--fgColor-accent, var(--ms-brand, #0969da))" : "var(--fgColor-muted, #656d76)",
+          transition: "background-color 120ms ease, border-color 120ms ease, color 120ms ease",
+        }}
+      >
+        <VersionsIcon size={12} />
+      </button>
+    ) : null;
+
   return (
     <div
       style={{
@@ -143,38 +176,148 @@ function NumericParameterRow({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 4,
+          justifyContent: "space-between",
+          gap: 6,
           width: isSweeping ? "100%" : undefined,
           flex: isSweeping ? undefined : 1,
           minWidth: 0,
         }}
       >
-        <ResetButton visible={isOverridden && !isSweeping} name={info.name} onReset={onReset} />
-        <span style={labelStyle(isOverridden || isSweeping)} title={info.name}>
-          {info.name}
-        </span>
-        {(onToggleEnsembleParam || onSweepChange) && (
-          <IconButton
-            icon={VersionsIcon}
-            aria-label="Toggle Sweep"
-            title={isSweeping ? "Remove from ensemble / sweep" : "Add to Sweep / Monte Carlo / Formal Set"}
-            size="small"
-            variant="invisible"
-            onClick={toggleSweep}
-            style={{
-              color: isSweeping ? "var(--fgColor-accent, var(--ms-brand))" : "var(--fgColor-muted, #656d76)",
-              width: 24,
-              height: 24,
-              padding: 0,
-              flexShrink: 0,
-            }}
-          />
-        )}
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flex: 1, minWidth: 0 }}>
+          <ResetButton visible={isOverridden && !isSweeping} name={info.name} onReset={onReset} />
+          <span style={labelStyle(isOverridden || isSweeping)} title={info.name}>
+            {info.name}
+          </span>
+        </div>
+        {isSweeping && sweepToggleButton}
       </div>
       {isEnsembleActive && ensembleParam ? (
-        ensembleMode === "monte-carlo" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", paddingTop: 3 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 4 }}>
+        <div
+          style={{
+            marginTop: 5,
+            padding: "7px 8px",
+            borderRadius: 6,
+            background: "var(--bgColor-muted, rgba(128,128,128,0.06))",
+            border: "1px solid var(--borderColor-muted, rgba(128,128,128,0.18))",
+          }}
+        >
+          {ensembleMode === "monte-carlo" ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 4 }}>
+                <label
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    fontSize: 10,
+                    color: "var(--fgColor-muted, #656d76)",
+                    minWidth: 0,
+                  }}
+                >
+                  <span>Min</span>
+                  <TextInput
+                    size="small"
+                    block
+                    aria-label={`${info.name} MC Min`}
+                    value={String(ensembleParam.min ?? 0)}
+                    onChange={(e) => onUpdateEnsembleParam?.({ min: parseFloat(e.target.value) || 0 })}
+                    style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
+                  />
+                </label>
+                <label
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    fontSize: 10,
+                    color: "var(--fgColor-muted, #656d76)",
+                    minWidth: 0,
+                  }}
+                >
+                  <span>Max</span>
+                  <TextInput
+                    size="small"
+                    block
+                    aria-label={`${info.name} MC Max`}
+                    value={String(ensembleParam.max ?? 1)}
+                    onChange={(e) => onUpdateEnsembleParam?.({ max: parseFloat(e.target.value) || 0 })}
+                    style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
+                  />
+                </label>
+              </div>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
+                  fontSize: 10,
+                  color: "var(--fgColor-muted, #656d76)",
+                }}
+              >
+                <span>Distribution</span>
+                <div
+                  style={{
+                    position: "relative",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    width: "58%",
+                    minWidth: 0,
+                  }}
+                >
+                  <select
+                    aria-label={`${info.name} MC Distribution`}
+                    value={ensembleParam.distribution ?? "uniform"}
+                    onChange={(e) => onUpdateEnsembleParam?.({ distribution: e.target.value as EnsembleDistribution })}
+                    style={{
+                      appearance: "none",
+                      WebkitAppearance: "none",
+                      MozAppearance: "none",
+                      width: "100%",
+                      minWidth: 0,
+                      height: 22,
+                      fontSize: 10.5,
+                      borderRadius: 4,
+                      border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
+                      background: "var(--bgColor-default, transparent)",
+                      color: "inherit",
+                      padding: "0 20px 0 6px",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <option value="uniform">Uniform</option>
+                    <option value="normal">Normal</option>
+                    <option value="log-uniform">Log-Uniform</option>
+                    <option value="triangular">Triangular</option>
+                  </select>
+                  <svg
+                    width="10"
+                    height="10"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    aria-hidden="true"
+                    style={{ position: "absolute", right: 6, pointerEvents: "none", opacity: 0.65 }}
+                  >
+                    <path
+                      d="M4 6L8 10L12 6"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </div>
+              </label>
+            </div>
+          ) : ensembleMode === "reachability" ? (
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
+                gap: 6,
+                width: "100%",
+              }}
+            >
               <label
                 style={{
                   display: "flex",
@@ -185,13 +328,13 @@ function NumericParameterRow({
                   minWidth: 0,
                 }}
               >
-                <span>Min</span>
+                <span>Center</span>
                 <TextInput
                   size="small"
                   block
-                  aria-label={`${info.name} MC Min`}
-                  value={String(ensembleParam.min ?? 0)}
-                  onChange={(e) => onUpdateEnsembleParam?.({ min: parseFloat(e.target.value) || 0 })}
+                  aria-label={`${info.name} Set Center`}
+                  value={String(ensembleParam.center ?? currentValue)}
+                  onChange={(e) => onUpdateEnsembleParam?.({ center: parseFloat(e.target.value) || 0 })}
                   style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
                 />
               </label>
@@ -205,175 +348,95 @@ function NumericParameterRow({
                   minWidth: 0,
                 }}
               >
-                <span>Max</span>
+                <span>± Radius</span>
                 <TextInput
                   size="small"
                   block
-                  aria-label={`${info.name} MC Max`}
-                  value={String(ensembleParam.max ?? 1)}
-                  onChange={(e) => onUpdateEnsembleParam?.({ max: parseFloat(e.target.value) || 0 })}
+                  aria-label={`${info.name} Set Radius`}
+                  value={String(ensembleParam.radius ?? 0.1)}
+                  onChange={(e) => onUpdateEnsembleParam?.({ radius: Math.abs(parseFloat(e.target.value) || 0) })}
                   style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
                 />
               </label>
             </div>
-            <label
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-                fontSize: 10,
-                color: "var(--fgColor-muted, #656d76)",
-              }}
-            >
-              <span>Distribution</span>
-              <select
-                aria-label={`${info.name} MC Distribution`}
-                value={ensembleParam.distribution ?? "uniform"}
-                onChange={(e) => onUpdateEnsembleParam?.({ distribution: e.target.value as EnsembleDistribution })}
-                style={{
-                  width: "58%",
-                  minWidth: 0,
-                  height: 22,
-                  fontSize: 10.5,
-                  borderRadius: 4,
-                  border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                  background: "var(--bgColor-default, transparent)",
-                  color: "inherit",
-                  padding: "0 4px",
-                }}
-              >
-                <option value="uniform">Uniform</option>
-                <option value="normal">Normal</option>
-                <option value="log-uniform">Log-Uniform</option>
-                <option value="triangular">Triangular</option>
-              </select>
-            </label>
-          </div>
-        ) : ensembleMode === "reachability" ? (
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
-              gap: 4,
-              width: "100%",
-              paddingTop: 3,
-            }}
-          >
-            <label
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 1,
-                fontSize: 10,
-                color: "var(--fgColor-muted, #656d76)",
-                minWidth: 0,
-              }}
-            >
-              <span>Center</span>
-              <TextInput
-                size="small"
-                block
-                aria-label={`${info.name} Set Center`}
-                value={String(ensembleParam.center ?? currentValue)}
-                onChange={(e) => onUpdateEnsembleParam?.({ center: parseFloat(e.target.value) || 0 })}
-                style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
-              />
-            </label>
-            <label
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 1,
-                fontSize: 10,
-                color: "var(--fgColor-muted, #656d76)",
-                minWidth: 0,
-              }}
-            >
-              <span>± Radius</span>
-              <TextInput
-                size="small"
-                block
-                aria-label={`${info.name} Set Radius`}
-                value={String(ensembleParam.radius ?? 0.1)}
-                onChange={(e) => onUpdateEnsembleParam?.({ radius: Math.abs(parseFloat(e.target.value) || 0) })}
-                style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
-              />
-            </label>
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 4, width: "100%", paddingTop: 3 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 4 }}>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, width: "100%" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 6 }}>
+                <label
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    fontSize: 10,
+                    color: "var(--fgColor-muted, #656d76)",
+                    minWidth: 0,
+                  }}
+                >
+                  <span>Start</span>
+                  <TextInput
+                    size="small"
+                    block
+                    aria-label={`${info.name} Sweep Start`}
+                    value={String(ensembleParam.start ?? currentValue)}
+                    onChange={(e) => onUpdateEnsembleParam?.({ start: parseFloat(e.target.value) || 0 })}
+                    style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
+                  />
+                </label>
+                <label
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 1,
+                    fontSize: 10,
+                    color: "var(--fgColor-muted, #656d76)",
+                    minWidth: 0,
+                  }}
+                >
+                  <span>End</span>
+                  <TextInput
+                    size="small"
+                    block
+                    aria-label={`${info.name} Sweep End`}
+                    value={String(ensembleParam.end ?? currentValue * 2)}
+                    onChange={(e) => onUpdateEnsembleParam?.({ end: parseFloat(e.target.value) || 0 })}
+                    style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
+                  />
+                </label>
+              </div>
               <label
                 style={{
                   display: "flex",
-                  flexDirection: "column",
-                  gap: 1,
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 6,
                   fontSize: 10,
                   color: "var(--fgColor-muted, #656d76)",
-                  minWidth: 0,
                 }}
               >
-                <span>Start</span>
+                <span>Steps</span>
                 <TextInput
                   size="small"
-                  block
-                  aria-label={`${info.name} Sweep Start`}
-                  value={String(ensembleParam.start ?? currentValue)}
-                  onChange={(e) => onUpdateEnsembleParam?.({ start: parseFloat(e.target.value) || 0 })}
-                  style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
-                />
-              </label>
-              <label
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 1,
-                  fontSize: 10,
-                  color: "var(--fgColor-muted, #656d76)",
-                  minWidth: 0,
-                }}
-              >
-                <span>End</span>
-                <TextInput
-                  size="small"
-                  block
-                  aria-label={`${info.name} Sweep End`}
-                  value={String(ensembleParam.end ?? currentValue * 2)}
-                  onChange={(e) => onUpdateEnsembleParam?.({ end: parseFloat(e.target.value) || 0 })}
-                  style={{ width: "100%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
+                  aria-label={`${info.name} Sweep Steps`}
+                  value={String(ensembleParam.steps ?? 5)}
+                  onChange={(e) => onUpdateEnsembleParam?.({ steps: Math.max(2, parseInt(e.target.value) || 2) })}
+                  style={{ width: "58%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
                 />
               </label>
             </div>
-            <label
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: 6,
-                fontSize: 10,
-                color: "var(--fgColor-muted, #656d76)",
-              }}
-            >
-              <span>Steps</span>
-              <TextInput
-                size="small"
-                aria-label={`${info.name} Sweep Steps`}
-                value={String(ensembleParam.steps ?? 5)}
-                onChange={(e) => onUpdateEnsembleParam?.({ steps: Math.max(2, parseInt(e.target.value) || 2) })}
-                style={{ width: "58%", minWidth: 0, padding: "0 4px", fontSize: 11, height: 22 }}
-              />
-            </label>
-          </div>
-        )
+          )}
+        </div>
       ) : isLegacySweeping && sweepState ? (
         <div
           style={{
+            marginTop: 5,
+            padding: "7px 8px",
+            borderRadius: 6,
+            background: "var(--bgColor-muted, rgba(128,128,128,0.06))",
+            border: "1px solid var(--borderColor-muted, rgba(128,128,128,0.18))",
             display: "grid",
             gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
-            gap: 4,
+            gap: 6,
             width: "100%",
-            paddingTop: 2,
           }}
         >
           <label
@@ -445,49 +508,81 @@ function NumericParameterRow({
           style={{
             display: "flex",
             alignItems: "center",
-            gap: 4,
+            gap: 6,
             flexShrink: 0,
-            minWidth: 80,
-            maxWidth: unit ? 164 : 120,
           }}
         >
-          <TextInput
-            size="small"
-            aria-label={unit ? `${info.name} (${unit})` : info.name}
-            value={editValue}
-            onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-              e.stopPropagation();
-              setEditValue(e.target.value);
-            }}
-            onBlur={commit}
-            onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
-              e.stopPropagation();
-              if (e.key === "Enter") {
-                (e.target as HTMLInputElement).blur();
-              }
-            }}
+          {sweepToggleButton}
+          <div
             style={{
-              width: Math.min(116, Math.max(84, editValue.length * 9 + 24)),
-              minWidth: 84,
-              height: 24,
-              fontFamily: "var(--ms-font-mono, monospace)",
-              fontSize: 12,
-              fontVariantNumeric: "tabular-nums",
+              display: "flex",
+              alignItems: "center",
+              height: 26,
+              width: 122,
+              flexShrink: 0,
+              borderRadius: 6,
+              border: isFocused
+                ? "1px solid var(--fgColor-accent, var(--ms-brand, #0969da))"
+                : "1px solid var(--borderColor-default, rgba(128,128,128,0.28))",
+              boxShadow: isFocused
+                ? "0 0 0 2px color-mix(in srgb, var(--fgColor-accent, var(--ms-brand, #0969da)) 22%, transparent)"
+                : "none",
+              background: "var(--bgColor-default, #ffffff)",
+              padding: "0 7px",
+              gap: 4,
+              transition: "border-color 120ms ease, box-shadow 120ms ease",
             }}
-          />
-          {unit && (
-            <span
-              title={unit}
-              style={{
-                fontSize: 10,
-                color: "var(--fgColor-muted, #656d76)",
-                whiteSpace: "nowrap",
-                flexShrink: 0,
+          >
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label={unit ? `${info.name} (${unit})` : info.name}
+              value={editValue}
+              onFocus={() => setIsFocused(true)}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                e.stopPropagation();
+                setEditValue(e.target.value);
               }}
-            >
-              {unit}
-            </span>
-          )}
+              onBlur={() => {
+                setIsFocused(false);
+                commit();
+              }}
+              onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
+                e.stopPropagation();
+                if (e.key === "Enter") {
+                  (e.target as HTMLInputElement).blur();
+                }
+              }}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                width: "100%",
+                border: "none",
+                outline: "none",
+                background: "transparent",
+                color: "inherit",
+                fontFamily: "var(--ms-font-mono, monospace)",
+                fontSize: 12,
+                fontVariantNumeric: "tabular-nums",
+                padding: 0,
+              }}
+            />
+            {unit && (
+              <span
+                title={info.unit ?? unit}
+                style={{
+                  fontSize: 10.5,
+                  fontFamily: "var(--ms-font-mono, monospace)",
+                  color: "var(--fgColor-muted, #656d76)",
+                  whiteSpace: "nowrap",
+                  flexShrink: 0,
+                  userSelect: "none",
+                }}
+              >
+                {unit}
+              </span>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -605,21 +700,23 @@ function ResetButton({ visible, name, onReset }: { visible: boolean; name: strin
 
 function formatUnit(unit: string): string {
   if (unit === "Ohm") return "Ω";
+  if (unit === "kg.m2") return "kg·m²";
   return unit;
 }
 
 const ROW_STYLE: React.CSSProperties = {
   display: "flex",
   alignItems: "center",
-  gap: 4,
-  padding: "4px 8px",
+  gap: 8,
+  padding: "5px 10px",
+  minHeight: 34,
   fontSize: 12,
 };
 
 function labelStyle(isOverridden: boolean): React.CSSProperties {
   return {
     flex: 1,
-    minWidth: 48,
+    minWidth: 0,
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",

@@ -399,11 +399,6 @@ export function CadModel({
 }) {
   const url = useMemo(() => resolveModelicaUri(component.cad.uri, assetBaseUrl), [component.cad.uri, assetBaseUrl]);
   const groupRef = useRef<THREE.Group>(null);
-  const [hovered, setHovered] = useState(false);
-  const [inspectorValues, setInspectorValues] = useState<
-    { variable: string; property: string; index: number; value: number | null }[]
-  >([]);
-  const lastInspectorUpdateRef = useRef<number>(0);
 
   const isBakedCsgMesh = Boolean(
     component.proceduralMesh &&
@@ -608,7 +603,7 @@ export function CadModel({
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           for (const mat of mats) {
             if (mat instanceof THREE.MeshStandardMaterial) {
-              mat.color.setRGB(tf.color![0], tf.color![1], tf.color![2]);
+              mat.color.setRGB(tf.color![0], tf.color![1], tf.color![2], THREE.SRGBColorSpace);
             }
           }
         }
@@ -633,22 +628,16 @@ export function CadModel({
       trailCount.current = 0;
       trailGeo.setDrawRange(0, 0);
     }
-
-    // Update inspector values at most ~4Hz if hovered or selected
-    if (hovered || selected) {
-      const now = performance.now();
-      if (now - lastInspectorUpdateRef.current >= 250) {
-        lastInspectorUpdateRef.current = now;
-        setInspectorValues(animationController.getComponentValues(component.name));
-      }
-    }
   });
 
-  const showInspector = (hovered || selected) && inspectorValues.length > 0 && animationController?.mode !== "stopped";
   const gizmoLabelPrefix = gizmoMode === "rotate" ? "Δθ°" : gizmoMode === "scale" ? "×S" : "Δ";
+  const isTransformModeAllowed =
+    gizmoMode === "translate" || gizmoMode === "rotate" || gizmoMode === "scale"
+      ? component.transformCapabilities?.[gizmoMode] !== false
+      : false;
   const showTransformGizmo = Boolean(
     selected &&
-    (gizmoMode === "translate" || gizmoMode === "rotate" || gizmoMode === "scale") &&
+    isTransformModeAllowed &&
     (!animationController || animationController.mode === "stopped") &&
     onCommitGizmoDelta,
   );
@@ -663,7 +652,12 @@ export function CadModel({
         scale={scl}
         onClick={(e) => {
           e.stopPropagation();
-          onSelect?.(component.name);
+          if (e.delta > 5) return;
+          if (gizmoMode === "select" && !onPickFace) {
+            onSelect?.(selected ? null : component.name);
+          } else {
+            onSelect?.(component.name);
+          }
           if (selected && gizmoMode === "tag_face" && onFaceTagClick) {
             const n = e.face?.normal;
             onFaceTagClick({
@@ -704,17 +698,6 @@ export function CadModel({
             onPickFace(`${component.name}_${dir}`);
           }
         }}
-        onPointerOver={(e) => {
-          e.stopPropagation();
-          if (animationController && animationController.mode !== "stopped") {
-            setHovered(true);
-          }
-        }}
-        onPointerOut={() => {
-          if (hovered) {
-            setHovered(false);
-          }
-        }}
       >
         {component.proceduralMesh ? (
           <ProceduralMeshObject
@@ -733,48 +716,6 @@ export function CadModel({
             <GltfMeshObject url={url} solidPlane={solidPlane} showEdges={showEdges} dark={dark} ghost={ghost} />
           </Suspense>
         ) : null}
-
-        {showInspector && (
-          <Html position={[0, 0, 0]} center style={{ pointerEvents: "none", zIndex: 10 }}>
-            <div
-              style={{
-                background: "var(--overlay-bgColor, var(--ms-surface-glass))",
-                backdropFilter: "blur(4px)",
-                color: "#e6edf3",
-                padding: "8px 12px",
-                borderRadius: "8px",
-                border: "1px solid rgba(255, 255, 255, 0.1)",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.5)",
-                fontSize: "11px",
-                fontFamily: "monospace",
-                whiteSpace: "nowrap",
-              }}
-            >
-              <div
-                style={{
-                  fontWeight: "bold",
-                  borderBottom: "1px solid rgba(255,255,255,0.1)",
-                  paddingBottom: 4,
-                  marginBottom: 4,
-                  color: "var(--fgColor-accent, var(--ms-brand))",
-                }}
-              >
-                {component.name}
-              </div>
-              {inspectorValues.map((v) => (
-                <div
-                  key={`${v.variable}-${v.property}-${v.index}`}
-                  style={{ display: "flex", justifyContent: "space-between", gap: 16 }}
-                >
-                  <span style={{ color: "#8b949e" }}>
-                    {v.property}[{v.index}]
-                  </span>
-                  <span style={{ color: "#3fb950" }}>{v.value !== null ? v.value.toFixed(4) : "—"}</span>
-                </div>
-              ))}
-            </div>
-          </Html>
-        )}
 
         {isDraggingGizmo && (
           <Html position={[0, 1.2, 0]} center style={{ pointerEvents: "none", zIndex: 20 }}>

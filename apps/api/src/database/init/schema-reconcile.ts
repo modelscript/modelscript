@@ -310,10 +310,8 @@ function reconcileFeatureFlags(db: Database.Database): void {
          SET is_enabled = 0, allowed_roles = 'admin,beta_tester', updated_at = datetime('now')
          WHERE flag_key IN (
            'modelica_simulation',
-           'modelscript_editor',
            'community_social',
            'cad_step_viewer',
-           'heavy_vscode_ide',
            'topic_dismissal',
            'public_open_data'
          )`,
@@ -321,6 +319,22 @@ function reconcileFeatureFlags(db: Database.Database): void {
       db.prepare(
         `INSERT OR IGNORE INTO instance_settings (key, value, updated_at)
          VALUES ('feature_flags_package_launch_v1', '1', datetime('now'))`,
+      ).run();
+    }
+
+    // One-time re-enable of Editor & Studio for existing databases
+    const editorStudioReenableSentinel = db
+      .prepare(`SELECT value FROM instance_settings WHERE key = 'feature_flags_editor_studio_reenable_v1'`)
+      .get() as { value: string } | undefined;
+    if (!editorStudioReenableSentinel) {
+      db.prepare(
+        `UPDATE feature_flags
+         SET is_enabled = 1, allowed_roles = '', updated_at = datetime('now')
+         WHERE flag_key IN ('modelscript_editor', 'heavy_vscode_ide')`,
+      ).run();
+      db.prepare(
+        `INSERT OR IGNORE INTO instance_settings (key, value, updated_at)
+         VALUES ('feature_flags_editor_studio_reenable_v1', '1', datetime('now'))`,
       ).run();
     }
 
@@ -532,6 +546,19 @@ function purgeLegacyToyPackages(db: Database.Database): void {
   }
 }
 
+function reconcileLegacyBranding(db: Database.Database): void {
+  try {
+    db.prepare(
+      `UPDATE instance_settings
+       SET value = 'ModelScript Network', updated_at = datetime('now')
+       WHERE key = 'instanceName'
+         AND LOWER(TRIM(value)) IN ('ansatz', 'ansatz network')`,
+    ).run();
+  } catch {
+    // Best-effort legacy branding migration
+  }
+}
+
 export function reconcileDatabaseSchema(db: Database.Database, options: SchemaReconcileOptions): void {
   try {
     options.setupMultiDbAttached();
@@ -544,6 +571,7 @@ export function reconcileDatabaseSchema(db: Database.Database, options: SchemaRe
   sanitizeLegacyDescriptionsAndModifiers(db);
   reconcilePackageDistTagsAndMetadata(db, options.setDistTag);
   reconcileFeatureFlags(db);
+  reconcileLegacyBranding(db);
   // Dedicated OpenAlex Database (openalex.db) is initialized lazily via LibraryDatabase.openalexDb
   ensureReferenceAndSpaceTables(db);
   purgeLegacyToyPackages(db);

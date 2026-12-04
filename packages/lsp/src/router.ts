@@ -10,6 +10,7 @@ import { registerInteropEndpoints } from "./handlers/interopEndpoints.js";
 import { registerMiscEndpoints } from "./handlers/miscEndpoints.js";
 import { registerOwl2Endpoints } from "./handlers/owl2Endpoints.js";
 import { registerPolyglotEndpoints } from "./handlers/polyglotEndpoints.js";
+import { registerProjectionParityEndpoints } from "./handlers/projectionParityEndpoints.js";
 import { registerReplEndpoints } from "./handlers/replEndpoints.js";
 import { registerRtmEndpoints } from "./handlers/rtmEndpoints.js";
 import { registerSimulationEndpoints } from "./handlers/simulationEndpoints.js";
@@ -151,6 +152,7 @@ export function registerAllLspEndpoints(context: LspContext): void {
   registerOwl2Endpoints(context);
   registerMiscEndpoints(context);
   registerReplEndpoints(context);
+  registerProjectionParityEndpoints(context);
   registerEdaTapeoutEndpoints(context);
   registerPolyglotEndpoints(
     context.connection,

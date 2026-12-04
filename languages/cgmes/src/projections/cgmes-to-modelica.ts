@@ -11,6 +11,8 @@ export interface CgmesToModelicaOptions {
   packageName?: string;
   modelName?: string;
   useOpenIpsl?: boolean;
+  /** Target OpenIPSL library version (set `"3.1.0"` for `PwLine`, `PSSE.TwoWindingTransformer`, and `SystemBase`). */
+  openIpslVersion?: "legacy" | "3.1.0";
 }
 
 function sanitizeId(id: string): string {
@@ -31,6 +33,9 @@ export function cgmesToModelica(model: CgmesModel, options: CgmesToModelicaOptio
   lines.push(`package ${pkgName}`);
   lines.push(`  model ${mdlName}`);
   lines.push(`    "CGMES Transformed Network Model"`);
+  if (options.openIpslVersion === "3.1.0") {
+    lines.push(`    inner OpenIPSL.Electrical.SystemBase SysData(S_b = 100e6, fn = 50);`);
+  }
   lines.push(``);
 
   // Terminals lookup
@@ -102,11 +107,18 @@ export function cgmesToModelica(model: CgmesModel, options: CgmesToModelicaOptio
     const b1 = n1 ? nodeVarNames.get(n1) : undefined;
     const b2 = n2 ? nodeVarNames.get(n2) : undefined;
 
+    const isV31 = options.openIpslVersion === "3.1.0";
     lines.push(
-      `    OpenIPSL.Electrical.Branches.Line ${varName}(` +
-        `R = ${line.r.toFixed(5)}, ` +
-        `X = ${line.x.toFixed(5)}, ` +
-        `B = ${line.bch.toFixed(5)});`,
+      isV31
+        ? `    OpenIPSL.Electrical.Branches.PwLine ${varName}(` +
+            `R = ${line.r.toFixed(5)}, ` +
+            `X = ${line.x.toFixed(5)}, ` +
+            `G = 0.0, ` +
+            `B = ${(line.bch * 0.5).toFixed(5)});`
+        : `    OpenIPSL.Electrical.Branches.Line ${varName}(` +
+            `R = ${line.r.toFixed(5)}, ` +
+            `X = ${line.x.toFixed(5)}, ` +
+            `B = ${line.bch.toFixed(5)});`,
     );
     if (b1 && b2) branchConnects.push({ varName, bus1: b1, bus2: b2 });
   }
@@ -134,9 +146,12 @@ export function cgmesToModelica(model: CgmesModel, options: CgmesToModelicaOptio
 
     if (ends.length >= 2) {
       lines.push(
-        `    OpenIPSL.Electrical.Branches.TwoWindingTransformer ${varName}(` +
-          `R = ${rSum.toFixed(5)}, ` +
-          `X = ${xSum.toFixed(5)});`,
+        options.openIpslVersion === "3.1.0"
+          ? `    OpenIPSL.Electrical.Branches.PSSE.TwoWindingTransformer ${varName}(` +
+              `CZ = 1, CW = 1, R = ${rSum.toFixed(5)}, X = ${xSum.toFixed(5)});`
+          : `    OpenIPSL.Electrical.Branches.TwoWindingTransformer ${varName}(` +
+              `R = ${rSum.toFixed(5)}, ` +
+              `X = ${xSum.toFixed(5)});`,
       );
       xfConnects.push({ varName, bus1: ends[0]!, bus2: ends[1]! });
     }
@@ -152,13 +167,14 @@ export function cgmesToModelica(model: CgmesModel, options: CgmesToModelicaOptio
   for (const l of loadVars) {
     lines.push(`    connect(${l.varName}.p, ${l.busVar}.p);`);
   }
+  const farPin = options.openIpslVersion === "3.1.0" ? "n" : "q";
   for (const br of branchConnects) {
     lines.push(`    connect(${br.varName}.p, ${br.bus1}.p);`);
-    lines.push(`    connect(${br.varName}.q, ${br.bus2}.p);`);
+    lines.push(`    connect(${br.varName}.${farPin}, ${br.bus2}.p);`);
   }
   for (const xf of xfConnects) {
     lines.push(`    connect(${xf.varName}.p, ${xf.bus1}.p);`);
-    lines.push(`    connect(${xf.varName}.q, ${xf.bus2}.p);`);
+    lines.push(`    connect(${xf.varName}.${farPin}, ${xf.bus2}.p);`);
   }
 
   lines.push(`  end ${mdlName};`);

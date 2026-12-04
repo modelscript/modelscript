@@ -21,6 +21,18 @@ BACKUP_DIR="${TARGET_DIR}/backups"
 RETENTION_COUNT="${RETENTION_COUNT:-14}"
 
 mkdir -p "${BACKUP_DIR}"
+cd "${TARGET_DIR}"
+
+DEPLOY_PROFILE="${DEPLOY_PROFILE:-flagship,historian}"
+PROFILE_ARGS=()
+IFS=',' read -ra _BACKUP_PROFILES <<< "${DEPLOY_PROFILE}"
+for _p in "${_BACKUP_PROFILES[@]}"; do
+  _p="${_p#"${_p%%[![:space:]]*}"}"
+  _p="${_p%"${_p##*[![:space:]]}"}"
+  if [ -n "${_p}" ]; then
+    PROFILE_ARGS+=(--profile "${_p}")
+  fi
+done
 
 TIMESTAMP="$(date -u +%Y%m%d_%H%M%S)"
 SAFE_LABEL="$(printf '%s' "${LABEL}" | tr -cd 'a-zA-Z0-9_-' | cut -c 1-24)"
@@ -68,9 +80,9 @@ resolve_docker_volume_path() {
 SQLITE_BACKED_UP=false
 
 # Method 1: If API container is running, perform hot atomic VACUUM INTO
-if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^api$"; then
+if ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^api$"; then
   echo "    API container is running. Executing online SQLite checkpoint and VACUUM INTO..."
-  ${COMPOSE_CMD} exec -T api node -e '
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T api node -e '
     const fs = require("node:fs");
     const Database = require("better-sqlite3");
     const backupDir = "/app/apps/api/data/backups";
@@ -86,8 +98,8 @@ if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^api$"; 
   ' "${FILENAME}"
 
   # Copy snapshot from container volume to persistent host directory, then remove container temp file
-  ${COMPOSE_CMD} cp "api:/app/apps/api/data/backups/${FILENAME}" "${HOST_BACKUP_PATH}"
-  ${COMPOSE_CMD} exec -T api rm -f "/app/apps/api/data/backups/${FILENAME}" >/dev/null 2>&1 || true
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" cp "api:/app/apps/api/data/backups/${FILENAME}" "${HOST_BACKUP_PATH}"
+  ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T api rm -f "/app/apps/api/data/backups/${FILENAME}" >/dev/null 2>&1 || true
   SQLITE_BACKED_UP=true
 else
   # Method 2: Cold backup via Docker volume mount
@@ -135,11 +147,11 @@ if [ "${SQLITE_BACKED_UP}" = "true" ]; then
 fi
 
 # Method 3: If TimescaleDB container is running, also back up modelscript_historian via pg_dump
-if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^timescaledb$"; then
+if ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^timescaledb$"; then
   TIMESCALE_FILENAME="timescaledb-${SAFE_LABEL}-${TIMESTAMP}.sql.gz"
   TIMESCALE_BACKUP_PATH="${BACKUP_DIR}/${TIMESCALE_FILENAME}"
   echo "==> TimescaleDB container is running. Dumping modelscript_historian (${TIMESCALE_FILENAME})..."
-  if ! ${COMPOSE_CMD} exec -T timescaledb sh -c \
+  if ! ${COMPOSE_CMD} "${PROFILE_ARGS[@]}" exec -T timescaledb sh -c \
     'PGPASSWORD="${POSTGRES_PASSWORD:-}" pg_dump -U "${POSTGRES_USER:-modelscript}" -d "${POSTGRES_DB:-modelscript_historian}" --no-owner --no-acl' \
     | gzip -c > "${TIMESCALE_BACKUP_PATH}"; then
     rm -f "${TIMESCALE_BACKUP_PATH}"

@@ -125,7 +125,10 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error("ErrorBoundary caught an error:", error, errorInfo);
     this.setState({ errorInfo });
     try {
-      if (typeof window !== "undefined") {
+      if (
+        typeof window !== "undefined" &&
+        (window as { __MS_ANALYTICS_ENABLED__?: boolean }).__MS_ANALYTICS_ENABLED__
+      ) {
         const payload = JSON.stringify({
           name: error?.name || "Error",
           message: scrubTelemetryText(String(error?.message || "Unknown error")).slice(0, 500),
@@ -176,7 +179,7 @@ export class ErrorBoundary extends Component<Props, State> {
             </Heading>
 
             <Text style={{ color: "var(--color-fg-muted)", fontSize: "14px" }}>
-              An error occurred while rendering this section. You can try refreshing or returning to the explore feed.
+              An error occurred while rendering this section. You can try refreshing or returning to the home page.
             </Text>
 
             <div style={{ display: "flex", gap: "12px", marginTop: "8px", flexWrap: "wrap", justifyContent: "center" }}>

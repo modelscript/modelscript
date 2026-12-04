@@ -1473,16 +1473,18 @@ function InstancedClusterBatch({
   const handleClick = useCallback(
     (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();
+      if (e.delta > 5) return;
       const instanceId = e.instanceId;
       if (
         instanceId !== undefined &&
         instanceId < cluster.instanceNames.length &&
         clusterVisibility.modes[instanceId] !== VIS_HIDDEN
       ) {
-        onSelect?.(cluster.instanceNames[instanceId]!);
+        const clickedName = cluster.instanceNames[instanceId]!;
+        onSelect?.(clickedName === selectedName ? null : clickedName);
       }
     },
-    [cluster.instanceNames, clusterVisibility.modes, onSelect],
+    [cluster.instanceNames, clusterVisibility.modes, onSelect, selectedName],
   );
 
   const handlePointerOver = useCallback(

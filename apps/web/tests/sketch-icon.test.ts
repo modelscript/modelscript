@@ -149,12 +149,13 @@ describe("ModelScript Sketch Blueprint Icon & Routing Architecture", () => {
     const appPath = path.resolve(import.meta.dirname, "../src/App.tsx");
     const appSrc = fs.readFileSync(appPath, "utf-8");
 
+    const normAppSrc = appSrc.replace(/\s+/g, " ");
     assert.ok(
-      appSrc.includes('<Route path="/editor" element={<ModelScriptEditorPage />} />'),
+      normAppSrc.includes('path="/editor"') && normAppSrc.includes("<ModelScriptEditorPage />"),
       "App.tsx must route /editor to ModelScriptEditorPage",
     );
     assert.ok(
-      appSrc.includes('<Route path="/embed/editor" element={<EmbedModelScriptEditorPage />} />'),
+      normAppSrc.includes('path="/embed/editor"') && normAppSrc.includes("<EmbedModelScriptEditorPage />"),
       "App.tsx must route /embed/editor to EmbedModelScriptEditorPage",
     );
     assert.ok(

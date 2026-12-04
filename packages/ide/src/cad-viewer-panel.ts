@@ -803,16 +803,29 @@ export class CadViewerPanel extends BaseWebviewPanel {
       }
     }
 
-    // 2. Modelica document writeback (annotation CAD(..., position/rotation/scale={...}))
+    // 2. Modelica document writeback (MultiBody modifiers or annotation CAD(...))
     if (doc.languageId === "modelica" || doc.fileName.endsWith(".mo")) {
-      const propName = mode === "rotate" ? "rotation" : mode === "scale" ? "scale" : "position";
-      const vec =
-        mode === "rotate" ? (newRotation ?? [0, 0, 0]) : mode === "scale" ? (newScale ?? [1, 1, 1]) : newPosition;
-
-      const { patchModelicaCadAnnotation } = await import("@modelscript/cad");
-      const patch = patchModelicaCadAnnotation(source, componentName, {
-        [propName]: vec,
+      const { patchModelicaMultiBodyTransform } = await import("@modelscript/cad");
+      const patch = patchModelicaMultiBodyTransform(source, componentName, {
+        mode,
+        position: newPosition,
+        delta: payload.delta,
+        rotation: newRotation,
+        deltaRotation: mode === "rotate" ? payload.delta : undefined,
+        scale: newScale,
       });
+
+      if (patch.locked) {
+        const reason = patch.lockReason ?? "Modelica component transform is locked.";
+        void this._panel.webview.postMessage({
+          type: "writebackLocked",
+          componentName,
+          reason,
+        });
+        void vscode.window.showWarningMessage(reason);
+        await this.update();
+        return;
+      }
 
       if (patch.updatedSource !== source && patch.replacedRange) {
         this._suppressDocSyncUntil = Date.now() + 500;
@@ -822,6 +835,57 @@ export class CadViewerPanel extends BaseWebviewPanel {
         edit.replace(doc.uri, new vscode.Range(startPos, endPos), patch.newText ?? patch.updatedSource);
         await vscode.workspace.applyEdit(edit);
         await this.update();
+      }
+      return;
+    }
+
+    // 3. Other languages (URDF, KiCad PCB, or plugin-registered handlers) via LSP applyCadEdit
+    if (this._client && typeof this._client.sendRequest === "function") {
+      try {
+        const res = await this._client.sendRequest<{
+          applied: boolean;
+          updatedSource?: string | undefined;
+          replacedRange?: { startOffset: number; endOffset: number } | undefined;
+          newText?: string | undefined;
+          locked?: boolean | undefined;
+          lockReason?: string | undefined;
+        }>("modelscript/applyCadEdit", {
+          uri: doc.uri.toString(),
+          documentText: source,
+          languageId: doc.languageId,
+          kind: "gizmo",
+          payload,
+        });
+
+        if (res?.locked) {
+          const reason = res.lockReason ?? "Transform is locked and cannot be edited directly.";
+          void this._panel.webview.postMessage({
+            type: "writebackLocked",
+            componentName,
+            reason,
+          });
+          void vscode.window.showWarningMessage(reason);
+          await this.update();
+          return;
+        }
+
+        if (res?.applied) {
+          this._suppressDocSyncUntil = Date.now() + 500;
+          const edit = new vscode.WorkspaceEdit();
+          if (res.replacedRange && typeof res.newText === "string") {
+            const startPos = doc.positionAt(res.replacedRange.startOffset);
+            const endPos = doc.positionAt(res.replacedRange.endOffset);
+            edit.replace(doc.uri, new vscode.Range(startPos, endPos), res.newText);
+          } else if (typeof res.updatedSource === "string" && res.updatedSource !== source) {
+            const startPos = new vscode.Position(0, 0);
+            const endPos = doc.positionAt(source.length);
+            edit.replace(doc.uri, new vscode.Range(startPos, endPos), res.updatedSource);
+          }
+          await vscode.workspace.applyEdit(edit);
+          await this.update();
+        }
+      } catch (e) {
+        console.warn("[CAD Viewer] Failed to apply LSP CAD edit:", e);
       }
     }
   }

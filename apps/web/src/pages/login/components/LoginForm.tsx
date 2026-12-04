@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { EyeClosedIcon, EyeIcon } from "@primer/octicons-react";
+import { Button as PrimerButton } from "@primer/react";
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
+import { useFeatureFlag } from "../../../FeatureFlagContext";
 import {
   Button,
   ErrorBanner,
@@ -36,6 +38,7 @@ export const LoginForm: React.FC<LoginFormProps> = ({
   onSubmit,
   onForgotPassword,
 }) => {
+  const hasSignup = useFeatureFlag("user_signup");
   const [showPassword, setShowPassword] = useState(false);
 
   return (
@@ -85,22 +88,25 @@ export const LoginForm: React.FC<LoginFormProps> = ({
             </PasswordToggleButton>
           </PasswordInputWrapper>
         </FieldGroup>
-        <button
+        <PrimerButton
           type="button"
-          className="ms-btn ms-btn-quiet ms-btn-sm"
+          size="small"
+          variant="invisible"
           onClick={onForgotPassword}
           style={{ alignSelf: "flex-end", marginTop: "-6px" }}
         >
           Forgot password?
-        </button>
+        </PrimerButton>
         <Button type="submit" disabled={loading}>
           {loading ? "Signing in…" : "Sign in"}
         </Button>
       </Form>
 
-      <FooterText>
-        Don't have an account? <Link to="/signup">Sign up</Link>
-      </FooterText>
+      {hasSignup && (
+        <FooterText>
+          Don't have an account? <Link to="/signup">Sign up</Link>
+        </FooterText>
+      )}
     </>
   );
 };

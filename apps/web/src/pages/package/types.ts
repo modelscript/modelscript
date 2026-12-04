@@ -100,20 +100,20 @@ export function getArtifactIcon(type: string, path?: string) {
   ) {
     return React.createElement(PackageIcon, {
       size: 14,
-      style: { color: "var(--color-accent-cyan, #06b6d4)", flexShrink: 0 },
+      style: { color: "var(--ms-brand, var(--color-accent-cyan))", flexShrink: 0 },
     });
   }
   if (t === "sysml" || t === "sysml2" || t === "kerml" || p.endsWith(".sysml") || p.endsWith(".kerml")) {
-    return React.createElement(WorkflowIcon, { size: 14, style: { color: "#a855f7", flexShrink: 0 } });
+    return React.createElement(WorkflowIcon, { size: 14, style: { color: "var(--domain-cad)", flexShrink: 0 } });
   }
   if (t === "fmu" || p.endsWith(".fmu")) {
-    return React.createElement(CpuIcon, { size: 14, style: { color: "#f43f5e", flexShrink: 0 } });
+    return React.createElement(CpuIcon, { size: 14, style: { color: "var(--domain-bio)", flexShrink: 0 } });
   }
   if (t === "dataset" || t === "csv" || p.endsWith(".csv") || p.endsWith(".tsv") || p.endsWith(".parquet")) {
-    return React.createElement(DatabaseIcon, { size: 14, style: { color: "#3b82f6", flexShrink: 0 } });
+    return React.createElement(DatabaseIcon, { size: 14, style: { color: "var(--domain-fluid)", flexShrink: 0 } });
   }
   if (t === "modelica" || t === "mo" || p.endsWith(".mo")) {
-    return React.createElement(CodeIcon, { size: 14, style: { color: "#eab308", flexShrink: 0 } });
+    return React.createElement(CodeIcon, { size: 14, style: { color: "var(--domain-power)", flexShrink: 0 } });
   }
   return React.createElement(FileIcon, { size: 14, style: { color: "var(--color-text-muted)", flexShrink: 0 } });
 }
@@ -148,12 +148,13 @@ export function timeAgo(dateStr: string): string {
 /* ─── styled components ─── */
 
 export const glassCard = css`
-  background: var(--color-bg-card, rgba(15, 23, 42, 0.65));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--color-border-glass, rgba(255, 255, 255, 0.1));
-  border-radius: 14px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 `;
 
 export const GlassCard = styled.div<{ $interactive?: boolean | undefined }>`
@@ -166,8 +167,8 @@ export const GlassCard = styled.div<{ $interactive?: boolean | undefined }>`
     css`
       cursor: pointer;
       &:hover {
-        border-color: var(--color-glass-border-hover, var(--color-border-glass));
-        box-shadow: var(--glow-card, 0 4px 20px rgba(0, 0, 0, 0.15));
+        border-color: var(--ms-border-strong);
+        box-shadow: var(--ms-shadow-card);
       }
     `}
 `;

@@ -12,8 +12,8 @@ import type { EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
 import { useEditorFeatureFlag } from "../../../host";
-import Spinner from "../../../internal/Spinner";
 import { CosimPanel, type HistorianSession } from "../../CosimPanel";
+import { SimulationProgressCard } from "../../simulation-results/components/SimulationProgressCard";
 import type { SimulationResultsProps } from "../../simulation-results/types";
 import { SimulationResults } from "../../SimulationResults";
 import type { EditorXRayTokenHeat } from "../../util/hypergraph-overlay";
@@ -23,6 +23,7 @@ import { AmplFitnessLandscape } from "../ampl-viz/AmplFitnessLandscape";
 import { AmplParetoFront } from "../ampl-viz/AmplParetoFront";
 import { EditorCalibrationPanel } from "../EditorCalibrationPanel";
 import { EditorDigitalThreadPanel } from "../EditorDigitalThreadPanel";
+import { EditorProjectionParityPanel } from "../EditorProjectionParityPanel";
 import type { InspectorSubtabId } from "../inspector-capabilities";
 import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "../InspectorErrorBoundary";
 import type { TrainingStudioContextInfo } from "../ModelScriptLifecycleStudioSections";
@@ -108,6 +109,9 @@ export interface VisualizerInspectorSectionProps {
     error?: string | null | undefined;
     progress?: number | undefined;
     message?: string | undefined;
+    phase?: string | undefined;
+    completedRuns?: number | undefined;
+    totalRuns?: number | undefined;
     jobId?: string | undefined;
   } | null;
   documentUri?: string | undefined;
@@ -117,7 +121,7 @@ export interface VisualizerInspectorSectionProps {
   projectFiles?: Record<string, string> | undefined;
   activeFileName?: string | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
-  onUpdateProjectFile?: ((fileName: string, content: string) => void) | undefined;
+  onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
   onSimulate?: (() => void) | undefined;
   localSimulationData: Record<string, number | string>[] | null;
   pscadComplianceReport?: unknown;
@@ -434,6 +438,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                   onSelectTime={onSelectTime}
                   onApplyWorstParams={onApplyWorstParams}
                   simulationVariables={simulationVariables}
+                  simulationStatus={simulationStatus}
                   selectedVariables={selectedSimulationVariables}
                   onVariablesLoaded={handleVariablesLoaded}
                   error={simulationStatus?.status === "failed" ? simulationStatus.error : null}
@@ -468,10 +473,7 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
             }}
           >
             {simulationStatus?.status === "pending" || simulationStatus?.status === "processing" ? (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "16px" }}>
-                <Spinner size="large" />
-                <div>Simulation in progress... please wait.</div>
-              </div>
+              <SimulationProgressCard status={simulationStatus} colorMode={colorMode === "dark" ? "dark" : "light"} />
             ) : (
               <>
                 <div>Ready to simulate transient response.</div>
@@ -605,6 +607,18 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                   projectFiles={projectFiles}
                   activeFileName={activeFileName}
                   documentUri={documentUri}
+                  colorMode={colorMode}
+                  onSelectProjectFile={onSelectProjectFile}
+                  onUpdateProjectFile={onUpdateProjectFile}
+                  onRevealLine={onRevealLine}
+                />
+              ) : inspectorSubtab === "parity" ? (
+                <EditorProjectionParityPanel
+                  dialect={dialect}
+                  activeFileName={activeFileName}
+                  documentUri={documentUri}
+                  code={editorValue}
+                  projectFiles={projectFiles}
                   colorMode={colorMode}
                   onSelectProjectFile={onSelectProjectFile}
                   onUpdateProjectFile={onUpdateProjectFile}

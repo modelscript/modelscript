@@ -1388,6 +1388,152 @@ export async function loadMSL(
   }
 }
 
+export const OPENIPSL_VERSION_KEY = "OpenIPSL_v3.1.0";
+const inflightOpenIpslLoads = new Map<string, Promise<void>>();
+
+/**
+ * Lazily fetches, mounts into `/lib`, and registers OpenIPSL (e.g. `OpenIPSL_v3.1.0.zip`)
+ * into `globalWorkspaceIndex` without blocking LSP startup until OpenIPSL is needed.
+ */
+export async function loadOpenIPSL(serverDistBase: string, ctx: LoaderContext, version = "3.1.0"): Promise<void> {
+  const existingMeta = mountedLibraryMetadata.get("OpenIPSL");
+  if (existingMeta && existingMeta.version === version) {
+    return;
+  }
+  const inflight = inflightOpenIpslLoads.get(version);
+  if (inflight) {
+    return inflight;
+  }
+
+  const loadPromise = (async () => {
+    if (existingMeta && existingMeta.version !== version) {
+      unloadLibraryPackage("OpenIPSL", ctx);
+    }
+    const cacheKey = version === "3.1.0" ? OPENIPSL_VERSION_KEY : `OpenIPSL_v${version}`;
+    const zipFilename = `OpenIPSL_v${version}.zip`;
+    try {
+      loadingLibraryState.set("OpenIPSL", {
+        name: "OpenIPSL",
+        version,
+        message: `Loading OpenIPSL v${version}...`,
+      });
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+      ctx.connectionState.sendNotification("modelscript/status", {
+        state: "loading",
+        message: `Loading OpenIPSL v${version}...`,
+      });
+
+      const zipData = await fetchStdlibArchive(serverDistBase, zipFilename, cacheKey, ctx, {
+        quietIfMissing: true,
+      });
+      if (!zipData) {
+        loadingLibraryState.delete("OpenIPSL");
+        ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+        ctx.logger.warn(`OpenIPSL archive '${zipFilename}' not found under '${serverDistBase}'.`);
+        return;
+      }
+
+      const mounted = ctx.sharedFs.mountZipArchive("/lib", zipData);
+      ctx.logger.log(`[loadOpenIPSL] Lazily mounted ${mounted.fileCount} files from ${zipFilename}`);
+
+      const moFiles: { fullPath: string; uri: string; parentFQN: string }[] = [];
+      let rootPkgUri: string | null = null;
+
+      for (const name of mounted.entryNames) {
+        if (!name.endsWith(".mo")) continue;
+        const fullPath = `/lib/${name}`;
+        const uri = `modelica:/${fullPath}`;
+        const parts = name.split("/");
+        if (parts[parts.length - 1] === "package.mo") {
+          parts.pop();
+          parts.pop();
+        } else {
+          parts.pop();
+        }
+        if (parts.length > 0) {
+          parts[0] = parts[0]!.split(" ")[0]!;
+        }
+        const parentFQN = parts.join(".");
+        moFiles.push({ fullPath, uri, parentFQN });
+        if (name === "OpenIPSL/package.mo" || name === `OpenIPSL ${version}/package.mo`) {
+          rootPkgUri = uri;
+        }
+      }
+
+      moFiles.sort((a, b) => {
+        const aIsPkg = a.uri.endsWith("/package.mo") ? 0 : 1;
+        const bIsPkg = b.uri.endsWith("/package.mo") ? 0 : 1;
+        if (aIsPkg !== bIsPkg) return aIsPkg - bIsPkg;
+        return a.parentFQN.length - b.parentFQN.length;
+      });
+
+      for (const file of moFiles) {
+        ctx.globalWorkspaceIndex?.register?.(
+          file.uri,
+          () => {
+            let tree: Tree | null = null;
+            try {
+              const text = ctx.sharedFs.read(file.fullPath);
+              if (text) {
+                tree = ctx.sharedContext?.parse(".mo", text) ?? null;
+              }
+            } catch (err: unknown) {
+              ctx.logger.error(`[loadOpenIPSL] Error parsing ${file.fullPath}:`, err);
+            }
+            if (tree) {
+              setTimeout(() => {
+                try {
+                  (tree as { delete?(): void }).delete?.();
+                } catch {
+                  /* ignore */
+                }
+              }, 0);
+            }
+            return tree?.rootNode ?? null;
+          },
+          file.parentFQN,
+        );
+      }
+
+      if (rootPkgUri) {
+        try {
+          ctx.globalWorkspaceIndex?.ensureIndexed?.(rootPkgUri);
+        } catch (err: unknown) {
+          ctx.logger.error(`[loadOpenIPSL] Failed to ensureIndexed ${rootPkgUri}:`, err);
+        }
+      }
+
+      loadingLibraryState.delete("OpenIPSL");
+      mountedLibraryMetadata.set("OpenIPSL", {
+        name: "OpenIPSL",
+        version,
+        language: "modelica",
+      });
+      ctx.logger.log(`[loadOpenIPSL] Registered ${moFiles.length} OpenIPSL files in globalWorkspaceIndex`);
+      ctx.connectionState.sendNotification("modelscript/status", {
+        state: "ready",
+        message: "ModelScript",
+      });
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+    } catch (e) {
+      loadingLibraryState.delete("OpenIPSL");
+      ctx.logger.error("Failed to load OpenIPSL zip:", e);
+      ctx.connectionState.sendNotification("modelscript/status", {
+        state: "ready",
+        message: "ModelScript",
+      });
+      ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
+    }
+  })();
+
+  inflightOpenIpslLoads.set(version, loadPromise);
+  try {
+    await loadPromise;
+  } finally {
+    inflightOpenIpslLoads.delete(version);
+  }
+}
+
 export async function loadSysML2StandardLibrary(serverDistBase: string, ctx: LoaderContext): Promise<void> {
   try {
     loadingLibraryState.set("SysML", {
@@ -1914,6 +2060,8 @@ export async function ensureLibraryVersionMounted(
 
   if (normName === "Modelica" && effectiveDistBase) {
     await loadMSL(effectiveDistBase, ctx, dep.version);
+  } else if (normName === "OpenIPSL" && effectiveDistBase) {
+    await loadOpenIPSL(effectiveDistBase, ctx, dep.version || "3.1.0");
   } else if (normName === "SysML" && effectiveDistBase) {
     await loadSysML2StandardLibrary(effectiveDistBase, ctx);
   } else {
@@ -1923,6 +2071,9 @@ export async function ensureLibraryVersionMounted(
       if (normName === "Modelica" && effectiveDistBase) {
         ctx.logger.warn(`[deps] Registry load failed for Modelica, falling back to local MSL: ${regErr}`);
         await loadMSL(effectiveDistBase, ctx, dep.version, { skipRegistryRetry: true });
+      } else if (normName === "OpenIPSL" && effectiveDistBase) {
+        ctx.logger.warn(`[deps] Registry load failed for OpenIPSL, falling back to local OpenIPSL: ${regErr}`);
+        await loadOpenIPSL(effectiveDistBase, ctx, dep.version || "3.1.0");
       } else if (normName === "SysML" && effectiveDistBase) {
         ctx.logger.warn(`[deps] Registry load failed for SysML, falling back to local SysML: ${regErr}`);
         await loadSysML2StandardLibrary(effectiveDistBase, ctx);

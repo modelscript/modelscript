@@ -41,8 +41,7 @@
   },
   "activationEvents": [
     "onFileSystem:github",
-    "onStartupFinished",
-    "*"
+    "onStartupFinished"
   ],
   "devDependencies": {
     "@types/vscode": "^1.90.0",

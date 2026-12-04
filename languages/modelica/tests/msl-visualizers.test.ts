@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { parseObjMesh } from "@modelscript/cad";
 import assert from "node:assert/strict";
 import nodeFs from "node:fs";
 import path from "node:path";
@@ -8,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { createWasmParser } from "../src-gen/bindings.js";
 import { Context } from "../src/context.js";
 import {
+  ROBOT_ARM_RESOURCE_URIS,
+  createModelicaResourceResolver,
   createMslGridSurfaceMesh,
   createMslPipeSurfaceMesh,
   createMslRectangleSurfaceMesh,
@@ -15,6 +18,7 @@ import {
   createMslTorusMesh,
   extractArenaVisualizers,
   extractModelicaCadComponents,
+  resolveBuiltinModelicaResource,
 } from "../src/extensions/cad.js";
 import { NodeFileSystem } from "./node-filesystem.js";
 
@@ -306,6 +310,299 @@ describe("Modelica.Mechanics.MultiBody.Visualizers Extraction & Procedural Meshe
       assert.equal(allCad.length, 7);
     } finally {
       nodeFs.rmSync(tempFile, { force: true });
+    }
+  });
+
+  it("resolves all built-in RobotArm OBJ meshes and extracts the upgraded RoboticArmMultiBody model", async () => {
+    assert.equal(ROBOT_ARM_RESOURCE_URIS.length, 12);
+    for (const uri of ROBOT_ARM_RESOURCE_URIS) {
+      const objSource = resolveBuiltinModelicaResource(uri);
+      assert.ok(objSource && objSource.length > 0, `Expected built-in OBJ text for ${uri}`);
+      const parsed = parseObjMesh(objSource);
+      assert.ok(parsed.vertices.length >= 9, `Expected triangles for ${uri}`);
+      assert.equal(parsed.vertices.length, parsed.normals.length, `Normals length mismatch for ${uri}`);
+      assert.ok(parsed.indices.length > 0 && parsed.indices.length % 3 === 0);
+    }
+
+    const fs = new NodeFileSystem();
+    const context = new Context(fs);
+    const tempFile = path.join(__dirname, "TempRobotArmTest.mo");
+    nodeFs.writeFileSync(
+      tempFile,
+      `
+      package TempRobotArmTest
+        model Shape
+          parameter String shapeType = "box";
+          input Real R_T[3, 3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+          input Real r[3] = {0, 0, 0};
+          input Real r_shape[3] = {0, 0, 0};
+          input Real lengthDirection[3] = {1, 0, 0};
+          input Real widthDirection[3] = {0, 1, 0};
+          input Real length = 1.0;
+          input Real width = 0.2;
+          input Real height = 0.2;
+          input Real extra = 0.0;
+          input Real color[3] = {0, 128, 255};
+          input Real specularCoefficient = 0.7;
+        end Shape;
+
+        model RoboticArmMultiBody
+          parameter Real H_base = 0.35;
+          parameter Real L1 = 0.55;
+          parameter Real L2 = 0.45;
+          Real q0(start = 0.0);
+          Real phi1(start = 1.38);
+          Real phi2(start = -1.25);
+          Real can1X(start = 0.65);
+          Real can1Y(start = 0.28);
+          Real can1Z(start = 0.0);
+
+          Shape baseFlange(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/base_flange.obj",
+            r = {0.0, 0.0, 0.0},
+            lengthDirection = {0, 1, 0},
+            widthDirection = {1, 0, 0},
+            length = H_base,
+            width = H_base,
+            height = H_base,
+            color = {220, 62, 6});
+
+          Shape slewRing(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/slew_ring.obj",
+            r = {0.0, 0.0, 0.0},
+            lengthDirection = {0, 1, 0},
+            widthDirection = {cos(q0), 0.0, sin(q0)},
+            length = H_base,
+            width = H_base,
+            height = H_base,
+            color = {20, 22, 26});
+
+          Shape shoulderTurret(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/shoulder_turret.obj",
+            r = {0.0, 0.0, 0.0},
+            lengthDirection = {0, 1, 0},
+            widthDirection = {cos(q0), 0.0, sin(q0)},
+            length = H_base,
+            width = H_base,
+            height = H_base,
+            color = {220, 62, 6});
+
+          Shape upperArm(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/upper_arm.obj",
+            r = {0.0, H_base, 0.0},
+            lengthDirection = {cos(q0) * cos(phi1), sin(phi1), sin(q0) * cos(phi1)},
+            widthDirection = {-cos(q0) * sin(phi1), cos(phi1), -sin(q0) * sin(phi1)},
+            length = L1,
+            width = L1,
+            height = L1,
+            color = {220, 62, 6});
+
+          Shape elbowMotor(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/elbow_motor.obj",
+            r = {L1 * cos(phi1) * cos(q0), H_base + L1 * sin(phi1), L1 * cos(phi1) * sin(q0)},
+            lengthDirection = {cos(q0) * cos(phi1), sin(phi1), sin(q0) * cos(phi1)},
+            widthDirection = {-cos(q0) * sin(phi1), cos(phi1), -sin(q0) * sin(phi1)},
+            length = L2,
+            width = L2,
+            height = L2,
+            color = {20, 22, 26});
+
+          Shape forearm(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/forearm.obj",
+            r = {L1 * cos(phi1) * cos(q0), H_base + L1 * sin(phi1), L1 * cos(phi1) * sin(q0)},
+            lengthDirection = {cos(q0) * cos(phi1 + phi2), sin(phi1 + phi2), sin(q0) * cos(phi1 + phi2)},
+            widthDirection = {-cos(q0) * sin(phi1 + phi2), cos(phi1 + phi2), -sin(q0) * sin(phi1 + phi2)},
+            length = L2,
+            width = L2,
+            height = L2,
+            color = {220, 62, 6});
+
+          Shape gripper(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/gripper.obj",
+            r = {(L1 * cos(phi1) + L2 * cos(phi1 + phi2)) * cos(q0),
+                 H_base + L1 * sin(phi1) + L2 * sin(phi1 + phi2),
+                 (L1 * cos(phi1) + L2 * cos(phi1 + phi2)) * sin(q0)},
+            lengthDirection = {cos(q0) * cos(phi1 + phi2), sin(phi1 + phi2), sin(q0) * cos(phi1 + phi2)},
+            widthDirection = {-cos(q0) * sin(phi1 + phi2), cos(phi1 + phi2), -sin(q0) * sin(phi1 + phi2)},
+            length = 0.20,
+            width = 0.20,
+            height = 0.20,
+            color = {20, 22, 26});
+
+          Shape conveyorFrame(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor.obj",
+            r = {0.65, 0.0, 0.0},
+            lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+            length = 1.0, width = 1.0, height = 1.0, color = {175, 182, 192});
+
+          Shape conveyorBelt(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor_belt.obj",
+            r = {0.65, 0.0, 0.0},
+            lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+            length = 1.0, width = 1.0, height = 1.0, color = {32, 36, 42});
+
+          Shape packingStand(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/packing_stand.obj",
+            r = {0.0, 0.0, 0.65},
+            lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+            length = 1.0, width = 1.0, height = 1.0, color = {44, 50, 58});
+
+          Shape packingBox(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/packing_box.obj",
+            r = {0.0, 0.0, 0.65},
+            lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+            length = 1.0, width = 1.0, height = 1.0, color = {194, 152, 102});
+
+          Shape sodaCan1(
+            shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+            r = {can1X, can1Y, can1Z},
+            lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+            length = 1.0, width = 1.0, height = 1.0, color = {214, 34, 42});
+        equation
+          der(q0) = 0;
+          der(phi1) = 0;
+          der(phi2) = 0;
+          der(can1X) = 0;
+          der(can1Y) = 0;
+          der(can1Z) = 0;
+        end RoboticArmMultiBody;
+      end TempRobotArmTest;
+      `,
+      "utf-8",
+    );
+
+    try {
+      await context.addLibrary(tempFile);
+      const comps = extractModelicaCadComponents(context, "TempRobotArmTest.RoboticArmMultiBody");
+      assert.equal(comps.length, 12);
+      const byName = new Map(comps.map((c) => [c.name, c]));
+
+      for (const name of ["baseFlange", "conveyorFrame", "conveyorBelt", "packingStand", "packingBox"]) {
+        const c = byName.get(name);
+        assert.ok(c, `Expected static component ${name}`);
+        assert.equal(c.unresolvedExternalUri, undefined, `${name} should resolve without placeholder`);
+        assert.ok((c.proceduralMesh?.vertices.length ?? 0) > 27, `${name} should have sculpted OBJ vertices`);
+      }
+
+      for (const name of ["slewRing", "shoulderTurret", "upperArm", "elbowMotor", "forearm", "gripper", "sodaCan1"]) {
+        const c = byName.get(name);
+        assert.ok(c, `Expected animated component ${name}`);
+        assert.equal(c.unresolvedExternalUri, undefined, `${name} should resolve without placeholder`);
+        assert.ok((c.proceduralMesh?.vertices.length ?? 0) > 27, `${name} should have sculpted OBJ vertices`);
+        assert.ok(c.dynamicBindings.length > 0, `${name} should include dynamic bindings`);
+      }
+
+      const flangeColor = byName.get("baseFlange")?.proceduralMesh?.color;
+      assert.ok(flangeColor && flangeColor[0] > 0.8 && flangeColor[1] < 0.3 && flangeColor[2] < 0.1);
+      assert.equal(byName.get("baseFlange")?.proceduralMesh?.material, "safety-orange-accent");
+
+      const gripperColor = byName.get("gripper")?.proceduralMesh?.color;
+      assert.ok(gripperColor && gripperColor[0] < 0.15 && gripperColor[1] < 0.15 && gripperColor[2] < 0.15);
+      assert.equal(byName.get("gripper")?.proceduralMesh?.material, "elastomer-rubber");
+
+      assert.equal(byName.get("conveyorFrame")?.proceduralMesh?.material, "stainless-steel");
+      assert.equal(byName.get("conveyorBelt")?.proceduralMesh?.material, "elastomer-rubber");
+      assert.equal(byName.get("packingStand")?.proceduralMesh?.material, "elastomer-rubber");
+      assert.equal(byName.get("packingBox")?.proceduralMesh?.metallic, 0.0);
+      assert.equal(byName.get("packingBox")?.proceduralMesh?.roughness, 0.9);
+      assert.equal(byName.get("sodaCan1")?.proceduralMesh?.material, "anodized-aluminum");
+
+      // Verify initial pose evaluates start attributes (q0=0, phi1=1.38, phi2=-1.25) and repeated refs (gripper.r)
+      const upperDir = byName.get("upperArm")?.defaults?.lengthDirection;
+      assert.ok(
+        upperDir && Math.abs(upperDir[0] - Math.cos(1.38)) < 1e-4 && Math.abs(upperDir[1] - Math.sin(1.38)) < 1e-4,
+        `Expected upperArm lengthDirection for phi1=1.38, got ${JSON.stringify(upperDir)}`,
+      );
+      const gripperPos = byName.get("gripper")?.defaults?.position;
+      const expectedGx = 0.55 * Math.cos(1.38) + 0.45 * Math.cos(1.38 - 1.25);
+      const expectedGy = 0.35 + 0.55 * Math.sin(1.38) + 0.45 * Math.sin(1.38 - 1.25);
+      assert.ok(
+        gripperPos && Math.abs(gripperPos[0] - expectedGx) < 1e-4 && Math.abs(gripperPos[1] - expectedGy) < 1e-4,
+        `Expected gripper at forearm tip (${expectedGx.toFixed(4)}, ${expectedGy.toFixed(4)}), got ${JSON.stringify(gripperPos)}`,
+      );
+
+      // Verify lint__brokenModelicaUri produces 0 M4134 warnings for the built-in RobotArm URIs
+      const lintDiags = await context.queryEngine.runAllLintsAsync();
+      const m4134 = lintDiags.filter((d: any) => d.code === 4134);
+      assert.equal(m4134.length, 0, `Expected 0 M4134 warnings for built-in URIs, got: ${JSON.stringify(m4134)}`);
+    } finally {
+      nodeFs.rmSync(tempFile, { force: true });
+    }
+  });
+
+  it("resolves unopened workspace OBJ/STL files, mounted /lib VFS resources, and open-document overrides", async () => {
+    const tmpDir = nodeFs.mkdtempSync(path.join(__dirname, "temp-cad-ws-"));
+    try {
+      const pkgDir = path.join(tmpDir, "MyArmPkg");
+      const resDir = path.join(pkgDir, "Resources");
+      nodeFs.mkdirSync(resDir, { recursive: true });
+      const diskObj = "v 0 0 0\nv 2 0 0\nv 0 2 0\nf 1 2 3\n";
+      const objPath = path.join(resDir, "link.obj");
+      nodeFs.writeFileSync(objPath, diskObj, "utf-8");
+
+      const modelPath = path.join(pkgDir, "ArmModel.mo");
+      nodeFs.writeFileSync(
+        modelPath,
+        `
+        package MyArmPkg
+          model Shape
+            parameter String shapeType = "box";
+            input Real R_T[3, 3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+            input Real r[3] = {0, 0, 0};
+            input Real r_shape[3] = {0, 0, 0};
+            input Real lengthDirection[3] = {1, 0, 0};
+            input Real widthDirection[3] = {0, 1, 0};
+            input Real length = 1.0;
+            input Real width = 0.2;
+            input Real height = 0.2;
+            input Real extra = 0.0;
+            input Real color[3] = {0, 128, 255};
+            input Real specularCoefficient = 0.7;
+          end Shape;
+
+          model ArmModel
+            Shape diskPkgLink(shapeType = "modelica://MyArmPkg/Resources/link.obj");
+            Shape relLink(shapeType = "Resources/link.obj");
+            Shape builtinLink(shapeType = "modelica://ModelScript/Resources/RobotArm/base_flange.obj");
+          end ArmModel;
+        end MyArmPkg;
+        `,
+        "utf-8",
+      );
+
+      // 1. Default Context.fs resolution (unopened disk files resolved automatically via modelica:// and relative paths)
+      const fsImpl = new NodeFileSystem();
+      const context = new Context(fsImpl);
+      await context.addLibrary(modelPath);
+      const comps = extractModelicaCadComponents(context, "MyArmPkg.ArmModel", undefined, `file://${modelPath}`);
+      const byName = new Map(comps.map((c) => [c.name, c]));
+      assert.equal(byName.get("diskPkgLink")?.unresolvedExternalUri, undefined);
+      assert.deepEqual(byName.get("diskPkgLink")?.proceduralMesh?.vertices, [0, 0, 0, 2, 0, 0, 0, 2, 0]);
+      assert.equal(byName.get("relLink")?.unresolvedExternalUri, undefined);
+      assert.deepEqual(byName.get("relLink")?.proceduralMesh?.vertices, [0, 0, 0, 2, 0, 0, 0, 2, 0]);
+      assert.equal(byName.get("builtinLink")?.unresolvedExternalUri, undefined);
+      assert.ok((byName.get("builtinLink")?.proceduralMesh?.vertices.length ?? 0) > 27);
+
+      // 2. Mock BrowserFileSystem /lib/<Pkg>/... binary STL mount + open-document precedence
+      const stlBytes = new Uint8Array(84 + 50);
+      new DataView(stlBytes.buffer).setUint32(80, 1, true);
+      const mockVfs = {
+        exists: (p: string) => p === "/lib/Modelica/Resources/Data/part.stl" || p === objPath.replace(/\\/g, "/"),
+        read: (p: string) => (p === objPath.replace(/\\/g, "/") ? diskObj : undefined),
+        readBinary: (p: string) => (p === "/lib/Modelica/Resources/Data/part.stl" ? stlBytes : undefined),
+      };
+      const editedObj = "v 0 0 0\nv 5 0 0\nv 0 5 0\nf 1 2 3\n";
+      const resolver = createModelicaResourceResolver({
+        fs: mockVfs,
+        documentUri: `file://${modelPath}`,
+        openDocuments: {
+          all: () => [{ uri: `file://${objPath}`, getText: () => editedObj }],
+        },
+      });
+      assert.equal(resolver("modelica://MyArmPkg/Resources/link.obj"), editedObj);
+      assert.equal(resolver("modelica://Modelica/Resources/Data/part.stl"), stlBytes);
+    } finally {
+      nodeFs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 });

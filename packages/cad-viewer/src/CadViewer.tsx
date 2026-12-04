@@ -374,6 +374,18 @@ export default function CadViewer({
   const xrCaps = useXrCapabilities();
   const [error, setError] = useState<string | null>(null);
   const [isBindingPickerOpen, setIsBindingPickerOpen] = useState(false);
+  const hasEditableComponents = useMemo(
+    () =>
+      components.some(
+        (c) =>
+          !c.transformCapabilities ||
+          c.transformCapabilities.translate !== false ||
+          c.transformCapabilities.rotate !== false ||
+          c.transformCapabilities.scale !== false,
+      ),
+    [components],
+  );
+  const canTransformScene = Boolean(onCommitGizmoDelta && hasEditableComponents);
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>(() => (onCommitGizmoDelta ? "translate" : "select"));
   const [measurePoints, setMeasurePoints] = useState<[number, number, number][]>([]);
   const [isDraggingGizmo, setIsDraggingGizmo] = useState(false);
@@ -874,7 +886,10 @@ export default function CadViewer({
       setMatePartA(null);
       setMateDraft(null);
     }
-  }, [gizmoMode, selectedName]);
+    if (!hasEditableComponents && (gizmoMode === "translate" || gizmoMode === "rotate" || gizmoMode === "scale")) {
+      setGizmoMode("select");
+    }
+  }, [gizmoMode, selectedName, hasEditableComponents]);
 
   // Clear measure points when switching away from "measure" mode
   useEffect(() => {
@@ -915,15 +930,15 @@ export default function CadViewer({
           setGizmoMode("select");
           return null;
         });
-      } else if (key === "w" && onCommitGizmoDelta) {
+      } else if (key === "w" && canTransformScene) {
         setGizmoMode("translate");
-      } else if (key === "e" && onCommitGizmoDelta) {
+      } else if (key === "e" && canTransformScene) {
         setGizmoMode("rotate");
-      } else if (key === "r" && onCommitGizmoDelta) {
+      } else if (key === "r" && canTransformScene) {
         setGizmoMode("scale");
       } else if (key === "t" && onCommitFaceTag) {
         setGizmoMode("tag_face");
-      } else if (key === "m" && (onCommitGizmoDelta || onCommitAssemblyJoint)) {
+      } else if (key === "m" && (canTransformScene || onCommitAssemblyJoint)) {
         setGizmoMode("mate");
       } else if (key === "d") {
         setGizmoMode("measure");
@@ -932,7 +947,7 @@ export default function CadViewer({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
-    onCommitGizmoDelta,
+    canTransformScene,
     onCommitFaceTag,
     onCommitAssemblyJoint,
     mateDraft,
@@ -1654,6 +1669,11 @@ export default function CadViewer({
         dpr={[1, 1.5]}
         camera={{ position: [3, 2.5, 3], fov: 50 }}
         gl={{ antialias: true, stencil: true, toneMapping: THREE.ACESFilmicToneMapping, localClippingEnabled: true }}
+        onPointerMissed={(e) => {
+          if (e.type === "click") {
+            handleSceneSelect(null);
+          }
+        }}
         style={{
           background: isPcbScene
             ? dark
@@ -2227,7 +2247,7 @@ export default function CadViewer({
           </div>
         </div>
 
-        {/* Bottom-Center Stack: Selection Ribbon stacked cleanly above the 3D Command Island */}
+        {/* Bottom-Center Stack: Selection Ribbon & Animation Timeline stacked cleanly above the 3D Command Island */}
         <div
           style={{
             flexShrink: 0,
@@ -2235,7 +2255,7 @@ export default function CadViewer({
             flexDirection: "column",
             alignItems: "center",
             gap: 8,
-            paddingBottom: animationController?.hasData ? 62 : 0,
+            paddingBottom: 0,
             paddingRight: isCompactSafeArea ? 4 : 58,
             paddingLeft: isCompactSafeArea ? 4 : 8,
             maxWidth: "100%",
@@ -2441,12 +2461,22 @@ export default function CadViewer({
             />
           )}
 
+          {animationController && (
+            <AnimationTimeline
+              docked
+              controller={animationController}
+              breachMarkers={breachMarkers}
+              missionPhases={missionPhases}
+              operationLog={operationLog}
+            />
+          )}
+
           <CadCommandIsland
             dark={dark}
             compact={isCompactSafeArea}
             gizmoMode={gizmoMode}
             onChangeGizmoMode={setGizmoMode}
-            canTransform={Boolean(onCommitGizmoDelta)}
+            canTransform={canTransformScene}
             canTagFace={Boolean(onCommitFaceTag)}
             canMate={Boolean(onCommitAssemblyJoint)}
             clipAxis={clipAxis}
@@ -2633,17 +2663,6 @@ export default function CadViewer({
 
       {/* Optional Composable Non-VR Field-Simulator Telemetry HUD */}
       {telemetryHud && <SimulatorTelemetryHud dark={dark} {...telemetryHud} />}
-
-      {/* Animation timeline overlay */}
-      {animationController && (
-        <AnimationTimeline
-          controller={animationController}
-          breachMarkers={breachMarkers}
-          missionPhases={missionPhases}
-          operationLog={operationLog}
-          fitInsets={fitInsets}
-        />
-      )}
 
       {/* Interactive Geometry-to-Variable Binding Picker Modal */}
       {selectedComponent && onSaveBindings && (

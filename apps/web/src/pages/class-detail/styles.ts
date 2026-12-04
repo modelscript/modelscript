@@ -131,12 +131,10 @@ export const HeaderBar = styled.div`
 `;
 
 export const TabBar = styled.div`
-  display: flex;
-  gap: 6px;
   width: 100%;
   padding: 0 24px;
   box-sizing: border-box;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--ms-divider);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -147,14 +145,14 @@ export const TabBar = styled.div`
   position: sticky;
   top: var(--dev-header-height, 0px);
   z-index: 45;
-  background: var(--surface-sticky);
-  backdrop-filter: var(--backdrop-sticky);
-  -webkit-backdrop-filter: var(--backdrop-sticky);
-  transition: background-color 0.25s ease;
+  background: var(--ms-bg);
+
+  nav {
+    border-bottom: none;
+  }
 
   @media (max-width: 768px) {
     padding: 0 16px;
-    gap: 4px;
   }
 `;
 
@@ -181,7 +179,7 @@ export const TabButton = styled.button<{ $active: boolean }>`
 
   &:hover {
     color: var(--color-text-heading);
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--ms-surface-hover);
   }
 `;
 
@@ -222,16 +220,17 @@ export const DomainFilterPill = styled.button<{ $active: boolean }>`
 `;
 
 export const glassCard = css`
-  background: var(--color-bg-card, rgba(15, 23, 42, 0.65));
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--color-border-glass, rgba(255, 255, 255, 0.1));
-  border-radius: 14px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 
   &:hover {
-    border-color: var(--color-glass-border-hover, var(--color-border-glass));
-    box-shadow: var(--glow-card, 0 4px 20px rgba(0, 0, 0, 0.15));
+    border-color: var(--ms-border-strong);
+    box-shadow: var(--ms-shadow-card);
   }
 `;
 

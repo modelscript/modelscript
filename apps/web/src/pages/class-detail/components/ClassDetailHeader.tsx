@@ -10,15 +10,16 @@ import {
   SlidersIcon,
   WorkflowIcon,
 } from "@primer/octicons-react";
-import { Heading, IconButton, Label } from "@primer/react";
+import { Button, Heading, Label, UnderlineNav } from "@primer/react";
 import React from "react";
 import styledImport from "styled-components";
 import { getIconUrl, type ClassSummary } from "../../../api";
 import Breadcrumbs from "../../../components/Breadcrumbs";
 import { getClassKindFallbackIcon } from "../../../components/ClassTree";
 import { formatClassKindLabel } from "../../../components/classTreeUtils";
+import InvertedSvg from "../../../components/InvertedSvg";
 import { useFeatureFlag } from "../../../FeatureFlagContext";
-import { HeaderBar, TabBar, TabButton, TabCountBadge } from "../styles";
+import { HeaderBar, TabBar } from "../styles";
 import type { ClassDetail, ClassTabId, JobStatus } from "../types";
 
 const styled: typeof styledImport =
@@ -104,25 +105,25 @@ const DescriptionText = styled.p`
 `;
 
 const HeroIconCard = styled.div`
-  width: 100px;
-  height: 100px;
-  border-radius: 18px;
-  background: var(--ms-surface-hover, var(--color-canvas-subtle, rgba(255, 255, 255, 0.04)));
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--ms-surface-hover, var(--color-canvas-subtle));
   border: 1px solid var(--ms-border, var(--color-border));
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   transition:
-    transform 0.2s ease,
+    transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.2s ease;
-  padding: 10px;
+  padding: 6px;
   box-sizing: border-box;
 
   &:hover {
-    border-color: var(--ms-brand, var(--color-accent-cyan, #06b6d4));
-    transform: translateY(-2px);
+    border-color: var(--ms-brand);
+    transform: translateY(-1px);
   }
 
   img,
@@ -133,10 +134,10 @@ const HeroIconCard = styled.div`
   }
 
   @media (max-width: 640px) {
-    width: 64px;
-    height: 64px;
-    border-radius: 12px;
-    padding: 8px;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    padding: 5px;
   }
 `;
 
@@ -181,31 +182,39 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
   const hasModelicaSim = useFeatureFlag("modelica_simulation");
   const showStudies = hasCae ?? flagCae;
 
-  const [imgError, setImgError] = React.useState(false);
-  React.useEffect(() => {
-    setImgError(false);
-  }, [className, libraryName, version]);
-
   const rootPkgName = libraryName.includes("/") ? libraryName.split("/")[1]! : libraryName;
   const segments = className.split(".");
   const hasRootPrefix = segments[0] === rootPkgName;
   const classSegments = hasRootPrefix ? segments.slice(1) : segments;
   const prefix = hasRootPrefix ? `${rootPkgName}.` : "";
 
+  const fallbackIcon = (
+    <Box
+      display="flex"
+      flexDirection="column"
+      alignItems="center"
+      justifyContent="center"
+      style={{ color: "var(--color-text-muted)" }}
+    >
+      {getClassKindFallbackIcon(cls.classKind, 24)}
+    </Box>
+  );
+
   return (
     <>
       <HeaderBar>
         <Box mb={3} display="flex" alignItems="center" flexWrap="wrap" gap="8px">
           {treeCollapsed && onToggleTreeCollapse && (
-            <IconButton
-              icon={SidebarExpandIcon}
+            <Button
               size="small"
-              variant="invisible"
+              variant="default"
+              leadingVisual={SidebarExpandIcon}
               onClick={onToggleTreeCollapse}
               aria-label="Browse symbols"
-              title="Browse symbols"
-              style={{ color: "var(--color-accent-cyan, #06b6d4)" }}
-            />
+              title="Expand symbol explorer"
+            >
+              Browse Symbols
+            </Button>
           )}
           <Breadcrumbs
             items={[
@@ -226,34 +235,13 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
 
         <HeroRow>
           <HeroIconCard title={`${className} (${cls.classKind})`}>
-            {!imgError ? (
-              <img
-                src={getIconUrl(libraryName, version, className)}
-                alt={`${className} icon`}
-                onError={() => setImgError(true)}
-                style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain" }}
-              />
-            ) : (
-              <Box
-                display="flex"
-                flexDirection="column"
-                alignItems="center"
-                justifyContent="center"
-                style={{ color: "var(--color-text-muted)" }}
-              >
-                {getClassKindFallbackIcon(cls.classKind, 36)}
-                <span
-                  style={{
-                    fontSize: "10px",
-                    fontFamily: "var(--font-mono, monospace)",
-                    textTransform: "uppercase",
-                    marginTop: "2px",
-                  }}
-                >
-                  {formatClassKindLabel(cls.classKind)}
-                </span>
-              </Box>
-            )}
+            <InvertedSvg
+              src={getIconUrl(libraryName, version, className)}
+              alt={`${className} icon`}
+              width={36}
+              height={36}
+              fallback={fallbackIcon}
+            />
           </HeroIconCard>
 
           <HeroLeft>
@@ -265,25 +253,14 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
                 style={{
                   color: "var(--color-text-heading)",
                   fontWeight: 700,
-                  fontSize: 24,
+                  fontSize: 22,
                   lineHeight: 1.25,
                   margin: 0,
                 }}
               >
                 {className.includes(".") ? className.split(".").pop() : className}
               </Heading>
-              <Label
-                variant="accent"
-                style={{
-                  fontSize: 12,
-                  padding: "2px 8px",
-                  background: "var(--color-accent-blue-bg)",
-                  color: "var(--color-accent-blue)",
-                  border: "1px solid var(--color-accent-blue-border)",
-                }}
-              >
-                {formatClassKindLabel(cls.classKind)}
-              </Label>
+              <Label variant="accent">{formatClassKindLabel(cls.classKind)}</Label>
               {jobStatus && jobStatus !== "completed" && (
                 <Label
                   variant={jobStatus === "failed" ? "danger" : "attention"}
@@ -314,87 +291,101 @@ export const ClassDetailHeader: React.FC<ClassDetailHeaderProps> = ({
       </HeaderBar>
 
       {/* ── Javadoc Navigation Tabs ── */}
-      <TabBar role="tablist" aria-label="Class Documentation Sections">
-        <TabButton
-          role="tab"
-          aria-selected={activeTab === "overview"}
-          $active={activeTab === "overview"}
-          onClick={() => setActiveTab("overview")}
-        >
-          <BookIcon size={15} />
-          Overview
-        </TabButton>
-        <TabButton
-          role="tab"
-          aria-selected={activeTab === "parameters"}
-          $active={activeTab === "parameters"}
-          onClick={() => setActiveTab("parameters")}
-        >
-          <SlidersIcon size={15} />
-          Parameters &amp; Ports
-          <TabCountBadge $active={activeTab === "parameters"}>
-            {cls.components.length + (cls.extends?.length || 0)}
-          </TabCountBadge>
-        </TabButton>
-        {(equationsCount > 0 || (!cls.classKind.startsWith("sysml") && !cls.classKind.startsWith("cad"))) && (
-          <TabButton
-            role="tab"
-            aria-selected={activeTab === "equations"}
-            $active={activeTab === "equations"}
-            onClick={() => setActiveTab("equations")}
+      <TabBar>
+        <UnderlineNav aria-label="Class Documentation Sections" variant="flush">
+          <UnderlineNav.Item
+            href="#overview"
+            aria-current={activeTab === "overview" ? "page" : undefined}
+            leadingVisual={<BookIcon size={16} />}
+            onSelect={(e) => {
+              e.preventDefault();
+              setActiveTab("overview");
+            }}
           >
-            <WorkflowIcon size={15} />
-            Equations
-            <TabCountBadge $active={activeTab === "equations"}>{equationsCount}</TabCountBadge>
-          </TabButton>
-        )}
-        {isSimulatable && hasModelicaSim && (
-          <TabButton
-            role="tab"
-            aria-selected={activeTab === "simulation"}
-            $active={activeTab === "simulation"}
-            onClick={() => setActiveTab("simulation")}
+            Overview
+          </UnderlineNav.Item>
+          <UnderlineNav.Item
+            href="#parameters"
+            aria-current={activeTab === "parameters" ? "page" : undefined}
+            leadingVisual={<SlidersIcon size={16} />}
+            counter={cls.components.length + (cls.extends?.length || 0)}
+            onSelect={(e) => {
+              e.preventDefault();
+              setActiveTab("parameters");
+            }}
           >
-            <PulseIcon size={15} />
-            Simulation
-            <TabCountBadge $active={activeTab === "simulation"}>WASM ⚡</TabCountBadge>
-          </TabButton>
-        )}
-        {isOptimizable && (
-          <TabButton
-            role="tab"
-            aria-selected={activeTab === "optimization"}
-            $active={activeTab === "optimization"}
-            onClick={() => setActiveTab("optimization")}
-          >
-            <PulseIcon size={15} />
-            Optimization
-            <TabCountBadge $active={activeTab === "optimization"}>Solve ⚡</TabCountBadge>
-          </TabButton>
-        )}
-        {showStudies && (
-          <TabButton
-            role="tab"
-            aria-selected={activeTab === "studies"}
-            $active={activeTab === "studies"}
-            onClick={() => setActiveTab("studies")}
-          >
-            <BeakerIcon size={15} />
-            Studies &amp; Jobs
-            {studiesCount > 0 && <TabCountBadge $active={activeTab === "studies"}>{studiesCount}</TabCountBadge>}
-          </TabButton>
-        )}
-        {cls.sourceCode && (
-          <TabButton
-            role="tab"
-            aria-selected={activeTab === "source"}
-            $active={activeTab === "source"}
-            onClick={() => setActiveTab("source")}
-          >
-            <FileCodeIcon size={15} />
-            Source
-          </TabButton>
-        )}
+            Parameters &amp; Ports
+          </UnderlineNav.Item>
+          {(equationsCount > 0 || (!cls.classKind.startsWith("sysml") && !cls.classKind.startsWith("cad"))) && (
+            <UnderlineNav.Item
+              href="#equations"
+              aria-current={activeTab === "equations" ? "page" : undefined}
+              leadingVisual={<WorkflowIcon size={16} />}
+              counter={equationsCount}
+              onSelect={(e) => {
+                e.preventDefault();
+                setActiveTab("equations");
+              }}
+            >
+              Equations
+            </UnderlineNav.Item>
+          )}
+          {isSimulatable && hasModelicaSim && (
+            <UnderlineNav.Item
+              href="#simulation"
+              aria-current={activeTab === "simulation" ? "page" : undefined}
+              leadingVisual={<PulseIcon size={16} />}
+              counter="WASM"
+              onSelect={(e) => {
+                e.preventDefault();
+                setActiveTab("simulation");
+              }}
+            >
+              Simulation
+            </UnderlineNav.Item>
+          )}
+          {isOptimizable && (
+            <UnderlineNav.Item
+              href="#optimization"
+              aria-current={activeTab === "optimization" ? "page" : undefined}
+              leadingVisual={<PulseIcon size={16} />}
+              counter="Solve"
+              onSelect={(e) => {
+                e.preventDefault();
+                setActiveTab("optimization");
+              }}
+            >
+              Optimization
+            </UnderlineNav.Item>
+          )}
+          {showStudies && (
+            <UnderlineNav.Item
+              href="#studies"
+              aria-current={activeTab === "studies" ? "page" : undefined}
+              leadingVisual={<BeakerIcon size={16} />}
+              counter={studiesCount > 0 ? studiesCount : undefined}
+              onSelect={(e) => {
+                e.preventDefault();
+                setActiveTab("studies");
+              }}
+            >
+              Studies &amp; Jobs
+            </UnderlineNav.Item>
+          )}
+          {cls.sourceCode && (
+            <UnderlineNav.Item
+              href="#source"
+              aria-current={activeTab === "source" ? "page" : undefined}
+              leadingVisual={<FileCodeIcon size={16} />}
+              onSelect={(e) => {
+                e.preventDefault();
+                setActiveTab("source");
+              }}
+            >
+              Source
+            </UnderlineNav.Item>
+          )}
+        </UnderlineNav>
       </TabBar>
     </>
   );

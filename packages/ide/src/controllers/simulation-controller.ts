@@ -1691,6 +1691,22 @@ export function registerSimulationCommands(
       );
     }),
 
+    vscode.commands.registerCommand(
+      "modelscript.verifyProjectionParity",
+      async (uri?: string, scope?: "plant" | "full") => {
+        if (!client) return;
+        const targetUri = uri || vscode.window.activeTextEditor?.document.uri.toString();
+        if (!targetUri) {
+          vscode.window.showWarningMessage(
+            "Open a PSS/E (.raw/.dyr), CGMES, or PowerFactory file first to run OpenIPSL projection parity.",
+          );
+          return;
+        }
+        VerificationPanel.createOrShow(context.extensionUri, client);
+        await VerificationPanel.currentPanel?.runProjectionParity(targetUri, scope ?? "plant");
+      },
+    ),
+
     vscode.commands.registerCommand("modelscript.verifyDecisionLogic", async (uri?: string) => {
       if (!client) return;
       const targetUri = uri || vscode.window.activeTextEditor?.document.uri.toString();

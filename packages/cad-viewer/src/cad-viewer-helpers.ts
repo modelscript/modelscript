@@ -45,6 +45,10 @@ export interface CadSourceMetadata {
   scale?: [number, number, number] | undefined;
   primitiveType?: string | undefined;
   color?: [number, number, number, number] | undefined;
+  refdes?: string | undefined;
+  boardScale?: number | undefined;
+  linkName?: string | undefined;
+  visualIndex?: number | undefined;
 }
 
 export interface GizmoCommitPayload {
@@ -125,6 +129,13 @@ export interface ProceduralMeshData {
   roughness?: number | undefined;
 }
 
+export interface CadTransformCapabilities {
+  translate?: boolean | undefined;
+  rotate?: boolean | undefined;
+  scale?: boolean | undefined;
+  lockReason?: string | undefined;
+}
+
 export interface CadComponent {
   /** Qualified Modelica variable name, e.g. "body1" */
   name: string;
@@ -142,6 +153,8 @@ export interface CadComponent {
   defaults?: Record<string, unknown> | undefined;
   /** MSL Visualizer shapeType identifier (e.g., "box", "cylinder", "spring", "torus") */
   shapeType?: string | undefined;
+  /** Per-component gizmo editability flags (undefined = all transforms allowed) */
+  transformCapabilities?: CadTransformCapabilities | undefined;
 }
 
 export interface CadSceneBounds {

@@ -32,6 +32,7 @@ import {
 import { safeJsonParse } from "../util/json";
 import { usePageTitle } from "../util/title";
 import { TEMPLATE_NAMES, type IdeArtifactMetadata } from "./ide";
+import { StudioLanguageTiles } from "./ide/components/StudioLanguageTiles";
 import { GitlabSvgIcon, inferRepoDomainTags } from "./RepositoryListPage";
 
 import { parseStudioGitTarget } from "./workspace/utils";
@@ -1310,6 +1311,8 @@ export const IdeWorkspacePage: React.FC = () => {
           </Box>
         </ActionTile>
       </ActionTilesGrid>
+
+      <StudioLanguageTiles />
 
       {hasRepos && (
         <>

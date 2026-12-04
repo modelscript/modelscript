@@ -5,6 +5,12 @@
 # Usage:
 #   PUBLIC_DOMAIN=models.example.edu docker compose -f docker-compose.federated.yml up -d
 
+{
+    servers {
+        trusted_proxies static private_ranges
+    }
+}
+
 {$PUBLIC_DOMAIN:localhost} {
     request_body {
         max_size 250MB
@@ -16,8 +22,11 @@
         Strict-Transport-Security "max-age=31536000; includeSubDomains"
         X-Content-Type-Options "nosniff"
         Referrer-Policy "strict-origin-when-cross-origin"
-        X-Frame-Options "SAMEORIGIN"
     }
+    @non_embed {
+        not path /embed/* /render-artifact/*
+    }
+    header @non_embed X-Frame-Options "SAMEORIGIN"
 
     # Reject hidden dotfile probes (/.env, /.git/config, /live/.env, /.env.swp, etc.) and scanner scripts (/wp-login.php, etc.)
     @blocked_probes {
@@ -83,9 +92,13 @@
 
     # Route Web IDE Workbench & static assets to API service
     handle /vscode/* {
+        header Cross-Origin-Opener-Policy "same-origin"
+        header Cross-Origin-Embedder-Policy "credentialless"
         reverse_proxy api:3001
     }
     handle /vscode-static/* {
+        header Cross-Origin-Opener-Policy "same-origin"
+        header Cross-Origin-Embedder-Policy "credentialless"
         reverse_proxy api:3001
     }
     handle /static/* {
@@ -97,7 +110,7 @@
 
     # Serve Web SPA for all other routes
     handle {
-        reverse_proxy web:8080
+        reverse_proxy web:3000
     }
 
     # Direct static maintenance fallback when upstream containers are restarting (502/503/504)

@@ -27,6 +27,7 @@ import { Text } from "@primer/react";
 import React from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
+import api from "../api";
 import { useAuth } from "../AuthContext";
 import { MODELSCRIPT_VERSION } from "../config";
 import { useFeatureFlag } from "../FeatureFlagContext";
@@ -904,6 +905,19 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   const navigate = useNavigate();
   const [showLogoutMenu, setShowLogoutMenu] = React.useState(false);
   const [showGuestAuthMenu, setShowGuestAuthMenu] = React.useState(false);
+  const [githubOAuthEnabled, setGithubOAuthEnabled] = React.useState(false);
+  const authConfigFetchedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!showGuestAuthMenu || user || authConfigFetchedRef.current) return;
+    authConfigFetchedRef.current = true;
+    api
+      .get<{ oauthProviders?: string[] }>("/auth/config")
+      .then((res) => {
+        const providers = Array.isArray(res.data?.oauthProviders) ? res.data.oauthProviders : [];
+        setGithubOAuthEnabled(providers.includes("github"));
+      })
+      .catch(() => {});
+  }, [showGuestAuthMenu, user]);
   const [guestPopoverPos, setGuestPopoverPos] = React.useState<{ left: number; bottom: number }>({
     left: 84,
     bottom: 52,
@@ -1008,6 +1022,7 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
   const hasExplore = useFeatureFlag("explore_page");
   const hasSocial = useFeatureFlag("community_social");
   const hasOpenData = useFeatureFlag("public_open_data");
+  const hasSignup = useFeatureFlag("user_signup");
   const branding = useInstanceBranding();
   const version = (branding.buildVersion || MODELSCRIPT_VERSION).replace(/^v/i, "");
   const customLogoSrc = theme === "dark" ? branding.brandLogoDarkUrl || branding.brandLogoUrl : branding.brandLogoUrl;
@@ -1331,28 +1346,30 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
               >
                 Log in
               </Link>
-              <Link
-                to="/signup"
-                className="ms-btn ms-btn-primary guest-auth-btn"
-                onClick={() => {
-                  if (location.pathname === "/signup") {
-                    scrollToTop({ smooth: true });
-                  } else {
-                    scrollToTop({ smooth: false });
-                  }
-                }}
-              >
-                Sign up
-              </Link>
+              {hasSignup && (
+                <Link
+                  to="/signup"
+                  className="ms-btn ms-btn-primary guest-auth-btn"
+                  onClick={() => {
+                    if (location.pathname === "/signup") {
+                      scrollToTop({ smooth: true });
+                    } else {
+                      scrollToTop({ smooth: false });
+                    }
+                  }}
+                >
+                  Sign up
+                </Link>
+              )}
             </div>
 
             <GuestRailAuthButton
               ref={guestAuthTriggerRef}
               type="button"
               $active={showGuestAuthMenu || location.pathname === "/login" || location.pathname === "/signup"}
-              aria-label="Log in or sign up"
+              aria-label={hasSignup ? "Log in or sign up" : "Log in"}
               aria-expanded={showGuestAuthMenu}
-              title="Log in or sign up"
+              title={hasSignup ? "Log in or sign up" : "Log in"}
               data-testid="sidebar-guest-auth-trigger"
               onClick={() => {
                 setShowGuestAuthMenu((prev) => {
@@ -1389,20 +1406,22 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
                   Simulate physical systems, publish packages, and collaborate with engineers.
                 </p>
                 <div className="popover-actions">
-                  <Link
-                    to="/signup"
-                    className="ms-btn ms-btn-primary popover-btn"
-                    onClick={() => {
-                      setShowGuestAuthMenu(false);
-                      if (location.pathname === "/signup") {
-                        scrollToTop({ smooth: true });
-                      } else {
-                        scrollToTop({ smooth: false });
-                      }
-                    }}
-                  >
-                    Sign up
-                  </Link>
+                  {hasSignup && (
+                    <Link
+                      to="/signup"
+                      className="ms-btn ms-btn-primary popover-btn"
+                      onClick={() => {
+                        setShowGuestAuthMenu(false);
+                        if (location.pathname === "/signup") {
+                          scrollToTop({ smooth: true });
+                        } else {
+                          scrollToTop({ smooth: false });
+                        }
+                      }}
+                    >
+                      Sign up
+                    </Link>
+                  )}
                   <Link
                     to="/login"
                     className="ms-btn ms-btn-secondary popover-btn"
@@ -1417,17 +1436,19 @@ const Sidebar: React.FC<SidebarProps> = ({ onPostClick }) => {
                   >
                     Log in
                   </Link>
-                  <button
-                    type="button"
-                    className="popover-github-btn"
-                    onClick={() => {
-                      setShowGuestAuthMenu(false);
-                      window.location.href = "/api/v1/auth/login/github";
-                    }}
-                  >
-                    <MarkGithubIcon size={15} />
-                    Continue with GitHub
-                  </button>
+                  {githubOAuthEnabled && (
+                    <button
+                      type="button"
+                      className="popover-github-btn"
+                      onClick={() => {
+                        setShowGuestAuthMenu(false);
+                        window.location.href = "/api/v1/auth/login/github";
+                      }}
+                    >
+                      <MarkGithubIcon size={15} />
+                      Continue with GitHub
+                    </button>
+                  )}
                 </div>
               </GuestAuthPopover>
             )}

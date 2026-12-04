@@ -97,23 +97,15 @@ describe("Simulation Tab Production Readiness Contracts", () => {
     );
   });
 
-  it("uses responsive clamp() stage heights in HomePolyglotSandbox.vue and DocsWorkbenchBlock.vue", () => {
+  it("uses responsive clamp() stage height in HomePolyglotSandbox.vue", () => {
     const sandboxSrc = fs.readFileSync(
       path.join(REPO_ROOT, "apps/docs/docs/.vitepress/theme/components/HomePolyglotSandbox.vue"),
-      "utf-8",
-    );
-    const docsBlockSrc = fs.readFileSync(
-      path.join(REPO_ROOT, "apps/docs/docs/.vitepress/theme/components/DocsWorkbenchBlock.vue"),
       "utf-8",
     );
 
     assert.ok(
       sandboxSrc.includes("clamp(560px, 70vh, 720px)"),
       "HomePolyglotSandbox.vue must use responsive clamp() height",
-    );
-    assert.ok(
-      docsBlockSrc.includes("clamp(560px, 70vh, 720px)"),
-      "DocsWorkbenchBlock.vue must use responsive clamp() height",
     );
   });
 

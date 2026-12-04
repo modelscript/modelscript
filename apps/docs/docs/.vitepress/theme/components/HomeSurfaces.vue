@@ -12,7 +12,7 @@ const HomeVsCode = isHomeEditorInstallEnabled
   ? defineAsyncComponent(() => import("./HomeVsCode.vue"))
   : null;
 
-type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop";
+type SurfaceId = "editor" | "webide" | "vscode" | "cli" | "mcp" | "desktop" | "appliance";
 
 interface Surface {
   id: SurfaceId;

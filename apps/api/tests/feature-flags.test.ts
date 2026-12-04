@@ -58,20 +58,21 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
   );
 
   await t.test("GET /api/v1/flags returns evaluated launch readiness defaults", async () => {
-    // Guest evaluation: only package management flags are enabled by default
+    // Guest evaluation: package management, Editor, and Studio are enabled by default
     const guestRes = await request(app).get("/api/v1/flags").expect(200);
     assert.strictEqual(guestRes.body.package_browser, true);
     assert.strictEqual(guestRes.body.package_artifacts_tab, true);
     assert.strictEqual(guestRes.body.package_version_compare, true);
+    assert.strictEqual(guestRes.body.modelscript_editor, true);
+    assert.strictEqual(guestRes.body.heavy_vscode_ide, true);
 
-    // Gated flags (all non-package-management features) must be false for guest
+    // Gated flags (social & other non-launch features) must be false for guest
     assert.strictEqual(guestRes.body.modelica_simulation, false);
-    assert.strictEqual(guestRes.body.modelscript_editor, false);
     assert.strictEqual(guestRes.body.community_social, false);
     assert.strictEqual(guestRes.body.cad_step_viewer, false);
-    assert.strictEqual(guestRes.body.heavy_vscode_ide, false);
     assert.strictEqual(guestRes.body.topic_dismissal, false);
     assert.strictEqual(guestRes.body.public_open_data, false);
+    assert.strictEqual(guestRes.body.user_signup, false);
     assert.strictEqual(guestRes.body.git_repositories, false);
     assert.strictEqual(guestRes.body.references, false);
     assert.strictEqual(guestRes.body.cae_cloud_solver, false);
@@ -153,6 +154,12 @@ test("Feature Flag System & Launch Readiness Matrix Verification", async (t) => 
     await request(app).get("/api/v1/rlhf/challenges").set("Authorization", `Bearer ${regularToken}`).expect(404);
     await request(app).get("/api/v1/models").set("Authorization", `Bearer ${regularToken}`).expect(404);
     await request(app).get("/api/v1/runs").set("Authorization", `Bearer ${regularToken}`).expect(404);
+
+    // Public sign-up registration endpoint disabled by default
+    await request(app)
+      .post("/api/v1/auth/register")
+      .send({ username: "newuser", email: "newuser@example.com", password: "Password123!", acceptTerms: true })
+      .expect(404);
   });
 
   await t.test(

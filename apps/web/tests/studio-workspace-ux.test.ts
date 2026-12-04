@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { formatMaturityLabel, resolveLanguageStarterWorkspace } from "../src/pages/ide/languageTiles.js";
+import { ALL_MODELSCRIPT_EDITOR_LANGUAGES } from "../src/pages/modelscript-editor/constants.js";
 import { parseStudioGitTarget } from "../src/pages/workspace/utils.js";
 import "./test-setup.js";
 
@@ -172,6 +174,71 @@ describe("Studio Landing Page UI/UX & Git Target Resolution", () => {
         /Supported providers are GitHub/,
       );
       assert.throws(() => parseStudioGitTarget("single-segment"), /Invalid repository URL/);
+    });
+  });
+
+  describe("Supported Languages 3-Column Tiles & VS Code Prepopulation", () => {
+    const tilesPath = path.resolve(__dirname, "../src/pages/ide/components/StudioLanguageTiles.tsx");
+    const tilesContent = fs.readFileSync(tilesPath, "utf-8");
+
+    it("mounts StudioLanguageTiles in IdeWorkspacePage", () => {
+      assert.ok(content.includes("<StudioLanguageTiles />"), "IdeWorkspacePage must render <StudioLanguageTiles />");
+    });
+
+    it("renders a 3-column language tiles grid with icon, maturity label, and name below the tile", () => {
+      assert.ok(
+        tilesContent.includes("grid-template-columns: repeat(3, minmax(0, 1fr))"),
+        "StudioLanguageTiles must render a 3-column grid",
+      );
+      assert.ok(
+        tilesContent.includes("MaturityPill") && tilesContent.includes("formatMaturityLabel"),
+        "StudioLanguageTiles must render maturity labels",
+      );
+      assert.equal(formatMaturityLabel("beta"), "Beta");
+      assert.equal(formatMaturityLabel("alpha"), "Alpha");
+      assert.equal(formatMaturityLabel("pre-alpha"), "Pre-Alpha");
+      assert.ok(
+        tilesContent.includes("<TileCardBox>") &&
+          tilesContent.includes("<img src={iconUrl}") &&
+          tilesContent.includes("<TileLabelGroup>"),
+        "StudioLanguageTiles must display the language icon inside the tile and the name below the tile",
+      );
+    });
+
+    it("resolves non-empty starter workspaces for representative and all supported languages", () => {
+      for (const langId of ["modelica", "sysml2", "acsl", "spice"]) {
+        const lang = ALL_MODELSCRIPT_EDITOR_LANGUAGES.find((l) => l.id === langId);
+        assert.ok(lang, `Expected language '${langId}' in ALL_MODELSCRIPT_EDITOR_LANGUAGES`);
+        const ws = resolveLanguageStarterWorkspace(lang);
+        assert.ok(ws.code.trim().length > 0, `Expected non-empty starter code for '${langId}'`);
+        assert.ok(Object.keys(ws.files).length > 0, `Expected starter files for '${langId}'`);
+        assert.ok(
+          ws.primaryFile.endsWith(lang.ext),
+          `Expected primaryFile '${ws.primaryFile}' to end with '${lang.ext}'`,
+        );
+      }
+
+      for (const lang of ALL_MODELSCRIPT_EDITOR_LANGUAGES) {
+        const ws = resolveLanguageStarterWorkspace(lang);
+        assert.ok(ws.code.trim().length > 0, `Expected non-empty starter code for '${lang.id}'`);
+        assert.ok(Object.keys(ws.files).length > 0, `Expected non-empty starter files map for '${lang.id}'`);
+        assert.ok(ws.primaryFile.length > 0, `Expected non-empty primaryFile for '${lang.id}'`);
+        assert.equal(ws.dialect, lang.id);
+      }
+    });
+
+    it("uses Modelica class name for modelica starter primaryFile and handles MODELSCRIPT_IDE_HEARTBEAT handoff", () => {
+      const modelicaLang = ALL_MODELSCRIPT_EDITOR_LANGUAGES.find((l) => l.id === "modelica");
+      assert.ok(modelicaLang, "Expected modelica in ALL_MODELSCRIPT_EDITOR_LANGUAGES");
+      const modelicaWs = resolveLanguageStarterWorkspace(modelicaLang);
+      assert.equal(modelicaWs.primaryFile, "RLCCircuit.mo");
+
+      const routingPath = path.resolve(__dirname, "../src/util/editor-routing.ts");
+      const routingContent = fs.readFileSync(routingPath, "utf-8");
+      assert.ok(
+        routingContent.includes('event.data?.type === "MODELSCRIPT_IDE_HEARTBEAT"'),
+        "openArtifactInVsCodeWindow must respond to MODELSCRIPT_IDE_HEARTBEAT on BroadcastChannel",
+      );
     });
   });
 });

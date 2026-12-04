@@ -188,6 +188,7 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
   const hasMlArena = useFeatureFlag("ml_arena");
   const hasVrRotunda = useFeatureFlag("vr_rotunda");
   const hasModelScriptAi = useFeatureFlag("modelscript_ai");
+  const hasSignup = useFeatureFlag("user_signup");
   const supportsDiagram = activeLangInfo.supportsDiagram ?? true;
   const supportsSimulation = activeLangInfo.supportsSimulation ?? true;
   const hasIconMode = Boolean(supportsDiagram && activeLangInfo.diagramTypes?.some((dt) => dt.id === "icon"));
@@ -855,19 +856,21 @@ export const ModelScriptEditorNavbar: React.FC<ModelScriptEditorNavbarProps> = (
                   Sign In
                 </Button>
               </Link>
-              <Link to="/signup" style={{ textDecoration: "none" }} className="nav-hide-sm">
-                <Button
-                  size="small"
-                  variant="default"
-                  style={{
-                    height: 28,
-                    borderRadius: 8,
-                    fontWeight: 600,
-                  }}
-                >
-                  Sign Up
-                </Button>
-              </Link>
+              {hasSignup && (
+                <Link to="/signup" style={{ textDecoration: "none" }} className="nav-hide-sm">
+                  <Button
+                    size="small"
+                    variant="default"
+                    style={{
+                      height: 28,
+                      borderRadius: 8,
+                      fontWeight: 600,
+                    }}
+                  >
+                    Sign Up
+                  </Button>
+                </Link>
+              )}
             </div>
           ))}
       </NavRight>

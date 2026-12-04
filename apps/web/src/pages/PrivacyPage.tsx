@@ -3,6 +3,7 @@
 import { ShieldCheckIcon } from "@primer/octicons-react";
 import { Link } from "react-router-dom";
 import { useCapabilities } from "../CapabilitiesContext";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { usePageTitle } from "../util/title";
 import { InlineCode, LegalLayout, LegalSection, PillBadge, TldrBox, type TocItem } from "./legal/LegalLayout";
@@ -13,6 +14,7 @@ export default function PrivacyPage() {
   usePageTitle("Privacy Policy");
   const branding = useInstanceBranding();
   const { edition } = useCapabilities();
+  const hasOpenData = useFeatureFlag("public_open_data");
   const isFlagshipEdition = edition === "fe";
   const brandName = branding.instanceName || "ModelScript Network";
   const contactEmail = branding.contactEmail || "admin@modelscript.net";
@@ -32,8 +34,14 @@ export default function PrivacyPage() {
           <p style={{ margin: 0 }}>
             <strong>Public-Database Mode Active:</strong> This flagship instance stores <strong>zero</strong> email
             addresses, password hashes, TOTP secrets, OAuth tokens, registration IPs, or private workspaces in SQLite.
-            Authentication is stateless via OAuth2, signing keys are derived in memory via HKDF, and full daily database
-            snapshots are published at <Link to="/open-data">/open-data</Link>.
+            Authentication is stateless via OAuth2 and signing keys are derived in memory via HKDF
+            {hasOpenData ? (
+              <>
+                , and full daily database snapshots are published at <Link to="/open-data">/open-data</Link>.
+              </>
+            ) : (
+              "."
+            )}
           </p>
         </TldrBox>
       )}

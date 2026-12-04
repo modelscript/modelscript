@@ -207,6 +207,9 @@ export function getLanguageMaturityTierSetting(): LanguageMaturityTier {
   try {
     const cfg = vscode.workspace?.getConfiguration?.("modelscript.languages");
     const tier = cfg?.get<string>("maturityTier");
+    if (tier === "stable") {
+      return "beta";
+    }
     if (tier === "beta" || tier === "alpha" || tier === "pre-alpha") {
       return tier;
     }
@@ -245,6 +248,7 @@ export type FeatureChannel = "stable" | "preview" | "experimental" | "dev";
 
 export interface ModelScriptFeatureFlags {
   codeLensSimulate: boolean;
+  experiments: boolean;
   formalVerification: boolean;
   caeWorkbench: boolean;
   coSimulation: boolean;
@@ -254,11 +258,13 @@ export interface ModelScriptFeatureFlags {
   polyglotProjection: boolean;
   scaffolding: boolean;
   aiCopilot: boolean;
+  trainingStudio: boolean;
   demos: boolean;
 }
 
 export const FEATURE_MIN_CHANNEL: Record<keyof ModelScriptFeatureFlags, FeatureChannel> = {
   codeLensSimulate: "stable",
+  experiments: "preview",
   formalVerification: "preview",
   caeWorkbench: "preview",
   coSimulation: "experimental",
@@ -268,6 +274,7 @@ export const FEATURE_MIN_CHANNEL: Record<keyof ModelScriptFeatureFlags, FeatureC
   polyglotProjection: "experimental",
   scaffolding: "experimental",
   aiCopilot: "experimental",
+  trainingStudio: "experimental",
   demos: "dev",
 };
 
@@ -279,6 +286,11 @@ export const FEATURE_LABELS: Record<
     label: "Simulate & Study CodeLens",
     description: "Inline '▶ Simulate' and '▶ Run Study' CodeLens actions above declarations",
     channel: "stable",
+  },
+  experiments: {
+    label: "Experiments & Studies View",
+    description: "Sidebar view for simulation experiments, parameter sweeps, and study configurations",
+    channel: "preview",
   },
   formalVerification: {
     label: "Formal Verification & DAE Proofs",
@@ -323,6 +335,11 @@ export const FEATURE_LABELS: Record<
   aiCopilot: {
     label: "AI Copilot & Closed-Loop Synthesis",
     description: "ModelScript AI Copilot sidebar view and compiler-in-the-loop synthesis",
+    channel: "experimental",
+  },
+  trainingStudio: {
+    label: "Dynamic-m Training Studio",
+    description: "Zonotope test-time compute dial, RLVR reward gates, and DiskANN memory sidebar view",
     channel: "experimental",
   },
   demos: {
@@ -379,6 +396,7 @@ export function getResolvedFeatureFlags(): ModelScriptFeatureFlags & { channel: 
   return {
     channel,
     codeLensSimulate: isFeatureEnabled("codeLensSimulate"),
+    experiments: isFeatureEnabled("experiments"),
     formalVerification: isFeatureEnabled("formalVerification"),
     caeWorkbench: isFeatureEnabled("caeWorkbench"),
     coSimulation: isFeatureEnabled("coSimulation"),
@@ -388,6 +406,7 @@ export function getResolvedFeatureFlags(): ModelScriptFeatureFlags & { channel: 
     polyglotProjection: isFeatureEnabled("polyglotProjection"),
     scaffolding: isFeatureEnabled("scaffolding"),
     aiCopilot: isFeatureEnabled("aiCopilot"),
+    trainingStudio: isFeatureEnabled("trainingStudio"),
     demos: isFeatureEnabled("demos"),
   };
 }
@@ -402,6 +421,7 @@ export async function syncFeatureContextKeys(): Promise<void> {
     await vscode.commands?.executeCommand?.("setContext", "modelscript.feature.channel", flags.channel);
     const keys: (keyof ModelScriptFeatureFlags)[] = [
       "codeLensSimulate",
+      "experiments",
       "formalVerification",
       "caeWorkbench",
       "coSimulation",
@@ -410,6 +430,7 @@ export async function syncFeatureContextKeys(): Promise<void> {
       "polyglotProjection",
       "scaffolding",
       "aiCopilot",
+      "trainingStudio",
       "demos",
     ];
     for (const key of keys) {
@@ -491,6 +512,10 @@ export function getCloudApiUrl(): string {
 export function getCloudPollIntervalMs(): number {
   try {
     const cfg = vscode.workspace?.getConfiguration?.("modelscript.cloud");
+    const ms = cfg?.get<number>("pollIntervalMs");
+    if (typeof ms === "number" && ms >= 0) {
+      return ms;
+    }
     const sec = cfg?.get<number>("pollIntervalSeconds");
     if (typeof sec === "number" && sec >= 0) {
       return sec * 1000;

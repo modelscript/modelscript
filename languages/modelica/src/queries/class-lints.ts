@@ -7,6 +7,7 @@ import { error, info, warning } from "@modelscript/dsl";
 import { isTypeLikeSymbol, type QueryDB, type SymbolEntry, type SymbolId } from "@modelscript/runtime";
 import { Cst, type SyntaxNode } from "../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../errors.js";
+import { resolveBuiltinModelicaResource } from "../extensions/robot-arm-meshes.js";
 import {
   collectClassComponents,
   collectClassNestedClasses,
@@ -1516,7 +1517,11 @@ export const classLintQueries: ModelicaQueryHooks = {
           const rest = unquoted.slice("modelica://".length);
           const pkgPrefix = (rest.split(/[/?#]/)[0] ?? "").trim();
           // Empty package prefix (e.g. "modelica://", "modelica:///") is already reported by CST brokenModelicaUri.
-          if (pkgPrefix.length > 0 && !isKnownPackagePrefix(pkgPrefix)) {
+          if (
+            pkgPrefix.length > 0 &&
+            !isKnownPackagePrefix(pkgPrefix) &&
+            resolveBuiltinModelicaResource(unquoted) === undefined
+          ) {
             const key = `${sOff}:${unquoted}`;
             if (!seenOffsets.has(key)) {
               seenOffsets.add(key);
@@ -1537,7 +1542,10 @@ export const classLintQueries: ModelicaQueryHooks = {
             const fullUri = m[0]!;
             const rest = m[1] ?? "";
             const pkgPrefix = (rest.split("/")[0] ?? "").trim();
-            if (pkgPrefix.length === 0 || !isKnownPackagePrefix(pkgPrefix)) {
+            if (
+              (pkgPrefix.length === 0 || !isKnownPackagePrefix(pkgPrefix)) &&
+              resolveBuiltinModelicaResource(fullUri) === undefined
+            ) {
               const key = `${sOff}:${fullUri}`;
               if (!seenOffsets.has(key)) {
                 seenOffsets.add(key);

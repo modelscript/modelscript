@@ -39,8 +39,9 @@ export const DEFAULT_LANGUAGE_FLAGS: FeatureFlags = Object.fromEntries(
 
 export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   modelica_simulation: false,
-  modelscript_editor: false,
+  modelscript_editor: true,
   package_browser: true,
+  user_signup: false,
   git_repositories: false,
   references: false,
   community_social: false,
@@ -55,7 +56,7 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   activitypub_federation: false,
   sysml2_omg_api: false,
   digital_thread_explorer: false,
-  heavy_vscode_ide: false,
+  heavy_vscode_ide: true,
   experimental_viewers: false,
   package_artifacts_tab: true,
   package_version_compare: true,
@@ -85,10 +86,11 @@ export const DEFAULT_FRONTEND_FLAGS: FeatureFlags = {
   space_chat: false,
   topic_dismissal: false,
   public_open_data: false,
+  analytics_api: false,
   ...DEFAULT_LANGUAGE_FLAGS,
 };
 
-const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v3";
+const FLAGS_CACHE_KEY = "modelscript:cached-feature-flags-v5";
 
 function getEffectiveDefaultFlags(): FeatureFlags {
   if (!isEnableAllFlagsEnvActive()) return DEFAULT_FRONTEND_FLAGS;
@@ -102,6 +104,8 @@ function readCachedFlags(): FeatureFlags {
   try {
     localStorage.removeItem("modelscript:cached-feature-flags");
     localStorage.removeItem("modelscript:cached-feature-flags-v2");
+    localStorage.removeItem("modelscript:cached-feature-flags-v3");
+    localStorage.removeItem("modelscript:cached-feature-flags-v4");
     const raw = localStorage.getItem(FLAGS_CACHE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
@@ -255,6 +259,13 @@ export function FeatureFlagProvider({ children }: { children: React.ReactNode })
     },
     [flags, overrides],
   );
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const enabled = overrides.analytics_api ?? flags.analytics_api ?? isEnableAllFlagsEnvActive();
+      (window as { __MS_ANALYTICS_ENABLED__?: boolean }).__MS_ANALYTICS_ENABLED__ = Boolean(enabled);
+    }
+  }, [flags, overrides]);
 
   return (
     <FeatureFlagContext.Provider

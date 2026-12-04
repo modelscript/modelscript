@@ -10,7 +10,7 @@ import { modelscriptArtifactMarkdownPlugin } from "./artifact-plugin";
 import { katexMarkdownPlugin } from "./katex-plugin";
 import { createSiteNav, SHARED_SOCIAL_LINKS } from "./shared-nav";
 import { INDUSTRIES } from "./theme/data/industries";
-import { LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
+import { isModelScriptLangVisible, LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
 import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./theme/data/metrics";
 
 const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${METRICS.languages} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
@@ -444,6 +444,7 @@ export default defineConfig({
   description: SITE_DESCRIPTION,
   srcExclude: [
     ...(isPricingEnabled ? [] : ["pricing.md"]),
+    ...(isModelScriptLangVisible ? [] : ["languages/modelscript.md"]),
     ...(process.env.INCLUDE_DRAFTS !== "1"
       ? discoverPosts({ includeDrafts: true })
           .posts.filter((p) => p.draft)
@@ -890,8 +891,9 @@ export default defineConfig({
     socialLinks: SHARED_SOCIAL_LINKS,
     footer: {
       message:
-        'Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License.<br><a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a> • <a href="/cookies">Cookies</a>',
-      copyright: "Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.",
+        "Open-Core under the GNU AGPL v3 License; Enterprise Edition (ee/) under the ModelScript Enterprise License.",
+      copyright:
+        'Copyright © 2025-2026 Mohamad Omar Nachawati and ModelScript Contributors.<br><a href="/trademark">Trademark Policy</a> • <a href="/terms">Terms</a> • <a href="/privacy">Privacy</a> • <a href="/cookies">Cookies</a>',
     },
   },
   buildEnd() {

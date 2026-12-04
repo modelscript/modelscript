@@ -903,6 +903,240 @@ describe("Diagram Port Centering and Ground Alignment Geometry", () => {
     );
   });
 
+  it("should hide multiline conditional heatPort (if\\n  useHeatPort) by default and show when useHeatPort=true", async () => {
+    const { createWasmParser } = await import("@modelscript/modelica/parser");
+    const { AnnotationEvaluator, evaluateCondition } = await import("../src/diagram/annotation-evaluator.js");
+    const { createRequire } = await import("node:module");
+    const require = createRequire(import.meta.url);
+    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const { parser } = await createWasmParser(wasmPath);
+
+    const source = `
+      connector Flange_a
+        annotation(Icon(graphics={Ellipse(extent={{-10,-10},{10,10}})}));
+      end Flange_a;
+
+      connector HeatPort_a
+        annotation(Icon(graphics={Rectangle(extent={{-10,-10},{10,10}})}));
+      end HeatPort_a;
+
+      partial model PartialElementaryConditionalHeatPortWithoutT
+        parameter Boolean useHeatPort = false "= true, if heatPort is enabled";
+        HeatPort_a heatPort(final Q_flow=-lossPower) if
+          useHeatPort
+          annotation(Placement(transformation(extent={{-110,-110},{-90,-90}})));
+        Real lossPower;
+      end PartialElementaryConditionalHeatPortWithoutT;
+
+      model Damper
+        parameter Real d = 0.9;
+        extends PartialElementaryConditionalHeatPortWithoutT;
+        Flange_a flange_a annotation(Placement(transformation(extent={{-110,-10},{-90,10}})));
+        annotation(Icon(
+          coordinateSystem(extent={{-100,-100},{100,100}}),
+          graphics={
+            Rectangle(extent={{-60,30},{30,-30}}),
+            Line(visible=useHeatPort, points={{-100,-100},{-100,-40}}, color={191,0,0})
+          }
+        ));
+      end Damper;
+
+      model TestSystem
+        Damper yawDamper(d=0.9)
+          annotation(Placement(transformation(extent={{0,65},{20,85}})));
+        Damper heatedDamper(d=0.9, useHeatPort=true)
+          annotation(Placement(transformation(extent={{0,-20},{20,0}})));
+        annotation(Diagram(coordinateSystem(extent={{-100,-100},{100,100}})));
+      end TestSystem;
+    `;
+
+    const tree = parser.parse(source);
+    const root = tree.rootNode;
+
+    const findClassNode = (name: string): any => {
+      const walk = (n: any): any => {
+        if (n.type === "class_definition" && n.text.includes(` ${name}`)) return n;
+        for (const c of n.children || []) {
+          const found = walk(c);
+          if (found) return found;
+        }
+        return null;
+      };
+      return walk(root);
+    };
+
+    const findCompDeclNode = (classNode: any, compName: string): any => {
+      const walk = (n: any): any => {
+        if (n.type === "component_declaration") {
+          const decl = n.children?.find((c: any) => c.type === "declaration");
+          const ident = decl?.children?.find((c: any) => c.type === "identifier");
+          if (ident?.text?.trim() === compName) return n;
+        }
+        for (const c of n.children || []) {
+          const found = walk(c);
+          if (found) return found;
+        }
+        return null;
+      };
+      return walk(classNode);
+    };
+
+    const flangeCst = findClassNode("Flange_a");
+    const heatPortACst = findClassNode("HeatPort_a");
+    const condHeatPortCst = findClassNode("PartialElementaryConditionalHeatPortWithoutT");
+    const damperCst = findClassNode("Damper");
+    const systemCst = findClassNode("TestSystem");
+
+    const flangeClass: any = {
+      id: 101,
+      name: "Flange_a",
+      classKind: ModelicaClassKind.CONNECTOR,
+      isClassInstance: true,
+      cstNode: flangeCst,
+      components: [],
+      extendsClassInstances: [],
+      annotation: (annName: string) => new AnnotationEvaluator(flangeClass).evaluate(flangeCst, annName),
+    };
+
+    const heatPortClass: any = {
+      id: 102,
+      name: "HeatPort_a",
+      classKind: ModelicaClassKind.CONNECTOR,
+      isClassInstance: true,
+      cstNode: heatPortACst,
+      components: [],
+      extendsClassInstances: [],
+      annotation: (annName: string) => new AnnotationEvaluator(heatPortClass).evaluate(heatPortACst, annName),
+    };
+
+    const useHeatPortCst = findCompDeclNode(condHeatPortCst, "useHeatPort");
+    const heatPortCompCst = findCompDeclNode(condHeatPortCst, "heatPort");
+    const heatPortDeclOnlyCst = heatPortCompCst.children?.find((c: any) => c.type === "declaration");
+
+    const condHeatPortClass: any = {
+      id: 103,
+      name: "PartialElementaryConditionalHeatPortWithoutT",
+      classKind: ModelicaClassKind.MODEL,
+      isClassInstance: true,
+      cstNode: condHeatPortCst,
+      extendsClassInstances: [],
+      components: [
+        { name: "useHeatPort", cstNode: useHeatPortCst, abstractSyntaxNode: useHeatPortCst },
+        {
+          name: "heatPort",
+          classInstance: heatPortClass,
+          cstNode: heatPortCompCst,
+          abstractSyntaxNode: heatPortCompCst,
+          annotation: (annName: string) =>
+            new AnnotationEvaluator(condHeatPortClass).evaluate(heatPortCompCst, annName),
+        },
+      ],
+      resolveName: (parts: string[]) => condHeatPortClass.components.find((c: any) => c.name === parts[0]) ?? null,
+      annotation: (annName: string, _ctx?: any) =>
+        new AnnotationEvaluator(
+          _ctx && (_ctx.classInstance || _ctx.cstNode)
+            ? { componentInstance: _ctx, classInstance: condHeatPortClass }
+            : condHeatPortClass,
+        ).evaluate(condHeatPortCst, annName),
+    };
+    for (const c of condHeatPortClass.components) c.parent = condHeatPortClass;
+
+    // Also verify evaluateCondition directly when cstNode points to `declaration` (child of `component_declaration`)
+    assert.strictEqual(
+      evaluateCondition(
+        { name: "heatPort", cstNode: heatPortDeclOnlyCst, parent: condHeatPortClass },
+        condHeatPortClass,
+      ),
+      false,
+      "Multiline `if\\n  useHeatPort` on declaration node must evaluate to false by default",
+    );
+
+    const flangeACst = findCompDeclNode(damperCst, "flange_a");
+    const dParamCst = findCompDeclNode(damperCst, "d");
+
+    const damperClass: any = {
+      id: 104,
+      name: "Damper",
+      classKind: ModelicaClassKind.MODEL,
+      isClassInstance: true,
+      cstNode: damperCst,
+      extendsClassInstances: [
+        { name: "PartialElementaryConditionalHeatPortWithoutT", classInstance: condHeatPortClass },
+      ],
+      components: [
+        {
+          name: "flange_a",
+          classInstance: flangeClass,
+          cstNode: flangeACst,
+          abstractSyntaxNode: flangeACst,
+          annotation: (annName: string) => new AnnotationEvaluator(damperClass).evaluate(flangeACst, annName),
+        },
+        { name: "d", cstNode: dParamCst, abstractSyntaxNode: dParamCst },
+      ],
+      resolveName: (parts: string[]) => {
+        const own = damperClass.components.find((c: any) => c.name === parts[0]);
+        if (own) return own;
+        return condHeatPortClass.resolveName(parts);
+      },
+      annotation: (annName: string, _ctx?: any) =>
+        new AnnotationEvaluator(
+          _ctx && (_ctx.classInstance || _ctx.cstNode)
+            ? { componentInstance: _ctx, classInstance: damperClass }
+            : damperClass,
+        ).evaluate(damperCst, annName),
+    };
+    for (const c of damperClass.components) c.parent = damperClass;
+
+    const yawDamperCst = findCompDeclNode(systemCst, "yawDamper");
+    const heatedDamperCst = findCompDeclNode(systemCst, "heatedDamper");
+
+    const systemClass: any = {
+      id: 105,
+      name: "TestSystem",
+      classKind: ModelicaClassKind.MODEL,
+      isClassInstance: true,
+      cstNode: systemCst,
+      extendsClassInstances: [],
+      connectEquations: [],
+      components: [
+        {
+          name: "yawDamper",
+          classInstance: damperClass,
+          cstNode: yawDamperCst,
+          abstractSyntaxNode: yawDamperCst,
+          annotation: (annName: string) => new AnnotationEvaluator(systemClass).evaluate(yawDamperCst, annName),
+        },
+        {
+          name: "heatedDamper",
+          classInstance: damperClass,
+          cstNode: heatedDamperCst,
+          abstractSyntaxNode: heatedDamperCst,
+          annotation: (annName: string) => new AnnotationEvaluator(systemClass).evaluate(heatedDamperCst, annName),
+        },
+      ],
+      annotation: (annName: string) => new AnnotationEvaluator(systemClass).evaluate(systemCst, annName),
+    };
+    for (const c of systemClass.components) c.parent = systemClass;
+
+    const data = await buildDiagramData(systemClass);
+    assert(data);
+
+    const yawNode = data.nodes.find((n) => n.id === "yawDamper");
+    const heatedNode = data.nodes.find((n) => n.id === "heatedDamper");
+    assert(yawNode && heatedNode);
+
+    assert.deepStrictEqual(
+      (yawNode.ports?.items ?? []).map((p) => p.id),
+      ["flange_a"],
+      "yawDamper should hide conditional heatPort by default",
+    );
+    assert.deepStrictEqual(
+      (heatedNode.ports?.items ?? []).map((p) => p.id),
+      ["heatPort", "flange_a"],
+      "heatedDamper should show heatPort when useHeatPort=true",
+    );
+  });
+
   it("heals connection edges into AD_Converter and DA_Converter without diagonal micro-slants", async () => {
     const pinClassInstance: any = {
       name: "PositivePin",

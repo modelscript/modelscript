@@ -350,14 +350,24 @@ export async function getDiagramPalette(
 }
 
 export async function onSimulationProgress(
-  handler: (payload: { uri: string; timeSec: number; stepIndex: number; voltages: Record<string, number> }) => void,
+  handler: (payload: {
+    uri: string;
+    timeSec?: number | undefined;
+    stepIndex?: number | undefined;
+    voltages?: Record<string, number> | undefined;
+    phase?: string | undefined;
+    message?: string | undefined;
+    percent?: number | undefined;
+    completedRuns?: number | undefined;
+    totalRuns?: number | undefined;
+  }) => void,
 ): Promise<{ dispose: () => void }> {
   const conn = await lsp();
   if (!conn.onNotification) {
     return { dispose: () => {} };
   }
   const sub = conn.onNotification("modelscript/simulationProgress", (params: unknown) => {
-    handler(params as { uri: string; timeSec: number; stepIndex: number; voltages: Record<string, number> });
+    handler(params as Parameters<typeof handler>[0]);
   });
   return typeof sub === "function" ? { dispose: sub } : sub;
 }
@@ -770,6 +780,141 @@ export async function verifyAllInLsp<T = Record<string, unknown>>(
   } = {},
 ): Promise<T> {
   return (await lsp()).sendRequest("modelscript/verifyAll", params);
+}
+
+export async function listProjectionProvidersInLsp(): Promise<{
+  languages: Array<{ languageId: string; targetName: string; supportsParity: boolean }>;
+}> {
+  return (await lsp()).sendRequest("modelscript/listProjectionProviders", {});
+}
+
+export interface EditorSignalParityMetric {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string | undefined;
+  traceKey?: string | undefined;
+  rmse: number;
+  nrmse: number;
+  maxAbsError: number;
+  passed: boolean;
+}
+
+export interface EditorParityOverlaySeries {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string | undefined;
+  traceKey?: string | undefined;
+  native: number[];
+  projected: number[];
+  residual: number[];
+}
+
+export interface EditorProjectionParityResponse {
+  passed: boolean;
+  languageId: string;
+  targetName: string;
+  scope: "full" | "plant";
+  summary: {
+    overallRmse: number;
+    maxAbsError: number;
+    nativeMs: number;
+    projectedMs: number;
+    matchedSignals: number;
+    tolerance: number;
+  };
+  perSignalMetrics: EditorSignalParityMetric[];
+  overlay: {
+    t: number[];
+    series: EditorParityOverlaySeries[];
+  };
+  generatedModel: {
+    filename: string;
+    uri: string;
+    modelName: string;
+    source: string;
+    targetName: string;
+    traceMap?: Record<string, { startLine: number; endLine: number }> | undefined;
+  };
+  projectedError?: string | undefined;
+  nativeError?: string | undefined;
+}
+
+export async function verifyProjectionParityInLsp<T = EditorProjectionParityResponse>(params: {
+  uri: string;
+  targetName?: string | undefined;
+  scope?: "full" | "plant" | undefined;
+  focusBus?: number | undefined;
+  stopTime?: number | undefined;
+  interval?: number | undefined;
+  tolerance?: number | undefined;
+  customModelicaSource?: string | undefined;
+  customModelName?: string | undefined;
+  disturbance?:
+    | {
+        faultBus?: number | undefined;
+        faultStartSec?: number | undefined;
+        faultClearSec?: number | undefined;
+        faultSusceptancePu?: number | undefined;
+      }
+    | undefined;
+}): Promise<T> {
+  return (await lsp()).sendRequest("modelscript/verifyProjectionParity", params);
+}
+
+export interface EditorB2BVerificationResponse {
+  success: boolean;
+  stage?:
+    | {
+        stage?: string | undefined;
+        name?: string | undefined;
+        passed: boolean;
+        certified?: boolean | undefined;
+        durationMs?: number | undefined;
+        summary?: string | undefined;
+        violations?:
+          | Array<{
+              id?: string | undefined;
+              severity?: string | undefined;
+              message: string;
+            }>
+          | undefined;
+      }
+    | undefined;
+  modelName?: string | undefined;
+  tolerance?: number | undefined;
+  maxDiscrepancy?: number | undefined;
+  worstVariable?: string | undefined;
+  sha256CSource?: string | undefined;
+  milTimeSpan?: [number, number] | undefined;
+  formattedOutput?: string | undefined;
+  error?: string | undefined;
+  // Legacy optional aliases supported across older webview payloads
+  complianceLevel?: string | undefined;
+  maxDifference?: number | undefined;
+  worstDivergingVariable?: string | undefined;
+}
+
+export async function verifyB2BInLsp(
+  uri: string,
+  options?: {
+    target?: string | undefined;
+    tolerance?: number | undefined;
+    compiler?: string | undefined;
+    fixedStepDt?: number | undefined;
+    format?: "terminal" | "json" | "ctrf" | "junit" | "sarif" | "html" | "dhf" | undefined;
+  },
+): Promise<EditorB2BVerificationResponse> {
+  const c = await lsp(inferLanguageIdFromUri(uri));
+  return c.sendRequest<EditorB2BVerificationResponse>("modelscript/verifyB2B", {
+    uri,
+    ...(options?.target !== undefined ? { target: options.target } : {}),
+    ...(options?.tolerance !== undefined ? { tolerance: options.tolerance } : {}),
+    ...(options?.compiler !== undefined ? { compiler: options.compiler } : {}),
+    ...(options?.fixedStepDt !== undefined ? { fixedStepDt: options.fixedStepDt } : {}),
+    ...(options?.format !== undefined ? { format: options.format } : {}),
+  });
 }
 
 export async function executeLspAction<T = Record<string, unknown>>(

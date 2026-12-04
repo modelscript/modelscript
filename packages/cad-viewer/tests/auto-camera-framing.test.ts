@@ -236,4 +236,71 @@ describe("@modelscript/cad-viewer auto-camera-framing", () => {
     assert.ok(view1.direction[1] > 0.2, `expected positive Y elevation > 0.2, got ${view1.direction[1]}`);
     assert.ok(view1.direction[2] > 0.2, `expected front-right Z > 0.2, got ${view1.direction[2]}`);
   });
+
+  it("frames a vertical articulated robot arm with comfortable bottom timeline+toolbar clearance", () => {
+    const verticalArm: CadComponent[] = [
+      {
+        name: "baseFlange",
+        cad: { uri: "modelica://ModelScript/Resources/RobotArm/BaseFlange.obj", position: [0, 0.08, 0] },
+        proceduralMesh: {
+          vertices: makeBoxVertices(0.28, 0.08, 0.28),
+          indices: [0, 1, 2],
+          normals: new Array(24).fill(0),
+        },
+      },
+      {
+        name: "upperArm",
+        cad: { uri: "modelica://ModelScript/Resources/RobotArm/UpperArm.obj", position: [0, 0.95, 0] },
+        dynamicBindings: [{ property: "rotation", index: 2, variable: "q1" }],
+        proceduralMesh: {
+          vertices: makeBoxVertices(0.16, 0.55, 0.16),
+          indices: [0, 1, 2],
+          normals: new Array(24).fill(0),
+        },
+      },
+      {
+        name: "gripper",
+        cad: { uri: "modelica://ModelScript/Resources/RobotArm/Gripper.obj", position: [0.35, 1.95, 0] },
+        dynamicBindings: [{ property: "rotation", index: 2, variable: "q2" }],
+        proceduralMesh: {
+          vertices: makeBoxVertices(0.12, 0.15, 0.12),
+          indices: [0, 1, 2],
+          normals: new Array(24).fill(0),
+        },
+      },
+    ];
+
+    const bounds = computeSceneBounds(verticalArm);
+    const width = 1200;
+    const height = 540;
+    const fitInsets = { top: 48, right: 320, bottom: 134, left: 260 };
+    const view = computeOptimalCameraView(verticalArm, bounds, {
+      width,
+      height,
+      fovDeg: 50,
+      fitInsets,
+      fillFraction: 0.56,
+    });
+
+    const allCorners: [number, number, number][] = [
+      [bounds.min[0], bounds.min[1], bounds.min[2]],
+      [bounds.max[0], bounds.min[1], bounds.min[2]],
+      [bounds.min[0], bounds.max[1], bounds.min[2]],
+      [bounds.max[0], bounds.max[1], bounds.min[2]],
+      [bounds.min[0], bounds.min[1], bounds.max[2]],
+      [bounds.max[0], bounds.min[1], bounds.max[2]],
+      [bounds.min[0], bounds.max[1], bounds.max[2]],
+      [bounds.max[0], bounds.max[1], bounds.max[2]],
+    ];
+    const ndc = projectCornersToNdc(allCorners, view.position, view.target, width, height, 50, fitInsets);
+    const visLeftNdc = -1 + (2 * fitInsets.left) / width;
+    const visRightNdc = 1 - (2 * fitInsets.right) / width;
+    const visBottomNdc = -1 + (2 * fitInsets.bottom) / height;
+    const visTopNdc = 1 - (2 * fitInsets.top) / height;
+
+    assert.ok(ndc.minX > visLeftNdc + 0.05, `minX ${ndc.minX} too close to left inset ${visLeftNdc}`);
+    assert.ok(ndc.maxX < visRightNdc - 0.05, `maxX ${ndc.maxX} too close to right inset ${visRightNdc}`);
+    assert.ok(ndc.minY > visBottomNdc + 0.08, `minY ${ndc.minY} too close to bottom toolbar/timeline ${visBottomNdc}`);
+    assert.ok(ndc.maxY < visTopNdc - 0.08, `maxY ${ndc.maxY} too close to top inset ${visTopNdc}`);
+  });
 });

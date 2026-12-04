@@ -441,7 +441,7 @@ function resolveComponentDeclSpan(
   // Fallback when rootCst is not passed: mask comments/strings first so identifier mentions in comments do not hijack the match.
   const masked = maskCommentsAndStringsSameLen(source);
   const escapedName = componentName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const compRegex = new RegExp(`\\b${escapedName}\\b([\\s\\S]*?)(;)`, "m");
+  const compRegex = new RegExp(`\\b(${escapedName})\\b([\\s\\S]*?)(;)`, "m");
   const maskedMatch = compRegex.exec(masked);
   if (!maskedMatch) {
     return null;
@@ -449,7 +449,7 @@ function resolveComponentDeclSpan(
 
   const compStart = maskedMatch.index;
   const compEnd = compStart + maskedMatch[0].length;
-  const bodyStart = compStart + maskedMatch[0].indexOf(maskedMatch[1]!);
+  const bodyStart = compStart + maskedMatch[1]!.length;
   const bodyEnd = compEnd - 1;
   return { compStart, bodyStart, bodyEnd, compEnd };
 }
@@ -839,5 +839,387 @@ export function patchModelicaAssemblyJoint(
     updatedSource: source + appendStr,
     replacedRange: { start: source.length, end: source.length },
     newText: appendStr,
+  };
+}
+
+export interface ModelicaMultiBodyTransformEdit {
+  mode: "translate" | "rotate" | "scale";
+  position?: [number, number, number] | undefined;
+  delta?: [number, number, number] | undefined;
+  rotation?: [number, number, number] | undefined;
+  deltaRotation?: [number, number, number] | undefined;
+  scale?: [number, number, number] | undefined;
+  rootCst?: RootCstInput | undefined;
+}
+
+export interface ModelicaTransformPatchResult {
+  updatedSource: string;
+  replacedRange?: { start: number; end: number } | undefined;
+  newText?: string | undefined;
+  locked?: boolean | undefined;
+  lockReason?: string | undefined;
+}
+
+interface ParsedModifierArg {
+  name: string;
+  absValueStart: number;
+  absValueEnd: number;
+  valueText: string;
+}
+
+const MULTIBODY_TYPE_PATTERN =
+  /\b(MultiBody|PlanarMechanics|Visualizers|BodyBox|BodyCylinder|BodyShape|Body|FixedTranslation|FixedRotation|FixedShape|FreeMotion|Revolute|Prismatic|Spherical|Universal)\b/;
+
+const MULTIBODY_MODIFIER_HINT_NAMES = new Set(["r", "r_shape", "r_0", "lengthDirection", "shapeType"]);
+
+function formatModelicaNum(v: number): string {
+  const rounded = Number(v.toFixed(4));
+  return Object.is(rounded, -0) ? "0" : String(rounded);
+}
+
+function formatModelicaVec3(vec: [number, number, number]): string {
+  return `{${vec.map(formatModelicaNum).join(", ")}}`;
+}
+
+function parseNumericVectorLiteral(expr: string): [number, number, number] | null {
+  const m =
+    /^\{\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*,\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*,\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*\}$/.exec(
+      expr.trim(),
+    );
+  if (!m) return null;
+  return [Number(m[1]), Number(m[2]), Number(m[3])];
+}
+
+function parseNumericScalarLiteral(expr: string): number | null {
+  const trimmed = expr.trim();
+  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(trimmed)) return null;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : null;
+}
+
+function findComponentModifierParenRange(
+  source: string,
+  bodyStart: number,
+  bodyEnd: number,
+): { parenStart: number; innerStart: number; innerEnd: number; parenEnd: number } | null {
+  const masked = maskCommentsAndStringsSameLen(source.slice(bodyStart, bodyEnd));
+  let i = 0;
+  while (i < masked.length && /\s/.test(masked[i]!)) i++;
+  if (masked[i] === "[") {
+    let bracketDepth = 1;
+    i++;
+    while (i < masked.length && bracketDepth > 0) {
+      if (masked[i] === "[") bracketDepth++;
+      else if (masked[i] === "]") bracketDepth--;
+      i++;
+    }
+    while (i < masked.length && /\s/.test(masked[i]!)) i++;
+  }
+  if (masked[i] !== "(") return null;
+
+  const openIdx = i;
+  let depth = 1;
+  for (let j = openIdx + 1; j < masked.length; j++) {
+    const ch = masked[j];
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) {
+        return {
+          parenStart: bodyStart + openIdx,
+          innerStart: bodyStart + openIdx + 1,
+          innerEnd: bodyStart + j,
+          parenEnd: bodyStart + j + 1,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function parseTopLevelModifierArgs(source: string, innerStart: number, innerEnd: number): ParsedModifierArg[] {
+  const rawInner = source.slice(innerStart, innerEnd);
+  const maskedInner = maskCommentsAndStringsSameLen(rawInner);
+  const args: ParsedModifierArg[] = [];
+
+  let paren = 0;
+  let brace = 0;
+  let bracket = 0;
+  let argStart = 0;
+
+  const pushSlice = (s: number, e: number) => {
+    const maskedSlice = maskedInner.slice(s, e);
+    const eqMatch = /^\s*(?:(?:each|final|redeclare|replaceable)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)/.exec(
+      maskedSlice,
+    );
+    if (!eqMatch) return;
+    const name = eqMatch[1]!;
+    if (name === "annotation") return;
+    let valStart = s + eqMatch[0].length;
+    let valEnd = e;
+    while (valStart < valEnd && /\s/.test(rawInner[valStart]!)) valStart++;
+    while (valEnd > valStart && /\s/.test(rawInner[valEnd - 1]!)) valEnd--;
+    if (valEnd <= valStart) return;
+    args.push({
+      name,
+      absValueStart: innerStart + valStart,
+      absValueEnd: innerStart + valEnd,
+      valueText: rawInner.slice(valStart, valEnd),
+    });
+  };
+
+  for (let i = 0; i < maskedInner.length; i++) {
+    const ch = maskedInner[i];
+    if (ch === "(") paren++;
+    else if (ch === ")") paren = Math.max(0, paren - 1);
+    else if (ch === "{") brace++;
+    else if (ch === "}") brace = Math.max(0, brace - 1);
+    else if (ch === "[") bracket++;
+    else if (ch === "]") bracket = Math.max(0, bracket - 1);
+    else if (ch === "," && paren === 0 && brace === 0 && bracket === 0) {
+      pushSlice(argStart, i);
+      argStart = i + 1;
+    }
+  }
+  pushSlice(argStart, maskedInner.length);
+  return args;
+}
+
+function extractDeclarationTypePrefix(source: string, compStart: number): string {
+  const windowStart = Math.max(0, compStart - 512);
+  const rawPrefix = source.slice(windowStart, compStart);
+  const maskedPrefix = maskCommentsAndStringsSameLen(rawPrefix);
+  const lastSemi = maskedPrefix.lastIndexOf(";");
+  const sliceStart = lastSemi >= 0 ? lastSemi + 1 : 0;
+  return maskedPrefix.slice(sliceStart);
+}
+
+function applySingleTextPatch(
+  source: string,
+  start: number,
+  end: number,
+  newText: string,
+): ModelicaTransformPatchResult {
+  return {
+    updatedSource: source.slice(0, start) + newText + source.slice(end),
+    replacedRange: { start, end },
+    newText,
+  };
+}
+
+/**
+ * Patches a Modelica MultiBody component's modifier parameters (`r`, `r_shape`, `r_0`,
+ * `angle`, `angles_start`, `length`, `width`, `height`) from a 3D gizmo edit, or falls
+ * back to `annotation(CAD(...))` for non-MultiBody / explicitly CAD-annotated components.
+ */
+export function patchModelicaMultiBodyTransform(
+  source: string,
+  componentName: string,
+  edit: ModelicaMultiBodyTransformEdit,
+  options?: { rootCst?: RootCstInput | undefined },
+): ModelicaTransformPatchResult {
+  const effectiveRootCst = options?.rootCst !== undefined ? options.rootCst : edit.rootCst;
+  const trimmedName = componentName.trim();
+  if (!trimmedName) {
+    return { updatedSource: source };
+  }
+
+  // Resolve dotted visualizer names (e.g., `body.shape`, `link1.visualizingShape`) to the owning declaration.
+  let resolvedName = trimmedName;
+  let span = resolveComponentDeclSpan(source, resolvedName, effectiveRootCst);
+  while (!span && resolvedName.includes(".")) {
+    resolvedName = resolvedName.slice(0, resolvedName.lastIndexOf("."));
+    if (!resolvedName) break;
+    span = resolveComponentDeclSpan(source, resolvedName, effectiveRootCst);
+  }
+
+  if (!span) {
+    return { updatedSource: source };
+  }
+
+  const { compStart, bodyStart, bodyEnd } = span;
+  const compBody = source.slice(bodyStart, bodyEnd);
+
+  // Preserve explicit annotation(CAD(...)) workflows when already present.
+  const annotCall = findBalancedCall(compBody, "annotation");
+  if (annotCall && findBalancedCall(annotCall.inner, "CAD")) {
+    const propName = edit.mode === "rotate" ? "rotation" : edit.mode === "scale" ? "scale" : "position";
+    const vec =
+      edit.mode === "rotate"
+        ? (edit.rotation ?? [0, 0, 0])
+        : edit.mode === "scale"
+          ? (edit.scale ?? [1, 1, 1])
+          : (edit.position ?? [0, 0, 0]);
+    return patchModelicaCadAnnotation(source, resolvedName, { [propName]: vec }, { rootCst: effectiveRootCst });
+  }
+
+  const typePrefix = extractDeclarationTypePrefix(source, compStart);
+  const parenRange = findComponentModifierParenRange(source, bodyStart, bodyEnd);
+  const modArgs = parenRange ? parseTopLevelModifierArgs(source, parenRange.innerStart, parenRange.innerEnd) : [];
+  const modByName = new Map(modArgs.map((m) => [m.name, m]));
+
+  const isMultiBody =
+    MULTIBODY_TYPE_PATTERN.test(typePrefix) || modArgs.some((m) => MULTIBODY_MODIFIER_HINT_NAMES.has(m.name));
+
+  if (!isMultiBody) {
+    const propName = edit.mode === "rotate" ? "rotation" : edit.mode === "scale" ? "scale" : "position";
+    const vec =
+      edit.mode === "rotate"
+        ? (edit.rotation ?? [0, 0, 0])
+        : edit.mode === "scale"
+          ? (edit.scale ?? [1, 1, 1])
+          : (edit.position ?? [0, 0, 0]);
+    return patchModelicaCadAnnotation(source, resolvedName, { [propName]: vec }, { rootCst: effectiveRootCst });
+  }
+
+  if (edit.mode === "translate") {
+    const paramName = modByName.has("r_shape")
+      ? "r_shape"
+      : modByName.has("r_0")
+        ? "r_0"
+        : modByName.has("r")
+          ? "r"
+          : /\b(BodyShape|FixedShape)\b/.test(typePrefix)
+            ? "r_shape"
+            : /\bFreeMotion\b/.test(typePrefix)
+              ? "r_0"
+              : "r";
+
+    const existingArg = modByName.get(paramName);
+    if (existingArg) {
+      const existingVec = parseNumericVectorLiteral(existingArg.valueText);
+      if (!existingVec) {
+        return {
+          updatedSource: source,
+          locked: true,
+          lockReason: `MultiBody parameter '${paramName}' is driven by an expression; edit it in source.`,
+        };
+      }
+      const nextVec: [number, number, number] = edit.delta
+        ? [existingVec[0] + edit.delta[0], existingVec[1] + edit.delta[1], existingVec[2] + edit.delta[2]]
+        : (edit.position ?? existingVec);
+      return applySingleTextPatch(
+        source,
+        existingArg.absValueStart,
+        existingArg.absValueEnd,
+        formatModelicaVec3(nextVec),
+      );
+    }
+
+    const insertVec: [number, number, number] = edit.delta ?? edit.position ?? [0, 0, 0];
+    const modText = `${paramName} = ${formatModelicaVec3(insertVec)}`;
+    if (parenRange) {
+      const innerTrimmed = source.slice(parenRange.innerStart, parenRange.innerEnd).trim();
+      const insertAt = parenRange.innerEnd;
+      const prefix = innerTrimmed.length > 0 ? ", " : "";
+      return applySingleTextPatch(source, insertAt, insertAt, `${prefix}${modText}`);
+    }
+    return applySingleTextPatch(source, bodyStart, bodyStart, `(${modText})`);
+  }
+
+  if (edit.mode === "rotate") {
+    const DEG2RAD = Math.PI / 180;
+    const anglesStartArg = modByName.get("angles_start");
+    if (anglesStartArg) {
+      const existingVec = parseNumericVectorLiteral(anglesStartArg.valueText);
+      if (!existingVec) {
+        return {
+          updatedSource: source,
+          locked: true,
+          lockReason: "MultiBody parameter 'angles_start' is driven by an expression; edit it in source.",
+        };
+      }
+      const deltaDeg = edit.deltaRotation ?? edit.delta;
+      const nextVec: [number, number, number] = deltaDeg
+        ? [
+            existingVec[0] + deltaDeg[0] * DEG2RAD,
+            existingVec[1] + deltaDeg[1] * DEG2RAD,
+            existingVec[2] + deltaDeg[2] * DEG2RAD,
+          ]
+        : edit.rotation
+          ? [edit.rotation[0] * DEG2RAD, edit.rotation[1] * DEG2RAD, edit.rotation[2] * DEG2RAD]
+          : existingVec;
+      return applySingleTextPatch(
+        source,
+        anglesStartArg.absValueStart,
+        anglesStartArg.absValueEnd,
+        formatModelicaVec3(nextVec),
+      );
+    }
+
+    const angleArg = modByName.get("angle");
+    if (angleArg) {
+      const existingScalar = parseNumericScalarLiteral(angleArg.valueText);
+      if (existingScalar === null) {
+        return {
+          updatedSource: source,
+          locked: true,
+          lockReason: "MultiBody parameter 'angle' is driven by an expression; edit it in source.",
+        };
+      }
+      const deltaDeg = edit.deltaRotation ?? edit.delta ?? [0, 0, 0];
+      const dominantDeltaDeg =
+        Math.abs(deltaDeg[2]) >= Math.abs(deltaDeg[1]) && Math.abs(deltaDeg[2]) >= Math.abs(deltaDeg[0])
+          ? deltaDeg[2]
+          : Math.abs(deltaDeg[1]) >= Math.abs(deltaDeg[0])
+            ? deltaDeg[1]
+            : deltaDeg[0];
+      const nextAngle = existingScalar + dominantDeltaDeg * DEG2RAD;
+      return applySingleTextPatch(source, angleArg.absValueStart, angleArg.absValueEnd, formatModelicaNum(nextAngle));
+    }
+
+    return {
+      updatedSource: source,
+      locked: true,
+      lockReason: "Rotation writeback requires an explicit 'angle' or 'angles_start' MultiBody parameter.",
+    };
+  }
+
+  // edit.mode === "scale"
+  const scaleVec = edit.scale ?? [1, 1, 1];
+  const axisNames = ["length", "width", "height"] as const;
+  const pendingPatches: Array<{ start: number; end: number; text: string }> = [];
+
+  for (let i = 0; i < 3; i++) {
+    const factor = scaleVec[i] ?? 1;
+    if (Math.abs(factor - 1) <= 1e-3) continue;
+    const axisName = axisNames[i]!;
+    const arg = modByName.get(axisName);
+    if (!arg) continue;
+    const existingVal = parseNumericScalarLiteral(arg.valueText);
+    if (existingVal === null) {
+      return {
+        updatedSource: source,
+        locked: true,
+        lockReason: `MultiBody parameter '${axisName}' is driven by an expression; edit it in source.`,
+      };
+    }
+    pendingPatches.push({
+      start: arg.absValueStart,
+      end: arg.absValueEnd,
+      text: formatModelicaNum(existingVal * factor),
+    });
+  }
+
+  if (pendingPatches.length === 0) {
+    return {
+      updatedSource: source,
+      locked: true,
+      lockReason: "Component has no editable length/width/height parameters.",
+    };
+  }
+
+  pendingPatches.sort((a, b) => b.start - a.start);
+  let updatedSource = source;
+  for (const p of pendingPatches) {
+    updatedSource = updatedSource.slice(0, p.start) + p.text + updatedSource.slice(p.end);
+  }
+  const minStart = pendingPatches[pendingPatches.length - 1]!.start;
+  const maxOrigEnd = pendingPatches[0]!.end;
+  const deltaLen = updatedSource.length - source.length;
+  return {
+    updatedSource,
+    replacedRange: { start: minStart, end: maxOrigEnd },
+    newText: updatedSource.slice(minStart, maxOrigEnd + deltaLen),
   };
 }

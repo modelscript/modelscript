@@ -22,6 +22,7 @@ export interface RequireAuthProps {
 export const RequireAuth: React.FC<RequireAuthProps> = ({ feature, children }) => {
   const { user, isLoading, justLoggedOut } = useAuth();
   const hasExplore = useFeatureFlag("explore_page");
+  const hasSignup = useFeatureFlag("user_signup");
   const branding = useInstanceBranding();
   const brandName = branding.instanceName || "ModelScript Network";
   const location = useLocation();
@@ -43,9 +44,11 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({ feature, children }) =
           <Link className="ms-btn ms-btn-primary" to={`/login?next=${next}`}>
             Log in
           </Link>
-          <Link className="ms-btn ms-btn-secondary" to="/signup">
-            Create account
-          </Link>
+          {hasSignup && (
+            <Link className="ms-btn ms-btn-secondary" to="/signup">
+              Create account
+            </Link>
+          )}
           <Link className="ms-btn ms-btn-quiet" to={hasExplore ? "/explore" : "/packages"}>
             {hasExplore ? <TelescopeIcon size={14} /> : <PackageIcon size={14} />}
             {hasExplore ? "Explore" : "Packages"}

@@ -1358,7 +1358,7 @@ export class SimulationPanel {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; ${connectSrc}">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: blob:; style-src 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; ${connectSrc}">
   <title>Simulation Results</title>
   <style>
     body {
@@ -2419,7 +2419,7 @@ export class SimulationPanel {
       </div>
     </div>
   </div>
-  <script nonce="${nonce}" src="${scriptUri}"></script>
+  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
   }

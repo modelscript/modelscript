@@ -269,11 +269,13 @@ describe("66-Language ModelScript Package Registry & Single-File vs. Multi-File 
     assert.ok(appSrc.includes("function UserRootRouteGuard("), "App.tsx must define UserRootRouteGuard");
 
     // Must guard root /:username with UserRootRouteGuard to prevent collisions with /editor or 404 swallowing
+    const normAppSrc = appSrc.replace(/\s+/g, " ");
     assert.ok(
-      appSrc.includes('<Route path="/:username" element={<UserRootRouteGuard element={<ProfilePage />} />} />'),
+      normAppSrc.includes('path="/:username"') &&
+        normAppSrc.includes("<UserRootRouteGuard") &&
+        normAppSrc.includes("<ProfilePage />"),
       "App.tsx must guard /:username with UserRootRouteGuard",
     );
-    const normAppSrc = appSrc.replace(/\s+/g, " ");
     assert.ok(
       normAppSrc.includes('path="/:username/status/:id"') && normAppSrc.includes("UserRootRouteGuard"),
       "App.tsx must guard /:username/status/:id with UserRootRouteGuard",

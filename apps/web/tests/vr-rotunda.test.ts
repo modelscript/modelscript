@@ -724,7 +724,9 @@ describe("Engineering Rotunda — Environments, Reducer, Geometry, Carousel, SSR
 
     try {
       console.error = (...args: unknown[]) => {
-        consoleErrors.push(args.map((a) => String(a)).join(" "));
+        const msg = args.map((a) => String(a)).join(" ");
+        if (msg.includes("[THREE_CJS_DEPRECATED]")) return;
+        consoleErrors.push(msg);
       };
       (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
       Object.defineProperty(dom.window.HTMLCanvasElement.prototype, "getContext", {

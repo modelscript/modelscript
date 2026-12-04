@@ -457,6 +457,7 @@ export const LogoutPage: React.FC = () => {
   const brandName = branding.instanceName || "ModelScript Network";
   const hasRepos = useFeatureFlag("git_repositories");
   const hasExplore = useFeatureFlag("explore_page");
+  const hasSignup = useFeatureFlag("user_signup");
   const continueTarget = hasExplore ? "/explore" : "/packages";
   const continueLabel = hasExplore ? "Continue to Explore" : "Browse Packages";
 
@@ -579,10 +580,16 @@ export const LogoutPage: React.FC = () => {
                 <SignInIcon size={14} />
                 <span>Sign back in</span>
               </SecondaryActionLink>
-              <SecondaryActionLink to="/signup" data-testid="logout-signup-button" onClick={() => clearJustLoggedOut()}>
-                <PersonAddIcon size={14} />
-                <span>Create account</span>
-              </SecondaryActionLink>
+              {hasSignup && (
+                <SecondaryActionLink
+                  to="/signup"
+                  data-testid="logout-signup-button"
+                  onClick={() => clearJustLoggedOut()}
+                >
+                  <PersonAddIcon size={14} />
+                  <span>Create account</span>
+                </SecondaryActionLink>
+              )}
             </SecondaryActionsGrid>
           </ActionContainer>
         </ConfirmationCard>

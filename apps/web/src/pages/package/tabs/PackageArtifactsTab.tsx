@@ -105,18 +105,16 @@ export const PackageArtifactsTab: React.FC<PackageArtifactsTabProps> = ({
           justifyContent: "space-between",
           gap: 8,
           flexWrap: "wrap",
-          padding: "6px 12px",
-          marginBottom: 6,
-          borderRadius: "8px",
-          background: "rgba(15, 23, 42, 0.55)",
-          border: "1px solid rgba(255, 255, 255, 0.08)",
+          padding: "8px 12px",
+          marginBottom: 8,
+          borderRadius: "var(--ms-radius-sm, 6px)",
+          background: "var(--ms-bg-alt)",
+          border: "1px solid var(--ms-border)",
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
           <code style={{ fontSize: 12, color: "var(--color-text-heading)", fontWeight: 600 }}>{artPath}</code>
-          <Label variant="secondary" style={{ fontSize: 10 }}>
-            {artType}
-          </Label>
+          <Label variant="secondary">{artType}</Label>
         </div>
         {hasCae && (
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -126,7 +124,7 @@ export const PackageArtifactsTab: React.FC<PackageArtifactsTabProps> = ({
                 variant="invisible"
                 leadingVisual={BeakerIcon}
                 onClick={() => onViewArtifactStudies(artPath)}
-                style={{ fontSize: 11.5, color: linkedCount > 0 ? "#38bdf8" : "var(--color-text-muted)" }}
+                style={{ fontSize: 11.5, color: linkedCount > 0 ? "var(--ms-link)" : "var(--color-text-muted)" }}
               >
                 Linked Studies ({linkedCount})
               </Button>

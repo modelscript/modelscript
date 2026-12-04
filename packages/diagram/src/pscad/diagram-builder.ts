@@ -9,6 +9,7 @@ import {
 } from "./canvas-elements.js";
 import { emitPscadComponentNodes } from "./component-builder.js";
 import type {
+  BusRenderInfo,
   PortAnchor,
   PscadDiagramGraph,
   PscadProjectLike,
@@ -47,9 +48,10 @@ export function buildPscadDiagram(
   };
 
   const portAnchorMap = new Map<string, PortAnchor>();
+  const busInfoMap = new Map<string, BusRenderInfo>();
   const isLibraryMode = project.projectType === "library";
 
-  emitPscadBusNodes(mod, isInViewport, portAnchorMap, cells);
+  emitPscadBusNodes(mod, isInViewport, portAnchorMap, cells, busInfoMap);
   const { categoryCards, consumedStickyIds, consumedLineIds } = emitPscadCategoryCards(mod, cells);
 
   emitPscadComponentNodes({
@@ -70,6 +72,7 @@ export function buildPscadDiagram(
     isLibraryMode,
     isInViewport,
     portAnchorMap,
+    busInfoMap,
     cells,
   });
 

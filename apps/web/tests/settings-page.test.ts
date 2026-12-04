@@ -162,7 +162,10 @@ describe("Settings Page, Deep Search Index, Dynamic Instance URLs & Accessibilit
     );
 
     // 2. Sanitizers in web app must strip any @import rules from embedded SVGs
-    const svgSanitizeSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "components/artifacts/svgSanitize.ts"), "utf-8");
+    const svgSanitizeSrc = fs.readFileSync(
+      path.resolve(WEB_SRC_DIR, "../../../packages/editor/src/internal/svg-sanitize.ts"),
+      "utf-8",
+    );
     const invertedSvgSrc = fs.readFileSync(path.join(WEB_SRC_DIR, "components/InvertedSvg.tsx"), "utf-8");
     assert.ok(svgSanitizeSrc.includes("@import"), "svgSanitize.ts must strip @import rules from SVG markup");
     assert.ok(invertedSvgSrc.includes("@import"), "InvertedSvg.tsx must strip @import rules from Modelica SVGs");

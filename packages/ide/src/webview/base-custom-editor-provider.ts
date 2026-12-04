@@ -53,8 +53,7 @@ export abstract class BaseCustomEditorProvider implements vscode.CustomTextEdito
       : undefined;
 
     const nonce = getNonce();
-    const isEsmModule =
-      options.scriptName.startsWith("webviews/") || (options as { isModule?: boolean }).isModule === true;
+    const isEsmModule = (options as { isModule?: boolean }).isModule !== false;
     const scriptSrc = isEsmModule ? `${webview.cspSource} 'nonce-${nonce}'` : `'nonce-${nonce}'`;
     const scriptTag = isEsmModule
       ? `<script type="module" nonce="${nonce}" src="${scriptUri}"></script>`

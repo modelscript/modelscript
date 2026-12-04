@@ -33,6 +33,30 @@ if [ -z "${PRIMARY_SERVICE}" ]; then
   fi
 fi
 
+COMPOSE_PROFILE_ARGS=()
+_RAW_PROFILES="${COMPOSE_PROFILES:-${DEPLOY_PROFILE:-}}"
+if [ -z "${_RAW_PROFILES}" ] && [ "${PRIMARY_SERVICE}" = "api" ]; then
+  # Preserve any active optional profiles (e.g. historian, tunnel) during federated upgrades
+  _DETECTED=()
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '(^|[-_])timescaledb([-_][0-9]+)?$'; then
+    _DETECTED+=(historian)
+  fi
+  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qE '(^|[-_])tunnel([-_][0-9]+)?$'; then
+    _DETECTED+=(tunnel)
+  fi
+  if [ "${#_DETECTED[@]}" -gt 0 ]; then
+    _RAW_PROFILES="$(IFS=,; echo "${_DETECTED[*]}")"
+  fi
+fi
+IFS=',' read -ra _UPGRADE_PROFILES <<< "${_RAW_PROFILES}"
+for _p in "${_UPGRADE_PROFILES[@]}"; do
+  _p="${_p#"${_p%%[![:space:]]*}"}"
+  _p="${_p%"${_p##*[![:space:]]}"}"
+  if [ -n "${_p}" ]; then
+    COMPOSE_PROFILE_ARGS+=(--profile "${_p}")
+  fi
+done
+
 COMPOSE_CMD="docker compose -f ${COMPOSE_FILE}"
 BACKUP_DIR="./backups"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -55,7 +79,7 @@ image_repo_from_ref() {
 }
 
 # 1. Capture currently running immutable container image IDs for rollback
-PREV_PRIMARY_CID="$(${COMPOSE_CMD} ps -q "${PRIMARY_SERVICE}" 2>/dev/null | head -n 1 || true)"
+PREV_PRIMARY_CID="$(${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" ps -q "${PRIMARY_SERVICE}" 2>/dev/null | head -n 1 || true)"
 PREV_PRIMARY_IMAGE_ID=""
 PREV_PRIMARY_IMAGE_REPO=""
 if [ -n "${PREV_PRIMARY_CID}" ]; then
@@ -66,7 +90,7 @@ if [ -n "${PREV_PRIMARY_CID}" ]; then
   fi
 fi
 
-PREV_WEB_CID="$(${COMPOSE_CMD} ps -q web 2>/dev/null | head -n 1 || true)"
+PREV_WEB_CID="$(${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" ps -q web 2>/dev/null | head -n 1 || true)"
 PREV_WEB_IMAGE_ID=""
 PREV_WEB_IMAGE_REPO=""
 if [ "${PRIMARY_SERVICE}" != "web" ] && [ -n "${PREV_WEB_CID}" ]; then
@@ -81,9 +105,9 @@ echo "==> Previous ${PRIMARY_SERVICE} image ID: ${PREV_PRIMARY_IMAGE_ID:-none (f
 
 # 2. Atomic SQLite pre-upgrade backup (if container is running)
 mkdir -p "${BACKUP_DIR}"
-if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^${PRIMARY_SERVICE}$"; then
+if ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" ps --status running --services 2>/dev/null | grep -q "^${PRIMARY_SERVICE}$"; then
   echo "==> Creating atomic SQLite backup: ${BACKUP_FILE}"
-  ${COMPOSE_CMD} exec -T "${PRIMARY_SERVICE}" node -e '
+  ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" exec -T "${PRIMARY_SERVICE}" node -e '
     const fs = require("node:fs");
     const Database = require("better-sqlite3");
     fs.mkdirSync("/app/apps/api/data/backups", { recursive: true });
@@ -95,8 +119,8 @@ if ${COMPOSE_CMD} ps --status running --services 2>/dev/null | grep -q "^${PRIMA
       db.close();
     }
   ' "upgrade-${TIMESTAMP}.db"
-  ${COMPOSE_CMD} cp "${PRIMARY_SERVICE}:/app/apps/api/data/backups/upgrade-${TIMESTAMP}.db" "${BACKUP_FILE}"
-  ${COMPOSE_CMD} exec -T "${PRIMARY_SERVICE}" rm -f "/app/apps/api/data/backups/upgrade-${TIMESTAMP}.db" >/dev/null 2>&1 || true
+  ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" cp "${PRIMARY_SERVICE}:/app/apps/api/data/backups/upgrade-${TIMESTAMP}.db" "${BACKUP_FILE}"
+  ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" exec -T "${PRIMARY_SERVICE}" rm -f "/app/apps/api/data/backups/upgrade-${TIMESTAMP}.db" >/dev/null 2>&1 || true
   if [ ! -s "${BACKUP_FILE}" ]; then
     echo "ERROR: Pre-upgrade backup failed or output file is empty: ${BACKUP_FILE}" >&2
     exit 1
@@ -107,11 +131,11 @@ fi
 
 # 3. Pull pinned target version
 echo "==> Pulling IMAGE_TAG=${TARGET_TAG}..."
-IMAGE_TAG="${TARGET_TAG}" ${COMPOSE_CMD} pull
+IMAGE_TAG="${TARGET_TAG}" ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" pull
 
 # 4. Roll out and wait for healthchecks
 echo "==> Rolling out IMAGE_TAG=${TARGET_TAG}..."
-if IMAGE_TAG="${TARGET_TAG}" ${COMPOSE_CMD} up -d --wait --remove-orphans; then
+if IMAGE_TAG="${TARGET_TAG}" ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" up -d --wait --remove-orphans; then
   echo "================================================================================"
   echo "✓ Upgrade to ${TARGET_TAG} succeeded!"
   echo "================================================================================"
@@ -120,7 +144,7 @@ fi
 
 # 5. Automatic rollback on failure using cached local image
 echo "🚨 Upgrade to ${TARGET_TAG} failed healthcheck! Initiating automatic rollback..."
-${COMPOSE_CMD} logs --tail=80 "${PRIMARY_SERVICE}" || true
+${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" logs --tail=80 "${PRIMARY_SERVICE}" || true
 
 if [ -n "${PREV_PRIMARY_IMAGE_ID}" ] && [ -n "${PREV_PRIMARY_IMAGE_REPO}" ]; then
   ROLLBACK_TAG="rollback-${TIMESTAMP}"
@@ -128,9 +152,9 @@ if [ -n "${PREV_PRIMARY_IMAGE_ID}" ] && [ -n "${PREV_PRIMARY_IMAGE_REPO}" ]; the
   if docker tag "${PREV_PRIMARY_IMAGE_ID}" "${PREV_PRIMARY_IMAGE_REPO}:${ROLLBACK_TAG}" 2>/dev/null; then
     if [ -n "${PREV_WEB_IMAGE_ID}" ] && [ -n "${PREV_WEB_IMAGE_REPO}" ] \
       && docker tag "${PREV_WEB_IMAGE_ID}" "${PREV_WEB_IMAGE_REPO}:${ROLLBACK_TAG}" 2>/dev/null; then
-      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} up -d --pull never --wait --remove-orphans || true
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" up -d --pull never --wait --remove-orphans || true
     else
-      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} up -d --pull never --wait --no-deps "${PRIMARY_SERVICE}" || true
+      IMAGE_TAG="${ROLLBACK_TAG}" ${COMPOSE_CMD} "${COMPOSE_PROFILE_ARGS[@]}" up -d --pull never --wait --no-deps "${PRIMARY_SERVICE}" || true
     fi
   fi
 fi

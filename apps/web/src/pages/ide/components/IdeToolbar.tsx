@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ArrowLeftIcon, CodeIcon, GitBranchIcon, LinkExternalIcon, ShareIcon, SyncIcon } from "@primer/octicons-react";
-import { Button, IconButton, Text } from "@primer/react";
+import { Button, IconButton, Label, Text } from "@primer/react";
 import React from "react";
 import { Link } from "react-router-dom";
 import { Badge, BreadcrumbText, Toolbar, ToolbarLeft, ToolbarRight, ToolbarText } from "../styles";
@@ -81,32 +81,15 @@ export const IdeToolbar: React.FC<IdeToolbarProps> = ({
               <Text style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{displayTitle}</Text>
               <Badge>memfs</Badge>
               {artifactMetadata?.viewType && (
-                <Badge sx={{ textTransform: "uppercase", background: "rgba(6, 182, 212, 0.15)", color: "#06b6d4" }}>
+                <Label variant="accent" style={{ textTransform: "uppercase" }}>
                   {artifactMetadata.viewType}
-                </Badge>
+                </Label>
               )}
-              {packageNameFromHash && (
-                <Badge sx={{ background: "rgba(139, 92, 246, 0.15)", color: "#a78bfa" }}>package</Badge>
-              )}
+              {packageNameFromHash && <Label variant="accent">package</Label>}
               {isDeprecated && (
-                <span
-                  className="ide-hide-sm"
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "4px",
-                    fontSize: "11px",
-                    fontFamily: "var(--font-mono, monospace)",
-                    padding: "1px 6px",
-                    borderRadius: "4px",
-                    backgroundColor: "rgba(210, 153, 34, 0.15)",
-                    color: "#d29922",
-                    border: "1px solid rgba(210, 153, 34, 0.3)",
-                    fontWeight: 600,
-                  }}
-                >
+                <Label variant="attention" className="ide-hide-sm">
                   Deprecated
-                </span>
+                </Label>
               )}
             </>
           )}
@@ -115,37 +98,12 @@ export const IdeToolbar: React.FC<IdeToolbarProps> = ({
 
       <ToolbarRight>
         {lspStatus && (
-          <span
+          <Label
+            variant={lspStatus.status === "ready" ? "success" : lspStatus.status === "loading" ? "attention" : "danger"}
             className="ide-hide-sm"
             style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "5px",
-              fontSize: "11px",
               fontFamily: "var(--font-mono, monospace)",
-              padding: "2px 8px",
-              borderRadius: "999px",
-              background:
-                lspStatus.status === "ready"
-                  ? "rgba(46, 160, 67, 0.15)"
-                  : lspStatus.status === "loading"
-                    ? "rgba(210, 153, 34, 0.15)"
-                    : "rgba(248, 81, 73, 0.15)",
-              color:
-                lspStatus.status === "ready"
-                  ? "var(--ms-success)"
-                  : lspStatus.status === "loading"
-                    ? "#d29922"
-                    : "var(--ms-danger)",
-              border: `1px solid ${
-                lspStatus.status === "ready"
-                  ? "rgba(46, 160, 67, 0.3)"
-                  : lspStatus.status === "loading"
-                    ? "rgba(210, 153, 34, 0.3)"
-                    : "rgba(248, 81, 73, 0.3)"
-              }`,
               cursor: lspStatus.status === "error" || lspStatus.status === "offline" ? "pointer" : "default",
-              fontWeight: 600,
             }}
             title={lspStatus.message || "ModelScript Language Server"}
             onClick={lspStatus.status === "error" || lspStatus.status === "offline" ? onRestartLsp : undefined}
@@ -155,7 +113,7 @@ export const IdeToolbar: React.FC<IdeToolbarProps> = ({
               : lspStatus.status === "loading"
                 ? "◐ Reconnecting…"
                 : "⚠ LSP Offline (Restart)"}
-          </span>
+          </Label>
         )}
 
         {onOpenInModelScriptEditor && (

@@ -883,11 +883,15 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
       sessionStorage.setItem("modelscript.artifact_scratch", JSON.stringify(artifactMeta));
       localStorage.setItem("modelscript.artifact_scratch", JSON.stringify(artifactMeta));
       if (artifactId !== undefined && artifactId !== null && String(artifactId) !== "") {
-        const artKey = `modelscript.artifact_${artifactId}`;
-        sessionStorage.setItem(artKey, JSON.stringify(artifactMeta));
-        localStorage.setItem(artKey, JSON.stringify(artifactMeta));
-        localStorage.setItem(`modelscript:ide:memfs:${artifactId}`, JSON.stringify(artifactMeta));
-        localStorage.setItem(`modelscript:ide:memfs:artifact-${artifactId}`, JSON.stringify(artifactMeta));
+        const rawArtId = String(artifactId);
+        const bareArtId = rawArtId.startsWith("artifact-") ? rawArtId.slice("artifact-".length) : rawArtId;
+        for (const idVariant of new Set([rawArtId, bareArtId])) {
+          const artKey = `modelscript.artifact_${idVariant}`;
+          sessionStorage.setItem(artKey, JSON.stringify(artifactMeta));
+          localStorage.setItem(artKey, JSON.stringify(artifactMeta));
+          localStorage.setItem(`modelscript:ide:memfs:${idVariant}`, JSON.stringify(artifactMeta));
+          localStorage.setItem(`modelscript:ide:memfs:artifact-${idVariant}`, JSON.stringify(artifactMeta));
+        }
       }
     } catch {
       // ignore storage quota errors
@@ -957,11 +961,15 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
             primaryFile: cfg.primaryFile || cfg.filename,
           };
           try {
-            const artKey = `modelscript.artifact_${artifactId}`;
-            sessionStorage.setItem(artKey, JSON.stringify(resolvedPayload));
-            localStorage.setItem(artKey, JSON.stringify(resolvedPayload));
-            localStorage.setItem(`modelscript:ide:memfs:${artifactId}`, JSON.stringify(resolvedPayload));
-            localStorage.setItem(`modelscript:ide:memfs:artifact-${artifactId}`, JSON.stringify(resolvedPayload));
+            const rawArtId = String(artifactId);
+            const bareArtId = rawArtId.startsWith("artifact-") ? rawArtId.slice("artifact-".length) : rawArtId;
+            for (const idVariant of new Set([rawArtId, bareArtId])) {
+              const artKey = `modelscript.artifact_${idVariant}`;
+              sessionStorage.setItem(artKey, JSON.stringify(resolvedPayload));
+              localStorage.setItem(artKey, JSON.stringify(resolvedPayload));
+              localStorage.setItem(`modelscript:ide:memfs:${idVariant}`, JSON.stringify(resolvedPayload));
+              localStorage.setItem(`modelscript:ide:memfs:artifact-${idVariant}`, JSON.stringify(resolvedPayload));
+            }
           } catch {}
           broadcastState();
         })
@@ -969,18 +977,20 @@ export function openArtifactInVsCodeWindow(options: BuildEditorUrlOptions): void
     }
 
     channel.onmessage = (event) => {
-      if (event.data?.type === "MODELSCRIPT_READY") {
+      if (event.data?.type === "MODELSCRIPT_READY" || event.data?.type === "MODELSCRIPT_IDE_HEARTBEAT") {
         broadcastState();
       }
     };
 
     const t1 = setTimeout(broadcastState, 700);
     const t2 = setTimeout(broadcastState, 2000);
+    const t3 = setTimeout(broadcastState, 4500);
     setTimeout(() => {
       clearTimeout(t1);
       clearTimeout(t2);
+      clearTimeout(t3);
       channel.close();
-    }, 15000);
+    }, 45000);
   } catch {
     // BroadcastChannel unavailable
   }

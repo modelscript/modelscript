@@ -39,7 +39,10 @@ describe("Title & SEO Infrastructure", () => {
     const content = fs.readFileSync(sitemapPath, "utf-8");
     assert.ok(content.includes('<?xml version="1.0" encoding="UTF-8"?>'), "Must have XML declaration");
     assert.ok(content.includes("<urlset"), "Must have urlset root");
-    assert.ok(content.includes("/explore"), "Must list explore route");
+    assert.ok(content.includes("/packages"), "Must list packages route");
+    assert.ok(content.includes("/editor"), "Must list editor route");
+    assert.ok(content.includes("/studio"), "Must list studio route");
+    assert.ok(!content.includes("/explore"), "Must not list disabled explore route");
   });
 
   it("sets ModelScript Editor page title without ModelScript suffix on initial load and after mount", () => {

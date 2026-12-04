@@ -17,7 +17,7 @@ import {
   ShieldCheckIcon,
   VerifiedIcon,
 } from "@primer/octicons-react";
-import { Button, Label, Text } from "@primer/react";
+import { Button, Label, SegmentedControl, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styledImport from "styled-components";
@@ -56,13 +56,13 @@ const styled: typeof styledImport =
   (styledImport as unknown as { default?: typeof styledImport }).default ?? styledImport;
 
 const SidebarCard = styled.div`
-  background: var(--ms-bg-elv, var(--color-bg-card, rgba(15, 23, 42, 0.65)));
-  border: 1px solid var(--ms-border, var(--color-border));
-  border-radius: 12px;
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
   padding: 16px;
   margin-bottom: 16px;
   box-sizing: border-box;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 `;
 
 const SidebarCardHeader = styled.div`
@@ -82,62 +82,6 @@ const SidebarCardTitle = styled.h3`
   display: flex;
   align-items: center;
   gap: 6px;
-`;
-
-const ActionPrimaryLink = styled.a`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  padding: 9px 14px;
-  border-radius: 8px;
-  background: var(--ms-brand);
-  color: var(--ms-brand-contrast, #ffffff) !important;
-  font-size: 13px;
-  font-weight: 600;
-  text-decoration: none;
-  border: none;
-  cursor: pointer;
-  box-sizing: border-box;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--ms-brand) 30%, transparent);
-  transition: all 0.15s ease;
-
-  &:hover {
-    background: var(--ms-brand-hover, var(--ms-brand));
-    color: var(--ms-brand-contrast, #ffffff) !important;
-    text-decoration: none;
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--ms-brand) 40%, transparent);
-    transform: translateY(-1px);
-  }
-`;
-
-const ActionSecondaryLink = styled.a`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: 10px;
-  background: var(--ms-surface-hover, var(--color-canvas-subtle));
-  border: 1px solid var(--ms-border, var(--color-border));
-  color: var(--ms-text-1, var(--color-text-primary));
-  font-size: 12.5px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  box-sizing: border-box;
-  transition: all 0.15s ease;
-
-  &:hover {
-    background: var(--ms-surface-selected, var(--surface-row-hover));
-    border-color: var(--ms-border-strong, var(--color-border-strong));
-    color: var(--ms-text-1, var(--color-text-primary));
-    text-decoration: none;
-  }
 `;
 
 const ExportTile = styled.a<{ $activeColor?: string | undefined }>`
@@ -321,39 +265,21 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
       <SidebarCard>
         <SidebarCardHeader>
           <SidebarCardTitle>Installation</SidebarCardTitle>
-          <div
-            style={{
-              display: "inline-flex",
-              background: "var(--ms-surface-hover, var(--color-canvas-subtle))",
-              borderRadius: 6,
-              padding: 2,
-              border: "1px solid var(--ms-border, var(--color-border))",
+          <SegmentedControl
+            size="small"
+            aria-label="Install snippet format"
+            onChange={(idx) => {
+              const tabs = ["cli", "manifest", "import"] as const;
+              const next = tabs[idx];
+              if (next) setInstallTab(next);
             }}
           >
             {(["cli", "manifest", "import"] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setInstallTab(tab)}
-                style={{
-                  background: installTab === tab ? "var(--ms-bg-card, var(--color-bg-card))" : "transparent",
-                  border: "none",
-                  borderRadius: 4,
-                  padding: "2px 8px",
-                  fontSize: 11,
-                  fontWeight: installTab === tab ? 600 : 400,
-                  color:
-                    installTab === tab
-                      ? "var(--ms-text-1, var(--color-text-primary))"
-                      : "var(--ms-text-3, var(--color-text-muted))",
-                  cursor: "pointer",
-                  transition: "all 0.15s ease",
-                }}
-              >
+              <SegmentedControl.Button key={tab} selected={installTab === tab}>
                 {tab.toUpperCase()}
-              </button>
+              </SegmentedControl.Button>
             ))}
-          </div>
+          </SegmentedControl>
         </SidebarCardHeader>
 
         <InstallBox
@@ -380,53 +306,29 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
 
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {(activeIdeTitle || addedToIde) && (
-            <button
-              type="button"
+            <Button
+              block
+              variant={addedToIde ? "default" : "primary"}
+              leadingVisual={addedToIde ? CheckIcon : PlusIcon}
               onClick={handleAddToActiveIde}
               title={`Hot-mount ${name}@${version} into active Studio workspace (${activeIdeTitle || "Active Workspace"})`}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "8px",
-                width: "100%",
-                padding: "9px 14px",
-                borderRadius: "8px",
-                background: addedToIde ? "linear-gradient(135deg, #059669, #10b981)" : "var(--ms-brand)",
-                color: "var(--ms-brand-contrast, #ffffff)",
-                fontSize: "13px",
-                fontWeight: 600,
-                border: "none",
-                cursor: "pointer",
-                boxShadow: "0 2px 8px color-mix(in srgb, var(--ms-brand) 30%, transparent)",
-                boxSizing: "border-box",
-                transition: "all 0.2s ease",
-              }}
             >
-              {addedToIde ? <CheckIcon size={16} /> : <PlusIcon size={16} />}
               {addedToIde ? `Added ${name}@${version} to Libraries!` : `Add to Active Studio (${activeIdeTitle})`}
-            </button>
+            </Button>
           )}
 
           {hasIde && (
-            <ActionPrimaryLink
+            <Button
+              as="a"
+              block
+              variant={activeIdeTitle || addedToIde ? "default" : "primary"}
+              leadingVisual={CodeIcon}
               href={buildVsCodeWorkbenchUrlForPackage(name || "", version)}
               target="_blank"
               rel="noopener noreferrer"
-              style={
-                activeIdeTitle || addedToIde
-                  ? {
-                      background: "var(--ms-surface-hover, var(--color-canvas-subtle))",
-                      border: "1px solid var(--ms-border, var(--color-border))",
-                      color: "var(--ms-text-1, var(--color-text-primary))",
-                      boxShadow: "none",
-                    }
-                  : undefined
-              }
             >
-              <CodeIcon size={15} />
               Open in Studio Workspace
-            </ActionPrimaryLink>
+            </Button>
           )}
 
           <div
@@ -437,14 +339,18 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
             }}
           >
             {name && version && !hasAdvancedExports && (
-              <ActionSecondaryLink
+              <Button
+                as="a"
+                block
+                size="small"
+                variant="default"
+                leadingVisual={FileZipIcon}
                 href={getPackageDownloadUrl(name, version)}
                 download
                 title={`Download ${name} v${version} source archive (.zip)`}
               >
-                <FileZipIcon size={14} style={{ color: "#eab308" }} />
-                <span>Download Source (.zip)</span>
-              </ActionSecondaryLink>
+                Download Source (.zip)
+              </Button>
             )}
 
             <CiteButton
@@ -487,7 +393,7 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                   download
                   title="Download complete package ZIP archive"
                 >
-                  <FileZipIcon size={15} style={{ color: "#eab308", flexShrink: 0 }} />
+                  <FileZipIcon size={15} style={{ color: "var(--domain-power)", flexShrink: 0 }} />
                   <div style={{ minWidth: 0, lineHeight: 1.2 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>Source</div>
                     <div style={{ fontSize: 10, color: "var(--ms-text-3, var(--color-text-muted))" }}>.zip archive</div>
@@ -498,7 +404,7 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                   download
                   title="Export Industry 4.0 Asset Administration Shell (.aasx)"
                 >
-                  <DownloadIcon size={15} style={{ color: "#a855f7", flexShrink: 0 }} />
+                  <DownloadIcon size={15} style={{ color: "var(--domain-cad)", flexShrink: 0 }} />
                   <div style={{ minWidth: 0, lineHeight: 1.2 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>Asset Shell</div>
                     <div style={{ fontSize: 10, color: "var(--ms-text-3, var(--color-text-muted))" }}>.aasx twin</div>
@@ -509,7 +415,7 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                   download
                   title="Export Open Know-How hardware manifest (.okh.json)"
                 >
-                  <PackageIcon size={15} style={{ color: "var(--ms-brand, #06b6d4)", flexShrink: 0 }} />
+                  <PackageIcon size={15} style={{ color: "var(--ms-brand)", flexShrink: 0 }} />
                   <div style={{ minWidth: 0, lineHeight: 1.2 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>Hardware</div>
                     <div style={{ fontSize: 10, color: "var(--ms-text-3, var(--color-text-muted))" }}>.okh.json</div>
@@ -518,16 +424,14 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                 <ExportTile
                   href={getPackageSalsaIndexUrl(name, version)}
                   download
-                  $activeColor={
-                    hasSalsaIndex ? "var(--ms-brand, #06b6d4)" : "var(--ms-text-3, var(--color-text-muted))"
-                  }
+                  $activeColor={hasSalsaIndex ? "var(--ms-brand)" : "var(--ms-text-3, var(--color-text-muted))"}
                   title={
                     hasSalsaIndex
                       ? "Download pre-indexed Salsa query database for instant WASM IDE indexing"
                       : "Salsa database will be compiled on demand"
                   }
                 >
-                  <DatabaseIcon size={15} style={{ color: "#3b82f6", flexShrink: 0 }} />
+                  <DatabaseIcon size={15} style={{ color: "var(--domain-fluid)", flexShrink: 0 }} />
                   <div style={{ minWidth: 0, lineHeight: 1.2 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>Salsa DB</div>
                     <div style={{ fontSize: 10, color: "var(--ms-text-3, var(--color-text-muted))" }}>.db index</div>
@@ -538,7 +442,7 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                   download
                   title="Export Frictionless Engineering Data Package manifest (datapackage.json) with dataset schemas & units"
                 >
-                  <DatabaseIcon size={15} style={{ color: "#10b981", flexShrink: 0 }} />
+                  <DatabaseIcon size={15} style={{ color: "var(--ms-success)", flexShrink: 0 }} />
                   <div style={{ minWidth: 0, lineHeight: 1.2 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>Data Package</div>
                     <div style={{ fontSize: 10, color: "var(--ms-text-3, var(--color-text-muted))" }}>
@@ -551,7 +455,7 @@ export const PackageRightSidebar: React.FC<PackageRightSidebarProps> = ({
                   download
                   title="Export reproducible environment & dataset lockfile (datapackage.lock.json)"
                 >
-                  <ShieldCheckIcon size={15} style={{ color: "#22d3ee", flexShrink: 0 }} />
+                  <ShieldCheckIcon size={15} style={{ color: "var(--ms-brand)", flexShrink: 0 }} />
                   <div style={{ minWidth: 0, lineHeight: 1.2 }}>
                     <div style={{ fontSize: 12, fontWeight: 600 }}>Lockfile</div>
                     <div style={{ fontSize: 10, color: "var(--ms-text-3, var(--color-text-muted))" }}>

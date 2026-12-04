@@ -421,12 +421,37 @@ export function registerDiagramHandlers(context: LspContext) {
                 (entry) => entry.kind === "multibody",
               );
               if (cstEntries.length > 0) {
-                const { createMslShapeMesh } = await import("@modelscript/modelica/extensions");
+                const { createModelicaResourceResolver, createMslShapeMesh, resolveExternalCadMesh } =
+                  await import("@modelscript/modelica/extensions");
+                const sharedFs =
+                  (context.workspaceManager as { fs?: unknown } | undefined)?.fs ??
+                  (context.state?.sharedContext as { fs?: unknown } | undefined)?.fs ??
+                  (context.parserService?.sharedContext as { fs?: unknown } | undefined)?.fs ??
+                  (context.parserService as { sharedFs?: unknown } | undefined)?.sharedFs;
+                const resolveResource = createModelicaResourceResolver({
+                  openDocuments: context.documentManager.documents,
+                  fs: sharedFs as Parameters<typeof createModelicaResourceResolver>[0]["fs"],
+                  documentUri: effectiveUri,
+                });
                 data = cstEntries.map((entry) => {
-                  const shape = (entry.shapeType || "box").toLowerCase();
+                  const rawShape = (entry.shapeType || "box").trim();
+                  const shape = rawShape.toLowerCase();
                   const rawColor = Array.isArray(entry.modifiers?.["color"])
                     ? (entry.modifiers["color"] as number[])
                     : undefined;
+                  const rgba: [number, number, number, number] =
+                    rawColor && rawColor.length >= 3
+                      ? (() => {
+                          const is255 = rawColor[0]! > 1 || rawColor[1]! > 1 || rawColor[2]! > 1;
+                          const s = is255 ? 255 : 1;
+                          return [
+                            Math.min(1, Math.max(0, rawColor[0]! / s)),
+                            Math.min(1, Math.max(0, rawColor[1]! / s)),
+                            Math.min(1, Math.max(0, rawColor[2]! / s)),
+                            1.0,
+                          ];
+                        })()
+                      : [0, 128 / 255, 1.0, 1.0];
                   const extra =
                     typeof entry.modifiers?.["extra"] === "number" ? (entry.modifiers["extra"] as number) : 0;
                   const pos = Array.isArray(entry.modifiers?.["r"]) ? (entry.modifiers["r"] as number[]) : [0, 0, 0];
@@ -436,11 +461,24 @@ export function registerDiagramHandlers(context: LspContext) {
                     typeof entry.modifiers?.["width"] === "number" ? (entry.modifiers["width"] as number) : 0.1;
                   const height =
                     typeof entry.modifiers?.["height"] === "number" ? (entry.modifiers["height"] as number) : width;
+                  const isExternalUri =
+                    shape.startsWith("modelica://") ||
+                    shape.startsWith("file://") ||
+                    shape.startsWith("memfs://") ||
+                    shape.endsWith(".stl") ||
+                    shape.endsWith(".obj");
+                  const resolvedExternal = isExternalUri
+                    ? resolveExternalCadMesh(rawShape, rgba, resolveResource)
+                    : undefined;
+                  const proceduralMesh =
+                    resolvedExternal && !resolvedExternal.unresolvedExternalUri
+                      ? resolvedExternal.proceduralMesh
+                      : createMslShapeMesh(shape, extra, rgba);
                   return {
                     name: entry.name,
-                    cad: `CAD(uri="procedural://msl/${shape}", position={${pos.slice(0, 3).join(", ")}}, scale={${length}, ${width}, ${height}})`,
-                    shapeType: shape,
-                    proceduralMesh: createMslShapeMesh(shape, extra, rawColor),
+                    cad: `CAD(uri="${isExternalUri ? rawShape : `procedural://msl/${shape}`}", position={${pos.slice(0, 3).join(", ")}}, scale={${length}, ${width}, ${height}})`,
+                    shapeType: rawShape,
+                    proceduralMesh,
                     defaults: {
                       ...entry.modifiers,
                       position: [pos[0] ?? 0, pos[1] ?? 0, pos[2] ?? 0],

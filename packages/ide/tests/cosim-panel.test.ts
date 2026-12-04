@@ -80,8 +80,8 @@ describe("CosimViewProvider security and lifecycle", () => {
 
     const html = mock.view.webview.html;
     assert.ok(html.includes('http-equiv="Content-Security-Policy"'), "must include CSP meta tag");
-    const cspMatch = html.match(/script-src\s+'nonce-([A-Za-z0-9]+)'/);
-    assert.ok(cspMatch && cspMatch[1], "CSP must include script-src 'nonce-...'");
+    const cspMatch = html.match(/script-src[^;]*'nonce-([A-Za-z0-9]+)'/);
+    assert.ok(cspMatch && cspMatch[1], "CSP must include script-src with 'nonce-...'");
     const nonce = cspMatch[1];
 
     assert.ok(!html.includes("http: https: ws: wss:"), "CSP must not allow wildcard http/ws connect-src");

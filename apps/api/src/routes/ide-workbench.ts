@@ -13,6 +13,7 @@ import {
   renderWorkbenchHtml,
   renderWrapper,
   resolveIdeAssetPaths,
+  resolveIdeServerDistFallbackAsset,
   resolveUserLanguageWasmPath,
   resolveWebviewPreHtmlPath,
   resolveWorkbenchOrigin,
@@ -93,6 +94,16 @@ export function ideWorkbenchRouter(database?: LibraryDatabase, featureGuard?: ex
     NO_CACHE_MIDDLEWARE,
     express.static(modelscriptExtDir, { dotfiles: "ignore" }),
   );
+  router.get(["/static/devextensions/server/dist/:filename", "/lsp/server/dist/:filename"], (req, res, next) => {
+    const asset = resolveIdeServerDistFallbackAsset(String(req.params["filename"] || ""));
+    if (!asset) {
+      next();
+      return;
+    }
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.type(asset.contentType).sendFile(asset.filePath);
+  });
   router.use(
     "/static/extensions/github-fs",
     NO_CACHE_MIDDLEWARE,

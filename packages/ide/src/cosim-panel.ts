@@ -723,7 +723,7 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}';">
   <title>Co-Simulation</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -1225,7 +1225,7 @@ export class CosimViewProvider implements vscode.WebviewViewProvider, vscode.Dis
 
   <div id="error-container"></div>
 
-  <script nonce="${nonce}" src="${scriptUri}"></script>
+  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
   }

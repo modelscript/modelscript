@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 import { createHttpLspTransport, setActiveEditorLspTransport, type EditorLspTransport } from "../src/transport.js";
+import { resolveCompanionFileLanguage } from "../src/workbench/constants.js";
 import {
   didChange,
   didClose,
@@ -304,5 +305,15 @@ describe("createHttpLspTransport", () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+});
+
+describe("resolveCompanionFileLanguage", () => {
+  it("routes Markdown companion and README files to markdown regardless of active dialect", () => {
+    assert.equal(resolveCompanionFileLanguage("ReconstructionReport.md", "pscad"), "markdown");
+    assert.equal(resolveCompanionFileLanguage("README.md", "pscad"), "markdown");
+    assert.equal(resolveCompanionFileLanguage("docs/notes.markdown", "modelica"), "markdown");
+    assert.equal(resolveCompanionFileLanguage("SyriaReconstructionStudy.sysml", "pscad"), "sysml2");
+    assert.equal(resolveCompanionFileLanguage("SyriaGrid400kV.raw", "pscad"), "psse");
   });
 });

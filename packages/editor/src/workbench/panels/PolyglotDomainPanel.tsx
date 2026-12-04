@@ -64,7 +64,7 @@ export interface PolyglotDomainPanelProps {
   documentSymbols?: PolyglotDocumentSymbol[] | undefined;
   projectFiles?: Record<string, string> | undefined;
   activeFileName?: string | undefined;
-  onUpdateProjectFile?: ((path: string, content: string) => void) | undefined;
+  onUpdateProjectFile?: ((path: string, content: string, options?: { select?: boolean }) => void) | undefined;
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
   onCodeChange?: ((newCode: string) => void) | undefined;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import Box from "@modelscript/editor/internal/Box";
-import { PackageIcon, TagIcon } from "@primer/octicons-react";
+import { TagIcon } from "@primer/octicons-react";
 import { Flash, Heading, Label, Text } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -13,6 +13,8 @@ import { CiteButton } from "../components/citations/CiteButton";
 import { buildCitationFromPackage } from "../util/citations";
 import { usePageTitle } from "../util/title";
 import { resolvePackageParams } from "../util/url";
+import { PackageIcon } from "./libraries/components/PackageIcon";
+import { inferPackageDomains } from "./libraries/constants";
 
 /* ─── styled helpers ─── */
 
@@ -36,12 +38,12 @@ const HeaderBar = styled.div`
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
-  padding: 32px 40px 40px;
+  padding: 20px 24px 24px;
   box-sizing: border-box;
   border-bottom: 1px solid var(--color-border);
 
   @media (max-width: 768px) {
-    padding: 20px;
+    padding: 16px;
   }
 `;
 
@@ -49,20 +51,19 @@ const ContentArea = styled.div`
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
-  padding: 32px 40px 60px;
+  padding: 24px 24px 60px;
   box-sizing: border-box;
   animation: ${fadeIn} 0.4s ease;
 
   @media (max-width: 768px) {
-    padding: 20px;
+    padding: 16px;
   }
 `;
 
-const glassCard = css`
-  background: var(--color-glass-bg);
-  backdrop-filter: blur(12px);
-  border: 1px solid var(--color-glass-border);
-  border-radius: 8px;
+const surfaceCard = css`
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-md, 10px);
 `;
 
 const SectionTitle = styled(Heading)`
@@ -75,14 +76,16 @@ const SectionTitle = styled(Heading)`
 `;
 
 const VersionCard = styled(Link)`
-  ${glassCard}
+  ${surfaceCard}
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: 14px 18px;
   margin-bottom: 8px;
   text-decoration: none;
-  transition: all 0.2s ease;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
 
   &,
   &:hover,
@@ -93,8 +96,8 @@ const VersionCard = styled(Link)`
   }
 
   &:hover {
-    border-color: var(--color-accent-blue-border);
-    background: var(--color-glass-bg-hover);
+    border-color: var(--ms-brand);
+    background: var(--ms-surface-hover);
   }
 `;
 
@@ -149,21 +152,26 @@ const LibraryVersionPage: React.FC = () => {
       <PageWrap>
         <HeaderBar>
           <Box mb={3}>
-            <Breadcrumbs items={[{ label: "Libraries", href: "/packages" }, { label: name || "" }]} />
+            <Breadcrumbs items={[{ label: "Packages", href: "/packages" }, { label: name || "" }]} />
           </Box>
           <Box display="flex" alignItems="center" gap="16px">
-            <PackageIcon size={48} fill="var(--color-accent-purple)" style={{ flexShrink: 0 }} />
+            <PackageIcon
+              name={name || ""}
+              version="1.0.0"
+              domains={inferPackageDomains({ name: name || "" })}
+              size={44}
+            />
             <Box>
               <Box display="flex" alignItems="center" gap="8px">
                 <Heading
                   as="h1"
-                  style={{ color: "var(--color-text-heading)", fontWeight: 700, fontSize: 28, margin: 0 }}
+                  style={{ color: "var(--color-text-heading)", fontWeight: 700, fontSize: 24, margin: 0 }}
                 >
                   {name}
                 </Heading>
                 <div className="skeleton" style={{ width: 80, height: 22, borderRadius: 12 }} />
               </Box>
-              <Text as="p" style={{ color: "var(--color-text-muted)", fontSize: 15, margin: "4px 0 0" }}>
+              <Text as="p" style={{ color: "var(--color-text-muted)", fontSize: 14, margin: "4px 0 0" }}>
                 Select a version to view documentation and details.
               </Text>
             </Box>
@@ -202,25 +210,21 @@ const LibraryVersionPage: React.FC = () => {
       {/* ── Header ── */}
       <HeaderBar>
         <Box mb={3}>
-          <Breadcrumbs items={[{ label: "Libraries", href: "/packages" }, { label: name || "" }]} />
+          <Breadcrumbs items={[{ label: "Packages", href: "/packages" }, { label: name || "" }]} />
         </Box>
         <Box display="flex" alignItems="center" gap="16px">
-          <PackageIcon size={48} fill="var(--color-accent-purple)" style={{ flexShrink: 0 }} />
+          <PackageIcon
+            name={name || ""}
+            version={library.versions[0] || "1.0.0"}
+            domains={inferPackageDomains({ name: name || "" })}
+            size={44}
+          />
           <Box>
-            <Box display="flex" alignItems="center" gap="8px">
-              <Heading as="h1" style={{ color: "var(--color-text-heading)", fontWeight: 700, fontSize: 28, margin: 0 }}>
+            <Box display="flex" alignItems="center" gap="8px" flexWrap="wrap">
+              <Heading as="h1" style={{ color: "var(--color-text-heading)", fontWeight: 700, fontSize: 24, margin: 0 }}>
                 {name}
               </Heading>
-              <Label
-                variant="secondary"
-                style={{
-                  fontSize: 13,
-                  padding: "2px 10px",
-                  background: "var(--color-badge-bg)",
-                  color: "var(--color-text-muted)",
-                  border: "1px solid var(--color-border-strong)",
-                }}
-              >
+              <Label variant="secondary">
                 {library.versions.length} version{library.versions.length !== 1 ? "s" : ""}
               </Label>
               <CiteButton
@@ -233,7 +237,7 @@ const LibraryVersionPage: React.FC = () => {
                 testId="library-versions-cite-btn"
               />
             </Box>
-            <Text as="p" style={{ color: "var(--color-text-muted)", fontSize: 15, margin: "4px 0 0" }}>
+            <Text as="p" style={{ color: "var(--color-text-muted)", fontSize: 14, margin: "4px 0 0" }}>
               Select a version to view documentation and details.
             </Text>
           </Box>
@@ -250,20 +254,7 @@ const LibraryVersionPage: React.FC = () => {
               {version}
             </VersionName>
             <Box display="flex" alignItems="center" gap="12px">
-              {index === 0 && (
-                <Label
-                  variant="accent"
-                  style={{
-                    fontSize: 11,
-                    padding: "2px 8px",
-                    background: "var(--color-accent-blue-bg)",
-                    color: "var(--color-accent-blue)",
-                    border: "1px solid var(--color-accent-blue-border)",
-                  }}
-                >
-                  latest
-                </Label>
-              )}
+              {index === 0 && <Label variant="accent">latest</Label>}
               <Text style={{ fontSize: 13, color: "var(--color-text-muted)", fontWeight: 500 }}>View Package →</Text>
             </Box>
           </VersionCard>

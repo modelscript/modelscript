@@ -288,7 +288,7 @@ export class TabularPlotEditorProvider implements vscode.CustomReadonlyEditorPro
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: ${cspSource}; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: ${cspSource}; script-src ${cspSource} 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Log & Tabular Plot Studio</title>
   <style>
@@ -532,7 +532,7 @@ export class TabularPlotEditorProvider implements vscode.CustomReadonlyEditorPro
       </div>
     </main>
   </div>
-  <script nonce="${nonce}" src="${scriptUri}"></script>
+  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
   }

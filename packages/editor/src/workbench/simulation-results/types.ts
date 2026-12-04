@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { EnsembleResult } from "@modelscript/simulate";
+import type { SimulationProgressStatus } from "./components/SimulationProgressCard";
 
 export interface SimulationResultsProps {
   jobId?: string | null | undefined;
@@ -11,6 +12,7 @@ export interface SimulationResultsProps {
   onSelectTime?: ((time: number) => void) | undefined;
   onApplyWorstParams?: ((params: Record<string, number>) => void) | undefined;
   simulationVariables?: string[] | undefined;
+  simulationStatus?: SimulationProgressStatus | null | undefined;
   error?: string | null | undefined;
   selectedVariables?: string[] | undefined;
   onVariablesLoaded?: ((variables: string[]) => void) | undefined;

@@ -130,9 +130,21 @@ export function normalizeFill(color?: string): string {
  * Word-wraps PSCAD sticky note text to fit within `maxWidthPx` for SVG `<text>` rendering,
  * preserving explicit paragraph breaks (`\r\n` / `\n`).
  */
-export function wrapStickyText(text: string, maxWidthPx: number, fontSize: number): string {
+export function wrapStickyText(text: string, maxWidthPx: number, fontSize: number, isBold = false): string {
   const normalized = text.replace(/\r\n?/g, "\n");
-  const avgCharWidth = Math.max(4, fontSize * 0.56);
+  let upperCount = 0;
+  let letterCount = 0;
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i]!;
+    if ((ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z")) {
+      letterCount++;
+      if (ch >= "A" && ch <= "Z") upperCount++;
+    }
+  }
+  const upperRatio = upperCount / Math.max(1, letterCount);
+  const baseFactor = isBold ? 0.66 : 0.58;
+  const upperFactor = upperRatio > 0.5 ? 1.15 : 1.0;
+  const avgCharWidth = Math.max(4, fontSize * baseFactor * upperFactor);
   const maxChars = Math.max(12, Math.floor(maxWidthPx / avgCharWidth));
   const outLines: string[] = [];
 

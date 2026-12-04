@@ -9,6 +9,17 @@ import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const POSTER_MANIFEST_SRC = fs.readFileSync(
+  path.resolve(__dirname, "../docs/.vitepress/theme/data/sandbox-posters.ts"),
+  "utf-8",
+);
+const CAPTURED_POSTER_MATCH = POSTER_MANIFEST_SRC.match(/CAPTURED_POSTER_SLUGS\s*=\s*(\[[\s\S]*?\])\s*as const/);
+const CAPTURED_POSTER_SLUGS = new Set<string>(
+  CAPTURED_POSTER_MATCH ? (JSON.parse(CAPTURED_POSTER_MATCH[1]!) as string[]) : [],
+);
+function hasCapturedPoster(slug: string): boolean {
+  return slug === "modelica" || CAPTURED_POSTER_SLUGS.has(slug);
+}
 const DIST_DIR = path.resolve(__dirname, "../docs/.vitepress/dist");
 
 const MIME_TYPES: Record<string, string> = {
@@ -19,6 +30,7 @@ const MIME_TYPES: Record<string, string> = {
   ".wasm": "application/wasm",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".woff2": "font/woff2",
   ".gz": "application/gzip",
   ".zip": "application/zip",
@@ -102,22 +114,47 @@ describe("@modelscript/docs LiveExample component verification", () => {
           waitUntil: "domcontentloaded",
           timeout: 30000,
         });
-        await page.locator(".lang-example-card").first().waitFor({ state: "visible", timeout: 15000 });
+        const card = page.locator(".lang-example-card").first();
+        await card.waitFor({ state: "visible", timeout: 15000 });
+
+        // Must remain in click-to-activate poster state until clicked
+        await card.locator(".ves-poster").waitFor({ state: "visible", timeout: 15000 });
+        assert.strictEqual(
+          await card.locator(".ms-unified-mount").count(),
+          0,
+          `${slug}: expected workbench not to mount before user clicks poster`,
+        );
+        if (hasCapturedPoster(slug)) {
+          await card.locator(".ves-poster-img").first().waitFor({ state: "visible", timeout: 10000 });
+        } else {
+          await card.locator(".ves-mock-svg svg").first().waitFor({ state: "visible", timeout: 15000 });
+        }
+
+        // Click to activate the live Verification Editor
+        await card.locator(".ves-launch-btn").click();
+        await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 25000 });
+
         try {
-          await page
-            .locator(".lang-example-card .ms-unified-mount .monaco-editor")
-            .first()
-            .waitFor({ state: "visible", timeout: 25000 });
+          await page.waitForFunction(
+            () => {
+              const mount = document.querySelector<HTMLElement>(".lang-example-card .ms-unified-mount");
+              if (!mount) return false;
+              return Array.from(mount.querySelectorAll<HTMLElement>("svg, canvas")).some((el) => {
+                if (el.closest(".monaco-editor")) return false;
+                const r = el.getBoundingClientRect();
+                return r.width > 80 && r.height > 60;
+              });
+            },
+            undefined,
+            { timeout: 25000 },
+          );
         } catch (err) {
           const domInfo = await page.evaluate(() => ({
             mountHtmlLen: document.querySelector(".lang-example-card .ms-unified-mount")?.innerHTML.length ?? -1,
             previewText:
               document.querySelector(".lang-example-card .ms-unified-preview-status")?.textContent?.trim() ?? "",
-            monacoBox:
-              document.querySelector(".lang-example-card .ms-unified-mount .monaco-editor")?.getBoundingClientRect() ??
-              null,
           }));
-          throw new Error(`${slug}: Monaco waitFor failed: ${JSON.stringify(domInfo)} (${err})`);
+          throw new Error(`${slug}: Visualizer waitFor failed: ${JSON.stringify(domInfo)} (${err})`);
         }
 
         const checkPageState = async (mode: "light" | "dark") => {
@@ -127,13 +164,15 @@ describe("@modelscript/docs LiveExample component verification", () => {
           }, mode);
           await page.waitForTimeout(180);
 
-          const metrics = await page.evaluate(() => {
-            const mount = document.querySelector<HTMLElement>(".lang-example-card .ms-unified-mount");
-            const monacoEl = mount?.querySelector<HTMLElement>(".monaco-editor");
-            const monacoRect = monacoEl?.getBoundingClientRect();
-            const lineCount = mount?.querySelectorAll(".monaco-editor .view-line").length ?? 0;
+          // Check visual pane (Diagram / 3D)
+          const nonCodeViewBtn = card.locator(".sb-view-btn:has-text('Diagram'), .sb-view-btn:has-text('3D')").first();
+          if (await nonCodeViewBtn.isVisible().catch(() => false)) {
+            await nonCodeViewBtn.click();
+            await page.waitForTimeout(150);
+          }
 
-            // Visualizer can be SVG (X6 / chart), Canvas (Three.js 3D CAD), or domain panel text
+          const visualMetrics = await page.evaluate(() => {
+            const mount = document.querySelector<HTMLElement>(".lang-example-card .ms-unified-mount");
             const visualBoxes = Array.from(mount?.querySelectorAll<HTMLElement>("svg, canvas") ?? []).filter((el) => {
               if (el.closest(".monaco-editor")) return false;
               const r = el.getBoundingClientRect();
@@ -142,9 +181,6 @@ describe("@modelscript/docs LiveExample component verification", () => {
 
             return {
               colorMode: mount?.getAttribute("data-color-mode") ?? "",
-              monacoWidth: monacoRect?.width ?? 0,
-              monacoHeight: monacoRect?.height ?? 0,
-              lineCount,
               visualCount: visualBoxes.length,
               hasFullScreenLoader: Boolean(document.querySelector("#modelscript-app-loader")),
               hasFixedContainedLoader: Array.from(
@@ -154,28 +190,52 @@ describe("@modelscript/docs LiveExample component verification", () => {
           });
 
           assert.strictEqual(
-            metrics.hasFullScreenLoader,
+            visualMetrics.hasFullScreenLoader,
             false,
             `${slug} (${mode}): did not expect full-viewport #modelscript-app-loader inside embedded docs card`,
           );
           assert.strictEqual(
-            metrics.hasFixedContainedLoader,
+            visualMetrics.hasFixedContainedLoader,
             false,
             `${slug} (${mode}): contained loader must not use position: fixed`,
           );
-
           assert.strictEqual(
-            metrics.colorMode,
+            visualMetrics.colorMode,
             mode,
-            `${slug} (${mode}): expected data-color-mode="${mode}", got "${metrics.colorMode}"`,
+            `${slug} (${mode}): expected data-color-mode="${mode}", got "${visualMetrics.colorMode}"`,
           );
           assert.ok(
-            metrics.monacoWidth > 180 && metrics.monacoHeight > 180 && metrics.lineCount >= 2,
-            `${slug} (${mode}): expected visible Monaco editor with >=2 lines, got ${JSON.stringify(metrics)}`,
+            visualMetrics.visualCount >= 1,
+            `${slug} (${mode}): expected live visualizer (SVG or 3D canvas), got ${JSON.stringify(visualMetrics)}`,
           );
+
+          // Switch to Code view and verify live Monaco editor
+          await card.locator(".sb-view-btn:has-text('Code')").click();
+          await page.waitForFunction(
+            () => {
+              const mount = document.querySelector<HTMLElement>(".lang-example-card .ms-unified-mount");
+              const monacoEl = mount?.querySelector<HTMLElement>(".monaco-editor");
+              const monacoRect = monacoEl?.getBoundingClientRect();
+              const lineCount = mount?.querySelectorAll(".monaco-editor .view-line").length ?? 0;
+              return Boolean(monacoRect && monacoRect.width > 180 && monacoRect.height > 180 && lineCount >= 2);
+            },
+            undefined,
+            { timeout: 25000 },
+          );
+          const codeMetrics = await page.evaluate(() => {
+            const mount = document.querySelector<HTMLElement>(".lang-example-card .ms-unified-mount");
+            const monacoEl = mount?.querySelector<HTMLElement>(".monaco-editor");
+            const monacoRect = monacoEl?.getBoundingClientRect();
+            const lineCount = mount?.querySelectorAll(".monaco-editor .view-line").length ?? 0;
+            return {
+              monacoWidth: monacoRect?.width ?? 0,
+              monacoHeight: monacoRect?.height ?? 0,
+              lineCount,
+            };
+          });
           assert.ok(
-            metrics.visualCount >= 1,
-            `${slug} (${mode}): expected live visualizer (SVG or 3D canvas) in split pane, got ${JSON.stringify(metrics)}`,
+            codeMetrics.monacoWidth > 180 && codeMetrics.monacoHeight > 180 && codeMetrics.lineCount >= 2,
+            `${slug} (${mode}): expected visible Monaco editor with >=2 lines, got ${JSON.stringify(codeMetrics)}`,
           );
         };
 
@@ -337,7 +397,7 @@ describe("@modelscript/docs LiveExample component verification", () => {
         "HomePolyglotSandbox must render version pill in .sandbox-header-actions",
       );
       assert.strictEqual(
-        await page.locator("#polyglot-sandbox .sb-toolbar button:has-text('Verify')").count(),
+        await page.locator("#polyglot-sandbox .sb-toolbar button:text-is('Verify')").count(),
         0,
         "HomePolyglotSandbox must not render manual Verify button in toolbar",
       );
@@ -575,31 +635,35 @@ describe("@modelscript/docs LiveExample component verification", () => {
 
       const card = page.locator(".lang-example-card").first();
       await card.waitFor({ state: "visible", timeout: 15000 });
+      await card.locator(".ves-poster").waitFor({ state: "visible", timeout: 10000 });
+      await card.locator(".ves-launch-btn").click();
+      await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 25000 });
+      await card.locator(".ms-unified-mount svg").first().waitFor({ state: "visible", timeout: 25000 });
+
+      // Diagram view is active by default and diagnostics drawer is collapsed
+      await card.locator(".sb-view-btn.active:has-text('Diagram')").waitFor({ state: "visible", timeout: 5000 });
+      assert.strictEqual(await card.locator("[data-testid='sandbox-verifier-pane']").count(), 0);
+
+      // Switch to Code view and back to Diagram
+      await card.locator(".sb-view-btn:has-text('Code')").click();
+      await card.locator(".sb-view-btn.active:has-text('Code')").waitFor({ state: "visible", timeout: 5000 });
       await card.locator(".ms-unified-mount .monaco-editor").first().waitFor({ state: "visible", timeout: 25000 });
-
-      // Split view is active by default and diagnostics drawer is collapsed
-      await card.locator(".dwb-view-btn.active:has-text('Split')").waitFor({ state: "visible", timeout: 5000 });
-      assert.strictEqual(await card.locator(".dwb-diag-drawer").count(), 0);
-
-      // Switch to Code view and back to Split
-      await card.locator(".dwb-view-btn:has-text('Code')").click();
-      await card.locator(".dwb-view-btn.active:has-text('Code')").waitFor({ state: "visible", timeout: 5000 });
-      await card.locator(".dwb-view-btn:has-text('Split')").click();
-      await card.locator(".dwb-view-btn.active:has-text('Split')").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".sb-view-btn:has-text('Diagram')").click();
+      await card.locator(".sb-view-btn.active:has-text('Diagram')").waitFor({ state: "visible", timeout: 5000 });
 
       // Inject a fault -> fault badge + banner appear and diagnostics drawer auto-opens
-      await card.locator(".dwb-fault-trigger").click();
-      await card.locator(".dwb-popover").waitFor({ state: "visible", timeout: 5000 });
-      await card.locator(".dwb-fault-option").first().click();
-      await card.locator(".dwb-fault-count").waitFor({ state: "visible", timeout: 5000 });
-      assert.strictEqual((await card.locator(".dwb-fault-count").textContent())?.trim(), "1");
-      await card.locator(".dwb-fault-banner").waitFor({ state: "visible", timeout: 5000 });
-      await card.locator(".dwb-diag-drawer").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".sb-fault-trigger").click();
+      await card.locator(".sb-fault-popover").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".sb-fault-option").first().click();
+      await card.locator(".sb-fault-count").waitFor({ state: "visible", timeout: 5000 });
+      assert.strictEqual((await card.locator(".sb-fault-count").textContent())?.trim(), "1");
+      await card.locator(".sb-hint-warn").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator("[data-testid='sandbox-verifier-pane']").waitFor({ state: "visible", timeout: 5000 });
 
       // Reset clean clears fault badge and banner
-      await card.locator(".dwb-banner-reset").click();
-      assert.strictEqual(await card.locator(".dwb-fault-count").count(), 0);
-      assert.strictEqual(await card.locator(".dwb-fault-banner").count(), 0);
+      await card.locator(".sb-hint-warn button:has-text('Reset Clean')").click();
+      assert.strictEqual(await card.locator(".sb-fault-count").count(), 0);
+      assert.strictEqual(await card.locator(".sb-hint-warn").count(), 0);
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {
@@ -713,12 +777,14 @@ describe("@modelscript/docs LiveExample component verification", () => {
       await sandbox.locator(".sb-tab:has-text('ReconstructionReport.md')").click();
       await verifyMarkdownReport(sandbox, "Landing Page / PSCAD");
 
-      // 2. Language docs page (/languages/pscad) multi-file workflow + fault injection
+      // 2. Language docs page (/languages/pscad) click-to-activate multi-file workflow + fault injection
       await page.goto(`http://127.0.0.1:${port}/languages/pscad`, { waitUntil: "networkidle", timeout: 45000 });
       const card = page.locator(".lang-example-card").first();
       await card.waitFor({ state: "visible", timeout: 15000 });
-      await card.locator(".dwb-file-tabs .dwb-file-tab").first().waitFor({ state: "visible", timeout: 15000 });
-      const docTabs = (await card.locator(".dwb-file-tabs .dwb-file-tab").allTextContents()).map((x) => x.trim());
+      await card.locator(".ves-poster").waitFor({ state: "visible", timeout: 10000 });
+      await card.locator(".ves-launch-btn").click();
+      await card.locator(".sb-tab").first().waitFor({ state: "visible", timeout: 25000 });
+      const docTabs = (await card.locator(".sb-tab").allTextContents()).map((x) => x.trim());
       for (const expected of [
         "SyriaBadiaSolarIbr.pscx",
         "SyriaGrid400kV.raw",
@@ -731,14 +797,14 @@ describe("@modelscript/docs LiveExample component verification", () => {
         );
       }
 
-      await card.locator(".dwb-file-tab:has-text('SyriaReconstructionStudy.sysml')").click();
-      await card.locator(".dwb-view-btn:has-text('Code')").click();
+      await card.locator(".sb-tab:has-text('SyriaReconstructionStudy.sysml')").click();
+      await card.locator(".sb-view-btn:has-text('Code')").click();
       await page.waitForFunction(
         () => document.querySelector(".lang-example-card")?.textContent?.includes("SyriaReconstructionStudy"),
         undefined,
         { timeout: 20000 },
       );
-      await card.locator(".dwb-view-btn:has-text('Diagram')").click();
+      await card.locator(".sb-view-btn:has-text('Diagram')").click();
       await page.waitForFunction(
         () => {
           const el = document.querySelector(".lang-example-card");
@@ -748,18 +814,114 @@ describe("@modelscript/docs LiveExample component verification", () => {
         { timeout: 20000 },
       );
 
-      await card.locator(".dwb-file-tab:has-text('ReconstructionReport.md')").click();
+      await card.locator(".sb-tab:has-text('ReconstructionReport.md')").click();
       await verifyMarkdownReport(card, "/languages/pscad");
 
       // Switch back to primary .pscx and verify fault injection + clean reset
-      await card.locator(".dwb-file-tab:has-text('SyriaBadiaSolarIbr.pscx')").click();
-      await card.locator(".dwb-fault-trigger").click();
-      await card.locator(".dwb-popover").waitFor({ state: "visible", timeout: 5000 });
-      await card.locator(".dwb-fault-option").first().click();
-      await card.locator(".dwb-fault-banner").waitFor({ state: "visible", timeout: 10000 });
-      await card.locator(".dwb-diag-drawer").waitFor({ state: "visible", timeout: 10000 });
-      await card.locator(".dwb-banner-reset").click();
-      assert.strictEqual(await card.locator(".dwb-fault-banner").count(), 0);
+      await card.locator(".sb-tab:has-text('SyriaBadiaSolarIbr.pscx')").click();
+      await card.locator(".sb-fault-trigger").click();
+      await card.locator(".sb-fault-popover").waitFor({ state: "visible", timeout: 5000 });
+      await card.locator(".sb-fault-option").first().click();
+      await card.locator(".sb-hint-warn").waitFor({ state: "visible", timeout: 10000 });
+      await card.locator("[data-testid='sandbox-verifier-pane']").waitFor({ state: "visible", timeout: 10000 });
+      await card.locator(".sb-hint-warn button:has-text('Reset Clean')").click();
+      assert.strictEqual(await card.locator(".sb-hint-warn").count(), 0);
+
+      assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
+    } finally {
+      await browser?.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it("renders click-to-activate VerificationEditorStage on industry pages with domain model switching", async (t) => {
+    const aeroHtml = path.join(DIST_DIR, "industries/aerospace.html");
+    if (!fs.existsSync(aeroHtml)) {
+      t.skip("VitePress dist/industries/aerospace.html not built; run pnpm --filter @modelscript/docs build first");
+      return;
+    }
+
+    const { chromium } = await import("playwright");
+    const candidates = [
+      chromium.executablePath(),
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/usr/bin/google-chrome",
+    ];
+    const executablePath = candidates.find((p) => p && fs.existsSync(p));
+    if (!executablePath) {
+      t.skip(`Playwright Chromium binary not found in ${candidates.join(", ")}`);
+      return;
+    }
+
+    const { server, port } = await startStaticServer(DIST_DIR);
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+
+    try {
+      browser = await chromium.launch({ headless: true, executablePath });
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const pageErrors: string[] = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message || String(err)));
+
+      await page.goto(`http://127.0.0.1:${port}/industries/aerospace`, {
+        waitUntil: "networkidle",
+        timeout: 30000,
+      });
+
+      const card = page.locator(".ind-editor-card").first();
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      await card.locator(".ves-poster").waitFor({ state: "visible", timeout: 10000 });
+      if (hasCapturedPoster("jsbsim")) {
+        await card.locator(".ves-poster-img").first().waitFor({ state: "visible", timeout: 10000 });
+      } else {
+        await card.locator(".ves-mock-svg svg").first().waitFor({ state: "visible", timeout: 15000 });
+      }
+      assert.strictEqual(
+        await card.locator(".ms-unified-mount").count(),
+        0,
+        "Industry page must not mount live workbench before user clicks",
+      );
+      const initialTitle = (await card.locator(".ves-poster-title").textContent())?.trim() ?? "";
+      assert.ok(initialTitle.length > 0, "Expected language-specific title on industry poster");
+
+      // Switching featured domain model tab updates poster without mounting editor
+      await card.locator(".wb-model-tab").nth(1).click();
+      await page.waitForFunction(
+        (prevTitle: string) => {
+          const el = document.querySelector(".ind-editor-card .ves-poster-title");
+          return Boolean(el && el.textContent && el.textContent.trim() !== prevTitle);
+        },
+        initialTitle,
+        { timeout: 10000 },
+      );
+      if (hasCapturedPoster("rocets")) {
+        await card.locator(".ves-poster-img").first().waitFor({ state: "visible", timeout: 10000 });
+      } else {
+        await card.locator(".ves-mock-svg svg").first().waitFor({ state: "visible", timeout: 15000 });
+      }
+      assert.strictEqual(
+        await card.locator(".ms-unified-mount").count(),
+        0,
+        "Switching industry model tab must keep poster inactive until clicked",
+      );
+
+      // Click to launch live verification editor for the selected domain model
+      await card.locator(".ves-launch-btn").click();
+      await card.locator(".sb-toolbar").waitFor({ state: "visible", timeout: 25000 });
+      await card.locator(".sb-tab").first().waitFor({ state: "visible", timeout: 25000 });
+      await page.waitForFunction(
+        () => {
+          const mount = document.querySelector<HTMLElement>(".ind-editor-card .ms-unified-mount");
+          if (!mount) return false;
+          return Array.from(mount.querySelectorAll<HTMLElement>("svg, canvas")).some((el) => {
+            if (el.closest(".monaco-editor")) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 80 && r.height > 60;
+          });
+        },
+        undefined,
+        { timeout: 25000 },
+      );
 
       assert.deepStrictEqual(pageErrors, [], `Unexpected pageerror(s): ${pageErrors.join("; ")}`);
     } finally {

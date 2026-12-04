@@ -144,6 +144,7 @@ export interface ModelScriptEditorProps {
   onSidebarLayoutChange?: ((layout: { visible: boolean; width: number }) => void) | undefined;
   defaultRibbonExpanded?: boolean | undefined;
   simulateTriggerCount?: number | undefined;
+  revealRange?: { startLine: number; endLine: number; seq: number } | undefined;
   externalParams?: Record<string, string | number | boolean> | undefined;
   onCodeChange?: ((code: string) => void) | undefined;
   onClassLoaded?:
@@ -391,6 +392,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   onReadyRef.current = props.onReady;
   const [isLspReady, setIsLspReady] = useState(false);
   const [isWorkspaceSymbolOpen, setIsWorkspaceSymbolOpen] = useState(false);
+  const [readmeRightInset, setReadmeRightInset] = useState(0);
   const [activeTourSteps, setActiveTourSteps] = useState<EditorTourStep[] | null>(null);
   const handleStartTour = useCallback(() => {
     if (props.onStartTour) {
@@ -549,6 +551,8 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         const cleanLower = fileName.trim().toLowerCase();
         if (
           fileName === props.activeFileName ||
+          cleanLower.endsWith(".md") ||
+          cleanLower.endsWith(".markdown") ||
           cleanLower.endsWith(".layout") ||
           cleanLower.endsWith(".fmu") ||
           cleanLower === "package.order" ||
@@ -1264,6 +1268,45 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       void handleSimulate();
     }
   }, [props.simulateTriggerCount, contextVersion, handleSimulate]);
+
+  const lastRevealSeqRef = useRef(0);
+  useEffect(() => {
+    const req = props.revealRange;
+    if (!req || req.seq <= lastRevealSeqRef.current) return;
+    lastRevealSeqRef.current = req.seq;
+    const applyReveal = (retriesLeft: number) => {
+      const ed = editorRef.current;
+      const model = ed?.getModel?.();
+      if (!ed || !model) {
+        if (retriesLeft > 0 && typeof requestAnimationFrame === "function") {
+          requestAnimationFrame(() => applyReveal(retriesLeft - 1));
+        }
+        return;
+      }
+      const lineCount = model.getLineCount();
+      if (lineCount < req.startLine && retriesLeft > 0 && typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => applyReveal(retriesLeft - 1));
+        return;
+      }
+      const startLine = Math.max(1, Math.min(lineCount, req.startLine));
+      const endLine = Math.max(startLine, Math.min(lineCount, req.endLine));
+      const endCol = model.getLineMaxColumn(endLine);
+      const range = {
+        startLineNumber: startLine,
+        startColumn: 1,
+        endLineNumber: endLine,
+        endColumn: endCol,
+      };
+      ed.revealRangeInCenter(range);
+      ed.setSelection(range);
+      ed.focus();
+    };
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => applyReveal(6));
+    } else {
+      applyReveal(0);
+    }
+  }, [props.revealRange]);
 
   useEffect(() => {
     if (!props.externalParams) return;
@@ -3477,7 +3520,11 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       onChangeCadToleranceFraction={handleChangeCadToleranceFraction}
                       cameraSyncGroup={props.cameraSyncGroup}
                       floatingEmbedCanvas={isFloatingEmbedCanvas}
-                      floatingRightInset={isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0}
+                      floatingRightInset={
+                        isFloatingEmbedCanvas
+                          ? (props.floatingRightInset ?? 0) + (showCadView ? readmeRightInset : 0)
+                          : 0
+                      }
                       onToggleSplit={
                         props.onToggleSplit ??
                         (() => {
@@ -4135,27 +4182,30 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             />
           )}
 
-          <ReadmeFloatingBubble
-            projectFiles={props.projectFiles}
-            activeFileName={props.activeFileName}
-            dialect={dialect}
-            colorMode={colorMode}
-            embed={Boolean(props.embed)}
-            defaultExpanded={true}
-            rightOffset={
-              (isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0) +
-              (isAiDockedDesktop ? aiPanelWidth + 12 : 0) +
-              16
-            }
-            bottomOffset={props.embed ? "var(--ms-embed-hud-bottom, 16px)" : Math.max(16, diagnosticsBottomOffset)}
-            onOpenReadme={(fileName) => {
-              props.onSelectProjectFile?.(fileName);
-              if (view !== View.CODE && !isSplit(view)) {
-                setView(View.CODE);
+          {loadingProgress >= 100 && !props.isLoadingModel && (
+            <ReadmeFloatingBubble
+              projectFiles={props.projectFiles}
+              activeFileName={props.activeFileName}
+              dialect={dialect}
+              colorMode={colorMode}
+              embed={Boolean(props.embed)}
+              defaultExpanded={true}
+              rightOffset={
+                (isFloatingEmbedCanvas ? (props.floatingRightInset ?? 0) : 0) +
+                (isAiDockedDesktop ? aiPanelWidth + 12 : 0) +
+                16
               }
-            }}
-            onStartTour={handleStartTour}
-          />
+              bottomOffset={props.embed ? "var(--ms-embed-hud-bottom, 16px)" : Math.max(16, diagnosticsBottomOffset)}
+              onExpandedRightInsetChange={setReadmeRightInset}
+              onOpenReadme={(fileName) => {
+                props.onSelectProjectFile?.(fileName);
+                if (view !== View.CODE && !isSplit(view)) {
+                  setView(View.CODE);
+                }
+              }}
+              onStartTour={handleStartTour}
+            />
+          )}
 
           <EditorFeatureTour
             isOpen={Boolean(activeTourSteps && activeTourSteps.length > 0)}

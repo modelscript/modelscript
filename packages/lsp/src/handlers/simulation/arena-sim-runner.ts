@@ -136,6 +136,23 @@ function buildPolyglotArenaFallback(
   };
 }
 
+function emitSimProgress(
+  context: LspContext,
+  uri: string,
+  data: {
+    phase: string;
+    message: string;
+    percent: number;
+    completedRuns?: number | undefined;
+    totalRuns?: number | undefined;
+  },
+): void {
+  void context.connection.sendNotification("modelscript/simulationProgress", {
+    uri,
+    ...data,
+  });
+}
+
 /**
  * Executes a `modelscript/simulate` request after parser initialization and validation.
  */
@@ -152,6 +169,12 @@ export async function executeSimulateRequest(
     if (standaloneResult) {
       return standaloneResult;
     }
+
+    emitSimProgress(context, params.uri, {
+      phase: "flattening",
+      message: "Flattening Modelica equations & DAE…",
+      percent: 15,
+    });
 
     let flat: ReturnType<typeof flattenTargetClass>;
     let polyglotFallbackResult: PolyglotSimResult | undefined;
@@ -239,9 +262,27 @@ export async function executeSimulateRequest(
     context.connection.console.info(`[simulate] startTime=${startTime}, stopTime=${stopTime}, step=${step}`);
 
     const outputStringIds = getArenaOutputStringIds(arena, { isSecondaryName: isSecondaryOutputName });
+    emitSimProgress(context, params.uri, {
+      phase: "compiling",
+      message: "Preparing DAE solver & parameters…",
+      percent: 35,
+    });
     const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
     const t0 = Date.now();
     if (params.ensembleConfig) {
+      const modeLabel =
+        params.ensembleConfig.mode === "monte-carlo"
+          ? "Running Monte Carlo ensemble…"
+          : params.ensembleConfig.mode === "reachability"
+            ? "Computing reachable tube…"
+            : "Running parameter sweep ensemble…";
+      const totalRuns = params.ensembleConfig.numSamples ?? params.ensembleConfig.parameters?.[0]?.steps;
+      emitSimProgress(context, params.uri, {
+        phase: "solving",
+        message: modeLabel,
+        percent: 45,
+        ...(typeof totalRuns === "number" ? { completedRuns: 0, totalRuns } : {}),
+      });
       const externalCall =
         params.ensembleConfig.mode === "reachability" ? buildWorkspaceExternalCallEvaluator(context) : undefined;
       const ensembleResult = await runEnsembleArena(arena, params.ensembleConfig, {
@@ -284,6 +325,13 @@ export async function executeSimulateRequest(
 
       for (let i = 0; i < steps; i++) {
         const val = steps > 1 ? start + i * ((end - start) / (steps - 1)) : start;
+        emitSimProgress(context, params.uri, {
+          phase: "solving",
+          message: `Running sweep ${i + 1} / ${steps} (${parameterName} = ${Number(val.toPrecision(4))})…`,
+          percent: Math.round(35 + (i / Math.max(1, steps)) * 58),
+          completedRuns: i,
+          totalRuns: steps,
+        });
         const overrides = params.parameterOverrides ? { ...params.parameterOverrides } : {};
         overrides[parameterName] = val;
 
@@ -324,6 +372,11 @@ export async function executeSimulateRequest(
 
     let result: Awaited<ReturnType<typeof simulateArenaAsync>>;
     try {
+      emitSimProgress(context, params.uri, {
+        phase: "solving",
+        message: `Integrating transient response (${startTime}s → ${stopTime}s)…`,
+        percent: 55,
+      });
       result = await simulateArenaAsync(arena, {
         startTime,
         stopTime,
@@ -348,6 +401,12 @@ export async function executeSimulateRequest(
       }
       throw simErr;
     }
+
+    emitSimProgress(context, params.uri, {
+      phase: "finalizing",
+      message: "Formatting trajectories…",
+      percent: 95,
+    });
 
     if (polyglotLoweredArena && result.states.length === 0) {
       if (polyglotFallbackResult) {

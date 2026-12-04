@@ -2,7 +2,7 @@
 
 import Box from "@modelscript/editor/internal/Box";
 import { AlertIcon, ArrowLeftIcon } from "@primer/octicons-react";
-import { Dialog, Heading, Text } from "@primer/react";
+import { Button, Dialog, Heading, Text, UnderlineNav } from "@primer/react";
 import React, { Suspense, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import styledImport, { keyframes } from "styled-components";
@@ -78,13 +78,10 @@ const ContentWrap = styled.div`
 `;
 
 const TabBar = styled.div`
-  display: flex;
-  gap: 8px;
-  border-bottom: 1px solid var(--color-border-default, var(--ms-divider));
-  margin-bottom: 24px;
   width: 100%;
   padding: 0 24px;
   box-sizing: border-box;
+  margin-bottom: 24px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -95,69 +92,16 @@ const TabBar = styled.div`
   position: sticky;
   top: var(--dev-header-height, 0px);
   z-index: 45;
-  background: var(--surface-sticky);
-  backdrop-filter: var(--backdrop-sticky);
-  -webkit-backdrop-filter: var(--backdrop-sticky);
-  transition: background-color 0.25s ease;
+  background: var(--ms-bg);
+  border-bottom: 1px solid var(--ms-divider);
+
+  nav {
+    border-bottom: none;
+  }
 
   @media (max-width: 960px) {
     padding: 0 16px;
-    gap: 4px;
   }
-`;
-
-const Tab = styled.button<{ $active: boolean }>`
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 16px;
-  font-size: 14px;
-  font-weight: ${({ $active }) => ($active ? 650 : 500)};
-  border: none;
-  background: none;
-  cursor: pointer;
-  white-space: nowrap;
-  flex-shrink: 0;
-  color: ${({ $active }) =>
-    $active ? "var(--color-fg-default, var(--ms-text-1))" : "var(--color-fg-muted, var(--ms-text-2))"};
-  transition: all 0.15s ease;
-  border-radius: 8px 8px 0 0;
-
-  &:hover {
-    color: var(--color-text-heading, var(--ms-text-heading));
-    background-color: var(--color-canvas-subtle, var(--ms-surface-hover));
-  }
-
-  &::after {
-    content: "";
-    position: absolute;
-    bottom: 0;
-    left: 12px;
-    right: 12px;
-    height: 3px;
-    background: var(--gradient-cta, var(--ms-brand));
-    box-shadow: 0 0 10px rgba(6, 182, 212, 0.45);
-    border-radius: 9999px;
-    display: ${({ $active }) => ($active ? "block" : "none")};
-  }
-`;
-
-const TabCountBadge = styled.span<{ $active?: boolean | undefined }>`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 6px;
-  line-height: 14px;
-  border-radius: 9999px;
-  background: ${(p) =>
-    p.$active ? "var(--ms-brand-soft, rgba(6, 182, 212, 0.15))" : "var(--ms-surface-hover, rgba(255, 255, 255, 0.06))"};
-  color: ${(p) =>
-    p.$active ? "var(--ms-brand, var(--color-accent-cyan, #06b6d4))" : "var(--color-text-muted, var(--ms-text-3))"};
-  transition: all 0.15s ease;
 `;
 
 /* ─── skeleton ─── */
@@ -351,19 +295,9 @@ const PackageDetailContent: React.FC<PackageDetailContentProps> = ({ rawParams }
           <Text as="p" style={{ color: "var(--color-text-muted)", fontSize: 15, margin: 0, maxWidth: 400 }}>
             The artifact may not exist, is still being processed, or the server is unavailable.
           </Text>
-          <Link
-            to="/packages"
-            style={{
-              color: "var(--color-link)",
-              fontSize: 14,
-              textDecoration: "none",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <ArrowLeftIcon size={14} /> Back to libraries
-          </Link>
+          <Button as={Link} to="/packages" size="small" leadingVisual={ArrowLeftIcon}>
+            Back to packages
+          </Button>
         </Box>
       </PageWrap>
     );
@@ -474,45 +408,49 @@ const PackageDetailContent: React.FC<PackageDetailContentProps> = ({ rawParams }
             />
 
             {/* ── Tab Bar ── */}
-            <TabBar role="tablist">
-              {visibleTabs.map((tab) => {
-                const depCount = Object.keys(pkg.dependencies || {}).length;
-                const studiesCount =
-                  (pkg.linkedStudies?.bundledStudies?.length || 0) +
-                  (pkg.linkedStudies?.linkedTemplates?.length || 0) +
-                  (pkg.linkedStudies?.linkedJobs?.length || 0);
-                return (
-                  <Tab
-                    key={tab.id}
-                    role="tab"
-                    aria-selected={activeTab === tab.id}
-                    $active={activeTab === tab.id}
-                    onClick={() => setTab(tab.id)}
-                  >
-                    {React.isValidElement(tab.icon)
-                      ? tab.icon
-                      : typeof tab.icon === "function" ||
-                          (typeof tab.icon === "object" && tab.icon !== null && "$$typeof" in tab.icon)
-                        ? React.createElement(tab.icon as unknown as React.ComponentType<{ size?: number }>, {
-                            size: 16,
-                          })
-                        : tab.icon}
-                    <span>{tab.label}</span>
-                    {tab.id === "artifacts" && pkg.artifactViewers.length > 0 && (
-                      <TabCountBadge $active={activeTab === tab.id}>{pkg.artifactViewers.length}</TabCountBadge>
-                    )}
-                    {tab.id === "studies" && studiesCount > 0 && (
-                      <TabCountBadge $active={activeTab === tab.id}>{studiesCount}</TabCountBadge>
-                    )}
-                    {tab.id === "versions" && pkg.versionList.length > 0 && (
-                      <TabCountBadge $active={activeTab === tab.id}>{pkg.versionList.length}</TabCountBadge>
-                    )}
-                    {tab.id === "dependencies" && depCount > 0 && (
-                      <TabCountBadge $active={activeTab === tab.id}>{depCount}</TabCountBadge>
-                    )}
-                  </Tab>
-                );
-              })}
+            <TabBar>
+              <UnderlineNav aria-label="Package sections" variant="flush">
+                {visibleTabs.map((tab) => {
+                  const depCount = Object.keys(pkg.dependencies || {}).length;
+                  const studiesCount =
+                    (pkg.linkedStudies?.bundledStudies?.length || 0) +
+                    (pkg.linkedStudies?.linkedTemplates?.length || 0) +
+                    (pkg.linkedStudies?.linkedJobs?.length || 0);
+                  const counter =
+                    tab.id === "artifacts" && pkg.artifactViewers.length > 0
+                      ? pkg.artifactViewers.length
+                      : tab.id === "studies" && studiesCount > 0
+                        ? studiesCount
+                        : tab.id === "versions" && pkg.versionList.length > 0
+                          ? pkg.versionList.length
+                          : tab.id === "dependencies" && depCount > 0
+                            ? depCount
+                            : undefined;
+                  const leadingEl = React.isValidElement(tab.icon)
+                    ? tab.icon
+                    : typeof tab.icon === "function" ||
+                        (typeof tab.icon === "object" && tab.icon !== null && "$$typeof" in tab.icon)
+                      ? React.createElement(tab.icon as unknown as React.ComponentType<{ size?: number }>, {
+                          size: 16,
+                        })
+                      : undefined;
+                  return (
+                    <UnderlineNav.Item
+                      key={tab.id}
+                      href={`?tab=${tab.id}`}
+                      aria-current={activeTab === tab.id ? "page" : undefined}
+                      leadingVisual={leadingEl}
+                      counter={counter}
+                      onSelect={(e) => {
+                        e.preventDefault();
+                        setTab(tab.id);
+                      }}
+                    >
+                      {tab.label}
+                    </UnderlineNav.Item>
+                  );
+                })}
+              </UnderlineNav>
             </TabBar>
 
             {/* ── Body ── */}

@@ -20,7 +20,7 @@ export interface LanguagePanelHost {
   /** Jump to and highlight a 1-based line or symbol in the active code editor. */
   onRevealLine?: ((line: number, identifier?: string) => void) | undefined;
   /** Write or update a sibling project file (e.g. exported SysML, companion CSV/DYR). */
-  onUpdateProjectFile?: ((relativePath: string, content: string) => void) | undefined;
+  onUpdateProjectFile?: ((relativePath: string, content: string, options?: { select?: boolean }) => void) | undefined;
   /** Execute a custom LSP JSON-RPC request against the active language server. */
   requestLsp?: (<R = unknown>(method: string, params?: unknown) => Promise<R>) | undefined;
   /** Trigger a file download (browser) or Save As dialog (VS Code). */

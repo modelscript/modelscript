@@ -67,6 +67,8 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
   const [articleInspector, setArticleInspector] = useState<ArticleInspectorDetail | null>(null);
   const location = useLocation();
   const isExplore = location.pathname.startsWith("/explore");
+  const isPackagesRoot =
+    location.pathname.replace(/\/$/, "") === "/packages" || location.pathname.replace(/\/$/, "") === "/libraries";
   const isStatusRoute = location.pathname.includes("/status/");
 
   useEffect(() => {
@@ -262,6 +264,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({ clusterInfo: propCluster
           )}
 
           {hasPackages &&
+            !isPackagesRoot &&
             (location.pathname.startsWith("/packages") ||
               location.pathname.startsWith("/libraries") ||
               location.pathname.startsWith("/repos") ||

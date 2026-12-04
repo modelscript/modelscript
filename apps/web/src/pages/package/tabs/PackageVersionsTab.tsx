@@ -115,13 +115,13 @@ export const PackageVersionsTab: React.FC<PackageVersionsTabProps> = ({
             const cleanShasum = rawShasum ? rawShasum.replace(/^sha256:/i, "") : null;
 
             const dotColor = isVManifestYanked
-              ? "var(--color-danger-fg, #cf222e)"
+              ? "var(--ms-status-fail-fg)"
               : isVManifestDeprecated
-                ? "#d97706"
+                ? "var(--ms-status-warn-fg)"
                 : isCurrent
-                  ? "var(--color-success-fg, #2da44e)"
+                  ? "var(--ms-status-pass-fg)"
                   : isLatest
-                    ? "var(--color-accent-cyan, #06b6d4)"
+                    ? "var(--ms-brand)"
                     : "var(--color-text-muted)";
 
             return (
@@ -143,7 +143,6 @@ export const PackageVersionsTab: React.FC<PackageVersionsTabProps> = ({
                           height: 8,
                           borderRadius: "50%",
                           background: dotColor,
-                          boxShadow: isCurrent ? `0 0 8px ${dotColor}` : "none",
                           flexShrink: 0,
                         }}
                       />
@@ -261,8 +260,8 @@ export const PackageVersionsTab: React.FC<PackageVersionsTabProps> = ({
                   <Box
                     style={{
                       fontSize: 12,
-                      color: "var(--color-danger-fg, #cf222e)",
-                      background: "rgba(207, 34, 46, 0.08)",
+                      color: "var(--ms-status-fail-fg)",
+                      background: "var(--ms-status-fail-bg)",
                       padding: "6px 10px",
                       borderRadius: 6,
                       marginLeft: 16,
@@ -276,8 +275,8 @@ export const PackageVersionsTab: React.FC<PackageVersionsTabProps> = ({
                   <Box
                     style={{
                       fontSize: 12,
-                      color: "#b45309",
-                      background: "rgba(217, 119, 6, 0.08)",
+                      color: "var(--ms-status-warn-fg)",
+                      background: "var(--ms-status-warn-bg)",
                       padding: "6px 10px",
                       borderRadius: 6,
                       marginLeft: 16,

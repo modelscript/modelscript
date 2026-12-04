@@ -255,11 +255,14 @@ export {
   patchModelicaAssemblyJoint,
   patchModelicaCadAnnotation,
   patchModelicaCadPortAnnotation,
+  patchModelicaMultiBodyTransform,
   serializeCadAnnotation,
   serializeCadBinding,
   type AssemblyJointSpec,
   type CadAnnotationConfig,
   type DynamicBindingConfig,
+  type ModelicaMultiBodyTransformEdit,
+  type ModelicaTransformPatchResult,
   type MultiBodyJointType,
 } from "./binding-writer.js";
 

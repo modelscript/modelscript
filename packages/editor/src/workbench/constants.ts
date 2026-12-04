@@ -4119,6 +4119,7 @@ const DIALECT_OWNED_COMPANION_EXTS: Readonly<Record<string, readonly string[]>> 
 export function resolveCompanionFileLanguage(filename: string, activeDialect?: string | null): string {
   const clean = filename.trim();
   const lower = clean.toLowerCase();
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
   const baseName = lower.split("/").pop() ?? lower;
   const normDialect = activeDialect?.trim().toLowerCase() ?? "";
 

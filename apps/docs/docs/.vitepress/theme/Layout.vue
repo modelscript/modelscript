@@ -21,6 +21,7 @@ let lastTrackedPath = "";
 
 function recordDocsPageView(rawPath: string): void {
   if (!inBrowser || typeof window === "undefined") return;
+  if (import.meta.env.VITE_ENABLE_DOCS_ANALYTICS !== "true") return;
   const hostname = window.location.hostname || "";
   if (
     hostname === "localhost" ||

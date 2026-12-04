@@ -5,11 +5,13 @@ import { MarkGithubIcon } from "@primer/octicons-react";
 import { Text } from "@primer/react";
 import React from "react";
 import { useNavigate } from "react-router-dom";
+import { useFeatureFlag } from "../../../FeatureFlagContext";
 import { useInstanceBranding } from "../../../InstanceBrandingContext";
 import { Card, CardHeader, CardTitle, ProviderButton } from "../styles";
 
 export const AuthPromptCard: React.FC = () => {
   const navigate = useNavigate();
+  const hasSignup = useFeatureFlag("user_signup");
   const branding = useInstanceBranding();
   const brandName =
     !branding.instanceName || branding.instanceName === "ModelScript" || branding.instanceName === "ModelScript Network"
@@ -33,23 +35,25 @@ export const AuthPromptCard: React.FC = () => {
           <MarkGithubIcon size={16} />
           Continue with GitHub
         </ProviderButton>
-        <button
-          onClick={() => navigate("/signup")}
-          style={{
-            height: 36,
-            background: "var(--gradient-cta)",
-            color: "white",
-            border: "none",
-            borderRadius: 9999,
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: "pointer",
-            width: "100%",
-            boxShadow: "var(--ms-brand-shadow)",
-          }}
-        >
-          Create Free Account
-        </button>
+        {hasSignup && (
+          <button
+            onClick={() => navigate("/signup")}
+            style={{
+              height: 36,
+              background: "var(--gradient-cta)",
+              color: "white",
+              border: "none",
+              borderRadius: 9999,
+              fontSize: 13,
+              fontWeight: 600,
+              cursor: "pointer",
+              width: "100%",
+              boxShadow: "var(--ms-brand-shadow)",
+            }}
+          >
+            Create Free Account
+          </button>
+        )}
       </Box>
       <Box
         mt={3}

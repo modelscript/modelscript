@@ -11,6 +11,7 @@ import {
   getOpenedDocumentUris,
   importFmuArchive,
   verifyAllInLsp,
+  verifyProjectionParityInLsp,
 } from "@modelscript/editor/workbench/util/lsp-bridge";
 import {
   getLsp,
@@ -58,6 +59,7 @@ export interface DocsEditorMountProps {
   slmWasmUrl?: string | undefined;
   editorKey?: string | number | undefined;
   simulateTriggerCount?: number | undefined;
+  revealRange?: { startLine: number; endLine: number; seq: number } | undefined;
   onCodeChange?: ((code: string) => void) | undefined;
   onUpdateProjectFile?: ((fileName: string, content: string, options?: { select?: boolean }) => void) | undefined;
   onSelectProjectFile?: ((fileName: string) => void) | undefined;
@@ -334,6 +336,7 @@ const DocsEditorBridge: React.FC<DocsEditorMountProps> = (props) => {
                 initialView={mappedInitialView}
                 colorMode={colorMode}
                 simulateTriggerCount={props.simulateTriggerCount}
+                revealRange={props.revealRange}
                 onCodeChange={props.onCodeChange}
                 onUpdateProjectFile={props.onUpdateProjectFile}
                 onSelectProjectFile={props.onSelectProjectFile}
@@ -457,16 +460,13 @@ export function onSharedLspDiagnostics(
   };
 }
 
-export async function verifyAllSharedLsp(
+async function syncSandboxFilesToSharedLsp(
   files: Array<{ fileName: string; langSlug: string; code: string }>,
   activeFileName: string,
   lspBasePath?: string,
-  verifyOptions?: { mode?: "fast" | "full" },
 ): Promise<{
-  report: any;
   activeUri: string;
   uriByFileName: Record<string, string>;
-  verifyDurationMs: number;
   wasColdStart: boolean;
 }> {
   const activeEntry = files.find((f) => f.fileName === activeFileName) ?? files[0];
@@ -475,7 +475,10 @@ export async function verifyAllSharedLsp(
 
   const openUris = getOpenedDocumentUris();
   const uriByFileName: Record<string, string> = {};
-  const allowedCleanNames = new Set(files.map((f) => f.fileName.replace(/^\/+/, "")));
+  const isMarkdownEntry = (f: { fileName: string; langSlug: string }) =>
+    f.langSlug === "markdown" || /\.(md|markdown)$/i.test(f.fileName);
+  const nonMarkdownFiles = files.filter((f) => !isMarkdownEntry(f));
+  const allowedCleanNames = new Set(nonMarkdownFiles.map((f) => f.fileName.replace(/^\/+/, "")));
 
   // Close any stale sandbox/embed URIs no longer in the workspace, or sandbox URIs duplicated by an active embed_ URI
   for (const u of openUris) {
@@ -495,7 +498,7 @@ export async function verifyAllSharedLsp(
   await Promise.resolve();
 
   const remainingUris = getOpenedDocumentUris();
-  for (const f of files) {
+  for (const f of nonMarkdownFiles) {
     const clean = f.fileName.replace(/^\/+/, "");
     const matchingUris = remainingUris.filter((u) => u.endsWith(`/${clean}`));
     if (matchingUris.length > 0) {
@@ -516,6 +519,26 @@ export async function verifyAllSharedLsp(
   }
 
   const activeUri = uriByFileName[activeFileName] ?? Object.values(uriByFileName)[0] ?? "file:///sandbox/model.mo";
+  return { activeUri, uriByFileName, wasColdStart };
+}
+
+export async function verifyAllSharedLsp(
+  files: Array<{ fileName: string; langSlug: string; code: string }>,
+  activeFileName: string,
+  lspBasePath?: string,
+  verifyOptions?: { mode?: "fast" | "full" },
+): Promise<{
+  report: any;
+  activeUri: string;
+  uriByFileName: Record<string, string>;
+  verifyDurationMs: number;
+  wasColdStart: boolean;
+}> {
+  const { activeUri, uriByFileName, wasColdStart } = await syncSandboxFilesToSharedLsp(
+    files,
+    activeFileName,
+    lspBasePath,
+  );
   const mode = verifyOptions?.mode ?? "full";
   const rpcStart = typeof performance !== "undefined" ? performance.now() : Date.now();
   const report = await verifyAllInLsp({
@@ -525,6 +548,31 @@ export async function verifyAllSharedLsp(
   const rpcEnd = typeof performance !== "undefined" ? performance.now() : Date.now();
   const verifyDurationMs = Math.max(0.1, Math.round((rpcEnd - rpcStart) * 10) / 10);
   return { report, activeUri, uriByFileName, verifyDurationMs, wasColdStart };
+}
+
+export async function verifyProjectionParitySharedLsp(
+  files: Array<{ fileName: string; langSlug: string; code: string }>,
+  activeFileName: string,
+  options?: {
+    lspBasePath?: string;
+    scope?: "full" | "plant";
+    stopTime?: number;
+    interval?: number;
+    tolerance?: number;
+    customModelicaSource?: string;
+    customModelName?: string;
+  },
+): Promise<any> {
+  const { activeUri } = await syncSandboxFilesToSharedLsp(files, activeFileName, options?.lspBasePath);
+  return verifyProjectionParityInLsp({
+    uri: activeUri,
+    scope: options?.scope ?? "plant",
+    stopTime: options?.stopTime ?? 2.0,
+    interval: options?.interval ?? 0.02,
+    tolerance: options?.tolerance ?? 0.15,
+    customModelicaSource: options?.customModelicaSource,
+    customModelName: options?.customModelName,
+  });
 }
 
 export async function getCodeActionsSharedLsp(

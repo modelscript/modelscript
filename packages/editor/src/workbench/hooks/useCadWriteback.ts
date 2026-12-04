@@ -20,6 +20,7 @@ export interface UseCadWritebackOptions {
   documentUri: string;
   dialect: string;
   setCadComponents: React.Dispatch<React.SetStateAction<CadComponent[]>>;
+  onSourceUpdated?: ((nextSource: string) => void) | undefined;
 }
 
 export function useCadWriteback({
@@ -28,6 +29,7 @@ export function useCadWriteback({
   documentUri,
   dialect,
   setCadComponents,
+  onSourceUpdated,
 }: UseCadWritebackOptions) {
   const toast = useToast();
 
@@ -97,7 +99,20 @@ export function useCadWriteback({
           }
           return;
         }
-        if (!editor) return;
+        if (!editor) {
+          const nextSource =
+            typeof res.updatedSource === "string"
+              ? res.updatedSource
+              : res.replacedRange && typeof res.newText === "string"
+                ? liveSource.slice(0, res.replacedRange.startOffset) +
+                  res.newText +
+                  liveSource.slice(res.replacedRange.endOffset)
+                : null;
+          if (nextSource !== null && nextSource !== liveSource) {
+            onSourceUpdated?.(nextSource);
+          }
+          return;
+        }
         const model = editor.getModel();
         if (model && res.replacedRange && typeof res.newText === "string") {
           const startPos = model.getPositionAt(res.replacedRange.startOffset);
@@ -137,7 +152,7 @@ export function useCadWriteback({
         toast.error(`CAD edit failed: ${msg}`);
       }
     },
-    [editor, editorValue, documentUri, dialect, toast],
+    [editor, editorValue, documentUri, dialect, toast, onSourceUpdated],
   );
 
   const handleCommitCadGizmoDelta = useCallback(

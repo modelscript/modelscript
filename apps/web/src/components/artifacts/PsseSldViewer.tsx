@@ -919,6 +919,12 @@ export const PsseSldViewer: React.FC<PsseSldViewerProps> = ({ viewConfig, isFull
         ? "diagram"
         : "code";
 
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      (window as unknown as { __ARTIFACT_READY?: boolean }).__ARTIFACT_READY = true;
+    }
+  }, [sanitizedSvg, effectiveViewMode]);
+
   const handleCopy = () => {
     if (rawText) {
       navigator.clipboard.writeText(rawText);

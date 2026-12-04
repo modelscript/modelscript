@@ -1453,7 +1453,7 @@ end DoublePendulum3D;
 
     it("verifies backend thumbnail route preserves official vector SVG thumbnails", () => {
       const socialRouteSrc = fs.readFileSync(
-        path.resolve(import.meta.dirname, "../../../apps/api/src/routes/social.ts"),
+        path.resolve(import.meta.dirname, "../../../apps/api/src/routes/social/artifact-views.ts"),
         "utf8",
       );
       assert.ok(
@@ -1562,7 +1562,7 @@ end DoublePendulum3D;
         "ReqifViewer.tsx",
         "CadDiffViewer.tsx",
         "SimulationPlotViewer.tsx",
-        "../../../../packages/editor/src/internal/CsvViewer.tsx",
+        "../../../../../packages/editor/src/internal/CsvViewer.tsx",
         "FmuViewer.tsx",
         "MermaidViewer.tsx",
         "SysmlViewer.tsx",
@@ -1574,7 +1574,8 @@ end DoublePendulum3D;
         const fullPath = path.join(viewersDir, viewerFile);
         assert.ok(fs.existsSync(fullPath), `Viewer file ${viewerFile} must exist`);
         let src = fs.readFileSync(fullPath, "utf8");
-        const reexportMatch = /from\s+["']@modelscript\/editor\/internal\/([^"']+)["']/.exec(src);
+        const reexportMatch =
+          /export\s+(?:\*|\{[^}]*\})\s+from\s+["']@modelscript\/editor\/internal\/([^"']+)["']/.exec(src);
         if (reexportMatch?.[1]) {
           const internalPath = path.resolve(
             import.meta.dirname,

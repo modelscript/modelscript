@@ -148,15 +148,22 @@ globalThis.fetch = async (input, init) => {
   const urlStr = typeof input === "string" ? input : input instanceof URL ? input.href : String(input?.url ?? input);
   if (urlStr.startsWith("file://")) {
     const filePath = fileURLToPath(urlStr);
-    const data = await fs.promises.readFile(filePath);
-    const contentType = filePath.endsWith(".wasm")
-      ? "application/wasm"
-      : filePath.endsWith(".json")
-        ? "application/json"
-        : filePath.endsWith(".zip")
-          ? "application/zip"
-          : "application/octet-stream";
-    return new Response(data, { status: 200, headers: { "content-type": contentType } });
+    try {
+      const data = await fs.promises.readFile(filePath);
+      const contentType = filePath.endsWith(".wasm")
+        ? "application/wasm"
+        : filePath.endsWith(".json")
+          ? "application/json"
+          : filePath.endsWith(".zip")
+            ? "application/zip"
+            : "application/octet-stream";
+      return new Response(data, { status: 200, headers: { "content-type": contentType } });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === "ENOENT") {
+        return new Response(null, { status: 404, statusText: "Not Found" });
+      }
+      throw err;
+    }
   }
   return nativeFetch(input, init);
 };

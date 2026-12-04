@@ -203,6 +203,7 @@
       "interface",
       "module",
       "new",
+      "pass",
       "pin",
       "signal",
       "to",
@@ -375,13 +376,7 @@
   "c37118": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
+    "lineComments": []
   },
   "can-dbc": {
     "keywords": [],
@@ -636,12 +631,10 @@
   "cyme": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "datcom": {
@@ -682,31 +675,12 @@
     ]
   },
   "dnp3": {
-    "keywords": [
-      "ADDRESS",
-      "AI",
-      "AO",
-      "BI",
-      "BO",
-      "CI",
-      "CLASS",
-      "DEADBAND",
-      "MASTER",
-      "MASTER_ADDRESS",
-      "OFFSET",
-      "OUTSTATION",
-      "POINT",
-      "SCALE",
-      "UNIT",
-      "VARIATION"
-    ],
+    "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
+    "lineComments": [],
     "blockComment": [
-      "/\\*",
-      "\\*/"
+      "<!--",
+      "-->"
     ]
   },
   "doe2": {
@@ -2733,13 +2707,7 @@
   "oneliner": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
+    "lineComments": []
   },
   "openadr": {
     "keywords": [
@@ -2847,19 +2815,9 @@
     ]
   },
   "optical": {
-    "keywords": [
-      "false",
-      "null",
-      "true"
-    ],
+    "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
+    "lineComments": []
   },
   "oscal": {
     "keywords": [],
@@ -3143,13 +3101,7 @@
   "pypsa": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
+    "lineComments": []
   },
   "qif": {
     "keywords": [],
@@ -3475,13 +3427,7 @@
   "sel": {
     "keywords": [],
     "types": [],
-    "lineComments": [
-      "//.*$"
-    ],
-    "blockComment": [
-      "/\\*",
-      "\\*/"
-    ]
+    "lineComments": []
   },
   "sima": {
     "keywords": [
@@ -3805,6 +3751,7 @@
       "accept",
       "action",
       "actor",
+      "after",
       "alias",
       "all",
       "allocate",
@@ -3813,41 +3760,66 @@
       "and",
       "assert",
       "assign",
+      "assoc",
       "assume",
+      "at",
       "attribute",
+      "behavior",
       "bind",
       "binding",
+      "bool",
       "by",
       "calc",
       "case",
+      "chains",
+      "class",
+      "classifier",
       "comment",
+      "composite",
       "concern",
+      "conjugate",
+      "conjugates",
+      "conjugation",
       "connect",
       "connection",
+      "connector",
+      "const",
       "constant",
       "constraint",
       "crosses",
+      "datatype",
       "decide",
       "def",
       "default",
       "defined",
       "dependency",
       "derived",
+      "differences",
+      "disjoining",
+      "disjoint",
       "do",
       "doc",
       "else",
       "end",
       "entry",
       "enum",
+      "event",
       "exhibit",
       "exit",
+      "expose",
+      "expr",
       "false",
+      "feature",
+      "featured",
+      "featuring",
       "filter",
       "first",
       "flow",
       "for",
       "fork",
+      "frame",
       "from",
+      "function",
       "hastype",
       "if",
       "implies",
@@ -3856,7 +3828,12 @@
       "include",
       "individual",
       "inout",
+      "interaction",
       "interface",
+      "intersects",
+      "inv",
+      "inverse",
+      "inverting",
       "istype",
       "item",
       "join",
@@ -3864,8 +3841,12 @@
       "library",
       "locale",
       "loop",
+      "member",
       "merge",
+      "message",
+      "metaclass",
       "metadata",
+      "multiplicity",
       "new",
       "nonunique",
       "not",
@@ -3881,14 +3862,18 @@
       "part",
       "perform",
       "port",
+      "portion",
+      "predicate",
       "private",
       "protected",
       "public",
+      "readonly",
       "redefine",
       "redefines",
+      "redefinition",
       "ref",
-      "reference",
       "references",
+      "render",
       "rendering",
       "rep",
       "require",
@@ -3897,21 +3882,32 @@
       "satisfy",
       "send",
       "snapshot",
+      "specialization",
       "specializes",
       "stakeholder",
       "standard",
       "state",
+      "step",
+      "struct",
+      "subclassifier",
       "subject",
       "subset",
       "subsets",
+      "subtype",
       "succession",
+      "terminate",
       "then",
       "timeslice",
       "to",
       "transition",
       "true",
+      "type",
+      "typed",
+      "typing",
+      "unions",
       "until",
       "use",
+      "var",
       "variant",
       "variation",
       "verification",
@@ -3919,6 +3915,7 @@
       "via",
       "view",
       "viewpoint",
+      "when",
       "while",
       "xor"
     ],

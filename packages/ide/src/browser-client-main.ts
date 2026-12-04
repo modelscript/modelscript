@@ -22,6 +22,7 @@ import { TreeViewController } from "./controllers/tree-view-controller.js";
 import { registerWorkspaceConfigController } from "./controllers/workspace-config-controller.js";
 import { CosimViewProvider } from "./cosim-panel.js";
 import { HardwareDongleStatusBar } from "./hardware-dongle-status-bar.js";
+import { maybeShowHomeOnStartup, registerHomePanel } from "./home-panel.js";
 import { registerLLMProvider } from "./llm-provider.js";
 import { registerMCPTools } from "./mcp-bridge.js";
 import { registerMultiDomainScaffolding } from "./multi-domain-scaffolding.js";
@@ -219,6 +220,7 @@ export async function activate(context: vscode.ExtensionContext) {
     ...registerDiagramNavigationCommands(context, () => lspManager?.client, safeRegisterCommand),
     ...registerParityPanels(context, lspManager.client),
     ...registerWorkspaceConfigController(context, () => lspManager, treeController, safeRegisterCommand),
+    ...registerHomePanel(context, memFs, safeRegisterCommand),
     registerPolyglotActions(context, lspManager.client),
     registerMultiDomainScaffolding(context),
   );
@@ -226,6 +228,10 @@ export async function activate(context: vscode.ExtensionContext) {
   // 13. Workspace and File Pre-Discovery
   initWorkspaceAndTree(treeController.libraryTreeProvider, treeController.libraryTreeView, memFs).catch((e) => {
     console.warn("[workspace-init] Non-fatal initialization error:", e);
+  });
+
+  void maybeShowHomeOnStartup(context, memFs).catch((e) => {
+    console.warn("[home-panel] Failed to auto-open Home page:", e);
   });
 
   return { extendMarkdownIt: markdownService.getMarkdownItPlugin() };

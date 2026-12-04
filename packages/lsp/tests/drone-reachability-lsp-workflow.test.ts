@@ -289,7 +289,7 @@ END-ISO-10303-21;
     });
     const sysmlNominalDiags = sentDiags.get(sysmlNominalDoc.uri) || [];
     expect(sysmlNominalDiags.some((d: any) => d.source === "modelscript-reachability")).toBe(false);
-    expect(sysmlNominalDiags.some((d: any) => d.message.includes("Multi-Domain Digital Thread"))).toBe(true);
+    expect(sysmlNominalDiags.some((d: any) => d.message.includes("Multi-Domain Digital Thread"))).toBe(false);
 
     // 2.4 SysML v2 validation (violating v_climb_max = 10.0)
     const violatingSysmlCode = sysmlCode.replace("v_climb_max : Real = 12.0", "v_climb_max : Real = 10.0");

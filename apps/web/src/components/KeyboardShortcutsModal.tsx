@@ -116,6 +116,7 @@ const KeyboardShortcutsModal: React.FC<KeyboardShortcutsModalProps> = ({ isOpen,
         ...category,
         items: category.items.filter(
           (item) =>
+            (import.meta.env.DEV || !item.keys.includes("D")) &&
             (hasSocial || (!item.keys.includes("h") && !item.keys.includes("n") && !item.keys.includes("b"))) &&
             (hasExplore || !item.keys.includes("e")) &&
             (hasEditor || (!item.keys.includes("m") && !item.keys.includes("p"))) &&

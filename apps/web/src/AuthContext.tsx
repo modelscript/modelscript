@@ -259,19 +259,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAdminPendingCount(0);
       return;
     }
-    refreshUnreadCount();
     refreshAdminCount();
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.visibilityState !== "visible") {
         return;
       }
-      refreshUnreadCount();
       refreshAdminCount();
     }, 10000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        refreshUnreadCount();
         refreshAdminCount();
         void refreshWallet();
       }
@@ -282,7 +279,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [token, user, refreshUnreadCount, refreshAdminCount, refreshWallet]);
+  }, [token, user, refreshAdminCount, refreshWallet]);
 
   useEffect(() => {
     const handleWalletUpdate = () => {

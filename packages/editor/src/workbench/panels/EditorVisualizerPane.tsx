@@ -213,6 +213,9 @@ export interface EditorVisualizerPaneProps {
     error?: string | null | undefined;
     progress?: number | undefined;
     message?: string | undefined;
+    phase?: string | undefined;
+    completedRuns?: number | undefined;
+    totalRuns?: number | undefined;
     jobId?: string | undefined;
   } | null;
   handleVariablesLoaded: (vars: string[]) => void;
@@ -540,6 +543,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       const subtab = (event as CustomEvent<{ subtab?: string }>).detail?.subtab;
       if (
         subtab === "domain" ||
+        subtab === "parity" ||
         (subtab === "thread" && hasDigitalThread) ||
         (subtab === "calibrate" && hasInspectorCalibration) ||
         (subtab === "rtm" && hasInspectorRtm) ||

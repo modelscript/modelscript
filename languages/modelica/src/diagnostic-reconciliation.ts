@@ -38,7 +38,8 @@ export function resolveModelicaVariableInWorkspace(
   if (!varName) return false;
   const firstSeg = varName.includes(".") ? varName.split(".")[0]! : null;
   const candidateIds: number[] = [];
-  if (preferredScopeIds && preferredScopeIds.length > 0) {
+  if (preferredScopeIds !== undefined) {
+    if (preferredScopeIds.length === 0) return false;
     candidateIds.push(...preferredScopeIds);
   } else {
     for (const [symId, sym] of view.symbols) {
@@ -138,7 +139,8 @@ export function resolveModelicaTypeInWorkspace(
 ): boolean {
   if (!typeName) return false;
   const candidateIds: number[] = [];
-  if (preferredScopeIds && preferredScopeIds.length > 0) {
+  if (preferredScopeIds !== undefined) {
+    if (preferredScopeIds.length === 0) return false;
     candidateIds.push(...preferredScopeIds);
   } else {
     for (const [symId, sym] of view.symbols) {

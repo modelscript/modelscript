@@ -185,6 +185,18 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
       .option("manifest", {
         description: "Optional output path for JSON formal proof manifest",
         type: "string",
+      })
+      .option("target", {
+        description: "Modelica projection target for `to-modelica`: 'analog' (default) or 'openipsl' (OpenIPSL 3.1.0)",
+        type: "string",
+        choices: ["analog", "openipsl"],
+        default: "analog",
+      })
+      .option("scope", {
+        description: "Projection scope when `--target=openipsl`: 'full' (default) or 'plant' (SMIB equivalent)",
+        type: "string",
+        choices: ["full", "plant"],
+        default: "full",
       });
   },
   handler: async (argv) => {
@@ -834,9 +846,11 @@ export const PsseCommand: CommandModule<Record<string, unknown>, Record<string, 
         }
 
         case "to-modelica": {
-          const mo = psseToModelica(parsed);
+          const target = argv["target"] === "openipsl" ? "openipsl" : "analog";
+          const scope = argv["scope"] === "plant" ? "plant" : "full";
+          const mo = psseToModelica(parsed, { target, scope });
           writeOrPreviewTextOutput(mo, out, {
-            writtenMessage: (outPath) => `✔ Modelica projection written to: ${outPath}`,
+            writtenMessage: (outPath) => `✔ Modelica (${target}) projection written to: ${outPath}`,
           });
           break;
         }

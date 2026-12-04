@@ -218,14 +218,29 @@ function assignClockDomain(
 /**
  * Returns true if the document contains any synchronous clock keywords/operators, memoized per lint run.
  */
-function docHasClockConstructs(db: CodeGraph): boolean {
+function docHasClockConstructs(db: CodeGraph, $: ModelicaGrammarSymbols): boolean {
   const docRoot = db.ast.getRootNode();
   if (docRoot == 0) return false;
   const span = db.ast.getTextSpan(docRoot);
   const cached = db.ast.getCachedByName(0x434c4b53 /* CLKS */, span);
   if (cached >= 0) return cached == 1;
-  const txt = readNodeText(db, docRoot);
-  const has = txt.includes("Clock") || txt.includes("sample") || txt.includes("Sample");
+  let has = false;
+  for (const id of db.ast.getDescendants(docRoot, $.identifier)) {
+    if (
+      db.ast.textEquals(id, "Clock") ||
+      db.ast.textEquals(id, "sample") ||
+      db.ast.textEquals(id, "subSample") ||
+      db.ast.textEquals(id, "superSample") ||
+      db.ast.textEquals(id, "shiftSample") ||
+      db.ast.textEquals(id, "backSample") ||
+      db.ast.textEquals(id, "noClock") ||
+      db.ast.textEquals(id, "hold") ||
+      db.ast.textEquals(id, "previous")
+    ) {
+      has = true;
+      break;
+    }
+  }
   db.ast.setCachedByName(0x434c4b53, span, has ? 1 : 0);
   return has;
 }
@@ -1003,7 +1018,7 @@ export function hasMixedClockDomains(db: CodeGraph, exprNode: u32, $: ModelicaGr
   const nodeType = db.ast.getType(exprNode);
 
   if ($.connect_equation != 0 && nodeType == $.connect_equation) {
-    if (!docHasClockConstructs(db)) return false;
+    if (!docHasClockConstructs(db, $)) return false;
     let lhs = db.ast.getChildByFieldId(exprNode, "lhs");
     let rhs = db.ast.getChildByFieldId(exprNode, "rhs");
     if ((lhs == 0 || rhs == 0) && $.component_reference != 0) {
@@ -1079,7 +1094,7 @@ export function hasMixedClockDomains(db: CodeGraph, exprNode: u32, $: ModelicaGr
   }
 
   if ($.simple_equation != 0 && nodeType == $.simple_equation) {
-    if (!docHasClockConstructs(db)) return false;
+    if (!docHasClockConstructs(db, $)) return false;
     let lhs = db.ast.getChildByFieldId(exprNode, "lhs");
     let rhs = db.ast.getChildByFieldId(exprNode, "rhs");
     if (lhs == 0) lhs = db.ast.getFirstChild(exprNode);
@@ -1155,7 +1170,7 @@ export function hasMixedClockDomains(db: CodeGraph, exprNode: u32, $: ModelicaGr
   const right = db.ast.getNextSibling(op);
   if (right == 0) return false;
 
-  if (!docHasClockConstructs(db)) return false;
+  if (!docHasClockConstructs(db, $)) return false;
 
   const encClass = getEnclosingClass(db, exprNode, $);
   const varNames = new Array<string>();

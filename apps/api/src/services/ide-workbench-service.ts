@@ -347,11 +347,29 @@ export function renderWorkbenchHtml(
   }
   
   var hash = location.hash.replace(/^[#/]+/, '');
+  var activeMemfsTemplate = null;
+  function readCachedArtifactPayload(artId) {
+    try {
+      var raw =
+        sessionStorage.getItem('modelscript.artifact_' + artId) ||
+        localStorage.getItem('modelscript.artifact_' + artId) ||
+        localStorage.getItem('modelscript:ide:memfs:artifact-' + artId) ||
+        localStorage.getItem('modelscript:ide:memfs:' + artId) ||
+        sessionStorage.getItem('modelscript.artifact_scratch') ||
+        localStorage.getItem('modelscript.artifact_scratch');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) { /* Ignore unreadable or malformed cached scratch metadata */ }
+    return null;
+  }
   if (hash) {
     if (hash.startsWith('memfs')) {
       var rawTemplate = hash.split(':')[1] || 'empty';
       var templateParts = rawTemplate.split('&');
       var template = templateParts[0];
+      activeMemfsTemplate = template;
       var anchorParam = null;
       for (var i = 1; i < templateParts.length; i++) {
         if (templateParts[i].startsWith('anchor=')) {
@@ -364,17 +382,8 @@ export function renderWorkbenchHtml(
       }
       if (template.startsWith('artifact-') || /^\\d+$/.test(template)) {
         var artId = template.startsWith('artifact-') ? template.slice(9) : template;
-        var cachedTitle = null;
-        try {
-          var cached = sessionStorage.getItem('modelscript.artifact_' + artId) ||
-                       localStorage.getItem('modelscript.artifact_' + artId) ||
-                       sessionStorage.getItem('modelscript.artifact_scratch') ||
-                       localStorage.getItem('modelscript.artifact_scratch');
-          if (cached) {
-            var parsed = JSON.parse(cached);
-            if (parsed && parsed.title) cachedTitle = parsed.title;
-          }
-        } catch (e) { /* Ignore unreadable or malformed cached scratch metadata */ }
+        var parsed = readCachedArtifactPayload(artId);
+        var cachedTitle = parsed && parsed.title ? parsed.title : null;
         document.title = (cachedTitle || ('Workspace #' + artId)) + (anchorParam ? ' (' + anchorParam + ')' : '') + ' — Studio';
       } else if (template.startsWith('package-')) {
         document.title = 'Package ' + template.slice(8) + (anchorParam ? ' (' + anchorParam + ')' : '') + ' — Studio';
@@ -490,6 +499,26 @@ export function renderWorkbenchHtml(
       var bridgeChannel = new BroadcastChannel('modelscript:host-bridge');
       bridgeChannel.addEventListener('message', function(ev) {
         handleIncomingBridgeData(ev.data);
+        if (
+          ev.data &&
+          ev.data.type === 'MODELSCRIPT_IDE_HEARTBEAT' &&
+          activeMemfsTemplate &&
+          (activeMemfsTemplate.startsWith('artifact-') || /^\\d+$/.test(activeMemfsTemplate))
+        ) {
+          var artId = activeMemfsTemplate.startsWith('artifact-') ? activeMemfsTemplate.slice(9) : activeMemfsTemplate;
+          var cachedArtifact = readCachedArtifactPayload(artId);
+          if (cachedArtifact && (cachedArtifact.files || cachedArtifact.viewConfig || cachedArtifact.viewType)) {
+            bridgeChannel.postMessage({
+              type: 'MODELSCRIPT_MOUNT_ARTIFACT',
+              artifactId: cachedArtifact.artifactId || cachedArtifact.id || activeMemfsTemplate,
+              title: cachedArtifact.title,
+              viewType: cachedArtifact.viewType,
+              viewConfig: cachedArtifact.viewConfig,
+              files: cachedArtifact.files,
+              primaryFile: cachedArtifact.primaryFile,
+            });
+          }
+        }
       });
       bridgeChannel.postMessage({ type: 'MODELSCRIPT_READY' });
     } catch (e) { /* BroadcastChannel may be blocked in restricted contexts */ }
@@ -968,4 +997,61 @@ export async function proxyGitHubApiRequest(
     }
     res.status(502).json({ error: "GitHub proxy failed" });
   }
+}
+
+/**
+ * Resolves stdlib ZIPs, prebaked MSL icon bundles, and lazy-loaded language WASMs
+ * omitted from slim extension builds (`apps/ide/dist/extension/server/dist/`).
+ */
+export function resolveIdeServerDistFallbackAsset(
+  filename: string,
+  repoRoot = REPO_ROOT,
+): { filePath: string; contentType: string } | null {
+  if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes("..")) {
+    return null;
+  }
+
+  let candidates: string[] = [];
+  let contentType = "";
+
+  if (filename.endsWith(".zip")) {
+    contentType = "application/zip";
+    candidates = [
+      resolve(repoRoot, "scripts", filename),
+      resolve(repoRoot, "apps", "web", "dist", "lsp", "server", "dist", filename),
+    ];
+  } else if (filename === "msl-icons.json.gz") {
+    contentType = "application/gzip";
+    candidates = [
+      resolve(repoRoot, "packages", "lsp", "dist", "msl-icons.json.gz"),
+      resolve(repoRoot, "packages", "lsp", "assets", "msl-icons.json.gz"),
+    ];
+  } else if (filename === "occt-import-js.wasm") {
+    contentType = "application/wasm";
+    candidates = [resolve(repoRoot, "node_modules", "occt-import-js", "dist", "occt-import-js.wasm")];
+  } else if (filename.endsWith(".wasm")) {
+    const langId = filename.slice(0, -5);
+    if (!/^[a-zA-Z0-9_-]+$/.test(langId)) {
+      return null;
+    }
+    contentType = "application/wasm";
+    candidates = [
+      resolve(repoRoot, "languages", langId, "dist", "parser.wasm"),
+      resolve(repoRoot, "languages", langId, "parser.wasm"),
+    ];
+  } else {
+    return null;
+  }
+
+  const normalizedRepoRoot = resolve(repoRoot);
+  for (const candidate of candidates) {
+    const resolvedCandidate = resolve(candidate);
+    if (!resolvedCandidate.startsWith(normalizedRepoRoot + path.sep)) {
+      continue;
+    }
+    if (existsSync(resolvedCandidate)) {
+      return { filePath: resolvedCandidate, contentType };
+    }
+  }
+  return null;
 }

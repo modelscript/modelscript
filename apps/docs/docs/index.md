@@ -60,4 +60,4 @@ import {
 
 <!-- 8. Act -->
 
-<HomeCta />
+<HomeCta :show-start-panel="false" />

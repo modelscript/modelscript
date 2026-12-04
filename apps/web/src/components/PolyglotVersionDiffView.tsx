@@ -11,7 +11,7 @@ import {
   GitCompareIcon,
   PackageIcon,
 } from "@primer/octicons-react";
-import { Button, Flash, Label } from "@primer/react";
+import { Button, Flash, Label, Select } from "@primer/react";
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
@@ -32,9 +32,9 @@ const DiffContainer = styled.div`
 `;
 
 const HeaderCard = styled.div`
-  background: var(--surface-overlay);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
   padding: 16px 20px;
   display: flex;
   flex-wrap: wrap;
@@ -46,28 +46,11 @@ const HeaderCard = styled.div`
 const VersionSelectGroup = styled.div`
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 10px;
   font-size: 13px;
   font-weight: 500;
   color: var(--color-text-secondary);
-
-  select {
-    padding: 6px 12px;
-    background: var(--color-canvas-default);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
-    color: var(--color-text-primary);
-    font-size: 13px;
-    font-family: inherit;
-    font-weight: 600;
-    cursor: pointer;
-
-    &:focus {
-      outline: none;
-      border-color: var(--color-accent-fg);
-      box-shadow: 0 0 0 3px rgba(31, 111, 235, 0.2);
-    }
-  }
 `;
 
 const MetricsRow = styled.div`
@@ -76,30 +59,17 @@ const MetricsRow = styled.div`
   gap: 8px;
 `;
 
-const MetricBadge = styled.div<{ $color?: string | undefined; $bg?: string | undefined }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 12px;
-  font-weight: 600;
-  color: ${(props) => props.$color || "var(--color-text-primary)"};
-  background: ${(props) => props.$bg || "var(--color-canvas-subtle)"};
-  border: 1px solid var(--color-border);
-`;
-
 const SectionCard = styled.div`
-  background: var(--surface-overlay);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+  background: var(--ms-bg-elv);
+  border: 1px solid var(--ms-border);
+  border-radius: var(--ms-radius-lg, 12px);
   overflow: hidden;
 `;
 
 const SectionHeader = styled.div`
   padding: 12px 16px;
-  background: var(--color-canvas-subtle);
-  border-bottom: 1px solid var(--color-border);
+  background: var(--ms-bg-alt);
+  border-bottom: 1px solid var(--ms-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -145,17 +115,17 @@ const ParamChangeTable = styled.table`
 `;
 
 const OldValue = styled.span`
-  color: var(--color-danger-fg, #cf222e);
+  color: var(--ms-status-fail-fg);
   text-decoration: line-through;
-  background: rgba(207, 34, 46, 0.1);
+  background: var(--ms-status-fail-bg);
   padding: 2px 6px;
   border-radius: 4px;
 `;
 
 const NewValue = styled.span`
-  color: var(--color-success-fg, #2da44e);
+  color: var(--ms-status-pass-fg);
   font-weight: 600;
-  background: rgba(45, 164, 78, 0.1);
+  background: var(--ms-status-pass-bg);
   padding: 2px 6px;
   border-radius: 4px;
 `;
@@ -222,13 +192,18 @@ export const PolyglotVersionDiffView: React.FC<PolyglotVersionDiffViewProps> = (
         <VersionSelectGroup>
           <GitCompareIcon size={18} />
           <span>Base version:</span>
-          <select value={baseVersion} onChange={(e) => setBaseVersion(e.target.value)}>
+          <Select
+            size="small"
+            aria-label="Base version"
+            value={baseVersion}
+            onChange={(e) => setBaseVersion(e.target.value)}
+          >
             {allVersions.map((v) => (
-              <option key={v} value={v}>
+              <Select.Option key={v} value={v}>
                 v{v}
-              </option>
+              </Select.Option>
             ))}
-          </select>
+          </Select>
           <Button
             size="small"
             variant="invisible"
@@ -237,51 +212,67 @@ export const PolyglotVersionDiffView: React.FC<PolyglotVersionDiffViewProps> = (
               setBaseVersion(headVersion);
               setHeadVersion(baseVersion);
             }}
-            style={{ padding: "2px 8px", fontSize: 12 }}
           >
             Swap Versions (⇄)
           </Button>
           <span>Head version:</span>
-          <select value={headVersion} onChange={(e) => setHeadVersion(e.target.value)}>
+          <Select
+            size="small"
+            aria-label="Head version"
+            value={headVersion}
+            onChange={(e) => setHeadVersion(e.target.value)}
+          >
             {allVersions.map((v) => (
-              <option key={v} value={v}>
+              <Select.Option key={v} value={v}>
                 v{v}
-              </option>
+              </Select.Option>
             ))}
-          </select>
+          </Select>
         </VersionSelectGroup>
 
         {diff && (
           <MetricsRow>
             {diff.classes.added.length > 0 && (
-              <MetricBadge $color="#2da44e" $bg="rgba(45, 164, 78, 0.1)">
-                <DiffAddedIcon size={14} /> +{diff.classes.added.length} classes
-              </MetricBadge>
+              <Label variant="success">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <DiffAddedIcon size={12} /> +{diff.classes.added.length} classes
+                </span>
+              </Label>
             )}
             {diff.classes.removed.length > 0 && (
-              <MetricBadge $color="#cf222e" $bg="rgba(207, 34, 46, 0.1)">
-                <DiffRemovedIcon size={14} /> -{diff.classes.removed.length} classes
-              </MetricBadge>
+              <Label variant="danger">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <DiffRemovedIcon size={12} /> -{diff.classes.removed.length} classes
+                </span>
+              </Label>
             )}
             {diff.classes.modified.length > 0 && (
-              <MetricBadge $color="#bf8700" $bg="rgba(191, 135, 0, 0.1)">
-                <DiffModifiedIcon size={14} /> {diff.classes.modified.length} modified
-              </MetricBadge>
+              <Label variant="attention">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <DiffModifiedIcon size={12} /> {diff.classes.modified.length} modified
+                </span>
+              </Label>
             )}
             {diff.cadChanges.length > 0 && (
-              <MetricBadge $color="#8250df" $bg="rgba(130, 80, 223, 0.1)">
-                <PackageIcon size={14} /> {diff.cadChanges.length} CAD models
-              </MetricBadge>
+              <Label variant="accent">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <PackageIcon size={12} /> {diff.cadChanges.length} CAD models
+                </span>
+              </Label>
             )}
             {diff.parityDrift.length > 0 && (
-              <MetricBadge $color="#d97706" $bg="rgba(217, 119, 6, 0.15)">
-                <AlertIcon size={14} /> {diff.parityDrift.length} unit shifts
-              </MetricBadge>
+              <Label variant="attention">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <AlertIcon size={12} /> {diff.parityDrift.length} unit shifts
+                </span>
+              </Label>
             )}
             {diff.breakingChanges && diff.breakingChanges.length > 0 && (
-              <MetricBadge $color="#cf222e" $bg="rgba(207, 34, 46, 0.15)">
-                <AlertIcon size={14} /> {diff.breakingChanges.length} breaking changes
-              </MetricBadge>
+              <Label variant="danger">
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <AlertIcon size={12} /> {diff.breakingChanges.length} breaking changes
+                </span>
+              </Label>
             )}
           </MetricsRow>
         )}
@@ -310,17 +301,17 @@ export const PolyglotVersionDiffView: React.FC<PolyglotVersionDiffViewProps> = (
 
       {/* ── Breaking Changes & Plug-Compatibility Inspector ── */}
       {diff && diff.breakingChanges && diff.breakingChanges.length > 0 && (
-        <SectionCard style={{ borderColor: "rgba(207, 34, 46, 0.4)" }}>
-          <SectionHeader style={{ background: "rgba(207, 34, 46, 0.1)", color: "var(--color-danger-fg, #cf222e)" }}>
+        <SectionCard style={{ borderColor: "var(--ms-status-fail-border)" }}>
+          <SectionHeader style={{ background: "var(--ms-status-fail-bg)", color: "var(--ms-status-fail-fg)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <AlertIcon size={16} fill="var(--color-danger-fg, #cf222e)" />
+              <AlertIcon size={16} fill="var(--ms-status-fail-fg)" />
               <span style={{ fontWeight: 700 }}>Breaking Changes &amp; Plug-Compatibility Delta</span>
             </div>
             <Label variant="danger">{diff.breakingChanges.length} breaking</Label>
           </SectionHeader>
           <div style={{ display: "flex", flexDirection: "column" }}>
             {diff.breakingChanges.map((bc, idx) => (
-              <DiffItemRow key={idx} style={{ background: "rgba(207, 34, 46, 0.03)" }}>
+              <DiffItemRow key={idx} style={{ background: "var(--ms-status-fail-bg)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <Label
                     variant={bc.category === "connector_incompatible" ? "danger" : "attention"}
@@ -346,10 +337,10 @@ export const PolyglotVersionDiffView: React.FC<PolyglotVersionDiffViewProps> = (
 
       {/* ── Physical Parameter Unit Drift Matrix ── */}
       {diff && diff.parityDrift.length > 0 && (
-        <SectionCard style={{ borderColor: "rgba(217, 119, 6, 0.4)" }}>
-          <SectionHeader style={{ background: "rgba(217, 119, 6, 0.1)", color: "#d97706" }}>
+        <SectionCard style={{ borderColor: "var(--ms-status-warn-border)" }}>
+          <SectionHeader style={{ background: "var(--ms-status-warn-bg)", color: "var(--ms-status-warn-fg)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              <AlertIcon size={16} fill="#d97706" />
+              <AlertIcon size={16} fill="var(--ms-status-warn-fg)" />
               <span style={{ fontWeight: 700 }}>Physical Parameter Unit Drift Matrix</span>
             </div>
             <Label variant="attention">{diff.parityDrift.length} parameter shifts</Label>
@@ -379,7 +370,7 @@ export const PolyglotVersionDiffView: React.FC<PolyglotVersionDiffViewProps> = (
                   </td>
                   <td style={{ color: "var(--color-text-secondary)", fontSize: 11.5 }}>
                     {p.conversionHint ? (
-                      <span style={{ color: "#d97706", fontWeight: 600 }}>{p.conversionHint}</span>
+                      <span style={{ color: "var(--ms-status-warn-fg)", fontWeight: 600 }}>{p.conversionHint}</span>
                     ) : (
                       "Verify dimensional balance in connecting equations"
                     )}

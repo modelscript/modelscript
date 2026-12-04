@@ -784,4 +784,106 @@ const projA: PscadProjectLike = {
   console.log("   Test 10 passed: PSCAD v5 <graphics>, sticky wrapping, PGB pin alignment & GraphFrame verified.");
 }
 
+// 11. Orthogonal bus tap ports & bold ALL-CAPS sticky banner sizing
+{
+  console.log("Test 11: Orthogonal bus tap ports & sticky banner sizing");
+  const projBusTaps: PscadProjectLike = {
+    name: "OrthogonalBusTaps",
+    rootModule: {
+      buses: [
+        {
+          id: "BUS_V",
+          name: "Collector_33kV",
+          voltageBaseKv: 33,
+          position: { x: 400, y: 100 },
+          length: 400,
+          vertices: [
+            { x: 400, y: 100 },
+            { x: 400, y: 500 },
+          ],
+        },
+      ],
+      components: [
+        {
+          id: "C1",
+          definitionName: "master:breaker3",
+          instanceName: "CB1",
+          position: { x: 200, y: 150 },
+          parameters: {},
+          ports: [{ id: "C1_N2", name: "N2", kind: "electrical", position: { x: 18, y: 0 } }],
+        },
+        {
+          id: "C2",
+          definitionName: "master:breaker3",
+          instanceName: "CB2",
+          position: { x: 200, y: 450 },
+          parameters: {},
+          ports: [{ id: "C2_N2", name: "N2", kind: "electrical", position: { x: 18, y: 0 } }],
+        },
+      ],
+      wires: [
+        {
+          id: "W_TOP",
+          startPortId: "C1_N2",
+          endPortId: "BUS_V",
+          vertices: [
+            { x: 218, y: 150 },
+            { x: 400, y: 150 },
+          ],
+        },
+        {
+          id: "W_BOT",
+          startPortId: "C2_N2",
+          endPortId: "BUS_V",
+          vertices: [
+            { x: 218, y: 450 },
+            { x: 400, y: 450 },
+          ],
+        },
+      ],
+      stickies: [
+        {
+          id: "HDR_CAPS",
+          position: { x: 20, y: 20 },
+          width: 420,
+          height: 36,
+          text: "HOMS, ADRAA-JORDAN & DEIR EZ-ZOR 400 KV CORRIDORS (50 HZ)",
+        },
+      ],
+    },
+  };
+
+  const diag = buildPscadDiagram(projBusTaps);
+  const wTop = diag.cells.find((c) => c.id === "W_TOP");
+  const wBot = diag.cells.find((c) => c.id === "W_BOT");
+  const busCell = diag.cells.find((c) => c.id === "BUS_V");
+  assert.ok(wTop && wBot && busCell, "Bus and both wire cells must exist");
+  assert.strictEqual(wTop.target?.cell, "BUS_V");
+  assert.strictEqual(wBot.target?.cell, "BUS_V");
+  assert.notStrictEqual(wTop.target?.port, "BUS_V_in", "Top wire at y=150 must not collapse to BUS_V_in at y=100");
+  assert.notStrictEqual(wBot.target?.port, "BUS_V_in", "Bottom wire at y=450 must not collapse to BUS_V_in at y=100");
+  assert.notStrictEqual(wTop.target?.port, wBot.target?.port, "Distinct horizontal taps must get distinct bus ports");
+
+  const busPorts = (busCell.ports?.items ?? []) as Array<{
+    id: string;
+    group: string;
+    args?: { x: number; y: number };
+  }>;
+  const topTap = busPorts.find((p) => p.id === wTop.target?.port);
+  const botTap = busPorts.find((p) => p.id === wBot.target?.port);
+  assert.strictEqual(topTap?.args?.y, 50, "Top tap port must sit at local y=50 (world y=150)");
+  assert.strictEqual(botTap?.args?.y, 350, "Bottom tap port must sit at local y=350 (world y=450)");
+
+  const hdrCell = diag.cells.find((c) => c.id === "HDR_CAPS");
+  assert.ok(hdrCell, "Sticky banner cell must exist");
+  const hdrText = String((hdrCell.attrs?.["label"] as Record<string, unknown>)?.["text"] ?? "");
+  const hdrLines = hdrText.split("\n").length;
+  const hdrFontSize = Number((hdrCell.attrs?.["label"] as Record<string, unknown>)?.["fontSize"] ?? 11);
+  assert.ok(
+    (hdrCell.height ?? 0) >= hdrLines * Math.ceil(hdrFontSize * 1.4) + 12,
+    "Sticky banner box height must expand to fit wrapped lines without vertical overflow",
+  );
+  console.log("   Test 11 passed: Orthogonal bus tap ports & sticky banner sizing verified.");
+}
+
 console.log("ALL PSCAD DIAGRAM & DIFF TESTS PASSED SUCCESSFULLY! Milestone 2 verified.");

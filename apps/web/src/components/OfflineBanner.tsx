@@ -69,7 +69,7 @@ export const OfflineBanner: React.FC = () => {
     <BannerContainer role="status" aria-live="polite">
       <WarningDot />
       <CloudOfflineIcon size={14} fill="#d29922" />
-      <span>Offline Mode — Viewing cached models &amp; timeline.</span>
+      <span>Offline Mode — Viewing cached models &amp; packages.</span>
       <span style={{ color: "var(--color-fg-muted)", display: "inline-flex", alignItems: "center", gap: "3px" }}>
         <ZapIcon size={12} fill="#06b6d4" /> Local WASM active
       </span>

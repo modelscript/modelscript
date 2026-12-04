@@ -34,6 +34,7 @@ export * from "./ml/kicad-rlvr.js";
 export * from "./package-registry.js";
 export * from "./parasitics.js";
 export * from "./parser/kicad-parser.js";
+export * from "./patcher.js";
 export * from "./plot-svg.js";
 export * from "./project.js";
 export * from "./schematic-netlist.js";

@@ -5,6 +5,15 @@ import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 import WaitlistCapture from "./WaitlistCapture.vue";
 
+withDefaults(
+  defineProps<{
+    showStartPanel?: boolean;
+  }>(),
+  {
+    showStartPanel: true,
+  },
+);
+
 const { editorUrl, studioUrl } = useWorkbenchUrls();
 </script>
 
@@ -13,7 +22,7 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
     <div class="ms-container">
       <div class="cta-divider" aria-hidden="true"></div>
 
-      <div class="ms-cta">
+      <div v-if="showStartPanel" class="ms-cta">
         <div>
           <h2>Start modeling in seconds</h2>
           <p>
@@ -139,7 +148,6 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 }
 
 .ms-cta-waitlist {
-  margin-top: 28px;
   padding: 24px 28px;
   border: 1px solid var(--vp-c-divider);
   border-radius: 14px;
@@ -148,6 +156,10 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   gap: 20px;
   align-items: center;
+}
+
+.ms-cta + .ms-cta-waitlist {
+  margin-top: 28px;
 }
 
 .ms-cta-waitlist-copy h3 {

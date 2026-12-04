@@ -59,13 +59,13 @@ export function clearArtifactRegistry(): void {
 }
 
 export function sanitizeModelicaIdentifier(name?: string, fallback = "ArtifactModel"): string {
-  if (!name) return fallback;
-  let cleaned = name
+  const raw = name || fallback;
+  let cleaned = raw
     .replace(/[^a-zA-Z0-9_]/g, "_")
     .replace(/^_+/, "")
     .replace(/_+$/, "");
   if (!cleaned || /^[0-9]/.test(cleaned)) {
-    cleaned = "M_" + (cleaned || fallback);
+    cleaned = "M_" + (cleaned || "ArtifactModel");
   }
   return cleaned;
 }

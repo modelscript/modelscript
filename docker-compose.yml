@@ -1,10 +1,17 @@
 services:
   caddy:
-    image: caddy:2-alpine
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     profiles:
       ["local", "standalone", "internal", "federated", "flagship", "federated-lite", "corporate", "quick-tunnel"]
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -16,6 +23,7 @@ services:
     ports:
       - "${HTTP_PORT:-80}:80"
       - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
     environment:
       - PUBLIC_DOMAIN=${PUBLIC_DOMAIN:-localhost}
       - DOCS_DOMAIN=${DOCS_DOMAIN:-http://docs.localhost}
@@ -32,17 +40,19 @@ services:
       web:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/metrics || caddy version >/dev/null"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:2019/config/ || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3
     restart: unless-stopped
 
   mqtt:
-    image: eclipse-mosquitto:2
+    image: eclipse-mosquitto:2@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4
     profiles: ["internal", "historian", "cosim", "flagship-historian", "federated-historian", "corporate-historian"]
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -75,7 +85,7 @@ services:
     restart: unless-stopped
 
   timescaledb:
-    image: timescale/timescaledb:latest-pg16
+    image: timescale/timescaledb:latest-pg16@sha256:6f3411aa5a369291e3962b5cfc0d17eafb2da95d4f14ee15bdea09c570845f58
     profiles: ["internal", "historian", "cosim", "flagship-historian", "federated-historian", "corporate-historian"]
     security_opt:
       - no-new-privileges:true
@@ -137,6 +147,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3001
+      - STORAGE_DIR=/app/apps/api/storage
       - MSX_EDITION=${MSX_EDITION:-ee}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
@@ -286,6 +297,13 @@ services:
       target: web
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=101,gid=101
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m,uid=101,gid=101
+      - /var/run:rw,noexec,nosuid,size=16m,uid=101,gid=101
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -295,14 +313,14 @@ services:
         max-size: "10m"
         max-file: "3"
     ports:
-      - "127.0.0.1:3000:8080"
+      - "127.0.0.1:3000:3000"
     networks:
       - backend
     depends_on:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8080/healthz || exit 1"]
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/healthz || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -346,6 +364,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3001
+      - STORAGE_DIR=/app/apps/api/storage
       - MSX_EDITION=ce
       - TRUST_PROXY=true
       - PUBLIC_URL=${PUBLIC_URL:-http://localhost:3000}
@@ -405,7 +424,7 @@ services:
     restart: unless-stopped
 
   cli:
-    image: ghcr.io/modelscript/cli-ee:latest
+    image: ghcr.io/modelscript/cli-ee:${IMAGE_TAG:-latest}
     profiles: ["cli"]
     build:
       context: .
@@ -416,7 +435,7 @@ services:
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
 
   cli-ce:
-    image: ghcr.io/modelscript/cli-ce:latest
+    image: ghcr.io/modelscript/cli-ce:${IMAGE_TAG:-latest}
     profiles: ["ce-cli"]
     build:
       context: .
@@ -454,6 +473,8 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=8080
+      - STORAGE_DIR=/app/apps/api/storage
+      - NODE_OPTIONS=${NODE_OPTIONS:---max-old-space-size=3072}
       - MSX_EDITION=${MSX_EDITION:-ee}
       - MSX_LICENSE_ENFORCE=${MSX_LICENSE_ENFORCE:-true}
       - MSX_LICENSE_KEY=${MSX_LICENSE_KEY:-}
@@ -507,10 +528,13 @@ services:
     restart: unless-stopped
 
   tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     profiles: ["tunnel", "federated-tunnel", "flagship-tunnel"]
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -527,7 +551,8 @@ services:
     networks:
       - frontend
     depends_on:
-      - caddy
+      caddy:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "cloudflared", "--version"]
       interval: 30s
@@ -535,10 +560,13 @@ services:
       retries: 3
 
   quick-tunnel:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:latest@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254
     profiles: ["quick-tunnel"]
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
     mem_limit: 256m
     cpus: "0.5"
     pids_limit: 256
@@ -552,7 +580,8 @@ services:
     networks:
       - frontend
     depends_on:
-      - caddy
+      caddy:
+        condition: service_healthy
 
 networks:
   frontend:

@@ -17,6 +17,7 @@
 import type { MemoryQueryRequest, MemoryQueryResponse, RelationalHypergraphRecord } from "@modelscript/runtime";
 import * as vscode from "vscode";
 import type { LanguageClient } from "vscode-languageclient/browser";
+import { getApiBaseUrl } from "../utils/config.js";
 import { getNonce } from "../utils/nonce.js";
 import { attachExtensionWebviewBridge } from "./shared/extension-lsp-bridge.js";
 
@@ -148,7 +149,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
   ) {
     const cfg = vscode.workspace.getConfiguration("modelscript.cloud");
     const configuredUrl = cfg.get<string>("apiUrl");
-    this._apiBaseUrl = (configuredUrl || "http://localhost:3001/api/v1").replace(/\/+$/, "");
+    this._apiBaseUrl = (configuredUrl || getApiBaseUrl()).replace(/\/+$/, "");
 
     this._state = {
       computeDialM: clampComputeDialM(initialState?.computeDialM ?? 16, 32),
@@ -332,7 +333,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src ${webview.cspSource} https: http: data: blob:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src ${webview.cspSource} 'nonce-${nonce}'; connect-src ${webview.cspSource} https: http: data: blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Dynamic-m Training Studio</title>
   <style>
@@ -341,7 +342,7 @@ export class TrainingStudioPanelProvider implements vscode.WebviewViewProvider, 
 </head>
 <body>
   <div id="root"></div>
-  <script nonce="${nonce}" src="${scriptUri}"></script>
+  <script type="module" nonce="${nonce}" src="${scriptUri}"></script>
 </body>
 </html>`;
   }

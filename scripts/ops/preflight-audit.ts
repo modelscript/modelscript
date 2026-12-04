@@ -162,30 +162,37 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
         message: `Unknown HPC_BACKEND '${hpcBackend}'. Expected one of: local, slurm, slurm-rest, pbs, kuberay, sidecar, remote.`,
       });
     } else if (!sandboxEnabled) {
+      const cloudSimEnabled =
+        process.env["FEATURE_FLAG_CAE_CLOUD_SOLVER"] === "true" ||
+        process.env["FEATURE_FLAG_MODELICA_SIMULATION"] === "true";
       checks.push({
         id: "SANDBOX_LOCAL_UNSANDBOXED",
         name: "Local HPC Sandbox Mode (HPC_SANDBOX_ENABLED)",
         category: "sandbox",
-        level: "P1",
+        level: cloudSimEnabled ? "P0" : "P1",
         passed: false,
         message: "HPC_BACKEND=local is running with HPC_SANDBOX_ENABLED=false (unsandboxed local execution).",
         detail:
           "Enable Bubblewrap sandboxing (HPC_SANDBOX_ENABLED=true) or configure a remote HPC_BACKEND (slurm/kuberay) for untrusted user code.",
       });
     } else {
+      const cloudSimEnabled =
+        process.env["FEATURE_FLAG_CAE_CLOUD_SOLVER"] === "true" ||
+        process.env["FEATURE_FLAG_MODELICA_SIMULATION"] === "true";
+      const containerSandboxLevel: AuditCheck["level"] = isContainer && !cloudSimEnabled ? "P1" : "P0";
       const bwrapPath = findExecutable("bwrap");
       if (!bwrapPath) {
         checks.push({
           id: "SANDBOX_BWRAP_INSTALLED",
           name: "Bubblewrap (bwrap) Binary Presence",
           category: "sandbox",
-          level: isContainer ? "P1" : "P0",
+          level: containerSandboxLevel,
           passed: false,
           message: isContainer
             ? "bwrap binary not found in unprivileged container with HPC_BACKEND=local."
             : "bwrap binary not found in PATH.",
           detail: isContainer
-            ? "Use a remote HPC_BACKEND (slurm, kuberay, remote) for containerized deployments, or run sandboxed worker hosts."
+            ? "Use HPC_BACKEND=sidecar (sim-runner) or a remote HPC_BACKEND (slurm, kuberay) for containerized deployments."
             : "Install bubblewrap (apt-get install -y bubblewrap) for rootless, unprivileged Linux sandboxing.",
         });
       } else {
@@ -204,7 +211,7 @@ export function runPreflightAudit(): { checks: AuditCheck[]; allPassed: boolean;
           id: "SANDBOX_BWRAP_UNSHARE_NET",
           name: "Bubblewrap Unprivileged User Namespaces & Network Isolation",
           category: "sandbox",
-          level: isContainer && !bwrapWorks ? "P1" : "P0",
+          level: isContainer && !bwrapWorks ? containerSandboxLevel : "P0",
           passed: bwrapWorks,
           message: bwrapWorks
             ? `Bubblewrap rootless isolation verified at ${bwrapPath}.`

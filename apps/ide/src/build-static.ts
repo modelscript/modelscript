@@ -14,6 +14,9 @@ const OUT_DIR = resolve(APP_ROOT, "dist", "static");
 const VSCODE_WEB_DIR = resolve(APP_ROOT, "vscode-web");
 const MODELSCRIPT_EXT_DIR = resolve(APP_ROOT, "dist", "extension");
 const GITHUB_FS_EXT_DIR = resolve(APP_ROOT, "github-fs");
+const STUDIO_BASE_PATH = (process.env["STUDIO_BASE_PATH"] ?? "").replace(/\/+$/, "");
+const STUDIO_AIRGAPPED = process.env["MODELSCRIPT_AIRGAPPED"] === "true" || process.env["STUDIO_AIRGAPPED"] === "true";
+const STUDIO_CNAME = (process.env["STUDIO_CNAME"] ?? "studio.modelscript.net").trim();
 
 if (!existsSync(VSCODE_WEB_DIR)) {
   console.error("VS Code Web not found. Run: npm run download-vscode");
@@ -122,6 +125,39 @@ for (const file of ["sundials.wasm", "sundials.js"]) {
   }
 }
 
+// Ensure standard library ZIPs & prebaked MSL icons are copied for static IDE builds
+const repoRootForAssets = resolve(__dirname, "..", "..", "..");
+for (const zipName of [
+  "ModelicaStandardLibrary_v4.1.0.zip",
+  "OpenIPSL_v3.1.0.zip",
+  "SysML-v2-Release-2026-03.zip",
+  "SPICE-Standard-1.0.0.zip",
+]) {
+  const destZip = join(serverDistDest, zipName);
+  if (!existsSync(destZip)) {
+    const zipSrc = [
+      join(MODELSCRIPT_EXT_DIR, "server", "dist", zipName),
+      resolve(repoRootForAssets, "scripts", zipName),
+    ].find(existsSync);
+    if (zipSrc) {
+      cpSync(zipSrc, destZip);
+      console.log(`  Copied ${zipName} to ${destZip}`);
+    }
+  }
+}
+const destMslIcons = join(serverDistDest, "msl-icons.json.gz");
+if (!existsSync(destMslIcons)) {
+  const iconsSrc = [
+    join(MODELSCRIPT_EXT_DIR, "server", "dist", "msl-icons.json.gz"),
+    resolve(repoRootForAssets, "packages", "lsp", "dist", "msl-icons.json.gz"),
+    resolve(repoRootForAssets, "packages", "lsp", "assets", "msl-icons.json.gz"),
+  ].find(existsSync);
+  if (iconsSrc) {
+    cpSync(iconsSrc, destMslIcons);
+    console.log(`  Copied msl-icons.json.gz to ${destMslIcons}`);
+  }
+}
+
 // 3. Copy GitHub FS extension
 console.log("  Copying GitHub FS extension...");
 cpSync(GITHUB_FS_EXT_DIR, join(OUT_DIR, "static", "extensions", "github-fs"), {
@@ -216,8 +252,8 @@ function renderStaticWorkbench(): string {
       query: "ref=main",
     },
     additionalBuiltinExtensions: [
-      { scheme: "##SCHEME##", authority: "##HOST##", path: "/static/devextensions" },
-      { scheme: "##SCHEME##", authority: "##HOST##", path: "/static/extensions/github-fs" },
+      { scheme: "##SCHEME##", authority: "##HOST##", path: `${STUDIO_BASE_PATH}/static/devextensions` },
+      { scheme: "##SCHEME##", authority: "##HOST##", path: `${STUDIO_BASE_PATH}/static/extensions/github-fs` },
     ],
     productConfiguration: {
       enableTelemetry: false,
@@ -230,8 +266,7 @@ function renderStaticWorkbench(): string {
         "GitHub.vscode-pull-request-github": [],
         "github.vscode-pull-request-github": [],
       },
-      extensionsGallery: galleryConfig,
-      extensionGallery: galleryConfig,
+      ...(STUDIO_AIRGAPPED ? {} : { extensionsGallery: galleryConfig, extensionGallery: galleryConfig }),
     },
     configurationDefaults: {
       "editor.codeLens": true,
@@ -240,6 +275,7 @@ function renderStaticWorkbench(): string {
       "security.workspace.trust.startupPrompt": "never",
       "security.workspace.trust.banner": "never",
       "files.associations": DEFAULT_FILES_ASSOCIATIONS,
+      ...(STUDIO_AIRGAPPED ? { "modelscript.network.airgapped": true } : {}),
     },
   };
 
@@ -249,8 +285,11 @@ function renderStaticWorkbench(): string {
   let mainScript: string;
   if (existsSync(esmMainPath)) {
     let mainJs = readFileSync(esmMainPath, "utf-8");
-    mainJs = mainJs.replace("./workbench.api", "/vscode-static/out/vs/workbench/workbench.web.main.internal.js");
-    mainScript = `<script src="/vscode-static/out/nls.messages.js"></script>\n<script type="module">${mainJs}</script>`;
+    mainJs = mainJs.replace(
+      "./workbench.api",
+      `${STUDIO_BASE_PATH}/vscode-static/out/vs/workbench/workbench.web.main.internal.js`,
+    );
+    mainScript = `<script src="${STUDIO_BASE_PATH}/vscode-static/out/nls.messages.js"></script>\n<script type="module">${mainJs}</script>`;
   } else {
     mainScript = `<script>document.body.textContent = 'Error: main.js not found';</script>`;
   }
@@ -260,7 +299,7 @@ function renderStaticWorkbench(): string {
       case "WORKBENCH_WEB_CONFIGURATION":
         return escapeJSON(config);
       case "WORKBENCH_WEB_BASE_URL":
-        return "/vscode-static";
+        return `${STUDIO_BASE_PATH}/vscode-static`;
       case "WORKBENCH_BUILTIN_EXTENSIONS":
         return escapeJSON([]);
       case "WORKBENCH_MAIN":
@@ -297,13 +336,31 @@ function renderStaticWorkbench(): string {
   var config = JSON.parse(el.getAttribute('data-settings'));
   var scheme = location.protocol.replace(':', '');
   var host = location.host;
+  var basePath = ${JSON.stringify(STUDIO_BASE_PATH)};
   config.additionalBuiltinExtensions = [
-    { scheme: scheme, authority: host, path: '/static/devextensions' },
-    { scheme: scheme, authority: host, path: '/static/extensions/github-fs' },
+    { scheme: scheme, authority: host, path: basePath + '/static/devextensions' },
+    { scheme: scheme, authority: host, path: basePath + '/static/extensions/github-fs' },
   ];
   config.configurationDefaults = config.configurationDefaults || {};
   config.configurationDefaults["editor.codeLens"] = true;
   config.configurationDefaults["files.associations"] = ${JSON.stringify(DEFAULT_FILES_ASSOCIATIONS)};
+  var activeMemfsTemplate = null;
+  function readCachedArtifactPayload(artId) {
+    try {
+      var raw =
+        sessionStorage.getItem('modelscript.artifact_' + artId) ||
+        localStorage.getItem('modelscript.artifact_' + artId) ||
+        localStorage.getItem('modelscript:ide:memfs:artifact-' + artId) ||
+        localStorage.getItem('modelscript:ide:memfs:' + artId) ||
+        sessionStorage.getItem('modelscript.artifact_scratch') ||
+        localStorage.getItem('modelscript.artifact_scratch');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) { /* ignore: storage unavailable or malformed cached artifact metadata */ }
+    return null;
+  }
   if (hash.startsWith('memfs')) {
     var rawSpec = hash.split(':')[1] || 'empty';
     var qIdx = rawSpec.indexOf('?');
@@ -311,6 +368,7 @@ function renderStaticWorkbench(): string {
     var query = qIdx !== -1 ? rawSpec.slice(qIdx + 1) : '';
     var templateParts = templateAndAnchor.split('&');
     var template = templateParts[0];
+    activeMemfsTemplate = template;
     var anchorParam = null;
     for (var i = 1; i < templateParts.length; i++) {
       if (templateParts[i].startsWith('anchor=')) {
@@ -323,17 +381,8 @@ function renderStaticWorkbench(): string {
     }
     if (template.startsWith('artifact-')) {
       var artId = template.slice(9);
-      var cachedTitle = null;
-      try {
-        var cached = sessionStorage.getItem('modelscript.artifact_' + artId) ||
-                     localStorage.getItem('modelscript.artifact_' + artId) ||
-                     sessionStorage.getItem('modelscript.artifact_scratch') ||
-                     localStorage.getItem('modelscript.artifact_scratch');
-        if (cached) {
-          var parsed = JSON.parse(cached);
-          if (parsed && parsed.title) cachedTitle = parsed.title;
-        }
-      } catch (e) { /* ignore: storage unavailable or malformed cached artifact metadata */ }
+      var parsed = readCachedArtifactPayload(artId);
+      var cachedTitle = parsed && parsed.title ? parsed.title : null;
       document.title = (cachedTitle || ('Artifact #' + artId)) + (anchorParam ? ' (' + anchorParam + ')' : '') + ' — Studio';
     } else if (template.startsWith('package-')) {
       document.title = 'Package ' + template.slice(8) + (anchorParam ? ' (' + anchorParam + ')' : '') + ' — Studio';
@@ -352,7 +401,7 @@ function renderStaticWorkbench(): string {
     config.folderUri = { scheme: 'github', authority: '', path: '/' + owner + '/' + repo, query: 'ref=' + ref };
   }
   
-  var endpoint = location.protocol + '//' + location.host + '/vscode-static';
+  var endpoint = location.protocol + '//' + location.host + basePath + '/vscode-static';
   config.productConfiguration = config.productConfiguration || {};
   config.productConfiguration.webEndpointUrlTemplate = endpoint;
   config.productConfiguration.webviewContentExternalBaseUrlTemplate = endpoint + '/out/vs/workbench/contrib/webview/browser/pre/';
@@ -436,6 +485,26 @@ function renderStaticWorkbench(): string {
       var bridgeChannel = new BroadcastChannel('modelscript:host-bridge');
       bridgeChannel.addEventListener('message', function(ev) {
         handleIncomingBridgeData(ev.data);
+        if (
+          ev.data &&
+          ev.data.type === 'MODELSCRIPT_IDE_HEARTBEAT' &&
+          activeMemfsTemplate &&
+          activeMemfsTemplate.startsWith('artifact-')
+        ) {
+          var artId = activeMemfsTemplate.slice(9);
+          var cachedArtifact = readCachedArtifactPayload(artId);
+          if (cachedArtifact && (cachedArtifact.files || cachedArtifact.viewConfig || cachedArtifact.viewType)) {
+            bridgeChannel.postMessage({
+              type: 'MODELSCRIPT_MOUNT_ARTIFACT',
+              artifactId: cachedArtifact.artifactId || cachedArtifact.id || activeMemfsTemplate,
+              title: cachedArtifact.title,
+              viewType: cachedArtifact.viewType,
+              viewConfig: cachedArtifact.viewConfig,
+              files: cachedArtifact.files,
+              primaryFile: cachedArtifact.primaryFile,
+            });
+          }
+        }
       });
       bridgeChannel.postMessage({ type: 'MODELSCRIPT_READY' });
     } catch (e) { /* ignore: BroadcastChannel unavailable in opaque/sandboxed origin */ }
@@ -465,8 +534,10 @@ writeFileSync(join(OUT_DIR, "index.html"), landingHtml);
 // 6. SPA fallback
 writeFileSync(join(OUT_DIR, "404.html"), landingHtml);
 
-// 7. CNAME for custom domain
-writeFileSync(join(OUT_DIR, "CNAME"), "modelscript.net/studio\n");
+// 7. CNAME for custom domain (bare hostname only; GitHub Pages rejects paths with '/')
+if (STUDIO_CNAME && !STUDIO_CNAME.includes("/")) {
+  writeFileSync(join(OUT_DIR, "CNAME"), `${STUDIO_CNAME}\n`);
+}
 
 // 8. Copy favicon from web
 const webFavicon = resolve(__dirname, "..", "..", "web", "public", "favicon.ico");

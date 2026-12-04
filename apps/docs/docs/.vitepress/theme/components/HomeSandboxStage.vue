@@ -23,7 +23,6 @@ const { editorUrl } = useWorkbenchUrls();
 const isCompact = ref(false);
 const mountLive = ref(false);
 const forcedLive = ref(false);
-const hasInteracted = ref(false);
 
 let media: MediaQueryList | undefined;
 
@@ -101,9 +100,9 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Live workbench (wide viewports, or when the visitor opts in) -->
-    <div class="sbs-live" @pointerdown.capture="hasInteracted = true">
+    <div class="sbs-live">
       <div v-if="!forcedLive" class="ms-container sbs-try-anchor" aria-hidden="true">
-        <div class="sbs-try-cta" :class="{ 'is-hidden': hasInteracted }">
+        <div class="sbs-try-cta">
           <span class="sbs-try-text">
             Try me live<br />
             right here!
@@ -329,7 +328,7 @@ onBeforeUnmount(() => {
   position: relative;
   height: 0;
   pointer-events: none;
-  z-index: 4;
+  z-index: 25;
 }
 
 .sbs-try-cta {
@@ -343,14 +342,6 @@ onBeforeUnmount(() => {
   opacity: 0.85;
   pointer-events: none;
   user-select: none;
-  transition:
-    opacity 0.25s ease,
-    transform 0.25s ease;
-}
-
-.sbs-try-cta.is-hidden {
-  opacity: 0;
-  transform: translateY(4px);
 }
 
 .sbs-try-text {

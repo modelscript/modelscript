@@ -4,7 +4,9 @@
 [![Open VSX](https://img.shields.io/open-vsx/v/modelscript/modelscript?label=Open%20VSX&logo=eclipseide)](https://open-vsx.org/extension/modelscript/modelscript)
 [![Website](https://img.shields.io/badge/docs-modelscript.org-blue)](https://modelscript.org)
 
-**ModelScript** is a WebAssembly-powered, polyglot systems engineering, physics simulation, CAD/CAE, and formal verification IDE for **VS Code Desktop** and **VS Code for the Web**. It provides native incremental parsing, semantic diagnostics, interactive 2D/3D schematics, numerical solvers, and a unified digital thread across **170+ engineering languages and scientific formats** — out of the box, with zero external compiler setup required.
+**ModelScript** is a WebAssembly-powered, polyglot systems engineering, physics simulation, CAD/CAE, and formal verification IDE for **VS Code Desktop** and **VS Code for the Web**. It provides native incremental parsing, semantic diagnostics, interactive 2D/3D schematics, numerical solvers, and a unified digital thread across **170+ engineering languages and scientific formats** — with zero external compiler setup required.
+
+> **Marketplace Slim vs. Full Offline VSIX:** The standard Marketplace release bundles the core Modelica and SysML v2 WebAssembly parsers offline and downloads additional language-specific WebAssembly parsers and standard libraries on demand from `https://modelscript.net` (verified via SHA-256) and caches them locally. For completely air-gapped or offline environments, download the full offline `-full.vsix` bundle from [GitHub Releases](https://github.com/modelscript/modelscript/releases) (or enable `modelscript.network.airgapped`).
 
 ---
 

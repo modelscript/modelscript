@@ -147,9 +147,14 @@ const GROUP_TITLES: Record<string, string> = {
 const props = withDefaults(
   defineProps<{
     hero?: boolean;
+    initialLanguage?: string;
+    initialExample?: LanguageExampleEntry;
+    embedded?: boolean;
   }>(),
   {
     hero: false,
+    initialLanguage: "modelica",
+    embedded: false,
   },
 );
 
@@ -246,206 +251,354 @@ const DEFAULT_MODELICA_EXAMPLE: LanguageExampleEntry = {
   slug: "modelica",
   ext: ".mo",
   filename: "RoboticArmMultiBody.mo",
-  viewLabel: "MSL MultiBody Robotic Arm & Live 3D Animation",
-  code: `model RoboticArmMultiBody "2-DOF articulated robotic arm with MSL servo drives and live 3D MultiBody visualizers"
+  viewLabel: "MSL 3-DOF Robotic Packing Cell & Live 3D Animation",
+  code: `model RoboticArmMultiBody "3-DOF articulated robotic arm picking soda cans from a conveyor into a packing box"
   import SI = Modelica.Units.SI;
 
-  parameter SI.Length H_base = 0.35 "Pedestal height above floor [m]";
-  parameter SI.Length L1 = 0.55 "Upper arm link length [m]";
-  parameter SI.Length L2 = 0.45 "Forearm link length [m]";
-  parameter SI.Inertia J1 = 0.15 "Shoulder joint inertia [kg.m2]";
-  parameter SI.Inertia J2 = 0.06 "Elbow joint inertia [kg.m2]";
+  parameter Real H_base = 0.35 "Pedestal height above floor [m]";
+  parameter Real L1 = 0.55 "Upper arm link length [m]";
+  parameter Real L2 = 0.45 "Forearm link length [m]";
+  parameter Real L_tcp = 0.16 "Wrist-to-gripper-jaw reach [m]";
+  parameter SI.Inertia J0 = 0.16 "Base slew yaw inertia [kg.m2]";
+  parameter SI.Inertia J1 = 0.14 "Shoulder joint inertia [kg.m2]";
+  parameter SI.Inertia J2 = 0.08 "Elbow joint inertia [kg.m2]";
+  constant Real pi = 3.141592653589793 "Ratio of circumference to diameter";
 
-  Modelica.Blocks.Sources.Sine shoulderCmd(
-    amplitude = 0.48,
-    f = 0.25,
-    offset = 1.30) "Shoulder pick-and-place sweep [rad]"
-    annotation(Placement(transformation(extent={{-145,30},{-125,50}})));
+  Real tau(start = 0.0) "Local 2-second pick-and-place cycle time [s]";
+  Real q0Box(start = 1.401) "Target box slot yaw angle [rad]";
+  Real tcpX(start = 0.709) "Gripper jaw center X [m]";
+  Real tcpY(start = 0.969) "Gripper jaw center Y [m]";
+  Real tcpZ(start = 0.0) "Gripper jaw center Z [m]";
+  Real beltAdvance1(start = 0.0) "Conveyor feed advance for wave 1 [m]";
+  Real beltAdvance2(start = 0.0) "Conveyor feed advance for wave 2 [m]";
+  Real can1X(start = 0.65) "Can 1 X position [m]";
+  Real can1Y(start = 0.28) "Can 1 Y position [m]";
+  Real can1Z(start = 0.0) "Can 1 Z position [m]";
+  Real can2X(start = 0.65) "Can 2 X position [m]";
+  Real can2Y(start = 0.28) "Can 2 Y position [m]";
+  Real can2Z(start = -0.32) "Can 2 Z position [m]";
+  Real can3X(start = 0.65) "Can 3 X position [m]";
+  Real can3Y(start = 0.28) "Can 3 Y position [m]";
+  Real can3Z(start = -0.64) "Can 3 Z position [m]";
 
-  Modelica.Blocks.Sources.Sine elbowCmd(
-    amplitude = 0.55,
-    f = 0.25,
-    offset = -1.05,
-    phase = -1.2) "Elbow reach-and-fold profile [rad]"
-    annotation(Placement(transformation(extent={{-145,-50},{-125,-30}})));
+  Modelica.Blocks.Sources.RealExpression yawCmd(
+    y = if tau < 0.70 then 0.0
+        elseif tau < 1.15 then q0Box * 0.5 * (1.0 - cos(pi * (tau - 0.70) / 0.45))
+        elseif tau < 1.75 then q0Box
+        else q0Box * 0.5 * (1.0 + cos(pi * (tau - 1.75) / 0.25))) "Base slew pick-to-box yaw target [rad]"
+    annotation(Placement(transformation(extent={{-160,65},{-140,85}})));
 
-  Modelica.Blocks.Continuous.LimPID shoulderPid(
-    controllerType = Modelica.Blocks.Types.SimpleController.PID,
-    k = 12.0,
-    Ti = 0.6,
-    Td = 0.08,
-    yMax = 20.0,
-    yMin = -20.0) "Shoulder servo controller"
-    annotation(Placement(transformation(extent={{-100,30},{-80,50}})));
+  Modelica.Blocks.Sources.RealExpression shoulderCmd(
+    y = if tau < 0.30 then 1.38 - 0.31 * 0.5 * (1.0 - cos(pi * tau / 0.30))
+        elseif tau < 0.45 then 1.07
+        elseif tau < 0.70 then 1.07 + 0.31 * 0.5 * (1.0 - cos(pi * (tau - 0.45) / 0.25))
+        elseif tau < 1.15 then 1.38
+        elseif tau < 1.40 then 1.38 - 0.43 * 0.5 * (1.0 - cos(pi * (tau - 1.15) / 0.25))
+        elseif tau < 1.55 then 0.95
+        elseif tau < 1.75 then 0.95 + 0.43 * 0.5 * (1.0 - cos(pi * (tau - 1.55) / 0.20))
+        else 1.38) "Shoulder pitch pick-and-place profile [rad]"
+    annotation(Placement(transformation(extent={{-160,-10},{-140,10}})));
 
-  Modelica.Blocks.Continuous.LimPID elbowPid(
-    controllerType = Modelica.Blocks.Types.SimpleController.PID,
-    k = 8.0,
-    Ti = 0.5,
-    Td = 0.05,
-    yMax = 12.0,
-    yMin = -12.0) "Elbow servo controller"
-    annotation(Placement(transformation(extent={{-100,-50},{-80,-30}})));
+  Modelica.Blocks.Sources.RealExpression elbowCmd(
+    y = if tau < 0.30 then -1.25 - 0.66 * 0.5 * (1.0 - cos(pi * tau / 0.30))
+        elseif tau < 0.45 then -1.91
+        elseif tau < 0.70 then -1.91 + 0.66 * 0.5 * (1.0 - cos(pi * (tau - 0.45) / 0.25))
+        elseif tau < 1.15 then -1.25
+        elseif tau < 1.40 then -1.25 - 0.64 * 0.5 * (1.0 - cos(pi * (tau - 1.15) / 0.25))
+        elseif tau < 1.55 then -1.89
+        elseif tau < 1.75 then -1.89 + 0.64 * 0.5 * (1.0 - cos(pi * (tau - 1.55) / 0.20))
+        else -1.25) "Elbow pitch reach-and-fold profile [rad]"
+    annotation(Placement(transformation(extent={{-160,-85},{-140,-65}})));
 
+  Modelica.Blocks.Math.Feedback yawFb "Base slew error junction"
+    annotation(Placement(transformation(extent={{-124,67},{-108,83}})));
+  Modelica.Blocks.Math.Feedback shoulderFb "Shoulder pitch error junction"
+    annotation(Placement(transformation(extent={{-124,-8},{-108,8}})));
+  Modelica.Blocks.Math.Feedback elbowFb "Elbow pitch error junction"
+    annotation(Placement(transformation(extent={{-124,-83},{-108,-67}})));
+
+  Modelica.Blocks.Continuous.PID yawPid(
+    k = 32.0,
+    Ti = 0.45,
+    Td = 0.14,
+    Nd = 4.0) "Base yaw servo controller"
+    annotation(Placement(transformation(extent={{-95,65},{-75,85}})));
+
+  Modelica.Blocks.Continuous.PID shoulderPid(
+    k = 28.0,
+    Ti = 0.45,
+    Td = 0.12,
+    Nd = 4.0) "Shoulder servo controller"
+    annotation(Placement(transformation(extent={{-95,-10},{-75,10}})));
+
+  Modelica.Blocks.Continuous.PID elbowPid(
+    k = 14.0,
+    Ti = 0.45,
+    Td = 0.10,
+    Nd = 3.5) "Elbow servo controller"
+    annotation(Placement(transformation(extent={{-95,-85},{-75,-65}})));
+
+  Modelica.Mechanics.Rotational.Sources.Torque yawDrive "Base slew motor torque"
+    annotation(Placement(transformation(extent={{-50,65},{-30,85}})));
   Modelica.Mechanics.Rotational.Sources.Torque shoulderDrive "Shoulder actuator torque"
-    annotation(Placement(transformation(extent={{-50,30},{-30,50}})));
-
+    annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
   Modelica.Mechanics.Rotational.Sources.Torque elbowDrive "Elbow actuator torque"
-    annotation(Placement(transformation(extent={{-50,-50},{-30,-30}})));
+    annotation(Placement(transformation(extent={{-50,-85},{-30,-65}})));
+
+  Modelica.Mechanics.Rotational.Components.Inertia yawJoint(
+    J = J0,
+    phi(start = 0.0, fixed = true),
+    w(start = 0.0, fixed = true)) "Base slew rotary inertia"
+    annotation(Placement(transformation(extent={{0,65},{20,85}})));
+  Modelica.Mechanics.Rotational.Components.Damper yawDamper(d = 0.9) "Slew bearing damping"
+    annotation(Placement(transformation(extent={{0,96},{20,114}})));
+  Modelica.Mechanics.Rotational.Components.Fixed yawMount "Base pedestal stator"
+    annotation(Placement(transformation(extent={{45,96},{65,114}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor yawEnc "Base yaw encoder"
+    annotation(Placement(transformation(extent={{50,65},{70,85}})));
 
   Modelica.Mechanics.Rotational.Components.Inertia shoulderJoint(
     J = J1,
-    phi(start = 1.30, fixed = true),
+    phi(start = 1.38, fixed = true),
     w(start = 0.0, fixed = true)) "Shoulder joint inertia"
-    annotation(Placement(transformation(extent={{0,30},{20,50}})));
-
+    annotation(Placement(transformation(extent={{0,-10},{20,10}})));
   Modelica.Mechanics.Rotational.Components.Damper shoulderDamper(d = 0.85) "Shoulder viscous damping"
-    annotation(Placement(transformation(extent={{0,70},{20,90}})));
-
+    annotation(Placement(transformation(extent={{0,21},{20,39}})));
   Modelica.Mechanics.Rotational.Components.Fixed shoulderMount "Shoulder stator housing"
-    annotation(Placement(transformation(extent={{45,70},{65,90}})));
+    annotation(Placement(transformation(extent={{45,21},{65,39}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
+    annotation(Placement(transformation(extent={{50,-10},{70,10}})));
 
   Modelica.Mechanics.Rotational.Components.Inertia elbowJoint(
     J = J2,
-    phi(start = -1.05, fixed = true),
+    phi(start = -1.25, fixed = true),
     w(start = 0.0, fixed = true)) "Elbow joint inertia"
-    annotation(Placement(transformation(extent={{0,-50},{20,-30}})));
-
-  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.35) "Elbow viscous damping"
-    annotation(Placement(transformation(extent={{0,-90},{20,-70}})));
-
+    annotation(Placement(transformation(extent={{0,-85},{20,-65}})));
+  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.65) "Elbow viscous damping"
+    annotation(Placement(transformation(extent={{0,-54},{20,-36}})));
   Modelica.Mechanics.Rotational.Components.Fixed elbowMount "Elbow housing reference"
-    annotation(Placement(transformation(extent={{45,-90},{65,-70}})));
-
-  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
-    annotation(Placement(transformation(extent={{50,30},{70,50}})));
-
+    annotation(Placement(transformation(extent={{45,-54},{65,-36}})));
   Modelica.Mechanics.Rotational.Sensors.AngleSensor elbowEnc "Elbow encoder"
-    annotation(Placement(transformation(extent={{50,-50},{70,-30}})));
+    annotation(Placement(transformation(extent={{50,-85},{70,-65}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape basePedestal(
-    shapeType = "cylinder",
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape baseFlange(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/base_flange.obj",
     r = {0.0, 0.0, 0.0},
     lengthDirection = {0, 1, 0},
     widthDirection = {1, 0, 0},
-    length = H_base,
-    width = 0.22,
-    height = 0.22,
-    color = {72, 85, 105}) "Robot base pedestal"
-    annotation(Placement(transformation(extent={{110,70},{130,90}})));
+    length = H_base, width = H_base, height = H_base,
+    color = {220, 62, 6}) "Bolted floor mounting flange"
+    annotation(Placement(transformation(extent={{104,86},{122,104}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderHub(
-    shapeType = "cylinder",
-    r = {0.0, H_base, -0.055},
-    lengthDirection = {0, 0, 1},
-    widthDirection = {1, 0, 0},
-    length = 0.11,
-    width = 0.12,
-    height = 0.12,
-    color = {215, 222, 232}) "Shoulder revolute hub"
-    annotation(Placement(transformation(extent={{110,35},{130,55}})));
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape slewRing(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/slew_ring.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {cos(yawJoint.phi), 0.0, sin(yawJoint.phi)},
+    length = H_base, width = H_base, height = H_base,
+    color = {20, 22, 26}) "Slew bearing collar & servo motor"
+    annotation(Placement(transformation(extent={{104,56},{122,74}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderTurret(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/shoulder_turret.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {cos(yawJoint.phi), 0.0, sin(yawJoint.phi)},
+    length = H_base, width = H_base, height = H_base,
+    color = {220, 62, 6}) "Rotating shoulder turret housing"
+    annotation(Placement(transformation(extent={{104,26},{122,44}})));
 
   Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape upperArm(
-    shapeType = "box",
+    shapeType = "modelica://ModelScript/Resources/RobotArm/upper_arm.obj",
     r = {0.0, H_base, 0.0},
-    lengthDirection = {cos(shoulderJoint.phi), sin(shoulderJoint.phi), 0.0},
-    widthDirection = {-sin(shoulderJoint.phi), cos(shoulderJoint.phi), 0.0},
-    length = L1,
-    width = 0.075,
-    height = 0.065,
-    color = {38, 128, 235}) "Upper arm link"
-    annotation(Placement(transformation(extent={{110,0},{130,20}})));
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi), sin(shoulderJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi), cos(shoulderJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi)},
+    length = L1, width = L1, height = L1,
+    color = {220, 62, 6}) "Sculpted upper arm casting"
+    annotation(Placement(transformation(extent={{104,-4},{122,14}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowHub(
-    shapeType = "cylinder",
-    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), -0.045},
-    lengthDirection = {0, 0, 1},
-    widthDirection = {1, 0, 0},
-    length = 0.09,
-    width = 0.10,
-    height = 0.10,
-    color = {215, 222, 232}) "Elbow revolute hub"
-    annotation(Placement(transformation(extent={{110,-35},{130,-15}})));
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowMotor(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/elbow_motor.obj",
+    r = {L1 * cos(shoulderJoint.phi) * cos(yawJoint.phi), H_base + L1 * sin(shoulderJoint.phi), L1 * cos(shoulderJoint.phi) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi), sin(shoulderJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi), cos(shoulderJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi)},
+    length = L2, width = L2, height = L2,
+    color = {20, 22, 26}) "Elbow servo drive & seal cap"
+    annotation(Placement(transformation(extent={{104,-34},{122,-16}})));
 
   Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape forearm(
-    shapeType = "box",
-    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), 0.0},
-    lengthDirection = {cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), 0.0},
-    widthDirection = {-sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), 0.0},
-    length = L2,
-    width = 0.06,
-    height = 0.055,
-    color = {240, 118, 42}) "Forearm link"
-    annotation(Placement(transformation(extent={{110,-70},{130,-50}})));
+    shapeType = "modelica://ModelScript/Resources/RobotArm/forearm.obj",
+    r = {L1 * cos(shoulderJoint.phi) * cos(yawJoint.phi), H_base + L1 * sin(shoulderJoint.phi), L1 * cos(shoulderJoint.phi) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi)},
+    length = L2, width = L2, height = L2,
+    color = {220, 62, 6}) "Forearm & wrist actuator housing"
+    annotation(Placement(transformation(extent={{104,-64},{122,-46}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape endEffector(
-    shapeType = "sphere",
-    r = {L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi),
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape gripper(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/gripper.obj",
+    r = {(L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi)) * cos(yawJoint.phi),
          H_base + L1 * sin(shoulderJoint.phi) + L2 * sin(shoulderJoint.phi + elbowJoint.phi),
-         0.0},
-    r_shape = {-0.05, 0.0, 0.0},
-    lengthDirection = {1, 0, 0},
-    widthDirection = {0, 1, 0},
-    length = 0.10,
-    width = 0.10,
-    height = 0.10,
-    color = {34, 197, 94}) "End-effector payload"
-    annotation(Placement(transformation(extent={{110,-105},{130,-85}})));
+         (L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi)) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi)},
+    length = 0.20, width = 0.20, height = 0.20,
+    color = {20, 22, 26}) "Parallel jaw end-effector gripper"
+    annotation(Placement(transformation(extent={{104,-94},{122,-76}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape conveyorFrame(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor.obj",
+    r = {0.65, 0.0, 0.0},
+    lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {175, 182, 192}) "Soda line extruded conveyor frame"
+    annotation(Placement(transformation(extent={{136,86},{154,104}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape conveyorBelt(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor_belt.obj",
+    r = {0.65, 0.0, 0.0},
+    lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {32, 36, 42}) "Conveyor belt deck"
+    annotation(Placement(transformation(extent={{136,56},{154,74}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape packingStand(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/packing_stand.obj",
+    r = {0.0, 0.0, 0.65},
+    lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {44, 50, 58}) "Packing carton station table"
+    annotation(Placement(transformation(extent={{136,26},{154,44}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape packingBox(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/packing_box.obj",
+    r = {0.0, 0.0, 0.65},
+    lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {194, 152, 102}) "Open-top corrugated packing box"
+    annotation(Placement(transformation(extent={{136,-4},{154,14}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan1(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can1X, can1Y, can1Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 1 (slot +X)"
+    annotation(Placement(transformation(extent={{136,-34},{154,-16}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan2(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can2X, can2Y, can2Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 2 (center slot)"
+    annotation(Placement(transformation(extent={{136,-64},{154,-46}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan3(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can3X, can3Y, can3Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 3 (slot -X)"
+    annotation(Placement(transformation(extent={{136,-94},{154,-76}})));
 
 equation
-  connect(shoulderCmd.y, shoulderPid.u_s)
-    annotation(Line(points={{-124,40},{-102,40}}, color={0,0,127}));
-  connect(shoulderEnc.phi, shoulderPid.u_m)
-    annotation(Line(points={{71,40},{85,40},{85,12},{-90,12},{-90,28}}, color={0,0,127}));
-  connect(shoulderPid.y, shoulderDrive.tau)
-    annotation(Line(points={{-79,40},{-52,40}}, color={0,0,127}));
-  connect(shoulderDrive.flange, shoulderJoint.flange_a)
-    annotation(Line(points={{-30,40},{0,40}}, color={0,0,0}));
-  connect(shoulderJoint.flange_b, shoulderEnc.flange)
-    annotation(Line(points={{20,40},{50,40}}, color={0,0,0}));
-  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
-    annotation(Line(points={{0,40},{-10,40},{-10,80},{0,80}}, color={0,0,0}));
-  connect(shoulderDamper.flange_b, shoulderMount.flange)
-    annotation(Line(points={{20,80},{45,80}}, color={0,0,0}));
+  tau = if time < 2.0 then time elseif time < 4.0 then time - 2.0 else time - 4.0;
+  q0Box = if time < 2.0 then 1.401 elseif time < 4.0 then 1.571 else 1.741;
 
-  connect(elbowCmd.y, elbowPid.u_s)
-    annotation(Line(points={{-124,-40},{-102,-40}}, color={0,0,127}));
-  connect(elbowEnc.phi, elbowPid.u_m)
-    annotation(Line(points={{71,-40},{85,-40},{85,-108},{-90,-108},{-90,-52}}, color={0,0,127}));
+  tcpX = (L1 * cos(shoulderJoint.phi) + (L2 + L_tcp) * cos(shoulderJoint.phi + elbowJoint.phi)) * cos(yawJoint.phi);
+  tcpY = H_base + L1 * sin(shoulderJoint.phi) + (L2 + L_tcp) * sin(shoulderJoint.phi + elbowJoint.phi);
+  tcpZ = (L1 * cos(shoulderJoint.phi) + (L2 + L_tcp) * cos(shoulderJoint.phi + elbowJoint.phi)) * sin(yawJoint.phi);
+
+  beltAdvance1 = if time < 0.55 then 0.0 elseif time < 1.85 then 0.32 * 0.5 * (1.0 - cos(pi * (time - 0.55) / 1.30)) else 0.32;
+  beltAdvance2 = if time < 2.55 then 0.0 elseif time < 3.85 then 0.32 * 0.5 * (1.0 - cos(pi * (time - 2.55) / 1.30)) else 0.32;
+
+  can1X = if time < 0.35 then 0.65 elseif time < 1.45 then tcpX else 0.11;
+  can1Y = if time < 0.35 then 0.28 elseif time < 1.45 then tcpY - 0.07 else 0.20;
+  can1Z = if time < 0.35 then 0.00 elseif time < 1.45 then tcpZ else 0.64;
+
+  can2X = if time < 2.35 then 0.65 elseif time < 3.45 then tcpX else 0.00;
+  can2Y = if time < 2.35 then 0.28 elseif time < 3.45 then tcpY - 0.07 else 0.20;
+  can2Z = if time < 2.35 then -0.32 + beltAdvance1 elseif time < 3.45 then tcpZ else 0.65;
+
+  can3X = if time < 4.35 then 0.65 elseif time < 5.45 then tcpX else -0.11;
+  can3Y = if time < 4.35 then 0.28 elseif time < 5.45 then tcpY - 0.07 else 0.20;
+  can3Z = if time < 4.35 then -0.64 + beltAdvance1 + beltAdvance2 elseif time < 5.45 then tcpZ else 0.64;
+
+  connect(yawCmd.y, yawFb.u1)
+    annotation(Line(points={{-139,75},{-125,75}}, color={0,0,127}));
+  connect(yawEnc.phi, yawFb.u2)
+    annotation(Line(points={{71,75},{84,75},{84,48},{-116,48},{-116,66}}, color={0,0,127}));
+  connect(yawFb.y, yawPid.u)
+    annotation(Line(points={{-107,75},{-96,75}}, color={0,0,127}));
+  connect(yawPid.y, yawDrive.tau)
+    annotation(Line(points={{-74,75},{-52,75}}, color={0,0,127}));
+  connect(yawDrive.flange, yawJoint.flange_a)
+    annotation(Line(points={{-30,75},{0,75}}, color={0,0,0}));
+  connect(yawJoint.flange_b, yawEnc.flange)
+    annotation(Line(points={{20,75},{50,75}}, color={0,0,0}));
+  connect(yawJoint.flange_a, yawDamper.flange_a)
+    annotation(Line(points={{0,75},{-10,75},{-10,105},{0,105}}, color={0,0,0}));
+  connect(yawDamper.flange_b, yawMount.flange)
+    annotation(Line(points={{20,105},{45,105}}, color={0,0,0}));
+
+  connect(shoulderCmd.y, shoulderFb.u1)
+    annotation(Line(points={{-139,0},{-125,0}}, color={0,0,127}));
+  connect(shoulderEnc.phi, shoulderFb.u2)
+    annotation(Line(points={{71,0},{84,0},{84,-27},{-116,-27},{-116,-9}}, color={0,0,127}));
+  connect(shoulderFb.y, shoulderPid.u)
+    annotation(Line(points={{-107,0},{-96,0}}, color={0,0,127}));
+  connect(shoulderPid.y, shoulderDrive.tau)
+    annotation(Line(points={{-74,0},{-52,0}}, color={0,0,127}));
+  connect(shoulderDrive.flange, shoulderJoint.flange_a)
+    annotation(Line(points={{-30,0},{0,0}}, color={0,0,0}));
+  connect(shoulderJoint.flange_b, shoulderEnc.flange)
+    annotation(Line(points={{20,0},{50,0}}, color={0,0,0}));
+  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
+    annotation(Line(points={{0,0},{-10,0},{-10,30},{0,30}}, color={0,0,0}));
+  connect(shoulderDamper.flange_b, shoulderMount.flange)
+    annotation(Line(points={{20,30},{45,30}}, color={0,0,0}));
+
+  connect(elbowCmd.y, elbowFb.u1)
+    annotation(Line(points={{-139,-75},{-125,-75}}, color={0,0,127}));
+  connect(elbowEnc.phi, elbowFb.u2)
+    annotation(Line(points={{71,-75},{84,-75},{84,-102},{-116,-102},{-116,-84}}, color={0,0,127}));
+  connect(elbowFb.y, elbowPid.u)
+    annotation(Line(points={{-107,-75},{-96,-75}}, color={0,0,127}));
   connect(elbowPid.y, elbowDrive.tau)
-    annotation(Line(points={{-79,-40},{-52,-40}}, color={0,0,127}));
+    annotation(Line(points={{-74,-75},{-52,-75}}, color={0,0,127}));
   connect(elbowDrive.flange, elbowJoint.flange_a)
-    annotation(Line(points={{-30,-40},{0,-40}}, color={0,0,0}));
+    annotation(Line(points={{-30,-75},{0,-75}}, color={0,0,0}));
   connect(elbowJoint.flange_b, elbowEnc.flange)
-    annotation(Line(points={{20,-40},{50,-40}}, color={0,0,0}));
+    annotation(Line(points={{20,-75},{50,-75}}, color={0,0,0}));
   connect(elbowJoint.flange_a, elbowDamper.flange_a)
-    annotation(Line(points={{0,-40},{-10,-40},{-10,-80},{0,-80}}, color={0,0,0}));
+    annotation(Line(points={{0,-75},{-10,-75},{-10,-45},{0,-45}}, color={0,0,0}));
   connect(elbowDamper.flange_b, elbowMount.flange)
-    annotation(Line(points={{20,-80},{45,-80}}, color={0,0,0}));
+    annotation(Line(points={{20,-45},{45,-45}}, color={0,0,0}));
 
   annotation(
-    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-160,-118},{148,105}})),
-    experiment(StartTime = 0.0, StopTime = 4.0, Interval = 0.02),
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-170,-116},{164,122}})),
+    experiment(StartTime = 0.0, StopTime = 6.0, Interval = 0.02),
     uses(Modelica(version = "4.1.0")));
 end RoboticArmMultiBody;`,
   companionFiles: [
     {
       filename: "README.md",
       langSlug: "markdown",
-      code: `# 2-DOF MultiBody Robotic Arm with Animated 3D Visualizers (MSL 4.1)
+      code: `# 3-DOF MultiBody Robotic Soda Packing Cell (MSL 4.1)
 
-Closed-loop 2-DOF articulated robotic arm combining Modelica Standard Library PID servo drives, rotational mechanics, and live-animated Modelica.Mechanics.MultiBody 3D visualizers.
+Closed-loop 3-DOF articulated robotic workcell combining 3-axis Modelica Standard Library PID servo drives (base yaw, shoulder pitch, elbow pitch), conveyor indexing, and live-animated 3D soda-can pick-and-place into a packing box.
 
 ## Workspace Files
 
-- \`RoboticArmMultiBody.mo\` — Primary Modelica model (MSL MultiBody Robotic Arm & Live 3D Animation)
+- \`RoboticArmMultiBody.mo\` — Primary Modelica model (MSL 3-DOF Robotic Packing Cell & Live 3D Animation)
 - \`README.md\` — Project overview and example documentation
 
 ## Language Overview
 
 - **Language:** Modelica (\`.mo\`)
 - **Role:** Acausal multi-domain physics
-- **Primary View:** MSL MultiBody Robotic Arm & Live 3D Animation
+- **Primary View:** MSL 3-DOF Robotic Packing Cell & Live 3D Animation
 `,
     },
   ],
@@ -467,7 +620,12 @@ function extractReadmeSidecars(companionFiles?: CompanionFileEntry[]): Record<st
   return out;
 }
 
-const examplesBySlug = shallowRef(new Map<string, LanguageExampleEntry>([["modelica", DEFAULT_MODELICA_EXAMPLE]]));
+const initialLangSlug = (props.initialLanguage || "modelica").trim() || "modelica";
+const initialExamplesMap = new Map<string, LanguageExampleEntry>([["modelica", DEFAULT_MODELICA_EXAMPLE]]);
+if (props.initialExample && props.initialExample.slug === initialLangSlug) {
+  initialExamplesMap.set(initialLangSlug, props.initialExample);
+}
+const examplesBySlug = shallowRef(initialExamplesMap);
 let examplesLoadPromise: Promise<void> | null = null;
 let allExamplesLoaded = false;
 
@@ -588,13 +746,46 @@ function posToOffset(txt: string, pos: { line: number; character: number }): num
   return off + Math.max(0, Math.min(pos.character, lines[targetLine]?.length ?? 0));
 }
 
-const tabs = ref<SandboxTab[]>([createTabForLang("modelica", 1)]);
-const activeTabId = ref<string>(tabs.value[0]!.id);
-const selectedLangSlug = ref<string>("modelica");
+function buildInitialTabsAndSidecars(slug: string): {
+  initialTabs: SandboxTab[];
+  initialSidecars: Record<string, string>;
+} {
+  const ex = examplesBySlug.value.get(slug);
+  if (!ex) {
+    return { initialTabs: [], initialSidecars: {} };
+  }
+  const primaryTab = createTabForLang(slug, 1);
+  const companionTabs: SandboxTab[] = [];
+  if (Array.isArray(ex.companionFiles)) {
+    for (const cf of ex.companionFiles) {
+      if (!isReadmeFilename(cf.filename)) {
+        companionTabs.push(
+          createTabForLang(cf.langSlug || slug, companionTabs.length + 2, cf.code, cf.filename, false),
+        );
+      }
+    }
+  }
+  return {
+    initialTabs: [primaryTab, ...companionTabs],
+    initialSidecars: extractReadmeSidecars(ex.companionFiles),
+  };
+}
+
+const initialSeed = buildInitialTabsAndSidecars(initialLangSlug);
+const initialTargetMeta =
+  initialSeed.initialTabs.length === 0
+    ? allLanguages.value.find((l) => l.slug === initialLangSlug) ?? null
+    : null;
+
+const tabs = ref<SandboxTab[]>(initialSeed.initialTabs);
+const activeTabId = ref<string>(tabs.value[0]?.id ?? "");
+const selectedLangSlug = ref<string>(initialLangSlug);
 const editorKey = ref(1);
 const eagerEditor = ref(false);
 const editorMounted = ref(false);
-const switchingLanguage = ref<{ name: string; slug: string; ext: string } | null>(null);
+const switchingLanguage = ref<{ name: string; slug: string; ext: string } | null>(
+  initialTargetMeta ? { name: initialTargetMeta.name, slug: initialTargetMeta.slug, ext: initialTargetMeta.ext } : null,
+);
 let languageSwitchSeq = 0;
 const emptyPlaceholderUrl = withBase("/sandbox-empty-placeholder.svg");
 
@@ -671,7 +862,9 @@ const updateMobileViewport = () => {
     isMobileViewport.value = window.innerWidth <= 768;
   }
 };
-const showLeftSidebar = ref(typeof window !== "undefined" ? window.innerWidth >= 768 : true);
+const showLeftSidebar = ref(
+  props.embedded ? false : (typeof window !== "undefined" ? window.innerWidth >= 768 : true),
+);
 const simulateTriggerCount = ref(0);
 const hasSimulatedCurrentModel = ref(false);
 const workerError = ref<string | null>(null);
@@ -680,6 +873,77 @@ const showProgressBar = ref(false);
 const verifyResult = ref<any>(null);
 const detectedHint = ref<(DetectedLanguageMatch & { targetName: string }) | null>(null);
 const faultBanner = ref<string | null>(null);
+
+const PROJECTION_TARGETS_BY_LANG: Record<string, string> = {
+  psse: "OpenIPSL 3.1.0",
+  cgmes: "OpenIPSL 3.1.0",
+  powerfactory: "OpenIPSL 3.1.0",
+};
+
+interface ParityMetricItem {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string;
+  traceKey?: string;
+  rmse: number;
+  nrmse: number;
+  maxAbsError: number;
+  passed: boolean;
+}
+
+interface ParitySeriesItem {
+  label: string;
+  nativeSignal: string;
+  modelicaSignal: string;
+  unit?: string;
+  traceKey?: string;
+  native: number[];
+  projected: number[];
+  residual: number[];
+}
+
+interface ParityResultPayload {
+  passed: boolean;
+  languageId: string;
+  targetName: string;
+  scope: "plant" | "full";
+  summary: {
+    overallRmse: number;
+    maxAbsError: number;
+    nativeMs: number;
+    projectedMs: number;
+    matchedSignals: number;
+    tolerance: number;
+  };
+  perSignalMetrics: ParityMetricItem[];
+  overlay: { t: number[]; series: ParitySeriesItem[] };
+  generatedModel: {
+    filename: string;
+    uri: string;
+    modelName: string;
+    source: string;
+    targetName: string;
+    traceMap?: Record<string, { startLine: number; endLine: number }>;
+  };
+  projectedError?: string;
+  nativeError?: string;
+}
+
+const parityRunning = ref(false);
+const parityResult = ref<ParityResultPayload | null>(null);
+const parityError = ref<string | null>(null);
+const parityScope = ref<"plant" | "full">("plant");
+const parityPanelOpen = ref(false);
+const parityShowResidual = ref(false);
+const paritySelectedSignalIdx = ref(0);
+const generatedMoDetached = ref(false);
+const generatedMoFileName = ref<string | null>(null);
+const generatedSourceFileName = ref<string | null>(null);
+const paritySelectedTrace = ref<{ label: string; startLine: number; endLine: number; snippet: string } | null>(null);
+const parityRevealRange = ref<{ startLine: number; endLine: number; seq: number } | undefined>(undefined);
+let parityRevealSeq = 0;
+
 const isDragActive = ref(false);
 const editorPaneRef = ref<HTMLElement | null>(null);
 let hasAutoFitted = false;
@@ -717,6 +981,88 @@ const activeFaultCatalog = computed<readonly FaultDefinition[]>(() =>
 const activeFaultCount = computed(() => activeTab.value?.activeFaultIds.length ?? 0);
 const activeTabModified = computed(() => isTabUserModified(activeTab.value));
 const isWorkspaceUserModified = computed(() => tabs.value.some((t) => isTabUserModified(t) || Boolean(t.isUserAdded)));
+
+const activeProjectionTarget = computed<string | undefined>(() =>
+  activeTab.value ? PROJECTION_TARGETS_BY_LANG[activeTab.value.langSlug] : undefined,
+);
+const isGeneratedMoTabActive = computed(
+  () => Boolean(activeTab.value && generatedMoFileName.value && activeTab.value.fileName === generatedMoFileName.value),
+);
+const canCrossVerify = computed(() =>
+  Boolean(activeProjectionTarget.value || (isGeneratedMoTabActive.value && generatedSourceFileName.value)),
+);
+const crossVerifyLabel = computed(() => {
+  if (activeProjectionTarget.value) return `Cross-Verify (${activeProjectionTarget.value.split(" ")[0]})`;
+  if (parityResult.value?.targetName) return `Cross-Verify (${parityResult.value.targetName.split(" ")[0]})`;
+  return "Cross-Verify (OpenIPSL)";
+});
+
+const activeParitySeries = computed<ParitySeriesItem | null>(() => {
+  const list = parityResult.value?.overlay?.series;
+  if (!list || list.length === 0) return null;
+  return list[paritySelectedSignalIdx.value] ?? list[0] ?? null;
+});
+
+const paritySvgData = computed(() => {
+  const t = parityResult.value?.overlay?.t ?? [];
+  const ser = activeParitySeries.value;
+  if (!ser || t.length < 2) return null;
+  const W = 520;
+  const H = 152;
+  const padL = 44;
+  const padR = 12;
+  const padT = 12;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const tMin = t[0]!;
+  const tMax = t[t.length - 1]!;
+  const tSpan = Math.max(1e-9, tMax - tMin);
+
+  const vals: number[] = [];
+  if (parityShowResidual.value) {
+    for (const v of ser.residual) if (Number.isFinite(v)) vals.push(v);
+  } else {
+    for (const v of ser.native) if (Number.isFinite(v)) vals.push(v);
+    for (const v of ser.projected) if (Number.isFinite(v)) vals.push(v);
+  }
+  if (vals.length === 0) return null;
+  let yMin = Math.min(...vals);
+  let yMax = Math.max(...vals);
+  if (Math.abs(yMax - yMin) < 1e-6) {
+    yMin -= 0.05;
+    yMax += 0.05;
+  } else {
+    const pad = (yMax - yMin) * 0.1;
+    yMin -= pad;
+    yMax += pad;
+  }
+  const ySpan = Math.max(1e-9, yMax - yMin);
+  const toX = (tv: number) => (padL + ((tv - tMin) / tSpan) * plotW).toFixed(1);
+  const toY = (yv: number) => (padT + (1 - (yv - yMin) / ySpan) * plotH).toFixed(1);
+
+  const buildPolyline = (arr: number[]) =>
+    arr
+      .map((yv, idx) => (Number.isFinite(yv) ? `${toX(t[idx]!)},${toY(yv)}` : null))
+      .filter((pt): pt is string => pt !== null)
+      .join(" ");
+
+  return {
+    W,
+    H,
+    padL,
+    padT,
+    plotW,
+    plotH,
+    tMin: tMin.toFixed(2),
+    tMax: tMax.toFixed(2),
+    yMin: yMin.toFixed(3),
+    yMax: yMax.toFixed(3),
+    nativePoints: buildPolyline(ser.native),
+    projectedPoints: buildPolyline(ser.projected),
+    residualPoints: buildPolyline(ser.residual),
+  };
+});
 
 type WorkbenchView = "diagram" | "code" | "simulation" | "3d" | "inspector" | "rlvr" | "slm" | "preview";
 
@@ -768,9 +1114,8 @@ function fallbackViewForActiveLang(): WorkbenchView {
   return "code";
 }
 
-const sidecarFiles = ref<Record<string, string>>(
-  extractReadmeSidecars(DEFAULT_MODELICA_EXAMPLE.companionFiles),
-);
+const sidecarFiles = ref<Record<string, string>>(initialSeed.initialSidecars);
+activeView.value = fallbackViewForActiveLang();
 
 const projectFilesMap = computed<Record<string, string>>(() => {
   const out: Record<string, string> = { ...sidecarFiles.value };
@@ -1646,8 +1991,26 @@ onMounted(() => {
     });
     tabsResizeObserver.observe(tabsStripRef.value);
   }
+  if (tabs.value.length === 0 && initialLangSlug) {
+    void performLanguageSwitch(initialLangSlug);
+  }
   void nextTick(updateTabsScrollIndicator);
 });
+
+watch(
+  [() => props.initialLanguage, () => props.initialExample],
+  ([nextSlug, nextEx]) => {
+    if (!props.embedded || !nextSlug) return;
+    if (nextEx && nextEx.slug === nextSlug) {
+      const nextMap = new Map(examplesBySlug.value);
+      nextMap.set(nextSlug, nextEx);
+      examplesBySlug.value = nextMap;
+    }
+    if (nextSlug !== selectedLangSlug.value || tabs.value.length === 0) {
+      void performLanguageSwitch(nextSlug);
+    }
+  },
+);
 
 onBeforeUnmount(() => {
   document.removeEventListener("mousedown", onDocumentPointerDown);
@@ -1667,7 +2030,7 @@ onBeforeUnmount(() => {
 });
 
 function scheduleHeroAutoFit(attempt = 0): void {
-  if (!props.hero || hasAutoFitted || hasUserInteractedWithCanvas || activeView.value !== "diagram") return;
+  if ((!props.hero && !props.embedded) || hasAutoFitted || hasUserInteractedWithCanvas || activeView.value !== "diagram") return;
   if (autoFitTimer) clearTimeout(autoFitTimer);
   autoFitTimer = setTimeout(() => {
     if (hasAutoFitted || hasUserInteractedWithCanvas || activeView.value !== "diagram") return;
@@ -1781,6 +2144,7 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     faultBanner.value = null;
     faultMenuOpen.value = false;
     hasSimulatedCurrentModel.value = false;
+    resetParityState();
     activeView.value = fallbackViewForActiveLang();
     await nextTick();
     didSwapLanguage = true;
@@ -1924,6 +2288,7 @@ async function applyTabFaults(tab: SandboxTab, nextFaultIds: string[]): Promise<
     tab.expectedFaultedCode = tab.originalCode;
     tab.code = tab.originalCode;
     faultBanner.value = null;
+    verifierDrawerOpen.value = false;
     hasSimulatedCurrentModel.value = false;
     await nextTick();
     if (seq !== faultMutationSeq) return;
@@ -1935,6 +2300,7 @@ async function applyTabFaults(tab: SandboxTab, nextFaultIds: string[]): Promise<
   tab.expectedFaultedCode = localRes.code;
   tab.code = localRes.code;
   faultBanner.value = localRes.label;
+  verifierDrawerOpen.value = true;
   hasSimulatedCurrentModel.value = false;
   activeView.value = "code";
 
@@ -2211,6 +2577,129 @@ async function revealDiagnosticLocation(entry: ScopedDiagnosticEntry): Promise<v
   activeView.value = "code";
 }
 
+function resetParityState(): void {
+  parityRunning.value = false;
+  parityResult.value = null;
+  parityError.value = null;
+  parityPanelOpen.value = false;
+  parityShowResidual.value = false;
+  paritySelectedSignalIdx.value = 0;
+  generatedMoDetached.value = false;
+  generatedMoFileName.value = null;
+  generatedSourceFileName.value = null;
+  paritySelectedTrace.value = null;
+  parityRevealRange.value = undefined;
+}
+
+async function runProjectionParity(overrideScope?: "plant" | "full"): Promise<void> {
+  if (!inBrowser || parityRunning.value || !activeTab.value) return;
+  if (overrideScope) {
+    parityScope.value = overrideScope;
+  }
+  const sourceTab =
+    isGeneratedMoTabActive.value && generatedSourceFileName.value
+      ? tabs.value.find((t) => t.fileName === generatedSourceFileName.value) ?? activeTab.value
+      : activeTab.value;
+  if (!sourceTab || !PROJECTION_TARGETS_BY_LANG[sourceTab.langSlug]) return;
+
+  generatedSourceFileName.value = sourceTab.fileName;
+  parityRunning.value = true;
+  parityError.value = null;
+  parityPanelOpen.value = true;
+  paritySelectedTrace.value = null;
+
+  try {
+    const mod = await loadDocsEditorModule();
+    const existingGenTab = generatedMoFileName.value
+      ? tabs.value.find((t) => t.fileName === generatedMoFileName.value)
+      : undefined;
+
+    const filesForLsp = tabs.value
+      .filter((t) => !generatedMoFileName.value || t.fileName !== generatedMoFileName.value)
+      .map((t) => ({ fileName: t.fileName, langSlug: t.langSlug, code: t.code }));
+
+    const res = (await mod.verifyProjectionParitySharedLsp(filesForLsp, sourceTab.fileName, {
+      lspBasePath: withBase("/lsp"),
+      scope: parityScope.value,
+      stopTime: 2.0,
+      interval: 0.02,
+      tolerance: 0.15,
+      customModelicaSource: generatedMoDetached.value && existingGenTab ? existingGenTab.code : undefined,
+      customModelName:
+        generatedMoDetached.value && parityResult.value?.generatedModel?.modelName
+          ? parityResult.value.generatedModel.modelName
+          : undefined,
+    })) as ParityResultPayload;
+
+    parityResult.value = res;
+    if (paritySelectedSignalIdx.value >= (res.overlay?.series?.length ?? 0)) {
+      paritySelectedSignalIdx.value = 0;
+    }
+
+    const genFilename = res.generatedModel?.filename;
+    const genSource = res.generatedModel?.source;
+    if (genFilename && genSource) {
+      generatedMoFileName.value = genFilename;
+      const targetTab = tabs.value.find((t) => t.fileName === genFilename);
+      if (!targetTab) {
+        const nextIdx = tabs.value.length + 1;
+        const created = createTabForLang("modelica", nextIdx, genSource, genFilename, true);
+        tabs.value = [...tabs.value, created];
+      } else if (!generatedMoDetached.value) {
+        targetTab.code = genSource;
+        targetTab.originalCode = genSource;
+        targetTab.expectedFaultedCode = genSource;
+      }
+    }
+  } catch (err: unknown) {
+    parityError.value = err instanceof Error ? err.message : String(err);
+  } finally {
+    parityRunning.value = false;
+  }
+}
+
+function inspectGeneratedModelica(): void {
+  if (!generatedMoFileName.value) return;
+  const genTab = tabs.value.find((t) => t.fileName === generatedMoFileName.value);
+  if (!genTab) return;
+  activeTabId.value = genTab.id;
+  activeView.value = "code";
+}
+
+function toggleGeneratedMoDetached(): void {
+  generatedMoDetached.value = !generatedMoDetached.value;
+}
+
+async function resyncGeneratedModelica(): Promise<void> {
+  generatedMoDetached.value = false;
+  await runProjectionParity();
+}
+
+function traceParitySignal(metric: ParityMetricItem, idx: number): void {
+  paritySelectedSignalIdx.value = idx;
+  if (!generatedMoFileName.value) return;
+  const genTab = tabs.value.find((t) => t.fileName === generatedMoFileName.value);
+  if (!genTab) return;
+  const span = metric.traceKey ? parityResult.value?.generatedModel?.traceMap?.[metric.traceKey] : undefined;
+  if (span) {
+    const lines = genTab.code.split("\n");
+    const snippet = lines.slice(Math.max(0, span.startLine - 1), span.endLine).join("\n");
+    paritySelectedTrace.value = {
+      label: metric.label,
+      startLine: span.startLine,
+      endLine: span.endLine,
+      snippet,
+    };
+    parityRevealRange.value = {
+      startLine: span.startLine,
+      endLine: span.endLine,
+      seq: ++parityRevealSeq,
+    };
+  }
+  activeTabId.value = genTab.id;
+  activeView.value = "code";
+}
+
 async function openInEditorWithState(): Promise<void> {
   if (tabs.value.length === 0) return;
   const activeIdx = Math.max(0, tabs.value.findIndex((t) => t.id === activeTab.value?.id));
@@ -2232,13 +2721,13 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
 <template>
   <section
-    :id="props.hero ? undefined : 'polyglot-sandbox'"
+    :id="props.hero || props.embedded ? undefined : 'polyglot-sandbox'"
     class="sandbox-section"
-    :class="{ 'sandbox-section--hero': props.hero }"
+    :class="{ 'sandbox-section--hero': props.hero, 'sandbox-section--embedded': props.embedded }"
     aria-label="In-browser polyglot verification playground"
   >
     <div class="sandbox-container">
-      <div class="sandbox-header" :class="{ 'sandbox-header--hero': props.hero }">
+      <div v-if="!props.embedded" class="sandbox-header" :class="{ 'sandbox-header--hero': props.hero }">
         <div v-if="props.hero" class="sandbox-hero-lead">
           <span class="sandbox-hero-pill">
             <span class="sandbox-hero-dot" aria-hidden="true" />
@@ -2580,6 +3069,27 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             </div>
 
             <button
+              v-if="canCrossVerify && activeView !== 'rlvr' && activeView !== 'slm'"
+              type="button"
+              class="sb-btn sb-btn-ghost sb-verifier-pill sb-parity-trigger"
+              :class="{
+                'is-open': parityPanelOpen,
+                'is-pass': parityResult?.passed === true,
+                'is-fail': parityResult?.passed === false,
+              }"
+              :disabled="parityRunning"
+              data-testid="sandbox-cross-verify-btn"
+              title="Project to OpenIPSL 3.1.0, simulate both engines in WASM, and compare trajectories"
+              @click="parityResult && !isGeneratedMoTabActive && parityPanelOpen ? (parityPanelOpen = false) : runProjectionParity()"
+            >
+              <span v-if="parityRunning">Cross-Verifying…</span>
+              <span v-else>{{ crossVerifyLabel }}</span>
+              <span v-if="parityResult && !parityRunning" class="sb-parity-badge">
+                {{ parityResult.passed ? "PASS" : "DIFF" }}
+              </span>
+            </button>
+
+            <button
               v-if="isSandboxAgentChatEnabled"
               type="button"
               class="sb-btn sb-btn-ghost sb-verifier-pill sb-chat-pill"
@@ -2781,6 +3291,50 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           <button type="button" class="sb-fix-btn" @click="agentFixTrace = null">Dismiss</button>
         </div>
 
+        <div v-if="isGeneratedMoTabActive" class="sb-hint-bar sb-hint-parity" data-testid="generated-mo-banner">
+          <span>
+            <template v-if="generatedMoDetached">
+              <strong>Detached OpenIPSL 3.1.0 Model</strong> · Edits here run directly against native
+              <code>{{ generatedSourceFileName }}</code>.
+            </template>
+            <template v-else>
+              <strong>Auto-generated OpenIPSL 3.1.0 Model</strong> · Synced with
+              <code>{{ generatedSourceFileName }}</code> ({{ parityScope === "plant" ? "Plant SMIB" : "Full Grid" }}).
+            </template>
+            <template v-if="paritySelectedTrace">
+              · Tracing <strong>{{ paritySelectedTrace.label }}</strong> (L{{ paritySelectedTrace.startLine }}–L{{ paritySelectedTrace.endLine }})
+            </template>
+          </span>
+          <div class="sb-hint-actions">
+            <button
+              type="button"
+              class="sb-fix-btn"
+              data-testid="toggle-detach-mo-btn"
+              @click="toggleGeneratedMoDetached"
+            >
+              {{ generatedMoDetached ? "Keep Detached" : "Detach & Edit" }}
+            </button>
+            <button
+              v-if="generatedMoDetached"
+              type="button"
+              class="sb-fix-btn"
+              :disabled="parityRunning"
+              @click="resyncGeneratedModelica"
+            >
+              Re-sync from Source
+            </button>
+            <button
+              type="button"
+              class="sb-fix-btn sb-agent-fix-btn"
+              :disabled="parityRunning"
+              @click="runProjectionParity()"
+            >
+              {{ parityRunning ? "Running…" : "Re-run Parity" }}
+            </button>
+          </div>
+        </div>
+        <pre v-if="isGeneratedMoTabActive && paritySelectedTrace" class="sb-trace-snippet">{{ paritySelectedTrace.snippet }}</pre>
+
         <div
           class="sb-body"
           :class="{
@@ -2803,7 +3357,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :project-files="projectFilesMap"
               :highlighted-lines="activeExampleMeta?.highlightedLines"
               :editor-key="`sandbox-${editorKey}`"
-              :eager="props.hero || eagerEditor"
+              :eager="props.hero || props.embedded || eagerEditor"
               :show-header="false"
               :hide-center-floating-toolbar="true"
               :show-left-sidebar="showLeftSidebar"
@@ -2812,6 +3366,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :floating-embed-panels="isFloatingCanvasMode"
               :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel ? 308 : 0"
               :simulate-trigger-count="simulateTriggerCount"
+              :reveal-range="parityRevealRange"
               height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
               :initial-view="activeView"
               :slm-datasets-url="withBase('/assets/slm-datasets/index.json')"
@@ -3274,6 +3829,206 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             </div>
           </div>
         </div>
+
+        <div v-if="parityPanelOpen" class="sb-parity-panel" data-testid="sandbox-parity-panel">
+          <div class="sb-parity-head">
+            <div class="sb-parity-title-group">
+              <span class="sb-parity-heading">
+                Dual-Engine Parity · {{ parityResult?.targetName || activeProjectionTarget || "OpenIPSL 3.1.0" }}
+              </span>
+              <span
+                v-if="parityResult"
+                class="sb-parity-status"
+                :class="parityResult.passed ? 'is-pass' : 'is-fail'"
+              >
+                {{ parityResult.passed ? "PASS" : "DIVERGENCE" }} · RMSE {{ parityResult.summary.overallRmse.toExponential(2) }}
+              </span>
+              <span v-if="parityResult" class="sb-parity-timing">
+                Native {{ parityResult.summary.nativeMs }}ms · OpenIPSL {{ parityResult.summary.projectedMs }}ms
+              </span>
+            </div>
+
+            <div class="sb-parity-actions">
+              <div class="sb-scope-toggle" role="group" aria-label="Projection scope">
+                <button
+                  type="button"
+                  class="sb-scope-btn"
+                  :class="{ active: parityScope === 'plant' }"
+                  :disabled="parityRunning"
+                  @click="runProjectionParity('plant')"
+                >
+                  Plant SMIB
+                </button>
+                <button
+                  type="button"
+                  class="sb-scope-btn"
+                  :class="{ active: parityScope === 'full' }"
+                  :disabled="parityRunning"
+                  @click="runProjectionParity('full')"
+                >
+                  Full Grid
+                </button>
+              </div>
+              <button
+                v-if="generatedMoFileName"
+                type="button"
+                class="sb-fix-btn sb-agent-fix-btn"
+                data-testid="inspect-generated-mo-btn"
+                @click="inspectGeneratedModelica"
+              >
+                Inspect Generated .mo
+              </button>
+              <button
+                type="button"
+                class="sb-fix-btn"
+                aria-label="Close parity panel"
+                @click="parityPanelOpen = false"
+              >
+                ×
+              </button>
+            </div>
+          </div>
+
+          <div v-if="parityRunning" class="sb-parity-loading">
+            Projecting to OpenIPSL 3.1.0, mounting Modelica libraries, and running dual-engine DAE comparison…
+          </div>
+          <div v-else-if="parityError" class="sb-parity-error">
+            {{ parityError }}
+          </div>
+          <div v-else-if="parityResult" class="sb-parity-body">
+            <div v-if="parityResult.projectedError" class="sb-parity-error">
+              OpenIPSL simulation note: {{ parityResult.projectedError }} (you can still inspect the generated
+              <code>{{ parityResult.generatedModel.filename }}</code> tab).
+            </div>
+
+            <div class="sb-parity-grid">
+              <div class="sb-parity-chart-card">
+                <div class="sb-parity-chart-head">
+                  <select
+                    v-if="parityResult.overlay.series.length > 0"
+                    v-model.number="paritySelectedSignalIdx"
+                    class="sb-parity-select"
+                    aria-label="Select signal to plot"
+                  >
+                    <option v-for="(s, idx) in parityResult.overlay.series" :key="s.nativeSignal" :value="idx">
+                      {{ s.label }} ({{ s.unit || "pu" }})
+                    </option>
+                  </select>
+                  <label class="sb-parity-residual-toggle">
+                    <input v-model="parityShowResidual" type="checkbox" />
+                    <span>Show Residual</span>
+                  </label>
+                </div>
+
+                <svg
+                  v-if="paritySvgData"
+                  :viewBox="`0 0 ${paritySvgData.W} ${paritySvgData.H}`"
+                  class="sb-parity-svg"
+                  role="img"
+                  aria-label="Native vs OpenIPSL trajectory overlay"
+                >
+                  <rect
+                    :x="paritySvgData.padL"
+                    :y="paritySvgData.padT"
+                    :width="paritySvgData.plotW"
+                    :height="paritySvgData.plotH"
+                    class="sb-parity-plot-bg"
+                  />
+                  <polyline
+                    v-if="!parityShowResidual && paritySvgData.nativePoints"
+                    :points="paritySvgData.nativePoints"
+                    class="sb-parity-line-native"
+                  />
+                  <polyline
+                    v-if="!parityShowResidual && paritySvgData.projectedPoints"
+                    :points="paritySvgData.projectedPoints"
+                    class="sb-parity-line-projected"
+                  />
+                  <polyline
+                    v-if="parityShowResidual && paritySvgData.residualPoints"
+                    :points="paritySvgData.residualPoints"
+                    class="sb-parity-line-residual"
+                  />
+                  <text :x="paritySvgData.padL - 4" :y="paritySvgData.padT + 9" text-anchor="end" class="sb-parity-axis-label">
+                    {{ paritySvgData.yMax }}
+                  </text>
+                  <text
+                    :x="paritySvgData.padL - 4"
+                    :y="paritySvgData.padT + paritySvgData.plotH"
+                    text-anchor="end"
+                    class="sb-parity-axis-label"
+                  >
+                    {{ paritySvgData.yMin }}
+                  </text>
+                  <text
+                    :x="paritySvgData.padL"
+                    :y="paritySvgData.H - 4"
+                    text-anchor="start"
+                    class="sb-parity-axis-label"
+                  >
+                    t={{ paritySvgData.tMin }}s
+                  </text>
+                  <text
+                    :x="paritySvgData.padL + paritySvgData.plotW"
+                    :y="paritySvgData.H - 4"
+                    text-anchor="end"
+                    class="sb-parity-axis-label"
+                  >
+                    t={{ paritySvgData.tMax }}s
+                  </text>
+                </svg>
+
+                <div class="sb-parity-legend">
+                  <template v-if="!parityShowResidual">
+                    <span><i class="sb-legend-swatch is-native" /> Native PSS/E DAE</span>
+                    <span><i class="sb-legend-swatch is-projected" /> OpenIPSL 3.1.0 Modelica</span>
+                  </template>
+                  <template v-else>
+                    <span><i class="sb-legend-swatch is-residual" /> Residual (Native − OpenIPSL)</span>
+                  </template>
+                </div>
+              </div>
+
+              <div class="sb-parity-table-wrap">
+                <table class="sb-parity-table">
+                  <thead>
+                    <tr>
+                      <th>Signal (click to trace .mo)</th>
+                      <th>RMSE</th>
+                      <th>Max Err</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="(m, idx) in parityResult.perSignalMetrics"
+                      :key="m.nativeSignal"
+                      class="sb-parity-row"
+                      :class="{ 'is-selected': idx === paritySelectedSignalIdx }"
+                      @click="traceParitySignal(m, idx)"
+                    >
+                      <td>
+                        <div class="sb-parity-sig-label">{{ m.label }}</div>
+                        <div class="sb-parity-sig-sub">{{ m.nativeSignal }} ↔ {{ m.modelicaSignal }}</div>
+                      </td>
+                      <td class="sb-parity-num">
+                        {{ Number.isFinite(m.rmse) ? m.rmse.toExponential(2) : "—" }}
+                      </td>
+                      <td class="sb-parity-num">
+                        {{ Number.isFinite(m.maxAbsError) ? m.maxAbsError.toExponential(2) : "—" }}
+                      </td>
+                      <td>
+                        <span class="sb-parity-cell-badge" :class="m.passed ? 'is-pass' : 'is-fail'">
+                          {{ m.passed ? "PASS" : "DIFF" }}
+                        </span>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -3403,12 +4158,45 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   border-top: none;
   background: transparent;
 }
+.sandbox-section--embedded {
+  padding: 0;
+  border-top: none;
+  background: transparent;
+  scroll-margin-top: calc(var(--vp-nav-height, 64px) + 16px);
+}
+.sandbox-section--embedded .sandbox-container {
+  max-width: none;
+  margin: 0;
+}
+.sandbox-section--embedded .sandbox-card {
+  max-width: 100%;
+}
+.sandbox-section--embedded .sb-toolbar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sandbox-section--embedded .sb-toolbar-left {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.sandbox-section--embedded .sb-controls {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.sandbox-section--embedded .sb-editor-pane {
+  min-width: 0;
+}
 @media (min-width: 960px) {
   .sandbox-section {
     padding: 56px 32px;
   }
   .sandbox-section--hero {
     padding: 8px 32px 36px;
+  }
+  .sandbox-section--embedded {
+    padding: 0;
   }
 }
 .sandbox-container {
@@ -4067,6 +4855,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 }
 .sb-editor-pane {
   position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -5033,111 +5822,111 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 </style>
 
 <style>
-html.dark #polyglot-sandbox .sandbox-hero-version {
+html.dark .sandbox-section .sandbox-hero-version {
   color: #34d399;
 }
-html.dark #polyglot-sandbox .sb-brand-mark .sb-brand-logo-light {
+html.dark .sandbox-section .sb-brand-mark .sb-brand-logo-light {
   display: none;
 }
-html.dark #polyglot-sandbox .sb-brand-mark .sb-brand-logo-dark {
+html.dark .sandbox-section .sb-brand-mark .sb-brand-logo-dark {
   display: block;
 }
-html.dark #polyglot-sandbox .sb-fault-menu-head,
-html.dark #polyglot-sandbox .sb-fault-menu-foot {
+html.dark .sandbox-section .sb-fault-menu-head,
+html.dark .sandbox-section .sb-fault-menu-foot {
   border-color: #30363d;
 }
-html.dark #polyglot-sandbox .sb-fault-menu-foot {
+html.dark .sandbox-section .sb-fault-menu-foot {
   background: #0d1117;
 }
-html.dark #polyglot-sandbox .sb-fault-option:hover {
+html.dark .sandbox-section .sb-fault-option:hover {
   background: rgba(177, 186, 196, 0.1);
 }
-html.dark #polyglot-sandbox .sb-modal {
+html.dark .sandbox-section .sb-modal {
   background: #161b22;
   border-color: #30363d;
   color: #f0f6fc;
 }
-html.dark #polyglot-sandbox .sb-modal-icon-badge {
+html.dark .sandbox-section .sb-modal-icon-badge {
   background: rgba(245, 158, 11, 0.16);
   color: #fbbf24;
 }
-html.dark #polyglot-sandbox .sb-modal-icon-badge.is-danger {
+html.dark .sandbox-section .sb-modal-icon-badge.is-danger {
   background: rgba(248, 81, 73, 0.16);
   color: #f85149;
 }
-html.dark #polyglot-sandbox .sb-modal-actions {
+html.dark .sandbox-section .sb-modal-actions {
   background: #0d1117;
   border-top-color: #30363d;
 }
-html.dark #polyglot-sandbox .sb-file-modal {
+html.dark .sandbox-section .sb-file-modal {
   background: #161b22;
   border-color: #30363d;
   color: #f0f6fc;
 }
-html.dark #polyglot-sandbox .sb-file-modal-head,
-html.dark #polyglot-sandbox .sb-file-search-wrap {
+html.dark .sandbox-section .sb-file-modal-head,
+html.dark .sandbox-section .sb-file-search-wrap {
   border-color: #30363d;
 }
-html.dark #polyglot-sandbox .sb-file-search-wrap {
+html.dark .sandbox-section .sb-file-search-wrap {
   background: #0d1117;
 }
-html.dark #polyglot-sandbox .sb-file-search {
+html.dark .sandbox-section .sb-file-search {
   background: #161b22;
   border-color: #30363d;
   color: #f0f6fc;
 }
-html.dark #polyglot-sandbox .sb-file-modal-count {
+html.dark .sandbox-section .sb-file-modal-count {
   background: #0d1117;
   border-color: #30363d;
 }
-html.dark #polyglot-sandbox .sb-file-tile {
+html.dark .sandbox-section .sb-file-tile {
   background: #0d1117;
   border-color: #30363d;
   color: #f0f6fc;
 }
-html.dark #polyglot-sandbox .sb-file-tile:hover {
+html.dark .sandbox-section .sb-file-tile:hover {
   border-color: #58a6ff;
   background: rgba(56, 139, 253, 0.14);
 }
-html.dark #polyglot-sandbox .sb-primer-popover {
+html.dark .sandbox-section .sb-primer-popover {
   border-color: #30363d;
   background: #161b22;
   color: #f0f6fc;
   box-shadow: 0 16px 36px rgba(1, 4, 9, 0.72);
 }
-html.dark #polyglot-sandbox .sb-primer-search-wrap {
+html.dark .sandbox-section .sb-primer-search-wrap {
   border-bottom-color: #30363d;
   background: #161b22;
 }
-html.dark #polyglot-sandbox .sb-primer-search {
+html.dark .sandbox-section .sb-primer-search {
   border-color: #30363d;
   background: #0d1117;
   color: #f0f6fc;
 }
-html.dark #polyglot-sandbox .sb-primer-group + .sb-primer-group {
+html.dark .sandbox-section .sb-primer-group + .sb-primer-group {
   border-top-color: rgba(48, 54, 61, 0.65);
 }
-html.dark #polyglot-sandbox .sb-primer-option {
+html.dark .sandbox-section .sb-primer-option {
   color: #f0f6fc;
 }
-html.dark #polyglot-sandbox .sb-primer-option:hover,
-html.dark #polyglot-sandbox .sb-primer-option.is-highlighted {
+html.dark .sandbox-section .sb-primer-option:hover,
+html.dark .sandbox-section .sb-primer-option.is-highlighted {
   background: rgba(177, 186, 196, 0.12);
 }
-html.dark #polyglot-sandbox .sb-primer-option.is-selected {
+html.dark .sandbox-section .sb-primer-option.is-selected {
   background: rgba(56, 139, 253, 0.16);
 }
-html.dark #polyglot-sandbox .sb-primer-check {
+html.dark .sandbox-section .sb-primer-check {
   color: #58a6ff;
 }
-html.dark #polyglot-sandbox .sandbox-card--hero {
+html.dark .sandbox-section .sandbox-card--hero {
   box-shadow:
     0 28px 72px -24px rgba(0, 0, 0, 0.65),
     0 0 0 1px rgba(56, 189, 248, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 @media (min-width: 1025px) {
-  html.dark #polyglot-sandbox .sb-body.is-floating-canvas .sb-results-pane {
+  html.dark .sandbox-section .sb-body.is-floating-canvas .sb-results-pane {
     border-color: var(--ms-border, rgba(255, 255, 255, 0.1));
     background: var(--ms-surface-glass, rgba(15, 23, 42, 0.82));
     box-shadow:
@@ -5622,5 +6411,251 @@ html.dark #polyglot-sandbox .sandbox-card--hero {
 .sb-chat-send {
   height: 30px;
   padding: 0 10px;
+}
+
+.sb-parity-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sb-parity-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+.sb-parity-trigger.is-fail .sb-parity-badge {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
+}
+.sb-hint-parity {
+  background: rgba(59, 130, 246, 0.08);
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+.sb-trace-snippet {
+  margin: 0;
+  padding: 8px 14px;
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  background: rgba(59, 130, 246, 0.05);
+  border-bottom: 1px solid var(--vp-c-divider);
+  color: var(--vp-c-text-1);
+  overflow-x: auto;
+}
+.sb-parity-panel {
+  border-top: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  padding: 12px 16px;
+}
+.sb-parity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.sb-parity-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sb-parity-heading {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+}
+.sb-parity-status {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.sb-parity-status.is-pass {
+  background: rgba(16, 185, 129, 0.15);
+  color: #10b981;
+}
+.sb-parity-status.is-fail {
+  background: rgba(245, 158, 11, 0.15);
+  color: #f59e0b;
+}
+.sb-parity-timing {
+  font-size: 11px;
+  color: var(--vp-c-text-2);
+  font-family: var(--vp-font-family-mono);
+}
+.sb-parity-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sb-parity-loading,
+.sb-parity-error {
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  color: var(--vp-c-text-2);
+  margin-bottom: 8px;
+}
+.sb-parity-error {
+  border-color: rgba(245, 158, 11, 0.45);
+  color: var(--vp-c-text-1);
+}
+.sb-parity-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1.15fr) minmax(280px, 1fr);
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .sb-parity-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.sb-parity-chart-card,
+.sb-parity-table-wrap {
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  padding: 10px;
+}
+.sb-parity-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.sb-parity-select {
+  font-size: 11.5px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  max-width: 72%;
+}
+.sb-parity-residual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+}
+.sb-parity-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.sb-parity-plot-bg {
+  fill: var(--vp-c-bg-soft);
+  stroke: var(--vp-c-divider);
+  stroke-width: 1;
+}
+.sb-parity-line-native {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 2;
+}
+.sb-parity-line-projected {
+  fill: none;
+  stroke: #10b981;
+  stroke-width: 2;
+  stroke-dasharray: 5 3;
+}
+.sb-parity-line-residual {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-width: 1.8;
+}
+.sb-parity-axis-label {
+  font-size: 9.5px;
+  fill: var(--vp-c-text-3);
+  font-family: var(--vp-font-family-mono);
+}
+.sb-parity-legend {
+  display: flex;
+  gap: 14px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--vp-c-text-2);
+}
+.sb-legend-swatch {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.sb-legend-swatch.is-native {
+  background: #3b82f6;
+}
+.sb-legend-swatch.is-projected {
+  border-top: 2px dashed #10b981;
+  height: 0;
+}
+.sb-legend-swatch.is-residual {
+  background: #f59e0b;
+}
+.sb-parity-table-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+}
+.sb-parity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.sb-parity-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+.sb-parity-row {
+  cursor: pointer;
+}
+.sb-parity-row:hover,
+.sb-parity-row.is-selected {
+  background: rgba(59, 130, 246, 0.08);
+}
+.sb-parity-row td {
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--vp-c-divider);
+  vertical-align: middle;
+}
+.sb-parity-sig-label {
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+.sb-parity-sig-sub {
+  font-family: var(--vp-font-family-mono);
+  font-size: 10px;
+  color: var(--vp-c-text-3);
+}
+.sb-parity-num {
+  font-family: var(--vp-font-family-mono);
+  white-space: nowrap;
+}
+.sb-parity-cell-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+.sb-parity-cell-badge.is-pass {
+  background: rgba(16, 185, 129, 0.16);
+  color: #10b981;
+}
+.sb-parity-cell-badge.is-fail {
+  background: rgba(245, 158, 11, 0.16);
+  color: #f59e0b;
 }
 </style>

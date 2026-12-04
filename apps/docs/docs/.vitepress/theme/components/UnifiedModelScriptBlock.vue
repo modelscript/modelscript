@@ -35,6 +35,7 @@ const props = withDefaults(
     floatingRightInset?: number;
     cardClass?: string;
     simulateTriggerCount?: number;
+    revealRange?: { startLine: number; endLine: number; seq: number };
     previewSvgDark?: string;
     previewSvgLight?: string;
     previewViewLabel?: string;
@@ -203,6 +204,7 @@ function buildMountProps(): DocsEditorMountProps {
     slmWasmUrl: props.slmWasmUrl ?? `${rawBase}/lsp/server/dist/slm-release.wasm`,
     editorKey: props.editorKey,
     simulateTriggerCount: props.simulateTriggerCount,
+    revealRange: props.revealRange,
     onCodeChange: (nextCode: string) => {
       lastEmittedCode = nextCode;
       liveCode.value = nextCode;
@@ -302,6 +304,7 @@ function computeMountMetaKey(): string {
     String(props.floatingRightInset ?? 0),
     String(props.editorKey ?? ""),
     String(props.simulateTriggerCount ?? 0),
+    String(props.revealRange?.seq ?? 0),
     String(effectiveDark.value),
     buildNonActiveFilesSignature(props.projectFiles, activeName),
   ].join("\u0001");
@@ -336,6 +339,7 @@ watch(
     () => props.floatingRightInset,
     () => props.editorKey,
     () => props.simulateTriggerCount,
+    () => props.revealRange,
     effectiveDark,
   ],
   () => {

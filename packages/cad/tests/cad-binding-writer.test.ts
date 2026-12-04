@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import {
   parseCadBindings,
   patchModelicaCadAnnotation,
+  patchModelicaMultiBodyTransform,
   serializeCadAnnotation,
   serializeCadBinding,
   type DynamicBindingConfig,
@@ -138,5 +139,75 @@ end Robot;`;
     assert.ok(result.updatedSource.includes("position = {1.5, 2, 0.5}"));
     assert.ok(result.updatedSource.includes('property = "position", index = 1, variable = "r_0[1]"'));
     assert.ok(result.updatedSource.includes("// body moves along x"));
+  });
+
+  it("patches Modelica MultiBody dotted visualizer name (body.shape -> body) and updates r", () => {
+    const src = `model Arm
+  Modelica.Mechanics.MultiBody.Parts.BodyBox body(r={0.2, 0.1, 0});
+equation
+end Arm;`;
+    const res = patchModelicaMultiBodyTransform(src, "body.shape", {
+      mode: "translate",
+      delta: [0.3, -0.1, 0.5],
+      position: [0.5, 0, 0.5],
+    });
+    assert.ok(!res.locked);
+    assert.ok(res.updatedSource.includes("body(r={0.5, 0, 0.5});"));
+    assert.ok(!res.updatedSource.includes("annotation(CAD("));
+  });
+
+  it("inserts r_shape / r modifier on MultiBody component without existing position modifier", () => {
+    const src = `model Arm
+  Modelica.Mechanics.MultiBody.Parts.BodyShape body(length=0.5);
+  Modelica.Mechanics.MultiBody.Parts.FixedTranslation trans;
+equation
+end Arm;`;
+    const res1 = patchModelicaMultiBodyTransform(src, "body.visualizingShape", {
+      mode: "translate",
+      delta: [0.25, 0, 0.1],
+    });
+    assert.ok(res1.updatedSource.includes("BodyShape body(length=0.5, r_shape = {0.25, 0, 0.1});"));
+
+    const res2 = patchModelicaMultiBodyTransform(src, "trans", {
+      mode: "translate",
+      delta: [1.0, 2.0, 3.0],
+    });
+    assert.ok(res2.updatedSource.includes("FixedTranslation trans(r = {1, 2, 3});"));
+  });
+
+  it("locks expression-driven MultiBody r parameter instead of overwriting formulas", () => {
+    const src = `model ParametricArm
+  parameter Real L = 0.5;
+  Modelica.Mechanics.MultiBody.Parts.BodyBox body(r={L, 0, 0});
+end ParametricArm;`;
+    const res = patchModelicaMultiBodyTransform(src, "body.shape", {
+      mode: "translate",
+      delta: [0.1, 0, 0],
+    });
+    assert.strictEqual(res.locked, true);
+    assert.ok(res.lockReason?.includes("'r'"));
+    assert.strictEqual(res.updatedSource, src);
+  });
+
+  it("scales length/width/height on MultiBody components and delegates when annotation(CAD) is present", () => {
+    const mbSrc = `model BoxModel
+  Modelica.Mechanics.MultiBody.Parts.BodyBox body(length=0.4, width=0.2, height=0.1);
+end BoxModel;`;
+    const scaled = patchModelicaMultiBodyTransform(mbSrc, "body", {
+      mode: "scale",
+      scale: [2, 1.5, 1],
+    });
+    assert.ok(!scaled.locked);
+    assert.ok(scaled.updatedSource.includes("length=0.8, width=0.3, height=0.1"));
+
+    const cadSrc = `model CadModel
+  Part p annotation(CAD(uri = "modelica://Lib/part.step", position = {0, 0, 0}));
+end CadModel;`;
+    const cadPatched = patchModelicaMultiBodyTransform(cadSrc, "p", {
+      mode: "translate",
+      position: [1, 2, 3],
+      delta: [1, 2, 3],
+    });
+    assert.ok(cadPatched.updatedSource.includes("position = {1, 2, 3}"));
   });
 });

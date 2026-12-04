@@ -65,6 +65,9 @@ export interface SimulationStatusState {
   error?: string | null | undefined;
   progress?: number | undefined;
   message?: string | undefined;
+  phase?: string | undefined;
+  completedRuns?: number | undefined;
+  totalRuns?: number | undefined;
   jobId?: string | undefined;
 }
 
@@ -119,6 +122,18 @@ export interface UseEditorEngineProps {
   scadOverrideCode?: string | undefined;
   /** When true, parameter overrides automatically trigger debounced lightweight re-simulation. */
   liveSimulate?: boolean | undefined;
+}
+
+function markReadOnlyCadComponents(comps: CadComponent[], lockReason: string): CadComponent[] {
+  return comps.map((c) => ({
+    ...c,
+    transformCapabilities: c.transformCapabilities ?? {
+      translate: false,
+      rotate: false,
+      scale: false,
+      lockReason,
+    },
+  }));
 }
 
 export function useEditorEngine({
@@ -593,6 +608,12 @@ export function useEditorEngine({
     documentUri,
     dialect,
     setCadComponents,
+    onSourceUpdated: (nextSource) => {
+      setEditorValue(nextSource);
+      if (activeFileName) {
+        onUpdateProjectFile?.(activeFileName, nextSource);
+      }
+    },
   });
 
   const prevCadTargetRef = useRef<string>(`${dialect}\0${documentUri}`);
@@ -636,17 +657,17 @@ export function useEditorEngine({
             const occtComps =
               Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
             if (occtComps.length > 0) {
-              setCadComponents(occtComps);
+              setCadComponents(markReadOnlyCadComponents(occtComps, "STEP B-Rep meshes are read-only."));
             } else {
               const { components: stepComps } = tessellateStepSource(editorValue);
-              setCadComponents(stepComps);
+              setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
             }
             onSettled?.();
           })
           .catch(() => {
             if (cancelled) return;
             const { components: stepComps } = tessellateStepSource(editorValue);
-            setCadComponents(stepComps);
+            setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
             onSettled?.();
           });
         return;
@@ -664,7 +685,7 @@ export function useEditorEngine({
           if ((!parsed || parsed.length === 0) && stepFileDirective) {
             const { components: stepComps } = tessellateStepSource(editorValue);
             setVtkBuffer(null);
-            parsed = stepComps;
+            parsed = markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only.");
           }
           setCadComponents(parsed);
           onSettled?.();
@@ -856,11 +877,24 @@ export function useEditorEngine({
               if (outcome.components.length > 0) {
                 const scadCode =
                   (outcome.pairing?.scadPath ? effectiveFiles[outcome.pairing.scadPath] : undefined) ?? editorValue;
+                const annotatedComps = outcome.components.map((c) =>
+                  c.sourceMetadata
+                    ? c
+                    : {
+                        ...c,
+                        transformCapabilities: c.transformCapabilities ?? {
+                          translate: false,
+                          rotate: false,
+                          scale: false,
+                          lockReason: "Compiled STEP B-Rep meshes without source offsets are read-only.",
+                        },
+                      },
+                );
                 setVtkBuffer(null);
                 setCadComponents(
                   attachScadKinematicController(
                     scadCode,
-                    outcome.components,
+                    annotatedComps,
                     animationControllerRef,
                     setAnimationMode,
                     outcome.spools,
@@ -946,17 +980,17 @@ export function useEditorEngine({
           const occtComps =
             Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
           if (occtComps.length > 0) {
-            setCadComponents(occtComps);
+            setCadComponents(markReadOnlyCadComponents(occtComps, "STEP B-Rep meshes are read-only."));
           } else {
             const { components: stepComps } = tessellateStepSource(editorValue);
-            setCadComponents(stepComps);
+            setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
           }
           markNonScadSettled();
         })
         .catch(() => {
           if (cancelled) return;
           const { components: stepComps } = tessellateStepSource(editorValue);
-          setCadComponents(stepComps);
+          setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
           markNonScadSettled();
         });
       return () => {
@@ -970,7 +1004,7 @@ export function useEditorEngine({
           const usdTour = extractUsdCameraTour(usdComps, activeFileName || "USD Stage");
           setGdtOverlay(null);
           setVtkBuffer(null);
-          setCadComponents(usdComps as CadComponent[]);
+          setCadComponents(markReadOnlyCadComponents(usdComps as CadComponent[], "USD stage meshes are read-only."));
           setCadCameraTour(usdTour);
           markNonScadSettled();
         })
@@ -1102,6 +1136,16 @@ export function useEditorEngine({
                 rotation: [ex * RAD2DEG, ey * RAD2DEG, ez * RAD2DEG],
               },
               ports: [],
+              sourceMetadata: {
+                linkName: s.linkName,
+                visualIndex: visIdx,
+              },
+              transformCapabilities: {
+                translate: true,
+                rotate: true,
+                scale: false,
+                lockReason: "URDF link scaling is not supported via gizmo.",
+              },
               proceduralMesh: {
                 vertices,
                 indices,
@@ -1134,7 +1178,7 @@ export function useEditorEngine({
           const threeMfComps = extractThreeMfCadComponents(editorValue) as CadComponent[];
           setGdtOverlay(null);
           setVtkBuffer(null);
-          setCadComponents(threeMfComps);
+          setCadComponents(markReadOnlyCadComponents(threeMfComps, "3MF meshes are read-only."));
           markNonScadSettled();
         })
         .catch(() => {
@@ -1153,7 +1197,9 @@ export function useEditorEngine({
           const scene = extractGdsiiCadScene(editorValue);
           setGdtOverlay(null);
           setVtkBuffer(null);
-          setCadComponents(scene.components as CadComponent[]);
+          setCadComponents(
+            markReadOnlyCadComponents(scene.components as CadComponent[], "GDSII 3D stackup meshes are read-only."),
+          );
           setCadCameraTour(scene.tour);
           markNonScadSettled();
         })
@@ -1182,7 +1228,9 @@ export function useEditorEngine({
           const scene = extractPsse3dScene(editorValue);
           setGdtOverlay(null);
           setVtkBuffer(null);
-          setCadComponents(scene.components as CadComponent[]);
+          setCadComponents(
+            markReadOnlyCadComponents(scene.components as CadComponent[], "PSS/E 3D scene meshes are read-only."),
+          );
           setCadCameraTour(scene.tour);
           markNonScadSettled();
         })
@@ -1215,7 +1263,7 @@ export function useEditorEngine({
             if (cancelled) return;
             setGdtOverlay(null);
             setVtkBuffer(null);
-            setCadComponents(comps);
+            setCadComponents(markReadOnlyCadComponents(comps, "Synthesized RTL 3D chip meshes are read-only."));
             setCadCameraTour(tour);
             markNonScadSettled();
           })
@@ -1250,9 +1298,22 @@ export function useEditorEngine({
           )
           .then(({ components: comps, tour, callouts }) => {
             if (cancelled) return;
+            const gatedComps = comps.map((c) =>
+              c.sourceMetadata?.refdes
+                ? c
+                : {
+                    ...c,
+                    transformCapabilities: c.transformCapabilities ?? {
+                      translate: false,
+                      rotate: false,
+                      scale: false,
+                      lockReason: "Merged PCB substrate and layer meshes are read-only.",
+                    },
+                  },
+            );
             setGdtOverlay(null);
             setVtkBuffer(null);
-            setCadComponents(comps);
+            setCadComponents(gatedComps);
             setCadCameraTour(tour);
             setCadCallouts(callouts);
             markNonScadSettled();
@@ -1302,11 +1363,24 @@ export function useEditorEngine({
             }
             if (outcome.components.length > 0) {
               const scadCode = (outcome.pairing?.scadPath ? effectiveFiles[outcome.pairing.scadPath] : undefined) ?? "";
+              const annotatedComps = outcome.components.map((c) =>
+                c.sourceMetadata
+                  ? c
+                  : {
+                      ...c,
+                      transformCapabilities: c.transformCapabilities ?? {
+                        translate: false,
+                        rotate: false,
+                        scale: false,
+                        lockReason: "Compiled STEP B-Rep meshes without source offsets are read-only.",
+                      },
+                    },
+              );
               setVtkBuffer(null);
               setCadComponents(
                 attachScadKinematicController(
                   scadCode,
-                  outcome.components,
+                  annotatedComps,
                   animationControllerRef,
                   setAnimationMode,
                   outcome.spools,
@@ -1567,7 +1641,13 @@ export function useEditorEngine({
   // ── Full Simulation Execution ──
   const handleSimulateImpl = async () => {
     const runId = ++simRunIdRef.current;
-    setSimulationStatus({ status: "pending", error: null });
+    setSimulationStatus({
+      status: "pending",
+      error: null,
+      progress: 8,
+      phase: "flattening",
+      message: "Preparing simulation…",
+    });
     if (!liveSimulate) {
       setLocalSimulationData(null);
       setSimulationVariables([]);
@@ -1639,17 +1719,31 @@ export function useEditorEngine({
       const targetClass = (hasSelectedInCode ? selectedTreeClassName : extractedPrimary) || undefined;
 
       let progressSub: { dispose: () => void } | null = null;
-      if (dialect === "pscad") {
-        progressSub = await onSimulationProgress((frame) => {
-          if (runId !== simRunIdRef.current || frame.uri !== documentUri) return;
+      progressSub = await onSimulationProgress((frame) => {
+        if (runId !== simRunIdRef.current || frame.uri !== documentUri) return;
+        if (dialect === "pscad" && frame.voltages && typeof frame.timeSec === "number") {
+          const voltages = frame.voltages;
+          const timeSec = frame.timeSec;
           setLocalSimulationData((prev) => {
-            const row: Record<string, number | string> = { time: frame.timeSec, ...frame.voltages };
+            const row: Record<string, number | string> = { time: timeSec, ...voltages };
             const next = prev ? [...prev, row] : [row];
             return next.length > 2000 ? next.slice(next.length - 2000) : next;
           });
           if (shouldRevealResultsView()) setShowResultsView(true);
-        });
-      }
+        }
+        if (typeof frame.percent === "number" || frame.message || frame.phase) {
+          setSimulationStatus((prev) => ({
+            ...(prev ?? { status: "processing" }),
+            status: "processing",
+            error: null,
+            ...(typeof frame.percent === "number" ? { progress: frame.percent } : {}),
+            ...(frame.message !== undefined ? { message: frame.message } : {}),
+            ...(frame.phase !== undefined ? { phase: frame.phase } : {}),
+            ...(frame.completedRuns !== undefined ? { completedRuns: frame.completedRuns } : {}),
+            ...(frame.totalRuns !== undefined ? { totalRuns: frame.totalRuns } : {}),
+          }));
+        }
+      });
 
       const isPcbSimDialect = dialect === "kicad" || dialect === "atopile";
       if (isPcbSimDialect) {

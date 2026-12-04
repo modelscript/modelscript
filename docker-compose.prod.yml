@@ -1,7 +1,7 @@
 # ==============================================================================
 # Production Docker Compose Overlay for modelscript.org & modelscript.net (Cloud EE)
 #
-# Usage on the production host (Flagship cluster with Cloudflare Tunnel):
+# Usage on the production host (Flagship cluster behind Cloudflare proxied DNS + Caddy):
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     --env-file .env.production --profile flagship pull
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
@@ -16,9 +16,11 @@ services:
     restart: always
 
   mqtt:
+    ports: !reset []
     restart: always
 
   timescaledb:
+    ports: !reset []
     environment:
       - POSTGRES_PASSWORD=${TIMESCALE_PASSWORD:-}
     restart: always
@@ -133,11 +135,12 @@ services:
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-}
       - FEATURE_FLAG_COMMUNITY_SOCIAL=${FEATURE_FLAG_COMMUNITY_SOCIAL:-false}
-      - FEATURE_FLAG_MODELSCRIPT_EDITOR=${FEATURE_FLAG_MODELSCRIPT_EDITOR:-false}
+      - FEATURE_FLAG_MODELSCRIPT_EDITOR=${FEATURE_FLAG_MODELSCRIPT_EDITOR:-true}
       - FEATURE_FLAG_MODELICA_SIMULATION=${FEATURE_FLAG_MODELICA_SIMULATION:-false}
-      - FEATURE_FLAG_HEAVY_VSCODE_IDE=${FEATURE_FLAG_HEAVY_VSCODE_IDE:-false}
+      - FEATURE_FLAG_HEAVY_VSCODE_IDE=${FEATURE_FLAG_HEAVY_VSCODE_IDE:-true}
       - FEATURE_FLAG_CAD_STEP_VIEWER=${FEATURE_FLAG_CAD_STEP_VIEWER:-false}
       - FEATURE_FLAG_PUBLIC_OPEN_DATA=${FEATURE_FLAG_PUBLIC_OPEN_DATA:-false}
+      - FEATURE_FLAG_USER_SIGNUP=${FEATURE_FLAG_USER_SIGNUP:-false}
       - FEATURE_FLAG_VR_ROTUNDA=${FEATURE_FLAG_VR_ROTUNDA:-false}
       - FEATURE_FLAG_ANALYTICS_API=${FEATURE_FLAG_ANALYTICS_API:-false}
       - FEATURE_FLAG_MODELSCRIPT_AI=${FEATURE_FLAG_MODELSCRIPT_AI:-false}
@@ -174,4 +177,4 @@ services:
   tunnel:
     restart: always
     environment:
-      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-}
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:-${TUNNEL_TOKEN:-}}

@@ -555,6 +555,20 @@ function extractModExprFromCstNode(nodeInput: unknown, targetArgName?: string): 
     if (classMod) {
       return findNamedModExprInClassMod(classMod, targetArgName);
     }
+    if (!curr.children && typeof curr.text === "string" && curr.text.includes(targetArgName)) {
+      const annIdx = curr.text.indexOf("annotation");
+      const clean = annIdx !== -1 ? curr.text.slice(0, annIdx) : curr.text;
+      const openIdx = clean.indexOf("(");
+      const closeIdx = clean.lastIndexOf(")");
+      if (openIdx !== -1 && closeIdx > openIdx) {
+        const inner = clean.slice(openIdx + 1, closeIdx);
+        const escaped = targetArgName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const m = new RegExp(`(?:^|[,\\s])${escaped}\\s*=\\s*([^,)\\n]+)`).exec(inner);
+        if (m?.[1]) {
+          return { text: m[1].trim() };
+        }
+      }
+    }
     return null;
   }
 
@@ -1627,19 +1641,6 @@ export function evaluateCondition(componentInput: unknown, parentContextInput?: 
       return true;
     }
 
-    if (typeof node.tree?.sourceCode === "string" && !("conditionAttribute" in node)) {
-      const src: string = node.tree.sourceCode;
-      const sIdx = node.startIndex ?? 0;
-      const eIdx = node.endIndex ?? src.length;
-      const annIdx = src.indexOf("annotation", sIdx);
-      const limitIdx = annIdx !== -1 && annIdx < eIdx ? annIdx : eIdx;
-      const slice = src.slice(sIdx, limitIdx);
-      if (!slice.includes(" if ") && !slice.includes("\tif ") && !slice.includes("\nif ")) {
-        component._cachedConditionNode = null;
-        return true;
-      }
-    }
-
     while (
       node &&
       !Cst.ComponentDeclaration.is(asSyntaxNode(node)) &&
@@ -1655,6 +1656,19 @@ export function evaluateCondition(componentInput: unknown, parentContextInput?: 
         Cst.ComponentDeclaration.is(asSyntaxNode(node.parent)))
     ) {
       node = node.parent;
+    }
+
+    if (typeof node.tree?.sourceCode === "string" && !("conditionAttribute" in node)) {
+      const src: string = node.tree.sourceCode;
+      const sIdx = node.startIndex ?? 0;
+      const eIdx = node.endIndex ?? src.length;
+      const annIdx = src.indexOf("annotation", sIdx);
+      const limitIdx = annIdx !== -1 && annIdx < eIdx ? annIdx : eIdx;
+      const slice = src.slice(sIdx, limitIdx);
+      if (!/\bif\b/.test(slice)) {
+        component._cachedConditionNode = null;
+        return true;
+      }
     }
 
     condition = null;

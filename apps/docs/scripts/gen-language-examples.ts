@@ -639,189 +639,337 @@ end ServoDriveThread;`,
 
   modelica: {
     filename: "RoboticArmMultiBody.mo",
-    title: "2-DOF MultiBody Robotic Arm with Animated 3D Visualizers (MSL 4.1)",
+    title: "3-DOF MultiBody Robotic Soda Packing Cell (MSL 4.1)",
     description:
-      "Closed-loop 2-DOF articulated robotic arm combining Modelica Standard Library PID servo drives, rotational mechanics, and live-animated Modelica.Mechanics.MultiBody 3D visualizers.",
-    viewLabel: "MSL MultiBody Robotic Arm & Live 3D Animation",
-    code: `model RoboticArmMultiBody "2-DOF articulated robotic arm with MSL servo drives and live 3D MultiBody visualizers"
+      "Closed-loop 3-DOF articulated robotic workcell combining 3-axis Modelica Standard Library PID servo drives (base yaw, shoulder pitch, elbow pitch), conveyor indexing, and live-animated 3D soda-can pick-and-place into a packing box.",
+    viewLabel: "MSL 3-DOF Robotic Packing Cell & Live 3D Animation",
+    code: `model RoboticArmMultiBody "3-DOF articulated robotic arm picking soda cans from a conveyor into a packing box"
   import SI = Modelica.Units.SI;
 
-  parameter SI.Length H_base = 0.35 "Pedestal height above floor [m]";
-  parameter SI.Length L1 = 0.55 "Upper arm link length [m]";
-  parameter SI.Length L2 = 0.45 "Forearm link length [m]";
-  parameter SI.Inertia J1 = 0.15 "Shoulder joint inertia [kg.m2]";
-  parameter SI.Inertia J2 = 0.06 "Elbow joint inertia [kg.m2]";
+  parameter Real H_base = 0.35 "Pedestal height above floor [m]";
+  parameter Real L1 = 0.55 "Upper arm link length [m]";
+  parameter Real L2 = 0.45 "Forearm link length [m]";
+  parameter Real L_tcp = 0.16 "Wrist-to-gripper-jaw reach [m]";
+  parameter SI.Inertia J0 = 0.16 "Base slew yaw inertia [kg.m2]";
+  parameter SI.Inertia J1 = 0.14 "Shoulder joint inertia [kg.m2]";
+  parameter SI.Inertia J2 = 0.08 "Elbow joint inertia [kg.m2]";
+  constant Real pi = 3.141592653589793 "Ratio of circumference to diameter";
 
-  Modelica.Blocks.Sources.Sine shoulderCmd(
-    amplitude = 0.48,
-    f = 0.25,
-    offset = 1.30) "Shoulder pick-and-place sweep [rad]"
-    annotation(Placement(transformation(extent={{-145,30},{-125,50}})));
+  Real tau(start = 0.0) "Local 2-second pick-and-place cycle time [s]";
+  Real q0Box(start = 1.401) "Target box slot yaw angle [rad]";
+  Real tcpX(start = 0.709) "Gripper jaw center X [m]";
+  Real tcpY(start = 0.969) "Gripper jaw center Y [m]";
+  Real tcpZ(start = 0.0) "Gripper jaw center Z [m]";
+  Real beltAdvance1(start = 0.0) "Conveyor feed advance for wave 1 [m]";
+  Real beltAdvance2(start = 0.0) "Conveyor feed advance for wave 2 [m]";
+  Real can1X(start = 0.65) "Can 1 X position [m]";
+  Real can1Y(start = 0.28) "Can 1 Y position [m]";
+  Real can1Z(start = 0.0) "Can 1 Z position [m]";
+  Real can2X(start = 0.65) "Can 2 X position [m]";
+  Real can2Y(start = 0.28) "Can 2 Y position [m]";
+  Real can2Z(start = -0.32) "Can 2 Z position [m]";
+  Real can3X(start = 0.65) "Can 3 X position [m]";
+  Real can3Y(start = 0.28) "Can 3 Y position [m]";
+  Real can3Z(start = -0.64) "Can 3 Z position [m]";
 
-  Modelica.Blocks.Sources.Sine elbowCmd(
-    amplitude = 0.55,
-    f = 0.25,
-    offset = -1.05,
-    phase = -1.2) "Elbow reach-and-fold profile [rad]"
-    annotation(Placement(transformation(extent={{-145,-50},{-125,-30}})));
+  Modelica.Blocks.Sources.RealExpression yawCmd(
+    y = if tau < 0.70 then 0.0
+        elseif tau < 1.15 then q0Box * 0.5 * (1.0 - cos(pi * (tau - 0.70) / 0.45))
+        elseif tau < 1.75 then q0Box
+        else q0Box * 0.5 * (1.0 + cos(pi * (tau - 1.75) / 0.25))) "Base slew pick-to-box yaw target [rad]"
+    annotation(Placement(transformation(extent={{-160,65},{-140,85}})));
 
-  Modelica.Blocks.Continuous.LimPID shoulderPid(
-    controllerType = Modelica.Blocks.Types.SimpleController.PID,
-    k = 12.0,
-    Ti = 0.6,
-    Td = 0.08,
-    yMax = 20.0,
-    yMin = -20.0) "Shoulder servo controller"
-    annotation(Placement(transformation(extent={{-100,30},{-80,50}})));
+  Modelica.Blocks.Sources.RealExpression shoulderCmd(
+    y = if tau < 0.30 then 1.38 - 0.31 * 0.5 * (1.0 - cos(pi * tau / 0.30))
+        elseif tau < 0.45 then 1.07
+        elseif tau < 0.70 then 1.07 + 0.31 * 0.5 * (1.0 - cos(pi * (tau - 0.45) / 0.25))
+        elseif tau < 1.15 then 1.38
+        elseif tau < 1.40 then 1.38 - 0.43 * 0.5 * (1.0 - cos(pi * (tau - 1.15) / 0.25))
+        elseif tau < 1.55 then 0.95
+        elseif tau < 1.75 then 0.95 + 0.43 * 0.5 * (1.0 - cos(pi * (tau - 1.55) / 0.20))
+        else 1.38) "Shoulder pitch pick-and-place profile [rad]"
+    annotation(Placement(transformation(extent={{-160,-10},{-140,10}})));
 
-  Modelica.Blocks.Continuous.LimPID elbowPid(
-    controllerType = Modelica.Blocks.Types.SimpleController.PID,
-    k = 8.0,
-    Ti = 0.5,
-    Td = 0.05,
-    yMax = 12.0,
-    yMin = -12.0) "Elbow servo controller"
-    annotation(Placement(transformation(extent={{-100,-50},{-80,-30}})));
+  Modelica.Blocks.Sources.RealExpression elbowCmd(
+    y = if tau < 0.30 then -1.25 - 0.66 * 0.5 * (1.0 - cos(pi * tau / 0.30))
+        elseif tau < 0.45 then -1.91
+        elseif tau < 0.70 then -1.91 + 0.66 * 0.5 * (1.0 - cos(pi * (tau - 0.45) / 0.25))
+        elseif tau < 1.15 then -1.25
+        elseif tau < 1.40 then -1.25 - 0.64 * 0.5 * (1.0 - cos(pi * (tau - 1.15) / 0.25))
+        elseif tau < 1.55 then -1.89
+        elseif tau < 1.75 then -1.89 + 0.64 * 0.5 * (1.0 - cos(pi * (tau - 1.55) / 0.20))
+        else -1.25) "Elbow pitch reach-and-fold profile [rad]"
+    annotation(Placement(transformation(extent={{-160,-85},{-140,-65}})));
 
+  Modelica.Blocks.Math.Feedback yawFb "Base slew error junction"
+    annotation(Placement(transformation(extent={{-124,67},{-108,83}})));
+  Modelica.Blocks.Math.Feedback shoulderFb "Shoulder pitch error junction"
+    annotation(Placement(transformation(extent={{-124,-8},{-108,8}})));
+  Modelica.Blocks.Math.Feedback elbowFb "Elbow pitch error junction"
+    annotation(Placement(transformation(extent={{-124,-83},{-108,-67}})));
+
+  Modelica.Blocks.Continuous.PID yawPid(
+    k = 32.0,
+    Ti = 0.45,
+    Td = 0.14,
+    Nd = 4.0) "Base yaw servo controller"
+    annotation(Placement(transformation(extent={{-95,65},{-75,85}})));
+
+  Modelica.Blocks.Continuous.PID shoulderPid(
+    k = 28.0,
+    Ti = 0.45,
+    Td = 0.12,
+    Nd = 4.0) "Shoulder servo controller"
+    annotation(Placement(transformation(extent={{-95,-10},{-75,10}})));
+
+  Modelica.Blocks.Continuous.PID elbowPid(
+    k = 14.0,
+    Ti = 0.45,
+    Td = 0.10,
+    Nd = 3.5) "Elbow servo controller"
+    annotation(Placement(transformation(extent={{-95,-85},{-75,-65}})));
+
+  Modelica.Mechanics.Rotational.Sources.Torque yawDrive "Base slew motor torque"
+    annotation(Placement(transformation(extent={{-50,65},{-30,85}})));
   Modelica.Mechanics.Rotational.Sources.Torque shoulderDrive "Shoulder actuator torque"
-    annotation(Placement(transformation(extent={{-50,30},{-30,50}})));
-
+    annotation(Placement(transformation(extent={{-50,-10},{-30,10}})));
   Modelica.Mechanics.Rotational.Sources.Torque elbowDrive "Elbow actuator torque"
-    annotation(Placement(transformation(extent={{-50,-50},{-30,-30}})));
+    annotation(Placement(transformation(extent={{-50,-85},{-30,-65}})));
+
+  Modelica.Mechanics.Rotational.Components.Inertia yawJoint(
+    J = J0,
+    phi(start = 0.0, fixed = true),
+    w(start = 0.0, fixed = true)) "Base slew rotary inertia"
+    annotation(Placement(transformation(extent={{0,65},{20,85}})));
+  Modelica.Mechanics.Rotational.Components.Damper yawDamper(d = 0.9) "Slew bearing damping"
+    annotation(Placement(transformation(extent={{0,96},{20,114}})));
+  Modelica.Mechanics.Rotational.Components.Fixed yawMount "Base pedestal stator"
+    annotation(Placement(transformation(extent={{45,96},{65,114}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor yawEnc "Base yaw encoder"
+    annotation(Placement(transformation(extent={{50,65},{70,85}})));
 
   Modelica.Mechanics.Rotational.Components.Inertia shoulderJoint(
     J = J1,
-    phi(start = 1.30, fixed = true),
+    phi(start = 1.38, fixed = true),
     w(start = 0.0, fixed = true)) "Shoulder joint inertia"
-    annotation(Placement(transformation(extent={{0,30},{20,50}})));
-
+    annotation(Placement(transformation(extent={{0,-10},{20,10}})));
   Modelica.Mechanics.Rotational.Components.Damper shoulderDamper(d = 0.85) "Shoulder viscous damping"
-    annotation(Placement(transformation(extent={{0,70},{20,90}})));
-
+    annotation(Placement(transformation(extent={{0,21},{20,39}})));
   Modelica.Mechanics.Rotational.Components.Fixed shoulderMount "Shoulder stator housing"
-    annotation(Placement(transformation(extent={{45,70},{65,90}})));
+    annotation(Placement(transformation(extent={{45,21},{65,39}})));
+  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
+    annotation(Placement(transformation(extent={{50,-10},{70,10}})));
 
   Modelica.Mechanics.Rotational.Components.Inertia elbowJoint(
     J = J2,
-    phi(start = -1.05, fixed = true),
+    phi(start = -1.25, fixed = true),
     w(start = 0.0, fixed = true)) "Elbow joint inertia"
-    annotation(Placement(transformation(extent={{0,-50},{20,-30}})));
-
-  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.35) "Elbow viscous damping"
-    annotation(Placement(transformation(extent={{0,-90},{20,-70}})));
-
+    annotation(Placement(transformation(extent={{0,-85},{20,-65}})));
+  Modelica.Mechanics.Rotational.Components.Damper elbowDamper(d = 0.65) "Elbow viscous damping"
+    annotation(Placement(transformation(extent={{0,-54},{20,-36}})));
   Modelica.Mechanics.Rotational.Components.Fixed elbowMount "Elbow housing reference"
-    annotation(Placement(transformation(extent={{45,-90},{65,-70}})));
-
-  Modelica.Mechanics.Rotational.Sensors.AngleSensor shoulderEnc "Shoulder encoder"
-    annotation(Placement(transformation(extent={{50,30},{70,50}})));
-
+    annotation(Placement(transformation(extent={{45,-54},{65,-36}})));
   Modelica.Mechanics.Rotational.Sensors.AngleSensor elbowEnc "Elbow encoder"
-    annotation(Placement(transformation(extent={{50,-50},{70,-30}})));
+    annotation(Placement(transformation(extent={{50,-85},{70,-65}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape basePedestal(
-    shapeType = "cylinder",
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape baseFlange(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/base_flange.obj",
     r = {0.0, 0.0, 0.0},
     lengthDirection = {0, 1, 0},
     widthDirection = {1, 0, 0},
-    length = H_base,
-    width = 0.22,
-    height = 0.22,
-    color = {72, 85, 105}) "Robot base pedestal"
-    annotation(Placement(transformation(extent={{110,70},{130,90}})));
+    length = H_base, width = H_base, height = H_base,
+    color = {220, 62, 6}) "Bolted floor mounting flange"
+    annotation(Placement(transformation(extent={{104,86},{122,104}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderHub(
-    shapeType = "cylinder",
-    r = {0.0, H_base, -0.055},
-    lengthDirection = {0, 0, 1},
-    widthDirection = {1, 0, 0},
-    length = 0.11,
-    width = 0.12,
-    height = 0.12,
-    color = {215, 222, 232}) "Shoulder revolute hub"
-    annotation(Placement(transformation(extent={{110,35},{130,55}})));
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape slewRing(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/slew_ring.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {cos(yawJoint.phi), 0.0, sin(yawJoint.phi)},
+    length = H_base, width = H_base, height = H_base,
+    color = {20, 22, 26}) "Slew bearing collar & servo motor"
+    annotation(Placement(transformation(extent={{104,56},{122,74}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape shoulderTurret(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/shoulder_turret.obj",
+    r = {0.0, 0.0, 0.0},
+    lengthDirection = {0, 1, 0},
+    widthDirection = {cos(yawJoint.phi), 0.0, sin(yawJoint.phi)},
+    length = H_base, width = H_base, height = H_base,
+    color = {220, 62, 6}) "Rotating shoulder turret housing"
+    annotation(Placement(transformation(extent={{104,26},{122,44}})));
 
   Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape upperArm(
-    shapeType = "box",
+    shapeType = "modelica://ModelScript/Resources/RobotArm/upper_arm.obj",
     r = {0.0, H_base, 0.0},
-    lengthDirection = {cos(shoulderJoint.phi), sin(shoulderJoint.phi), 0.0},
-    widthDirection = {-sin(shoulderJoint.phi), cos(shoulderJoint.phi), 0.0},
-    length = L1,
-    width = 0.075,
-    height = 0.065,
-    color = {38, 128, 235}) "Upper arm link"
-    annotation(Placement(transformation(extent={{110,0},{130,20}})));
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi), sin(shoulderJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi), cos(shoulderJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi)},
+    length = L1, width = L1, height = L1,
+    color = {220, 62, 6}) "Sculpted upper arm casting"
+    annotation(Placement(transformation(extent={{104,-4},{122,14}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowHub(
-    shapeType = "cylinder",
-    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), -0.045},
-    lengthDirection = {0, 0, 1},
-    widthDirection = {1, 0, 0},
-    length = 0.09,
-    width = 0.10,
-    height = 0.10,
-    color = {215, 222, 232}) "Elbow revolute hub"
-    annotation(Placement(transformation(extent={{110,-35},{130,-15}})));
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape elbowMotor(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/elbow_motor.obj",
+    r = {L1 * cos(shoulderJoint.phi) * cos(yawJoint.phi), H_base + L1 * sin(shoulderJoint.phi), L1 * cos(shoulderJoint.phi) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi), sin(shoulderJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi), cos(shoulderJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi)},
+    length = L2, width = L2, height = L2,
+    color = {20, 22, 26}) "Elbow servo drive & seal cap"
+    annotation(Placement(transformation(extent={{104,-34},{122,-16}})));
 
   Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape forearm(
-    shapeType = "box",
-    r = {L1 * cos(shoulderJoint.phi), H_base + L1 * sin(shoulderJoint.phi), 0.0},
-    lengthDirection = {cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), 0.0},
-    widthDirection = {-sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), 0.0},
-    length = L2,
-    width = 0.06,
-    height = 0.055,
-    color = {240, 118, 42}) "Forearm link"
-    annotation(Placement(transformation(extent={{110,-70},{130,-50}})));
+    shapeType = "modelica://ModelScript/Resources/RobotArm/forearm.obj",
+    r = {L1 * cos(shoulderJoint.phi) * cos(yawJoint.phi), H_base + L1 * sin(shoulderJoint.phi), L1 * cos(shoulderJoint.phi) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi)},
+    length = L2, width = L2, height = L2,
+    color = {220, 62, 6}) "Forearm & wrist actuator housing"
+    annotation(Placement(transformation(extent={{104,-64},{122,-46}})));
 
-  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape endEffector(
-    shapeType = "sphere",
-    r = {L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi),
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape gripper(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/gripper.obj",
+    r = {(L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi)) * cos(yawJoint.phi),
          H_base + L1 * sin(shoulderJoint.phi) + L2 * sin(shoulderJoint.phi + elbowJoint.phi),
-         0.0},
-    r_shape = {-0.05, 0.0, 0.0},
-    lengthDirection = {1, 0, 0},
-    widthDirection = {0, 1, 0},
-    length = 0.10,
-    width = 0.10,
-    height = 0.10,
-    color = {34, 197, 94}) "End-effector payload"
-    annotation(Placement(transformation(extent={{110,-105},{130,-85}})));
+         (L1 * cos(shoulderJoint.phi) + L2 * cos(shoulderJoint.phi + elbowJoint.phi)) * sin(yawJoint.phi)},
+    lengthDirection = {cos(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi), sin(shoulderJoint.phi + elbowJoint.phi), sin(yawJoint.phi) * cos(shoulderJoint.phi + elbowJoint.phi)},
+    widthDirection = {-cos(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi), cos(shoulderJoint.phi + elbowJoint.phi), -sin(yawJoint.phi) * sin(shoulderJoint.phi + elbowJoint.phi)},
+    length = 0.20, width = 0.20, height = 0.20,
+    color = {20, 22, 26}) "Parallel jaw end-effector gripper"
+    annotation(Placement(transformation(extent={{104,-94},{122,-76}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape conveyorFrame(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor.obj",
+    r = {0.65, 0.0, 0.0},
+    lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {175, 182, 192}) "Soda line extruded conveyor frame"
+    annotation(Placement(transformation(extent={{136,86},{154,104}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape conveyorBelt(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/conveyor_belt.obj",
+    r = {0.65, 0.0, 0.0},
+    lengthDirection = {0, 0, 1}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {32, 36, 42}) "Conveyor belt deck"
+    annotation(Placement(transformation(extent={{136,56},{154,74}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape packingStand(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/packing_stand.obj",
+    r = {0.0, 0.0, 0.65},
+    lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {44, 50, 58}) "Packing carton station table"
+    annotation(Placement(transformation(extent={{136,26},{154,44}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape packingBox(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/packing_box.obj",
+    r = {0.0, 0.0, 0.65},
+    lengthDirection = {1, 0, 0}, widthDirection = {0, 1, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {194, 152, 102}) "Open-top corrugated packing box"
+    annotation(Placement(transformation(extent={{136,-4},{154,14}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan1(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can1X, can1Y, can1Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 1 (slot +X)"
+    annotation(Placement(transformation(extent={{136,-34},{154,-16}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan2(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can2X, can2Y, can2Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 2 (center slot)"
+    annotation(Placement(transformation(extent={{136,-64},{154,-46}})));
+
+  Modelica.Mechanics.MultiBody.Visualizers.Advanced.Shape sodaCan3(
+    shapeType = "modelica://ModelScript/Resources/RobotArm/soda_can.obj",
+    r = {can3X, can3Y, can3Z},
+    lengthDirection = {0, 1, 0}, widthDirection = {1, 0, 0},
+    length = 1.0, width = 1.0, height = 1.0,
+    color = {214, 34, 42}) "Soda can 3 (slot -X)"
+    annotation(Placement(transformation(extent={{136,-94},{154,-76}})));
 
 equation
-  connect(shoulderCmd.y, shoulderPid.u_s)
-    annotation(Line(points={{-124,40},{-102,40}}, color={0,0,127}));
-  connect(shoulderEnc.phi, shoulderPid.u_m)
-    annotation(Line(points={{71,40},{85,40},{85,12},{-90,12},{-90,28}}, color={0,0,127}));
-  connect(shoulderPid.y, shoulderDrive.tau)
-    annotation(Line(points={{-79,40},{-52,40}}, color={0,0,127}));
-  connect(shoulderDrive.flange, shoulderJoint.flange_a)
-    annotation(Line(points={{-30,40},{0,40}}, color={0,0,0}));
-  connect(shoulderJoint.flange_b, shoulderEnc.flange)
-    annotation(Line(points={{20,40},{50,40}}, color={0,0,0}));
-  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
-    annotation(Line(points={{0,40},{-10,40},{-10,80},{0,80}}, color={0,0,0}));
-  connect(shoulderDamper.flange_b, shoulderMount.flange)
-    annotation(Line(points={{20,80},{45,80}}, color={0,0,0}));
+  tau = if time < 2.0 then time elseif time < 4.0 then time - 2.0 else time - 4.0;
+  q0Box = if time < 2.0 then 1.401 elseif time < 4.0 then 1.571 else 1.741;
 
-  connect(elbowCmd.y, elbowPid.u_s)
-    annotation(Line(points={{-124,-40},{-102,-40}}, color={0,0,127}));
-  connect(elbowEnc.phi, elbowPid.u_m)
-    annotation(Line(points={{71,-40},{85,-40},{85,-108},{-90,-108},{-90,-52}}, color={0,0,127}));
+  tcpX = (L1 * cos(shoulderJoint.phi) + (L2 + L_tcp) * cos(shoulderJoint.phi + elbowJoint.phi)) * cos(yawJoint.phi);
+  tcpY = H_base + L1 * sin(shoulderJoint.phi) + (L2 + L_tcp) * sin(shoulderJoint.phi + elbowJoint.phi);
+  tcpZ = (L1 * cos(shoulderJoint.phi) + (L2 + L_tcp) * cos(shoulderJoint.phi + elbowJoint.phi)) * sin(yawJoint.phi);
+
+  beltAdvance1 = if time < 0.55 then 0.0 elseif time < 1.85 then 0.32 * 0.5 * (1.0 - cos(pi * (time - 0.55) / 1.30)) else 0.32;
+  beltAdvance2 = if time < 2.55 then 0.0 elseif time < 3.85 then 0.32 * 0.5 * (1.0 - cos(pi * (time - 2.55) / 1.30)) else 0.32;
+
+  can1X = if time < 0.35 then 0.65 elseif time < 1.45 then tcpX else 0.11;
+  can1Y = if time < 0.35 then 0.28 elseif time < 1.45 then tcpY - 0.07 else 0.20;
+  can1Z = if time < 0.35 then 0.00 elseif time < 1.45 then tcpZ else 0.64;
+
+  can2X = if time < 2.35 then 0.65 elseif time < 3.45 then tcpX else 0.00;
+  can2Y = if time < 2.35 then 0.28 elseif time < 3.45 then tcpY - 0.07 else 0.20;
+  can2Z = if time < 2.35 then -0.32 + beltAdvance1 elseif time < 3.45 then tcpZ else 0.65;
+
+  can3X = if time < 4.35 then 0.65 elseif time < 5.45 then tcpX else -0.11;
+  can3Y = if time < 4.35 then 0.28 elseif time < 5.45 then tcpY - 0.07 else 0.20;
+  can3Z = if time < 4.35 then -0.64 + beltAdvance1 + beltAdvance2 elseif time < 5.45 then tcpZ else 0.64;
+
+  connect(yawCmd.y, yawFb.u1)
+    annotation(Line(points={{-139,75},{-125,75}}, color={0,0,127}));
+  connect(yawEnc.phi, yawFb.u2)
+    annotation(Line(points={{71,75},{84,75},{84,48},{-116,48},{-116,66}}, color={0,0,127}));
+  connect(yawFb.y, yawPid.u)
+    annotation(Line(points={{-107,75},{-96,75}}, color={0,0,127}));
+  connect(yawPid.y, yawDrive.tau)
+    annotation(Line(points={{-74,75},{-52,75}}, color={0,0,127}));
+  connect(yawDrive.flange, yawJoint.flange_a)
+    annotation(Line(points={{-30,75},{0,75}}, color={0,0,0}));
+  connect(yawJoint.flange_b, yawEnc.flange)
+    annotation(Line(points={{20,75},{50,75}}, color={0,0,0}));
+  connect(yawJoint.flange_a, yawDamper.flange_a)
+    annotation(Line(points={{0,75},{-10,75},{-10,105},{0,105}}, color={0,0,0}));
+  connect(yawDamper.flange_b, yawMount.flange)
+    annotation(Line(points={{20,105},{45,105}}, color={0,0,0}));
+
+  connect(shoulderCmd.y, shoulderFb.u1)
+    annotation(Line(points={{-139,0},{-125,0}}, color={0,0,127}));
+  connect(shoulderEnc.phi, shoulderFb.u2)
+    annotation(Line(points={{71,0},{84,0},{84,-27},{-116,-27},{-116,-9}}, color={0,0,127}));
+  connect(shoulderFb.y, shoulderPid.u)
+    annotation(Line(points={{-107,0},{-96,0}}, color={0,0,127}));
+  connect(shoulderPid.y, shoulderDrive.tau)
+    annotation(Line(points={{-74,0},{-52,0}}, color={0,0,127}));
+  connect(shoulderDrive.flange, shoulderJoint.flange_a)
+    annotation(Line(points={{-30,0},{0,0}}, color={0,0,0}));
+  connect(shoulderJoint.flange_b, shoulderEnc.flange)
+    annotation(Line(points={{20,0},{50,0}}, color={0,0,0}));
+  connect(shoulderJoint.flange_a, shoulderDamper.flange_a)
+    annotation(Line(points={{0,0},{-10,0},{-10,30},{0,30}}, color={0,0,0}));
+  connect(shoulderDamper.flange_b, shoulderMount.flange)
+    annotation(Line(points={{20,30},{45,30}}, color={0,0,0}));
+
+  connect(elbowCmd.y, elbowFb.u1)
+    annotation(Line(points={{-139,-75},{-125,-75}}, color={0,0,127}));
+  connect(elbowEnc.phi, elbowFb.u2)
+    annotation(Line(points={{71,-75},{84,-75},{84,-102},{-116,-102},{-116,-84}}, color={0,0,127}));
+  connect(elbowFb.y, elbowPid.u)
+    annotation(Line(points={{-107,-75},{-96,-75}}, color={0,0,127}));
   connect(elbowPid.y, elbowDrive.tau)
-    annotation(Line(points={{-79,-40},{-52,-40}}, color={0,0,127}));
+    annotation(Line(points={{-74,-75},{-52,-75}}, color={0,0,127}));
   connect(elbowDrive.flange, elbowJoint.flange_a)
-    annotation(Line(points={{-30,-40},{0,-40}}, color={0,0,0}));
+    annotation(Line(points={{-30,-75},{0,-75}}, color={0,0,0}));
   connect(elbowJoint.flange_b, elbowEnc.flange)
-    annotation(Line(points={{20,-40},{50,-40}}, color={0,0,0}));
+    annotation(Line(points={{20,-75},{50,-75}}, color={0,0,0}));
   connect(elbowJoint.flange_a, elbowDamper.flange_a)
-    annotation(Line(points={{0,-40},{-10,-40},{-10,-80},{0,-80}}, color={0,0,0}));
+    annotation(Line(points={{0,-75},{-10,-75},{-10,-45},{0,-45}}, color={0,0,0}));
   connect(elbowDamper.flange_b, elbowMount.flange)
-    annotation(Line(points={{20,-80},{45,-80}}, color={0,0,0}));
+    annotation(Line(points={{20,-45},{45,-45}}, color={0,0,0}));
 
   annotation(
-    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-160,-118},{148,105}})),
-    experiment(StartTime = 0.0, StopTime = 4.0, Interval = 0.02),
+    Diagram(coordinateSystem(preserveAspectRatio=false, extent={{-170,-116},{164,122}})),
+    experiment(StartTime = 0.0, StopTime = 6.0, Interval = 0.02),
     uses(Modelica(version = "4.1.0")));
 end RoboticArmMultiBody;`,
   },
@@ -2034,14 +2182,14 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
   <definitions>
     <definition name="Main" type="module">
       <schematic>
-        <Sticky id="S_HDR1" x="30" y="20" w="570" h="36">SYRIAN BADIA 360 MVA SOLAR PV (GFL) + 100 MVA BESS (GFM)</Sticky>
-        <Sticky id="S_HDR2" x="620" y="20" w="420" h="36">PALMYRA 33/400 kV COLLECTOR &amp; N-1 SUBSTATION</Sticky>
-        <Sticky id="S_HDR3" x="1060" y="20" w="420" h="36">HOMS, ADRAA-JORDAN &amp; DEIR EZ-ZOR 400 kV CORRIDORS (50 Hz)</Sticky>
-        <Sticky id="S_HDR4" x="1500" y="20" w="440" h="36">RECOVERING 400/230 kV GRID, CCGT INERTIA &amp; CROSS-BORDER TIE</Sticky>
-        <Sticky id="S_HDR5" x="30" y="685" w="1910" h="36">CSMF DUAL CONTROL: 50 Hz SRF-PLL SOLAR LVRT + GFM VIRTUAL-INERTIA DROOP + EMT TELEMETRY</Sticky>
+        <Sticky id="S_HDR1" x="40" y="20" w="790" h="38">SYRIAN BADIA 360 MVA SOLAR PV (GFL) + 100 MVA BESS (GFM)</Sticky>
+        <Sticky id="S_HDR2" x="854" y="20" w="610" h="38">PALMYRA 33/400 kV COLLECTOR &amp; N-1 SUBSTATION</Sticky>
+        <Sticky id="S_HDR3" x="1488" y="20" w="472" h="38">400 kV CORRIDORS (HOMS, ADRAA &amp; DEIR EZ-ZOR)</Sticky>
+        <Sticky id="S_HDR4" x="1984" y="20" w="600" h="38">400/230 kV GRID, CCGT INERTIA &amp; JORDAN TIE</Sticky>
+        <Sticky id="S_HDR5" x="40" y="815" w="2544" h="38">CSMF DUAL CONTROL: 50 Hz SRF-PLL SOLAR LVRT + GFM VIRTUAL-INERTIA DROOP + EMT TELEMETRY</Sticky>
 
         <!-- Feeder 1: Palmyra North Solar PV Park (120 MVA, GFL) -->
-        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_NORTH" x="90" y="130" orient="0">
+        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_NORTH" x="110" y="140" orient="0">
           <param name="Name" value="PV_North_120MVA"/>
           <param name="V" value="1.5"/>
           <param name="MVA" value="120.0"/>
@@ -2052,7 +2200,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="L" value="0.0002"/>
           <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV1" x="195" y="130" orient="0">
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV1" x="245" y="140" orient="0">
           <param name="Name" value="VSC_PV_North_GFL"/>
           <param name="Sbase" value="120.0"/>
           <param name="MVA" value="120.0"/>
@@ -2066,21 +2214,21 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
           <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
         </User>
-        <Bus name="PV1_0p69kV" id="B_PV1" x="255" y="130" length="50" vbase="0.69"/>
-        <User classid="UserCmp" defn="master:capacitor" id="CAP_F1" x="280" y="195" orient="0">
+        <Bus name="PV1_0p69kV" id="B_PV1" x="315" y="140" length="60" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_F1" x="345" y="215" orient="0">
           <param name="Name" value="LCL_Cap_PV1"/>
           <param name="R" value="0.04"/>
           <param name="C" value="0.0012"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:inductor" id="L_F1" x="345" y="130" orient="0">
+        <User classid="UserCmp" defn="master:inductor" id="L_F1" x="455" y="140" orient="0">
           <param name="Name" value="LCL_Choke_PV1"/>
           <param name="R" value="0.002"/>
           <param name="L" value="0.00022"/>
           <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV1" x="435" y="130" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV1" x="590" y="140" orient="0">
           <param name="Name" value="PadMount_PV1_33kV"/>
           <param name="Tmva" value="135.0"/>
           <param name="V1" value="0.69"/>
@@ -2091,7 +2239,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:breaker3" id="CB_PV1" x="535" y="130" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_PV1" x="725" y="140" orient="0">
           <param name="Name" value="CB_PV_North_33kV"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2101,7 +2249,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Feeder 2: Badia East Solar PV Park (120 MVA, GFL) -->
-        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_EAST" x="90" y="260" orient="0">
+        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_EAST" x="110" y="300" orient="0">
           <param name="Name" value="PV_East_120MVA"/>
           <param name="V" value="1.5"/>
           <param name="MVA" value="120.0"/>
@@ -2112,7 +2260,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="L" value="0.0002"/>
           <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV2" x="195" y="260" orient="0">
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV2" x="245" y="300" orient="0">
           <param name="Name" value="VSC_PV_East_GFL"/>
           <param name="Sbase" value="120.0"/>
           <param name="MVA" value="120.0"/>
@@ -2126,21 +2274,21 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
           <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
         </User>
-        <Bus name="PV2_0p69kV" id="B_PV2" x="255" y="260" length="50" vbase="0.69"/>
-        <User classid="UserCmp" defn="master:capacitor" id="CAP_F2" x="280" y="325" orient="0">
+        <Bus name="PV2_0p69kV" id="B_PV2" x="315" y="300" length="60" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_F2" x="345" y="375" orient="0">
           <param name="Name" value="LCL_Cap_PV2"/>
           <param name="R" value="0.04"/>
           <param name="C" value="0.0012"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:inductor" id="L_F2" x="345" y="260" orient="0">
+        <User classid="UserCmp" defn="master:inductor" id="L_F2" x="455" y="300" orient="0">
           <param name="Name" value="LCL_Choke_PV2"/>
           <param name="R" value="0.002"/>
           <param name="L" value="0.00022"/>
           <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV2" x="435" y="260" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV2" x="590" y="300" orient="0">
           <param name="Name" value="PadMount_PV2_33kV"/>
           <param name="Tmva" value="135.0"/>
           <param name="V1" value="0.69"/>
@@ -2151,7 +2299,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:breaker3" id="CB_PV2" x="535" y="260" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_PV2" x="725" y="300" orient="0">
           <param name="Name" value="CB_PV_East_33kV"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2161,7 +2309,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Feeder 3: Badia South Solar PV Park (120 MVA, GFL) -->
-        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_SOUTH" x="90" y="390" orient="0">
+        <User classid="UserCmp" defn="master:photovoltaic_source" id="PV_SOUTH" x="110" y="460" orient="0">
           <param name="Name" value="PV_South_120MVA"/>
           <param name="V" value="1.5"/>
           <param name="MVA" value="120.0"/>
@@ -2172,7 +2320,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="L" value="0.0002"/>
           <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV3" x="195" y="390" orient="0">
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_PV3" x="245" y="460" orient="0">
           <param name="Name" value="VSC_PV_South_GFL"/>
           <param name="Sbase" value="120.0"/>
           <param name="MVA" value="120.0"/>
@@ -2186,21 +2334,21 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
           <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
         </User>
-        <Bus name="PV3_0p69kV" id="B_PV3" x="255" y="390" length="50" vbase="0.69"/>
-        <User classid="UserCmp" defn="master:capacitor" id="CAP_F3" x="280" y="455" orient="0">
+        <Bus name="PV3_0p69kV" id="B_PV3" x="315" y="460" length="60" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_F3" x="345" y="535" orient="0">
           <param name="Name" value="LCL_Cap_PV3"/>
           <param name="R" value="0.04"/>
           <param name="C" value="0.0012"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:inductor" id="L_F3" x="345" y="390" orient="0">
+        <User classid="UserCmp" defn="master:inductor" id="L_F3" x="455" y="460" orient="0">
           <param name="Name" value="LCL_Choke_PV3"/>
           <param name="R" value="0.002"/>
           <param name="L" value="0.00022"/>
           <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV3" x="435" y="390" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_PV3" x="590" y="460" orient="0">
           <param name="Name" value="PadMount_PV3_33kV"/>
           <param name="Tmva" value="135.0"/>
           <param name="V1" value="0.69"/>
@@ -2211,7 +2359,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:breaker3" id="CB_PV3" x="535" y="390" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_PV3" x="725" y="460" orient="0">
           <param name="Name" value="CB_PV_South_33kV"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2221,7 +2369,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Feeder 4: Palmyra Grid-Forming BESS Stabilizer (100 MVA, GFM) -->
-        <User classid="UserCmp" defn="master:battery" id="BAT_BESS" x="90" y="520" orient="0">
+        <User classid="UserCmp" defn="master:battery" id="BAT_BESS" x="110" y="620" orient="0">
           <param name="Name" value="BESS_LiFePO4_100MVA"/>
           <param name="Enom" value="1.5"/>
           <param name="Qrated" value="68000.0"/>
@@ -2229,7 +2377,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="loss" value="0.007"/>
           <port name="out" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_BESS" x="195" y="520" orient="0">
+        <User classid="UserCmp" defn="master:vsc_pwm" id="VSC_BESS" x="245" y="620" orient="0">
           <param name="Name" value="VSC_BESS_100MVA_GFM"/>
           <param name="Sbase" value="100.0"/>
           <param name="MVA" value="100.0"/>
@@ -2243,21 +2391,21 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="dc_in" kind="electrical" dim="3" pos="[-36, 0]"/>
           <port name="ctrl_in" kind="signal" dim="1" pos="[0, 30]"/>
         </User>
-        <Bus name="BESS_0p69kV" id="B_BESS" x="255" y="520" length="50" vbase="0.69"/>
-        <User classid="UserCmp" defn="master:capacitor" id="CAP_FBESS" x="280" y="585" orient="0">
+        <Bus name="BESS_0p69kV" id="B_BESS" x="315" y="620" length="60" vbase="0.69"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_FBESS" x="345" y="695" orient="0">
           <param name="Name" value="LCL_Cap_BESS"/>
           <param name="R" value="0.05"/>
           <param name="C" value="0.0010"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:inductor" id="L_FBESS" x="345" y="520" orient="0">
+        <User classid="UserCmp" defn="master:inductor" id="L_FBESS" x="455" y="620" orient="0">
           <param name="Name" value="LCL_Choke_BESS"/>
           <param name="R" value="0.002"/>
           <param name="L" value="0.00025"/>
           <port name="p1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_BESS" x="435" y="520" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_BESS" x="590" y="620" orient="0">
           <param name="Name" value="PadMount_BESS_33kV"/>
           <param name="Tmva" value="110.0"/>
           <param name="V1" value="0.69"/>
@@ -2268,7 +2416,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:breaker3" id="CB_BESS" x="535" y="520" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_BESS" x="725" y="620" orient="0">
           <param name="Name" value="CB_BESS_33kV"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2278,14 +2426,14 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Palmyra 33/400 kV Collector & N-1 Step-Up Substation -->
-        <Bus name="Palmyra_Collector_33kV" id="B_COL33" x="640" y="100" h="450" vbase="33.0"/>
-        <User classid="UserCmp" defn="master:capacitor" id="CAP_COL33" x="640" y="600" orient="0">
+        <Bus name="Palmyra_Collector_33kV" id="B_COL33" x="860" y="100" h="550" vbase="33.0"/>
+        <User classid="UserCmp" defn="master:capacitor" id="CAP_COL33" x="795" y="720" orient="0">
           <param name="Name" value="ShuntCap_33kV_18MVAR"/>
           <param name="R" value="0.5"/>
           <param name="C" value="0.000052"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_AUX" x="710" y="600" orient="0">
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_AUX" x="915" y="720" orient="0">
           <param name="Name" value="PlantAux_5p5MW"/>
           <param name="PO" value="5.5"/>
           <param name="QO" value="1.6"/>
@@ -2293,7 +2441,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="FR" value="50.0"/>
           <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT1" x="770" y="200" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT1" x="1015" y="230" orient="0">
           <param name="Name" value="MPT1_33_400kV_260MVA"/>
           <param name="Tmva" value="260.0"/>
           <param name="V1" value="33.0"/>
@@ -2304,7 +2452,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT2" x="770" y="390" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_MPT2" x="1015" y="470" orient="0">
           <param name="Name" value="MPT2_33_400kV_260MVA"/>
           <param name="Tmva" value="260.0"/>
           <param name="V1" value="33.0"/>
@@ -2316,24 +2464,24 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
 
-        <Bus name="Palmyra_POI_400kV" id="B_PALMYRA" x="875" y="110" h="410" vbase="400.0"/>
-        <User classid="UserCmp" defn="master:inductor" id="L_SHUNT_PAL" x="805" y="600" orient="0">
+        <Bus name="Palmyra_POI_400kV" id="B_PALMYRA" x="1160" y="100" h="530" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:inductor" id="L_SHUNT_PAL" x="1035" y="720" orient="0">
           <param name="Name" value="ShuntReactor_400kV"/>
           <param name="R" value="5.0"/>
           <param name="L" value="2.2"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:voltmeter" id="VM_POI" x="855" y="600" orient="0">
+        <User classid="UserCmp" defn="master:voltmeter" id="VM_POI" x="1160" y="720" orient="0">
           <param name="Name" value="V_POI_400kV"/>
           <port name="N1" kind="electrical" dim="3" pos="[0, -18]"/>
           <port name="out" kind="signal" dim="1" pos="[0, 22]"/>
         </User>
-        <User classid="UserCmp" defn="master:arrester" id="MOV_PAL" x="905" y="600" orient="0">
+        <User classid="UserCmp" defn="master:arrester" id="MOV_PAL" x="1285" y="720" orient="0">
           <param name="Name" value="MOV_Palmyra_400kV"/>
           <param name="Vref" value="460.0"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_PAL" x="965" y="600" orient="0">
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_PAL" x="1410" y="720" orient="0">
           <param name="Name" value="Palmyra_Town_35MW"/>
           <param name="PO" value="35.0"/>
           <param name="QO" value="10.0"/>
@@ -2341,17 +2489,17 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="FR" value="50.0"/>
           <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:multimeter" id="MM_POI" x="955" y="310" orient="0">
+        <User classid="UserCmp" defn="master:multimeter" id="MM_POI" x="1310" y="350" orient="0">
           <param name="Name" value="POI_Meter_400kV"/>
           <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
           <port name="P" kind="signal" dim="1" pos="[0, -22]"/>
           <port name="Q" kind="signal" dim="1" pos="[0, 22]"/>
         </User>
-        <Bus name="Palmyra_Switchyard_400kV" id="B_PAL_OUT" x="1030" y="110" h="420" vbase="400.0"/>
+        <Bus name="Palmyra_Switchyard_400kV" id="B_PAL_OUT" x="1460" y="100" h="530" vbase="400.0"/>
 
         <!-- 400 kV Corridors: Homs Double-Circuit (145 km), Adraa-Damascus (165 km), Deir ez-Zor (190 km) -->
-        <User classid="UserCmp" defn="master:breaker3" id="CB_HOMS1" x="1115" y="140" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_HOMS1" x="1580" y="140" orient="0">
           <param name="Name" value="CB_Homs_Ckt1"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2359,7 +2507,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL_HOMS1" x="1280" y="140" orient="0">
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_HOMS1" x="1780" y="140" orient="0">
           <param name="Name" value="Palmyra_Homs_400kV_L1"/>
           <param name="Length" value="145.0"/>
           <param name="R" value="0.028"/>
@@ -2369,7 +2517,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
         </User>
 
-        <User classid="UserCmp" defn="master:breaker3" id="CB_HOMS2" x="1115" y="240" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_HOMS2" x="1580" y="270" orient="0">
           <param name="Name" value="CB_Homs_Ckt2"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2377,7 +2525,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL_HOMS2" x="1280" y="240" orient="0">
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_HOMS2" x="1780" y="270" orient="0">
           <param name="Name" value="Palmyra_Homs_400kV_L2"/>
           <param name="Length" value="145.0"/>
           <param name="R" value="0.028"/>
@@ -2387,7 +2535,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
         </User>
 
-        <User classid="UserCmp" defn="master:breaker3" id="CB_ADRAA" x="1115" y="370" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_ADRAA" x="1580" y="440" orient="0">
           <param name="Name" value="CB_Adraa_Corridor"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2395,7 +2543,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL_ADRAA" x="1280" y="370" orient="0">
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_ADRAA" x="1780" y="440" orient="0">
           <param name="Name" value="Palmyra_Adraa_400kV"/>
           <param name="Length" value="165.0"/>
           <param name="R" value="0.029"/>
@@ -2405,7 +2553,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
         </User>
 
-        <User classid="UserCmp" defn="master:breaker3" id="CB_DEZ" x="1115" y="510" orient="0">
+        <User classid="UserCmp" defn="master:breaker3" id="CB_DEZ" x="1580" y="615" orient="0">
           <param name="Name" value="CB_DeirZor_Line"/>
           <param name="Rclosed" value="0.002"/>
           <param name="Ropen" value="1.0e6"/>
@@ -2414,7 +2562,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="N1" kind="electrical" dim="3" pos="[-18, 0]"/>
           <port name="N2" kind="electrical" dim="3" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL_DEZ" x="1280" y="510" orient="0">
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_DEZ" x="1780" y="615" orient="0">
           <param name="Name" value="Palmyra_DeirZor_400kV"/>
           <param name="Length" value="190.0"/>
           <param name="R" value="0.031"/>
@@ -2425,8 +2573,8 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Recovering Homs-Hama-Aleppo 400/230 kV Axis & Baniyas Inertia -->
-        <Bus name="Homs_400kV" id="B_HOMS" x="1500" y="110" h="170" vbase="400.0"/>
-        <User classid="UserCmp" defn="master:source_3" id="SRC_HOMS_W" x="1615" y="130" orient="0">
+        <Bus name="Homs_400kV" id="B_HOMS" x="1980" y="110" h="215" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:source_3" id="SRC_HOMS_W" x="2130" y="140" orient="0">
           <param name="Name" value="Western_Syria_Grid"/>
           <param name="V" value="400.0"/>
           <param name="MVA" value="700.0"/>
@@ -2434,7 +2582,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="X_R" value="8.0"/>
           <port name="N" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:sync_machine" id="GEN_BANIYAS" x="1615" y="195" orient="0">
+        <User classid="UserCmp" defn="master:sync_machine" id="GEN_BANIYAS" x="2130" y="225" orient="0">
           <param name="Name" value="Baniyas_Thermal_220MVA"/>
           <param name="V" value="400.0"/>
           <param name="MVA" value="220.0"/>
@@ -2451,7 +2599,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="Ef" value="1.12"/>
           <port name="term" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_HOMS" x="1555" y="305" orient="0">
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_HOMS" x="2040" y="375" orient="0">
           <param name="Name" value="Homs_Industrial_160MW"/>
           <param name="PO" value="160.0"/>
           <param name="QO" value="45.0"/>
@@ -2459,7 +2607,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="FR" value="50.0"/>
           <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_HOMS_230" x="1635" y="255" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_HOMS_230" x="2140" y="305" orient="0">
           <param name="Name" value="Homs_Auto_400_230kV"/>
           <param name="Tmva" value="350.0"/>
           <param name="V1" value="400.0"/>
@@ -2470,8 +2618,8 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <Bus name="Homs_230kV" id="B_HOMS230" x="1700" y="255" length="45" vbase="230.0"/>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_HAMA" x="1722" y="310" orient="0">
+        <Bus name="Homs_230kV" id="B_HOMS230" x="2225" y="305" length="60" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_HAMA" x="2255" y="375" orient="0">
           <param name="Name" value="Hama_Load_95MW"/>
           <param name="PO" value="95.0"/>
           <param name="QO" value="28.0"/>
@@ -2479,7 +2627,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="FR" value="50.0"/>
           <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL_ALEPPO" x="1815" y="255" orient="0">
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_ALEPPO" x="2385" y="305" orient="0">
           <param name="Name" value="Hama_Aleppo_230kV"/>
           <param name="Length" value="110.0"/>
           <param name="R" value="0.036"/>
@@ -2488,8 +2636,8 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
           <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
         </User>
-        <Bus name="Aleppo_230kV" id="B_ALEPPO230" x="1880" y="255" length="45" vbase="230.0"/>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_ALEPPO" x="1902" y="310" orient="0">
+        <Bus name="Aleppo_230kV" id="B_ALEPPO230" x="2475" y="305" length="60" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_ALEPPO" x="2505" y="375" orient="0">
           <param name="Name" value="Aleppo_Urban_210MW"/>
           <param name="PO" value="210.0"/>
           <param name="QO" value="65.0"/>
@@ -2499,8 +2647,8 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Adraa-Damascus Terminal, Deir Ali CCGT & Jordan 400 kV Cross-Border Tie-Line -->
-        <Bus name="Adraa_400kV" id="B_ADRAA" x="1500" y="335" h="100" vbase="400.0"/>
-        <User classid="UserCmp" defn="master:sync_machine" id="GEN_DEIRALI" x="1615" y="355" orient="0">
+        <Bus name="Adraa_400kV" id="B_ADRAA" x="1980" y="420" h="100" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:sync_machine" id="GEN_DEIRALI" x="2130" y="445" orient="0">
           <param name="Name" value="DeirAli_CCGT_320MVA"/>
           <param name="V" value="400.0"/>
           <param name="MVA" value="320.0"/>
@@ -2517,7 +2665,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="Ef" value="1.15"/>
           <port name="term" kind="electrical" dim="3" pos="[-36, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_DAMASCUS" x="1555" y="445" orient="0">
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_DAMASCUS" x="2040" y="545" orient="0">
           <param name="Name" value="Damascus_Adraa_240MW"/>
           <param name="PO" value="240.0"/>
           <param name="QO" value="75.0"/>
@@ -2525,7 +2673,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <param name="FR" value="50.0"/>
           <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:tline_3p" id="TL_JORDAN" x="1705" y="395" orient="0">
+        <User classid="UserCmp" defn="master:tline_3p" id="TL_JORDAN" x="2240" y="505" orient="0">
           <param name="Name" value="Amman_North_Tie_130km"/>
           <param name="Length" value="130.0"/>
           <param name="R" value="0.027"/>
@@ -2534,8 +2682,8 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="in" kind="electrical" dim="3" pos="[-40, 0]"/>
           <port name="out" kind="electrical" dim="3" pos="[40, 0]"/>
         </User>
-        <Bus name="Amman_North_400kV" id="B_AMMAN" x="1775" y="395" length="45" vbase="400.0"/>
-        <User classid="UserCmp" defn="master:source_3" id="SRC_JORDAN" x="1895" y="395" orient="0">
+        <Bus name="Amman_North_400kV" id="B_AMMAN" x="2330" y="505" length="60" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:source_3" id="SRC_JORDAN" x="2500" y="505" orient="0">
           <param name="Name" value="Jordan_NEPCO_400kV"/>
           <param name="V" value="400.0"/>
           <param name="MVA" value="600.0"/>
@@ -2545,25 +2693,25 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Deir ez-Zor 400/230 kV Terminal & Timed 3-Phase Fault -->
-        <Bus name="DeirZor_400kV" id="B_DEZ" x="1500" y="475" h="110" vbase="400.0"/>
-        <User classid="UserCmp" defn="master:tpflt" id="FLT_DEZ" x="1455" y="620" orient="0">
+        <Bus name="DeirZor_400kV" id="B_DEZ" x="1980" y="595" h="100" vbase="400.0"/>
+        <User classid="UserCmp" defn="master:tpflt" id="FLT_DEZ" x="1855" y="740" orient="0">
           <param name="Name" value="DeirZor_3Ph_Fault"/>
           <param name="RON" value="0.05"/>
           <param name="TF" value="0.12"/>
           <param name="DF" value="0.12"/>
           <port name="N" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:arrester" id="MOV_DEZ" x="1520" y="620" orient="0">
+        <User classid="UserCmp" defn="master:arrester" id="MOV_DEZ" x="1980" y="740" orient="0">
           <param name="Name" value="MOV_DeirZor_400kV"/>
           <param name="Vref" value="460.0"/>
           <port name="p1" kind="electrical" dim="3" pos="[0, -18]"/>
         </User>
-        <User classid="UserCmp" defn="master:voltmeter" id="VM_DEZ" x="1585" y="620" orient="0">
+        <User classid="UserCmp" defn="master:voltmeter" id="VM_DEZ" x="2105" y="740" orient="0">
           <param name="Name" value="V_DeirZor_400kV"/>
           <port name="N1" kind="electrical" dim="3" pos="[0, -18]"/>
           <port name="out" kind="signal" dim="1" pos="[0, 22]"/>
         </User>
-        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_DEZ_230" x="1635" y="520" orient="0">
+        <User classid="UserCmp" defn="master:xfmr-3p2w" id="T_DEZ_230" x="2140" y="635" orient="0">
           <param name="Name" value="DeirZor_Auto_400_230kV"/>
           <param name="Tmva" value="200.0"/>
           <param name="V1" value="400.0"/>
@@ -2574,8 +2722,8 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="p1" kind="electrical" dim="3" pos="[-54, 0]"/>
           <port name="p2" kind="electrical" dim="3" pos="[36, 0]"/>
         </User>
-        <Bus name="DeirZor_230kV" id="B_DEZ230" x="1700" y="520" length="45" vbase="230.0"/>
-        <User classid="UserCmp" defn="master:fixed_load" id="LD_DEZ" x="1795" y="555" orient="0">
+        <Bus name="DeirZor_230kV" id="B_DEZ230" x="2225" y="635" length="60" vbase="230.0"/>
+        <User classid="UserCmp" defn="master:fixed_load" id="LD_DEZ" x="2385" y="675" orient="0">
           <param name="Name" value="DeirZor_Euphrates_85MW"/>
           <param name="PO" value="85.0"/>
           <param name="QO" value="25.0"/>
@@ -2585,7 +2733,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- CSMF Dual Control Loops: GFL Solar LVRT & GFM BESS Virtual-Inertia Droop -->
-        <User classid="UserCmp" defn="master:pll" id="PLL_POI" x="790" y="770" orient="0">
+        <User classid="UserCmp" defn="master:pll" id="PLL_POI" x="1080" y="915" orient="0">
           <param name="Name" value="SRF_PLL_50Hz"/>
           <param name="F0" value="50.0"/>
           <param name="Kp" value="16.0"/>
@@ -2593,7 +2741,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="v_in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="theta_out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_LVRT_Q" x="650" y="770" orient="0">
+        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_LVRT_Q" x="905" y="915" orient="0">
           <param name="Name" value="Solar_LVRT_PI"/>
           <param name="Kp" value="2.2"/>
           <param name="Ti" value="0.025"/>
@@ -2602,7 +2750,7 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:leadlag" id="LEADLAG_LVRT" x="510" y="770" orient="0">
+        <User classid="UserCmp" defn="master:leadlag" id="LEADLAG_LVRT" x="730" y="915" orient="0">
           <param name="Name" value="LVRT_PhaseLead"/>
           <param name="G" value="1.0"/>
           <param name="T1" value="0.06"/>
@@ -2610,13 +2758,13 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:gain" id="GAIN_LVRT" x="380" y="770" orient="0">
+        <User classid="UserCmp" defn="master:gain" id="GAIN_LVRT" x="555" y="915" orient="0">
           <param name="Name" value="LVRT_Kq_1p8"/>
           <param name="G" value="1.8"/>
           <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:limit" id="LIM_PV" x="250" y="770" orient="0">
+        <User classid="UserCmp" defn="master:limit" id="LIM_PV" x="380" y="915" orient="0">
           <param name="Name" value="Solar_Imax_1p1pu"/>
           <param name="Max" value="1.10"/>
           <param name="Min" value="-1.10"/>
@@ -2624,25 +2772,25 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
 
-        <User classid="UserCmp" defn="master:const" id="REF_DROOP" x="930" y="895" orient="0">
+        <User classid="UserCmp" defn="master:const" id="REF_DROOP" x="1255" y="1045" orient="0">
           <param name="Name" value="Qref_Zero_pu"/>
           <param name="Value" value="0.0"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:sumjct" id="SUM_DROOP" x="810" y="895" orient="0">
+        <User classid="UserCmp" defn="master:sumjct" id="SUM_DROOP" x="1080" y="1045" orient="0">
           <param name="Name" value="GFM_Q_Err"/>
           <port name="in1" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="in2" kind="signal" dim="1" pos="[0, -18]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:realpole" id="POLE_INERTIA" x="680" y="895" orient="0">
+        <User classid="UserCmp" defn="master:realpole" id="POLE_INERTIA" x="905" y="1045" orient="0">
           <param name="Name" value="VirtInertia_80ms"/>
           <param name="G" value="1.0"/>
           <param name="T" value="0.08"/>
           <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_GFM_V" x="540" y="895" orient="0">
+        <User classid="UserCmp" defn="master:Zpi_ctlr" id="PI_GFM_V" x="730" y="1045" orient="0">
           <param name="Name" value="GFM_Droop_PI"/>
           <param name="Kp" value="1.8"/>
           <param name="Ti" value="0.030"/>
@@ -2651,14 +2799,14 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
           <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:ratelimit" id="RLIM_BESS" x="400" y="895" orient="0">
+        <User classid="UserCmp" defn="master:ratelimit" id="RLIM_BESS" x="555" y="1045" orient="0">
           <param name="Name" value="BESS_Ramp_5pu_s"/>
           <param name="IR" value="5.0"/>
           <param name="DR" value="5.0"/>
           <port name="in" kind="signal" dim="1" pos="[18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:limit" id="LIM_BESS" x="260" y="895" orient="0">
+        <User classid="UserCmp" defn="master:limit" id="LIM_BESS" x="380" y="1045" orient="0">
           <param name="Name" value="BESS_Imax_1p15pu"/>
           <param name="Max" value="1.15"/>
           <param name="Min" value="-1.15"/>
@@ -2667,154 +2815,154 @@ FORCE coilover m_chassis m_upright 0 0 k_coil 0 0 c_coil`,
         </User>
 
         <!-- Frequency Estimator & EMT Output Plot Channels (PGB) -->
-        <User classid="UserCmp" defn="master:freq-meas" id="FREQ_POI" x="1090" y="795" orient="0">
+        <User classid="UserCmp" defn="master:freq-meas" id="FREQ_POI" x="1510" y="945" orient="0">
           <param name="Name" value="Freq_Palmyra_50Hz"/>
           <param name="F0" value="50.0"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
           <port name="out" kind="signal" dim="1" pos="[18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pgb" id="PGB1" x="1260" y="745" orient="0">
+        <User classid="UserCmp" defn="master:pgb" id="PGB1" x="1760" y="885" orient="0">
           <param name="Name" value="V_Palmyra_400kV_pu"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pgb" id="PGB2" x="1260" y="810" orient="0">
+        <User classid="UserCmp" defn="master:pgb" id="PGB2" x="1760" y="945" orient="0">
           <param name="Name" value="Freq_Palmyra_Hz"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pgb" id="PGB3" x="1260" y="895" orient="0">
+        <User classid="UserCmp" defn="master:pgb" id="PGB3" x="1760" y="1005" orient="0">
           <param name="Name" value="P_Palmyra_Export_MW"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pgb" id="PGB4" x="1610" y="840" orient="0">
+        <User classid="UserCmp" defn="master:pgb" id="PGB4" x="1760" y="1065" orient="0">
           <param name="Name" value="I_Solar_LVRT_pu"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pgb" id="PGB5" x="1610" y="930" orient="0">
+        <User classid="UserCmp" defn="master:pgb" id="PGB5" x="1760" y="1125" orient="0">
           <param name="Name" value="Q_BESS_GFM_pu"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
-        <User classid="UserCmp" defn="master:pgb" id="PGB6" x="1610" y="770" orient="0">
+        <User classid="UserCmp" defn="master:pgb" id="PGB6" x="2155" y="885" orient="0">
           <param name="Name" value="V_DeirZor_Fault_pu"/>
           <port name="in" kind="signal" dim="1" pos="[-18, 0]"/>
         </User>
 
         <!-- Electrical Wires: Feeder 1 (Palmyra North Solar PV) -->
-        <Wire><vertex x="126" y="130"/><vertex x="159" y="130"/></Wire>
-        <Wire><vertex x="231" y="130"/><vertex x="255" y="130"/></Wire>
-        <Wire><vertex x="280" y="130"/><vertex x="280" y="177"/></Wire>
-        <Wire><vertex x="305" y="130"/><vertex x="327" y="130"/></Wire>
-        <Wire><vertex x="363" y="130"/><vertex x="381" y="130"/></Wire>
-        <Wire><vertex x="471" y="130"/><vertex x="517" y="130"/></Wire>
-        <Wire><vertex x="553" y="130"/><vertex x="640" y="130"/></Wire>
+        <Wire><vertex x="146" y="140"/><vertex x="209" y="140"/></Wire>
+        <Wire><vertex x="281" y="140"/><vertex x="315" y="140"/></Wire>
+        <Wire><vertex x="345" y="140"/><vertex x="345" y="197"/></Wire>
+        <Wire><vertex x="375" y="140"/><vertex x="437" y="140"/></Wire>
+        <Wire><vertex x="473" y="140"/><vertex x="536" y="140"/></Wire>
+        <Wire><vertex x="626" y="140"/><vertex x="707" y="140"/></Wire>
+        <Wire><vertex x="743" y="140"/><vertex x="860" y="140"/></Wire>
 
         <!-- Electrical Wires: Feeder 2 (Badia East Solar PV) -->
-        <Wire><vertex x="126" y="260"/><vertex x="159" y="260"/></Wire>
-        <Wire><vertex x="231" y="260"/><vertex x="255" y="260"/></Wire>
-        <Wire><vertex x="280" y="260"/><vertex x="280" y="307"/></Wire>
-        <Wire><vertex x="305" y="260"/><vertex x="327" y="260"/></Wire>
-        <Wire><vertex x="363" y="260"/><vertex x="381" y="260"/></Wire>
-        <Wire><vertex x="471" y="260"/><vertex x="517" y="260"/></Wire>
-        <Wire><vertex x="553" y="260"/><vertex x="640" y="260"/></Wire>
+        <Wire><vertex x="146" y="300"/><vertex x="209" y="300"/></Wire>
+        <Wire><vertex x="281" y="300"/><vertex x="315" y="300"/></Wire>
+        <Wire><vertex x="345" y="300"/><vertex x="345" y="357"/></Wire>
+        <Wire><vertex x="375" y="300"/><vertex x="437" y="300"/></Wire>
+        <Wire><vertex x="473" y="300"/><vertex x="536" y="300"/></Wire>
+        <Wire><vertex x="626" y="300"/><vertex x="707" y="300"/></Wire>
+        <Wire><vertex x="743" y="300"/><vertex x="860" y="300"/></Wire>
 
         <!-- Electrical Wires: Feeder 3 (Badia South Solar PV) -->
-        <Wire><vertex x="126" y="390"/><vertex x="159" y="390"/></Wire>
-        <Wire><vertex x="231" y="390"/><vertex x="255" y="390"/></Wire>
-        <Wire><vertex x="280" y="390"/><vertex x="280" y="437"/></Wire>
-        <Wire><vertex x="305" y="390"/><vertex x="327" y="390"/></Wire>
-        <Wire><vertex x="363" y="390"/><vertex x="381" y="390"/></Wire>
-        <Wire><vertex x="471" y="390"/><vertex x="517" y="390"/></Wire>
-        <Wire><vertex x="553" y="390"/><vertex x="640" y="390"/></Wire>
+        <Wire><vertex x="146" y="460"/><vertex x="209" y="460"/></Wire>
+        <Wire><vertex x="281" y="460"/><vertex x="315" y="460"/></Wire>
+        <Wire><vertex x="345" y="460"/><vertex x="345" y="517"/></Wire>
+        <Wire><vertex x="375" y="460"/><vertex x="437" y="460"/></Wire>
+        <Wire><vertex x="473" y="460"/><vertex x="536" y="460"/></Wire>
+        <Wire><vertex x="626" y="460"/><vertex x="707" y="460"/></Wire>
+        <Wire><vertex x="743" y="460"/><vertex x="860" y="460"/></Wire>
 
         <!-- Electrical Wires: Feeder 4 (Palmyra GFM BESS) -->
-        <Wire><vertex x="126" y="520"/><vertex x="159" y="520"/></Wire>
-        <Wire><vertex x="231" y="520"/><vertex x="255" y="520"/></Wire>
-        <Wire><vertex x="280" y="520"/><vertex x="280" y="567"/></Wire>
-        <Wire><vertex x="305" y="520"/><vertex x="327" y="520"/></Wire>
-        <Wire><vertex x="363" y="520"/><vertex x="381" y="520"/></Wire>
-        <Wire><vertex x="471" y="520"/><vertex x="517" y="520"/></Wire>
-        <Wire><vertex x="553" y="520"/><vertex x="640" y="520"/></Wire>
+        <Wire><vertex x="146" y="620"/><vertex x="209" y="620"/></Wire>
+        <Wire><vertex x="281" y="620"/><vertex x="315" y="620"/></Wire>
+        <Wire><vertex x="345" y="620"/><vertex x="345" y="677"/></Wire>
+        <Wire><vertex x="375" y="620"/><vertex x="437" y="620"/></Wire>
+        <Wire><vertex x="473" y="620"/><vertex x="536" y="620"/></Wire>
+        <Wire><vertex x="626" y="620"/><vertex x="707" y="620"/></Wire>
+        <Wire><vertex x="743" y="620"/><vertex x="860" y="620"/></Wire>
 
         <!-- Electrical Wires: Palmyra 33/400 kV Substation -->
-        <Wire><vertex x="640" y="550"/><vertex x="640" y="582"/></Wire>
-        <Wire><vertex x="640" y="535"/><vertex x="710" y="535"/><vertex x="710" y="582"/></Wire>
-        <Wire><vertex x="640" y="200"/><vertex x="716" y="200"/></Wire>
-        <Wire><vertex x="806" y="200"/><vertex x="875" y="200"/></Wire>
-        <Wire><vertex x="640" y="390"/><vertex x="716" y="390"/></Wire>
-        <Wire><vertex x="806" y="390"/><vertex x="875" y="390"/></Wire>
-        <Wire><vertex x="875" y="505"/><vertex x="805" y="505"/><vertex x="805" y="582"/></Wire>
-        <Wire><vertex x="875" y="510"/><vertex x="855" y="510"/><vertex x="855" y="582"/></Wire>
-        <Wire><vertex x="875" y="520"/><vertex x="905" y="520"/><vertex x="905" y="582"/></Wire>
-        <Wire><vertex x="875" y="505"/><vertex x="965" y="505"/><vertex x="965" y="582"/></Wire>
-        <Wire><vertex x="875" y="310"/><vertex x="937" y="310"/></Wire>
-        <Wire><vertex x="973" y="310"/><vertex x="1030" y="310"/></Wire>
+        <Wire><vertex x="860" y="640"/><vertex x="795" y="640"/><vertex x="795" y="702"/></Wire>
+        <Wire><vertex x="860" y="650"/><vertex x="915" y="650"/><vertex x="915" y="702"/></Wire>
+        <Wire><vertex x="860" y="230"/><vertex x="961" y="230"/></Wire>
+        <Wire><vertex x="1051" y="230"/><vertex x="1160" y="230"/></Wire>
+        <Wire><vertex x="860" y="470"/><vertex x="961" y="470"/></Wire>
+        <Wire><vertex x="1051" y="470"/><vertex x="1160" y="470"/></Wire>
+        <Wire><vertex x="1160" y="600"/><vertex x="1035" y="600"/><vertex x="1035" y="702"/></Wire>
+        <Wire><vertex x="1160" y="630"/><vertex x="1160" y="702"/></Wire>
+        <Wire><vertex x="1160" y="612"/><vertex x="1285" y="612"/><vertex x="1285" y="702"/></Wire>
+        <Wire><vertex x="1160" y="624"/><vertex x="1410" y="624"/><vertex x="1410" y="702"/></Wire>
+        <Wire><vertex x="1160" y="350"/><vertex x="1292" y="350"/></Wire>
+        <Wire><vertex x="1328" y="350"/><vertex x="1460" y="350"/></Wire>
 
         <!-- Electrical Wires: 400 kV Corridors -->
-        <Wire><vertex x="1030" y="140"/><vertex x="1097" y="140"/></Wire>
-        <Wire><vertex x="1133" y="140"/><vertex x="1240" y="140"/></Wire>
-        <Wire><vertex x="1320" y="140"/><vertex x="1500" y="140"/></Wire>
-        <Wire><vertex x="1030" y="240"/><vertex x="1097" y="240"/></Wire>
-        <Wire><vertex x="1133" y="240"/><vertex x="1240" y="240"/></Wire>
-        <Wire><vertex x="1320" y="240"/><vertex x="1500" y="240"/></Wire>
-        <Wire><vertex x="1030" y="370"/><vertex x="1097" y="370"/></Wire>
-        <Wire><vertex x="1133" y="370"/><vertex x="1240" y="370"/></Wire>
-        <Wire><vertex x="1320" y="370"/><vertex x="1500" y="370"/></Wire>
-        <Wire><vertex x="1030" y="510"/><vertex x="1097" y="510"/></Wire>
-        <Wire><vertex x="1133" y="510"/><vertex x="1240" y="510"/></Wire>
-        <Wire><vertex x="1320" y="510"/><vertex x="1500" y="510"/></Wire>
+        <Wire><vertex x="1460" y="140"/><vertex x="1562" y="140"/></Wire>
+        <Wire><vertex x="1598" y="140"/><vertex x="1740" y="140"/></Wire>
+        <Wire><vertex x="1820" y="140"/><vertex x="1980" y="140"/></Wire>
+        <Wire><vertex x="1460" y="270"/><vertex x="1562" y="270"/></Wire>
+        <Wire><vertex x="1598" y="270"/><vertex x="1740" y="270"/></Wire>
+        <Wire><vertex x="1820" y="270"/><vertex x="1980" y="270"/></Wire>
+        <Wire><vertex x="1460" y="440"/><vertex x="1562" y="440"/></Wire>
+        <Wire><vertex x="1598" y="440"/><vertex x="1740" y="440"/></Wire>
+        <Wire><vertex x="1820" y="440"/><vertex x="1980" y="440"/></Wire>
+        <Wire><vertex x="1460" y="615"/><vertex x="1562" y="615"/></Wire>
+        <Wire><vertex x="1598" y="615"/><vertex x="1740" y="615"/></Wire>
+        <Wire><vertex x="1820" y="615"/><vertex x="1980" y="615"/></Wire>
 
         <!-- Electrical Wires: Homs-Hama-Aleppo Axis -->
-        <Wire><vertex x="1500" y="130"/><vertex x="1579" y="130"/></Wire>
-        <Wire><vertex x="1500" y="195"/><vertex x="1579" y="195"/></Wire>
-        <Wire><vertex x="1500" y="275"/><vertex x="1555" y="275"/><vertex x="1555" y="287"/></Wire>
-        <Wire><vertex x="1500" y="255"/><vertex x="1581" y="255"/></Wire>
-        <Wire><vertex x="1671" y="255"/><vertex x="1700" y="255"/></Wire>
-        <Wire><vertex x="1722" y="255"/><vertex x="1722" y="292"/></Wire>
-        <Wire><vertex x="1745" y="255"/><vertex x="1775" y="255"/></Wire>
-        <Wire><vertex x="1855" y="255"/><vertex x="1880" y="255"/></Wire>
-        <Wire><vertex x="1902" y="255"/><vertex x="1902" y="292"/></Wire>
+        <Wire><vertex x="1980" y="140"/><vertex x="2094" y="140"/></Wire>
+        <Wire><vertex x="1980" y="225"/><vertex x="2094" y="225"/></Wire>
+        <Wire><vertex x="1980" y="325"/><vertex x="2040" y="325"/><vertex x="2040" y="357"/></Wire>
+        <Wire><vertex x="1980" y="305"/><vertex x="2086" y="305"/></Wire>
+        <Wire><vertex x="2176" y="305"/><vertex x="2225" y="305"/></Wire>
+        <Wire><vertex x="2255" y="305"/><vertex x="2255" y="357"/></Wire>
+        <Wire><vertex x="2285" y="305"/><vertex x="2345" y="305"/></Wire>
+        <Wire><vertex x="2425" y="305"/><vertex x="2475" y="305"/></Wire>
+        <Wire><vertex x="2505" y="305"/><vertex x="2505" y="357"/></Wire>
 
         <!-- Electrical Wires: Adraa-Deir Ali-Jordan Tie -->
-        <Wire><vertex x="1500" y="355"/><vertex x="1579" y="355"/></Wire>
-        <Wire><vertex x="1500" y="420"/><vertex x="1555" y="420"/><vertex x="1555" y="427"/></Wire>
-        <Wire><vertex x="1500" y="395"/><vertex x="1665" y="395"/></Wire>
-        <Wire><vertex x="1745" y="395"/><vertex x="1775" y="395"/></Wire>
-        <Wire><vertex x="1820" y="395"/><vertex x="1859" y="395"/></Wire>
+        <Wire><vertex x="1980" y="445"/><vertex x="2094" y="445"/></Wire>
+        <Wire><vertex x="1980" y="515"/><vertex x="2040" y="515"/><vertex x="2040" y="527"/></Wire>
+        <Wire><vertex x="1980" y="505"/><vertex x="2200" y="505"/></Wire>
+        <Wire><vertex x="2280" y="505"/><vertex x="2330" y="505"/></Wire>
+        <Wire><vertex x="2390" y="505"/><vertex x="2464" y="505"/></Wire>
 
         <!-- Electrical Wires: Deir ez-Zor & Fault -->
-        <Wire><vertex x="1500" y="575"/><vertex x="1455" y="575"/><vertex x="1455" y="602"/></Wire>
-        <Wire><vertex x="1500" y="575"/><vertex x="1520" y="575"/><vertex x="1520" y="602"/></Wire>
-        <Wire><vertex x="1500" y="565"/><vertex x="1585" y="565"/><vertex x="1585" y="602"/></Wire>
-        <Wire><vertex x="1500" y="520"/><vertex x="1581" y="520"/></Wire>
-        <Wire><vertex x="1671" y="520"/><vertex x="1700" y="520"/></Wire>
-        <Wire><vertex x="1745" y="520"/><vertex x="1795" y="520"/><vertex x="1795" y="537"/></Wire>
+        <Wire><vertex x="1980" y="675"/><vertex x="1855" y="675"/><vertex x="1855" y="722"/></Wire>
+        <Wire><vertex x="1980" y="695"/><vertex x="1980" y="722"/></Wire>
+        <Wire><vertex x="1980" y="685"/><vertex x="2105" y="685"/><vertex x="2105" y="722"/></Wire>
+        <Wire><vertex x="1980" y="635"/><vertex x="2086" y="635"/></Wire>
+        <Wire><vertex x="2176" y="635"/><vertex x="2225" y="635"/></Wire>
+        <Wire><vertex x="2285" y="635"/><vertex x="2385" y="635"/><vertex x="2385" y="657"/></Wire>
 
         <!-- Control Wires: GFL Solar LVRT Loop -->
-        <Wire><vertex x="855" y="622"/><vertex x="855" y="770"/><vertex x="808" y="770"/></Wire>
-        <Wire><vertex x="772" y="770"/><vertex x="668" y="770"/></Wire>
-        <Wire><vertex x="632" y="770"/><vertex x="528" y="770"/></Wire>
-        <Wire><vertex x="492" y="770"/><vertex x="398" y="770"/></Wire>
-        <Wire><vertex x="362" y="770"/><vertex x="268" y="770"/></Wire>
-        <Wire><vertex x="232" y="770"/><vertex x="42" y="770"/><vertex x="42" y="160"/><vertex x="195" y="160"/></Wire>
-        <Wire><vertex x="42" y="290"/><vertex x="195" y="290"/></Wire>
-        <Wire><vertex x="42" y="420"/><vertex x="195" y="420"/></Wire>
+        <Wire><vertex x="1160" y="742"/><vertex x="1160" y="915"/><vertex x="1098" y="915"/></Wire>
+        <Wire><vertex x="1062" y="915"/><vertex x="923" y="915"/></Wire>
+        <Wire><vertex x="887" y="915"/><vertex x="748" y="915"/></Wire>
+        <Wire><vertex x="712" y="915"/><vertex x="573" y="915"/></Wire>
+        <Wire><vertex x="537" y="915"/><vertex x="398" y="915"/></Wire>
+        <Wire><vertex x="362" y="915"/><vertex x="45" y="915"/><vertex x="45" y="170"/><vertex x="245" y="170"/></Wire>
+        <Wire><vertex x="45" y="330"/><vertex x="245" y="330"/></Wire>
+        <Wire><vertex x="45" y="490"/><vertex x="245" y="490"/></Wire>
 
         <!-- Control Wires: GFM BESS Virtual-Inertia Droop Loop -->
-        <Wire><vertex x="912" y="895"/><vertex x="828" y="895"/></Wire>
-        <Wire><vertex x="955" y="332"/><vertex x="1000" y="332"/><vertex x="1000" y="845"/><vertex x="810" y="845"/><vertex x="810" y="877"/></Wire>
-        <Wire><vertex x="792" y="895"/><vertex x="698" y="895"/></Wire>
-        <Wire><vertex x="662" y="895"/><vertex x="558" y="895"/></Wire>
-        <Wire><vertex x="522" y="895"/><vertex x="418" y="895"/></Wire>
-        <Wire><vertex x="382" y="895"/><vertex x="278" y="895"/></Wire>
-        <Wire><vertex x="242" y="895"/><vertex x="195" y="895"/><vertex x="195" y="550"/></Wire>
+        <Wire><vertex x="1237" y="1045"/><vertex x="1098" y="1045"/></Wire>
+        <Wire><vertex x="1310" y="372"/><vertex x="1310" y="395"/><vertex x="1355" y="395"/><vertex x="1355" y="985"/><vertex x="1080" y="985"/><vertex x="1080" y="1027"/></Wire>
+        <Wire><vertex x="1062" y="1045"/><vertex x="923" y="1045"/></Wire>
+        <Wire><vertex x="887" y="1045"/><vertex x="748" y="1045"/></Wire>
+        <Wire><vertex x="712" y="1045"/><vertex x="573" y="1045"/></Wire>
+        <Wire><vertex x="537" y="1045"/><vertex x="398" y="1045"/></Wire>
+        <Wire><vertex x="362" y="1045"/><vertex x="245" y="1045"/><vertex x="245" y="650"/></Wire>
 
         <!-- Control Wires: Frequency Estimator & EMT Telemetry (PGB1..PGB6) -->
-        <Wire><vertex x="855" y="770"/><vertex x="1035" y="770"/><vertex x="1035" y="795"/><vertex x="1072" y="795"/></Wire>
-        <Wire><vertex x="1035" y="770"/><vertex x="1035" y="745"/><vertex x="1242" y="745"/></Wire>
-        <Wire><vertex x="1108" y="795"/><vertex x="1140" y="795"/><vertex x="1140" y="810"/><vertex x="1242" y="810"/></Wire>
-        <Wire><vertex x="955" y="288"/><vertex x="1015" y="288"/><vertex x="1015" y="895"/><vertex x="1242" y="895"/></Wire>
-        <Wire><vertex x="362" y="770"/><vertex x="362" y="840"/><vertex x="1592" y="840"/></Wire>
-        <Wire><vertex x="242" y="895"/><vertex x="242" y="930"/><vertex x="1592" y="930"/></Wire>
-        <Wire><vertex x="1585" y="642"/><vertex x="1585" y="770"/><vertex x="1592" y="770"/></Wire>
+        <Wire><vertex x="1160" y="915"/><vertex x="1415" y="915"/><vertex x="1415" y="945"/><vertex x="1492" y="945"/></Wire>
+        <Wire><vertex x="1415" y="915"/><vertex x="1415" y="885"/><vertex x="1742" y="885"/></Wire>
+        <Wire><vertex x="1528" y="945"/><vertex x="1742" y="945"/></Wire>
+        <Wire><vertex x="1310" y="328"/><vertex x="1310" y="305"/><vertex x="1375" y="305"/><vertex x="1375" y="1005"/><vertex x="1742" y="1005"/></Wire>
+        <Wire><vertex x="537" y="915"/><vertex x="537" y="965"/><vertex x="1395" y="965"/><vertex x="1395" y="1065"/><vertex x="1742" y="1065"/></Wire>
+        <Wire><vertex x="362" y="1045"/><vertex x="362" y="1125"/><vertex x="1742" y="1125"/></Wire>
+        <Wire><vertex x="2105" y="762"/><vertex x="2105" y="885"/><vertex x="2137" y="885"/></Wire>
       </schematic>
     </definition>
   </definitions>

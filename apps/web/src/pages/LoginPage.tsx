@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api, { requestPasswordReset } from "../api";
 import { useAuth } from "../AuthContext";
 import BrandMark from "../components/BrandLogo";
+import { useFeatureFlag } from "../FeatureFlagContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { getApiErrorMessage } from "../util/error";
 import { usePageTitle } from "../util/title";
@@ -25,6 +26,8 @@ import {
 
 export default function LoginPage() {
   usePageTitle("Sign In");
+  const hasSignup = useFeatureFlag("user_signup");
+  const hasOpenData = useFeatureFlag("public_open_data");
   const branding = useInstanceBranding();
   const [mode, setMode] = useState<LoginMode>("login");
   const { login, complete2FALogin } = useAuth();
@@ -213,15 +216,23 @@ export default function LoginPage() {
                   }}
                 >
                   <strong>Public Commons Mode:</strong> Password login is disabled so zero emails, password hashes, or
-                  private secrets are stored in SQLite. Inspect daily snapshots on{" "}
-                  <Link to="/open-data" style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}>
-                    Open Data
-                  </Link>
-                  .
+                  private secrets are stored in SQLite.
+                  {hasOpenData && (
+                    <>
+                      {" "}
+                      Inspect daily snapshots on{" "}
+                      <Link to="/open-data" style={{ color: "var(--color-accent-cyan, #06b6d4)", fontWeight: 600 }}>
+                        Open Data
+                      </Link>
+                      .
+                    </>
+                  )}
                 </div>
-                <FooterText>
-                  New here? <Link to="/signup">Sign up with OAuth2</Link>
-                </FooterText>
+                {hasSignup && (
+                  <FooterText>
+                    New here? <Link to="/signup">Sign up with OAuth2</Link>
+                  </FooterText>
+                )}
               </>
             ) : (
               <>

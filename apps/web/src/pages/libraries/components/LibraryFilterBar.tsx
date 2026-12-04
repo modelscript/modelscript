@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ChevronDownIcon, GlobeIcon, PlusIcon, SearchIcon, SortAscIcon, XCircleFillIcon } from "@primer/octicons-react";
-import { Button, Label } from "@primer/react";
+import { GlobeIcon, PlusIcon, SearchIcon, SortAscIcon, XCircleFillIcon } from "@primer/octicons-react";
+import { ActionList, ActionMenu, Button, CounterLabel, SegmentedControl, TextInput } from "@primer/react";
 import React, { useEffect, useRef } from "react";
 import { scrollToTop } from "../../../components/ScrollToTop";
 import type { SortOption } from "../../../util/package-helpers";
@@ -13,13 +13,7 @@ import {
   HeaderTitleGroup,
   HeaderTopRow,
   PackagesHeader,
-  ResultCount,
-  ScopeSegmentButton,
-  ScopeSegmentedControl,
-  SearchClearButton,
-  SearchFieldWrapper,
   SearchKbdHint,
-  ToolbarSelectWrapper,
 } from "../styles";
 
 export interface LibraryFilterBarProps {
@@ -81,79 +75,74 @@ export const LibraryFilterBar: React.FC<LibraryFilterBarProps> = ({
   const activeDomainObj = DOMAIN_OPTIONS.find((d) => d.id === domainFilter) ?? DOMAIN_OPTIONS[0];
   const ActiveDomainIcon = activeDomainObj?.icon ?? GlobeIcon;
 
+  const sortOptions: { value: SortOption; label: string }[] = [
+    { value: "recommended", label: "Recommended" },
+    { value: "downloads", label: "Most Downloaded" },
+    { value: "dependents", label: "Most Dependents" },
+    { value: "recent", label: "Recently Updated" },
+    { value: "name", label: "Alphabetical (A–Z)" },
+  ];
+  const activeSortLabel = sortOptions.find((o) => o.value === sortBy)?.label ?? "Recommended";
+
   return (
     <PackagesHeader>
       <HeaderTopRow>
         <HeaderTitleGroup>
           <HeaderTitle>Packages</HeaderTitle>
           {!loading && (
-            <ResultCount title={`${displayedCount} package${displayedCount !== 1 ? "s" : ""}`}>
+            <CounterLabel title={`${displayedCount} package${displayedCount !== 1 ? "s" : ""}`}>
               {displayedCount}
-            </ResultCount>
+            </CounterLabel>
           )}
         </HeaderTitleGroup>
 
         <HeaderActionsGroup>
           {showScopeTabs && onTabChange && (
-            <ScopeSegmentedControl role="tablist" aria-label="Package scope">
-              <ScopeSegmentButton
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "all"}
-                $active={activeTab === "all"}
+            <SegmentedControl
+              size="small"
+              aria-label="Package scope"
+              onChange={(idx) => {
+                const target = idx === 0 ? "all" : "my";
+                if (target === activeTab) {
+                  scrollToTop({ smooth: true });
+                } else {
+                  onTabChange(target);
+                  scrollToTop({ smooth: false });
+                }
+              }}
+            >
+              <SegmentedControl.Button
+                selected={activeTab === "all"}
                 onClick={() => {
-                  if (activeTab === "all") {
-                    scrollToTop({ smooth: true });
-                  } else {
-                    onTabChange("all");
-                    scrollToTop({ smooth: false });
-                  }
+                  if (activeTab === "all") scrollToTop({ smooth: true });
                 }}
               >
                 All
-              </ScopeSegmentButton>
-              <ScopeSegmentButton
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "my"}
-                $active={activeTab === "my"}
+              </SegmentedControl.Button>
+              <SegmentedControl.Button
+                selected={activeTab === "my"}
+                count={pendingTransfersCount > 0 ? pendingTransfersCount : undefined}
                 onClick={() => {
-                  if (activeTab === "my") {
-                    scrollToTop({ smooth: true });
-                  } else {
-                    onTabChange("my");
-                    scrollToTop({ smooth: false });
-                  }
+                  if (activeTab === "my") scrollToTop({ smooth: true });
                 }}
               >
                 My Packages
-                {pendingTransfersCount > 0 && (
-                  <Label variant="attention" style={{ fontSize: 10, padding: "0 5px", lineHeight: "16px" }}>
-                    {pendingTransfersCount}
-                  </Label>
-                )}
-              </ScopeSegmentButton>
-            </ScopeSegmentedControl>
+              </SegmentedControl.Button>
+            </SegmentedControl>
           )}
 
-          <Button
-            size="small"
-            variant="primary"
-            leadingVisual={PlusIcon}
-            onClick={onOpenPublishModal}
-            style={{ height: 32, borderRadius: 8, padding: "0 12px", fontWeight: 600 }}
-          >
+          <Button size="small" variant="primary" leadingVisual={PlusIcon} onClick={onOpenPublishModal}>
             Publish Package
           </Button>
         </HeaderActionsGroup>
       </HeaderTopRow>
 
       <HeaderControlsRow>
-        <SearchFieldWrapper>
-          <SearchIcon size={15} />
-          <input
+        <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+          <TextInput
             ref={searchInputRef}
-            type="text"
+            leadingVisual={SearchIcon}
+            block
             placeholder="Search packages by name, scope, or keyword..."
             aria-label="Search packages"
             value={searchInput}
@@ -167,57 +156,76 @@ export const LibraryFilterBar: React.FC<LibraryFilterBarProps> = ({
                 }
               }
             }}
+            trailingVisual={
+              !searchInput
+                ? () => (
+                    <SearchKbdHint className="search-kbd-hint" aria-hidden="true">
+                      /
+                    </SearchKbdHint>
+                  )
+                : undefined
+            }
+            trailingAction={
+              searchInput ? (
+                <TextInput.Action onClick={onClearSearch} icon={XCircleFillIcon} aria-label="Clear search" />
+              ) : undefined
+            }
           />
-          {searchInput ? (
-            <SearchClearButton type="button" aria-label="Clear search" onClick={onClearSearch}>
-              <XCircleFillIcon size={14} />
-            </SearchClearButton>
-          ) : (
-            <SearchKbdHint className="search-kbd-hint" aria-hidden="true">
-              /
-            </SearchKbdHint>
-          )}
-        </SearchFieldWrapper>
+        </div>
 
-        <ToolbarSelectWrapper $active={domainFilter !== "all"}>
-          <span className="select-leading" aria-hidden="true">
-            <ActiveDomainIcon size={14} />
-          </span>
-          <select
-            value={domainFilter}
-            onChange={(e) => onDomainFilterChange(e.target.value)}
+        <ActionMenu>
+          <ActionMenu.Button
+            size="small"
+            leadingVisual={ActiveDomainIcon}
             aria-label="Filter packages by domain"
+            variant={domainFilter !== "all" ? "primary" : "default"}
           >
-            {DOMAIN_OPTIONS.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-          <span className="select-trailing" aria-hidden="true">
-            <ChevronDownIcon size={13} />
-          </span>
-        </ToolbarSelectWrapper>
+            {activeDomainObj?.label ?? "All Domains"}
+          </ActionMenu.Button>
+          <ActionMenu.Overlay align="end">
+            <ActionList selectionVariant="single">
+              {DOMAIN_OPTIONS.map((d) => {
+                const IconComp = d.icon;
+                return (
+                  <ActionList.Item
+                    key={d.id}
+                    selected={domainFilter === d.id}
+                    onSelect={() => onDomainFilterChange(d.id)}
+                  >
+                    <ActionList.LeadingVisual>
+                      <IconComp size={14} />
+                    </ActionList.LeadingVisual>
+                    {d.label}
+                  </ActionList.Item>
+                );
+              })}
+            </ActionList>
+          </ActionMenu.Overlay>
+        </ActionMenu>
 
-        <ToolbarSelectWrapper $active={sortBy !== "recommended"}>
-          <span className="select-leading" aria-hidden="true">
-            <SortAscIcon size={14} />
-          </span>
-          <select
-            value={sortBy}
-            onChange={(e) => onSortChange(e.target.value as SortOption)}
+        <ActionMenu>
+          <ActionMenu.Button
+            size="small"
+            leadingVisual={SortAscIcon}
             aria-label="Sort packages"
+            variant={sortBy !== "recommended" ? "primary" : "default"}
           >
-            <option value="recommended">Recommended</option>
-            <option value="downloads">Most Downloaded</option>
-            <option value="dependents">Most Dependents</option>
-            <option value="recent">Recently Updated</option>
-            <option value="name">Alphabetical (A–Z)</option>
-          </select>
-          <span className="select-trailing" aria-hidden="true">
-            <ChevronDownIcon size={13} />
-          </span>
-        </ToolbarSelectWrapper>
+            {activeSortLabel}
+          </ActionMenu.Button>
+          <ActionMenu.Overlay align="end">
+            <ActionList selectionVariant="single">
+              {sortOptions.map((opt) => (
+                <ActionList.Item
+                  key={opt.value}
+                  selected={sortBy === opt.value}
+                  onSelect={() => onSortChange(opt.value)}
+                >
+                  {opt.label}
+                </ActionList.Item>
+              ))}
+            </ActionList>
+          </ActionMenu.Overlay>
+        </ActionMenu>
       </HeaderControlsRow>
     </PackagesHeader>
   );

@@ -2264,9 +2264,9 @@
       },
       {
         "code": "S3004",
-        "rule": "invalid-multiplicity-bounds",
+        "rule": "validate-multiplicity-bounds",
         "severity": "error",
-        "message": "Invalid multiplicity bounds: lower bound (<lower>) cannot be greater than upper bound (<upper>)."
+        "message": "Invalid multiplicity bounds: lower bound (<lowerOrDetail>) cannot be greater than upper bound (<upper>)."
       },
       {
         "code": "S3005",
@@ -2351,6 +2351,12 @@
         "rule": "invalid-cast-or-type-test",
         "severity": "warning",
         "message": "Invalid '<op>' expression: '<sourceType>' and '<targetType>' are mutually disjoint types."
+      },
+      {
+        "code": "S3019",
+        "rule": "validate-constructor-arg-type",
+        "severity": "error",
+        "message": "Invalid constructor argument for '<typeName>': <detail>."
       },
       {
         "code": "S4001",
@@ -2507,6 +2513,24 @@
         "rule": "metadata-annotation-invalid",
         "severity": "error",
         "message": "Invalid metadata annotation '<metaName>': <detail>."
+      },
+      {
+        "code": "S4027",
+        "rule": "validate-feature-value-overriding",
+        "severity": "error",
+        "message": "Feature '<featureName>' cannot override non-default value binding of '<targetName>'."
+      },
+      {
+        "code": "S4028",
+        "rule": "validate-element-filter-evaluability",
+        "severity": "error",
+        "message": "Element filter '<filterText>' is not model-level evaluable: <reason>."
+      },
+      {
+        "code": "S4029",
+        "rule": "validate-body-context-legality",
+        "severity": "error",
+        "message": "'<itemKind>' is not legal inside '<containerKind>': <detail>."
       },
       {
         "code": "S4080",

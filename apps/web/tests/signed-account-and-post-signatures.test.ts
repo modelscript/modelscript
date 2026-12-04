@@ -40,7 +40,10 @@ describe("Signed Account & Post Signatures Architecture Suite", () => {
 
   const settingsPageSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../src/pages/SettingsPage.tsx"), "utf-8");
 
-  const usersRouteSrc = fs.readFileSync(path.resolve(import.meta.dirname, "../../api/src/routes/users.ts"), "utf-8");
+  const usersRouteSrc = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../../api/src/routes/users/public-profiles.ts"),
+    "utf-8",
+  );
 
   describe("1. VerifiedAccountBadge Iconography & Copy Accuracy", () => {
     it("uses KeyIcon instead of generic social media checkmark VerifiedIcon", () => {

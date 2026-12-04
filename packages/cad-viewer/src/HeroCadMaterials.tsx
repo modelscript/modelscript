@@ -1328,7 +1328,7 @@ export function resolveHeroAlloyConfig(
 
   let colorHex = lightOverride?.colorHex ?? (dark ? spec.colorDark : spec.colorLight);
   if (COLOR_PRESERVING_PRESETS.has(presetKey) && colorRgba && colorRgba.length >= 3) {
-    const c = new THREE.Color(colorRgba[0]!, colorRgba[1]!, colorRgba[2]!);
+    const c = new THREE.Color().setRGB(colorRgba[0]!, colorRgba[1]!, colorRgba[2]!, THREE.SRGBColorSpace);
     colorHex = c.getHex();
   }
 

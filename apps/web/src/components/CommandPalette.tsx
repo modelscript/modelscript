@@ -283,6 +283,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
   const hasExplore = useFeatureFlag("explore_page");
   const hasEditor = useFeatureFlag("modelscript_editor");
   const hasPackages = useFeatureFlag("package_browser");
+  const hasSignup = useFeatureFlag("user_signup");
   const [query, setQuery] = useState("");
   const [completions, setCompletions] = useState<{
     users: UserCompletion[];
@@ -800,17 +801,21 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
                 onClose();
               },
             },
-            {
-              id: "action-signup",
-              category: "Actions" as const,
-              title: "Create account",
-              subtitle: `Join the ${brandName} community for free`,
-              icon: <PersonAddIcon size={16} />,
-              action: () => {
-                navigate("/signup");
-                onClose();
-              },
-            },
+            ...(hasSignup
+              ? [
+                  {
+                    id: "action-signup",
+                    category: "Actions" as const,
+                    title: "Create account",
+                    subtitle: `Join the ${brandName} community for free`,
+                    icon: <PersonAddIcon size={16} />,
+                    action: () => {
+                      navigate("/signup");
+                      onClose();
+                    },
+                  },
+                ]
+              : []),
           ]),
       ...(hasSocial || hasExplore
         ? [
@@ -935,6 +940,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose,
     hasExplore,
     hasEditor,
     hasPackages,
+    hasSignup,
     brandName,
     theme,
     toggleTheme,
