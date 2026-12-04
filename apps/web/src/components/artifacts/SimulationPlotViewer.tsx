@@ -771,7 +771,13 @@ const SimulationPlotViewer: React.FC<SimulationPlotViewerProps> = ({ viewConfig,
             }}
           />
         ) : chartData.length > 0 ? (
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+            minWidth={1}
+            minHeight={1}
+            initialDimension={{ width: 600, height: 240 }}
+          >
             <LineChart
               data={chartData}
               margin={{ top: 10, right: 25, left: 0, bottom: 5 }}

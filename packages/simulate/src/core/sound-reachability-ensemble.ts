@@ -168,7 +168,7 @@ export async function runSoundReachabilityEnsemble(
   let verificationStatus: EnsembleVerificationStatus | undefined;
   let method: EnsembleVerificationMethod = "zonotope-dae";
 
-  const cleanArena = createFlowpipeCleanArena(arena);
+  const cleanArena = createFlowpipeCleanArena(arena, { preserveIfEquations: true });
   const compiledRes = compileArenaToDae(cleanArena, {
     isolateImplicitDer: true,
     enablePantelides: true,

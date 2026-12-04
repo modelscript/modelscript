@@ -1042,15 +1042,45 @@ export function projectPsseToOpenIpsl(
     const bus = effectiveCase.buses.get(load.i)!;
     const bPf = pfByBus.get(load.i);
     const vm = bPf ? bPf.vm : bus.vm > 0 ? bus.vm : 1.0;
-    const vaRad = ((bPf ? bPf.va : bus.va) * Math.PI) / 180.0;
+    const vSq = Math.max(0.25, vm * vm);
+    const gLoadPu = load.pl / sbase / vSq;
+    const bLoadPu = -(load.ql / sbase) / vSq;
     const loadId = `load_${load.i}_${sanitizeSuffix(load.id, String(loadIdx))}_${loadIdx}`;
     pushDecl(`load:${load.i}:${load.id.trim() || loadIdx}`, [
-      `  OpenIPSL.Electrical.Loads.PSSE.Load ${loadId}(`,
-      `    P_0 = ${fmtWatts(load.pl)}, Q_0 = ${fmtWatts(load.ql)},`,
-      `    v_0 = ${fmtNum(vm, 6)}, angle_0 = ${fmtNum(vaRad, 6)},`,
-      `    a = Complex(0.0, 0.0), b = Complex(1.0, 0.0));`,
+      `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${loadId}(`,
+      `    G = ${fmtNum(gLoadPu, 6)}, B = ${fmtNum(bLoadPu, 6)}) "Constant-Z Load at Bus ${load.i} (P=${fmtNum(load.pl, 1)} MW, Q=${fmtNum(load.ql, 1)} MVAr)";`,
     ]);
     equations.push(`  connect(${loadId}.p, bus_${load.i}.p);`);
+  }
+
+  // 3b. Fixed & Switched Shunts
+  const activeFixedShunts = effectiveCase.fixedShunts.filter(
+    (sh) => sh.status !== 0 && effectiveCase.buses.has(sh.i) && (Math.abs(sh.gl) >= 1e-6 || Math.abs(sh.bl) >= 1e-6),
+  );
+  const activeSwitchedShunts = effectiveCase.switchedShunts.filter(
+    (sw) => sw.stat !== 0 && effectiveCase.buses.has(sw.i) && Math.abs(sw.binit) >= 1e-6,
+  );
+  if (activeFixedShunts.length > 0 || activeSwitchedShunts.length > 0) {
+    declarations.push(``, `  // --- Fixed & Switched Shunts ---`);
+    let shIdx = 0;
+    for (const sh of activeFixedShunts) {
+      shIdx++;
+      const shVar = `shunt_${sh.i}_${sanitizeSuffix(sh.id, String(shIdx))}_${shIdx}`;
+      pushDecl(`shunt:${sh.i}:${sh.id.trim() || shIdx}`, [
+        `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${shVar}(`,
+        `    G = ${fmtNum(sh.gl / sbase, 6)}, B = ${fmtNum(sh.bl / sbase, 6)});`,
+      ]);
+      equations.push(`  connect(${shVar}.p, bus_${sh.i}.p);`);
+    }
+    for (const sw of activeSwitchedShunts) {
+      shIdx++;
+      const swVar = `swshunt_${sw.i}_${shIdx}`;
+      pushDecl(`swshunt:${sw.i}:${shIdx}`, [
+        `  OpenIPSL.Electrical.Banks.PSSE.Shunt ${swVar}(`,
+        `    G = 0.0, B = ${fmtNum(sw.binit / sbase, 6)});`,
+      ]);
+      equations.push(`  connect(${swVar}.p, bus_${sw.i}.p);`);
+    }
   }
 
   // 4. Transmission Lines (PwLine uses half shunt susceptance B/2)

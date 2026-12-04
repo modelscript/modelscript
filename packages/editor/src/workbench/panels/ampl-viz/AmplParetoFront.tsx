@@ -209,7 +209,13 @@ export const AmplParetoFront: React.FC<{
               padding: 12,
             }}
           >
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={1}
+              minHeight={1}
+              initialDimension={{ width: 600, height: 220 }}
+            >
               <ScatterChart>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
                 <XAxis type="number" dataKey="obj1Val" name={paretoResult.obj1.name} stroke="#94a3b8" fontSize={11} />

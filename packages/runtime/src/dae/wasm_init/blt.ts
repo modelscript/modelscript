@@ -49,6 +49,7 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
   knowns.add("time");
 
   const paramWithExprs: { varIdx: number; varName: string; exprId: number }[] = [];
+  const varWithExprs: { varIdx: number; varName: string; exprId: number }[] = [];
 
   for (let i = 0; i < dae.varCount; i++) {
     if (dae.isVarRemoved(i)) continue;
@@ -74,6 +75,10 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     if (dae.isVarFixed(i)) {
       knowns.add(varName);
       continue;
+    }
+    const varExprId = typeof dae.getVarExpression === "function" ? dae.getVarExpression(i) : -1;
+    if (typeof varExprId === "number" && varExprId >= 0 && dae.getVarShape(i).length === 0) {
+      varWithExprs.push({ varIdx: i, varName, exprId: varExprId });
     }
     if (varType === VarType.Integer || varType === VarType.Boolean) {
       discreteVarNames.add(varName);
@@ -123,6 +128,13 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
     initEquations.push({ lhs: cl, rhs: cr, source: "initial" });
     collectExprVarNames(cl, dae, initReferenced);
     collectExprVarNames(cr, dae, initReferenced);
+  }
+
+  for (const b of varWithExprs) {
+    if (knowns.has(b.varName)) continue;
+    const cl = dae.addNameExpr(b.varName);
+    const cr = canonicalizeScalarizedSubscripts(dae, b.exprId);
+    initEquations.push({ lhs: cl, rhs: cr, source: "continuous" });
   }
 
   if (dae.initialAlgorithmSections && dae.initialAlgorithmSections.length > 0) {
@@ -407,27 +419,56 @@ export function buildInitBLT(dae: DAEBuilder): InitBLTResult {
   initEquations.length = writeIdx;
 
   if (unknowns.size > initEquations.length) {
-    for (const allowExplicitFixedFalse of [false, true]) {
+    // Run a preliminary bipartite matching (initial equations first) so states constrained
+    // transitively through algebraic equations (e.g. TransferFunction Init.InitialOutput `y = y_start`)
+    // are kept in `unknowns` rather than prematurely frozen at their start values.
+    const prelimEqDeps = new Map<number, Set<string>>();
+    for (let i = 0; i < initEquations.length; i++) {
+      const eq = initEquations[i]!;
+      const refs = new Set<string>();
+      collectExprVarNames(eq.lhs, dae, refs);
+      collectExprVarNames(eq.rhs, dae, refs);
+      const filtered = new Set<string>();
+      for (const r of refs) {
+        if (unknowns.has(r)) filtered.add(r);
+      }
+      prelimEqDeps.set(i, filtered);
+    }
+    const prelimMatchVarToEq = new Map<string, number>();
+    const prelimMatchEqToVar = new Map<number, string>();
+    for (const srcPass of ["initial", "continuous"] as const) {
+      for (let u = 0; u < initEquations.length; u++) {
+        if (initEquations[u]!.source !== srcPass) continue;
+        const visited = new Set<string>();
+        augmentInit(u, prelimEqDeps, prelimMatchVarToEq, prelimMatchEqToVar, visited);
+      }
+    }
+
+    for (const onlyUnmatched of [true, false]) {
       if (unknowns.size <= initEquations.length) break;
-      for (const ref of allDerRefs) {
+      for (const allowExplicitFixedFalse of [false, true]) {
         if (unknowns.size <= initEquations.length) break;
-        if (ref.startsWith("der(") && ref.endsWith(")")) {
-          const stateName = ref.slice(4, -1);
-          if (initReferenced.has(stateName) || initReferenced.has(ref)) {
-            continue;
+        for (const ref of allDerRefs) {
+          if (unknowns.size <= initEquations.length) break;
+          if (ref.startsWith("der(") && ref.endsWith(")")) {
+            const stateName = ref.slice(4, -1);
+            if (initReferenced.has(stateName) || initReferenced.has(ref)) {
+              continue;
+            }
+            if (!unknowns.has(stateName)) continue;
+            if (onlyUnmatched && prelimMatchVarToEq.has(stateName)) continue;
+            if (!allowExplicitFixedFalse) {
+              const vIdx = dae.getVarIdxByName(stateName);
+              const hasExplicitFixedFalse =
+                vIdx >= 0 &&
+                !dae.isVarFixed(vIdx) &&
+                (dae.getVarAttrExprId(vIdx, "fixed") !== undefined ||
+                  (typeof dae.getVarAttrExpr === "function" && dae.getVarAttrExpr(vIdx, VarAttrKind.Fixed) >= 0));
+              if (hasExplicitFixedFalse) continue;
+            }
+            unknowns.delete(stateName);
+            knowns.add(stateName);
           }
-          if (!unknowns.has(stateName)) continue;
-          if (!allowExplicitFixedFalse) {
-            const vIdx = dae.getVarIdxByName(stateName);
-            const hasExplicitFixedFalse =
-              vIdx >= 0 &&
-              !dae.isVarFixed(vIdx) &&
-              (dae.getVarAttrExprId(vIdx, "fixed") !== undefined ||
-                (typeof dae.getVarAttrExpr === "function" && dae.getVarAttrExpr(vIdx, VarAttrKind.Fixed) >= 0));
-            if (hasExplicitFixedFalse) continue;
-          }
-          unknowns.delete(stateName);
-          knowns.add(stateName);
         }
       }
     }

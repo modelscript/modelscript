@@ -339,10 +339,24 @@ export function normalizeConForArchetype(
     set(9, pickParam(namedParams, "KC"));
   } else if (archCode === 15 || archCode === 16) {
     set(0, pickParam(namedParams, "TR"));
-    set(3, pickParam(namedParams, "KPR", "KP", "KA"));
-    set(4, pickParam(namedParams, "KIR", "KI"));
-    set(5, pickParam(namedParams, "VRMAX", "VMAX", "VMMAX"));
-    set(6, pickParam(namedParams, "VRMIN", "VMIN", "VMMIN"));
+    if (archCode === 15 && namedParams["KPR"] !== undefined && namedParams["KP"] !== undefined) {
+      // ESST4B combines outer PI (KPR, KIR), inner gain (KPM), and potential source Vb ~ KP * Vt <= VBMAX.
+      const vBridge = Math.min(
+        pickParam(namedParams, "VBMAX") ?? 8.0,
+        Math.max(1.0, pickParam(namedParams, "KP") ?? 5.0),
+      );
+      const innerGain = Math.max(0.1, pickParam(namedParams, "KPM") ?? 1.0);
+      const totalGain = innerGain * vBridge;
+      set(3, (pickParam(namedParams, "KPR") ?? 10.0) * totalGain);
+      set(4, (pickParam(namedParams, "KIR") ?? 5.0) * totalGain);
+      set(5, Math.max(pickParam(namedParams, "VRMAX", "VMAX", "VMMAX") ?? 4.5, pickParam(namedParams, "VBMAX") ?? 8.0));
+      set(6, pickParam(namedParams, "VRMIN", "VMIN", "VMMIN"));
+    } else {
+      set(3, pickParam(namedParams, "KPR", "KP", "KA"));
+      set(4, pickParam(namedParams, "KIR", "KI"));
+      set(5, pickParam(namedParams, "VRMAX", "VMAX", "VMMAX"));
+      set(6, pickParam(namedParams, "VRMIN", "VMIN", "VMMIN"));
+    }
   } else if (archCode === 17) {
     set(1, pickParam(namedParams, "Ifdlim", "IFDLIM", "Ifdmax"));
     set(2, pickParam(namedParams, "Kr", "KR"));

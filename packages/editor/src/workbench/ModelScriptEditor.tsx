@@ -1207,6 +1207,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     pscadExports,
     setLocalSimulationData,
     cadComponents,
+    isCadLoading,
     cadCameraTour,
     cadCallouts,
     pcbSolderMaskColor,
@@ -3448,6 +3449,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       showCadView={showCadView}
                       setShowCadView={setShowCadView}
                       cadComponents={cadComponents}
+                      isCadLoading={isCadLoading}
                       cadCameraTour={cadCameraTour}
                       cadCallouts={cadCallouts}
                       pcbSolderMaskColor={pcbSolderMaskColor}

@@ -452,8 +452,8 @@ export class WasmDaeEquations extends WasmDaeVariables {
   /**
    * Appends a structured conditional `If` equation (`EqKind.If`) and initializes its host-side {@link IfEquationMeta}.
    */
-  addIfEquation(conditionExprId: number): number {
-    const idx = this.addEquation(EqKind.If, conditionExprId, 0);
+  addIfEquation(conditionExprId: number, flags = 0): number {
+    const idx = this.addEquation(EqKind.If, conditionExprId, 0, flags);
     if (this.exports?.dae_addIfEquation) {
       this.exports.dae_addIfEquation(this.ptr, conditionExprId);
     }

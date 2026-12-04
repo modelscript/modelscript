@@ -1535,7 +1535,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
         const vb = dae.getVarVariability(v);
         if (
           vb !== Variability.Constant &&
-          !(vb === Variability.Parameter && (dae.isVarFinal(v) || dae.isVarEvaluate(v)))
+          !(vb === Variability.Parameter && (expandArrayEquations || dae.isVarFinal(v) || dae.isVarEvaluate(v)))
         ) {
           continue;
         }
@@ -1566,7 +1566,8 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
     const kind = dae.getEqKind(i);
     const lhsId = dae.getEqLhs(i);
     const rhsId = dae.getEqRhs(i);
-    const eqFlags = dae.getEqFlags(i);
+    const rawEqFlags = dae.getEqFlags(i);
+    const eqFlags = rawEqFlags === -1 || rawEqFlags >>> 0 === 0xffffffff ? 0 : rawEqFlags;
 
     if (kind === EqKind.If) {
       const meta = dae.getIfEquationMeta(i);
@@ -1653,7 +1654,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
               elseEquations: elseList,
             });
           } else {
-            const ifIdx = out.addIfEquation(condId);
+            const ifIdx = out.addIfEquation(condId, eqFlags);
             const ifRange = dae.getEqSourceRange?.(i);
             if (ifRange) out.setEqSourceRange(ifIdx, ifRange.startOffset, ifRange.endOffset);
             const outMeta = out.getIfEquationMeta(ifIdx);
@@ -1861,7 +1862,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
                   if (tryEmitBalancedIfAsSimple(subCond, thenList, elseIfList, elseList, eqFlags, targetList, i)) {
                     continue;
                   }
-                  const ifIdx = out.addIfEquation(subCond);
+                  const ifIdx = out.addIfEquation(subCond, eqFlags);
                   const outIfMeta = out.getIfEquationMeta(ifIdx);
                   if (outIfMeta) {
                     outIfMeta.thenEquations.push(...thenList);

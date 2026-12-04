@@ -2535,8 +2535,8 @@ async function runVerifyAll(
     );
     const timeoutPromise = new Promise<never>((_resolve, reject) => {
       verifyTimeoutHandle = setTimeout(() => {
-        reject(new Error("WebAssembly verification timed out after 25s."));
-      }, 25_000);
+        reject(new Error("WebAssembly verification timed out after 45s."));
+      }, 45_000);
     });
     const { report, uriByFileName, verifyDurationMs, wasColdStart } = await Promise.race([
       verifyPromise,

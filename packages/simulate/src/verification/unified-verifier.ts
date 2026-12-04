@@ -67,12 +67,12 @@ import {
 } from "../uq/index.js";
 import { B2BEquivalenceVerifier, type B2BVerificationResult } from "./b2b-verifier.js";
 
-export function createFlowpipeCleanArena(rawSrc: DAEBuilder): DAEBuilder {
+export function createFlowpipeCleanArena(rawSrc: DAEBuilder, options?: { preserveIfEquations?: boolean }): DAEBuilder {
   let hasArrayOrFor = false;
   for (let e = 0; e < rawSrc.eqCount; e++) {
     if (rawSrc.isEqRemoved(e)) continue;
     const ek = rawSrc.getEqKind(e);
-    if (ek === EqKind.Array || ek === EqKind.For) {
+    if (ek === EqKind.Array || ek === EqKind.For || (!options?.preserveIfEquations && ek === EqKind.If)) {
       hasArrayOrFor = true;
       break;
     }
@@ -1760,14 +1760,22 @@ export class UnifiedVerifier {
             compiled.reason.includes("no state") ||
             compiled.reason.includes("0 state") ||
             compiled.reason.includes("Not square");
-          if (isPurelyAlgebraic) {
+          const hasExplicitFlowpipeSpec = Boolean(
+            ctx.flowpipeOptions?.initialSet || ctx.contractedStateSpace?.size || options?.flowpipeInitialSet,
+          );
+          const isNonSimpleWithoutRequirements =
+            !hasExplicitFlowpipeSpec &&
+            (compiled.reason.includes("is not a simple equation") || compiled.reason.includes("arrays/for/if/when"));
+          if (isPurelyAlgebraic || isNonSimpleWithoutRequirements) {
             return {
               stage: "flowpipes",
               name: "Validated DAE Reachability Flowpipe Engine",
               passed: true,
               skipped: true,
               durationMs: Date.now() - t0,
-              summary: "Not evaluated: no continuous state derivatives in model.",
+              summary: isPurelyAlgebraic
+                ? "Not evaluated: no continuous state derivatives in model."
+                : "Not evaluated: switched or conditional equations without flowpipe requirements.",
               violations: [],
             };
           }

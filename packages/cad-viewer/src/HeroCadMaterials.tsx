@@ -1217,7 +1217,8 @@ export interface HeroPhysicalMaterialConfig {
   roughnessMap: THREE.DataTexture | null;
   iridescence: number;
   iridescenceIOR: number;
-  iridescenceThicknessRange: [number, number];
+  iridescenceThicknessMinimum: number;
+  iridescenceThicknessMaximum: number;
   iridescenceThicknessMap: THREE.DataTexture | null;
   emissive: number;
   emissiveIntensity: number;
@@ -1313,7 +1314,8 @@ export function resolveHeroAlloyConfig(
       roughnessMap: isMetal ? maps.roughness : null,
       iridescence: 0,
       iridescenceIOR: 1.3,
-      iridescenceThicknessRange: [100, 400],
+      iridescenceThicknessMinimum: 100,
+      iridescenceThicknessMaximum: 400,
       iridescenceThicknessMap: null,
       emissive: 0x000000,
       emissiveIntensity: 0,
@@ -1351,9 +1353,8 @@ export function resolveHeroAlloyConfig(
     roughnessMap: useDetail ? maps.detailRoughness : useBrushed ? maps.roughness : null,
     iridescence: spec.iridescence ?? 0,
     iridescenceIOR: spec.iridescenceIOR ?? 1.3,
-    iridescenceThicknessRange: spec.iridescenceThicknessRange
-      ? [spec.iridescenceThicknessRange[0], spec.iridescenceThicknessRange[1]]
-      : [100, 400],
+    iridescenceThicknessMinimum: spec.iridescenceThicknessRange ? spec.iridescenceThicknessRange[0] : 100,
+    iridescenceThicknessMaximum: spec.iridescenceThicknessRange ? spec.iridescenceThicknessRange[1] : 400,
     iridescenceThicknessMap: spec.iridescence ? maps.iridescence : null,
     emissive: (dark ? spec.emissiveDark : spec.emissiveLight) ?? 0x000000,
     emissiveIntensity: spec.emissiveIntensity ?? 0,

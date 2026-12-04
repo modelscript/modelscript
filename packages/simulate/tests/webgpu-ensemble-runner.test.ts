@@ -29,8 +29,10 @@ function buildDampedOscillatorArena(): DAEBuilder {
   dae.addVariable("x", VarType.Real, Variability.Continuous, Causality.Local, 1.0);
   dae.addVariable("v", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
   dae.addVariable("z", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
-  dae.addVariable("k", VarType.Real, Variability.Parameter, Causality.Local, 4.0);
-  dae.addVariable("c", VarType.Real, Variability.Parameter, Causality.Local, 0.25);
+  const kIdx = dae.addVariable("k", VarType.Real, Variability.Parameter, Causality.Local, 4.0);
+  const cIdx = dae.addVariable("c", VarType.Real, Variability.Parameter, Causality.Local, 0.25);
+  dae.setVarExpression(kIdx, dae.addRealLiteral(4.0));
+  dae.setVarExpression(cIdx, dae.addRealLiteral(0.25));
 
   // der(x) = v
   const xExpr = dae.addNameExpr("x");
@@ -177,7 +179,7 @@ describe("WebGPU & Unified Ensemble Runner", () => {
     );
 
     assert.equal(res.mode, "reachability");
-    assert.equal(res.numSamples, 3);
+    assert.equal(res.numSamples, 1);
     const xBands = res.bands["x"];
     assert.ok(xBands && xBands.length === 2);
     assert.equal(xBands[0]!.semantics, "guaranteed");

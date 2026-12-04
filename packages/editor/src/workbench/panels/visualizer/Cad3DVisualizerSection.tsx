@@ -157,6 +157,7 @@ export interface Cad3DVisualizerSectionProps {
   setShowVrRotunda: (v: boolean) => void;
   openVrRotunda: () => void;
   cadComponents: CadComponent[];
+  isCadLoading?: boolean | undefined;
   cadCameraTour?: CameraTour | null | undefined;
   cadCallouts?: CalloutPin3D[] | null | undefined;
   pcbSolderMaskColor?: PcbSolderMaskColor | undefined;
@@ -278,6 +279,7 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
   setShowVrRotunda,
   openVrRotunda,
   cadComponents,
+  isCadLoading,
   cadCameraTour = null,
   cadCallouts = null,
   pcbSolderMaskColor = "green",
@@ -463,9 +465,48 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
             backgroundColor: "var(--color-canvas-default)",
           }}
         >
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <div
+                style={{
+                  height: "100%",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 12,
+                  background: colorMode === "dark" ? "#121214" : "#f8fafc",
+                  color: colorMode === "dark" ? "#94a3b8" : "#475569",
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle
+                    cx="12"
+                    cy="12"
+                    r="9"
+                    stroke={colorMode === "dark" ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.14)"}
+                    strokeWidth="2.5"
+                  />
+                  <path d="M 12 3 A 9 9 0 0 1 21 12" stroke="#0891b2" strokeWidth="2.5" strokeLinecap="round">
+                    <animateTransform
+                      attributeName="transform"
+                      type="rotate"
+                      from="0 12 12"
+                      to="360 12 12"
+                      dur="0.85s"
+                      repeatCount="indefinite"
+                    />
+                  </path>
+                </svg>
+                <span>Loading 3D model…</span>
+              </div>
+            }
+          >
             <CadViewerPanel
               components={effective3dComponents}
+              isLoading={Boolean(isCadLoading)}
               selectedName={selectedComponent}
               onSelect={(name) => {
                 setSelectedComponent(name || null);

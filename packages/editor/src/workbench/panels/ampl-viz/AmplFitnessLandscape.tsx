@@ -360,7 +360,13 @@ export const AmplFitnessLandscape: React.FC<{
             padding: 12,
           }}
         >
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer
+            width="100%"
+            height="100%"
+            minWidth={1}
+            minHeight={1}
+            initialDimension={{ width: 600, height: 220 }}
+          >
             <AreaChart data={sweepResult.points.map((p) => ({ x: Number(p.p1.toFixed(3)), obj: p.objectiveValue }))}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.16)" />
               <XAxis dataKey="x" stroke="#94a3b8" fontSize={11} />

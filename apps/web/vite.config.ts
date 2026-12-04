@@ -458,6 +458,10 @@ const DOCS_ROUTE_PREFIXES = [
   "/privacy",
   "/cookies",
   "/vp-icons",
+  // Docs-portal runtime data (per-language examples, OG cards). Without these, requests fall through
+  // to the SPA `index.html` fallback and binary/JSON consumers receive HTML (`<!doctype …`).
+  "/data",
+  "/og",
 ];
 
 const DOCS_EXACT_PATHS = new Set([
@@ -470,6 +474,8 @@ const DOCS_EXACT_PATHS = new Set([
   "/sitemap.xml",
   "/hashmap.json",
   "/modelscript-reference-manual.pdf",
+  "/favicon.svg",
+  "/sandbox-empty-placeholder.svg",
 ]);
 
 function getMimeTypeForDocFile(filePath: string): string {
@@ -649,7 +655,7 @@ function unifiedDocsPlugin(): Plugin {
           }
         }
 
-        if (rawUrl.startsWith("/assets/docs-editor/") || rawUrl.startsWith("/lsp/")) {
+        if (rawUrl.startsWith("/assets/docs-editor/") || rawUrl.startsWith("/lsp/") || rawUrl.startsWith("/data/")) {
           res.statusCode = 404;
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
           res.end("Not found");

@@ -238,7 +238,13 @@ export const SpaceChangeControlTab: React.FC<SpaceChangeControlTabProps> = ({
                   chartSlot={
                     simResult?.trajectories && simResult.trajectories.length > 0 ? (
                       <div style={{ width: "100%", height: "320px" }}>
-                        <ResponsiveContainer width="100%" height="100%">
+                        <ResponsiveContainer
+                          width="100%"
+                          height="100%"
+                          minWidth={1}
+                          minHeight={1}
+                          initialDimension={{ width: 600, height: 200 }}
+                        >
                           <LineChart data={simResult.trajectories} margin={{ top: 12, right: 24, left: -6, bottom: 4 }}>
                             <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border-default)" opacity={0.6} />
                             <XAxis

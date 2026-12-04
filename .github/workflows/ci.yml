@@ -116,7 +116,9 @@ jobs:
           error-on-no-successful-workflow: false
           last-successful-event: push
       - name: Build Shared Prerequisites & WASM
-        run: npx nx run-many -t build --parallel=4 --projects="$PREREQ_PROJECTS"
+        run: |
+          npx nx run-many -t build --parallel=4 --projects="$PREREQ_PROJECTS"
+          pnpm --filter @modelscript/dsl run build:core-wasm
       - name: Plan Downstream Shards
         id: plan
         run: |
@@ -396,7 +398,9 @@ jobs:
             ${{ runner.os }}-wasm-
       - name: Build Prerequisites
         if: steps.check-affected.outputs.run_suite == 'true'
-        run: npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica
+        run: |
+          npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica
+          pnpm --filter @modelscript/dsl run build:core-wasm
       - name: Run Modelica Dual Testsuite (WASM vs JS)
         if: steps.check-affected.outputs.run_suite == 'true'
         env:

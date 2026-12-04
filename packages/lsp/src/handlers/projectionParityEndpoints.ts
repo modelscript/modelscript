@@ -168,17 +168,30 @@ function extractColumn(rows: number[][], colIdx: number): number[] {
 }
 
 async function ensureRequiredLibrariesLoaded(context: LspContext, libs: string[]): Promise<void> {
+  if (libs.length === 0) return;
+  // Ensure the Modelica parser is loaded before mounting Modelica / OpenIPSL into globalWorkspaceIndex
+  // (critical when Cross-Verify is triggered from a non-Modelica tab such as PSS/E).
+  await context.parserService?.ensureLanguageParserLoaded?.("modelica");
+
   const loaderCtx = context.parserService?.getOrCreateLoaderContext?.();
   if (!loaderCtx) return;
-  const distBase = context.parserService?.getServerDistBase?.() || "";
-  const unifiedByName = context.workspaceManager?.unifiedWorkspace?.getIndex?.()?.byName;
+  const distBase = context.parserService?.getServerDistBase?.() || loaderCtx.serverDistBase || "";
+  let anyChanged = false;
 
   for (const lib of libs) {
     const version = DEFAULT_LIBRARY_VERSIONS[lib] ?? "1.0.0";
-    if (mountedLibraryMetadata.has(lib)) continue;
-    if (unifiedByName?.has(lib)) continue;
-    if (!distBase && !loaderCtx.registryUrl) continue;
-    await ensureLibraryVersionMounted({ name: lib, version }, loaderCtx, distBase, false);
+    const meta = mountedLibraryMetadata.get(lib);
+    if (meta?.version === version && meta?.explicitlyInstalled) continue;
+    if (!distBase && !loaderCtx.registryUrl && !meta) continue;
+
+    await ensureLibraryVersionMounted({ name: lib, version }, loaderCtx, distBase, true);
+    context.validationService?.markDependencyLoaded?.(lib, version);
+    anyChanged = true;
+  }
+
+  if (anyChanged) {
+    (context.diagramService as { clearDiagramCache?: () => void } | undefined)?.clearDiagramCache?.();
+    context.connection?.sendNotification?.("modelscript/projectTreeChanged", {});
   }
 }
 
@@ -218,6 +231,29 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
         },
       };
 
+      // 0. Ensure runtime WASM kernels (sparse LU, BLT, solvers) are initialized BEFORE
+      // projection (e.g. PSS/E -> OpenIPSL solves AC power flow via flatSparseLuFactor) and simulation.
+      const ensureRuntimeWasmReady = async (): Promise<void> => {
+        if (getDefaultWasmExports()) return;
+        const base = (context.parserService?.serverDistBase || "").replace(/\/+$/, "");
+        if (base) {
+          try {
+            await initBltWasm(`${base}/modelscript-core.wasm`);
+            if (getDefaultWasmExports()) return;
+          } catch {
+            // Fall through to release.wasm
+          }
+          try {
+            await initBltWasm(`${base}/release.wasm`);
+            if (getDefaultWasmExports()) return;
+          } catch {
+            // Fall through to default Node/ambient loader
+          }
+        }
+        await initBltWasm();
+      };
+      await ensureRuntimeWasmReady();
+
       const projected = await provider.project(projCtx);
       const effectiveSource = params.customModelicaSource ?? projected.source;
       const effectiveModelName = params.customModelName ?? projected.modelName;
@@ -252,9 +288,7 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
       let projectedMs = 0;
 
       try {
-        if (!getDefaultWasmExports()) {
-          await initBltWasm();
-        }
+        await ensureRuntimeWasmReady();
         await ensureRequiredLibrariesLoaded(context, projected.requiredLibraries);
 
         const virtualDoc = TextDocument.create(virtualUri, "modelica", virtualDocRev++, effectiveSource);
@@ -362,7 +396,8 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
         }
 
         const rmse = validCount > 0 ? Math.sqrt(sqErr / validCount) : Number.NaN;
-        const range = Math.max(1e-6, maxVal - minVal, Math.abs(maxVal), 1.0);
+        const unitFloor = sig.unit === "deg" ? 90.0 : 1.0;
+        const range = Math.max(1e-6, maxVal - minVal, Math.abs(maxVal), unitFloor);
         const nrmse = Number.isFinite(rmse) ? rmse / range : Number.NaN;
 
         if (Number.isFinite(rmse)) {

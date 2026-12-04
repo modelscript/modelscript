@@ -9,6 +9,21 @@ let psseLoaderStarted = false;
 let sysml2LoaderStarted = false;
 let modelicaLoaderStarted = false;
 
+/**
+ * Fetches a WebAssembly binary and returns its bytes only when the response is OK *and* starts with
+ * the `\0asm` magic word. Dev servers and SPA hosts often answer unknown asset paths with `index.html`
+ * (HTTP 200), which would otherwise surface as `WebAssembly.instantiate(): expected magic word 00 61 73 6d`.
+ */
+async function fetchWasmBytes(url: string): Promise<Uint8Array | null> {
+  const resp = await fetch(url);
+  if (!resp.ok) return null;
+  const bytes = new Uint8Array(await resp.arrayBuffer());
+  if (bytes.length < 4 || bytes[0] !== 0x00 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) {
+    return null;
+  }
+  return bytes;
+}
+
 function ensurePsseParserLoaded(): void {
   if (psseLoaderStarted) return;
   psseLoaderStarted = true;
@@ -19,14 +34,13 @@ function ensurePsseParserLoaded(): void {
           ? self.location.origin
           : "";
       if (!origin) return;
-      const [resp, { createWasmParser }, { registerPreloadedWasmParser }] = await Promise.all([
-        fetch(`${origin}/lsp/server/dist/psse.wasm`),
+      const [bytes, { createWasmParser }, { registerPreloadedWasmParser }] = await Promise.all([
+        fetchWasmBytes(`${origin}/lsp/server/dist/psse.wasm`),
         import("@modelscript/psse/wasm"),
         import("@modelscript/dsl/bindings"),
       ]);
-      if (!resp.ok) return;
-      const buf = await resp.arrayBuffer();
-      const { parser, facade } = await createWasmParser(new Uint8Array(buf));
+      if (!bytes) return;
+      const { parser, facade } = await createWasmParser(bytes);
       registerPreloadedWasmParser("psse", parser as never, facade as never);
       core.setLanguageParser("psse", parser as unknown as CstIncrementalParser);
     } catch {
@@ -45,16 +59,15 @@ function ensureSysml2ParserLoaded(): void {
           ? self.location.origin
           : "";
       if (!origin) return;
-      const [resp, { createWasmParser }, { registerPreloadedWasmParser }, { registerSysmlWasmParser }] =
+      const [bytes, { createWasmParser }, { registerPreloadedWasmParser }, { registerSysmlWasmParser }] =
         await Promise.all([
-          fetch(`${origin}/lsp/server/dist/sysml2.wasm`),
+          fetchWasmBytes(`${origin}/lsp/server/dist/sysml2.wasm`),
           import("@modelscript/sysml2/parser"),
           import("@modelscript/dsl/bindings"),
           import("@modelscript/sysml2/cst-utils"),
         ]);
-      if (!resp.ok) return;
-      const buf = await resp.arrayBuffer();
-      const { parser, facade } = await createWasmParser(new Uint8Array(buf));
+      if (!bytes) return;
+      const { parser, facade } = await createWasmParser(bytes);
       registerPreloadedWasmParser("sysml2", parser as never, facade as never);
       registerSysmlWasmParser(parser as never);
       core.setLanguageParser("sysml2", parser as unknown as CstIncrementalParser);
@@ -74,14 +87,13 @@ function ensureModelicaParserLoaded(): void {
           ? self.location.origin
           : "";
       if (!origin) return;
-      const [resp, { createWasmParser }, { registerPreloadedWasmParser }] = await Promise.all([
-        fetch(`${origin}/lsp/server/dist/modelica.wasm`),
+      const [bytes, { createWasmParser }, { registerPreloadedWasmParser }] = await Promise.all([
+        fetchWasmBytes(`${origin}/lsp/server/dist/modelica.wasm`),
         import("@modelscript/modelica/parser"),
         import("@modelscript/dsl/bindings"),
       ]);
-      if (!resp.ok) return;
-      const buf = await resp.arrayBuffer();
-      const { parser, facade } = await createWasmParser(new Uint8Array(buf));
+      if (!bytes) return;
+      const { parser, facade } = await createWasmParser(bytes);
       registerPreloadedWasmParser("modelica", parser as never, facade as never);
       core.setLanguageParser("modelica", parser as unknown as CstIncrementalParser);
     } catch {
@@ -108,10 +120,9 @@ void (async () => {
     ];
     for (const url of candidates) {
       try {
-        const resp = await fetch(url);
-        if (!resp.ok) continue;
-        const buf = await resp.arrayBuffer();
-        initXmlParserFromBytes(new Uint8Array(buf));
+        const bytes = await fetchWasmBytes(url);
+        if (!bytes) continue;
+        initXmlParserFromBytes(bytes);
         const parser = getXmlWasmParser() as unknown as CstIncrementalParser | null;
         if (parser) {
           core.setXmlParser(parser);

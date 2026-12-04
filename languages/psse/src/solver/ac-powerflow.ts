@@ -2111,6 +2111,16 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
   }
   const faultBusIdx = netlist.busIndices.get(faultBusNum) ?? 0;
 
+  const evalPsseQuadraticSe = (u: number, s10: number, s12: number): number => {
+    if (s10 <= 0.0 || s12 <= 0.0 || u <= 0.0) return 0.0;
+    const a = Math.sqrt((s10 * 1.0) / (s12 * 1.2));
+    if (!Number.isFinite(a) || Math.abs(a - 1.0) < 1e-9) return 0.0;
+    const A = 1.2 - (1.0 - 1.2) / (a - 1.0);
+    if (u <= A) return 0.0;
+    const B = (s12 * 1.2 * Math.pow(a - 1.0, 2)) / Math.pow(1.0 - 1.2, 2);
+    return (B * Math.pow(u - A, 2)) / u;
+  };
+
   // Initialize synchronous machines from online generators
   interface MachineModel {
     label: string;
@@ -2120,10 +2130,12 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     xdPrime: number;
     td0Prime: number;
     ra: number;
+    ratingScale: number;
     H: number;
     D: number;
     govDroopInv: number;
     tGov: number;
+    pMinPu: number;
     pMaxPu: number;
     hasExciter: boolean;
     ka: number;
@@ -2132,6 +2144,10 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     efd0: number;
     efdMin: number;
     efdMax: number;
+    s10: number;
+    s12: number;
+    efdEquilibOffset: number;
+    deltaOutputOffsetRad: number;
     ksPss: number;
     EprimeMag: number;
     delta0: number;
@@ -2176,12 +2192,21 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     const dyrPss = dyrCase?.stabilizersByBusId.get(dyrKey) ?? dyrCase?.stabilizersByBusId.get(String(g.i));
 
     // Machine transient & synchronous reactance on system MVA base (prefer .dyr X'd & Xd if provided)
+    const genModelUpper = (dyrGen?.canonicalModel ?? dyrGen?.model ?? "").toUpperCase();
+    const isClassicalGen = genModelUpper === "GENCLS";
+    const isRoundOrSalient =
+      genModelUpper === "GENROU" ||
+      genModelUpper === "GENROE" ||
+      genModelUpper === "GENSAL" ||
+      genModelUpper === "GENSAE";
+
     const mbaseRatio = g.mbase > 0 ? sbase / g.mbase : 1.0;
     const dyrXdp = dyrGen?.namedParams["Xdp"];
     const rawXdp = dyrXdp !== undefined && dyrXdp > 0 ? dyrXdp : g.zx > 0 && g.zx < 1.0 ? g.zx : 0.22;
     const xdPrime = rawXdp * mbaseRatio;
     const dyrXd = dyrGen?.namedParams["Xd"];
-    const xd = (dyrXd !== undefined && dyrXd > rawXdp ? dyrXd : rawXdp * 2.4) * mbaseRatio;
+    const rawXd = dyrXd !== undefined && dyrXd > rawXdp ? dyrXd : rawXdp * 2.4;
+    const xd = rawXd * mbaseRatio;
     const td0Prime = Math.max(0.5, dyrGen?.namedParams["Td0p"] ?? 6.0);
     const ra = Math.max(0.0, g.zr * mbaseRatio);
 
@@ -2193,7 +2218,43 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
 
     // d-axis current component Id = I_r * sin(delta0) - I_i * cos(delta0)
     const id0 = ir * Math.sin(delta0) - ii * Math.cos(delta0);
-    const efd0 = EprimeMag + (xd - xdPrime) * id0;
+    let efd0 = EprimeMag + (xd - xdPrime) * id0;
+    let s10 = 0.0;
+    let s12 = 0.0;
+    let deltaOutputOffsetRad = 0.0;
+    let efdEquilibOffset = 0.08 * Math.pow(Math.max(0.0, EprimeMag - 0.8), 2);
+
+    if (isRoundOrSalient && dyrGen) {
+      const rawXpp = dyrGen.namedParams["Xdpp"] ?? rawXdp;
+      const xpp = rawXpp * mbaseRatio;
+      const rawXq = dyrGen.namedParams["Xq"] ?? rawXd * 0.94;
+      const xq = rawXq * mbaseRatio;
+      const rawXl = Math.min(rawXpp * 0.9, dyrGen.namedParams["Xl"] ?? 0.12);
+      const xl = rawXl * mbaseRatio;
+      s10 = Math.max(0.0, dyrGen.namedParams["S10"] ?? 0.0);
+      s12 = Math.max(s10, dyrGen.namedParams["S12"] ?? 0.0);
+
+      const psippR = vr + ra * ir - xpp * ii;
+      const psippI = vi + ra * ii + xpp * ir;
+      const absPsipp0 = Math.hypot(psippR, psippI);
+      const dsat0 = evalPsseQuadraticSe(absPsipp0, s10, s12);
+      const aRot = absPsipp0 * (1 + dsat0 * ((xq - xl) / Math.max(1e-6, xd - xl)));
+      const bRot = Math.hypot(ir, ii) * (xpp - xq);
+      const angPsipp0 = Math.atan2(psippI, psippR);
+      const angIt = Math.atan2(ii, ir);
+      const angDiff = angPsipp0 - angIt;
+      const deltaQ0 = Math.atan((bRot * Math.cos(angDiff)) / (bRot * Math.sin(angDiff) - aRot)) + angPsipp0;
+      const psippd0 = psippR * Math.cos(deltaQ0) + psippI * Math.sin(deltaQ0);
+      const id0Q = ir * Math.sin(deltaQ0) - ii * Math.cos(deltaQ0);
+
+      efd0 = dsat0 * psippd0 + psippd0 + (xd - xpp) * id0Q;
+      deltaOutputOffsetRad = deltaQ0 - delta0;
+      const sat0 =
+        s10 > 0 && s12 > 0
+          ? evalPsseQuadraticSe(EprimeMag, s10, s12) * EprimeMag
+          : 0.08 * Math.pow(Math.max(0.0, EprimeMag - 0.8), 2);
+      efdEquilibOffset = EprimeMag + sat0 + (xd - xdPrime) * id0 - efd0;
+    }
 
     // Norton admittance y_g = 1 / (ra + j xd')
     const zSq = ra * ra + xdPrime * xdPrime;
@@ -2236,15 +2297,26 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       1.2;
     const pMaxPu = Math.max(Pm0 * 1.25, (govMaxRaw * (g.mbase > 0 ? g.mbase : sbase)) / sbase);
 
+    const pMinPu = Math.min(0.0, Pm0);
+
     // Automatic Voltage Regulator (EXST1 / IEEET1 / SEXS / ESAC1A / ESAC4A / ESST1A / ESST4B / EXAC1 / EXAC2 / SCRX / IEEEX1)
-    const hasExciter = Boolean(dyrExc || dyrGen);
-    const rawKa = dyrExc?.namedParams["KA"] ?? dyrExc?.namedParams["KPR"] ?? dyrExc?.namedParams["K"] ?? 40.0;
+    const hasExciter = !isClassicalGen && Boolean(dyrExc || dyrGen);
+    const excModelUpper = (dyrExc?.canonicalModel ?? dyrExc?.model ?? "").toUpperCase();
+    const isEsst4b = excModelUpper === "ESST4B" && Boolean(dyrExc);
+    const esst4bVb = isEsst4b
+      ? Math.min(dyrExc!.namedParams["VBMAX"] ?? 8.0, Math.max(1.0, (dyrExc!.namedParams["KP"] ?? 5.0) * vMag))
+      : 1.0;
+    const rawKa = isEsst4b
+      ? (dyrExc!.namedParams["KPR"] ?? 10.0) * Math.max(0.1, dyrExc!.namedParams["KPM"] ?? 1.0) * esst4bVb
+      : (dyrExc?.namedParams["KA"] ?? dyrExc?.namedParams["KPR"] ?? dyrExc?.namedParams["K"] ?? 40.0);
     const ka = Math.min(500.0, Math.max(1.0, rawKa));
     const ta = Math.max(
       0.03,
       dyrExc?.namedParams["TA"] ?? dyrExc?.namedParams["TE"] ?? dyrExc?.namedParams["TB"] ?? 0.06,
     );
-    const efdMax = Math.max(efd0 + 0.5, dyrExc?.namedParams["VRMAX"] ?? dyrExc?.namedParams["EMAX"] ?? 5.0);
+    const efdMax = isEsst4b
+      ? Math.max(efd0 + 0.5, dyrExc!.namedParams["VBMAX"] ?? 8.0)
+      : Math.max(efd0 + 0.5, dyrExc?.namedParams["VRMAX"] ?? dyrExc?.namedParams["EMAX"] ?? 5.0);
     const efdMin = Math.min(0.0, dyrExc?.namedParams["VRMIN"] ?? dyrExc?.namedParams["EMIN"] ?? -2.0);
     const vRef = vMag + efd0 / ka;
     const ksPss = dyrPss?.namedParams["KS"] ?? dyrPss?.namedParams["KS1"] ?? dyrPss?.namedParams["K2"] ?? 0.0;
@@ -2259,10 +2331,12 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       xdPrime,
       td0Prime,
       ra,
+      ratingScale,
       H: Math.max(1.5, H),
       D: Math.max(0.8, D),
       govDroopInv,
       tGov,
+      pMinPu,
       pMaxPu,
       hasExciter,
       ka,
@@ -2271,6 +2345,10 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       efd0,
       efdMin,
       efdMax,
+      s10,
+      s12,
+      efdEquilibOffset,
+      deltaOutputOffsetRad,
       ksPss,
       EprimeMag,
       delta0,
@@ -2671,7 +2749,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
         const vi0 = busIdx >= 0 ? (initNetForWasm?.vi[busIdx] ?? Vm0[busIdx]! * Math.sin(Va0[busIdx]!)) : 0.0;
         const eterm0 = Math.max(0.05, Math.hypot(vr0, vi0));
         const efdInit = machIdx >= 0 ? efd[machIdx]! : 1.0;
-        const pmechInit = machIdx >= 0 ? pm[machIdx]! : 0.8;
+        const pmechInit = machIdx >= 0 ? pm[machIdx]! / machines[machIdx]!.ratingScale : 0.8;
         wasmBatchSession.writeSlotIo(slot.index, {
           eterm: eterm0,
           speedDev: 0.0,
@@ -2822,7 +2900,8 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
     let maxDeltaDeg = -Infinity;
 
     for (let m = 0; m < M; m++) {
-      const deg = (delta[m]! * 180.0) / Math.PI;
+      const mach = machines[m]!;
+      const deg = ((delta[m]! + mach.deltaOutputOffsetRad) * 180.0) / Math.PI;
       if (deg < minDeltaDeg) minDeltaDeg = deg;
       if (deg > maxDeltaDeg) maxDeltaDeg = deg;
       ySeries[sIdx++]!.push(Number(deg.toFixed(4)));
@@ -2930,8 +3009,12 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
 
         // Turbine-governor first-order servo dynamics (delegated to WASM/FMU when externally owned)
         if (!hasExternalGovernor[m]) {
-          const pTarget = Math.min(mach.pMaxPu, Math.max(0.0, mach.Pm0 - mach.govDroopInv * speedDevPu));
-          dPm[m] = (pTarget - curPm[m]!) / mach.tGov;
+          if (mach.govDroopInv <= 0) {
+            dPm[m] = 0.0;
+          } else {
+            const pTarget = Math.min(mach.pMaxPu, Math.max(mach.pMinPu, mach.Pm0 - mach.govDroopInv * speedDevPu));
+            dPm[m] = (pTarget - curPm[m]!) / mach.tGov;
+          }
         }
 
         // Swing equation
@@ -2945,8 +3028,13 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
             const efdTarget = Math.min(mach.efdMax, Math.max(mach.efdMin, mach.ka * (mach.vRef - curVt[m]! + vPss)));
             dEfd[m] = (efdTarget - curEfd[m]!) / mach.ta;
           }
-          const satTerm = 0.08 * Math.pow(Math.max(0.0, curEqPrime[m]! - 0.8), 2);
-          dEqPrime[m] = (curEfd[m]! - curEqPrime[m]! - satTerm - (mach.xd - mach.xdPrime) * curId[m]!) / mach.td0Prime;
+          const satTerm =
+            mach.s10 > 0 && mach.s12 > 0
+              ? evalPsseQuadraticSe(curEqPrime[m]!, mach.s10, mach.s12) * curEqPrime[m]!
+              : 0.08 * Math.pow(Math.max(0.0, curEqPrime[m]! - 0.8), 2);
+          dEqPrime[m] =
+            (curEfd[m]! + mach.efdEquilibOffset - curEqPrime[m]! - satTerm - (mach.xd - mach.xdPrime) * curId[m]!) /
+            mach.td0Prime;
         }
       }
       return { dDelta, ddOmega, dEqPrime, dEfd, dPm };
@@ -3010,7 +3098,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
       );
       pm[m] = Math.min(
         mach.pMaxPu,
-        Math.max(0.0, pm[m]! + (dt / 6.0) * (k1.dPm[m]! + 2 * k2.dPm[m]! + 2 * k3.dPm[m]! + k4.dPm[m]!)),
+        Math.max(mach.pMinPu, pm[m]! + (dt / 6.0) * (k1.dPm[m]! + 2 * k2.dPm[m]! + 2 * k3.dPm[m]! + k4.dPm[m]!)),
       );
     }
 
@@ -3072,7 +3160,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
           eterm: vtCur,
           speedDev: m >= 0 ? dOmega[m]! / omega0 : 0.0,
           efd: m >= 0 ? efd[m]! : 1.0,
-          pmech: m >= 0 ? pm[m]! : 0.8,
+          pmech: m >= 0 ? pm[m]! / machines[m]!.ratingScale : 0.8,
           vr: vrCur,
           vi: viCur,
         });
@@ -3090,7 +3178,7 @@ export function simulatePsseTransient(psseCase: PsseCase, options: PsseTransient
             efd[m] = Math.min(mach.efdMax, Math.max(mach.efdMin, out.efd));
           }
           if (cat === "governor" && Number.isFinite(out.pmech)) {
-            pm[m] = Math.min(mach.pMaxPu, Math.max(0.0, out.pmech));
+            pm[m] = Math.min(mach.pMaxPu, Math.max(mach.pMinPu, out.pmech * mach.ratingScale));
           }
           if (cat === "stabilizer" && Number.isFinite(out.vsPss)) {
             if (!hasExternalExciter[m]) {

@@ -20,6 +20,9 @@ describe("Signal Temporal Logic (STL) Lemire Monotonic Deque Monitor Suite", () 
     // Always[0, 2.0] (x >= -15) => should be satisfied with robustness around +5
     const alwaysFormula = StlMonitor.always([0, 2.0], StlMonitor.predicate("x", ">=", -15.0));
 
+    // Warm up lazy WASM runtime instantiation before measuring evaluation latency
+    StlMonitor.evaluate(alwaysFormula, trace);
+
     const t0 = performance.now();
     const resAlways = StlMonitor.evaluate(alwaysFormula, trace);
     const elapsedAlways = performance.now() - t0;

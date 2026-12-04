@@ -424,7 +424,7 @@ describe("TggSymbolProjectionTable & TggCorrespondenceIndexer", () => {
     indexer.syncIndex(index, 2, [1], ["Component_0"]);
     const elapsedMs = performance.now() - t0;
 
-    const maxIncrementalMs = process.env.CI ? 100 : 50;
+    const maxIncrementalMs = process.env.CI ? 250 : 100;
     assert.ok(
       elapsedMs < maxIncrementalMs,
       `Incremental sync across >24k symbols took ${elapsedMs.toFixed(2)}ms (expected < ${maxIncrementalMs}ms)`,

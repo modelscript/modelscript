@@ -57,7 +57,3 @@ import {
 <!-- 7. Under the hood (for compiler and numerics experts) -->
 
 <HomeCapabilities />
-
-<!-- 8. Act -->
-
-<HomeCta :show-start-panel="false" />

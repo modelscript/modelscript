@@ -378,10 +378,16 @@ export function materializeGlyphToSvg(
       if (kLower.startsWith("on")) continue; // Block inline event handlers
       if (k === "refWidth") {
         const val = resolveRefNumeric(v, width, true);
-        if (val !== undefined) el.setAttribute("width", String(val));
+        if (val !== undefined) {
+          const resolved = val < 0 ? Math.max(0, width + val) : val;
+          el.setAttribute("width", String(resolved));
+        }
       } else if (k === "refHeight") {
         const val = resolveRefNumeric(v, height, true);
-        if (val !== undefined) el.setAttribute("height", String(val));
+        if (val !== undefined) {
+          const resolved = val < 0 ? Math.max(0, height + val) : val;
+          el.setAttribute("height", String(resolved));
+        }
       } else if (k === "refX") {
         const val = resolveRefNumeric(v, width, true);
         if (val !== undefined) el.setAttribute("x", String(val));
@@ -407,6 +413,13 @@ export function materializeGlyphToSvg(
       } else {
         const normName = normalizeSvgAttrName(k);
         if (normName.toLowerCase().startsWith("on")) continue;
+        if (prim.tagName === "rect" && (normName === "width" || normName === "height")) {
+          const num = typeof v === "number" ? v : parseFloat(String(v));
+          if (Number.isFinite(num) && num < 0) {
+            el.setAttribute(normName, "0");
+            continue;
+          }
+        }
         el.setAttribute(normName, String(v));
       }
     }
@@ -416,10 +429,10 @@ export function materializeGlyphToSvg(
 
     if (prim.tagName === "rect") {
       if (prim.attrs["width"] === undefined && prim.attrs["refWidth"] === undefined) {
-        el.setAttribute("width", String(width));
+        el.setAttribute("width", String(Math.max(0, width)));
       }
       if (prim.attrs["height"] === undefined && prim.attrs["refHeight"] === undefined) {
-        el.setAttribute("height", String(height));
+        el.setAttribute("height", String(Math.max(0, height)));
       }
     } else if (prim.tagName === "circle") {
       if (prim.attrs["cx"] === undefined) el.setAttribute("cx", String(width / 2));

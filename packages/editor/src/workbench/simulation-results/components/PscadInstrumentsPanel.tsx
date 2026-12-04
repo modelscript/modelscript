@@ -304,7 +304,13 @@ export const PscadInstrumentsPanel: React.FC<PscadInstrumentsPanelProps> = ({
             />
           </div>
           <div style={{ height: 150, width: "100%" }}>
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer
+              width="100%"
+              height="100%"
+              minWidth={1}
+              minHeight={1}
+              initialDimension={{ width: 600, height: 180 }}
+            >
               <BarChart data={harmonicBars} margin={{ top: 4, right: 8, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke={borderColor} />
                 <XAxis dataKey="order" tick={{ fontSize: 10, fill: mutedColor }} interval={2} />
@@ -518,7 +524,13 @@ export const PscadInstrumentsPanel: React.FC<PscadInstrumentsPanelProps> = ({
                   {triggered ? `TRIGGERED @ t = ${tTrig.toFixed(4)} s` : "UNTRIGGERED (midpoint window)"}
                 </div>
                 <div style={{ height: 140, width: "100%" }}>
-                  <ResponsiveContainer width="100%" height="100%">
+                  <ResponsiveContainer
+                    width="100%"
+                    height="100%"
+                    minWidth={1}
+                    minHeight={1}
+                    initialDimension={{ width: 600, height: 180 }}
+                  >
                     <LineChart data={scopeRows} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={borderColor} />
                       <XAxis

@@ -173,6 +173,60 @@ export function CadEmptyState({
   );
 }
 
+export function CadLoadingState({
+  dark,
+  fitInsets,
+}: {
+  dark: boolean;
+  fitInsets?: { top: number; right: number; bottom: number; left: number } | undefined;
+}): React.JSX.Element {
+  return (
+    <div
+      data-testid="cad-viewer-loading"
+      role="status"
+      aria-live="polite"
+      style={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 12,
+        background: dark ? "#121214" : "#f8fafc",
+        color: dark ? "#94a3b8" : "#475569",
+        fontFamily: "system-ui, -apple-system, sans-serif",
+        fontSize: 13,
+        textAlign: "center",
+        padding: fitInsets
+          ? `${fitInsets.top + 16}px ${fitInsets.right + 16}px ${fitInsets.bottom + 16}px ${fitInsets.left + 16}px`
+          : 24,
+        boxSizing: "border-box",
+      }}
+    >
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ display: "block" }}>
+        <circle
+          cx="12"
+          cy="12"
+          r="9"
+          stroke={dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.14)"}
+          strokeWidth="2.5"
+        />
+        <path d="M 12 3 A 9 9 0 0 1 21 12" stroke="#0891b2" strokeWidth="2.5" strokeLinecap="round">
+          <animateTransform
+            attributeName="transform"
+            type="rotate"
+            from="0 12 12"
+            to="360 12 12"
+            dur="0.85s"
+            repeatCount="indefinite"
+          />
+        </path>
+      </svg>
+      <span style={{ fontWeight: 600, fontSize: 13 }}>Loading 3D model…</span>
+    </div>
+  );
+}
+
 // ── Compact CAE 2030 Quick-Action Bar ────────────────────────────────────────
 
 export interface CaeQuickActionBarProps {

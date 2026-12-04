@@ -217,7 +217,20 @@ async function tryRunPsseSimulation(
   const [{ getDefaultWasmExports, initBltWasm }, { getMergedPsseCase, parseRaw, simulatePsseTransient }] =
     await Promise.all([import("@modelscript/runtime"), import("@modelscript/psse")]);
   if (!getDefaultWasmExports()) {
-    await initBltWasm();
+    const base = (context.parserService?.serverDistBase || "").replace(/\/+$/, "");
+    if (base) {
+      try {
+        await initBltWasm(`${base}/modelscript-core.wasm`);
+      } catch {
+        try {
+          await initBltWasm(`${base}/release.wasm`);
+        } catch {
+          await initBltWasm();
+        }
+      }
+    } else {
+      await initBltWasm();
+    }
   }
   const unifiedWs = context.workspaceManager?.unifiedWorkspace;
   const parsed = unifiedWs ? getMergedPsseCase(unifiedWs, params.uri, text) : parseRaw(text);

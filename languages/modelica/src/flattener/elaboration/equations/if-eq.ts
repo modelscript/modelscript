@@ -194,7 +194,7 @@ export function lowerIfEquation(
 
   if (branches.length > 0 && branches[0]!.conditionNode) {
     const firstCondId = flattener.lowerExpr(branches[0]!.conditionNode, dae, prefix, substitutions);
-    const ifIdx = dae.addIfEquation(firstCondId);
+    const ifIdx = dae.addIfEquation(firstCondId, isInitial ? 1 : 0);
     const meta = dae.getIfEquationMeta(ifIdx);
 
     const scalarizeInlineSimpleEq = (
@@ -266,7 +266,7 @@ export function lowerIfEquation(
       if (isRealExpr(expL, dae) && !isRealExpr(expR, dae)) {
         expR = castToRealExpr(expR, dae);
       }
-      return [{ kind: EqKind.Simple, lhsExprId: expL, rhsExprId: expR }];
+      return [{ kind: isInitial ? EqKind.InitialSimple : EqKind.Simple, lhsExprId: expL, rhsExprId: expR }];
     };
 
     const lowerInlineEqs = (n: EquationCstNode | null | undefined): LoweredBodyEquation[] => {

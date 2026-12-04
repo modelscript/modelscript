@@ -278,7 +278,7 @@ export async function verifyAllDocsLsp(uri?: string): Promise<any> {
   return sendRequest(
     "modelscript/verifyAll",
     { uri, options: { b2b: false } },
-    { timeoutMs: 25_000, channel: "verifyAll" },
+    { timeoutMs: 45_000, channel: "verifyAll" },
   );
 }
 

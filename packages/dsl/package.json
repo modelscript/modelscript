@@ -217,7 +217,7 @@
     "dist/**"
   ],
   "scripts": {
-    "build": "pnpm run build:templates && tsc && node scripts/copy-assets.js && pnpm run build:browser",
+    "build": "pnpm run build:templates && tsc && node scripts/copy-assets.js && pnpm run build:core-wasm && pnpm run build:browser",
     "build:browser": "node scripts/build-browser.js",
     "build:core-wasm": "node scripts/build-core-wasm.js",
     "build:templates": "node scripts/bundle-templates.js",

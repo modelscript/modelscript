@@ -88,9 +88,13 @@ export async function ensurePsseWasmParser(
     } else if (!isNodeRuntime()) {
       const g = globalThis as { __MODELSCRIPT_LSP_BASE__?: string };
       if (typeof g.__MODELSCRIPT_LSP_BASE__ === "string" && g.__MODELSCRIPT_LSP_BASE__.trim()) {
-        candidates.push(`${g.__MODELSCRIPT_LSP_BASE__.replace(/\/+$/, "")}/psse.wasm`);
+        const base = g.__MODELSCRIPT_LSP_BASE__.replace(/\/+$/, "");
+        candidates.push(`${base}/psse.tables.bin`);
+        candidates.push(`${base}/psse.wasm`);
       }
+      candidates.push("/lsp/server/dist/psse.tables.bin");
       candidates.push("/lsp/server/dist/psse.wasm");
+      candidates.push("/static/devextensions/server/dist/psse.tables.bin");
       candidates.push("/static/devextensions/server/dist/psse.wasm");
       try {
         candidates.push(getPsseWasmPath());

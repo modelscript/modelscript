@@ -915,11 +915,13 @@ export async function loadDependencyFromRegistry(
       if (!cached || !cached.indexJson || !cached.files) {
         const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
         const fetchWithLocalRetry = async (url: string): Promise<Response> => {
-          const maxAttempts = isLocalOriginUrl(baseUrl) ? 6 : 1;
+          const isLocal = isLocalOriginUrl(baseUrl);
+          const maxAttempts = isLocal ? 2 : 1;
+          const reqTimeoutMs = isLocal ? 5_000 : 15_000;
           let lastErr: unknown;
           for (let attempt = 0; attempt < maxAttempts; attempt++) {
             try {
-              const resp = await fetchWithTimeout(url, 15_000);
+              const resp = await fetchWithTimeout(url, reqTimeoutMs);
               if (resp.status !== 503 || attempt + 1 >= maxAttempts) {
                 return resp;
               }
@@ -927,7 +929,7 @@ export async function loadDependencyFromRegistry(
               lastErr = err;
               if (attempt + 1 >= maxAttempts) throw err;
             }
-            await new Promise((resolve) => setTimeout(resolve, 1500));
+            await new Promise((resolve) => setTimeout(resolve, 350));
           }
           throw lastErr instanceof Error ? lastErr : new Error(`Failed to fetch ${url}`);
         };

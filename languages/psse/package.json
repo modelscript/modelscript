@@ -67,7 +67,7 @@
   "scripts": {
     "asbuild:native": "asc assembly/dyr-kernel.ts --target native",
     "bench:accc": "tsx tests/run-70k-accc.ts",
-    "build": "pnpm run sync:schemas && tsx scripts/emit-sav-codec.ts && node ../../scripts/build/build-language-parser.js && tsc",
+    "build": "pnpm run sync:schemas && tsx scripts/emit-sav-codec.ts && node ../../scripts/build/build-language-parser.js && tsc && node ../../scripts/build/copy-catalog-json.js",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:wasm": "tsx scripts/build-wasm.js",
     "clean": "rimraf dist build",

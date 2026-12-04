@@ -709,16 +709,21 @@ export function elaboratePrimitiveAndArray(
               : ""
             : prefix;
       const isArrayTarget = (targetName: string) => {
-        return (
-          dae.hasArrayElements(targetName) ||
-          flattener.db.byName(targetName).some((e) => {
-            if (flattener.options.omcCompatibility && flattener.db.query("variability", e.id) === "constant") {
-              return false;
-            }
-            const d = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", e.id);
-            return Boolean(d && d.length > 0);
-          })
-        );
+        const resolved = resolveScopedName(targetName, bindingPrefix, dae);
+        if (dae.hasArrayElements(resolved) || dae.hasArrayElements(targetName)) {
+          return true;
+        }
+        const scalarIdx = dae.getVarIdxByName(resolved);
+        if (scalarIdx >= 0) {
+          return dae.getVarShape(scalarIdx).length > 0;
+        }
+        return flattener.db.byName(targetName).some((e) => {
+          if (flattener.options.omcCompatibility && flattener.db.query("variability", e.id) === "constant") {
+            return false;
+          }
+          const d = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", e.id);
+          return Boolean(d && d.length > 0);
+        });
       };
       if (descText) {
         dae.setVarDescription(varIdx, descText);
@@ -798,6 +803,7 @@ export function elaboratePrimitiveAndArray(
       if (effectiveBinding?.text) {
         let bText = effectiveBinding.text.trim();
         let exprId: number | null = null;
+        let slicedFromArrayLiteral = false;
 
         if (idxTuple.length > 0) {
           const evaluatedKey = prefix ? `${prefix}.${name}` : name;
@@ -820,6 +826,7 @@ export function elaboratePrimitiveAndArray(
             // Handled by evaluatedConstantArrays
           } else if (isArrayLiteral(bText) && !containsWholeWordOutsideStrings(bText, "for")) {
             bText = getIndexedElementText(bText, idxTuple);
+            slicedFromArrayLiteral = true;
           }
           const parsedBuiltinCall = parseNamedCallArgsFromText(bText);
           const builtinCallee =
@@ -858,7 +865,7 @@ export function elaboratePrimitiveAndArray(
                 bText = elemText;
               }
             }
-          } else if (isAsciiIdentifier(bText) && isArrayTarget(bText)) {
+          } else if (!slicedFromArrayLiteral && isAsciiIdentifier(bText) && isArrayTarget(bText)) {
             const resolvedTarget = resolveScopedName(bText, bindingPrefix, dae);
             let indexedTarget = `${resolvedTarget}[${idxTuple.join(",")}]`;
             const elemIndices = dae.getArrayElementIndices(resolvedTarget);
@@ -876,7 +883,11 @@ export function elaboratePrimitiveAndArray(
               indexedTarget = `${resolvedTarget}${indexStr}`;
             }
             exprId = dae.addExpression(ExprKind.Name, dae.interner.intern(indexedTarget));
-          } else if (bText.startsWith("-") && isAsciiIdentifier(stripLeadingMinusWs(bText))) {
+          } else if (
+            !slicedFromArrayLiteral &&
+            bText.startsWith("-") &&
+            isAsciiIdentifier(stripLeadingMinusWs(bText))
+          ) {
             const target = stripLeadingMinusWs(bText);
             if (isArrayTarget(target)) {
               const resolvedTarget = resolveScopedName(target, bindingPrefix, dae);
@@ -1730,6 +1741,7 @@ export function elaboratePrimitiveAndArray(
           } else {
             const resolvedBText = resolveScopedName(bText, bindingPrefix, dae);
             if (
+              !slicedFromArrayLiteral &&
               idxTuple.length > 0 &&
               (dae.getVarIdxByName(`${resolvedBText}[${idxTuple.join(",")}]`) >= 0 ||
                 dae.hasArrayElements(resolvedBText) ||

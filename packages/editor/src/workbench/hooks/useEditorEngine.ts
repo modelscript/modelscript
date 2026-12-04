@@ -349,6 +349,7 @@ export function useEditorEngine({
 
   // ── CAD & 3D Animation State ──
   const [cadComponents, setCadComponents] = useState<CadComponent[]>([]);
+  const [isCadLoading, setIsCadLoading] = useState<boolean>(false);
   const [cadCameraTour, setCadCameraTour] = useState<CameraTour | null>(null);
   const [cadCallouts, setCadCallouts] = useState<CalloutPin3D[] | null>(null);
   const [pcbSolderMaskColor, setPcbSolderMaskColor] = useState<PcbSolderMaskColor>("green");
@@ -630,6 +631,7 @@ export function useEditorEngine({
       lastNonScadCadSigRef.current = null;
       lastScadCadSigRef.current = null;
       setCadComponents([]);
+      setIsCadLoading(dialect !== "sysml2" && dialect !== "sysml");
       setCadCameraTour(null);
       setCadCallouts(null);
       setGdtOverlay(null);
@@ -639,7 +641,10 @@ export function useEditorEngine({
 
   // ── Fetch CAD annotations or tessellate direct STEP / OpenSCAD 3D geometry ──
   useEffect(() => {
-    if (dialect === "sysml2" || dialect === "sysml") return;
+    if (dialect === "sysml2" || dialect === "sysml") {
+      setIsCadLoading(false);
+      return;
+    }
     if (
       !showCadView &&
       dialect !== "step" &&
@@ -649,8 +654,10 @@ export function useEditorEngine({
       dialect !== "usd" &&
       dialect !== "three-mf" &&
       dialect !== "gdsii"
-    )
+    ) {
+      setIsCadLoading(false);
       return;
+    }
     let cancelled = false;
 
     const runClassicCad = (onSettled?: () => void) => {
@@ -765,7 +772,10 @@ export function useEditorEngine({
           }
         })
         .catch((e: unknown) => {
-          if (!cancelled) console.error("Failed to fetch CAD components:", e);
+          if (!cancelled) {
+            console.error("Failed to fetch CAD components:", e);
+            onSettled?.();
+          }
         });
     };
 
@@ -834,6 +844,7 @@ export function useEditorEngine({
         lastNonScadCadSigRef.current = null;
         if (!editorValue.trim()) {
           lastScadCadSigRef.current = null;
+          setIsCadLoading(false);
           return;
         }
         const pairedNonScadPaths = Object.keys(effectiveFiles)
@@ -854,12 +865,15 @@ export function useEditorEngine({
         const hasFeatureOverride = Boolean(scadOverrideCode && scadOverrideCode !== editorValue);
         const scadSig = `${documentUri}\0${effectiveScadCode}\0${pairedSig}\0${hasFeatureOverride ? "ov" : "base"}`;
         if (lastScadCadSigRef.current === scadSig) {
+          setIsCadLoading(false);
           return;
         }
+        setIsCadLoading(true);
         const wasFeatureOverride = Boolean(lastScadCadSigRef.current?.endsWith("\0ov"));
         const markScadSettled = () => {
           if (!cancelled) {
             lastScadCadSigRef.current = scadSig;
+            setIsCadLoading(false);
           }
         };
 
@@ -963,11 +977,14 @@ export function useEditorEngine({
         .join("\0");
       const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${pcbSolderMaskColor}\0${pcbDetailLevel}\0${pcbHeatmapEnabled ? "1" : "0"}\0${editorValue}\0${pairedNonScadSig}`;
       if (lastNonScadCadSigRef.current === nonScadSig) {
+        setIsCadLoading(false);
         return;
       }
+      setIsCadLoading(true);
       const markNonScadSettled = () => {
         if (!cancelled) {
           lastNonScadCadSigRef.current = nonScadSig;
+          setIsCadLoading(false);
         }
       };
 
@@ -1042,6 +1059,7 @@ export function useEditorEngine({
             setVtkBuffer(null);
             setCadComponents([]);
             setCadCameraTour(null);
+            setIsCadLoading(false);
           });
         return;
       } else if (dialect === "urdf") {
@@ -1196,6 +1214,7 @@ export function useEditorEngine({
             setVtkBuffer(null);
             setCadComponents([]);
             setCadCameraTour(null);
+            setIsCadLoading(false);
           });
         return;
       } else if (dialect === "three-mf") {
@@ -1213,6 +1232,7 @@ export function useEditorEngine({
             setGdtOverlay(null);
             setVtkBuffer(null);
             setCadComponents([]);
+            setIsCadLoading(false);
           });
         return;
       } else if (dialect === "gdsii") {
@@ -1234,19 +1254,21 @@ export function useEditorEngine({
             setVtkBuffer(null);
             setCadComponents([]);
             setCadCameraTour(null);
+            setIsCadLoading(false);
           });
         return;
       } else if (dialect === "psse") {
         const hostCfg = getActiveEditorLspHostConfig();
         const basePath = (hostCfg?.lspBasePath || "/lsp").replace(/\/+$/, "");
         const wasmUrl = `${basePath}/server/dist/release.wasm`;
+        const psseTablesUrl = `${basePath}/server/dist/psse.tables.bin`;
         void Promise.all([
           import("@modelscript/psse"),
           import("@modelscript/psse/cad"),
           import("@modelscript/diagram").then((d) => d.hydrateDiagramWasm(wasmUrl)),
         ])
           .then(async ([{ ensurePsseWasmParser }, { extractPsse3dScene }]) => {
-            await ensurePsseWasmParser();
+            await ensurePsseWasmParser(psseTablesUrl);
             if (cancelled) return;
             const scene = extractPsse3dScene(editorValue);
             setGdtOverlay(null);
@@ -1263,6 +1285,7 @@ export function useEditorEngine({
             setVtkBuffer(null);
             setCadComponents([]);
             setCadCameraTour(null);
+            setIsCadLoading(false);
           });
         return;
       } else if (dialect === "verilog" || dialect === "vhdl") {
@@ -1295,6 +1318,7 @@ export function useEditorEngine({
               setVtkBuffer(null);
               setCadComponents([]);
               setCadCameraTour(null);
+              setIsCadLoading(false);
             });
         }, 150);
         return;
@@ -1344,6 +1368,7 @@ export function useEditorEngine({
               setCadComponents([]);
               setCadCameraTour(null);
               setCadCallouts(null);
+              setIsCadLoading(false);
             });
         }, 120);
         return;
@@ -2073,6 +2098,7 @@ export function useEditorEngine({
     pscadComplianceReport,
     pscadExports,
     cadComponents,
+    isCadLoading,
     setCadComponents,
     cadCameraTour,
     cadCallouts,

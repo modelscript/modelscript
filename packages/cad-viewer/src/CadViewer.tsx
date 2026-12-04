@@ -62,7 +62,13 @@ import {
 import { CadBindingPickerModal } from "./CadBindingPickerModal";
 import { CadCommandIsland } from "./CadCommandIsland";
 import { CadInspectorDrawer, type CadDrawerTab } from "./CadInspectorDrawer";
-import { CadEmptyState, CaeQuickActionBar, FaceTagPopover, MateWorkflowPopovers } from "./CadOverlayPanels";
+import {
+  CadEmptyState,
+  CadLoadingState,
+  CaeQuickActionBar,
+  FaceTagPopover,
+  MateWorkflowPopovers,
+} from "./CadOverlayPanels";
 import { SceneContents, XrSceneContentsBridge, type SceneContentsProps } from "./CadSceneContents";
 import { CadSelectionRibbon } from "./CadSelectionRibbon";
 import {
@@ -148,6 +154,8 @@ export type {
 export interface CadViewerProps {
   /** List of components with CAD annotations to render */
   components: CadComponent[];
+  /** Show a loading spinner while 3D geometry is being fetched or tessellated */
+  isLoading?: boolean | undefined;
   /** Base URL for resolving modelica:// URIs, e.g. "/api/v1/libraries" */
   assetBaseUrl?: string | undefined;
   /** Currently selected component name (synced with the 2D diagram) */
@@ -295,6 +303,7 @@ export interface CadViewerProps {
 
 export default function CadViewer({
   components,
+  isLoading = false,
   assetBaseUrl = "/api/v1/libraries",
   selectedName,
   onSelect,
@@ -1181,7 +1190,11 @@ export default function CadViewer({
             </button>
           </div>
         )}
-        <CadEmptyState dark={dark} fitInsets={fitInsets} />
+        {isLoading ? (
+          <CadLoadingState dark={dark} fitInsets={fitInsets} />
+        ) : (
+          <CadEmptyState dark={dark} fitInsets={fitInsets} />
+        )}
       </div>
     );
   }
@@ -1664,7 +1677,7 @@ export default function CadViewer({
   return (
     <div style={{ height: "100%", position: "relative" }}>
       <Canvas
-        shadows
+        shadows="percentage"
         frameloop={isDemandFrameloop ? "demand" : "always"}
         dpr={[1, 1.5]}
         camera={{ position: [3, 2.5, 3], fov: 50 }}

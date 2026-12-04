@@ -17,6 +17,25 @@ import Layout from "./Layout.vue";
 import { registerSharedNavComponents } from "./register-nav";
 import "./style.css";
 
+// Suppress upstream THREE.Clock deprecation warning from @react-three/fiber without eagerly importing three.js
+if (typeof window !== "undefined") {
+  const win = window as unknown as { __threeClockWarningFilterInstalled__?: boolean };
+  if (!win.__threeClockWarningFilterInstalled__) {
+    win.__threeClockWarningFilterInstalled__ = true;
+    const originalWarn = console.warn.bind(console);
+    console.warn = (...args: unknown[]) => {
+      if (
+        typeof args[0] === "string" &&
+        (args[0].includes("THREE.Clock: This module has been deprecated") ||
+          args[0].includes("Clock: This module has been deprecated"))
+      ) {
+        return;
+      }
+      originalWarn(...args);
+    };
+  }
+}
+
 export default {
   extends: DefaultTheme,
   Layout,

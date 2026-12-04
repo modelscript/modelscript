@@ -1018,9 +1018,8 @@ export class TurbineScene {
             iridescence: spec.iridescence,
             iridescenceIOR: spec.iridescenceIOR ?? 1.5,
             iridescenceThicknessMap: this.pbrMaps.iridescence,
-            iridescenceThicknessRange: spec.iridescenceThicknessRange
-              ? [spec.iridescenceThicknessRange[0], spec.iridescenceThicknessRange[1]]
-              : ([200, 360] as [number, number]),
+            iridescenceThicknessMinimum: spec.iridescenceThicknessRange ? spec.iridescenceThicknessRange[0] : 200,
+            iridescenceThicknessMaximum: spec.iridescenceThicknessRange ? spec.iridescenceThicknessRange[1] : 360,
           }
         : {}),
       ...(spec.emissiveDark !== undefined
