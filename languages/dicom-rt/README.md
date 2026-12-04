@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/dicom-rt
 
 **Maturity:** Alpha · **Extensions:** `.dcm.json`, `.dcm.xml`, `.rtplan`, `.rtstruct`, `.rtdose`, `.dicom-rt` · **Docs:** [modelscript.org/languages/dicom-rt](https://modelscript.org/languages/dicom-rt)

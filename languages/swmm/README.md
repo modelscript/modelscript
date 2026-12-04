@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/swmm
 
 **Maturity:** Beta · **Extensions:** `.swmm`, `.inp`, `.swmm.inp` · **Docs:** [modelscript.org/languages/swmm](https://modelscript.org/languages/swmm)

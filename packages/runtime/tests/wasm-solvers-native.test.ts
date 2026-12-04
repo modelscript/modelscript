@@ -7,15 +7,19 @@ import { describe, it } from "node:test";
 
 describe("Native WebAssembly Solvers: Tsit5, TR-BDF2, Rodas-4P, Symplectic & SIMD Kernels", () => {
   async function loadWasm() {
-    const wasmPath = path.resolve(import.meta.dirname, "../build/release.wasm");
-    const bytes = await fs.readFile(wasmPath);
+    const coreWasmPath = path.resolve(import.meta.dirname, "../../dsl/dist/modelscript-core.wasm");
+    const fallbackWasmPath = path.resolve(import.meta.dirname, "../build/release.wasm");
+    const bytes = await fs.readFile(coreWasmPath).catch(() => fs.readFile(fallbackWasmPath));
     const module = await WebAssembly.compile(bytes);
     const instance = await WebAssembly.instantiate(module, {
       env: {
         abort: (_msg: number, _file: number, line: number, col: number) => {
           console.error(`WASM abort at ${line}:${col}`);
         },
+        trace: () => {},
+        seed: () => 0.5,
       },
+      engine: { debugLog: () => {} },
     });
     return { wasm: instance.exports as Record<string, any>, memory: instance.exports.memory as WebAssembly.Memory };
   }

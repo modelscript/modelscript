@@ -39,7 +39,8 @@ describe("@modelscript/mps DSL Grammar & WASM Parser Suite", () => {
   });
 
   it("verifies compiled dist/parser.wasm and src-gen/bindings.js exist on disk", () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsJs = path.join(pkgRoot, "src-gen", "bindings.js");
     const bindingsDts = path.join(pkgRoot, "src-gen", "bindings.d.ts");
 

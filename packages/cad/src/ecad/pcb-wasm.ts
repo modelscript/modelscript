@@ -944,6 +944,43 @@ export class PcbWasmSceneArena {
 
 export function getPcbWasmArena(): PcbWasmSceneArena {
   if (cachedArena) return cachedArena;
+  const g = globalThis as Record<string, unknown>;
+  let shared = g["__msKernelCoreExports"] as RawPcbWasmExports | undefined;
+  if (!shared && typeof process !== "undefined") {
+    const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
+    const fs = proc.getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
+    const path = proc.getBuiltinModule?.("node:path") as typeof import("node:path") | undefined;
+    const url = proc.getBuiltinModule?.("node:url") as typeof import("node:url") | undefined;
+    if (fs && path && url) {
+      const here = path.dirname(url.fileURLToPath(import.meta.url));
+      const candidates = [
+        path.resolve(here, "../../../../packages/dsl/dist/modelscript-core.wasm"),
+        path.resolve(here, "../../../../dsl/dist/modelscript-core.wasm"),
+        path.resolve(here, "../../../dsl/dist/modelscript-core.wasm"),
+        path.resolve(process.cwd(), "packages/dsl/dist/modelscript-core.wasm"),
+      ];
+      const found = candidates.find((p) => fs.existsSync(p));
+      if (found) {
+        const mod = new WebAssembly.Module(fs.readFileSync(found));
+        const inst = new WebAssembly.Instance(mod, {
+          env: {
+            abort(_msg: number, _file: number, line: number, col: number) {
+              throw new Error(`modelscript-core.wasm abort at ${line}:${col}`);
+            },
+            trace: () => {},
+            seed: () => 0.5,
+          },
+          engine: { debugLog: () => {} },
+        });
+        shared = inst.exports as unknown as RawPcbWasmExports;
+        g["__msKernelCoreExports"] = shared;
+      }
+    }
+  }
+  if (shared && typeof shared.pcb_alloc_input === "function") {
+    cachedArena = new PcbWasmSceneArena(shared);
+    return cachedArena;
+  }
   if (!cachedModule) {
     const bytes = decodeBase64(PCB_KERNEL_WASM_BASE64);
     const copy = new Uint8Array(bytes.byteLength);

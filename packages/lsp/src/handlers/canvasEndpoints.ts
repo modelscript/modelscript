@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  computeCanvasBlastRadius,
-  exportCanvasToSspXml,
-  synthesizeThreadsForCanvas,
-  TileAdapterRegistry,
-  validateFmiWire,
-  type CanvasDocument,
-  type DigitalThreadAlignmentInput,
-  type TileAnchorSpec,
+import type {
+  CanvasDocument,
+  DigitalThreadAlignmentInput,
+  TileAdapterRegistry as TileAdapterRegistryType,
+  TileAnchorSpec,
 } from "@modelscript/canvas";
 import type { LspContext } from "../lsp-context.js";
 
-const canvasTileRegistry = new TileAdapterRegistry();
+let canvasTileRegistryPromise: Promise<TileAdapterRegistryType> | null = null;
+async function getCanvasTileRegistry(): Promise<TileAdapterRegistryType> {
+  if (!canvasTileRegistryPromise) {
+    canvasTileRegistryPromise = import("@modelscript/canvas").then((m) => new m.TileAdapterRegistry());
+  }
+  return canvasTileRegistryPromise;
+}
 
 /**
  * Registers LSP JSON-RPC endpoints (`modelscript/canvas.*`) powering live
@@ -22,13 +24,14 @@ const canvasTileRegistry = new TileAdapterRegistry();
 export function registerCanvasEndpoints(context: LspContext): void {
   context.connection.onRequest(
     "modelscript/canvas.resolveAnchors",
-    (params: {
+    async (params: {
       artifactUri: string;
       languageId?: string | undefined;
       targetSymbol?: string | undefined;
-    }): TileAnchorSpec[] => {
+    }): Promise<TileAnchorSpec[]> => {
       const anchors: TileAnchorSpec[] = [];
       const targetLower = params.artifactUri.toLowerCase();
+      const canvasTileRegistry = await getCanvasTileRegistry();
       const langId = canvasTileRegistry.resolveDescriptor(params.languageId, params.artifactUri).languageId;
 
       // Extract live symbols from indexed workspace documents when available
@@ -74,7 +77,8 @@ export function registerCanvasEndpoints(context: LspContext): void {
 
   context.connection.onRequest(
     "modelscript/canvas.synthesizeThreads",
-    (params: { document: CanvasDocument; alignments: DigitalThreadAlignmentInput[] }) => {
+    async (params: { document: CanvasDocument; alignments: DigitalThreadAlignmentInput[] }) => {
+      const { synthesizeThreadsForCanvas } = await import("@modelscript/canvas");
       const wires = synthesizeThreadsForCanvas(params.document, params.alignments ?? []);
       return { wires };
     },
@@ -82,19 +86,22 @@ export function registerCanvasEndpoints(context: LspContext): void {
 
   context.connection.onRequest(
     "modelscript/canvas.validateFmiWire",
-    (params: { source: TileAnchorSpec; target: TileAnchorSpec }) => {
+    async (params: { source: TileAnchorSpec; target: TileAnchorSpec }) => {
+      const { validateFmiWire } = await import("@modelscript/canvas");
       return validateFmiWire(params.source, params.target);
     },
   );
 
   context.connection.onRequest(
     "modelscript/canvas.blastRadius",
-    (params: { document: CanvasDocument; rootTileId: string; rootAnchorPath?: string | undefined }) => {
+    async (params: { document: CanvasDocument; rootTileId: string; rootAnchorPath?: string | undefined }) => {
+      const { computeCanvasBlastRadius } = await import("@modelscript/canvas");
       return computeCanvasBlastRadius(params.document, params.rootTileId, params.rootAnchorPath);
     },
   );
 
-  context.connection.onRequest("modelscript/canvas.exportSsp", (params: { document: CanvasDocument }) => {
+  context.connection.onRequest("modelscript/canvas.exportSsp", async (params: { document: CanvasDocument }) => {
+    const { exportCanvasToSspXml } = await import("@modelscript/canvas");
     return { xml: exportCanvasToSspXml(params.document) };
   });
 }

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/ieee-cdf`
 
 Native ModelScript **Beta** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.

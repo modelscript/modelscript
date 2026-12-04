@@ -1051,7 +1051,7 @@ export async function mountSandboxMonaco(options: MountSandboxMonacoOptions): Pr
     lineHeight: 20,
     fontFamily: "var(--vp-font-family-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)",
     padding: { top: 10, bottom: 10 },
-    wordWrap: "on",
+    wordWrap: "off",
     automaticLayout: true,
     renderValidationDecorations: "on",
     "semanticHighlighting.enabled": true,

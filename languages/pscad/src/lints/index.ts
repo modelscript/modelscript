@@ -3137,7 +3137,12 @@ export function lintPscx(project: PscxProject, options?: PscadLintOptions): Psca
       if (loc.endColumn !== undefined) d.endColumn = d.endColumn ?? loc.endColumn;
     }
 
-    if (d.startOffset === undefined && loc?.sourceRange && (d.line === undefined || d.line === loc.line)) {
+    if (
+      d.startOffset === undefined &&
+      d.column === undefined &&
+      loc?.sourceRange &&
+      (d.line === undefined || d.line === loc.line)
+    ) {
       d.startOffset = loc.sourceRange.startOffset;
       d.endOffset = loc.sourceRange.endOffset;
     }

@@ -132,7 +132,7 @@ const StyledInput = styled.input`
   outline: none;
 
   &:focus {
-    border-color: var(--color-accent-cyan, #06b6d4);
+    border-color: var(--ms-focus-border, #52525b);
   }
 `;
 
@@ -146,7 +146,7 @@ const StyledSelect = styled.select`
   outline: none;
 
   &:focus {
-    border-color: var(--color-accent-cyan, #06b6d4);
+    border-color: var(--ms-focus-border, #52525b);
   }
 `;
 

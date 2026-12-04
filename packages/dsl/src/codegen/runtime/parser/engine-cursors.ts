@@ -379,9 +379,12 @@ function initCursorPool(): void {
   cursorPoolInitialized = true;
 }
 
-/** Reclaims all pooled `FieldCursor` instances back into `cursorPool`. */
+/** Reclaims all pooled `FieldCursor` instances back into `cursorPool`, pre-initializing on first parse. */
 export function resetCursorPool(): void {
-  if (!cursorPoolInitialized) return;
+  if (!cursorPoolInitialized) {
+    initCursorPool();
+    return;
+  }
   for (let i = 0; i < CURSOR_POOL_CAPACITY; i++) {
     let ptr = cursorPoolAll[i];
     cursorPool[i] = ptr;

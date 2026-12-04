@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/sdk`
 
 TypeScript and AssemblyScript SDK for authoring user-defined ModelScript capabilities, signal-processing kernels, visual artifacts, and portable WebAssembly verification modules bound to SysML v2 and Modelica models (e.g., via `msx init-kernel` and `msx sysml-run`).

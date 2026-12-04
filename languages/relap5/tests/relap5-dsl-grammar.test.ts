@@ -42,7 +42,8 @@ describe("RELAP5-3D Deck @modelscript/dsl Parser Architecture Convergence", () =
   });
 
   it("instantiates WebAssembly GLR parser and parses RELAP5 source code into linear CST", async () => {
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const _tablesPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const wasmPath = fs.existsSync(_tablesPath) ? _tablesPath : path.resolve(__dirname, "../dist/parser.wasm");
     const wasmBytes = fs.readFileSync(wasmPath);
     const { parser } = await createWasmParser(wasmBytes);
     assert.ok(parser, "createWasmParser should successfully instantiate GLRParser");

@@ -552,6 +552,14 @@ export async function fetchWithTimeout(url: string, timeoutMs = 15_000): Promise
 export const REMOTE_LSP_CDN_ORIGIN = "https://modelscript.org";
 
 /**
+ * Returns true when `url` points to a local development host (`localhost`,
+ * `127.0.0.1`, `[::1]`, or `*.localhost`).
+ */
+export function isLocalOriginUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|[^/]+\.localhost)(:|\/|$)/i.test(url.trim());
+}
+
+/**
  * Returns ordered Cloudflare-cached CDN URLs for an LSP asset:
  * 1. Immutable versioned path (`https://modelscript.org/lsp/v<version>/server/dist/<filename>`)
  * 2. Latest fallback path (`https://modelscript.org/lsp/server/dist/<filename>`)

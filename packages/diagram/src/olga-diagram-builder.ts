@@ -466,7 +466,8 @@ export function buildOlgaDiagram(model: OlgaModelLike): OlgaDiagramGraph {
 /**
  * Renders standalone SVG markup for the OLGA topological schematic.
  */
-export function renderOlgaSchematicSvg(model: OlgaModelLike): string {
+export function renderOlgaSchematicSvg(model: OlgaModelLike, options?: { theme?: "dark" | "light" }): string {
+  const isLight = options?.theme === "light";
   const diag = buildOlgaDiagram(model);
 
   let maxX = 800;
@@ -485,11 +486,11 @@ export function renderOlgaSchematicSvg(model: OlgaModelLike): string {
     }
   }
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${maxX} ${maxY}" width="100%" height="100%" style="background:#0b0f19;">\n`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${maxX} ${maxY}" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#0b0f19"};">\n`;
   svg += `  <style>\n`;
-  svg += `    .diag-title { font-family: Inter, system-ui, sans-serif; fill: #94a3b8; font-size: 13px; font-weight: 600; }\n`;
-  svg += `    .label-text { font-family: Inter, system-ui, sans-serif; fill: #f8fafc; font-size: 9.5px; font-weight: 500; }\n`;
-  svg += `    .sub-text { font-family: Inter, system-ui, sans-serif; fill: #94a3b8; font-size: 8px; }\n`;
+  svg += `    .diag-title { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#94a3b8"}; font-size: 13px; font-weight: 600; }\n`;
+  svg += `    .label-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#0f172a" : "#f8fafc"}; font-size: 9.5px; font-weight: 500; }\n`;
+  svg += `    .sub-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#94a3b8"}; font-size: 8px; }\n`;
   svg += `  </style>\n`;
 
   svg += `  <text x="30" y="32" class="diag-title">${model.title} — Flowline Schematic</text>\n`;
@@ -521,21 +522,28 @@ export function renderOlgaSchematicSvg(model: OlgaModelLike): string {
       if (cell.shape === "circle") {
         const cx = cell.x + w / 2;
         const cy = cell.y + h / 2;
-        svg += `  <circle cx="${cx}" cy="${cy}" r="${w / 2}" fill="#0f172a" stroke="#f59e0b" stroke-width="2" />\n`;
+        svg += `  <circle cx="${cx}" cy="${cy}" r="${w / 2}" fill="${isLight ? "#ffffff" : "#0f172a"}" stroke="#f59e0b" stroke-width="2" />\n`;
         svg += `  <text x="${cx}" y="${cy + 3}" text-anchor="middle" class="sub-text">CHOKE</text>\n`;
       } else if (cell.data?.["kind"] === "pump") {
         const cx = cell.x + w / 2;
         const cy = cell.y + h / 2;
-        svg += `  <polygon points="${cx},${cy - 16} ${cx + 16},${cy} ${cx},${cy + 16} ${cx - 16},${cy}" fill="#082f49" stroke="#06b6d4" stroke-width="2" />\n`;
-        svg += `  <text x="${cx}" y="${cy + 3}" text-anchor="middle" class="sub-text" fill="#38bdf8">PUMP</text>\n`;
+        svg += `  <polygon points="${cx},${cy - 16} ${cx + 16},${cy} ${cx},${cy + 16} ${cx - 16},${cy}" fill="${isLight ? "#e0f2fe" : "#082f49"}" stroke="#06b6d4" stroke-width="2" />\n`;
+        svg += `  <text x="${cx}" y="${cy + 3}" text-anchor="middle" class="sub-text" fill="${isLight ? "#0369a1" : "#38bdf8"}">PUMP</text>\n`;
       } else if (cell.data?.["kind"] === "compressor") {
         const cx = cell.x + w / 2;
         const cy = cell.y + h / 2;
-        svg += `  <polygon points="${cx - 14},${cy - 14} ${cx + 14},${cy - 8} ${cx + 14},${cy + 8} ${cx - 14},${cy + 14}" fill="#3b0764" stroke="#a855f7" stroke-width="2" />\n`;
-        svg += `  <text x="${cx}" y="${cy + 3}" text-anchor="middle" class="sub-text" fill="#c084fc">COMP</text>\n`;
+        svg += `  <polygon points="${cx - 14},${cy - 14} ${cx + 14},${cy - 8} ${cx + 14},${cy + 8} ${cx - 14},${cy + 14}" fill="${isLight ? "#f3e8ff" : "#3b0764"}" stroke="#a855f7" stroke-width="2" />\n`;
+        svg += `  <text x="${cx}" y="${cy + 3}" text-anchor="middle" class="sub-text" fill="${isLight ? "#7e22ce" : "#c084fc"}">COMP</text>\n`;
       } else {
         const stroke = (cell.attrs?.["body"]?.["stroke"] as string | undefined) ?? "#38bdf8";
-        const fill = (cell.attrs?.["body"]?.["fill"] as string | undefined) ?? "#1e293b";
+        const rawFill = (cell.attrs?.["body"]?.["fill"] as string | undefined) ?? "#1e293b";
+        const fill = isLight
+          ? rawFill === "#2e1065"
+            ? "#f5f3ff"
+            : rawFill === "#1e293b"
+              ? "#f8fafc"
+              : "#ffffff"
+          : rawFill;
         svg += `  <rect x="${cell.x}" y="${cell.y}" width="${w}" height="${h}" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="2" />\n`;
         if (cell.label) {
           const parts = cell.label.split("\n");
@@ -589,10 +597,12 @@ export function renderOlgaElevationProfileSvg(
   model: OlgaModelLike,
   simResult?: OlgaSimulationResultLike,
   snapshotIndex = -1,
+  options?: { theme?: "dark" | "light" },
 ): string {
+  const isLight = options?.theme === "light";
   const flowpath = model.flowpaths[0];
   if (!flowpath || flowpath.pipes.length === 0) {
-    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" width="100%" height="100%"><text x="50%" y="50%" fill="#94a3b8" text-anchor="middle">No pipeline flowpaths defined.</text></svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 200" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#090d16"};"><text x="50%" y="50%" fill="${isLight ? "#475569" : "#94a3b8"}" text-anchor="middle">No pipeline flowpaths defined.</text></svg>`;
   }
 
   // Calculate cumulative length & elevation coordinates
@@ -631,13 +641,13 @@ export function renderOlgaElevationProfileSvg(
     activeSnapshot = simResult.profiles[sIdx];
   }
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:#090d16;">\n`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#090d16"};">\n`;
   svg += `  <style>\n`;
-  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: #64748b; font-size: 10px; }\n`;
-  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: #f8fafc; font-size: 14px; font-weight: 600; }\n`;
-  svg += `    .grid-line { stroke: #1e293b; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
-  svg += `    .legend-text { font-family: Inter, system-ui, sans-serif; fill: #cbd5e1; font-size: 9.5px; }\n`;
-  svg += `    .callout-text { font-family: Inter, system-ui, sans-serif; fill: #f59e0b; font-size: 9px; font-weight: 500; }\n`;
+  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#64748b"}; font-size: 10px; }\n`;
+  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#0f172a" : "#f8fafc"}; font-size: 14px; font-weight: 600; }\n`;
+  svg += `    .grid-line { stroke: ${isLight ? "#e2e8f0" : "#1e293b"}; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
+  svg += `    .legend-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#334155" : "#cbd5e1"}; font-size: 9.5px; }\n`;
+  svg += `    .callout-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#b45309" : "#f59e0b"}; font-size: 9px; font-weight: 500; }\n`;
   svg += `  </style>\n`;
 
   // Title
@@ -668,7 +678,7 @@ export function renderOlgaElevationProfileSvg(
     `L ${mapX(pts[0]!.x)} ${padT + plotH}`,
     "Z",
   ].join(" ");
-  svg += `  <path d="${pathD}" fill="#0f172a" fill-opacity="0.45" />\n`;
+  svg += `  <path d="${pathD}" fill="${isLight ? "#cbd5e1" : "#0f172a"}" fill-opacity="${isLight ? "0.35" : "0.45"}" />\n`;
 
   // Draw pipeline segments with holdup coloring
   for (let i = 0; i < pts.length - 1; i++) {
@@ -703,7 +713,7 @@ export function renderOlgaElevationProfileSvg(
   for (const pt of pts) {
     const px = mapX(pt.x);
     const py = mapZ(pt.z);
-    svg += `  <circle cx="${px}" cy="${py}" r="4" fill="#f8fafc" stroke="#0284c7" stroke-width="2" />\n`;
+    svg += `  <circle cx="${px}" cy="${py}" r="4" fill="${isLight ? "#ffffff" : "#f8fafc"}" stroke="#0284c7" stroke-width="2" />\n`;
     svg += `  <text x="${px}" y="${py - 12}" text-anchor="middle" class="axis-label">${pt.label}</text>\n`;
   }
 
@@ -711,7 +721,7 @@ export function renderOlgaElevationProfileSvg(
   const legX = svgW - padR - 260;
   const legY = 26;
   svg += `  <g transform="translate(${legX}, ${legY})">\n`;
-  svg += `    <rect width="250" height="24" rx="4" fill="#0f172a" stroke="#334155" stroke-width="1" />\n`;
+  svg += `    <rect width="250" height="24" rx="4" fill="${isLight ? "#f8fafc" : "#0f172a"}" stroke="${isLight ? "#cbd5e1" : "#334155"}" stroke-width="1" />\n`;
   svg += `    <circle cx="16" cy="12" r="5" fill="#38bdf8" />\n`;
   svg += `    <text x="26" y="15" class="legend-text">Gas (Low α_L)</text>\n`;
   svg += `    <circle cx="106" cy="12" r="5" fill="#10b981" />\n`;
@@ -802,15 +812,15 @@ export function renderOlgaElevationProfileSvg(
         svg += `  <!-- Scraper Pig: ${pig.name} -->\n`;
         if (pig.isStuck) {
           // Warning indicator for stuck scraper pig
-          svg += `  <polygon points="${px},${pz - 12} ${px + 10},${pz + 6} ${px - 10},${pz + 6}" fill="#ef4444" stroke="#f8fafc" stroke-width="1.5" />\n`;
+          svg += `  <polygon points="${px},${pz - 12} ${px + 10},${pz + 6} ${px - 10},${pz + 6}" fill="#ef4444" stroke="${isLight ? "#0f172a" : "#f8fafc"}" stroke-width="1.5" />\n`;
           svg += `  <text x="${px}" y="${pz + 3}" text-anchor="middle" font-family="Inter, sans-serif" font-size="10" font-weight="bold" fill="#f8fafc">!</text>\n`;
           svg += `  <text x="${px}" y="${pz + 22}" text-anchor="middle" class="callout-text" fill="#ef4444">STUCK PIG: ${pig.name} (ΔP=${(pig.differentialPressure / 1e5).toFixed(1)} bar)</text>\n`;
         } else {
           // Dynamic scraper pig bullet / disc capsule
-          svg += `  <rect x="${px - 10}" y="${pz - 6}" width="20" height="12" rx="4" fill="#06b6d4" stroke="#f8fafc" stroke-width="1.5" />\n`;
+          svg += `  <rect x="${px - 10}" y="${pz - 6}" width="20" height="12" rx="4" fill="#06b6d4" stroke="${isLight ? "#0f172a" : "#f8fafc"}" stroke-width="1.5" />\n`;
           svg += `  <line x1="${px - 4}" y1="${pz - 6}" x2="${px - 4}" y2="${pz + 6}" stroke="#f59e0b" stroke-width="2" />\n`;
           svg += `  <line x1="${px + 4}" y1="${pz - 6}" x2="${px + 4}" y2="${pz + 6}" stroke="#f59e0b" stroke-width="2" />\n`;
-          svg += `  <text x="${px}" y="${pz - 12}" text-anchor="middle" class="callout-text" fill="#06b6d4">PIG: ${pig.name} (${(pig.position / 1000).toFixed(2)}km, v=${pig.velocity.toFixed(1)}m/s)</text>\n`;
+          svg += `  <text x="${px}" y="${pz - 12}" text-anchor="middle" class="callout-text" fill="${isLight ? "#0284c7" : "#06b6d4"}">PIG: ${pig.name} (${(pig.position / 1000).toFixed(2)}km, v=${pig.velocity.toFixed(1)}m/s)</text>\n`;
         }
       }
     }
@@ -827,7 +837,9 @@ export function renderOlgaPvtEnvelopeSvg(
   pvtData?: OlgaPvtEnvelopeDataLike,
   simResult?: OlgaSimulationResultLike,
   modelTitle = "Multiphase Fluid",
+  options?: { theme?: "dark" | "light" },
 ): string {
+  const isLight = options?.theme === "light";
   const svgW = 860;
   const svgH = 430;
   const padL = 75;
@@ -845,12 +857,12 @@ export function renderOlgaPvtEnvelopeSvg(
   const mapT = (t: number) => padL + ((t - minT) / (maxT - minT)) * plotW;
   const mapP = (p: number) => padT + ((maxP - p) / (maxP - minP)) * plotH;
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:#090d16;">\n`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#090d16"};">\n`;
   svg += `  <style>\n`;
-  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: #64748b; font-size: 10px; }\n`;
-  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: #f8fafc; font-size: 13.5px; font-weight: 600; }\n`;
-  svg += `    .legend-text { font-family: Inter, system-ui, sans-serif; fill: #cbd5e1; font-size: 9.5px; }\n`;
-  svg += `    .grid-line { stroke: #1e293b; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
+  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#64748b"}; font-size: 10px; }\n`;
+  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#0f172a" : "#f8fafc"}; font-size: 13.5px; font-weight: 600; }\n`;
+  svg += `    .legend-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#334155" : "#cbd5e1"}; font-size: 9.5px; }\n`;
+  svg += `    .grid-line { stroke: ${isLight ? "#e2e8f0" : "#1e293b"}; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
   svg += `    .badge-text { font-family: Inter, system-ui, sans-serif; font-size: 9px; font-weight: 600; }\n`;
   svg += `  </style>\n`;
 
@@ -1013,8 +1025,8 @@ export function renderOlgaPvtEnvelopeSvg(
   ].join(" ");
 
   svg += `  <!-- 2-Phase Envelope Region -->\n`;
-  svg += `  <path d="${envPath}" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-width="2" stroke-linejoin="round" />\n`;
-  svg += `  <text x="${mapT(55)}" y="${mapP(75)}" class="axis-label" fill="#38bdf8" fill-opacity="0.65" font-weight="600">2-PHASE GAS + LIQUID</text>\n`;
+  svg += `  <path d="${envPath}" fill="${isLight ? "#0284c7" : "#38bdf8"}" fill-opacity="0.10" stroke="${isLight ? "#0284c7" : "#38bdf8"}" stroke-width="2" stroke-linejoin="round" />\n`;
+  svg += `  <text x="${mapT(55)}" y="${mapP(75)}" class="axis-label" fill="${isLight ? "#0369a1" : "#38bdf8"}" fill-opacity="0.75" font-weight="600">2-PHASE GAS + LIQUID</text>\n`;
 
   // Critical Point Marker
   const cX = mapT(critT);
@@ -1097,8 +1109,8 @@ export function renderOlgaPvtEnvelopeSvg(
   const legX = svgW - padR - 260;
   const legY = 24;
   svg += `  <g transform="translate(${legX}, ${legY})">\n`;
-  svg += `    <rect width="250" height="42" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1" />\n`;
-  svg += `    <line x1="12" y1="13" x2="32" y2="13" stroke="#38bdf8" stroke-width="2" />\n`;
+  svg += `    <rect width="250" height="42" rx="5" fill="${isLight ? "#f8fafc" : "#0f172a"}" stroke="${isLight ? "#cbd5e1" : "#334155"}" stroke-width="1" />\n`;
+  svg += `    <line x1="12" y1="13" x2="32" y2="13" stroke="${isLight ? "#0284c7" : "#38bdf8"}" stroke-width="2" />\n`;
   svg += `    <text x="38" y="16" class="legend-text">Saturation Envelope</text>\n`;
   svg += `    <line x1="12" y1="29" x2="32" y2="29" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,2" />\n`;
   svg += `    <text x="38" y="32" class="legend-text">Hydrate Dissociation Line</text>\n`;
@@ -1126,7 +1138,9 @@ export function renderOlgaWellboreIprSvg(
   wellName = "SUBSEA WELL",
   currentRateKgS = 35.0,
   bottomholePressureBar = 135.0,
+  options?: { theme?: "dark" | "light" },
 ): string {
+  const isLight = options?.theme === "light";
   const svgW = 860;
   const svgH = 430;
   const presRes = ipr?.reservoirPressure
@@ -1136,12 +1150,12 @@ export function renderOlgaWellboreIprSvg(
     : 190.0;
   const qMax = ipr?.maxLiquidRate ?? 75.0;
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:#090d16;">\n`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#090d16"};">\n`;
   svg += `  <style>\n`;
-  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: #64748b; font-size: 10px; }\n`;
-  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: #f8fafc; font-size: 13.5px; font-weight: 600; }\n`;
-  svg += `    .comp-label { font-family: Inter, system-ui, sans-serif; fill: #94a3b8; font-size: 8.5px; font-weight: 500; }\n`;
-  svg += `    .grid-line { stroke: #1e293b; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
+  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#64748b"}; font-size: 10px; }\n`;
+  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#0f172a" : "#f8fafc"}; font-size: 13.5px; font-weight: 600; }\n`;
+  svg += `    .comp-label { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#94a3b8"}; font-size: 8.5px; font-weight: 500; }\n`;
+  svg += `    .grid-line { stroke: ${isLight ? "#e2e8f0" : "#1e293b"}; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
   svg += `  </style>\n`;
 
   svg += `  <text x="40" y="32" class="title-text">${wellName} — Wellbore Completion & Inflow Performance Relationship (IPR)</text>\n`;
@@ -1154,19 +1168,19 @@ export function renderOlgaWellboreIprSvg(
   const centerX = wLeft + wWidth / 2;
 
   svg += `  <!-- Left Pane: Wellbore Schematic Box -->\n`;
-  svg += `  <rect x="${wLeft}" y="${wTop}" width="${wWidth}" height="${wBottom - wTop}" rx="6" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />\n`;
-  svg += `  <text x="${centerX}" y="${wTop + 20}" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#38bdf8">DOWNHOLE COMPLETION</text>\n`;
+  svg += `  <rect x="${wLeft}" y="${wTop}" width="${wWidth}" height="${wBottom - wTop}" rx="6" fill="${isLight ? "#f8fafc" : "#0f172a"}" stroke="${isLight ? "#cbd5e1" : "#1e293b"}" stroke-width="1.5" />\n`;
+  svg += `  <text x="${centerX}" y="${wTop + 20}" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="${isLight ? "#0284c7" : "#38bdf8"}">DOWNHOLE COMPLETION</text>\n`;
 
   // Wellhead Christmas Tree at top
   svg += `  <rect x="${centerX - 35}" y="${wTop + 30}" width="70" height="20" rx="3" fill="#0284c7" stroke="#38bdf8" stroke-width="1.5" />\n`;
   svg += `  <text x="${centerX}" y="${wTop + 44}" text-anchor="middle" font-family="Inter, sans-serif" font-size="8.5" font-weight="bold" fill="#fff">XMAS TREE</text>\n`;
 
   // Production Casing (outer)
-  svg += `  <rect x="${centerX - 50}" y="${wTop + 55}" width="100" height="220" fill="#1e293b" stroke="#475569" stroke-width="2" />\n`;
+  svg += `  <rect x="${centerX - 50}" y="${wTop + 55}" width="100" height="220" fill="${isLight ? "#e2e8f0" : "#1e293b"}" stroke="${isLight ? "#94a3b8" : "#475569"}" stroke-width="2" />\n`;
   svg += `  <text x="${centerX + 58}" y="${wTop + 85}" class="comp-label">9-5/8" Casing</text>\n`;
 
   // Production Tubing (inner)
-  svg += `  <rect x="${centerX - 20}" y="${wTop + 55}" width="40" height="210" fill="#0b0f19" stroke="#38bdf8" stroke-width="2" />\n`;
+  svg += `  <rect x="${centerX - 20}" y="${wTop + 55}" width="40" height="210" fill="${isLight ? "#ffffff" : "#0b0f19"}" stroke="${isLight ? "#0284c7" : "#38bdf8"}" stroke-width="2" />\n`;
   svg += `  <text x="${centerX + 26}" y="${wTop + 140}" class="comp-label">4-1/2" Tubing</text>\n`;
 
   // Downhole Safety Valve (DHSV)
@@ -1176,12 +1190,12 @@ export function renderOlgaWellboreIprSvg(
   // Production Packer
   svg += `  <rect x="${centerX - 48}" y="${wTop + 215}" width="28" height="16" fill="#ef4444" stroke="#f87171" stroke-width="1" />\n`;
   svg += `  <rect x="${centerX + 20}" y="${wTop + 215}" width="28" height="16" fill="#ef4444" stroke="#f87171" stroke-width="1" />\n`;
-  svg += `  <text x="${centerX + 58}" y="${wTop + 227}" class="comp-label" fill="#f87171">Packer</text>\n`;
+  svg += `  <text x="${centerX + 58}" y="${wTop + 227}" class="comp-label" fill="${isLight ? "#dc2626" : "#f87171"}">Packer</text>\n`;
 
   // Perforated Zone
-  svg += `  <rect x="${centerX - 50}" y="${wTop + 275}" width="100" height="35" fill="#042f2e" stroke="#10b981" stroke-dasharray="3,3" stroke-width="2" />\n`;
-  svg += `  <text x="${centerX}" y="${wTop + 296}" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="#34d399">PERFORATIONS</text>\n`;
-  svg += `  <text x="${centerX}" y="${wTop + 325}" text-anchor="middle" class="comp-label" fill="#64748b">Reservoir: ${presRes.toFixed(0)} bar</text>\n`;
+  svg += `  <rect x="${centerX - 50}" y="${wTop + 275}" width="100" height="35" fill="${isLight ? "#ecfdf5" : "#042f2e"}" stroke="#10b981" stroke-dasharray="3,3" stroke-width="2" />\n`;
+  svg += `  <text x="${centerX}" y="${wTop + 296}" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="${isLight ? "#059669" : "#34d399"}">PERFORATIONS</text>\n`;
+  svg += `  <text x="${centerX}" y="${wTop + 325}" text-anchor="middle" class="comp-label" fill="${isLight ? "#475569" : "#64748b"}">Reservoir: ${presRes.toFixed(0)} bar</text>\n`;
 
   // RIGHT PANE: IPR Deliverability Chart
   const cLeft = 340;
@@ -1197,8 +1211,8 @@ export function renderOlgaWellboreIprSvg(
   const mapPwf = (p: number) => cTop + 30 + ((presRes - p) / presRes) * chartH;
 
   svg += `  <!-- Right Pane: IPR Box -->\n`;
-  svg += `  <rect x="${cLeft}" y="${cTop}" width="${cWidth}" height="${cHeight}" rx="6" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />\n`;
-  svg += `  <text x="${cLeft + plotPadL}" y="${cTop + 20}" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#10b981">VOGEL / FETKOVICH INFLOW DELIVERABILITY</text>\n`;
+  svg += `  <rect x="${cLeft}" y="${cTop}" width="${cWidth}" height="${cHeight}" rx="6" fill="${isLight ? "#f8fafc" : "#0f172a"}" stroke="${isLight ? "#cbd5e1" : "#1e293b"}" stroke-width="1.5" />\n`;
+  svg += `  <text x="${cLeft + plotPadL}" y="${cTop + 20}" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="${isLight ? "#059669" : "#10b981"}">VOGEL / FETKOVICH INFLOW DELIVERABILITY</text>\n`;
 
   // Grid
   const qTicks = 5;
@@ -1247,10 +1261,10 @@ export function renderOlgaWellboreIprSvg(
   // Callout Box
   const drawdown = presRes - opPwf;
   svg += `  <g transform="translate(${opX + 12}, ${Math.max(cTop + 40, opY - 45)})">\n`;
-  svg += `    <rect width="150" height="42" rx="4" fill="#1e293b" stroke="#f59e0b" stroke-width="1.2" />\n`;
-  svg += `    <text x="10" y="16" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="#f8fafc">Operating Point</text>\n`;
-  svg += `    <text x="10" y="30" font-family="Inter, sans-serif" font-size="8.5" fill="#cbd5e1">q = ${opQ.toFixed(1)} kg/s | P_wf = ${opPwf.toFixed(1)} bar</text>\n`;
-  svg += `    <text x="10" y="39" font-family="Inter, sans-serif" font-size="7.5" fill="#f59e0b">Drawdown ΔP = ${drawdown.toFixed(1)} bar</text>\n`;
+  svg += `    <rect width="150" height="42" rx="4" fill="${isLight ? "#ffffff" : "#1e293b"}" stroke="#f59e0b" stroke-width="1.2" />\n`;
+  svg += `    <text x="10" y="16" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="${isLight ? "#0f172a" : "#f8fafc"}">Operating Point</text>\n`;
+  svg += `    <text x="10" y="30" font-family="Inter, sans-serif" font-size="8.5" fill="${isLight ? "#475569" : "#cbd5e1"}">q = ${opQ.toFixed(1)} kg/s | P_wf = ${opPwf.toFixed(1)} bar</text>\n`;
+  svg += `    <text x="10" y="39" font-family="Inter, sans-serif" font-size="7.5" fill="${isLight ? "#d97706" : "#f59e0b"}">Drawdown ΔP = ${drawdown.toFixed(1)} bar</text>\n`;
   svg += `  </g>\n`;
 
   svg += `</svg>\n`;
@@ -1263,15 +1277,17 @@ export function renderOlgaWellboreIprSvg(
 export function renderOlgaSlugStatisticsSvg(
   simResult?: OlgaSimulationResultLike,
   slugCatcherCapacityM3 = 150.0,
+  options?: { theme?: "dark" | "light" },
 ): string {
+  const isLight = options?.theme === "light";
   const svgW = 860;
   const svgH = 430;
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:#090d16;">\n`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#090d16"};">\n`;
   svg += `  <style>\n`;
-  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: #64748b; font-size: 10px; }\n`;
-  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: #f8fafc; font-size: 13.5px; font-weight: 600; }\n`;
-  svg += `    .grid-line { stroke: #1e293b; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
+  svg += `    .axis-label { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#64748b"}; font-size: 10px; }\n`;
+  svg += `    .title-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#0f172a" : "#f8fafc"}; font-size: 13.5px; font-weight: 600; }\n`;
+  svg += `    .grid-line { stroke: ${isLight ? "#e2e8f0" : "#1e293b"}; stroke-dasharray: 4,4; stroke-width: 1; }\n`;
   svg += `  </style>\n`;
 
   svg += `  <text x="40" y="32" class="title-text">Slug Statistics & Topside Slug Catcher Surge Capacity</text>\n`;
@@ -1286,8 +1302,8 @@ export function renderOlgaSlugStatisticsSvg(
   const chartW = hWidth - padL - 20;
   const chartH = hHeight - 40 - padB;
 
-  svg += `  <rect x="${hLeft}" y="${hTop}" width="${hWidth}" height="${hHeight}" rx="6" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />\n`;
-  svg += `  <text x="${hLeft + padL}" y="${hTop + 22}" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#38bdf8">SLUG LENGTH DISTRIBUTION (L_slug)</text>\n`;
+  svg += `  <rect x="${hLeft}" y="${hTop}" width="${hWidth}" height="${hHeight}" rx="6" fill="${isLight ? "#f8fafc" : "#0f172a"}" stroke="${isLight ? "#cbd5e1" : "#1e293b"}" stroke-width="1.5" />\n`;
+  svg += `  <text x="${hLeft + padL}" y="${hTop + 22}" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="${isLight ? "#0284c7" : "#38bdf8"}">SLUG LENGTH DISTRIBUTION (L_slug)</text>\n`;
 
   const bins = [
     { label: "0-25m", count: 8 },
@@ -1307,12 +1323,12 @@ export function renderOlgaSlugStatisticsSvg(
     const by = hTop + 30 + chartH - bHeight;
 
     svg += `  <rect x="${bx}" y="${by}" width="${barWidth}" height="${bHeight}" rx="3" fill="#0284c7" stroke="#38bdf8" stroke-width="1" />\n`;
-    svg += `  <text x="${bx + barWidth / 2}" y="${by - 5}" text-anchor="middle" font-family="Inter, sans-serif" font-size="8.5" fill="#f8fafc">${b.count}</text>\n`;
+    svg += `  <text x="${bx + barWidth / 2}" y="${by - 5}" text-anchor="middle" font-family="Inter, sans-serif" font-size="8.5" fill="${isLight ? "#0f172a" : "#f8fafc"}">${b.count}</text>\n`;
     svg += `  <text x="${bx + barWidth / 2}" y="${hTop + 30 + chartH + 16}" text-anchor="middle" class="axis-label">${b.label}</text>\n`;
   }
 
   // Mean & P95 Annotations
-  svg += `  <text x="${hLeft + padL + 10}" y="${hTop + 50}" font-family="Inter, sans-serif" font-size="9" fill="#94a3b8">Mean Length: <strong style="fill:#38bdf8;">85 m</strong> | P95 Length: <strong style="fill:#ef4444;">240 m</strong></text>\n`;
+  svg += `  <text x="${hLeft + padL + 10}" y="${hTop + 50}" font-family="Inter, sans-serif" font-size="9" fill="${isLight ? "#475569" : "#94a3b8"}">Mean Length: <strong style="fill:${isLight ? "#0284c7" : "#38bdf8"};">85 m</strong> | P95 Length: <strong style="fill:#ef4444;">240 m</strong></text>\n`;
 
   // RIGHT PANE: Topside Surge Dynamics vs Capacity Limit
   const sLeft = 440;
@@ -1327,8 +1343,8 @@ export function renderOlgaSlugStatisticsSvg(
   const limit85 = slugCatcherCapacityM3 * 0.85;
   const maxVolume = slugCatcherCapacityM3 * 1.1;
 
-  svg += `  <rect x="${sLeft}" y="${sTop}" width="${sWidth}" height="${sHeight}" rx="6" fill="#0f172a" stroke="#1e293b" stroke-width="1.5" />\n`;
-  svg += `  <text x="${sLeft + sPadL}" y="${sTop + 22}" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="#10b981">SLUG CATCHER LIQUID SURGE DYNAMICS</text>\n`;
+  svg += `  <rect x="${sLeft}" y="${sTop}" width="${sWidth}" height="${sHeight}" rx="6" fill="${isLight ? "#f8fafc" : "#0f172a"}" stroke="${isLight ? "#cbd5e1" : "#1e293b"}" stroke-width="1.5" />\n`;
+  svg += `  <text x="${sLeft + sPadL}" y="${sTop + 22}" font-family="Inter, sans-serif" font-size="11" font-weight="600" fill="${isLight ? "#059669" : "#10b981"}">SLUG CATCHER LIQUID SURGE DYNAMICS</text>\n`;
 
   const mapTime = (t: number, maxT: number) => sLeft + sPadL + (t / maxT) * sChartW;
   const mapVol = (v: number) => sTop + 30 + ((maxVolume - v) / maxVolume) * sChartH;
@@ -1405,8 +1421,9 @@ export interface Bathymetry3dPoint {
 export function renderOlgaBathymetry3dSvg(
   model: OlgaModelLike,
   customPoints?: Bathymetry3dPoint[],
-  options?: { azimuthDeg?: number; elevationDeg?: number; showSlugPackets?: boolean },
+  options?: { azimuthDeg?: number; elevationDeg?: number; showSlugPackets?: boolean; theme?: "dark" | "light" },
 ): string {
+  const isLight = options?.theme === "light";
   const flowpath = model.flowpaths[0];
   const pipes = flowpath?.pipes ?? [];
 
@@ -1496,11 +1513,11 @@ export function renderOlgaBathymetry3dSvg(
     return { u, v };
   };
 
-  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:#070b12;">\n`;
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" height="100%" style="background:${isLight ? "#ffffff" : "#070b12"};">\n`;
   svg += `  <defs>\n`;
   svg += `    <linearGradient id="seabedGrad" x1="0%" y1="100%" x2="0%" y2="0%">\n`;
-  svg += `      <stop offset="0%" stop-color="#020617" stop-opacity="0.9" />\n`;
-  svg += `      <stop offset="60%" stop-color="#0f172a" stop-opacity="0.7" />\n`;
+  svg += `      <stop offset="0%" stop-color="${isLight ? "#cbd5e1" : "#020617"}" stop-opacity="0.9" />\n`;
+  svg += `      <stop offset="60%" stop-color="${isLight ? "#e2e8f0" : "#0f172a"}" stop-opacity="0.7" />\n`;
   svg += `      <stop offset="100%" stop-color="#0e7490" stop-opacity="0.3" />\n`;
   svg += `    </linearGradient>\n`;
   svg += `    <linearGradient id="pipeGrad3d" x1="0%" y1="0%" x2="100%" y2="100%">\n`;
@@ -1515,12 +1532,12 @@ export function renderOlgaBathymetry3dSvg(
   svg += `  </defs>\n`;
 
   svg += `  <style>\n`;
-  svg += `    .h-text { font-family: Inter, system-ui, sans-serif; fill: #f8fafc; font-size: 15px; font-weight: 700; }\n`;
-  svg += `    .sub-text { font-family: Inter, system-ui, sans-serif; fill: #94a3b8; font-size: 11px; }\n`;
-  svg += `    .grid3d { stroke: #1e293b; stroke-width: 0.8; stroke-dasharray: 3,3; }\n`;
-  svg += `    .wire3d { stroke: #334155; stroke-width: 0.5; opacity: 0.6; }\n`;
-  svg += `    .tag-title { font-family: Inter, system-ui, sans-serif; font-size: 9px; font-weight: 600; fill: #cbd5e1; }\n`;
-  svg += `    .tag-val { font-family: JetBrains Mono, monospace; font-size: 11px; font-weight: 700; fill: #38bdf8; }\n`;
+  svg += `    .h-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#0f172a" : "#f8fafc"}; font-size: 15px; font-weight: 700; }\n`;
+  svg += `    .sub-text { font-family: Inter, system-ui, sans-serif; fill: ${isLight ? "#475569" : "#94a3b8"}; font-size: 11px; }\n`;
+  svg += `    .grid3d { stroke: ${isLight ? "#cbd5e1" : "#1e293b"}; stroke-width: 0.8; stroke-dasharray: 3,3; }\n`;
+  svg += `    .wire3d { stroke: ${isLight ? "#94a3b8" : "#334155"}; stroke-width: 0.5; opacity: 0.6; }\n`;
+  svg += `    .tag-title { font-family: Inter, system-ui, sans-serif; font-size: 9px; font-weight: 600; fill: ${isLight ? "#475569" : "#cbd5e1"}; }\n`;
+  svg += `    .tag-val { font-family: JetBrains Mono, monospace; font-size: 11px; font-weight: 700; fill: ${isLight ? "#0284c7" : "#38bdf8"}; }\n`;
   svg += `  </style>\n`;
 
   // Title & Header HUD
@@ -1549,14 +1566,14 @@ export function renderOlgaBathymetry3dSvg(
     `M ${shadowCoords[0]!.u.toFixed(1)} ${shadowCoords[0]!.v.toFixed(1)}`,
     ...shadowCoords.slice(1).map((c) => `L ${c.u.toFixed(1)} ${c.v.toFixed(1)}`),
   ].join(" ");
-  svg += `  <path d="${shadowPath}" stroke="#0f172a" stroke-width="6" fill="none" opacity="0.6" stroke-linecap="round" />\n`;
+  svg += `  <path d="${shadowPath}" stroke="${isLight ? "#cbd5e1" : "#0f172a"}" stroke-width="6" fill="none" opacity="0.6" stroke-linecap="round" />\n`;
 
   // Draw vertical riser drop lines from pipeline to seabed base
   for (let i = 0; i < points.length; i += Math.max(1, Math.floor(points.length / 8))) {
     const pt = points[i]!;
     const pTop = project(pt.x, pt.y, pt.z);
     const pBot = project(pt.x, pt.y, minZ);
-    svg += `  <line x1="${pTop.u.toFixed(1)}" y1="${pTop.v.toFixed(1)}" x2="${pBot.u.toFixed(1)}" y2="${pBot.v.toFixed(1)}" stroke="#334155" stroke-dasharray="2,2" stroke-width="1" />\n`;
+    svg += `  <line x1="${pTop.u.toFixed(1)}" y1="${pTop.v.toFixed(1)}" x2="${pBot.u.toFixed(1)}" y2="${pBot.v.toFixed(1)}" stroke="${isLight ? "#94a3b8" : "#334155"}" stroke-dasharray="2,2" stroke-width="1" />\n`;
   }
 
   // Draw 3D Pipeline Trajectory (Glowing Tube Ribbon)
@@ -1577,7 +1594,7 @@ export function renderOlgaBathymetry3dSvg(
     const isEnd = i === projPoints.length - 1;
     const r = isStart || isEnd ? 6 : 3.5;
     const fill = isStart ? "#10b981" : isEnd ? "#f59e0b" : "#38bdf8";
-    svg += `  <circle cx="${pt.u.toFixed(1)}" cy="${pt.v.toFixed(1)}" r="${r}" fill="${fill}" stroke="#0f172a" stroke-width="1.5" />\n`;
+    svg += `  <circle cx="${pt.u.toFixed(1)}" cy="${pt.v.toFixed(1)}" r="${r}" fill="${fill}" stroke="${isLight ? "#ffffff" : "#0f172a"}" stroke-width="1.5" />\n`;
   }
 
   // Annotate Wellhead & Topside
@@ -1585,12 +1602,12 @@ export function renderOlgaBathymetry3dSvg(
   const pTopside = projPoints[projPoints.length - 1]!;
   svg += `  <g transform="translate(${pWell.u - 30}, ${pWell.v - 22})">\n`;
   svg += `    <rect width="60" height="18" rx="3" fill="#10b981" fill-opacity="0.25" stroke="#10b981" stroke-width="1" />\n`;
-  svg += `    <text x="30" y="12" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="#34d399">WELLHEAD</text>\n`;
+  svg += `    <text x="30" y="12" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="${isLight ? "#059669" : "#34d399"}">WELLHEAD</text>\n`;
   svg += `  </g>\n`;
 
   svg += `  <g transform="translate(${pTopside.u - 30}, ${pTopside.v - 22})">\n`;
   svg += `    <rect width="60" height="18" rx="3" fill="#f59e0b" fill-opacity="0.25" stroke="#f59e0b" stroke-width="1" />\n`;
-  svg += `    <text x="30" y="12" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="#fbbf24">PLATFORM</text>\n`;
+  svg += `    <text x="30" y="12" text-anchor="middle" font-family="Inter, sans-serif" font-size="9" font-weight="bold" fill="${isLight ? "#d97706" : "#fbbf24"}">PLATFORM</text>\n`;
   svg += `  </g>\n`;
 
   // Find lowest dip (slug liquid trap)
@@ -1604,7 +1621,7 @@ export function renderOlgaBathymetry3dSvg(
     const pDip = projPoints[lowestIdx]!;
     svg += `  <g transform="translate(${pDip.u - 55}, ${pDip.v + 14})">\n`;
     svg += `    <rect width="110" height="22" rx="4" fill="#ef4444" fill-opacity="0.2" stroke="#ef4444" stroke-width="1" />\n`;
-    svg += `    <text x="55" y="14" text-anchor="middle" font-family="Inter, sans-serif" font-size="8.5" font-weight="bold" fill="#f87171">⚠️ SLUG ACCUMULATION DIP</text>\n`;
+    svg += `    <text x="55" y="14" text-anchor="middle" font-family="Inter, sans-serif" font-size="8.5" font-weight="bold" fill="${isLight ? "#dc2626" : "#f87171"}">⚠️ SLUG ACCUMULATION DIP</text>\n`;
     svg += `    <line x1="55" y1="0" x2="55" y2="-10" stroke="#ef4444" stroke-width="1.2" />\n`;
     svg += `  </g>\n`;
   }
@@ -1628,20 +1645,20 @@ export function renderOlgaBathymetry3dSvg(
   };
 
   svg += `  <!-- 3D Compass -->\n`;
-  svg += `  <circle cx="${oCompass.u}" cy="${oCompass.v}" r="24" fill="#0f172a" fill-opacity="0.8" stroke="#334155" stroke-width="1" />\n`;
-  svg += drawAxis("E", vecE.u - cRef.u, vecE.v - cRef.v, "#38bdf8");
+  svg += `  <circle cx="${oCompass.u}" cy="${oCompass.v}" r="24" fill="${isLight ? "#f8fafc" : "#0f172a"}" fill-opacity="0.85" stroke="${isLight ? "#cbd5e1" : "#334155"}" stroke-width="1" />\n`;
+  svg += drawAxis("E", vecE.u - cRef.u, vecE.v - cRef.v, isLight ? "#0284c7" : "#38bdf8");
   svg += drawAxis("N", vecN.u - cRef.u, vecN.v - cRef.v, "#10b981");
-  svg += drawAxis("Z", vecZ.u - cRef.u, vecZ.v - cRef.v, "#f59e0b");
+  svg += drawAxis("Z", vecZ.u - cRef.u, vecZ.v - cRef.v, isLight ? "#d97706" : "#f59e0b");
 
   // Telemetry HUD Cards (Top Right)
   const total3dDist = points[points.length - 1]!.x - points[0]!.x;
   svg += `  <g transform="translate(${svgW - 240}, 30)">\n`;
-  svg += `    <rect width="210" height="95" rx="6" fill="#0f172a" fill-opacity="0.85" stroke="#1e293b" stroke-width="1" />\n`;
+  svg += `    <rect width="210" height="95" rx="6" fill="${isLight ? "#f8fafc" : "#0f172a"}" fill-opacity="0.9" stroke="${isLight ? "#cbd5e1" : "#1e293b"}" stroke-width="1" />\n`;
   svg += `    <text x="14" y="22" class="tag-title">TOTAL ROUTE DISTANCE</text>\n`;
   svg += `    <text x="14" y="38" class="tag-val">${(Math.abs(total3dDist) / 1000).toFixed(2)} km</text>\n`;
   svg += `    <text x="14" y="58" class="tag-title">BATHYMETRY DEPTH SPAN</text>\n`;
   svg += `    <text x="14" y="74" class="tag-val">${spanZ.toFixed(1)} m (Z_min: ${minZ.toFixed(0)}m)</text>\n`;
-  svg += `    <text x="14" y="88" font-family="Inter, sans-serif" font-size="8.5" fill="#64748b">Discretized Segments: ${points.length - 1} pipes</text>\n`;
+  svg += `    <text x="14" y="88" font-family="Inter, sans-serif" font-size="8.5" fill="${isLight ? "#475569" : "#64748b"}">Discretized Segments: ${points.length - 1} pipes</text>\n`;
   svg += `  </g>\n`;
 
   svg += `</svg>\n`;

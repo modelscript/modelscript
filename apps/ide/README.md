@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/ide
 
 Browser-based VS Code Web engineering environment for polyglot systems modeling, physical simulation, formal verification, and 3D CAD/CAE. Hosts VS Code Web with the ModelScript language services extension (`@modelscript/ide-client`), integrated WebAssembly solvers, interactive 3D CAD/diagram editors, a DAP simulation debugger, `.monb` interactive notebooks, and a 3-tier AI engineering assistant.

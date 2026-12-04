@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/iges`
 
 **IGES 5.3 (Initial Graphics Exchange Specification, ANSI Y14.26M / USPRO 1980–1996)** language package for ModelScript (**Beta** tier).

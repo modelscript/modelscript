@@ -80,7 +80,7 @@ const WorkbenchRow = styled(Link)`
 
   &:focus-visible {
     outline: none;
-    box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(56, 189, 248, 0.35));
+    box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(161, 161, 170, 0.26));
   }
 `;
 

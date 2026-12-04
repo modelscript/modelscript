@@ -24,7 +24,7 @@ import { NodeFileSystem } from "../util/filesystem.js";
 import { Profiler } from "../util/timing.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 interface VerifyArgs {
   target?: string | undefined;
@@ -973,7 +973,7 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
     Context.registerParser(".mo", modelicaParser as unknown as Parameters<typeof Context.registerParser>[1]);
     const context = Context.createBatch(new NodeFileSystem());
 
-    const wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     const sysmlResult = await createWasmParser(wasmPath);
     const sysmlParser = sysmlResult.parser;
 

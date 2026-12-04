@@ -17,7 +17,10 @@ describe("WASM GLR Grammar & Language Registration (@modelscript/obj)", () => {
   });
 
   it("parses Wavefront OBJ and MTL inputs cleanly using compiled dist/parser.wasm", async () => {
-    const wasmPath = path.resolve(new URL("../dist/parser.wasm", import.meta.url).pathname);
+    const _tables_wasmPath = path.resolve(new URL("../dist/parser.tables.bin", import.meta.url).pathname);
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(new URL("../dist/parser.wasm", import.meta.url).pathname);
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm must exist after build");
 
     const { parser } = await createWasmParser(wasmPath);

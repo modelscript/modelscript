@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/edif`
 
 **EDIF 2.0.0 (Electronic Design Interchange Format, EIA-548 / IEC 61690-1, 1983)** compiler, linter, hierarchical netlist flattener, DC/logic solver, DAE lowering engine, and LSP support for ModelScript.

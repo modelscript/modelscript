@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/plscadd
 
 **Maturity:** Alpha · **Extensions:** `.pol`, `.loa`, `.plscadd` · **Docs:** [modelscript.org/languages/plscadd](https://modelscript.org/languages/plscadd)

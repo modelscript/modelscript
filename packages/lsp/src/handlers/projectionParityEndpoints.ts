@@ -2,7 +2,6 @@
 
 import { isSecondaryOutputName } from "@modelscript/modelica/factory";
 import { getDefaultWasmExports, initBltWasm } from "@modelscript/runtime";
-import { simulateArenaAsync } from "@modelscript/simulate";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import type { LspContext } from "../lsp-context.js";
 import {
@@ -278,6 +277,7 @@ export function registerProjectionParityEndpoints(context: LspContext): void {
           }
 
           const simT0 = Date.now();
+          const { simulateArenaAsync } = await import("@modelscript/simulate");
           const simRes = await simulateArenaAsync(arena, {
             startTime: 0,
             stopTime,

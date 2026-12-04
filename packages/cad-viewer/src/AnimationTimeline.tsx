@@ -10,7 +10,7 @@
 
 import type { MissionPhaseBand, OperationLogEvent } from "@modelscript/cad";
 import { PauseIcon, PlayIcon, SquareFillIcon, SyncIcon } from "@primer/octicons-react";
-import { IconButton, Select } from "@primer/react";
+import { ActionList, ActionMenu, IconButton } from "@primer/react";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { AnimationController, AnimationState } from "./animation-controller";
 
@@ -111,8 +111,8 @@ export function AnimationTimeline({
   }, []);
 
   const handleSpeedChange = useCallback(
-    (e: React.ChangeEvent<HTMLSelectElement>) => {
-      controller.setSpeed(Number(e.target.value));
+    (speed: number) => {
+      controller.setSpeed(speed);
     },
     [controller],
   );
@@ -504,27 +504,34 @@ export function AnimationTimeline({
       )}
 
       {/* Speed selector */}
-      <Select
-        value={state.playbackSpeed}
-        onChange={handleSpeedChange}
-        disabled={isLive}
-        aria-label="Playback speed"
-        style={{
-          width: 65,
-          height: 28,
-          fontSize: 12,
-          background: "transparent",
-          border: "1px solid var(--color-border-default, rgba(255,255,255,0.15))",
-          borderRadius: 6,
-          color: "var(--color-fg-default)",
-        }}
-      >
-        {SPEED_OPTIONS.map((opt) => (
-          <Select.Option key={opt.value} value={String(opt.value)}>
-            {opt.label}
-          </Select.Option>
-        ))}
-      </Select>
+      <ActionMenu>
+        <ActionMenu.Button
+          size="small"
+          disabled={isLive}
+          aria-label="Playback speed"
+          style={{
+            minWidth: 64,
+            height: 28,
+            fontSize: 12,
+            fontVariantNumeric: "tabular-nums",
+          }}
+        >
+          {SPEED_OPTIONS.find((opt) => opt.value === state.playbackSpeed)?.label ?? `${state.playbackSpeed}×`}
+        </ActionMenu.Button>
+        <ActionMenu.Overlay side="outside-top" align="end" width="auto">
+          <ActionList selectionVariant="single">
+            {SPEED_OPTIONS.map((opt) => (
+              <ActionList.Item
+                key={opt.value}
+                selected={opt.value === state.playbackSpeed}
+                onSelect={() => handleSpeedChange(opt.value)}
+              >
+                {opt.label}
+              </ActionList.Item>
+            ))}
+          </ActionList>
+        </ActionMenu.Overlay>
+      </ActionMenu>
 
       {/* Loop toggle */}
       <IconButton

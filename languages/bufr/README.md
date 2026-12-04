@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/bufr
 
 **Maturity:** Beta · **Extensions:** `.bufr`, `.bfr`, `.bufr.txt` · **Docs:** [modelscript.org/languages/bufr](https://modelscript.org/languages/bufr)

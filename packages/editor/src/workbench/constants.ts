@@ -428,14 +428,14 @@ double pi_step(double setpoint, double measurement, double *integral, double dt)
 }
 `,
     supportsDiagram: false,
-    supportsSimulation: false,
+    supportsSimulation: true,
     supports3d: false,
     defaultView: "code",
   },
   {
     id: "fortran",
     name: "Fortran",
-    tier: "pre-alpha",
+    tier: "alpha",
     ext: "f90",
     extensions: [".f90", ".f95", ".f03", ".f08", ".f", ".for"],
     family: "fortran",

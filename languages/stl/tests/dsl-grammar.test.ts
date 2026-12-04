@@ -34,7 +34,8 @@ describe("@modelscript/stl — WASM GLR Grammar & Language Spec", () => {
   });
 
   it("has compiled dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts on disk", () => {
-    const wasmPath = path.join(PKG_ROOT, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(PKG_ROOT, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(PKG_ROOT, "dist", "parser.wasm");
     const bindingsJs = path.join(PKG_ROOT, "src-gen", "bindings.js");
     const bindingsDts = path.join(PKG_ROOT, "src-gen", "bindings.d.ts");
     assert.ok(fs.existsSync(wasmPath), "Expected dist/parser.wasm");

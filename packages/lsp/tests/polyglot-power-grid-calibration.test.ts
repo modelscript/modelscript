@@ -70,7 +70,7 @@ describe("Polyglot Power Grid + COMTRADE Calibration HeroExample E2E", () => {
 
     // 2. Flatten PlantController.mo via WASM parser + arena flattener
     await initBltWasm();
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(wasmPath);
     Context.registerParser(".mo", parser as any);
 

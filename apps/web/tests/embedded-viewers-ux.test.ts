@@ -1590,5 +1590,71 @@ end DoublePendulum3D;
         );
       }
     });
+
+    it("renders narrow-embed view switcher, prevents bottom-left ribbon overlap, and provides graphical blog RC schematic", () => {
+      const toolbarSrc = fs.readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../../../packages/editor/src/workbench/panels/visualizer/VisualizerFloatingToolbar.tsx",
+        ),
+        "utf8",
+      );
+      assert.ok(
+        toolbarSrc.includes("const showViewSwitcher = (!isNarrow || embed) && displayedTabs.length > 0;") &&
+          toolbarSrc.includes("if (!hasMainRowControls && !showPaletteBar)") &&
+          toolbarSrc.includes('data-testid="embed-toolbar-simulate-btn"'),
+        "VisualizerFloatingToolbar must render view tabs + Run button in narrow embed mode and avoid rendering empty pills",
+      );
+
+      const overlaysSrc = fs.readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../../../packages/editor/src/workbench/panels/visualizer/DiagramCanvasOverlays.tsx",
+        ),
+        "utf8",
+      );
+      assert.ok(
+        overlaysSrc.includes("hasParameterRibbon") && overlaysSrc.includes("embed && hasParameterRibbon ? 54 : 16"),
+        "DiagramCanvasOverlays must lift .editor-command-island above ParameterSliderRibbon when embed && hasParameterRibbon",
+      );
+
+      const vizPaneSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/panels/EditorVisualizerPane.tsx"),
+        "utf8",
+      );
+      assert.ok(
+        vizPaneSrc.includes("(embed ||") &&
+          vizPaneSrc.includes(
+            "onSelectCode={embed && isNarrow && setView ? () => setView(EditorView.CODE) : undefined}",
+          ) &&
+          vizPaneSrc.includes("hasParameterRibbon={hasParameterRibbon}"),
+        "EditorVisualizerPane must keep VisualizerFloatingToolbar mounted in embed mode, pass onSelectCode, and forward hasParameterRibbon",
+      );
+
+      const editorSrc = fs.readFileSync(
+        path.resolve(import.meta.dirname, "../../../packages/editor/src/workbench/ModelScriptEditor.tsx"),
+        "utf8",
+      );
+      assert.ok(
+        editorSrc.includes("hasParameterRibbon={showParameterRibbonVisible}") &&
+          editorSrc.includes('data-testid="embed-code-floating-toolbar"') &&
+          editorSrc.includes('data-testid="embed-code-toolbar-simulate-btn"'),
+        "ModelScriptEditor must pass hasParameterRibbon and render embed View.CODE view switcher + Run button",
+      );
+
+      const blogPostPath = path.resolve(
+        import.meta.dirname,
+        "../../../apps/docs/docs/blog/posts/2026-11-26-introducing-modelscript-blog/index.md",
+      );
+      if (fs.existsSync(blogPostPath)) {
+        const blogPostSrc = fs.readFileSync(blogPostPath, "utf8");
+        assert.ok(
+          blogPostSrc.includes("model RCLowPass") &&
+            blogPostSrc.includes("annotation(Placement(") &&
+            blogPostSrc.includes("connect(source.p, resistor.p)"),
+          "Blog RCLowPass model must include graphical Placement and connect() Line annotations",
+        );
+      }
+    });
   });
 });

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/kicad
 
 **Maturity:** Beta · **Extensions:** `.kicad_pcb`, `.kicad_sch`, `.kicad_sym`, `.kicad_mod` · **Docs:** [modelscript.org/languages/kicad](https://modelscript.org/languages/kicad)

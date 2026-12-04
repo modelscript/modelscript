@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/design-tokens
 
 Shared ModelScript design system: CSS custom properties, primitive component classes, and lightweight TypeScript runtime/panel contract helpers used by the docs site (`apps/docs`, VitePress), the web app (`apps/web`, React + Primer), and IDE webviews (`packages/ide`). It keeps colours, type, radii, and button sizing identical across every surface.

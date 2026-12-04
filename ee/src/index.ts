@@ -146,6 +146,7 @@ import { createEnterpriseLicenseRouter, requireEnterpriseFeature } from "./licen
 import {
   ALL_ENTERPRISE_FEATURES,
   DEFAULT_ENTERPRISE_PUBLIC_KEY_PEM,
+  generateHybridLicenseKeyPair,
   generateLicenseKeyPair,
   resolveActiveEnterpriseLicense,
   signEnterpriseLicense,
@@ -252,6 +253,7 @@ export {
   formatSiemAuditRecord,
   generateCeiiWatermarkHeader,
   generateDirsEmergencySnapshot,
+  generateHybridLicenseKeyPair,
   generateLicenseKeyPair,
   generateNorsFilingDossier,
   isExportRestricted,
@@ -355,5 +357,24 @@ export {
   type VerifyCiOidcJwtResult,
   type VerifyCiServiceTokenResult,
 };
+
+export {
+  detectPrivateKeyAlgorithm,
+  detectPublicKeyAlgorithm,
+  generateHybridSigningKeyPair,
+  generateSigningKeyPair,
+  isPqcSupported,
+  isQuantumSafeAlgorithm,
+  signBytes,
+  signHybridBytes,
+  verifyBytes,
+  verifyHybridBytes,
+  type HybridSigningAlgorithm,
+  type HybridSigningKeyPairPem,
+  type PqcHashAlgorithm,
+  type SigningAlgorithm,
+  type SigningKeyPairPem,
+  type SingleSigningAlgorithm,
+} from "./crypto/pqc-signing.js";
 
 export * from "./scada/index.js";

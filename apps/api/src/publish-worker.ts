@@ -379,7 +379,7 @@ process.on(
         let sysmlParser: Awaited<ReturnType<typeof createWasmParser>>["parser"] | null = null;
         try {
           const require = createRequire(import.meta.url);
-          const wasmPath = require.resolve("@modelscript/sysml2/dist/parser.wasm");
+          const wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
           const sysmlResult = await createWasmParser(wasmPath);
           sysmlParser = sysmlResult.parser;
         } catch (e) {

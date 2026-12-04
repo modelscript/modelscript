@@ -10,7 +10,7 @@ import type { ServerContext } from "../src/types.js";
 
 // Initialize WASM parser for .mo
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/dist/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 const { parser } = await createWasmParser(modelicaWasmPath);
 Context.registerParser(".mo", parser as any);
 

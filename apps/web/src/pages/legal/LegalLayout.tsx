@@ -16,6 +16,7 @@ import {
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
 import styledImport from "styled-components";
+import { useCapabilities } from "../../CapabilitiesContext";
 import { useInstanceBranding, type InstanceBrandingState } from "../../InstanceBrandingContext";
 
 const styled: typeof styledImport = (styledImport as { default?: typeof styledImport }).default ?? styledImport;
@@ -57,6 +58,12 @@ export const DEFAULT_INSTANCE_RULES: DefaultRuleTemplate[] = [
   },
 ];
 
+export function formatEditionLabel(edition: "ce" | "ee" | "fe" = "ce"): string {
+  if (edition === "fe") return "Flagship (Public-Database Mode)";
+  if (edition === "ee") return "Enterprise (Corporate)";
+  return "Community / Federated";
+}
+
 export function interpolateLegalMarkdown(
   raw: string,
   branding: Pick<
@@ -72,15 +79,18 @@ export function interpolateLegalMarkdown(
     | "remoteContentRetentionDays"
     | "remoteMediaCacheRetentionDays"
   >,
+  edition: "ce" | "ee" | "fe" = "ce",
 ): string {
   if (!raw) return "";
   const brandName = branding.instanceName || "ModelScript Network";
-  const contactEmail = branding.contactEmail || "admin@modelscript.net";
+  const contactEmail =
+    branding.contactEmail || (edition === "fe" ? "contact@modelscript.org" : "admin@modelscript.net");
   const domain = typeof window !== "undefined" && window.location?.host ? window.location.host : "modelscript.net";
-  const jurisdiction = branding.legalJurisdiction?.trim() || "Applicable International & Local Law";
+  const jurisdiction = branding.legalJurisdiction?.trim() || "International / Multi-Jurisdictional";
   const effectiveDate = branding.legalEffectiveDate?.trim() || "November 30, 2026";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
   const ingressLabel = isCloudflare ? "Cloudflare Edge Proxy / Zero-Trust Tunnel" : "Direct Origin Ingress";
+  const editionLabel = formatEditionLabel(edition);
 
   return raw
     .replace(/\{\{\s*instanceName\s*\}\}/g, brandName)
@@ -91,36 +101,93 @@ export function interpolateLegalMarkdown(
     .replace(/\{\{\s*registrationMode\s*\}\}/g, branding.registrationMode || "open")
     .replace(/\{\{\s*federationMode\s*\}\}/g, branding.federationMode || "open")
     .replace(/\{\{\s*ingressMode\s*\}\}/g, ingressLabel)
+    .replace(/\{\{\s*edition\s*\}\}/g, editionLabel)
     .replace(/\{\{\s*remoteRetentionDays\s*\}\}/g, String(branding.remoteContentRetentionDays ?? 90))
     .replace(/\{\{\s*remoteMediaRetentionDays\s*\}\}/g, String(branding.remoteMediaCacheRetentionDays ?? 30));
 }
 
-export function getDefaultTermsTemplate(): string {
+export function getDefaultTermsTemplate(edition: "ce" | "ee" | "fe" = "ce"): string {
+  if (edition === "fe") {
+    return `# {{instanceName}} Terms of Service
+
+Effective Date: {{effectiveDate}} | Jurisdiction: {{jurisdiction}} | Edition: {{edition}} | Contact: {{contactEmail}}
+
+By using **{{instanceName}}** (\`{{domain}}\`), you acknowledge there is **no expectation of privacy** for anything you submit, publish, or run on this public flagship instance, and grant the operator a worldwide, royalty-free license to host, process, display, federate (\`{{federationMode}}\`), index, and use your submissions to operate and improve ModelScript (including AI or surrogate model training). Nothing here restricts rights under \`AGPL-3.0-or-later\` for local open-source use.
+
+ALL SERVICES, COMPILERS, AND SIMULATIONS ARE PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND. NUMERICAL SIMULATIONS ARE APPROXIMATIONS AND MUST NOT BE RELIED UPON AS THE SOLE BASIS FOR SAFETY-CRITICAL DECISIONS.`;
+  }
+
+  if (edition === "ee") {
+    return `# {{instanceName}} Enterprise Terms of Service
+
+Effective Date: {{effectiveDate}} | Jurisdiction: {{jurisdiction}} | Edition: {{edition}} | Contact: {{contactEmail}}
+
+**{{instanceName}}** (\`{{domain}}\`) is an organization-controlled ModelScript Enterprise deployment governed by \`LicenseRef-ModelScript-Enterprise\` and your organization's internal acceptable use policies or commercial agreement. Submissions, models, and simulation artifacts remain within operator-controlled infrastructure and are not transmitted to ModelScript upstream or used for external AI or surrogate model training.
+
+ALL SERVICES, COMPILERS, AND SIMULATIONS ARE PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND (EXCEPT AS OTHERWISE PROVIDED IN AN APPLICABLE ENTERPRISE AGREEMENT). NUMERICAL SIMULATIONS ARE APPROXIMATIONS AND MUST NOT BE RELIED UPON AS THE SOLE BASIS FOR SAFETY-CRITICAL DECISIONS.`;
+  }
+
   return `# {{instanceName}} Terms of Service
 
-Effective Date: {{effectiveDate}} | Jurisdiction: {{jurisdiction}} | Contact: {{contactEmail}}
+Effective Date: {{effectiveDate}} | Jurisdiction: {{jurisdiction}} | Edition: {{edition}} | Contact: {{contactEmail}}
 
-By using **{{instanceName}}** (\`{{domain}}\`), you acknowledge there is **no expectation of privacy** for anything you submit, publish, or run on this instance, and grant the operator a worldwide, royalty-free license to host, process, display, federate (\`{{federationMode}}\`), index, and use your submissions to operate and improve the service (including AI or surrogate model training). Nothing here restricts rights under \`AGPL-3.0-or-later\` for local open-source use.
+**{{instanceName}}** (\`{{domain}}\`) is an independently operated instance running ModelScript open-core software (\`AGPL-3.0-or-later\`). Public content you publish on this instance may be hosted, processed, displayed, indexed, and federated (\`{{federationMode}}\`) according to the operator's policies and server rules. Mohamad Omar Nachawati and ModelScript do not operate this instance or claim rights over your submissions. Do not submit confidential or sensitive information unless explicitly authorized by the instance operator.
 
 ALL SERVICES, COMPILERS, AND SIMULATIONS ARE PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND. NUMERICAL SIMULATIONS ARE APPROXIMATIONS AND MUST NOT BE RELIED UPON AS THE SOLE BASIS FOR SAFETY-CRITICAL DECISIONS.`;
 }
 
-export function getDefaultPrivacyTemplate(): string {
-  return `# {{instanceName}} Privacy Policy
+export function getDefaultPrivacyTemplate(edition: "ce" | "ee" | "fe" = "ce"): string {
+  if (edition === "fe") {
+    return `# {{instanceName}} Privacy Policy
 
-Effective Date: {{effectiveDate}} | Contact: {{contactEmail}}
+Effective Date: {{effectiveDate}} | Edition: {{edition}} | Contact: {{contactEmail}}
 
-There is **no expectation of privacy** on **{{instanceName}}**. Anything you submit, publish, or run on this instance should be treated as public and may be stored, indexed, federated, and used to operate and improve the service (including AI or surrogate model training). Do not submit confidential or sensitive information.
+There is **no expectation of privacy** on **{{instanceName}}**. Anything you submit, publish, or run on this public flagship instance should be treated as public and may be stored, indexed, federated, and used to operate and improve ModelScript (including AI or surrogate model training). Do not submit confidential or sensitive information.
 
 This instance operates in **{{ingressMode}}** mode (remote content retention: **{{remoteRetentionDays}} days**; remote media cache: **{{remoteMediaRetentionDays}} days**) and may use cookies, browser storage, server logs, and third-party service providers (such as Cloudflare, payment processors, OAuth providers, or upstream AI APIs) that process connection IP addresses, account details, and usage data. For inquiries or deletion requests, contact **{{contactEmail}}**.`;
+  }
+
+  if (edition === "ee") {
+    return `# {{instanceName}} Enterprise Privacy & Data Governance Policy
+
+Effective Date: {{effectiveDate}} | Edition: {{edition}} | Contact: {{contactEmail}}
+
+Personal data, models, and simulation artifacts on **{{instanceName}}** are processed solely within operator-controlled infrastructure under your organization's internal privacy, retention, and regulatory compliance policies (and any applicable Data Processing Addendum). Data on this deployment is not indexed publicly or used by ModelScript for external AI or surrogate model training.
+
+This instance operates in **{{ingressMode}}** mode (remote content retention: **{{remoteRetentionDays}} days**; remote media cache: **{{remoteMediaRetentionDays}} days**). For privacy, retention, or compliance inquiries, contact **{{contactEmail}}**.`;
+  }
+
+  return `# {{instanceName}} Privacy Policy
+
+Effective Date: {{effectiveDate}} | Edition: {{edition}} | Contact: {{contactEmail}}
+
+**{{instanceName}}** is an independently operated federated instance. Public posts, packages, and models should be treated as public and may be stored, indexed, and federated (\`{{federationMode}}\`) according to instance settings; private account data and retention are governed by this instance's operator, and ModelScript upstream does not receive or train on your data. Do not submit confidential or regulated information unless authorized by the operator.
+
+This instance operates in **{{ingressMode}}** mode (remote content retention: **{{remoteRetentionDays}} days**; remote media cache: **{{remoteMediaRetentionDays}} days**) and may use cookies, browser storage, server logs, and configured service providers to operate authentication and compute features. For inquiries or deletion requests, contact **{{contactEmail}}**.`;
 }
 
-export function getDefaultCookiesTemplate(): string {
+export function getDefaultCookiesTemplate(edition: "ce" | "ee" | "fe" = "ce"): string {
+  if (edition === "fe") {
+    return `# {{instanceName}} Cookie & Browser Storage Policy
+
+Effective Date: {{effectiveDate}} | Edition: {{edition}} | Contact: {{contactEmail}}
+
+**{{instanceName}}** uses cookies and browser storage to operate authentication, security, and workspace preferences, including \`modelscript_token\`, \`ms_csrf_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) when running behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts. There is **no expectation of privacy** on this public flagship instance.`;
+  }
+
+  if (edition === "ee") {
+    return `# {{instanceName}} Cookie & Browser Storage Policy
+
+Effective Date: {{effectiveDate}} | Edition: {{edition}} | Contact: {{contactEmail}}
+
+**{{instanceName}}** uses strictly necessary first-party cookies and browser storage to operate authentication, CSRF protection, and local workspace preferences, including \`modelscript_token\`, \`ms_csrf_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) only if configured behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts under your organization's Privacy Policy.`;
+  }
+
   return `# {{instanceName}} Cookie & Browser Storage Policy
 
-Effective Date: {{effectiveDate}} | Contact: {{contactEmail}}
+Effective Date: {{effectiveDate}} | Edition: {{edition}} | Contact: {{contactEmail}}
 
-**{{instanceName}}** uses cookies and browser storage to operate authentication, security, and workspace preferences, including \`modelscript_token\`, \`ms_csrf_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) when running behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts. There is **no expectation of privacy** on hosted instances.`;
+**{{instanceName}}** uses first-party cookies and browser storage to operate authentication, security, and workspace preferences, including \`modelscript_token\`, \`ms_csrf_token\`, \`oauth_state\`, \`oidc_state\`, \`oidc_nonce\`, Cloudflare edge security cookies (\`__cf_bm\`, \`cf_clearance\`) when running behind Cloudflare ({{ingressMode}}), and local/session browser storage for UI preferences and drafts. See this instance's Privacy Policy for data-handling and federation disclosures.`;
 }
 
 function renderInlineFormatting(text: string): React.ReactNode[] {
@@ -580,13 +647,17 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
 }) => {
   const navigate = useNavigate();
   const branding = useInstanceBranding();
+  const { edition, airgapEnforced } = useCapabilities();
   const brandName = branding.instanceName || "ModelScript Network";
-  const contactEmail = branding.contactEmail || "admin@modelscript.net";
+  const contactEmail =
+    branding.contactEmail || (edition === "fe" ? "contact@modelscript.org" : "admin@modelscript.net");
   const effectiveDate = branding.legalEffectiveDate?.trim() || "November 30, 2026";
   const jurisdiction = branding.legalJurisdiction?.trim() || "International / Multi-Jurisdictional";
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
   const policyMode = branding.legalPolicyMode === "override" ? "override" : "append";
-  const interpolatedCustom = customMarkdown?.trim() ? interpolateLegalMarkdown(customMarkdown.trim(), branding) : "";
+  const interpolatedCustom = customMarkdown?.trim()
+    ? interpolateLegalMarkdown(customMarkdown.trim(), branding, edition)
+    : "";
 
   const registrationLabel =
     branding.registrationMode === "invite_only"
@@ -597,12 +668,27 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
           ? "Closed (Admin Provisioned)"
           : "Open Public Registration";
 
+  const registrationSub =
+    edition === "fe"
+      ? "Stateless OAuth2 · Public-Database Mode"
+      : edition === "ee" && (branding.registrationMode === "closed" || branding.registrationMode === "domain_allowlist")
+        ? "Enterprise SSO / Admin-Provisioned access control"
+        : branding.academicFastTrackEnabled
+          ? "Academic fast-track & anti-Sybil verification active"
+          : "Canonical email & anti-Sybil screening active";
+
   const federationLabel =
-    branding.federationMode === "disabled"
+    airgapEnforced || branding.federationMode === "disabled"
       ? "Air-Gapped (Disabled)"
       : branding.federationMode === "allowlist"
         ? "Trusted Peer Allowlist"
         : "Open Fediverse (ActivityPub)";
+
+  const federationSub = airgapEnforced
+    ? "Zero outbound federation enforced"
+    : branding.authorizedFetchEnabled
+      ? "HTTP Signature Authorized Fetch enforced"
+      : `Remote cache retention: ${branding.remoteContentRetentionDays ?? 90}d`;
 
   return (
     <PageContainer>
@@ -685,11 +771,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
             <LockIcon size={12} /> Registration Policy
           </PostureLabel>
           <PostureValue>{registrationLabel}</PostureValue>
-          <PostureSub>
-            {branding.academicFastTrackEnabled
-              ? "Academic fast-track & anti-Sybil verification active"
-              : "Canonical email & anti-Sybil screening active"}
-          </PostureSub>
+          <PostureSub>{registrationSub}</PostureSub>
         </PostureCard>
 
         <PostureCard>
@@ -697,11 +779,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
             <GlobeIcon size={12} /> Federation Topology
           </PostureLabel>
           <PostureValue>{federationLabel}</PostureValue>
-          <PostureSub>
-            {branding.authorizedFetchEnabled
-              ? "HTTP Signature Authorized Fetch enforced"
-              : `Remote cache retention: ${branding.remoteContentRetentionDays ?? 90}d`}
-          </PostureSub>
+          <PostureSub>{federationSub}</PostureSub>
         </PostureCard>
 
         <PostureCard>
@@ -724,7 +802,7 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
             <CheckCircleIcon size={12} /> Analytics &amp; Telemetry
           </PostureLabel>
           <PostureValue>
-            First-Party Only <PillBadge $tone="green">Zero Trackers</PillBadge>
+            First-Party Only <PillBadge $tone="green">No Ad Trackers</PillBadge>
           </PostureValue>
           <PostureSub>In-memory ISO geo lookup &amp; daily rotating RAM HMAC</PostureSub>
         </PostureCard>
@@ -818,6 +896,15 @@ export const LegalLayout: React.FC<LegalLayoutProps> = ({
                   style={{ color: "inherit", textDecoration: "underline" }}
                 >
                   AGPLv3 § 13 Disclosure
+                </a>{" "}
+                ·{" "}
+                <a
+                  href="https://modelscript.org/trademark"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "inherit", textDecoration: "underline" }}
+                >
+                  Trademark Policy
                 </a>
               </div>
             </div>

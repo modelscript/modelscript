@@ -71,7 +71,7 @@ async function main() {
   console.log("Host-side WasmOntologyStore tests passed.");
 
   // 2. Test WASM Ontology Store if WASM binary is compiled
-  const wasmPath = path.resolve(__dirname, "../../languages/modelica/dist/parser.wasm");
+  const wasmPath = path.resolve(__dirname, "../../languages/modelica/dist/parser.tables.bin");
   if (fs.existsSync(wasmPath)) {
     console.log("Loading compiled WASM binary:", wasmPath);
     const wasmBytes = fs.readFileSync(wasmPath);

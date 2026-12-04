@@ -5,12 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-process.env["NODE_ENV"] = process.env["NODE_ENV"] ?? "test";
-
-import { createApp } from "../src/app.js";
-import { LibraryDatabase } from "../src/database.js";
-import { generateOpenApiSpec } from "../src/routes/openapi.js";
 import type { OpenApiDocument, OpenApiOperation } from "../src/routes/openapi/schemas.js";
+
+process.env["NODE_ENV"] = process.env["NODE_ENV"] ?? "test";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPT_DIR, "../../..");
@@ -308,7 +305,12 @@ function parseArgs(argv: string[]): { check: boolean; outPaths: string[] } {
   return { check, outPaths: customOutPath ? [customOutPath] : [...DEFAULT_OUTPUT_PATHS] };
 }
 
-function main(): void {
+async function main(): Promise<void> {
+  const [{ createApp }, { LibraryDatabase }, { generateOpenApiSpec }] = await Promise.all([
+    import("../src/app.js"),
+    import("../src/database.js"),
+    import("../src/routes/openapi.js"),
+  ]);
   const { check, outPaths } = parseArgs(process.argv.slice(2));
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ms-openapi-typegen-"));
   const db = new LibraryDatabase(tmpDir);
@@ -353,4 +355,4 @@ function main(): void {
   process.exit(0);
 }
 
-main();
+void main();

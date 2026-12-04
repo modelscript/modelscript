@@ -1037,6 +1037,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
               style={{
                 background: palette.surface,
                 color: palette.text,
+                colorScheme: isDark ? "dark" : "light",
                 border: `1px solid ${palette.border}`,
                 borderRadius: 6,
                 padding: "3px 8px",
@@ -1044,7 +1045,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
               }}
             >
               {SOLDERMASK_SWATCHES.map((s) => (
-                <option key={s.id} value={s.id}>
+                <option key={s.id} value={s.id} style={{ backgroundColor: palette.surface, color: palette.text }}>
                   Mask: {s.label}
                 </option>
               ))}
@@ -1090,14 +1091,19 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                 style={{
                   background: palette.surface,
                   color: palette.text,
+                  colorScheme: isDark ? "dark" : "light",
                   border: `1px solid ${palette.border}`,
                   borderRadius: 6,
                   padding: "3px 8px",
                   fontSize: 11,
                 }}
               >
-                <option value="standard">DRC: Standard CM (6 mil)</option>
-                <option value="hdi">DRC: Advanced HDI (3 mil)</option>
+                <option value="standard" style={{ backgroundColor: palette.surface, color: palette.text }}>
+                  DRC: Standard CM (6 mil)
+                </option>
+                <option value="hdi" style={{ backgroundColor: palette.surface, color: palette.text }}>
+                  DRC: Advanced HDI (3 mil)
+                </option>
               </select>
               {tapeout && (
                 <button
@@ -2520,6 +2526,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                             style={{
                               background: palette.surface,
                               color: palette.text,
+                              colorScheme: isDark ? "dark" : "light",
                               border: `1px solid ${palette.border}`,
                               borderRadius: 5,
                               padding: "3px 6px",
@@ -2527,7 +2534,11 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                             }}
                           >
                             {ibisModelNames.map((name) => (
-                              <option key={name} value={name}>
+                              <option
+                                key={name}
+                                value={name}
+                                style={{ backgroundColor: palette.surface, color: palette.text }}
+                              >
                                 {name}
                               </option>
                             ))}
@@ -2814,6 +2825,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                           style={{
                             background: palette.surface,
                             color: palette.text,
+                            colorScheme: isDark ? "dark" : "light",
                             border: `1px solid ${palette.border}`,
                             borderRadius: 5,
                             padding: "2px 6px",
@@ -2821,7 +2833,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                           }}
                         >
                           {[1, 2, 3, 4].map((n) => (
-                            <option key={n} value={n}>
+                            <option key={n} value={n} style={{ backgroundColor: palette.surface, color: palette.text }}>
                               {n}
                             </option>
                           ))}
@@ -2835,6 +2847,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                           style={{
                             background: palette.surface,
                             color: palette.text,
+                            colorScheme: isDark ? "dark" : "light",
                             border: `1px solid ${palette.border}`,
                             borderRadius: 5,
                             padding: "2px 6px",
@@ -2842,7 +2855,7 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                           }}
                         >
                           {[1, 2, 3, 4].map((n) => (
-                            <option key={n} value={n}>
+                            <option key={n} value={n} style={{ backgroundColor: palette.surface, color: palette.text }}>
                               {n}
                             </option>
                           ))}
@@ -2856,14 +2869,19 @@ export const PcbTapeoutPanel: React.FC<PcbTapeoutPanelProps> = ({
                           style={{
                             background: palette.surface,
                             color: palette.text,
+                            colorScheme: isDark ? "dark" : "light",
                             border: `1px solid ${palette.border}`,
                             borderRadius: 5,
                             padding: "2px 6px",
                             fontSize: 11,
                           }}
                         >
-                          <option value="v-score">V-Score</option>
-                          <option value="mouse-bites">Mouse-Bites</option>
+                          <option value="v-score" style={{ backgroundColor: palette.surface, color: palette.text }}>
+                            V-Score
+                          </option>
+                          <option value="mouse-bites" style={{ backgroundColor: palette.surface, color: palette.text }}>
+                            Mouse-Bites
+                          </option>
                         </select>
                       </label>
                     </div>

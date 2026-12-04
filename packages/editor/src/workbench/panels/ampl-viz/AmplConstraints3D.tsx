@@ -4,6 +4,7 @@ import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import React, { useMemo, useState } from "react";
 import * as THREE from "three";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 import type { AmplGeomInfo } from "./AmplConstraints2D";
 
 const PLANE_COLORS = ["#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4", "#ef4444"];
@@ -295,16 +296,23 @@ const Polytope3D: React.FC<{
 export const AmplConstraints3D: React.FC<{
   geometry: AmplGeomInfo;
   solution: Record<string, number>;
-}> = ({ geometry, solution }) => {
+  colorMode?: "light" | "dark";
+}> = ({ geometry, solution, colorMode }) => {
   const vars = geometry.variables;
   const [mode, setMode] = useState<"surface" | "polytope">(() => (vars.length >= 3 ? "polytope" : "surface"));
   const [varX, setVarX] = useState(vars[0]?.name ?? "");
   const [varY, setVarY] = useState(vars[1]?.name ?? vars[0]?.name ?? "");
   const [varZ, setVarZ] = useState(vars[2]?.name ?? vars[0]?.name ?? "");
 
+  const isDarkTheme =
+    colorMode !== undefined
+      ? colorMode === "dark"
+      : typeof document !== "undefined"
+        ? (document.querySelector("[data-color-mode]")?.getAttribute("data-color-mode") ??
+            (window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark")) !== "light"
+        : true;
+
   const borderCol = "var(--color-border-default, var(--ms-border, rgba(148, 163, 184, 0.18)))";
-  const cardBg = "var(--bgColor-muted, var(--ms-bg-elv))";
-  const textPrimary = "var(--ms-text-1, var(--color-fg-default))";
   const textMuted = "var(--ms-text-2, var(--color-fg-muted))";
 
   if (vars.length < 2) {
@@ -323,84 +331,46 @@ export const AmplConstraints3D: React.FC<{
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", fontSize: 12 }}>
         {vars.length >= 3 && (
-          <select
+          <PrimerSelectMenu
+            ariaLabel="3D visualization mode"
             value={mode}
-            onChange={(e) => setMode(e.target.value as "surface" | "polytope")}
-            style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-              color: textPrimary,
-            }}
-          >
-            <option value="polytope">3D Constraint Polytope (X, Y, Z)</option>
-            <option value="surface">3D Objective Surface (X, Y, Obj)</option>
-          </select>
+            onChange={(v) => setMode(v as "surface" | "polytope")}
+            options={[
+              { value: "polytope", label: "3D Constraint Polytope (X, Y, Z)" },
+              { value: "surface", label: "3D Objective Surface (X, Y, Obj)" },
+            ]}
+          />
         )}
 
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ color: textMuted }}>X:</span>
-          <select
+          <PrimerSelectMenu
+            ariaLabel="X variable"
             value={effectiveX}
-            onChange={(e) => setVarX(e.target.value)}
-            style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-              color: textPrimary,
-            }}
-          >
-            {vars.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+            onChange={setVarX}
+            options={vars.map((v) => ({ value: v.name, label: v.name }))}
+          />
         </label>
 
         <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ color: textMuted }}>Y:</span>
-          <select
+          <PrimerSelectMenu
+            ariaLabel="Y variable"
             value={effectiveY}
-            onChange={(e) => setVarY(e.target.value)}
-            style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-              color: textPrimary,
-            }}
-          >
-            {vars.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+            onChange={setVarY}
+            options={vars.map((v) => ({ value: v.name, label: v.name }))}
+          />
         </label>
 
         {mode === "polytope" && vars.length >= 3 && (
           <label style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ color: textMuted }}>Z:</span>
-            <select
+            <PrimerSelectMenu
+              ariaLabel="Z variable"
               value={effectiveZ}
-              onChange={(e) => setVarZ(e.target.value)}
-              style={{
-                padding: "4px 8px",
-                borderRadius: 6,
-                border: `1px solid ${borderCol}`,
-                backgroundColor: cardBg,
-                color: textPrimary,
-              }}
-            >
-              {vars.map((v) => (
-                <option key={v.name} value={v.name}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
+              onChange={setVarZ}
+              options={vars.map((v) => ({ value: v.name, label: v.name }))}
+            />
           </label>
         )}
 
@@ -416,13 +386,16 @@ export const AmplConstraints3D: React.FC<{
           borderRadius: 8,
           border: `1px solid ${borderCol}`,
           overflow: "hidden",
-          backgroundColor: "#0b1120",
+          backgroundColor: "var(--ms-bg, var(--bgColor-default))",
         }}
       >
         <Canvas camera={{ position: [4.5, 3.6, 4.5], fov: 45 }}>
           <ambientLight intensity={0.7} />
           <directionalLight position={[6, 8, 5]} intensity={0.9} />
-          <gridHelper args={[6, 12, "#334155", "#1e293b"]} position={[0, -1.8, 0]} />
+          <gridHelper
+            args={[6, 12, isDarkTheme ? "#334155" : "#cbd5e1", isDarkTheme ? "#1e293b" : "#e2e8f0"]}
+            position={[0, -1.8, 0]}
+          />
           <axesHelper args={[2.5]} />
           {mode === "polytope" && vars.length >= 3 ? (
             <Polytope3D geometry={geometry} solution={solution} varX={effectiveX} varY={effectiveY} varZ={effectiveZ} />

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/web
 
 **ModelScript (`modelscript.net`) Web Platform** powered by **ModelScript** (`@modelscript/web`) — unified React 19 & Vite frontend for the ModelScript federated scientific & engineering network (Models & ActivityPub), polyglot package registry, interactive ModelScript (`/editor`) and Studio (`/studio`), embeddable viewer (`/embed`), Cloud HPC & multi-physics simulation studio, Digital Thread Explorer, and white-label enterprise instance governance.

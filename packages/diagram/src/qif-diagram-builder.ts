@@ -144,7 +144,20 @@ export function getMaterialModifierSymbol(mod?: "RFS" | "MMC" | "LMC"): string {
  * ASME Y14.5 Feature Control Frames, Datum Reference Frames, CMM probing points,
  * and collision-free callout geometry.
  */
-export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummaryLike): string {
+export function renderQifMbdHeatmapSvg(
+  doc: QifDocumentLike,
+  spc?: QifSpcSummaryLike,
+  options?: { theme?: "dark" | "light" },
+): string {
+  const isLight = options?.theme === "light";
+  const bg = isLight ? "#ffffff" : "#0f172a";
+  const cardBg = isLight ? "#f8fafc" : "#1e293b";
+  const cardBorder = isLight ? "#cbd5e1" : "#334155";
+  const dividerCol = isLight ? "#cbd5e1" : "#475569";
+  const fgPrimary = isLight ? "#0f172a" : "#f8fafc";
+  const fgSecondary = isLight ? "#334155" : "#cbd5e1";
+  const fgMuted = isLight ? "#475569" : "#94a3b8";
+  const accentBlue = isLight ? "#0284c7" : "#38bdf8";
   const width = 920;
   const height = 520;
   const cx = 270;
@@ -189,35 +202,38 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
 
   const parts: string[] = [];
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="background:#0f172a;font-family:'Inter','Segoe UI',sans-serif;">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="background:${bg};font-family:'Inter','Segoe UI',sans-serif;">`,
   );
 
   // Defs
   parts.push(`<defs>
     <linearGradient id="qifCadTopDeck" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#334155"/>
-      <stop offset="100%" stop-color="#1e293b"/>
+      <stop offset="0%" stop-color="${isLight ? "#e2e8f0" : "#334155"}"/>
+      <stop offset="100%" stop-color="${isLight ? "#cbd5e1" : "#1e293b"}"/>
     </linearGradient>
     <linearGradient id="qifCadRightWall" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#475569"/>
-      <stop offset="100%" stop-color="#1e293b"/>
+      <stop offset="0%" stop-color="${isLight ? "#cbd5e1" : "#475569"}"/>
+      <stop offset="100%" stop-color="${isLight ? "#94a3b8" : "#1e293b"}"/>
     </linearGradient>
     <linearGradient id="qifCadLeftWall" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1e293b"/>
-      <stop offset="100%" stop-color="#0f172a"/>
+      <stop offset="0%" stop-color="${isLight ? "#cbd5e1" : "#1e293b"}"/>
+      <stop offset="100%" stop-color="${isLight ? "#e2e8f0" : "#0f172a"}"/>
     </linearGradient>
     <marker id="qifProbeArrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
-      <path d="M0,1 L7,4 L0,7 Z" fill="#38bdf8"/>
+      <path d="M0,1 L7,4 L0,7 Z" fill="${accentBlue}"/>
     </marker>
   </defs>`);
 
   // Header bar
-  parts.push(`<rect x="0" y="0" width="${width}" height="40" fill="#1e293b"/>`);
+  parts.push(`<rect x="0" y="0" width="${width}" height="40" fill="${cardBg}"/>`);
+  if (isLight) {
+    parts.push(`<line x1="0" y1="40" x2="${width}" y2="40" stroke="${cardBorder}" stroke-width="1"/>`);
+  }
   parts.push(
-    `<text x="16" y="25" fill="#f8fafc" font-size="13" font-weight="600">NIST MBE 3D GD&amp;T Callout &amp; STEP AP242 CMM Deviation Heatmap (ISO 23952 QIF)</text>`,
+    `<text x="16" y="25" fill="${fgPrimary}" font-size="13" font-weight="600">NIST MBE 3D GD&amp;T Callout &amp; STEP AP242 CMM Deviation Heatmap (ISO 23952 QIF)</text>`,
   );
   parts.push(
-    `<text x="${width - 16}" y="25" fill="#94a3b8" font-size="11" text-anchor="end">QPID: ${escapeXml(doc.qpId ?? "N/A")}</text>`,
+    `<text x="${width - 16}" y="25" fill="${fgMuted}" font-size="11" text-anchor="end">QPID: ${escapeXml(doc.qpId ?? "N/A")}</text>`,
   );
 
   // Render Multi-Tiered Stepped CAD Solid (Fir-Tree Root Lobe + Upper Platform Shroud)
@@ -256,19 +272,19 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
     `<line x1="${triadOrigin.sx}" y1="${triadOrigin.sy}" x2="${triadOrigin.sx + 42}" y2="${triadOrigin.sy + 18}" stroke="#ef4444" stroke-width="2"/>`,
   );
   parts.push(
-    `<text x="${triadOrigin.sx + 46}" y="${triadOrigin.sy + 22}" fill="#f87171" font-size="10" font-weight="600">X (Datum B)</text>`,
+    `<text x="${triadOrigin.sx + 46}" y="${triadOrigin.sy + 22}" fill="${isLight ? "#dc2626" : "#f87171"}" font-size="10" font-weight="600">X (Datum B)</text>`,
   );
   parts.push(
     `<line x1="${triadOrigin.sx}" y1="${triadOrigin.sy}" x2="${triadOrigin.sx - 40}" y2="${triadOrigin.sy + 18}" stroke="#22c55e" stroke-width="2"/>`,
   );
   parts.push(
-    `<text x="${triadOrigin.sx - 42}" y="${triadOrigin.sy + 31}" fill="#4ade80" font-size="10" font-weight="600" text-anchor="middle">Y (Datum C)</text>`,
+    `<text x="${triadOrigin.sx - 42}" y="${triadOrigin.sy + 31}" fill="${isLight ? "#16a34a" : "#4ade80"}" font-size="10" font-weight="600" text-anchor="middle">Y (Datum C)</text>`,
   );
   parts.push(
     `<line x1="${triadOrigin.sx}" y1="${triadOrigin.sy}" x2="${triadOrigin.sx}" y2="${triadOrigin.sy - 46}" stroke="#3b82f6" stroke-width="2"/>`,
   );
   parts.push(
-    `<text x="${triadOrigin.sx}" y="${triadOrigin.sy - 52}" fill="#60a5fa" font-size="10" font-weight="600" text-anchor="middle">Z (Datum A)</text>`,
+    `<text x="${triadOrigin.sx}" y="${triadOrigin.sy - 52}" fill="${isLight ? "#2563eb" : "#60a5fa"}" font-size="10" font-weight="600" text-anchor="middle">Z (Datum A)</text>`,
   );
 
   const actualByChar = new Map<string, QifActualLike[]>();
@@ -338,7 +354,7 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
       const depth = 16;
       // 3D cylindrical bore wall & bottom ellipse
       parts.push(
-        `<path d="M ${pt.sx - radius},${pt.sy} L ${pt.sx - radius},${pt.sy + depth} A ${radius} ${ry} 0 0 0 ${pt.sx + radius},${pt.sy + depth} L ${pt.sx + radius},${pt.sy} Z" fill="#0f172a" fill-opacity="0.72" stroke="${heatColor}" stroke-width="1.5"/>`,
+        `<path d="M ${pt.sx - radius},${pt.sy} L ${pt.sx - radius},${pt.sy + depth} A ${radius} ${ry} 0 0 0 ${pt.sx + radius},${pt.sy + depth} L ${pt.sx + radius},${pt.sy} Z" fill="${bg}" fill-opacity="0.72" stroke="${heatColor}" stroke-width="1.5"/>`,
       );
       parts.push(
         `<ellipse cx="${pt.sx}" cy="${pt.sy + depth}" rx="${radius}" ry="${ry}" fill="none" stroke="${heatColor}" stroke-width="1.2" stroke-dasharray="3,2"/>`,
@@ -350,7 +366,7 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
       const w = radius * 2.1;
       const h = radius * 0.95;
       parts.push(
-        `<rect x="${pt.sx - w / 2}" y="${pt.sy - h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="#0f172a" fill-opacity="0.75" stroke="${heatColor}" stroke-width="2"/>`,
+        `<rect x="${pt.sx - w / 2}" y="${pt.sy - h / 2}" width="${w}" height="${h}" rx="${h / 2}" fill="${bg}" fill-opacity="0.75" stroke="${heatColor}" stroke-width="2"/>`,
       );
     } else {
       // Plane / Datum surface patch
@@ -372,7 +388,9 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
         ];
     for (const p of probes.slice(0, 8)) {
       const sp = projectIso(p[0], p[1], p[2]);
-      parts.push(`<circle cx="${sp.sx}" cy="${sp.sy}" r="2.4" fill="#38bdf8" stroke="#0f172a" stroke-width="0.9"/>`);
+      parts.push(
+        `<circle cx="${sp.sx}" cy="${sp.sy}" r="2.4" fill="${accentBlue}" stroke="${bg}" stroke-width="0.9"/>`,
+      );
     }
 
     // Compute collision-free badge position for STEP Entity + Datum tag (no raw overlapping feature names on part!)
@@ -404,10 +422,10 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
       `<line x1="${pt.sx}" y1="${pt.sy}" x2="${badgeCx}" y2="${badgeCy}" stroke="#64748b" stroke-width="1.1" stroke-dasharray="2,2"/>`,
     );
     parts.push(
-      `<rect x="${bx}" y="${by}" width="${badgeW}" height="${badgeH}" rx="4" fill="#0f172a" fill-opacity="0.92" stroke="${heatColor}" stroke-width="1.3"/>`,
+      `<rect x="${bx}" y="${by}" width="${badgeW}" height="${badgeH}" rx="4" fill="${bg}" fill-opacity="0.92" stroke="${heatColor}" stroke-width="1.3"/>`,
     );
     parts.push(
-      `<text x="${badgeCx}" y="${by + 13.5}" fill="#e2e8f0" font-size="9.5" font-weight="600" text-anchor="middle">${escapeXml(shortBadgeText)}</text>`,
+      `<text x="${badgeCx}" y="${by + 13.5}" fill="${isLight ? "#0f172a" : "#e2e8f0"}" font-size="9.5" font-weight="600" text-anchor="middle">${escapeXml(shortBadgeText)}</text>`,
     );
   });
 
@@ -444,48 +462,50 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
     // Balloon number circle
     const balloon = char.balloonNumber ?? idx + 1;
     parts.push(
-      `<circle cx="${fcfStartX - 15}" cy="${fcfY + 14}" r="10" fill="#1e293b" stroke="${statusColor}" stroke-width="1.8"/>`,
+      `<circle cx="${fcfStartX - 15}" cy="${fcfY + 14}" r="10" fill="${cardBg}" stroke="${statusColor}" stroke-width="1.8"/>`,
     );
     parts.push(
-      `<text x="${fcfStartX - 15}" y="${fcfY + 18}" fill="#f8fafc" font-size="10" font-weight="700" text-anchor="middle">${balloon}</text>`,
+      `<text x="${fcfStartX - 15}" y="${fcfY + 18}" fill="${fgPrimary}" font-size="10" font-weight="700" text-anchor="middle">${balloon}</text>`,
     );
 
     // Feature Control Frame Box
     const boxW = 365;
     const boxH = 50;
     parts.push(
-      `<rect x="${fcfStartX}" y="${fcfY}" width="${boxW}" height="${boxH}" rx="4" fill="#1e293b" stroke="${statusColor}" stroke-width="1.6"/>`,
+      `<rect x="${fcfStartX}" y="${fcfY}" width="${boxW}" height="${boxH}" rx="4" fill="${cardBg}" stroke="${statusColor}" stroke-width="1.6"/>`,
     );
     // Compartments inside FCF
-    parts.push(`<line x1="${fcfStartX + 34}" y1="${fcfY}" x2="${fcfStartX + 34}" y2="${fcfY + 26}" stroke="#475569"/>`);
     parts.push(
-      `<line x1="${fcfStartX + 132}" y1="${fcfY}" x2="${fcfStartX + 132}" y2="${fcfY + 26}" stroke="#475569"/>`,
+      `<line x1="${fcfStartX + 34}" y1="${fcfY}" x2="${fcfStartX + 34}" y2="${fcfY + 26}" stroke="${dividerCol}"/>`,
     );
     parts.push(
-      `<line x1="${fcfStartX}" y1="${fcfY + 26}" x2="${fcfStartX + boxW}" y2="${fcfY + 26}" stroke="#334155"/>`,
+      `<line x1="${fcfStartX + 132}" y1="${fcfY}" x2="${fcfStartX + 132}" y2="${fcfY + 26}" stroke="${dividerCol}"/>`,
+    );
+    parts.push(
+      `<line x1="${fcfStartX}" y1="${fcfY + 26}" x2="${fcfStartX + boxW}" y2="${fcfY + 26}" stroke="${cardBorder}"/>`,
     );
 
     // Symbol compartment
     parts.push(
-      `<text x="${fcfStartX + 17}" y="${fcfY + 18}" fill="#38bdf8" font-size="15" font-weight="700" text-anchor="middle">${sym}</text>`,
+      `<text x="${fcfStartX + 17}" y="${fcfY + 18}" fill="${accentBlue}" font-size="15" font-weight="700" text-anchor="middle">${sym}</text>`,
     );
     // Tolerance compartment
     parts.push(
-      `<text x="${fcfStartX + 42}" y="${fcfY + 17}" fill="#f8fafc" font-size="12" font-weight="600">${diam}${char.toleranceZone} ${mod}</text>`,
+      `<text x="${fcfStartX + 42}" y="${fcfY + 17}" fill="${fgPrimary}" font-size="12" font-weight="600">${diam}${char.toleranceZone} ${mod}</text>`,
     );
     // Datum compartments
     parts.push(
-      `<text x="${fcfStartX + 140}" y="${fcfY + 17}" fill="#cbd5e1" font-size="11" font-weight="600">${escapeXml(datums || "Primary")}</text>`,
+      `<text x="${fcfStartX + 140}" y="${fcfY + 17}" fill="${fgSecondary}" font-size="11" font-weight="600">${escapeXml(datums || "Primary")}</text>`,
     );
     // STEP Entity pill
     if (linkedFeat?.stepEntityId !== undefined) {
       const fStepRaw = String(linkedFeat.stepEntityId);
       const fStepTag = fStepRaw.startsWith("#") ? fStepRaw : `#${fStepRaw}`;
       parts.push(
-        `<rect x="${fcfStartX + boxW - 118}" y="${fcfY + 4}" width="48" height="18" rx="4" fill="#0f172a" stroke="#38bdf8" stroke-opacity="0.45"/>`,
+        `<rect x="${fcfStartX + boxW - 118}" y="${fcfY + 4}" width="48" height="18" rx="4" fill="${bg}" stroke="${accentBlue}" stroke-opacity="0.45"/>`,
       );
       parts.push(
-        `<text x="${fcfStartX + boxW - 94}" y="${fcfY + 16}" fill="#38bdf8" font-size="9.5" font-weight="700" text-anchor="middle">STEP ${escapeXml(fStepTag)}</text>`,
+        `<text x="${fcfStartX + boxW - 94}" y="${fcfY + 16}" fill="${accentBlue}" font-size="9.5" font-weight="700" text-anchor="middle">STEP ${escapeXml(fStepTag)}</text>`,
       );
     }
     // Status pill
@@ -503,25 +523,27 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
     const featLabel = linkedFeat ? `${linkedFeat.name} (${char.name})` : char.name;
     const truncatedLabel = featLabel.length > 36 ? `${featLabel.slice(0, 34)}..` : featLabel;
     parts.push(
-      `<text x="${fcfStartX + 8}" y="${fcfY + 42}" fill="#94a3b8" font-size="10">${escapeXml(truncatedLabel)} | ${actText} ${bonusText} ${cpkText}</text>`,
+      `<text x="${fcfStartX + 8}" y="${fcfY + 42}" fill="${fgMuted}" font-size="10">${escapeXml(truncatedLabel)} | ${actText} ${bonusText} ${cpkText}</text>`,
     );
 
     fcfY += 64;
   });
 
   // Legend
-  parts.push(`<rect x="16" y="${height - 42}" width="510" height="28" rx="4" fill="#1e293b" stroke="#334155"/>`);
   parts.push(
-    `<circle cx="32" cy="${height - 28}" r="5" fill="#22c55e"/><text x="44" y="${height - 24}" fill="#cbd5e1" font-size="11">In-Spec (&lt;75% Tol)</text>`,
+    `<rect x="16" y="${height - 42}" width="510" height="28" rx="4" fill="${cardBg}" stroke="${cardBorder}"/>`,
   );
   parts.push(
-    `<circle cx="170" cy="${height - 28}" r="5" fill="#f59e0b"/><text x="182" y="${height - 24}" fill="#cbd5e1" font-size="11">Marginal (75–100%)</text>`,
+    `<circle cx="32" cy="${height - 28}" r="5" fill="#22c55e"/><text x="44" y="${height - 24}" fill="${fgSecondary}" font-size="11">In-Spec (&lt;75% Tol)</text>`,
   );
   parts.push(
-    `<circle cx="315" cy="${height - 28}" r="5" fill="#ef4444"/><text x="327" y="${height - 24}" fill="#cbd5e1" font-size="11">Out-of-Tol (&gt;100%)</text>`,
+    `<circle cx="170" cy="${height - 28}" r="5" fill="#f59e0b"/><text x="182" y="${height - 24}" fill="${fgSecondary}" font-size="11">Marginal (75–100%)</text>`,
   );
   parts.push(
-    `<circle cx="452" cy="${height - 28}" r="4" fill="#38bdf8"/><text x="462" y="${height - 24}" fill="#cbd5e1" font-size="11">CMM Hits</text>`,
+    `<circle cx="315" cy="${height - 28}" r="5" fill="#ef4444"/><text x="327" y="${height - 24}" fill="${fgSecondary}" font-size="11">Out-of-Tol (&gt;100%)</text>`,
+  );
+  parts.push(
+    `<circle cx="452" cy="${height - 28}" r="4" fill="${accentBlue}"/><text x="462" y="${height - 24}" fill="${fgSecondary}" font-size="11">CMM Hits</text>`,
   );
 
   parts.push(`</svg>`);
@@ -531,20 +553,31 @@ export function renderQifMbdHeatmapSvg(doc: QifDocumentLike, spc?: QifSpcSummary
 /**
  * Renders a Statistical Process Control (SPC) capability chart showing Cp / Cpk bars and USL/LSL bounds.
  */
-export function renderQifSpcChartSvg(spc: QifSpcSummaryLike): string {
+export function renderQifSpcChartSvg(spc: QifSpcSummaryLike, options?: { theme?: "dark" | "light" }): string {
+  const isLight = options?.theme === "light";
+  const bg = isLight ? "#ffffff" : "#0f172a";
+  const cardBg = isLight ? "#f8fafc" : "#1e293b";
+  const cardBorder = isLight ? "#cbd5e1" : "#334155";
+  const fgPrimary = isLight ? "#0f172a" : "#f8fafc";
+  const fgSecondary = isLight ? "#334155" : "#cbd5e1";
+  const fgMuted = isLight ? "#475569" : "#64748b";
+  const accentBlue = isLight ? "#0284c7" : "#38bdf8";
   const width = 880;
   const height = 340;
   const parts: string[] = [];
 
   parts.push(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="background:#0f172a;font-family:'Inter','Segoe UI',sans-serif;">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" style="background:${bg};font-family:'Inter','Segoe UI',sans-serif;">`,
   );
-  parts.push(`<rect x="0" y="0" width="${width}" height="38" fill="#1e293b"/>`);
+  parts.push(`<rect x="0" y="0" width="${width}" height="38" fill="${cardBg}"/>`);
+  if (isLight) {
+    parts.push(`<line x1="0" y1="38" x2="${width}" y2="38" stroke="${cardBorder}" stroke-width="1"/>`);
+  }
   parts.push(
-    `<text x="16" y="24" fill="#f8fafc" font-size="13" font-weight="600">QIF Statistical Process Control (SPC) Capability — Cp / Cpk &amp; TUR Benchmark</text>`,
+    `<text x="16" y="24" fill="${fgPrimary}" font-size="13" font-weight="600">QIF Statistical Process Control (SPC) Capability — Cp / Cpk &amp; TUR Benchmark</text>`,
   );
   parts.push(
-    `<text x="${width - 16}" y="24" fill="#38bdf8" font-size="12" font-weight="600" text-anchor="end">Overall Pass Rate: ${(spc.overallPassRate * 100).toFixed(1)}% | Min Cpk: ${spc.minCpk.toFixed(2)}</text>`,
+    `<text x="${width - 16}" y="24" fill="${accentBlue}" font-size="12" font-weight="600" text-anchor="end">Overall Pass Rate: ${(spc.overallPassRate * 100).toFixed(1)}% | Min Cpk: ${spc.minCpk.toFixed(2)}</text>`,
   );
 
   const chartX = 70;
@@ -560,7 +593,7 @@ export function renderQifSpcChartSvg(spc: QifSpcSummaryLike): string {
   };
 
   parts.push(
-    `<rect x="${chartX}" y="${chartY}" width="${chartW}" height="${chartH}" fill="#1e293b" fill-opacity="0.4" stroke="#334155"/>`,
+    `<rect x="${chartX}" y="${chartY}" width="${chartW}" height="${chartH}" fill="${cardBg}" fill-opacity="${isLight ? "0.7" : "0.4"}" stroke="${cardBorder}"/>`,
   );
 
   const y100 = yForCpk(1.0);
@@ -568,12 +601,14 @@ export function renderQifSpcChartSvg(spc: QifSpcSummaryLike): string {
   parts.push(
     `<line x1="${chartX}" y1="${y100}" x2="${chartX + chartW}" y2="${y100}" stroke="#ef4444" stroke-dasharray="4,4"/>`,
   );
-  parts.push(`<text x="${chartX - 8}" y="${y100 + 4}" fill="#f87171" font-size="10" text-anchor="end">1.00</text>`);
+  parts.push(
+    `<text x="${chartX - 8}" y="${y100 + 4}" fill="${isLight ? "#dc2626" : "#f87171"}" font-size="10" text-anchor="end">1.00</text>`,
+  );
   parts.push(
     `<line x1="${chartX}" y1="${y133}" x2="${chartX + chartW}" y2="${y133}" stroke="#22c55e" stroke-dasharray="4,4"/>`,
   );
   parts.push(
-    `<text x="${chartX - 8}" y="${y133 + 4}" fill="#4ade80" font-size="10" text-anchor="end">1.33 (6σ)</text>`,
+    `<text x="${chartX - 8}" y="${y133 + 4}" fill="${isLight ? "#16a34a" : "#4ade80"}" font-size="10" text-anchor="end">1.33 (6σ)</text>`,
   );
 
   const rawMetrics = Array.isArray(spc.metrics)
@@ -595,13 +630,13 @@ export function renderQifSpcChartSvg(spc: QifSpcSummaryLike): string {
       `<rect x="${bx}" y="${barTop}" width="${bw}" height="${barH}" rx="3" fill="${color}" fill-opacity="0.85"/>`,
     );
     parts.push(
-      `<text x="${bx + bw / 2}" y="${barTop - 6}" fill="#f8fafc" font-size="11" font-weight="600" text-anchor="middle">${m.cpk.toFixed(2)}</text>`,
+      `<text x="${bx + bw / 2}" y="${barTop - 6}" fill="${fgPrimary}" font-size="11" font-weight="600" text-anchor="middle">${m.cpk.toFixed(2)}</text>`,
     );
     parts.push(
-      `<text x="${bx + bw / 2}" y="${chartY + chartH + 18}" fill="#cbd5e1" font-size="10.5" text-anchor="middle">${escapeXml(m.characteristicName.slice(0, 14))}</text>`,
+      `<text x="${bx + bw / 2}" y="${chartY + chartH + 18}" fill="${fgSecondary}" font-size="10.5" text-anchor="middle">${escapeXml(m.characteristicName.slice(0, 14))}</text>`,
     );
     parts.push(
-      `<text x="${bx + bw / 2}" y="${chartY + chartH + 32}" fill="#64748b" font-size="9.5" text-anchor="middle">TUR: ${m.tur !== undefined ? m.tur.toFixed(1) + ":1" : "N/A"}</text>`,
+      `<text x="${bx + bw / 2}" y="${chartY + chartH + 32}" fill="${fgMuted}" font-size="9.5" text-anchor="middle">TUR: ${m.tur !== undefined ? m.tur.toFixed(1) + ":1" : "N/A"}</text>`,
     );
   });
 
@@ -615,6 +650,7 @@ export interface Qif3dIsometricOptions {
   showAnnotations?: boolean | undefined;
   showProbes?: boolean | undefined;
   whiskerScale?: number | undefined;
+  theme?: "dark" | "light" | undefined;
 }
 
 /**
@@ -626,6 +662,7 @@ export interface Qif3dIsometricOptions {
  * in QifViewer, ensuring seamless transition between thumbnail and interactive 3D scene.
  */
 export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsometricOptions = {}): string {
+  const isLight = options.theme === "light";
   const width = 800;
   const height = 450;
   const showAnnotations = options.showAnnotations ?? true;
@@ -924,11 +961,11 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
 
   renderedElements.push(`<!-- 3D Datum Reference Frame Origin Triad -->
     <line x1="${originSc[0]}" y1="${originSc[1]}" x2="${xSc[0]}" y2="${xSc[1]}" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round"/>
-    <text x="${xSc[0] + 6}" y="${xSc[1] + 3}" fill="#f87171" font-size="10" font-weight="700" font-family="'JetBrains Mono', monospace">X</text>
+    <text x="${xSc[0] + 6}" y="${xSc[1] + 3}" fill="${isLight ? "#dc2626" : "#f87171"}" font-size="10" font-weight="700" font-family="'JetBrains Mono', monospace">X</text>
     <line x1="${originSc[0]}" y1="${originSc[1]}" x2="${ySc[0]}" y2="${ySc[1]}" stroke="#22c55e" stroke-width="2.2" stroke-linecap="round"/>
-    <text x="${ySc[0] - 12}" y="${ySc[1] + 5}" fill="#4ade80" font-size="10" font-weight="700" font-family="'JetBrains Mono', monospace">Y</text>
+    <text x="${ySc[0] - 12}" y="${ySc[1] + 5}" fill="${isLight ? "#16a34a" : "#4ade80"}" font-size="10" font-weight="700" font-family="'JetBrains Mono', monospace">Y</text>
     <line x1="${originSc[0]}" y1="${originSc[1]}" x2="${zSc[0]}" y2="${zSc[1]}" stroke="#3b82f6" stroke-width="2.2" stroke-linecap="round"/>
-    <text x="${zSc[0]}" y="${zSc[1] - 6}" fill="#60a5fa" font-size="10" font-weight="700" font-family="'JetBrains Mono', monospace" text-anchor="middle">Z</text>`);
+    <text x="${zSc[0]}" y="${zSc[1] - 6}" fill="${isLight ? "#2563eb" : "#60a5fa"}" font-size="10" font-weight="700" font-family="'JetBrains Mono', monospace" text-anchor="middle">Z</text>`);
 
   // Map characteristics by ID & Feature
   const charById = new Map<string, QifCharacteristicLike>();
@@ -988,7 +1025,7 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
 
         // 3D Sphere Highlight
         probeElements.push(
-          `<circle cx="${scPt[0]}" cy="${scPt[1]}" r="4" fill="${statusColor}" stroke="#0f172a" stroke-width="1.2"/>`,
+          `<circle cx="${scPt[0]}" cy="${scPt[1]}" r="4" fill="${statusColor}" stroke="${isLight ? "#ffffff" : "#0f172a"}" stroke-width="1.2"/>`,
         );
 
         // Deviation whisker vector
@@ -1000,7 +1037,7 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
             pPos[2] + pDev[2] * whiskerScale,
           ];
           const scTip = projectScreen(tipPos);
-          const whiskerColor = pStatus === "FAIL" ? "#ef4444" : "#38bdf8";
+          const whiskerColor = pStatus === "FAIL" ? "#ef4444" : isLight ? "#0284c7" : "#38bdf8";
           probeElements.push(
             `<line x1="${scPt[0]}" y1="${scPt[1]}" x2="${scTip[0]}" y2="${scTip[1]}" stroke="${whiskerColor}" stroke-width="1.4" stroke-dasharray="2,2"/>`,
             `<circle cx="${scTip[0]}" cy="${scTip[1]}" r="2" fill="${whiskerColor}"/>`,
@@ -1044,7 +1081,7 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
       const symbol = getGdtSymbol(char.gdtType);
       const acts = actualsByChar.get(char.id) ?? [];
       const hasFail = acts.some((a) => a.status === "FAIL");
-      const statusColor = hasFail ? "#ef4444" : "#38bdf8";
+      const statusColor = hasFail ? "#ef4444" : isLight ? "#0284c7" : "#38bdf8";
 
       // Leader line
       fcfElements.push(
@@ -1064,20 +1101,20 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
       let curX = badgeX;
       fcfElements.push(
         `<g transform="translate(${badgeX}, ${badgeY})">`,
-        `<rect x="0" y="0" width="${totalWidth}" height="${frameHeight}" rx="2" fill="rgba(15, 23, 42, 0.94)" stroke="${statusColor}" stroke-width="1.4"/>`,
+        `<rect x="0" y="0" width="${totalWidth}" height="${frameHeight}" rx="2" fill="${isLight ? "rgba(255, 255, 255, 0.96)" : "rgba(15, 23, 42, 0.94)"}" stroke="${statusColor}" stroke-width="1.4"/>`,
       );
 
       // Symbol
       fcfElements.push(
-        `<rect x="0" y="0" width="${symWidth}" height="${frameHeight}" fill="rgba(56, 189, 248, 0.12)" stroke="${statusColor}" stroke-width="1"/>`,
-        `<text x="${symWidth / 2}" y="15" fill="#38bdf8" font-size="12" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">${symbol}</text>`,
+        `<rect x="0" y="0" width="${symWidth}" height="${frameHeight}" fill="${isLight ? "rgba(2, 132, 199, 0.1)" : "rgba(56, 189, 248, 0.12)"}" stroke="${statusColor}" stroke-width="1"/>`,
+        `<text x="${symWidth / 2}" y="15" fill="${isLight ? "#0284c7" : "#38bdf8"}" font-size="12" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">${symbol}</text>`,
       );
       curX = symWidth;
 
       // Tolerance
       fcfElements.push(
         `<line x1="${curX}" y1="0" x2="${curX}" y2="${frameHeight}" stroke="${statusColor}" stroke-width="1"/>`,
-        `<text x="${curX + tolWidth / 2}" y="15" fill="#f8fafc" font-size="10.5" font-weight="600" text-anchor="middle" font-family="'JetBrains Mono', monospace">${escapeXml(tolStr)}</text>`,
+        `<text x="${curX + tolWidth / 2}" y="15" fill="${isLight ? "#0f172a" : "#f8fafc"}" font-size="10.5" font-weight="600" text-anchor="middle" font-family="'JetBrains Mono', monospace">${escapeXml(tolStr)}</text>`,
       );
       curX += tolWidth;
 
@@ -1087,7 +1124,7 @@ export function renderQif3dIsometricSvg(doc: QifDocumentLike, options: Qif3dIsom
         const modStr = getMaterialModifierSymbol(d.materialCondition);
         fcfElements.push(
           `<line x1="${curX}" y1="0" x2="${curX}" y2="${frameHeight}" stroke="${statusColor}" stroke-width="1"/>`,
-          `<text x="${curX + dw / 2}" y="15" fill="#e2e8f0" font-size="10.5" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">${escapeXml(d.datumLabel)}${modStr}</text>`,
+          `<text x="${curX + dw / 2}" y="15" fill="${isLight ? "#334155" : "#e2e8f0"}" font-size="10.5" font-weight="700" text-anchor="middle" font-family="'JetBrains Mono', monospace">${escapeXml(d.datumLabel)}${modStr}</text>`,
         );
         curX += dw;
       });

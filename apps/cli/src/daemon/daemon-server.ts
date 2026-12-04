@@ -37,7 +37,7 @@ function executeSerialized<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 // Pre-warm the WASM parser into memory
 try {

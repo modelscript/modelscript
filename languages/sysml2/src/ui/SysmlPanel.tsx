@@ -67,7 +67,37 @@ function renderSysmlOverviewSvg(
       };
 
   const reqNodes = requirements.slice(0, 24);
-  const elNodes = elements.filter((e) => e.kind !== "package").slice(0, 24);
+  const priorityKinds = new Set([
+    "part def",
+    "verification def",
+    "state def",
+    "action def",
+    "port def",
+    "requirement def",
+  ]);
+  const referencedNames = new Set<string>();
+  for (const r of reqNodes) {
+    for (const ref of [...r.satisfiedBy, ...r.verifiedBy]) {
+      referencedNames.add(ref);
+      const shortRef = ref.split(/[.:]+/).pop();
+      if (shortRef) referencedNames.add(shortRef);
+    }
+  }
+  const elPriority = (el: SysmlElementRow): number => {
+    const isRef = referencedNames.has(el.name);
+    const isDef = priorityKinds.has(el.kind);
+    if (isRef && isDef) return 0;
+    if (isRef) return 1;
+    if (isDef) return 2;
+    if (el.kind === "part" || el.kind === "verification" || el.kind === "state" || el.kind === "action") return 3;
+    return 4;
+  };
+  const elNodes = elements
+    .filter((e) => e.kind !== "package")
+    .map((el, idx) => ({ el, idx }))
+    .sort((a, b) => elPriority(a.el) - elPriority(b.el) || a.idx - b.idx)
+    .slice(0, 24)
+    .map((item) => item.el);
   if (reqNodes.length === 0 && elNodes.length === 0) return "";
 
   const boxW = 196;
@@ -87,6 +117,7 @@ function renderSysmlOverviewSvg(
   const totalH = Math.max(320, pad * 2 + reqSectionH + Math.max(1, elRows) * (boxH + 22));
 
   const posMap = new Map<string, { x: number; y: number }>();
+  const elKeyByName = new Map<string, string>();
   let nodesSvg = "";
   let edgesSvg = "";
 
@@ -95,8 +126,8 @@ function renderSysmlOverviewSvg(
     const row = Math.floor(idx / 4);
     const x = pad + col * (boxW + gapX);
     const y = pad + row * (boxH + 22);
-    posMap.set(r.name, { x, y });
-    posMap.set(r.id, { x, y });
+    const reqKey = `req:${r.id}:${r.name}:${r.line ?? idx}`;
+    posMap.set(reqKey, { x, y });
     const shortName = r.name.length > 22 ? `${r.name.slice(0, 21)}…` : r.name;
     const shortDoc = (r.doc || r.id).slice(0, 28);
     nodesSvg += `<g data-entity-id="req_${escapeXml(r.id)}" data-entity-kind="requirement" data-line="${r.line}" style="cursor:pointer;">
@@ -112,10 +143,14 @@ function renderSysmlOverviewSvg(
     const row = Math.floor(idx / 4);
     const x = pad + col * (boxW + gapX);
     const y = pad + reqSectionH + row * (boxH + 22);
-    posMap.set(el.name, { x, y });
+    const elKey = `${el.kind}:${el.name}:${el.line ?? idx}`;
+    posMap.set(elKey, { x, y });
+    if (!elKeyByName.has(el.name) || priorityKinds.has(el.kind)) {
+      elKeyByName.set(el.name, elKey);
+    }
     const shortName = el.name.length > 22 ? `${el.name.slice(0, 21)}…` : el.name;
     const sub = el.type ? `: ${el.type.slice(0, 22)}` : `Line ${el.line}`;
-    nodesSvg += `<g data-entity-id="el_${escapeXml(el.name)}" data-entity-kind="${escapeXml(el.kind)}" data-line="${el.line}" style="cursor:pointer;">
+    nodesSvg += `<g data-entity-id="el_${escapeXml(elKey)}" data-entity-kind="${escapeXml(el.kind)}" data-line="${el.line}" style="cursor:pointer;">
       <rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="6" fill="${pal.cardBg}" stroke="${pal.partStroke}" stroke-width="1.5" />
       <text x="${x + boxW / 2}" y="${y + 15}" text-anchor="middle" fill="${pal.partStroke}" font-family="Inter,system-ui,sans-serif" font-size="9" font-weight="600">«${escapeXml(el.kind)}»</text>
       <text x="${x + boxW / 2}" y="${y + 30}" text-anchor="middle" fill="${pal.fg}" font-family="Inter,system-ui,sans-serif" font-size="11" font-weight="700">${escapeXml(shortName)}</text>
@@ -124,12 +159,13 @@ function renderSysmlOverviewSvg(
   });
 
   // Draw satisfy & verify traceability arrows
-  for (const r of reqNodes) {
-    const reqPos = posMap.get(r.name) ?? posMap.get(r.id);
-    if (!reqPos) continue;
+  reqNodes.forEach((r, idx) => {
+    const reqPos = posMap.get(`req:${r.id}:${r.name}:${r.line ?? idx}`);
+    if (!reqPos) return;
     for (const sat of r.satisfiedBy) {
-      const targetName = sat.split(".").pop() ?? sat;
-      const elPos = posMap.get(sat) ?? posMap.get(targetName);
+      const targetName = sat.split(/[.:]+/).pop() ?? sat;
+      const elKey = elKeyByName.get(sat) ?? elKeyByName.get(targetName);
+      const elPos = elKey ? posMap.get(elKey) : undefined;
       if (!elPos) continue;
       const x1 = elPos.x + boxW / 2;
       const y1 = elPos.y;
@@ -139,8 +175,9 @@ function renderSysmlOverviewSvg(
       edgesSvg += `<path d="M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}" fill="none" stroke="${pal.satStroke}" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#sysml-sat)" />\n`;
     }
     for (const ver of r.verifiedBy) {
-      const targetName = ver.split(".").pop() ?? ver;
-      const elPos = posMap.get(ver) ?? posMap.get(targetName);
+      const targetName = ver.split(/[.:]+/).pop() ?? ver;
+      const elKey = elKeyByName.get(ver) ?? elKeyByName.get(targetName);
+      const elPos = elKey ? posMap.get(elKey) : undefined;
       if (!elPos) continue;
       const x1 = elPos.x + boxW / 2 + 12;
       const y1 = elPos.y;
@@ -149,7 +186,7 @@ function renderSysmlOverviewSvg(
       const midY = (y1 + y2) / 2;
       edgesSvg += `<path d="M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}" fill="none" stroke="${pal.verStroke}" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#sysml-ver)" />\n`;
     }
-  }
+  });
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" width="100%" height="100%" style="background:${pal.bg};">
   <defs>

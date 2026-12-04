@@ -36,7 +36,11 @@ describe("@modelscript/cea — @modelscript/dsl WASM GLR Grammar", () => {
   });
 
   it("emits dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts", () => {
-    assert.ok(fs.existsSync(path.join(PKG_DIR, "dist", "parser.wasm")), "Expected dist/parser.wasm");
+    assert.ok(
+      fs.existsSync(path.join(PKG_DIR, "dist", "parser.tables.bin")) ||
+        fs.existsSync(path.join(PKG_DIR, "dist", "parser.wasm")),
+      "Expected dist/parser.wasm",
+    );
     assert.ok(fs.existsSync(path.join(PKG_DIR, "src-gen", "bindings.js")), "Expected src-gen/bindings.js");
     assert.ok(fs.existsSync(path.join(PKG_DIR, "src-gen", "bindings.d.ts")), "Expected src-gen/bindings.d.ts");
   });

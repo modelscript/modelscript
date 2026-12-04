@@ -18,7 +18,7 @@ import {
 } from "vscode-languageserver";
 
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { createDiagramDispatch } from "./diagramApi.js";
+import type { createDiagramDispatch } from "./diagram/domain-diagram-dispatch.js";
 
 import type { Tree as ParsedCstTree, SyntaxNode } from "@modelscript/dsl/utils";
 import type { ModelScriptLspSettings, SharedCompilerContextLike } from "./lsp-context.js";
@@ -26,21 +26,14 @@ import type { ModelScriptLspSettings, SharedCompilerContextLike } from "./lsp-co
 import { initBltWasm, type WorkspaceParser } from "@modelscript/runtime";
 import { LineIndex } from "./utils/line-index.js";
 
-import { ArenaScriptInterpreter } from "@modelscript/modelica/arena-script-interpreter";
+import type { ArenaScriptInterpreter } from "@modelscript/modelica/arena-script-interpreter";
 import * as modelicaDiagramOps from "@modelscript/modelica/diagram";
-import * as sysml2DiagramOps from "@modelscript/sysml2/diagram";
-import { buildSysML2DiagramData } from "@modelscript/sysml2/factory";
 
-import { FIELD_NAMES as csvFieldNames, SYNTAX_NAMES as csvSyntaxNames } from "@modelscript/csv/parser";
-import { FIELD_NAMES as lasFieldNames, SYNTAX_NAMES as lasSyntaxNames } from "@modelscript/las/parser";
 import { FIELD_NAMES as modelicaFieldNames, SYNTAX_NAMES as modelicaSyntaxNames } from "@modelscript/modelica/parser";
-import { FIELD_NAMES as owl2FieldNames, SYNTAX_NAMES as owl2SyntaxNames } from "@modelscript/owl2/parser";
-import { FIELD_NAMES as scadFieldNames, SYNTAX_NAMES as scadSyntaxNames } from "@modelscript/scad/parser";
-import { FIELD_NAMES as stepFieldNames, SYNTAX_NAMES as stepSyntaxNames } from "@modelscript/step/parser";
-import { FIELD_NAMES as sysml2FieldNames, SYNTAX_NAMES as sysml2SyntaxNames } from "@modelscript/sysml2/parser";
 import { legend } from "./providers/semanticTokensProvider.js";
-import { ensureLazyLanguagePluginLoaded, registerCoreLanguagePlugins } from "./registry/core-plugins.js";
 import { globalLanguageRegistry } from "./registry/LanguageRegistry.js";
+import { ensureLazyLanguagePluginLoaded } from "./registry/lazy-clusters.js";
+import { registerModelicaCorePlugin } from "./registry/modelica-core-plugin.js";
 import { registerAllLspEndpoints, registerAllLspProviders } from "./router.js";
 import { DiagramService } from "./services/diagram-service.js";
 import { ParserService } from "./services/parser-service.js";
@@ -136,12 +129,6 @@ parserService.sharedFs = sharedFs;
 parserService.registryUrl = registryUrl;
 parserService.registerSyntaxTables({
   modelica: { syntaxNames: modelicaSyntaxNames, fieldNames: modelicaFieldNames },
-  sysml2: { syntaxNames: sysml2SyntaxNames, fieldNames: sysml2FieldNames },
-  step: { syntaxNames: stepSyntaxNames, fieldNames: stepFieldNames },
-  owl2: { syntaxNames: owl2SyntaxNames, fieldNames: owl2FieldNames },
-  csv: { syntaxNames: csvSyntaxNames, fieldNames: csvFieldNames },
-  las: { syntaxNames: lasSyntaxNames, fieldNames: lasFieldNames },
-  scad: { syntaxNames: scadSyntaxNames, fieldNames: scadFieldNames },
 });
 const validationService = new ValidationService(connection, documentManager, workspaceManager, parserService);
 parserService.setValidationService(validationService);
@@ -159,15 +146,33 @@ const diagramService = new DiagramService(
   parserService,
   {
     modelicaDiagramOps,
-    sysml2DiagramOps: { ...sysml2DiagramOps, buildSysML2DiagramData },
   },
 );
-// Register core language plugins eagerly; non-core domain & heritage plugins are lazy-loaded on demand
-registerCoreLanguagePlugins({
+// Register Modelica plugin eagerly; remaining core, domain, and heritage plugins are lazy-loaded on demand
+registerModelicaCorePlugin({
   workspaceManager,
   parserService,
   connection,
 });
+
+let bltWasmInitPromise: Promise<void> | null = null;
+function ensureBltWasmInitialized(): Promise<void> {
+  if (!bltWasmInitPromise) {
+    const base = parserService.serverDistBase || externalGlobalBridge.serverDistBase || "";
+    bltWasmInitPromise = (async () => {
+      try {
+        await initBltWasm(base ? `${base}/modelscript-core.wasm` : undefined);
+      } catch {
+        try {
+          await initBltWasm(base ? `${base}/release.wasm` : undefined);
+        } catch (bltErr) {
+          connection.console.warn(`[blt] initBltWasm warning/deferred: ${bltErr}`);
+        }
+      }
+    })();
+  }
+  return bltWasmInitPromise;
+}
 
 /* Resolve a modification/annotation path element to its named element */
 
@@ -193,11 +198,9 @@ connection.onInitialize(async (params): Promise<InitializeResult> => {
   parserService.serverDistBase = serverDistBase;
   externalGlobalBridge.serverDistBase = serverDistBase;
 
-  try {
-    await initBltWasm(`${serverDistBase}/release.wasm`);
-    connection.console.info(`[blt] BLT wasm initialized from ${serverDistBase}/release.wasm`);
-  } catch (bltErr) {
-    connection.console.warn(`[blt] initBltWasm warning/deferred: ${bltErr}`);
+  const maxCachedRaw = params.initializationOptions?.maxCachedLanguages;
+  if (typeof maxCachedRaw === "number" && Number.isFinite(maxCachedRaw) && maxCachedRaw > 0) {
+    parserService.setMaxCachedLanguages?.(Math.floor(maxCachedRaw));
   }
 
   // Read the registry URL from client settings (sent via initializationOptions)
@@ -215,7 +218,7 @@ connection.onInitialize(async (params): Promise<InitializeResult> => {
   parserService.disableRemoteLookups = disableRemoteLookups;
 
   const registerBuiltinLanguages = () => {
-    registerCoreLanguagePlugins({
+    registerModelicaCorePlugin({
       workspaceManager,
       parserService,
       connection,
@@ -826,8 +829,6 @@ export interface FlatSemanticEdit {
 export { cadComponentsCache, documents, flattenArenaFromInstance, sharedContext, simpleHash };
 
 // --- Zero-Copy WebGPU Visualization Pipeline ---
-import { WebGPUSimulationRunner } from "@modelscript/simulate";
-
 if (typeof self !== "undefined") {
   self.addEventListener("message", async (e: MessageEvent) => {
     if (e.data && e.data.type === "START_ZERO_COPY") {
@@ -835,6 +836,7 @@ if (typeof self !== "undefined") {
       connection.console.info(`[ZeroCopy] Initializing OffscreenCanvas WebGPU pipeline for ${uri}`);
 
       try {
+        await ensureBltWasmInitialized();
         let instances = workspaceManager.documentInstances.get(uri);
         if (!instances || instances.length === 0) {
           throw new Error("No class instances found for this document.");
@@ -850,7 +852,7 @@ if (typeof self !== "undefined") {
 
         const arena = flattenArenaFromInstance(classInstance, docContext);
         const { performBltTransformationArena } = await import("@modelscript/runtime");
-        const { serializeArenaForGPU } = await import("@modelscript/simulate");
+        const { serializeArenaForGPU, WebGPUSimulationRunner } = await import("@modelscript/simulate");
         const stateVars = new Set<number>();
         const bltResult = performBltTransformationArena(arena, stateVars, new Set<number>());
         const buffers = serializeArenaForGPU(arena, bltResult, stateVars);

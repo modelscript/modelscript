@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { parseCsvMeasurements } from "@modelscript/csv/csv-parser";
-import { generateRomWasmSource } from "@modelscript/exchange/fmu";
+import type { parseCsvMeasurements as ParseCsvMeasurementsFn } from "@modelscript/csv/csv-parser";
 import { checkStructuralDaeSingularity, extractModelicaCosimGraph } from "@modelscript/modelica";
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import {
@@ -15,20 +14,12 @@ import {
   SemanticTheoryCoordinator,
   Variability,
 } from "@modelscript/runtime";
-import {
-  ArenaSimulator,
-  B2BEquivalenceVerifier,
-  buildArenaSurrogate,
-  runMonteCarloArena,
-  simulateArena,
-  simulateArenaAsync,
-  UnifiedVerifier,
-  type ArenaDoEInputRange,
-  type UnifiedVerificationOptions,
-  type UnifiedVerificationReport,
+import type {
+  ArenaDoEInputRange,
+  simulateArenaAsync as SimulateArenaAsyncFn,
+  UnifiedVerificationOptions,
+  UnifiedVerificationReport,
 } from "@modelscript/simulate";
-import { ModelicaCalibrator, ModelicaOptimizer } from "@modelscript/simulate/optimizer";
-import { extractSysML2Constraints, mapConstraintsToOptimizer } from "@modelscript/sysml2";
 import * as fs from "node:fs";
 import { createRequire } from "node:module";
 import * as path from "node:path";
@@ -137,7 +128,7 @@ function parseCosimModelicaTree(context: LspContext, uri: string, text: string):
     if (!cosimMoParserInstance) {
       const { createWasmParserSync } = lspRequire("@modelscript/dsl");
       const { SYNTAX_NAMES } = lspRequire("@modelscript/modelica/parser");
-      const wasmPath = lspRequire.resolve("@modelscript/modelica/parser.wasm");
+      const wasmPath = lspRequire.resolve("@modelscript/modelica/parser.tables.bin");
       cosimMoParserInstance = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES }).parser as CstParserLike;
     }
     return cosimMoParserInstance?.parse(text) ?? null;
@@ -332,6 +323,10 @@ export function registerAnalysisEndpoints(context: LspContext) {
           `[trainSurrogate] Running DoE (${params.strategy ?? "latin-hypercube"}, ${params.numSamples ?? 50} samples)...`,
         );
 
+        const [{ buildArenaSurrogate }, { generateRomWasmSource }] = await Promise.all([
+          import("@modelscript/simulate"),
+          import("@modelscript/exchange/fmu"),
+        ]);
         const surrogateResult = buildArenaSurrogate(
           arena,
           {
@@ -529,6 +524,9 @@ export function registerAnalysisEndpoints(context: LspContext) {
           const doc = context.documents.get(constraintsUri);
           if (doc) await context.validationService.validateTextDocument(doc);
 
+          const [{ extractSysML2Constraints, mapConstraintsToOptimizer }] = await Promise.all([
+            import("@modelscript/sysml2"),
+          ]);
           const sysmlDb = qe.toQueryDB();
           const rawConstraints = extractSysML2Constraints(sysmlDb, params.sysmlFilter ?? pExt.constraintsFilter);
           const rawVarMap = params.sysmlVariableMap ?? pExt.variableMap;
@@ -544,6 +542,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
         }
       }
 
+      const { ModelicaOptimizer } = await import("@modelscript/simulate/optimizer");
       const optimizer = new ModelicaOptimizer(arena, {
         objective: params.objective ?? "u^2",
         controls: finalControls,
@@ -1056,8 +1055,9 @@ export function registerAnalysisEndpoints(context: LspContext) {
             options.b2b),
         );
         let report: UnifiedVerificationReport & { tradeStudy?: unknown };
+        const { simulateArenaAsync, UnifiedVerifier } = await import("@modelscript/simulate");
         try {
-          let simResult: Awaited<ReturnType<typeof simulateArenaAsync>> | undefined = undefined;
+          let simResult: Awaited<ReturnType<typeof SimulateArenaAsyncFn>> | undefined = undefined;
           const needsSim = Boolean(options.all || options.trajectories === true || options.b2b);
           if (arena && needsSim) {
             try {
@@ -1611,6 +1611,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
         const stopTime = exp?.stopTime ?? 10;
         const step = params.fixedStepDt ?? exp?.interval ?? (stopTime - startTime) / 1000;
 
+        const { B2BEquivalenceVerifier, simulateArenaAsync, UnifiedVerifier } = await import("@modelscript/simulate");
         const milResult = await simulateArenaAsync(arena, {
           startTime,
           stopTime,
@@ -1792,7 +1793,8 @@ export function registerAnalysisEndpoints(context: LspContext) {
             }
           }
         } else if (params.csvData) {
-          const csvOptions: NonNullable<Parameters<typeof parseCsvMeasurements>[1]> = { skipNaN: true };
+          const { parseCsvMeasurements } = await import("@modelscript/csv/csv-parser");
+          const csvOptions: NonNullable<Parameters<typeof ParseCsvMeasurementsFn>[1]> = { skipNaN: true };
           if (params.timeColumn) csvOptions.timeColumn = params.timeColumn;
           if (params.columnMapping) csvOptions.columnMapping = new Map(Object.entries(params.columnMapping));
 
@@ -1814,6 +1816,11 @@ export function registerAnalysisEndpoints(context: LspContext) {
             parameterBounds.set(key, bounds);
           }
         }
+
+        const [{ ArenaSimulator }, { ModelicaCalibrator }] = await Promise.all([
+          import("@modelscript/simulate"),
+          import("@modelscript/simulate/optimizer"),
+        ]);
 
         // Initialize Simulator
         const simulator = new ArenaSimulator(arena);
@@ -1965,6 +1972,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
           return { name: p.name, distribution };
         });
 
+        const { runMonteCarloArena, simulateArena } = await import("@modelscript/simulate");
         const mcResult = runMonteCarloArena(arena, randomVars, {
           numSamples: params.numSamples ?? 200,
           ...(params.seed != null ? { seed: params.seed } : {}),
@@ -2234,6 +2242,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
           objective: "u^2",
         };
 
+        const { ModelicaOptimizer } = await import("@modelscript/simulate/optimizer");
         const optimizer = new ModelicaOptimizer(arena, problem);
         const result = optimizer.solve();
 
@@ -2336,6 +2345,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
       // Parse CSV
       let csv;
       try {
+        const { parseCsvMeasurements } = await import("@modelscript/csv/csv-parser");
         csv = parseCsvMeasurements(params.csvData, {
           timeColumn: params.timeColumn,
           columnMapping: params.columnMapping ? new Map(Object.entries(params.columnMapping)) : undefined,
@@ -2354,6 +2364,10 @@ export function registerAnalysisEndpoints(context: LspContext) {
       try {
         const arena = resolved.arena;
 
+        const [{ ArenaSimulator }, { ModelicaCalibrator }] = await Promise.all([
+          import("@modelscript/simulate"),
+          import("@modelscript/simulate/optimizer"),
+        ]);
         const simulator = new ArenaSimulator(arena);
 
         // Determine parameters to calibrate
@@ -2549,6 +2563,7 @@ export function registerAnalysisEndpoints(context: LspContext) {
             const stop = timeData[timeData.length - 1] ?? 10;
             const step = (stop - start) / Math.max(timeData.length - 1, 1);
 
+            const { simulateArena } = await import("@modelscript/simulate");
             const result = simulateArena(arena, {
               startTime: start,
               stopTime: stop,

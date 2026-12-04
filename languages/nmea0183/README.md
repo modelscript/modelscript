@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/nmea0183
 
 **Maturity:** Beta · **Extensions:** `.nmea`, `.nme`, `.gps`, `.log` · **Docs:** [modelscript.org/languages/nmea0183](https://modelscript.org/languages/nmea0183)

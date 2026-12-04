@@ -10,7 +10,7 @@
 
 import type { DynamicBindingConfig } from "@modelscript/cad";
 import { CheckIcon, PlayIcon, PlusIcon, SyncIcon, TrashIcon } from "@primer/octicons-react";
-import { Button, Dialog, IconButton, Select, TextInput } from "@primer/react";
+import { ActionList, ActionMenu, Button, Dialog, IconButton, TextInput } from "@primer/react";
 import { useEffect, useState } from "react";
 import { type CadComponent, formatCadAssetLabel } from "./CadViewer";
 import type { AnimationController } from "./animation-controller";
@@ -278,86 +278,132 @@ export function CadBindingPickerModal({
                 >
                   {/* Property Selector */}
                   <div style={{ width: "200px" }}>
-                    <Select
-                      size="small"
-                      aria-label="Target 3D Property"
-                      value={
-                        b.property === "rotation" && b.format === "matrix3x3"
-                          ? "rotation:matrix3x3"
-                          : `${b.property}:${b.index ?? 0}`
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val === "rotation:matrix3x3") {
-                          handleUpdateBinding(idx, { property: "rotation", format: "matrix3x3", index: undefined });
-                        } else {
-                          const [prop, indexStr] = val.split(":");
-                          const indexNum = parseInt(indexStr || "0", 10);
-                          const opt = PROPERTY_OPTIONS.find(
-                            (p) => p.property === prop && (p.index ?? 0) === (isNaN(indexNum) ? 0 : indexNum),
-                          );
-                          handleUpdateBinding(idx, {
-                            property: prop as DynamicBindingConfig["property"],
-                            index: opt?.index ?? 0,
-                            format: opt?.format as DynamicBindingConfig["format"],
-                            unit: opt?.defaultUnit,
-                          });
-                        }
-                      }}
-                      style={{ width: "100%", fontSize: "12px" }}
-                    >
-                      {PROPERTY_OPTIONS.map((opt, oIdx) => (
-                        <Select.Option
-                          key={oIdx}
-                          value={
-                            opt.property === "rotation" && opt.format === "matrix3x3"
-                              ? "rotation:matrix3x3"
-                              : `${opt.property}:${opt.index ?? 0}`
-                          }
-                        >
-                          {opt.label}
-                        </Select.Option>
-                      ))}
-                    </Select>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Target 3D Property"
+                        style={{ width: "100%", justifyContent: "space-between", fontSize: "12px" }}
+                      >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {PROPERTY_OPTIONS.find((opt) =>
+                            b.property === "rotation" && b.format === "matrix3x3"
+                              ? opt.property === "rotation" && opt.format === "matrix3x3"
+                              : opt.property === b.property && (opt.index ?? 0) === (b.index ?? 0),
+                          )?.label ?? `${b.property}:${b.index ?? 0}`}
+                        </span>
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "260px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {PROPERTY_OPTIONS.map((opt, oIdx) => {
+                            const optVal =
+                              opt.property === "rotation" && opt.format === "matrix3x3"
+                                ? "rotation:matrix3x3"
+                                : `${opt.property}:${opt.index ?? 0}`;
+                            const currentVal =
+                              b.property === "rotation" && b.format === "matrix3x3"
+                                ? "rotation:matrix3x3"
+                                : `${b.property}:${b.index ?? 0}`;
+                            return (
+                              <ActionList.Item
+                                key={oIdx}
+                                selected={currentVal === optVal}
+                                onSelect={() => {
+                                  if (optVal === "rotation:matrix3x3") {
+                                    handleUpdateBinding(idx, {
+                                      property: "rotation",
+                                      format: "matrix3x3",
+                                      index: undefined,
+                                    });
+                                  } else {
+                                    handleUpdateBinding(idx, {
+                                      property: opt.property as DynamicBindingConfig["property"],
+                                      index: opt.index ?? 0,
+                                      format: opt.format as DynamicBindingConfig["format"],
+                                      unit: opt.defaultUnit,
+                                    });
+                                  }
+                                }}
+                              >
+                                {opt.label}
+                              </ActionList.Item>
+                            );
+                          })}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
                   </div>
 
                   <span style={{ color: dark ? "#8b949e" : "#57606a", fontSize: "14px" }}>←</span>
 
                   {/* Variable Selector */}
-                  <div style={{ flex: 1 }}>
-                    <Select
-                      size="small"
-                      aria-label="Simulation State Variable"
-                      value={b.variable}
-                      onChange={(e) => handleUpdateBinding(idx, { variable: e.target.value })}
-                      style={{ width: "100%", fontSize: "12px", fontFamily: "monospace" }}
-                    >
-                      {filteredVars.map((v) => (
-                        <Select.Option key={v} value={v}>
-                          {v}
-                        </Select.Option>
-                      ))}
-                      {!availableVariables.includes(b.variable) && (
-                        <Select.Option value={b.variable}>{b.variable} (Custom)</Select.Option>
-                      )}
-                    </Select>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Simulation State Variable"
+                        style={{
+                          width: "100%",
+                          justifyContent: "space-between",
+                          fontSize: "12px",
+                          fontFamily: "monospace",
+                        }}
+                      >
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {availableVariables.includes(b.variable) ? b.variable : `${b.variable} (Custom)`}
+                        </span>
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "260px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {filteredVars.map((v) => (
+                            <ActionList.Item
+                              key={v}
+                              selected={b.variable === v}
+                              onSelect={() => handleUpdateBinding(idx, { variable: v })}
+                            >
+                              <span style={{ fontFamily: "monospace" }}>{v}</span>
+                            </ActionList.Item>
+                          ))}
+                          {!availableVariables.includes(b.variable) && (
+                            <ActionList.Item
+                              selected
+                              onSelect={() => handleUpdateBinding(idx, { variable: b.variable })}
+                            >
+                              <span style={{ fontFamily: "monospace" }}>{b.variable} (Custom)</span>
+                            </ActionList.Item>
+                          )}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
                   </div>
 
                   {/* Unit Selector */}
                   <div style={{ width: "85px" }}>
-                    <Select
-                      size="small"
-                      aria-label="Unit"
-                      value={b.unit || (b.property === "rotation" ? "rad" : b.property === "position" ? "m" : "1")}
-                      onChange={(e) => handleUpdateBinding(idx, { unit: e.target.value })}
-                      style={{ width: "100%", fontSize: "12px" }}
-                    >
-                      {COMMON_UNITS.map((u) => (
-                        <Select.Option key={u} value={u}>
-                          {u}
-                        </Select.Option>
-                      ))}
-                    </Select>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Unit"
+                        style={{ width: "100%", justifyContent: "space-between", fontSize: "12px" }}
+                      >
+                        {b.unit || (b.property === "rotation" ? "rad" : b.property === "position" ? "m" : "1")}
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {COMMON_UNITS.map((u) => {
+                            const currentUnit =
+                              b.unit || (b.property === "rotation" ? "rad" : b.property === "position" ? "m" : "1");
+                            return (
+                              <ActionList.Item
+                                key={u}
+                                selected={currentUnit === u}
+                                onSelect={() => handleUpdateBinding(idx, { unit: u })}
+                              >
+                                {u}
+                              </ActionList.Item>
+                            );
+                          })}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
                   </div>
 
                   {/* Multiplier Scale */}

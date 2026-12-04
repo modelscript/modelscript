@@ -97,6 +97,9 @@ let parseSequence = 0;
 function resolveModelicaWasmPath(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(here, "../../dist/parser.tables.bin"),
+    path.resolve(here, "../../../dist/parser.tables.bin"),
+    path.resolve(process.cwd(), "languages/modelica/dist/parser.tables.bin"),
     path.resolve(here, "../../dist/parser.wasm"),
     path.resolve(here, "../../parser.wasm"),
     path.resolve(here, "../../../dist/parser.wasm"),

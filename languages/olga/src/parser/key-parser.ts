@@ -33,6 +33,15 @@ interface DirectiveToken {
   params: Record<string, string>;
 }
 
+export interface OlgaKeySyntaxError {
+  code: "M1001";
+  message: string;
+  line: number;
+  column: number;
+  endLine: number;
+  endCol: number;
+}
+
 function parseUnitValue(raw: string | undefined, defaultVal: number): number {
   if (!raw) return defaultVal;
   const trimmed = raw.trim();
@@ -161,31 +170,53 @@ function parseUnitValue(raw: string | undefined, defaultVal: number): number {
 function tokenizeDirectives(
   text: string,
   cstLines: Array<{ row: number; tokens: import("@modelscript/runtime").CstNodeLike[] }>,
+  syntaxErrors?: OlgaKeySyntaxError[],
 ): DirectiveToken[] {
-  const lines = cstLines.map(({ tokens }) => cstLineText(text, tokens));
   const directives: DirectiveToken[] = [];
   let currentBuffer = "";
+  let bufferSegments: Array<{ row: number; rawLine: string; leadWs: number; startInBuf: number; endInBuf: number }> =
+    [];
 
-  for (const rawLine of lines) {
-    const commentIdx = rawLine.indexOf("!");
-    const cleanLine = (commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine).trim();
-    if (cleanLine.length === 0) continue;
+  const reportUnclosedQuote = (quote: string, quoteIdxInFull: number, leadingTrim: number): void => {
+    if (!syntaxErrors) return;
+    const bufOffset = quoteIdxInFull + leadingTrim;
+    const seg =
+      bufferSegments.find((s) => bufOffset >= s.startInBuf && bufOffset < s.endInBuf) ??
+      bufferSegments[bufferSegments.length - 1];
+    if (!seg) return;
+    const relInClean = Math.max(0, bufOffset - seg.startInBuf);
+    const col0 = Math.min(seg.rawLine.length, seg.leadWs + relInClean);
+    const endCol0 = Math.max(col0 + 1, seg.rawLine.trimEnd().length);
+    syntaxErrors.push({
+      code: "M1001",
+      message: `Syntax error: unclosed string literal starting with ${quote}.`,
+      line: seg.row + 1,
+      column: col0 + 1,
+      endLine: seg.row + 1,
+      endCol: endCol0 + 1,
+    });
+  };
 
-    if (cleanLine.endsWith("&") || cleanLine.endsWith(",")) {
-      currentBuffer += " " + cleanLine.slice(0, -1).trim();
-      continue;
-    }
-
-    currentBuffer += " " + cleanLine;
+  const flushDirective = (): void => {
+    const leadingTrim = currentBuffer.length - currentBuffer.trimStart().length;
     const full = currentBuffer.trim();
     currentBuffer = "";
+    if (!full) {
+      bufferSegments = [];
+      return;
+    }
 
     // Parse KEYWORD PARAM1 = VAL1, PARAM2 = VAL2 ...
     const firstSpace = full.search(/[\s=]/);
-    if (firstSpace <= 0) continue;
+    if (firstSpace <= 0) {
+      bufferSegments = [];
+      return;
+    }
 
     const keyword = full.slice(0, firstSpace).toUpperCase();
-    const rest = full.slice(firstSpace).trim();
+    const afterKeyword = full.slice(firstSpace);
+    const restOffsetInFull = firstSpace + (afterKeyword.length - afterKeyword.trimStart().length);
+    const rest = afterKeyword.trim();
 
     const params: Record<string, string> = {};
     let pIdx = 0;
@@ -196,11 +227,16 @@ function tokenizeDirectives(
 
       // Handle leading quoted positional label/name (e.g. CASE "SubseaTieback", FLOWPATH "TiebackLine", PIPE "P-101")
       if (rest[pIdx] === '"' || rest[pIdx] === "'") {
-        const quote = rest[pIdx++];
+        const quoteStartInRest = pIdx;
+        const quote = rest[pIdx++]!;
         const valStart = pIdx;
         while (pIdx < pLen && rest[pIdx] !== quote) pIdx++;
         const strVal = rest.slice(valStart, pIdx);
-        if (pIdx < pLen) pIdx++; // skip quote
+        if (pIdx < pLen) {
+          pIdx++; // skip closing quote
+        } else {
+          reportUnclosedQuote(quote, restOffsetInFull + quoteStartInRest, leadingTrim);
+        }
         params["LABEL"] = strVal;
         params["NAME"] = strVal;
         params["TITLE"] = strVal;
@@ -218,11 +254,16 @@ function tokenizeDirectives(
         while (pIdx < pLen && (rest[pIdx] === " " || rest[pIdx] === "\t")) pIdx++;
         let v = "";
         if (pIdx < pLen && (rest[pIdx] === '"' || rest[pIdx] === "'")) {
-          const quote = rest[pIdx++];
+          const quoteStartInRest = pIdx;
+          const quote = rest[pIdx++]!;
           const valStart = pIdx;
           while (pIdx < pLen && rest[pIdx] !== quote) pIdx++;
           v = rest.slice(valStart, pIdx);
-          if (pIdx < pLen) pIdx++; // skip quote
+          if (pIdx < pLen) {
+            pIdx++; // skip closing quote
+          } else {
+            reportUnclosedQuote(quote, restOffsetInFull + quoteStartInRest, leadingTrim);
+          }
         } else if (pIdx < pLen && rest[pIdx] === "(") {
           let depth = 1;
           const valStart = pIdx;
@@ -245,7 +286,32 @@ function tokenizeDirectives(
       if (pIdx < pLen && rest[pIdx] === ",") pIdx++;
     }
 
+    bufferSegments = [];
     directives.push({ keyword, params });
+  };
+
+  for (const { row, tokens } of cstLines) {
+    const rawLine = cstLineText(text, tokens);
+    const commentIdx = rawLine.indexOf("!");
+    const beforeComment = commentIdx >= 0 ? rawLine.slice(0, commentIdx) : rawLine;
+    const leadWsMatch = /^[\s]*/.exec(beforeComment);
+    const leadWs = leadWsMatch ? leadWsMatch[0]!.length : 0;
+    const cleanLine = beforeComment.trim();
+    if (cleanLine.length === 0) continue;
+
+    const isContinued = cleanLine.endsWith("&") || cleanLine.endsWith(",");
+    const piece = isContinued ? cleanLine.slice(0, -1).trim() : cleanLine;
+    const startInBuf = currentBuffer.length + 1; // +1 for the leading space
+    currentBuffer += " " + piece;
+    bufferSegments.push({ row, rawLine, leadWs, startInBuf, endInBuf: currentBuffer.length });
+
+    if (!isContinued) {
+      flushDirective();
+    }
+  }
+
+  if (currentBuffer.trim().length > 0) {
+    flushDirective();
   }
 
   return directives;
@@ -257,6 +323,17 @@ import { cstLineText, groupAllCstTokensByLine } from "@modelscript/runtime";
 
 function getOlgaWasmParser() {
   return getOrLoadLanguageWasmParser("olga", import.meta.url, createWasmParserSync);
+}
+
+/**
+ * Collects localized M1001 syntax errors (such as unclosed string quotes) from an OLGA keyword deck.
+ */
+export function collectKeyDeckSyntaxErrors(keyText: string): OlgaKeySyntaxError[] {
+  const cstTree = getOlgaWasmParser().parse(keyText);
+  const cstLines = groupAllCstTokensByLine(cstTree?.rootNode);
+  const syntaxErrors: OlgaKeySyntaxError[] = [];
+  tokenizeDirectives(keyText, cstLines, syntaxErrors);
+  return syntaxErrors;
 }
 
 /**
@@ -291,10 +368,12 @@ export function parseKeyDeck(keyText: string): OlgaModel {
     switch (keyword) {
       case "CASE": {
         if (params["TITLE"]) title = params["TITLE"];
+        else if (params["LABEL"]) title = params["LABEL"];
         if (params["AUTHOR"]) author = params["AUTHOR"];
         break;
       }
 
+      case "OPTIONS":
       case "INTEGRATION": {
         if (params["STARTTIME"]) startTime = parseUnitValue(params["STARTTIME"], startTime);
         if (params["ENDTIME"]) endTime = parseUnitValue(params["ENDTIME"], endTime);
@@ -330,7 +409,7 @@ export function parseKeyDeck(keyText: string): OlgaModel {
       }
 
       case "FLOWPATH": {
-        const name = params["NAME"] || `FLOWPATH_${flowpaths.length + 1}`;
+        const name = params["NAME"] || params["LABEL"] || `FLOWPATH_${flowpaths.length + 1}`;
         currentFlowpath = {
           name,
           pipes: [],
@@ -349,7 +428,7 @@ export function parseKeyDeck(keyText: string): OlgaModel {
         }
 
         const pipe: OlgaPipe = {
-          label: params["LABEL"] || `PIPE_${currentFlowpath.pipes.length + 1}`,
+          label: params["LABEL"] || params["NAME"] || `PIPE_${currentFlowpath.pipes.length + 1}`,
           length: parseUnitValue(params["LENGTH"] ?? params["L"], 1000),
           diameter: parseUnitValue(params["DIAMETER"] ?? params["DIAM"], 0.254),
           elevation: parseUnitValue(params["ELEVATION"] ?? params["ELEV"], 0),
@@ -392,9 +471,9 @@ export function parseKeyDeck(keyText: string): OlgaModel {
         }
 
         const source: OlgaSource = {
-          name: params["NAME"] || `SOURCE_${currentFlowpath.sources.length + 1}`,
+          name: params["NAME"] || params["LABEL"] || `SOURCE_${currentFlowpath.sources.length + 1}`,
           position: parseUnitValue(params["ABSPOSITION"] ?? params["POSITION"], 0),
-          totalMassRate: parseUnitValue(params["TOTALMASSRATE"] ?? params["MASSRATE"], 30.0),
+          totalMassRate: parseUnitValue(params["TOTALMASSRATE"] ?? params["MASSFLOW"] ?? params["MASSRATE"], 30.0),
           gasMassFraction: parseUnitValue(params["GASFRACTION"] ?? params["GASMASSRATE"], 0.2),
           waterCut: parseUnitValue(params["WATERCUT"], 0.05),
           temperature: parseUnitValue(params["TEMPERATURE"], 353.15),
@@ -414,7 +493,7 @@ export function parseKeyDeck(keyText: string): OlgaModel {
         }
 
         const ctrl: OlgaController = {
-          name: params["NAME"] || `CTRL_${currentFlowpath.controllers.length + 1}`,
+          name: params["NAME"] || params["LABEL"] || `CTRL_${currentFlowpath.controllers.length + 1}`,
           type: (params["TYPE"] || "PID").toUpperCase() as "PID" | "MANUAL" | "ON_OFF",
           setpoint: parseUnitValue(params["SETPOINT"], 50.0),
           gain: parseUnitValue(params["GAIN"], 1.0),
@@ -663,7 +742,7 @@ export function parseKeyDeck(keyText: string): OlgaModel {
       }
 
       case "NODE": {
-        const name = params["NAME"] || `NODE_${nodes.length + 1}`;
+        const name = params["NAME"] || params["LABEL"] || `NODE_${nodes.length + 1}`;
         const rawType = (params["TYPE"] || "INTERNAL").toUpperCase();
         const type: OlgaNodeKind = ["TERMINAL", "PRESSURE", "MASS_SOURCE", "INTERNAL", "SEPARATOR"].includes(rawType)
           ? (rawType as OlgaNodeKind)
@@ -680,8 +759,8 @@ export function parseKeyDeck(keyText: string): OlgaModel {
           pressure: params["PRESSURE"] ? parseUnitValue(params["PRESSURE"], 50e5) : undefined,
           temperature: params["TEMPERATURE"] ? parseUnitValue(params["TEMPERATURE"], 293.15) : undefined,
           massRate:
-            (params["TOTALMASSRATE"] ?? params["MASSRATE"])
-              ? parseUnitValue(params["TOTALMASSRATE"] ?? params["MASSRATE"], 30.0)
+            (params["TOTALMASSRATE"] ?? params["MASSFLOW"] ?? params["MASSRATE"])
+              ? parseUnitValue(params["TOTALMASSRATE"] ?? params["MASSFLOW"] ?? params["MASSRATE"], 30.0)
               : undefined,
           gasMassFraction: params["GASFRACTION"] ? parseUnitValue(params["GASFRACTION"], 0.2) : undefined,
           waterCut: params["WATERCUT"] ? parseUnitValue(params["WATERCUT"], 0.05) : undefined,

@@ -16,16 +16,18 @@ export function copyAssets() {
     const distSrcGenDir = path.join(distXmlDir, "src-gen");
     fs.mkdirSync(distSrcGenDir, { recursive: true });
 
-    const assets = ["src-gen/bindings.js", "src-gen/bindings.d.ts", "parser.wasm"];
+    const assets = ["src-gen/bindings.js", "src-gen/bindings.d.ts", "parser.tables.bin", "parser.wasm"];
 
     for (const rel of assets) {
       const srcFile = path.join(srcXmlDir, rel);
       const distFile = path.join(distXmlDir, rel);
       if (fs.existsSync(srcFile)) {
         fs.copyFileSync(srcFile, distFile);
+      } else if (rel === "parser.wasm" && fs.existsSync(distFile)) {
+        fs.rmSync(distFile, { force: true });
       }
     }
-    console.log("Copied XML WASM parser and bindings to dist/xml");
+    console.log("Copied XML parser tables and bindings to dist/xml");
   }
 }
 

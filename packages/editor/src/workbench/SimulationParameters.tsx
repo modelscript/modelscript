@@ -10,8 +10,9 @@ import type {
 } from "@modelscript/simulate";
 import { SyncIcon, VersionsIcon } from "@primer/octicons-react";
 import { ActionList, ActionMenu, IconButton, TextInput, ToggleSwitch } from "@primer/react";
-import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { useCallback, useContext, useRef, useState } from "react";
 import { useEditorFeatureFlag, useEditorModelingPreferences as useModelingPreferences } from "../host";
+import { PrimerSelectMenu } from "./components/PrimerSelectMenu";
 import {
   buildDefaultEnsembleParamSpec,
   estimateEnsembleRunCount,
@@ -20,12 +21,8 @@ import {
 } from "./util/ensemble-helpers";
 export { buildDefaultEnsembleParamSpec, switchEnsembleMode, toggleEnsembleParameter };
 
-export interface LiveSimulationContextValue {
-  liveSimulate: boolean;
-  onToggleLiveSimulate: (enabled: boolean) => void;
-}
-
-export const LiveSimulationContext = createContext<LiveSimulationContextValue | null>(null);
+import { LiveSimulationContext, type LiveSimulationContextValue } from "./LiveSimulationContext";
+export { LiveSimulationContext, type LiveSimulationContextValue };
 
 export interface ParameterInfo {
   name: string;
@@ -256,56 +253,20 @@ function NumericParameterRow({
                 }}
               >
                 <span>Distribution</span>
-                <div
-                  style={{
-                    position: "relative",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    width: "58%",
-                    minWidth: 0,
-                  }}
-                >
-                  <select
-                    aria-label={`${info.name} MC Distribution`}
+                <div style={{ width: "58%", minWidth: 0 }}>
+                  <PrimerSelectMenu
+                    ariaLabel={`${info.name} MC Distribution`}
                     value={ensembleParam.distribution ?? "uniform"}
-                    onChange={(e) => onUpdateEnsembleParam?.({ distribution: e.target.value as EnsembleDistribution })}
-                    style={{
-                      appearance: "none",
-                      WebkitAppearance: "none",
-                      MozAppearance: "none",
-                      width: "100%",
-                      minWidth: 0,
-                      height: 22,
-                      fontSize: 10.5,
-                      borderRadius: 4,
-                      border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                      background: "var(--bgColor-default, transparent)",
-                      color: "inherit",
-                      padding: "0 20px 0 6px",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <option value="uniform">Uniform</option>
-                    <option value="normal">Normal</option>
-                    <option value="log-uniform">Log-Uniform</option>
-                    <option value="triangular">Triangular</option>
-                  </select>
-                  <svg
-                    width="10"
-                    height="10"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    aria-hidden="true"
-                    style={{ position: "absolute", right: 6, pointerEvents: "none", opacity: 0.65 }}
-                  >
-                    <path
-                      d="M4 6L8 10L12 6"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
+                    options={[
+                      { value: "uniform", label: "Uniform" },
+                      { value: "normal", label: "Normal" },
+                      { value: "log-uniform", label: "Log-Uniform" },
+                      { value: "triangular", label: "Triangular" },
+                    ]}
+                    onChange={(v) => onUpdateEnsembleParam?.({ distribution: v as EnsembleDistribution })}
+                    block
+                    style={{ height: 22, fontSize: 10.5, padding: "0 6px" }}
+                  />
                 </div>
               </label>
             </div>
@@ -1013,26 +974,20 @@ export function SimulationParameters({
                 <span style={{ fontSize: 10.5, color: "var(--fgColor-muted, #8b949e)", whiteSpace: "nowrap" }}>
                   Sampler
                 </span>
-                <select
-                  aria-label="Monte Carlo Sampler"
-                  value={ensembleConfig.sampler ?? "lhs"}
-                  onChange={(e) => onEnsembleChange({ ...ensembleConfig, sampler: e.target.value as EnsembleSampler })}
-                  style={{
-                    width: "58%",
-                    minWidth: 0,
-                    height: 22,
-                    fontSize: 10.5,
-                    borderRadius: 4,
-                    border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                    background: "var(--bgColor-default, transparent)",
-                    color: "inherit",
-                    padding: "0 4px",
-                  }}
-                >
-                  <option value="lhs">Latin Hypercube (LHS)</option>
-                  <option value="sobol">Sobol Quasi-Random</option>
-                  <option value="random">Random (PRNG)</option>
-                </select>
+                <div style={{ width: "58%", minWidth: 0 }}>
+                  <PrimerSelectMenu
+                    ariaLabel="Monte Carlo Sampler"
+                    value={ensembleConfig.sampler ?? "lhs"}
+                    options={[
+                      { value: "lhs", label: "Latin Hypercube (LHS)" },
+                      { value: "sobol", label: "Sobol Quasi-Random" },
+                      { value: "random", label: "Random (PRNG)" },
+                    ]}
+                    onChange={(v) => onEnsembleChange({ ...ensembleConfig, sampler: v as EnsembleSampler })}
+                    block
+                    style={{ height: 22, fontSize: 10.5, padding: "0 6px" }}
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -1043,28 +998,20 @@ export function SimulationParameters({
                 <span style={{ fontSize: 10.5, color: "var(--fgColor-muted, #8b949e)", whiteSpace: "nowrap" }}>
                   Method
                 </span>
-                <select
-                  aria-label="Formal Set Method"
-                  value={ensembleConfig.setMethod ?? "zonotope"}
-                  onChange={(e) =>
-                    onEnsembleChange({ ...ensembleConfig, setMethod: e.target.value as EnsembleSetMethod })
-                  }
-                  style={{
-                    width: "58%",
-                    minWidth: 0,
-                    height: 22,
-                    fontSize: 10.5,
-                    borderRadius: 4,
-                    border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                    background: "var(--bgColor-default, transparent)",
-                    color: "inherit",
-                    padding: "0 4px",
-                  }}
-                >
-                  <option value="zonotope">Zonotope</option>
-                  <option value="affine">Affine</option>
-                  <option value="interval">Interval</option>
-                </select>
+                <div style={{ width: "58%", minWidth: 0 }}>
+                  <PrimerSelectMenu
+                    ariaLabel="Formal Set Method"
+                    value={ensembleConfig.setMethod ?? "zonotope"}
+                    options={[
+                      { value: "zonotope", label: "Zonotope" },
+                      { value: "affine", label: "Affine" },
+                      { value: "interval", label: "Interval" },
+                    ]}
+                    onChange={(v) => onEnsembleChange({ ...ensembleConfig, setMethod: v as EnsembleSetMethod })}
+                    block
+                    style={{ height: 22, fontSize: 10.5, padding: "0 6px" }}
+                  />
+                </div>
               </div>
               {simulationVariables && simulationVariables.length > 0 && (
                 <>
@@ -1072,68 +1019,55 @@ export function SimulationParameters({
                     <span style={{ fontSize: 10.5, color: "var(--fgColor-muted, #8b949e)", whiteSpace: "nowrap" }}>
                       Limit
                     </span>
-                    <select
-                      aria-label="Safety Limit Variable"
-                      value={activeReq?.variable ?? ""}
-                      onChange={(e) => {
-                        const v = e.target.value;
-                        if (!v) {
-                          onEnsembleChange({ ...ensembleConfig, requirements: undefined });
-                        } else {
-                          onEnsembleChange({
-                            ...ensembleConfig,
-                            requirements: [
-                              { variable: v, direction: activeReq?.direction ?? "max", limit: activeReq?.limit ?? 1.0 },
-                            ],
-                          });
-                        }
-                      }}
-                      style={{
-                        width: "58%",
-                        minWidth: 0,
-                        height: 22,
-                        fontSize: 10.5,
-                        borderRadius: 4,
-                        border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                        background: "var(--bgColor-default, transparent)",
-                        color: "inherit",
-                        padding: "0 4px",
-                      }}
-                    >
-                      <option value="">None (Tube only)</option>
-                      {simulationVariables.slice(0, 32).map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
+                    <div style={{ width: "58%", minWidth: 0 }}>
+                      <PrimerSelectMenu
+                        ariaLabel="Safety Limit Variable"
+                        value={activeReq?.variable ?? ""}
+                        options={[
+                          { value: "", label: "None (Tube only)" },
+                          ...simulationVariables.slice(0, 32).map((v) => ({ value: v, label: v })),
+                        ]}
+                        onChange={(v) => {
+                          if (!v) {
+                            onEnsembleChange({ ...ensembleConfig, requirements: undefined });
+                          } else {
+                            onEnsembleChange({
+                              ...ensembleConfig,
+                              requirements: [
+                                {
+                                  variable: v,
+                                  direction: activeReq?.direction ?? "max",
+                                  limit: activeReq?.limit ?? 1.0,
+                                },
+                              ],
+                            });
+                          }
+                        }}
+                        block
+                        style={{ height: 22, fontSize: 10.5, padding: "0 6px" }}
+                      />
+                    </div>
                   </div>
                   {activeReq && (
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                      <select
-                        aria-label="Safety Limit Direction"
-                        value={activeReq.direction}
-                        onChange={(e) =>
-                          onEnsembleChange({
-                            ...ensembleConfig,
-                            requirements: [{ ...activeReq, direction: e.target.value as "max" | "min" }],
-                          })
-                        }
-                        style={{
-                          width: "38%",
-                          minWidth: 0,
-                          height: 22,
-                          fontSize: 10.5,
-                          borderRadius: 4,
-                          border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                          background: "var(--bgColor-default, transparent)",
-                          color: "inherit",
-                          padding: "0 4px",
-                        }}
-                      >
-                        <option value="max">≤ Max</option>
-                        <option value="min">≥ Min</option>
-                      </select>
+                      <div style={{ width: "38%", minWidth: 0 }}>
+                        <PrimerSelectMenu
+                          ariaLabel="Safety Limit Direction"
+                          value={activeReq.direction}
+                          options={[
+                            { value: "max", label: "≤ Max" },
+                            { value: "min", label: "≥ Min" },
+                          ]}
+                          onChange={(v) =>
+                            onEnsembleChange({
+                              ...ensembleConfig,
+                              requirements: [{ ...activeReq, direction: v as "max" | "min" }],
+                            })
+                          }
+                          block
+                          style={{ height: 22, fontSize: 10.5, padding: "0 6px" }}
+                        />
+                      </div>
                       <TextInput
                         size="small"
                         aria-label="Safety Limit Value"
@@ -1154,35 +1088,20 @@ export function SimulationParameters({
           )}
 
           {remainingNumericParams.length > 0 && (
-            <select
-              aria-label="Add parameter to study"
+            <PrimerSelectMenu
+              ariaLabel="Add parameter to study"
               value=""
-              onChange={(e) => {
-                const name = e.target.value;
+              placeholder={`+ Add parameter (${remainingNumericParams.length} available)…`}
+              options={remainingNumericParams.map((p) => ({ value: p.name, label: p.name }))}
+              onChange={(name) => {
                 if (!name) return;
                 const info = remainingNumericParams.find((p) => p.name === name);
                 const val = info ? (overrides.get(info.name) ?? info.defaultValue) : 0;
                 handleToggleEnsembleParam(name, val);
               }}
-              style={{
-                width: "100%",
-                height: 22,
-                fontSize: 10.5,
-                borderRadius: 4,
-                border: "1px dashed var(--borderColor-default, rgba(128,128,128,0.35))",
-                background: "transparent",
-                color: "var(--fgColor-muted, inherit)",
-                padding: "0 6px",
-                cursor: "pointer",
-              }}
-            >
-              <option value="">+ Add parameter ({remainingNumericParams.length} available)…</option>
-              {remainingNumericParams.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+              block
+              style={{ height: 22, fontSize: 10.5, padding: "0 6px" }}
+            />
           )}
         </div>
       )}
@@ -1346,35 +1265,29 @@ export function SimulationExperimentSettings({
         <span style={labelStyle(isSolverOverridden)} title="Numerical Integration Solver">
           Solver
         </span>
-        <select
-          value={currentSolver}
-          onChange={(e) => onChange("solver", e.target.value)}
-          style={{
-            fontSize: "12px",
-            padding: "3px 6px",
-            borderRadius: "6px",
-            border: "1px solid var(--color-border-default)",
-            background: "var(--color-canvas-default, #ffffff)",
-            color: "var(--color-fg-default, #24292f)",
-            width: 140,
-            cursor: "pointer",
-            outline: "none",
-          }}
-          title="Select numerical solver algorithm"
-        >
-          <option value="dassl">DASSL (DAE Variable-Order)</option>
-          <option value="dopri5">DOPRI5 (Adaptive 5(4))</option>
-          <option value="cvode">CVODE (SUNDIALS BDF)</option>
-          <option value="ida">IDA (SUNDIALS DAE)</option>
-          <option value="tsit5">TSIT5 (Adaptive 5(4))</option>
-          <option value="bdf">BDF (Stiff Multi-Step)</option>
-          <option value="rk4">RK4 (Fixed Step 4th)</option>
-          <option value="euler">Euler (Fixed Step 1st)</option>
-          <option value="rodas4p">RODAS4P (Stiff DAE)</option>
-          <option value="trbdf2">TR-BDF2 (SDIRK)</option>
-          <option value="auto">Auto (Adaptive)</option>
-          <option value="webgpu">WebGPU (Batched)</option>
-        </select>
+        <div style={{ width: 140, flexShrink: 0 }}>
+          <PrimerSelectMenu
+            ariaLabel="Solver"
+            title="Select numerical solver algorithm"
+            value={currentSolver}
+            options={[
+              { value: "dassl", label: "DASSL (DAE Variable-Order)" },
+              { value: "dopri5", label: "DOPRI5 (Adaptive 5(4))" },
+              { value: "cvode", label: "CVODE (SUNDIALS BDF)" },
+              { value: "ida", label: "IDA (SUNDIALS DAE)" },
+              { value: "tsit5", label: "TSIT5 (Adaptive 5(4))" },
+              { value: "bdf", label: "BDF (Stiff Multi-Step)" },
+              { value: "rk4", label: "RK4 (Fixed Step 4th)" },
+              { value: "euler", label: "Euler (Fixed Step 1st)" },
+              { value: "rodas4p", label: "RODAS4P (Stiff DAE)" },
+              { value: "trbdf2", label: "TR-BDF2 (SDIRK)" },
+              { value: "auto", label: "Auto (Adaptive)" },
+              { value: "webgpu", label: "WebGPU (Batched)" },
+            ]}
+            onChange={(v) => onChange("solver", v)}
+            block
+          />
+        </div>
       </div>
 
       {/* Advanced Settings Accordion */}
@@ -1520,35 +1433,29 @@ export function OptimizationExperimentSettings({
         <span style={labelStyle(isSolverOverridden)} title="WASM Mathematical Optimization Solver">
           Solver
         </span>
-        <select
-          value={currentSolver}
-          onChange={(e) => onChange("solver", e.target.value)}
-          style={{
-            fontSize: "12px",
-            padding: "3px 6px",
-            borderRadius: "6px",
-            border: "1px solid var(--ms-border, var(--color-border-default))",
-            background: "var(--ms-bg, var(--color-canvas-default, #ffffff))",
-            color: "var(--ms-text-1, var(--color-fg-default, #24292f))",
-            width: 140,
-            cursor: "pointer",
-            outline: "none",
-          }}
-          title="Select WASM optimization solver"
-        >
-          <option value="auto">Auto (Best WASM)</option>
-          <option value="clp">CLP (COIN-OR LP)</option>
-          <option value="cbc">CBC (COIN-OR MILP)</option>
-          <option value="ipopt">IPOPT (COIN-OR NLP)</option>
-          <option value="bonmin">Bonmin (MINLP)</option>
-          <option value="couenne">Couenne (Global MINLP)</option>
-          <option value="lbfgsb">L-BFGS-B (Quasi-Newton NLP)</option>
-          <option value="de">Differential Evolution (Global)</option>
-          <option value="cma-es">CMA-ES (Evolutionary)</option>
-          <option value="pso">Particle Swarm (PSO)</option>
-          <option value="highs">HiGHS (LP / MILP)</option>
-          <option value="pure-js">Pure-JS (Simplex / B&amp;B)</option>
-        </select>
+        <div style={{ width: 140, flexShrink: 0 }}>
+          <PrimerSelectMenu
+            ariaLabel="Optimization Solver"
+            title="Select WASM optimization solver"
+            value={currentSolver}
+            options={[
+              { value: "auto", label: "Auto (Best WASM)" },
+              { value: "clp", label: "CLP (COIN-OR LP)" },
+              { value: "cbc", label: "CBC (COIN-OR MILP)" },
+              { value: "ipopt", label: "IPOPT (COIN-OR NLP)" },
+              { value: "bonmin", label: "Bonmin (MINLP)" },
+              { value: "couenne", label: "Couenne (Global MINLP)" },
+              { value: "lbfgsb", label: "L-BFGS-B (Quasi-Newton NLP)" },
+              { value: "de", label: "Differential Evolution (Global)" },
+              { value: "cma-es", label: "CMA-ES (Evolutionary)" },
+              { value: "pso", label: "Particle Swarm (PSO)" },
+              { value: "highs", label: "HiGHS (LP / MILP)" },
+              { value: "pure-js", label: "Pure-JS (Simplex / B&B)" },
+            ]}
+            onChange={(v) => onChange("solver", v)}
+            block
+          />
+        </div>
       </div>
 
       {/* Presolve Toggle */}

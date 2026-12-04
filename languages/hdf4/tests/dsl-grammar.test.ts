@@ -8,7 +8,8 @@ import { describe, it } from "node:test";
 import { hdf4Language } from "../src/language.js";
 
 const pkgRoot = new URL("..", import.meta.url).pathname;
-const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
 
 describe("HDF4 WASM GLR grammar & language metadata", () => {
   it("exports hdf4Language with Beta tier, extensions, and Hdf4Panel UI descriptor", () => {

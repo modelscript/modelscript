@@ -3,11 +3,9 @@
 import { type AmplSolveResultData } from "@modelscript/ampl/ui/AmplOptimizationResults";
 import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/cad";
 import { type CadComponent, type CalloutPin3D, type CameraTour } from "@modelscript/cad-viewer";
-import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
-import { extractCadComponents } from "@modelscript/cad-viewer/parse-cad-annotations";
+import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
+import type { extractCadComponents as ExtractCadComponentsFn } from "@modelscript/cad-viewer/parse-cad-annotations";
 import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
-import { extractQifGdtOverlay, extractStepGdtOverlay } from "@modelscript/cad/gdt-overlay";
-import { resolveStepPairingFromFileMap } from "@modelscript/cad/step-provenance";
 import type { EnsembleConfig, EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -28,12 +26,7 @@ import {
   onSimulationProgress,
   simulate,
 } from "../util/lsp-bridge";
-import {
-  buildEditorEffectiveFileMap,
-  compileEditorOptionAAssembly,
-  stepMeshesToCadComponents,
-  type CachedEditorStepCompilation,
-} from "../util/step-pairing";
+import type { CachedEditorStepCompilation } from "../util/step-pairing";
 import {
   attachScadKinematicController,
   extractExperimentFromCode,
@@ -388,6 +381,14 @@ export function useEditorEngine({
     setAmplSolveResult(null);
     setSweepResults(null);
     setSweepState(null);
+    setEnsembleResult(null);
+    setEnsembleConfig(null);
+    setSyncedSimTime(null);
+    setExperimentOverrides({
+      equidistant: true,
+      ...(initialStartTime !== undefined ? { startTime: initialStartTime } : {}),
+      ...(initialStopTime !== undefined ? { stopTime: initialStopTime } : {}),
+    });
     setPscadComplianceReport(null);
     setPscadExports(null);
     setSimulationParameters([]);
@@ -562,13 +563,6 @@ export function useEditorEngine({
   // ── Historian Session Replay ──
   const handleReplaySession = useCallback(
     (session: HistorianSession, speed: number) => {
-      let controller = animationControllerRef.current;
-      if (!controller) {
-        controller = new AnimationController();
-        controller.onStateChange((s) => setAnimationMode(s.mode));
-        animationControllerRef.current = controller;
-      }
-
       const sessionExt = session as HistorianSession & {
         chartData?: Record<string, number>[];
         rows?: Record<string, number>[];
@@ -586,9 +580,21 @@ export function useEditorEngine({
 
       const y: number[][] = rawRows.map((row) => stateNames.map((name) => Number(row[name]) || 0));
 
-      controller.loadTimeseries(t, y, stateNames);
-      controller.setSpeed(speed);
-      controller.play();
+      void import("@modelscript/cad-viewer/animation-controller")
+        .then(({ AnimationController }) => {
+          let controller = animationControllerRef.current;
+          if (!controller) {
+            controller = new AnimationController();
+            controller.onStateChange((s) => setAnimationMode(s.mode));
+            animationControllerRef.current = controller;
+          }
+          controller.loadTimeseries(t, y, stateNames);
+          controller.setSpeed(speed);
+          controller.play();
+        })
+        .catch(() => {
+          // Non-fatal if animation controller fails to load dynamically
+        });
 
       setLocalSimulationData(rawRows);
       setSimulationStatus({ status: "completed", error: null });
@@ -652,10 +658,13 @@ export function useEditorEngine({
       if (stepFileDirective && !selectedTreeClassName) {
         setVtkBuffer(null);
         getStepMeshesInEditor(documentUri, editorValue)
-          .then((meshes) => {
+          .then(async (meshes) => {
             if (cancelled) return;
             const occtComps =
-              Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
+              Array.isArray(meshes) && meshes.length > 0
+                ? (await import("../util/step-pairing")).stepMeshesToCadComponents(meshes, "step://occt")
+                : [];
+            if (cancelled) return;
             if (occtComps.length > 0) {
               setCadComponents(markReadOnlyCadComponents(occtComps, "STEP B-Rep meshes are read-only."));
             } else {
@@ -676,12 +685,15 @@ export function useEditorEngine({
       setVtkBuffer(null);
 
       getCadComponents(documentUri, selectedTreeClassName || "", editorValue)
-        .then((components) => {
+        .then(async (components) => {
           if (cancelled) return;
           let parsed: CadComponent[] =
             Array.isArray(components) && components.length > 0
-              ? extractCadComponents(components as unknown as Parameters<typeof extractCadComponents>[0])
+              ? (await import("@modelscript/cad-viewer/parse-cad-annotations")).extractCadComponents(
+                  components as unknown as Parameters<typeof ExtractCadComponentsFn>[0],
+                )
               : [];
+          if (cancelled) return;
           if ((!parsed || parsed.length === 0) && stepFileDirective) {
             const { components: stepComps } = tessellateStepSource(editorValue);
             setVtkBuffer(null);
@@ -692,9 +704,14 @@ export function useEditorEngine({
 
           let ctrl = animationControllerRef.current;
           if (!ctrl && parsed.length > 0) {
-            ctrl = new AnimationController();
-            ctrl.onStateChange((s) => setAnimationMode(s.mode));
-            animationControllerRef.current = ctrl;
+            const { AnimationController } = await import("@modelscript/cad-viewer/animation-controller");
+            if (cancelled) return;
+            ctrl = animationControllerRef.current;
+            if (!ctrl) {
+              ctrl = new AnimationController();
+              ctrl.onStateChange((s) => setAnimationMode(s.mode));
+              animationControllerRef.current = ctrl;
+            }
           }
 
           if (ctrl && parsed.length > 0) {
@@ -752,119 +769,604 @@ export function useEditorEngine({
         });
     };
 
+    let scadTimerId: ReturnType<typeof setTimeout> | undefined;
     const isStepText = isStepSource(editorValue, dialect);
-    const { files: effectiveFiles, activePath } = buildEditorEffectiveFileMap(
-      projectFiles,
-      activeFileName,
-      documentUri,
-      dialect,
-      editorValue,
-    );
 
-    const runScadLspFallback = (clearOnEmpty = false, onSettled?: () => void, sourceOverride?: string) => {
-      const targetSource = sourceOverride ?? editorValue;
-      getCadComponents(documentUri, undefined, targetSource)
-        .then((components) => {
-          if (cancelled) return;
-          if (!Array.isArray(components) || components.length === 0) {
-            if (clearOnEmpty) {
-              setVtkBuffer(null);
-              setCadComponents([]);
+    const runCadPipeline = async (): Promise<void> => {
+      const { buildEditorEffectiveFileMap, compileEditorOptionAAssembly, stepMeshesToCadComponents } =
+        await import("../util/step-pairing");
+      if (cancelled) return;
+      const { files: effectiveFiles, activePath } = buildEditorEffectiveFileMap(
+        projectFiles,
+        activeFileName,
+        documentUri,
+        dialect,
+        editorValue,
+      );
+
+      const runScadLspFallback = (clearOnEmpty = false, onSettled?: () => void, sourceOverride?: string) => {
+        const targetSource = sourceOverride ?? editorValue;
+        getCadComponents(documentUri, undefined, targetSource)
+          .then(async (components) => {
+            if (cancelled) return;
+            if (!Array.isArray(components) || components.length === 0) {
+              if (clearOnEmpty) {
+                setVtkBuffer(null);
+                setCadComponents([]);
+              }
+              onSettled?.();
+              return;
             }
+            const mapped: CadComponent[] = components.map((c, idx: number) => {
+              const cadObj =
+                typeof c.cad === "object" && c.cad
+                  ? c.cad
+                  : { uri: typeof c.cad === "string" ? c.cad : `scad://part_${idx}` };
+              return {
+                name: c.name || `part_${idx + 1}`,
+                cad: cadObj,
+                proceduralMesh: c.proceduralMesh,
+                ports: Array.isArray(c.ports) ? (c.ports as CadComponent["ports"]) : [],
+                dynamicBindings: Array.isArray(c.dynamicBindings) ? c.dynamicBindings : [],
+                defaults: c.defaults,
+                shapeType: c.shapeType,
+                sourceMetadata: c.sourceMetadata as CadComponent["sourceMetadata"],
+              };
+            });
+            setVtkBuffer(null);
+            const attached = await attachScadKinematicController(
+              targetSource,
+              mapped,
+              animationControllerRef,
+              setAnimationMode,
+            );
+            if (cancelled) return;
+            setCadComponents(attached);
             onSettled?.();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            onSettled?.();
+          });
+      };
+
+      if (dialect === "scad") {
+        lastNonScadCadSigRef.current = null;
+        if (!editorValue.trim()) {
+          lastScadCadSigRef.current = null;
+          return;
+        }
+        const pairedNonScadPaths = Object.keys(effectiveFiles)
+          .filter((p) => p !== activePath && /\.(qif|step|stp|p21|mo)$/i.test(p))
+          .sort();
+        const hasPairedNonScadArtifacts = pairedNonScadPaths.length > 0;
+        const pairedSig = pairedNonScadPaths
+          .map((p) => {
+            const val = effectiveFiles[p] ?? "";
+            // Ignore writebacks of our own compiled STEP artifact to avoid re-triggering compilation
+            if (/\.(step|stp|p21)$/i.test(p) && lastCompiledStepRef.current?.result.stepText === val) {
+              return `${p}:<compiled>`;
+            }
+            return `${p}:${val.length}:${val.slice(0, 64)}`;
+          })
+          .join("\0");
+        const effectiveScadCode = scadOverrideCode ?? editorValue;
+        const hasFeatureOverride = Boolean(scadOverrideCode && scadOverrideCode !== editorValue);
+        const scadSig = `${documentUri}\0${effectiveScadCode}\0${pairedSig}\0${hasFeatureOverride ? "ov" : "base"}`;
+        if (lastScadCadSigRef.current === scadSig) {
+          return;
+        }
+        const wasFeatureOverride = Boolean(lastScadCadSigRef.current?.endsWith("\0ov"));
+        const markScadSettled = () => {
+          if (!cancelled) {
+            lastScadCadSigRef.current = scadSig;
+          }
+        };
+
+        if (hasFeatureOverride) {
+          setGdtOverlay(null);
+          runScadLspFallback(true, markScadSettled, effectiveScadCode);
+          return;
+        }
+
+        const isInitialScadRender = lastScadCadSigRef.current === null || wasFeatureOverride;
+        const debounceMs = isInitialScadRender ? 0 : 450;
+
+        scadTimerId = setTimeout(() => {
+          if (cancelled) return;
+          setCadCameraTour(null);
+
+          if (!hasPairedNonScadArtifacts) {
+            setGdtOverlay(null);
+            runScadLspFallback(false, markScadSettled, editorValue);
             return;
           }
-          const mapped: CadComponent[] = components.map((c, idx: number) => {
-            const cadObj =
-              typeof c.cad === "object" && c.cad
-                ? c.cad
-                : { uri: typeof c.cad === "string" ? c.cad : `scad://part_${idx}` };
-            return {
-              name: c.name || `part_${idx + 1}`,
-              cad: cadObj,
-              proceduralMesh: c.proceduralMesh,
-              ports: Array.isArray(c.ports) ? (c.ports as CadComponent["ports"]) : [],
-              dynamicBindings: Array.isArray(c.dynamicBindings) ? c.dynamicBindings : [],
-              defaults: c.defaults,
-              shapeType: c.shapeType,
-              sourceMetadata: c.sourceMetadata as CadComponent["sourceMetadata"],
-            };
-          });
-          setVtkBuffer(null);
-          setCadComponents(
-            attachScadKinematicController(targetSource, mapped, animationControllerRef, setAnimationMode),
-          );
-          onSettled?.();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          onSettled?.();
-        });
-    };
 
-    if (dialect === "scad") {
-      lastNonScadCadSigRef.current = null;
-      if (!editorValue.trim()) {
-        lastScadCadSigRef.current = null;
+          void compileEditorOptionAAssembly({
+            files: effectiveFiles,
+            activePath,
+            dialect,
+            documentUri,
+            isStepText: false,
+            cachedCompilation: lastCompiledStepRef.current,
+            compileStepFromSources: compileStepFromSourcesInEditor,
+            getStepMeshes: getStepMeshesInEditor,
+          })
+            .then(async (outcome) => {
+              if (cancelled) return;
+              if (outcome) {
+                if (outcome.cachedCompilation) {
+                  lastCompiledStepRef.current = outcome.cachedCompilation;
+                }
+                setGdtOverlay(outcome.gdtOverlay);
+                if (outcome.updatedStepArtifact && outcome.stepPath && outcome.stepText !== undefined) {
+                  onUpdateProjectFile?.(outcome.stepPath, outcome.stepText);
+                }
+                if (outcome.components.length > 0) {
+                  const scadCode =
+                    (outcome.pairing?.scadPath ? effectiveFiles[outcome.pairing.scadPath] : undefined) ?? editorValue;
+                  const annotatedComps = outcome.components.map((c) =>
+                    c.sourceMetadata
+                      ? c
+                      : {
+                          ...c,
+                          transformCapabilities: c.transformCapabilities ?? {
+                            translate: false,
+                            rotate: false,
+                            scale: false,
+                            lockReason: "Compiled STEP B-Rep meshes without source offsets are read-only.",
+                          },
+                        },
+                  );
+                  setVtkBuffer(null);
+                  const attached = await attachScadKinematicController(
+                    scadCode,
+                    annotatedComps,
+                    animationControllerRef,
+                    setAnimationMode,
+                    outcome.spools,
+                    outcome.telemetry,
+                  );
+                  if (cancelled) return;
+                  setCadComponents(attached);
+                  markScadSettled();
+                  return;
+                }
+              } else {
+                setGdtOverlay(null);
+              }
+              runScadLspFallback(true, markScadSettled);
+            })
+            .catch(() => {
+              if (cancelled) return;
+              setGdtOverlay(null);
+              runScadLspFallback(true, markScadSettled);
+            });
+        }, debounceMs);
+
         return;
       }
-      const pairedNonScadPaths = Object.keys(effectiveFiles)
-        .filter((p) => p !== activePath && /\.(qif|step|stp|p21|mo)$/i.test(p))
+
+      lastScadCadSigRef.current = null;
+
+      const pairedCadPaths = Object.keys(effectiveFiles)
+        .filter((p) => p !== activePath && /\.(scad|qif|step|stp|p21|mo)$/i.test(p))
         .sort();
-      const hasPairedNonScadArtifacts = pairedNonScadPaths.length > 0;
-      const pairedSig = pairedNonScadPaths
+      const pairedNonScadSig = pairedCadPaths
         .map((p) => {
           const val = effectiveFiles[p] ?? "";
-          // Ignore writebacks of our own compiled STEP artifact to avoid re-triggering compilation
           if (/\.(step|stp|p21)$/i.test(p) && lastCompiledStepRef.current?.result.stepText === val) {
             return `${p}:<compiled>`;
           }
           return `${p}:${val.length}:${val.slice(0, 64)}`;
         })
         .join("\0");
-      const effectiveScadCode = scadOverrideCode ?? editorValue;
-      const hasFeatureOverride = Boolean(scadOverrideCode && scadOverrideCode !== editorValue);
-      const scadSig = `${documentUri}\0${effectiveScadCode}\0${pairedSig}\0${hasFeatureOverride ? "ov" : "base"}`;
-      if (lastScadCadSigRef.current === scadSig) {
+      const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${pcbSolderMaskColor}\0${pcbDetailLevel}\0${pcbHeatmapEnabled ? "1" : "0"}\0${editorValue}\0${pairedNonScadSig}`;
+      if (lastNonScadCadSigRef.current === nonScadSig) {
         return;
       }
-      const wasFeatureOverride = Boolean(lastScadCadSigRef.current?.endsWith("\0ov"));
-      const markScadSettled = () => {
+      const markNonScadSettled = () => {
         if (!cancelled) {
-          lastScadCadSigRef.current = scadSig;
+          lastNonScadCadSigRef.current = nonScadSig;
         }
       };
 
-      if (hasFeatureOverride) {
-        setGdtOverlay(null);
-        runScadLspFallback(true, markScadSettled, effectiveScadCode);
+      if (
+        dialect !== "gdsii" &&
+        dialect !== "verilog" &&
+        dialect !== "vhdl" &&
+        dialect !== "urdf" &&
+        dialect !== "usd" &&
+        dialect !== "kicad" &&
+        dialect !== "atopile" &&
+        dialect !== "gerber"
+      ) {
+        setCadCameraTour(null);
+      }
+      if (dialect !== "kicad" && dialect !== "atopile" && dialect !== "gerber") {
+        setCadCallouts(null);
+      }
+
+      if (isStepText) {
+        const [{ resolveStepPairingFromFileMap }, { extractQifGdtOverlay, extractStepGdtOverlay }] = await Promise.all([
+          import("@modelscript/cad/step-provenance"),
+          import("@modelscript/cad/gdt-overlay"),
+        ]);
+        if (cancelled) return;
+        const stepPairing = resolveStepPairingFromFileMap(effectiveFiles, activePath);
+        const pairedQifText = stepPairing?.qifPath ? effectiveFiles[stepPairing.qifPath] : undefined;
+        const stepOverlay = extractStepGdtOverlay(editorValue, pairedQifText);
+        const rawOverlay =
+          stepOverlay.callouts.length > 0 || stepOverlay.datums.length > 0
+            ? stepOverlay
+            : pairedQifText
+              ? extractQifGdtOverlay(pairedQifText)
+              : stepOverlay;
+        setGdtOverlay(rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null);
+        setVtkBuffer(null);
+        void getStepMeshesInEditor(documentUri, editorValue)
+          .then((meshes) => {
+            if (cancelled) return;
+            const occtComps =
+              Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
+            if (occtComps.length > 0) {
+              setCadComponents(markReadOnlyCadComponents(occtComps, "STEP B-Rep meshes are read-only."));
+            } else {
+              const { components: stepComps } = tessellateStepSource(editorValue);
+              setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
+            }
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            const { components: stepComps } = tessellateStepSource(editorValue);
+            setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
+            markNonScadSettled();
+          });
+        return;
+      } else if (dialect === "usd") {
+        void import("@modelscript/usd/cad")
+          .then(({ extractUsdCadComponents, extractUsdCameraTour }) => {
+            if (cancelled) return;
+            const usdComps = extractUsdCadComponents(editorValue);
+            const usdTour = extractUsdCameraTour(usdComps, activeFileName || "USD Stage");
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(markReadOnlyCadComponents(usdComps as CadComponent[], "USD stage meshes are read-only."));
+            setCadCameraTour(usdTour);
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
+          });
+        return;
+      } else if (dialect === "urdf") {
+        void Promise.all([import("@modelscript/urdf"), import("@modelscript/cad")])
+          .then(([{ parseUrdf, urdfToCadShapes, urdfToCameraTour }, cad]) => {
+            if (cancelled) return;
+            const robot = parseUrdf(editorValue);
+            const shapes = urdfToCadShapes(robot);
+            const urdfTour = urdfToCameraTour(robot);
+            const visIdxByLink = new Map<string, number>();
+            const urdfComps: CadComponent[] = shapes.map((s) => {
+              const visIdx = visIdxByLink.get(s.linkName) ?? 0;
+              visIdxByLink.set(s.linkName, visIdx + 1);
+              let vertices: number[] | null = null;
+              let indices: number[] | null = null;
+              let normals: number[] | null = null;
+
+              if (s.type === "mesh" && s.meshFilename) {
+                const cleanName = s.meshFilename.replace(/^package:\/\/[^/]+\//, "").replace(/^file:\/\//, "");
+                const baseName = cleanName.split("/").pop()?.toLowerCase() ?? "";
+                const matchedEntry = Object.entries(effectiveFiles).find(([p]) => {
+                  const lower = p.toLowerCase();
+                  return lower.endsWith(cleanName.toLowerCase()) || (baseName && lower.endsWith(`/${baseName}`));
+                });
+                if (matchedEntry) {
+                  try {
+                    const raw = matchedEntry[1];
+                    const loaded = baseName.endsWith(".stl")
+                      ? cad.parseStlMesh(raw)
+                      : baseName.endsWith(".obj")
+                        ? cad.parseObjMesh(raw)
+                        : baseName.endsWith(".dae")
+                          ? cad.parseColladaMesh(raw)
+                          : null;
+                    if (loaded && loaded.vertices.length > 0) {
+                      const sx = s.dimensions.x || 1;
+                      const sy = s.dimensions.y || 1;
+                      const sz = s.dimensions.z || 1;
+                      vertices = new Array<number>(loaded.vertices.length);
+                      for (let i = 0; i < loaded.vertices.length; i += 3) {
+                        vertices[i] = loaded.vertices[i]! * sx;
+                        vertices[i + 1] = loaded.vertices[i + 1]! * sy;
+                        vertices[i + 2] = loaded.vertices[i + 2]! * sz;
+                      }
+                      indices = Array.from(loaded.indices);
+                      normals = Array.from(loaded.normals);
+                    }
+                  } catch {
+                    // Fall back to primitive solid below
+                  }
+                }
+              }
+
+              if (!vertices || !indices || !normals) {
+                const solid =
+                  s.type === "cylinder"
+                    ? cad.cylinder({
+                        radius: Math.max(1e-4, s.dimensions.x / 2),
+                        height: Math.max(1e-4, s.dimensions.z),
+                      })
+                    : s.type === "sphere"
+                      ? cad.sphere({ radius: Math.max(1e-4, s.dimensions.x / 2) })
+                      : cad.box({
+                          width: Math.max(1e-4, s.dimensions.x),
+                          height: Math.max(1e-4, s.dimensions.y),
+                          depth: Math.max(1e-4, s.dimensions.z),
+                        });
+                const mesh = cad.ManifoldWorker.evaluateSolid(solid);
+                vertices = Array.from(mesh.vertices);
+                indices = Array.from(mesh.indices);
+                normals = Array.from(mesh.normals);
+              }
+
+              // Convert URDF Z-up (x, y, z) -> Three.js Y-up (x, z, -y) via R_x(-pi/2)
+              const cx = Math.cos(s.rotation.x);
+              const sx = Math.sin(s.rotation.x);
+              const cy = Math.cos(s.rotation.y);
+              const sy = Math.sin(s.rotation.y);
+              const cz = Math.cos(s.rotation.z);
+              const sz = Math.sin(s.rotation.z);
+              // Intrinsic XYZ matrix R = R_x * R_y * R_z (only entries needed after R_x(-pi/2) * R)
+              const r00 = cy * cz;
+              const r01 = -cy * sz;
+              const r02 = sy;
+              const r11 = cx * cz - sx * sy * sz;
+              const r12 = -sx * cy;
+              const r21 = sx * cz + cx * sy * sz;
+              const r22 = cx * cy;
+              // Multiply by R_x(-pi/2) = [[1,0,0],[0,0,1],[0,-1,0]] -> rows: [r0, r2, -r1]
+              const y00 = r00;
+              const y01 = r01;
+              const y02 = r02;
+              const y11 = r21;
+              const y12 = r22;
+              const y21 = -r11;
+              const y22 = -r12;
+              const syY = Math.max(-1, Math.min(1, y02));
+              const ey = Math.asin(syY);
+              const ex = Math.abs(syY) < 0.999999 ? Math.atan2(-y12, y22) : Math.atan2(y21, y11);
+              const ez = Math.abs(syY) < 0.999999 ? Math.atan2(-y01, y00) : 0;
+
+              let urdfPbr: { metallic: number; roughness: number } | undefined;
+              if (s.color) {
+                const maxC = Math.max(s.color.r, s.color.g, s.color.b);
+                const minC = Math.min(s.color.r, s.color.g, s.color.b);
+                const isDarkLens = maxC < 0.34;
+                const isSatinServo = !isDarkLens && maxC - minC < 0.06 && maxC < 0.72;
+                urdfPbr = isDarkLens
+                  ? { metallic: 0.15, roughness: 0.1 }
+                  : isSatinServo
+                    ? { metallic: 0.28, roughness: 0.42 }
+                    : { metallic: 0.03, roughness: 0.5 };
+              }
+              const RAD2DEG = 180 / Math.PI;
+              return {
+                name: `${s.linkName}#${visIdx}`,
+                shapeType: s.type,
+                cad: {
+                  uri: s.meshFilename ?? documentUri ?? "urdf://robot",
+                  position: [s.origin.x, s.origin.z, -s.origin.y],
+                  rotation: [ex * RAD2DEG, ey * RAD2DEG, ez * RAD2DEG],
+                },
+                ports: [],
+                sourceMetadata: {
+                  linkName: s.linkName,
+                  visualIndex: visIdx,
+                },
+                transformCapabilities: {
+                  translate: true,
+                  rotate: true,
+                  scale: false,
+                  lockReason: "URDF link scaling is not supported via gizmo.",
+                },
+                proceduralMesh: {
+                  vertices,
+                  indices,
+                  normals,
+                  ...(s.color ? { color: [s.color.r, s.color.g, s.color.b, s.color.a], ...urdfPbr } : {}),
+                },
+              };
+            });
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(urdfComps);
+            setCadCameraTour(urdfTour);
+            markNonScadSettled();
+          })
+          .catch((err) => {
+            if (cancelled) return;
+            console.warn("[useEditorEngine] URDF 3D extraction failed:", err);
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
+          });
+        return;
+      } else if (dialect === "three-mf") {
+        void import("@modelscript/three-mf/cad")
+          .then(({ extractThreeMfCadComponents }) => {
+            if (cancelled) return;
+            const threeMfComps = extractThreeMfCadComponents(editorValue) as CadComponent[];
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(markReadOnlyCadComponents(threeMfComps, "3MF meshes are read-only."));
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+          });
+        return;
+      } else if (dialect === "gdsii") {
+        void import("@modelscript/gdsii/cad")
+          .then(({ extractGdsiiCadScene }) => {
+            if (cancelled) return;
+            const scene = extractGdsiiCadScene(editorValue);
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(
+              markReadOnlyCadComponents(scene.components as CadComponent[], "GDSII 3D stackup meshes are read-only."),
+            );
+            setCadCameraTour(scene.tour);
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
+          });
+        return;
+      } else if (dialect === "psse") {
+        const hostCfg = getActiveEditorLspHostConfig();
+        const basePath = (hostCfg?.lspBasePath || "/lsp").replace(/\/+$/, "");
+        const wasmUrl = `${basePath}/server/dist/release.wasm`;
+        void Promise.all([
+          import("@modelscript/psse"),
+          import("@modelscript/psse/cad"),
+          import("@modelscript/diagram").then((d) => d.hydrateDiagramWasm(wasmUrl)),
+        ])
+          .then(async ([{ ensurePsseWasmParser }, { extractPsse3dScene }]) => {
+            await ensurePsseWasmParser();
+            if (cancelled) return;
+            const scene = extractPsse3dScene(editorValue);
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents(
+              markReadOnlyCadComponents(scene.components as CadComponent[], "PSS/E 3D scene meshes are read-only."),
+            );
+            setCadCameraTour(scene.tour);
+            markNonScadSettled();
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            setVtkBuffer(null);
+            setCadComponents([]);
+            setCadCameraTour(null);
+          });
+        return;
+      } else if (dialect === "verilog" || dialect === "vhdl") {
+        const extraSources = Object.entries(effectiveFiles)
+          .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
+          .map(([, txt]) => txt);
+        scadTimerId = setTimeout(() => {
+          if (cancelled) return;
+          void import("../util/eda-tapeout-client")
+            .then(({ runTapeout3dSceneInWorker }) =>
+              runTapeout3dSceneInWorker({
+                rtlSource: editorValue,
+                language: dialect,
+                extraSources: extraSources.length > 0 ? extraSources : undefined,
+                clockPeriodNs: 2.5,
+              }),
+            )
+            .then(({ components: comps, tour }) => {
+              if (cancelled) return;
+              setGdtOverlay(null);
+              setVtkBuffer(null);
+              setCadComponents(markReadOnlyCadComponents(comps, "Synthesized RTL 3D chip meshes are read-only."));
+              setCadCameraTour(tour);
+              markNonScadSettled();
+            })
+            .catch((err) => {
+              if (cancelled) return;
+              if (err instanceof Error && err.name === "QueryCancelledError") return;
+              setGdtOverlay(null);
+              setVtkBuffer(null);
+              setCadComponents([]);
+              setCadCameraTour(null);
+            });
+        }, 150);
+        return;
+      } else if (dialect === "kicad" || dialect === "atopile" || dialect === "gerber") {
+        scadTimerId = setTimeout(() => {
+          if (cancelled) return;
+          void import("../util/pcb-tapeout-runner")
+            .then(({ runPcbDialectPipeline }) =>
+              runPcbDialectPipeline(dialect, editorValue, {
+                projectFiles: effectiveFiles,
+                activeFileName: activePath,
+                autoRoute: true,
+                solderMaskColor: pcbSolderMaskColor,
+                detailLevel: pcbDetailLevel,
+                heatmapEnabled: pcbHeatmapEnabled,
+                includeVrSignoffOverlays: false,
+                sceneOnly: true,
+              }),
+            )
+            .then(({ components: comps, tour, callouts }) => {
+              if (cancelled) return;
+              const gatedComps = comps.map((c) =>
+                c.sourceMetadata?.refdes
+                  ? c
+                  : {
+                      ...c,
+                      transformCapabilities: c.transformCapabilities ?? {
+                        translate: false,
+                        rotate: false,
+                        scale: false,
+                        lockReason: "Merged PCB substrate and layer meshes are read-only.",
+                      },
+                    },
+              );
+              setGdtOverlay(null);
+              setVtkBuffer(null);
+              setCadComponents(gatedComps);
+              setCadCameraTour(tour);
+              setCadCallouts(callouts);
+              markNonScadSettled();
+            })
+            .catch((err) => {
+              if (cancelled) return;
+              console.warn(`[useEditorEngine] ${dialect} 3D PCB extraction failed:`, err);
+              setGdtOverlay(null);
+              setVtkBuffer(null);
+              setCadComponents([]);
+              setCadCameraTour(null);
+              setCadCallouts(null);
+            });
+        }, 120);
         return;
       }
 
-      const isInitialScadRender = lastScadCadSigRef.current === null || wasFeatureOverride;
-      const debounceMs = isInitialScadRender ? 0 : 450;
+      const hasPairedCadArtifacts = Object.keys(effectiveFiles).some((p) => /\.(scad|qif|step|stp|p21)$/i.test(p));
+      const shouldTryOptionA = dialect === "qif" || isStepText || hasPairedCadArtifacts;
 
-      const timerId = setTimeout(() => {
-        if (cancelled) return;
-        setCadCameraTour(null);
-
-        if (!hasPairedNonScadArtifacts) {
-          setGdtOverlay(null);
-          runScadLspFallback(false, markScadSettled, editorValue);
-          return;
-        }
-
+      if (!shouldTryOptionA) {
+        setGdtOverlay(null);
+        runClassicCad(markNonScadSettled);
+      } else {
         void compileEditorOptionAAssembly({
           files: effectiveFiles,
           activePath,
           dialect,
           documentUri,
-          isStepText: false,
+          isStepText,
           cachedCompilation: lastCompiledStepRef.current,
           compileStepFromSources: compileStepFromSourcesInEditor,
           getStepMeshes: getStepMeshesInEditor,
         })
-          .then((outcome) => {
+          .then(async (outcome) => {
             if (cancelled) return;
             if (outcome) {
               if (outcome.cachedCompilation) {
@@ -876,7 +1378,7 @@ export function useEditorEngine({
               }
               if (outcome.components.length > 0) {
                 const scadCode =
-                  (outcome.pairing?.scadPath ? effectiveFiles[outcome.pairing.scadPath] : undefined) ?? editorValue;
+                  (outcome.pairing?.scadPath ? effectiveFiles[outcome.pairing.scadPath] : undefined) ?? "";
                 const annotatedComps = outcome.components.map((c) =>
                   c.sourceMetadata
                     ? c
@@ -891,528 +1393,46 @@ export function useEditorEngine({
                       },
                 );
                 setVtkBuffer(null);
-                setCadComponents(
-                  attachScadKinematicController(
-                    scadCode,
-                    annotatedComps,
-                    animationControllerRef,
-                    setAnimationMode,
-                    outcome.spools,
-                    outcome.telemetry,
-                  ),
-                );
-                markScadSettled();
-                return;
-              }
-            } else {
-              setGdtOverlay(null);
-            }
-            runScadLspFallback(true, markScadSettled);
-          })
-          .catch(() => {
-            if (cancelled) return;
-            setGdtOverlay(null);
-            runScadLspFallback(true, markScadSettled);
-          });
-      }, debounceMs);
-
-      return () => {
-        cancelled = true;
-        clearTimeout(timerId);
-      };
-    }
-
-    lastScadCadSigRef.current = null;
-
-    const pairedCadPaths = Object.keys(effectiveFiles)
-      .filter((p) => p !== activePath && /\.(scad|qif|step|stp|p21|mo)$/i.test(p))
-      .sort();
-    const pairedNonScadSig = pairedCadPaths
-      .map((p) => {
-        const val = effectiveFiles[p] ?? "";
-        if (/\.(step|stp|p21)$/i.test(p) && lastCompiledStepRef.current?.result.stepText === val) {
-          return `${p}:<compiled>`;
-        }
-        return `${p}:${val.length}:${val.slice(0, 64)}`;
-      })
-      .join("\0");
-    const nonScadSig = `${documentUri}\0${dialect}\0${selectedTreeClassName ?? ""}\0${activePath}\0${pcbSolderMaskColor}\0${pcbDetailLevel}\0${pcbHeatmapEnabled ? "1" : "0"}\0${editorValue}\0${pairedNonScadSig}`;
-    if (lastNonScadCadSigRef.current === nonScadSig) {
-      return;
-    }
-    const markNonScadSettled = () => {
-      if (!cancelled) {
-        lastNonScadCadSigRef.current = nonScadSig;
-      }
-    };
-
-    if (
-      dialect !== "gdsii" &&
-      dialect !== "verilog" &&
-      dialect !== "vhdl" &&
-      dialect !== "urdf" &&
-      dialect !== "usd" &&
-      dialect !== "kicad" &&
-      dialect !== "atopile" &&
-      dialect !== "gerber"
-    ) {
-      setCadCameraTour(null);
-    }
-    if (dialect !== "kicad" && dialect !== "atopile" && dialect !== "gerber") {
-      setCadCallouts(null);
-    }
-
-    if (isStepText) {
-      const stepPairing = resolveStepPairingFromFileMap(effectiveFiles, activePath);
-      const pairedQifText = stepPairing?.qifPath ? effectiveFiles[stepPairing.qifPath] : undefined;
-      const stepOverlay = extractStepGdtOverlay(editorValue, pairedQifText);
-      const rawOverlay =
-        stepOverlay.callouts.length > 0 || stepOverlay.datums.length > 0
-          ? stepOverlay
-          : pairedQifText
-            ? extractQifGdtOverlay(pairedQifText)
-            : stepOverlay;
-      setGdtOverlay(rawOverlay.callouts.length > 0 || rawOverlay.datums.length > 0 ? rawOverlay : null);
-      setVtkBuffer(null);
-      void getStepMeshesInEditor(documentUri, editorValue)
-        .then((meshes) => {
-          if (cancelled) return;
-          const occtComps =
-            Array.isArray(meshes) && meshes.length > 0 ? stepMeshesToCadComponents(meshes, "step://occt") : [];
-          if (occtComps.length > 0) {
-            setCadComponents(markReadOnlyCadComponents(occtComps, "STEP B-Rep meshes are read-only."));
-          } else {
-            const { components: stepComps } = tessellateStepSource(editorValue);
-            setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
-          }
-          markNonScadSettled();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          const { components: stepComps } = tessellateStepSource(editorValue);
-          setCadComponents(markReadOnlyCadComponents(stepComps, "STEP B-Rep meshes are read-only."));
-          markNonScadSettled();
-        });
-      return () => {
-        cancelled = true;
-      };
-    } else if (dialect === "usd") {
-      void import("@modelscript/usd/cad")
-        .then(({ extractUsdCadComponents, extractUsdCameraTour }) => {
-          if (cancelled) return;
-          const usdComps = extractUsdCadComponents(editorValue);
-          const usdTour = extractUsdCameraTour(usdComps, activeFileName || "USD Stage");
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents(markReadOnlyCadComponents(usdComps as CadComponent[], "USD stage meshes are read-only."));
-          setCadCameraTour(usdTour);
-          markNonScadSettled();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents([]);
-          setCadCameraTour(null);
-        });
-      return () => {
-        cancelled = true;
-      };
-    } else if (dialect === "urdf") {
-      void Promise.all([import("@modelscript/urdf"), import("@modelscript/cad")])
-        .then(([{ parseUrdf, urdfToCadShapes, urdfToCameraTour }, cad]) => {
-          if (cancelled) return;
-          const robot = parseUrdf(editorValue);
-          const shapes = urdfToCadShapes(robot);
-          const urdfTour = urdfToCameraTour(robot);
-          const visIdxByLink = new Map<string, number>();
-          const urdfComps: CadComponent[] = shapes.map((s) => {
-            const visIdx = visIdxByLink.get(s.linkName) ?? 0;
-            visIdxByLink.set(s.linkName, visIdx + 1);
-            let vertices: number[] | null = null;
-            let indices: number[] | null = null;
-            let normals: number[] | null = null;
-
-            if (s.type === "mesh" && s.meshFilename) {
-              const cleanName = s.meshFilename.replace(/^package:\/\/[^/]+\//, "").replace(/^file:\/\//, "");
-              const baseName = cleanName.split("/").pop()?.toLowerCase() ?? "";
-              const matchedEntry = Object.entries(effectiveFiles).find(([p]) => {
-                const lower = p.toLowerCase();
-                return lower.endsWith(cleanName.toLowerCase()) || (baseName && lower.endsWith(`/${baseName}`));
-              });
-              if (matchedEntry) {
-                try {
-                  const raw = matchedEntry[1];
-                  const loaded = baseName.endsWith(".stl")
-                    ? cad.parseStlMesh(raw)
-                    : baseName.endsWith(".obj")
-                      ? cad.parseObjMesh(raw)
-                      : baseName.endsWith(".dae")
-                        ? cad.parseColladaMesh(raw)
-                        : null;
-                  if (loaded && loaded.vertices.length > 0) {
-                    const sx = s.dimensions.x || 1;
-                    const sy = s.dimensions.y || 1;
-                    const sz = s.dimensions.z || 1;
-                    vertices = new Array<number>(loaded.vertices.length);
-                    for (let i = 0; i < loaded.vertices.length; i += 3) {
-                      vertices[i] = loaded.vertices[i]! * sx;
-                      vertices[i + 1] = loaded.vertices[i + 1]! * sy;
-                      vertices[i + 2] = loaded.vertices[i + 2]! * sz;
-                    }
-                    indices = Array.from(loaded.indices);
-                    normals = Array.from(loaded.normals);
-                  }
-                } catch {
-                  // Fall back to primitive solid below
-                }
-              }
-            }
-
-            if (!vertices || !indices || !normals) {
-              const solid =
-                s.type === "cylinder"
-                  ? cad.cylinder({ radius: Math.max(1e-4, s.dimensions.x / 2), height: Math.max(1e-4, s.dimensions.z) })
-                  : s.type === "sphere"
-                    ? cad.sphere({ radius: Math.max(1e-4, s.dimensions.x / 2) })
-                    : cad.box({
-                        width: Math.max(1e-4, s.dimensions.x),
-                        height: Math.max(1e-4, s.dimensions.y),
-                        depth: Math.max(1e-4, s.dimensions.z),
-                      });
-              const mesh = cad.ManifoldWorker.evaluateSolid(solid);
-              vertices = Array.from(mesh.vertices);
-              indices = Array.from(mesh.indices);
-              normals = Array.from(mesh.normals);
-            }
-
-            // Convert URDF Z-up (x, y, z) -> Three.js Y-up (x, z, -y) via R_x(-pi/2)
-            const cx = Math.cos(s.rotation.x);
-            const sx = Math.sin(s.rotation.x);
-            const cy = Math.cos(s.rotation.y);
-            const sy = Math.sin(s.rotation.y);
-            const cz = Math.cos(s.rotation.z);
-            const sz = Math.sin(s.rotation.z);
-            // Intrinsic XYZ matrix R = R_x * R_y * R_z (only entries needed after R_x(-pi/2) * R)
-            const r00 = cy * cz;
-            const r01 = -cy * sz;
-            const r02 = sy;
-            const r11 = cx * cz - sx * sy * sz;
-            const r12 = -sx * cy;
-            const r21 = sx * cz + cx * sy * sz;
-            const r22 = cx * cy;
-            // Multiply by R_x(-pi/2) = [[1,0,0],[0,0,1],[0,-1,0]] -> rows: [r0, r2, -r1]
-            const y00 = r00;
-            const y01 = r01;
-            const y02 = r02;
-            const y11 = r21;
-            const y12 = r22;
-            const y21 = -r11;
-            const y22 = -r12;
-            const syY = Math.max(-1, Math.min(1, y02));
-            const ey = Math.asin(syY);
-            const ex = Math.abs(syY) < 0.999999 ? Math.atan2(-y12, y22) : Math.atan2(y21, y11);
-            const ez = Math.abs(syY) < 0.999999 ? Math.atan2(-y01, y00) : 0;
-
-            let urdfPbr: { metallic: number; roughness: number } | undefined;
-            if (s.color) {
-              const maxC = Math.max(s.color.r, s.color.g, s.color.b);
-              const minC = Math.min(s.color.r, s.color.g, s.color.b);
-              const isDarkLens = maxC < 0.34;
-              const isSatinServo = !isDarkLens && maxC - minC < 0.06 && maxC < 0.72;
-              urdfPbr = isDarkLens
-                ? { metallic: 0.15, roughness: 0.1 }
-                : isSatinServo
-                  ? { metallic: 0.28, roughness: 0.42 }
-                  : { metallic: 0.03, roughness: 0.5 };
-            }
-            const RAD2DEG = 180 / Math.PI;
-            return {
-              name: `${s.linkName}#${visIdx}`,
-              shapeType: s.type,
-              cad: {
-                uri: s.meshFilename ?? documentUri ?? "urdf://robot",
-                position: [s.origin.x, s.origin.z, -s.origin.y],
-                rotation: [ex * RAD2DEG, ey * RAD2DEG, ez * RAD2DEG],
-              },
-              ports: [],
-              sourceMetadata: {
-                linkName: s.linkName,
-                visualIndex: visIdx,
-              },
-              transformCapabilities: {
-                translate: true,
-                rotate: true,
-                scale: false,
-                lockReason: "URDF link scaling is not supported via gizmo.",
-              },
-              proceduralMesh: {
-                vertices,
-                indices,
-                normals,
-                ...(s.color ? { color: [s.color.r, s.color.g, s.color.b, s.color.a], ...urdfPbr } : {}),
-              },
-            };
-          });
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents(urdfComps);
-          setCadCameraTour(urdfTour);
-          markNonScadSettled();
-        })
-        .catch((err) => {
-          if (cancelled) return;
-          console.warn("[useEditorEngine] URDF 3D extraction failed:", err);
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents([]);
-          setCadCameraTour(null);
-        });
-      return () => {
-        cancelled = true;
-      };
-    } else if (dialect === "three-mf") {
-      void import("@modelscript/three-mf/cad")
-        .then(({ extractThreeMfCadComponents }) => {
-          if (cancelled) return;
-          const threeMfComps = extractThreeMfCadComponents(editorValue) as CadComponent[];
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents(markReadOnlyCadComponents(threeMfComps, "3MF meshes are read-only."));
-          markNonScadSettled();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents([]);
-        });
-      return () => {
-        cancelled = true;
-      };
-    } else if (dialect === "gdsii") {
-      void import("@modelscript/gdsii/cad")
-        .then(({ extractGdsiiCadScene }) => {
-          if (cancelled) return;
-          const scene = extractGdsiiCadScene(editorValue);
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents(
-            markReadOnlyCadComponents(scene.components as CadComponent[], "GDSII 3D stackup meshes are read-only."),
-          );
-          setCadCameraTour(scene.tour);
-          markNonScadSettled();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents([]);
-          setCadCameraTour(null);
-        });
-      return () => {
-        cancelled = true;
-      };
-    } else if (dialect === "psse") {
-      const hostCfg = getActiveEditorLspHostConfig();
-      const basePath = (hostCfg?.lspBasePath || "/lsp").replace(/\/+$/, "");
-      const wasmUrl = `${basePath}/server/dist/release.wasm`;
-      void Promise.all([
-        import("@modelscript/psse"),
-        import("@modelscript/psse/cad"),
-        import("@modelscript/diagram").then((d) => d.hydrateDiagramWasm(wasmUrl)),
-      ])
-        .then(async ([{ ensurePsseWasmParser }, { extractPsse3dScene }]) => {
-          await ensurePsseWasmParser();
-          if (cancelled) return;
-          const scene = extractPsse3dScene(editorValue);
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents(
-            markReadOnlyCadComponents(scene.components as CadComponent[], "PSS/E 3D scene meshes are read-only."),
-          );
-          setCadCameraTour(scene.tour);
-          markNonScadSettled();
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGdtOverlay(null);
-          setVtkBuffer(null);
-          setCadComponents([]);
-          setCadCameraTour(null);
-        });
-      return () => {
-        cancelled = true;
-      };
-    } else if (dialect === "verilog" || dialect === "vhdl") {
-      const extraSources = Object.entries(effectiveFiles)
-        .filter(([p, txt]) => p !== activePath && /\.(v|sv|vhd|vhdl)$/i.test(p) && txt.trim().length > 0)
-        .map(([, txt]) => txt);
-      const timer = setTimeout(() => {
-        if (cancelled) return;
-        void import("../util/eda-tapeout-client")
-          .then(({ runTapeout3dSceneInWorker }) =>
-            runTapeout3dSceneInWorker({
-              rtlSource: editorValue,
-              language: dialect,
-              extraSources: extraSources.length > 0 ? extraSources : undefined,
-              clockPeriodNs: 2.5,
-            }),
-          )
-          .then(({ components: comps, tour }) => {
-            if (cancelled) return;
-            setGdtOverlay(null);
-            setVtkBuffer(null);
-            setCadComponents(markReadOnlyCadComponents(comps, "Synthesized RTL 3D chip meshes are read-only."));
-            setCadCameraTour(tour);
-            markNonScadSettled();
-          })
-          .catch((err) => {
-            if (cancelled) return;
-            if (err instanceof Error && err.name === "QueryCancelledError") return;
-            setGdtOverlay(null);
-            setVtkBuffer(null);
-            setCadComponents([]);
-            setCadCameraTour(null);
-          });
-      }, 150);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-      };
-    } else if (dialect === "kicad" || dialect === "atopile" || dialect === "gerber") {
-      const timer = setTimeout(() => {
-        if (cancelled) return;
-        void import("../util/pcb-tapeout-runner")
-          .then(({ runPcbDialectPipeline }) =>
-            runPcbDialectPipeline(dialect, editorValue, {
-              projectFiles: effectiveFiles,
-              activeFileName: activePath,
-              autoRoute: true,
-              solderMaskColor: pcbSolderMaskColor,
-              detailLevel: pcbDetailLevel,
-              heatmapEnabled: pcbHeatmapEnabled,
-              includeVrSignoffOverlays: false,
-              sceneOnly: true,
-            }),
-          )
-          .then(({ components: comps, tour, callouts }) => {
-            if (cancelled) return;
-            const gatedComps = comps.map((c) =>
-              c.sourceMetadata?.refdes
-                ? c
-                : {
-                    ...c,
-                    transformCapabilities: c.transformCapabilities ?? {
-                      translate: false,
-                      rotate: false,
-                      scale: false,
-                      lockReason: "Merged PCB substrate and layer meshes are read-only.",
-                    },
-                  },
-            );
-            setGdtOverlay(null);
-            setVtkBuffer(null);
-            setCadComponents(gatedComps);
-            setCadCameraTour(tour);
-            setCadCallouts(callouts);
-            markNonScadSettled();
-          })
-          .catch((err) => {
-            if (cancelled) return;
-            console.warn(`[useEditorEngine] ${dialect} 3D PCB extraction failed:`, err);
-            setGdtOverlay(null);
-            setVtkBuffer(null);
-            setCadComponents([]);
-            setCadCameraTour(null);
-            setCadCallouts(null);
-          });
-      }, 120);
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-      };
-    }
-
-    const hasPairedCadArtifacts = Object.keys(effectiveFiles).some((p) => /\.(scad|qif|step|stp|p21)$/i.test(p));
-    const shouldTryOptionA = dialect === "qif" || isStepText || hasPairedCadArtifacts;
-
-    if (!shouldTryOptionA) {
-      setGdtOverlay(null);
-      runClassicCad(markNonScadSettled);
-    } else {
-      void compileEditorOptionAAssembly({
-        files: effectiveFiles,
-        activePath,
-        dialect,
-        documentUri,
-        isStepText,
-        cachedCompilation: lastCompiledStepRef.current,
-        compileStepFromSources: compileStepFromSourcesInEditor,
-        getStepMeshes: getStepMeshesInEditor,
-      })
-        .then((outcome) => {
-          if (cancelled) return;
-          if (outcome) {
-            if (outcome.cachedCompilation) {
-              lastCompiledStepRef.current = outcome.cachedCompilation;
-            }
-            setGdtOverlay(outcome.gdtOverlay);
-            if (outcome.updatedStepArtifact && outcome.stepPath && outcome.stepText !== undefined) {
-              onUpdateProjectFile?.(outcome.stepPath, outcome.stepText);
-            }
-            if (outcome.components.length > 0) {
-              const scadCode = (outcome.pairing?.scadPath ? effectiveFiles[outcome.pairing.scadPath] : undefined) ?? "";
-              const annotatedComps = outcome.components.map((c) =>
-                c.sourceMetadata
-                  ? c
-                  : {
-                      ...c,
-                      transformCapabilities: c.transformCapabilities ?? {
-                        translate: false,
-                        rotate: false,
-                        scale: false,
-                        lockReason: "Compiled STEP B-Rep meshes without source offsets are read-only.",
-                      },
-                    },
-              );
-              setVtkBuffer(null);
-              setCadComponents(
-                attachScadKinematicController(
+                const attached = await attachScadKinematicController(
                   scadCode,
                   annotatedComps,
                   animationControllerRef,
                   setAnimationMode,
                   outcome.spools,
                   outcome.telemetry,
-                ),
-              );
-              markNonScadSettled();
-              return;
+                );
+                if (cancelled) return;
+                setCadComponents(attached);
+                markNonScadSettled();
+                return;
+              }
+              if (isStepText) {
+                markNonScadSettled();
+                return;
+              }
+            } else {
+              setGdtOverlay(null);
             }
-            if (isStepText) {
-              markNonScadSettled();
-              return;
-            }
-          } else {
-            setGdtOverlay(null);
-          }
 
-          if (!isStepText) {
-            runClassicCad(markNonScadSettled);
-          }
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setGdtOverlay(null);
-          if (!isStepText) {
-            runClassicCad(markNonScadSettled);
-          }
-        });
-    }
+            if (!isStepText) {
+              runClassicCad(markNonScadSettled);
+            }
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setGdtOverlay(null);
+            if (!isStepText) {
+              runClassicCad(markNonScadSettled);
+            }
+          });
+      }
+    };
+
+    void runCadPipeline();
 
     return () => {
       cancelled = true;
+      if (scadTimerId !== undefined) clearTimeout(scadTimerId);
     };
   }, [
     selectedTreeClassName,
@@ -1911,12 +1931,16 @@ export function useEditorEngine({
       if (cadComponents.length > 0) {
         let controller = animationControllerRef.current;
         if (!controller) {
-          controller = new AnimationController();
-          controller.onStateChange((s) => {
-            setAnimationMode(s.mode);
-            setSyncedSimTime(s.currentTime);
-          });
-          animationControllerRef.current = controller;
+          const { AnimationController } = await import("@modelscript/cad-viewer/animation-controller");
+          controller = animationControllerRef.current;
+          if (!controller) {
+            controller = new AnimationController();
+            controller.onStateChange((s) => {
+              setAnimationMode(s.mode);
+              setSyncedSimTime(s.currentTime);
+            });
+            animationControllerRef.current = controller;
+          }
         }
         controller.setBindings(
           cadComponents

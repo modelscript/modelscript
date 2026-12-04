@@ -80,7 +80,7 @@ async function buildIndexedDb(
   const isModelica = detectedLang === "modelica" || filePath.endsWith(".mo") || !isSysml;
 
   if (isModelica && !isSysml) {
-    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(modelicaWasmPath);
     const ast = parser.parse(sourceText)?.rootNode;
     const wIdx = createModelicaWorkspaceIndex();
@@ -96,9 +96,9 @@ async function buildIndexedDb(
 
   let sysmlWasmPath: string;
   try {
-    sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
   } catch {
-    sysmlWasmPath = path.resolve(import.meta.dirname, "../../../../languages/sysml2/dist/parser.wasm");
+    sysmlWasmPath = path.resolve(import.meta.dirname, "../../../../languages/sysml2/dist/parser.tables.bin");
   }
   const { createWasmParser: createSysmlParser } = await import("@modelscript/dsl/bindings");
   const { parser } = await createSysmlParser(sysmlWasmPath);

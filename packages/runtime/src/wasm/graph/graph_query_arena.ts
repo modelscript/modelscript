@@ -9,6 +9,10 @@ export let t_modelProperties: usize = 0;
 
 export let currentLintNode: u32 = 0;
 export let currentLintNodeStart: u32 = 0;
+export function setCurrentLintContext(node: u32, nodeStart: u32): void {
+  currentLintNode = node;
+  currentLintNodeStart = nodeStart;
+}
 
 /**
  * Unmanaged 52-byte Salsa 3.0 incremental query cache node stored in the linear `CodeGraph` arena.

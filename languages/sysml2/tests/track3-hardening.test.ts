@@ -33,7 +33,7 @@ import {
 import { sysml2Writeback } from "../src/writeback.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sysmlWasm = path.resolve(__dirname, "../dist/parser.wasm");
+const sysmlWasm = path.resolve(__dirname, "../dist/parser.tables.bin");
 
 async function buildTestEnv(source: string) {
   const { parser } = await createWasmParser(sysmlWasm);

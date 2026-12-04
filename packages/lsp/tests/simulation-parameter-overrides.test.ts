@@ -15,7 +15,7 @@ let modelicaParserReady = false;
 async function ensureModelicaParser(): Promise<void> {
   if (modelicaParserReady) return;
   await initBltWasm();
-  const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser } = await createWasmParser(wasmPath, {
     syntaxNames: modelicaSyntaxNames,
     fieldNames: modelicaFieldNames,

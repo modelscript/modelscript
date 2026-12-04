@@ -10,7 +10,7 @@ const popIn = keyframes`
 
 const focusRing = css`
   &:focus-visible {
-    outline: 2px solid var(--ms-brand);
+    outline: 2px solid var(--ms-focus-border);
     outline-offset: 2px;
   }
 `;

@@ -59,7 +59,12 @@ export async function readExtensionWasmOrCdn(
       const langId = filename.replace(/\.wasm$/i, "");
       const fsMod = "node" + ":fs";
       const fs = (await import(/* @vite-ignore */ fsMod)) as typeof import("node:fs");
-      for (const spec of [`@modelscript/${langId}/parser.wasm`, `@modelscript/${langId}/dist/parser.wasm`]) {
+      for (const spec of [
+        `@modelscript/${langId}/parser.tables.bin`,
+        `@modelscript/${langId}/dist/parser.tables.bin`,
+        `@modelscript/${langId}/parser.wasm`,
+        `@modelscript/${langId}/dist/parser.wasm`,
+      ]) {
         try {
           const resolved = req.resolve(spec);
           if (fs.existsSync(resolved)) {

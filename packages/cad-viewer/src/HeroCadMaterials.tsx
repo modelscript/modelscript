@@ -1824,7 +1824,7 @@ export const Gdt3dOverlay: React.FC<{
                   padding: "2px 7px",
                   borderRadius: 4,
                   background: bg,
-                  border: "1.5px solid #38bdf8",
+                  border: "1.5px solid var(--ms-focus-border)",
                   color: fg,
                   fontFamily: "var(--font-mono, monospace)",
                   fontSize: 10.5,

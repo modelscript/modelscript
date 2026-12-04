@@ -184,7 +184,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "physics",
       code: "S5009",
       anchor: {
-        cstNodeTypes: ["package_body", "namespace_body", "package"],
+        cstNodeTypes: ["NamespaceBody", "PackageBody", "Package", "package_body", "namespace_body", "package"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
@@ -199,7 +199,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "topology",
       code: "S3002",
       anchor: {
-        cstNodeTypes: ["package_body", "namespace_body", "package"],
+        cstNodeTypes: ["NamespaceBody", "PackageBody", "Package", "package_body", "namespace_body", "package"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
@@ -214,7 +214,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "physics",
       code: "S5008",
       anchor: {
-        cstNodeTypes: ["package_body", "namespace_body", "package"],
+        cstNodeTypes: ["NamespaceBody", "PackageBody", "Package", "package_body", "namespace_body", "package"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
@@ -229,7 +229,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "semantic",
       code: "S2002",
       anchor: {
-        cstNodeTypes: ["package_body", "namespace_body", "package"],
+        cstNodeTypes: ["NamespaceBody", "PackageBody", "Package", "package_body", "namespace_body", "package"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
@@ -252,7 +252,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /<\/SPEC-OBJECTS>/,
         snippet:
-          '        <SPEC-OBJECT IDENTIFIER="REQ-SYS-001" LONG-NAME="Duplicate Braking Spec">\n          <VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE="Duplicate requirement ID collision." /></VALUES>\n        </SPEC-OBJECT>\n',
+          '  <SPEC-OBJECT IDENTIFIER="REQ-SYS-001" LONG-NAME="Duplicate Braking Spec">\n          <VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE="Duplicate requirement ID collision." /></VALUES>\n        </SPEC-OBJECT>\n      ',
       },
     },
     {
@@ -268,7 +268,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /<\/SPEC-RELATIONS>/,
         snippet:
-          '        <SPEC-RELATION IDENTIFIER="REL-FAULT">\n          <SOURCE><SPEC-OBJECT-REF>REQ-SW-002</SPEC-OBJECT-REF></SOURCE>\n          <TARGET><SPEC-OBJECT-REF>REQ-MISSING-999</SPEC-OBJECT-REF></TARGET>\n        </SPEC-RELATION>\n',
+          '  <SPEC-RELATION IDENTIFIER="REL-FAULT">\n          <SOURCE><SPEC-OBJECT-REF>REQ-SW-002</SPEC-OBJECT-REF></SOURCE>\n          <TARGET><SPEC-OBJECT-REF>REQ-MISSING-999</SPEC-OBJECT-REF></TARGET>\n        </SPEC-RELATION>\n      ',
       },
     },
     {
@@ -284,7 +284,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         position: "before-close",
         fallbackRegex: /<\/SPEC-OBJECTS>/,
         snippet:
-          '        <SPEC-OBJECT IDENTIFIER="REQ-EMPTY-004" ASIL="ASIL-D" LONG-NAME="Unspecified Safety Requirement">\n          <VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE="" /></VALUES>\n        </SPEC-OBJECT>\n',
+          '  <SPEC-OBJECT IDENTIFIER="REQ-EMPTY-004" ASIL="ASIL-D" LONG-NAME="Unspecified Safety Requirement">\n          <VALUES><ATTRIBUTE-VALUE-STRING THE-VALUE="" /></VALUES>\n        </SPEC-OBJECT>\n      ',
       },
     },
     {
@@ -299,7 +299,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /<\/SPEC-OBJECTS>/,
-        snippet: '        <SPEC-OBJECT IDENTIFIER="REQ-BROKEN" LONG-NAME="Unclosed Tag"\n',
+        snippet: '  <SPEC-OBJECT IDENTIFIER="REQ-BROKEN" LONG-NAME="Unclosed Tag"\n      ',
       },
     },
   ],
@@ -497,7 +497,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "physics",
       code: "O5003",
       anchor: {
-        cstNodeTypes: ["ontology", "ontology_document"],
+        cstNodeTypes: ["Ontology", "OntologyDocument", "ontology", "ontology_document"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\)\s*$/,
@@ -511,7 +511,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "physics",
       code: "O5004",
       anchor: {
-        cstNodeTypes: ["ontology", "ontology_document"],
+        cstNodeTypes: ["Ontology", "OntologyDocument", "ontology", "ontology_document"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\)\s*$/,
@@ -525,7 +525,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "semantic",
       code: "O4001",
       anchor: {
-        cstNodeTypes: ["ontology", "ontology_document"],
+        cstNodeTypes: ["Ontology", "OntologyDocument", "ontology", "ontology_document"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\)\s*$/,
@@ -539,7 +539,7 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
       category: "type",
       code: "O3001",
       anchor: {
-        cstNodeTypes: ["ontology", "ontology_document"],
+        cstNodeTypes: ["Ontology", "OntologyDocument", "ontology", "ontology_document"],
         occurrence: "first",
         position: "before-close",
         fallbackRegex: /\)\s*$/,
@@ -1961,53 +1961,52 @@ export const CORE_AND_POWER_FAULTS: Record<string, readonly FaultDefinition[]> =
   kicad: [
     {
       id: "duplicate-refdes",
-      title: "Duplicate schematic reference designator",
-      description: "Reuses existing Reference R1 on a second resistor symbol (K2001)",
+      title: "Duplicate PCB reference designator",
+      description: "Reuses existing Reference C1 on a second capacitor footprint (K2001)",
       category: "semantic",
       code: "K2001",
       anchor: {
         position: "before",
         fallbackRegex: /\n\)\s*$/,
         snippet:
-          '\n  (symbol (lib_id "Device:R") (at 90 50 0)\n    (property "Reference" "R1")\n    (property "Value" "1k")\n    (property "Footprint" "Resistor_SMD:R_0603")\n  )',
+          '\n  (footprint "Capacitor_SMD:C_0603_1608Metric" (layer "F.Cu") (at 90 50)\n    (property "Reference" "C1")\n    (property "Value" "100n")\n  )',
       },
     },
     {
       id: "missing-footprint",
-      title: "Component missing PCB footprint",
-      description: "Capacitor C1 declares an empty Footprint assignment (K2010)",
+      title: "PCB footprint missing Reference designator",
+      description: "Capacitor footprint omits mandatory Reference property (K4001)",
       category: "semantic",
-      code: "K2010",
-      anchor: {
-        position: "before",
-        fallbackRegex: /\n\)\s*$/,
-        snippet:
-          '\n  (symbol (lib_id "Device:C") (at 110 50 0)\n    (property "Reference" "C1")\n    (property "Value" "100n")\n    (property "Footprint" "")\n  )',
-      },
-    },
-    {
-      id: "unresolved-lib-symbol",
-      title: "Unresolved KiCad library symbol",
-      description: "References missing library symbol MissingLib:PhantomIC (K4001)",
-      category: "type",
       code: "K4001",
       anchor: {
         position: "before",
         fallbackRegex: /\n\)\s*$/,
         snippet:
-          '\n  (symbol (lib_id "MissingLib:PhantomIC") (at 130 50 0)\n    (property "Reference" "U1")\n    (property "Value" "LM358")\n  )',
+          '\n  (footprint "Capacitor_SMD:C_0603_1608Metric" (layer "F.Cu") (at 110 50)\n    (property "Value" "100n")\n  )',
+      },
+    },
+    {
+      id: "unresolved-lib-symbol",
+      title: "Trace segment references undeclared net ID",
+      description: "Copper segment on F.Cu references undeclared net ID 9999 (K4002)",
+      category: "type",
+      code: "K4002",
+      anchor: {
+        position: "before",
+        fallbackRegex: /\n\)\s*$/,
+        snippet: '\n  (segment (start 100 50) (end 120 50) (width 0.25) (layer "F.Cu") (net 9999))',
       },
     },
     {
       id: "unclosed-sexpr",
       title: "Unclosed KiCad S-expression",
-      description: "Net label S-expression lacks closing parentheses (M1001)",
+      description: "Copper segment S-expression lacks closing parentheses (K1001)",
       category: "syntax",
-      code: "M1001",
+      code: "K1001",
       anchor: {
         position: "before",
         fallbackRegex: /\n\)\s*$/,
-        snippet: '\n  (label "UNCLOSED_NET" (at 110 60',
+        snippet: "\n  (segment (start 110 60",
       },
     },
   ],

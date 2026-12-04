@@ -207,6 +207,7 @@ export const SweepConfigDrawer: React.FC<SweepConfigDrawerProps> = ({
   onLaunchSweep,
   onTrainSurrogate,
   activeSweepState,
+  dark = true,
 }) => {
   const cfdMode = isCfdSolver(solver);
 
@@ -660,11 +661,31 @@ export const SweepConfigDrawer: React.FC<SweepConfigDrawerProps> = ({
                     distribution: e.target.value as "uniform" | "normal" | "log-uniform",
                   })
                 }
-                style={{ ...inputStyle, width: "100%", cursor: "pointer" }}
+                style={{
+                  ...inputStyle,
+                  width: "100%",
+                  cursor: "pointer",
+                  colorScheme: dark ? "dark" : "light",
+                }}
               >
-                <option value="uniform">Uniform</option>
-                <option value="normal">Normal</option>
-                <option value="log-uniform">Log</option>
+                {(
+                  [
+                    ["uniform", "Uniform"],
+                    ["normal", "Normal"],
+                    ["log-uniform", "Log"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <option
+                    key={val}
+                    value={val}
+                    style={{
+                      backgroundColor: dark ? "#0f172a" : "#ffffff",
+                      color: dark ? "#f8fafc" : "#0f172a",
+                    }}
+                  >
+                    {label}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
@@ -714,19 +735,35 @@ export const SweepConfigDrawer: React.FC<SweepConfigDrawerProps> = ({
             onChange={(e) => setStrategy(e.target.value as SweepSamplingStrategy)}
             style={{
               width: "100%",
-              background: "#1e293b",
-              border: "1px solid #334155",
+              background: dark ? "#1e293b" : "#ffffff",
+              border: dark ? "1px solid #334155" : "1px solid #cbd5e1",
               borderRadius: "6px",
               padding: "6px",
-              color: "#f8fafc",
+              color: dark ? "#f8fafc" : "#0f172a",
               fontSize: "11px",
               cursor: "pointer",
+              colorScheme: dark ? "dark" : "light",
             }}
           >
-            <option value="lhs">Latin Hypercube (LHS)</option>
-            <option value="sobol">Sobol Quasi-Random</option>
-            <option value="grid">Cartesian Grid</option>
-            <option value="random">Uniform Random</option>
+            {(
+              [
+                ["lhs", "Latin Hypercube (LHS)"],
+                ["sobol", "Sobol Quasi-Random"],
+                ["grid", "Cartesian Grid"],
+                ["random", "Uniform Random"],
+              ] as const
+            ).map(([val, label]) => (
+              <option
+                key={val}
+                value={val}
+                style={{
+                  backgroundColor: dark ? "#1e293b" : "#ffffff",
+                  color: dark ? "#f8fafc" : "#0f172a",
+                }}
+              >
+                {label}
+              </option>
+            ))}
           </select>
         </div>
 

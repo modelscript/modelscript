@@ -10,7 +10,7 @@ import type { CommandModule } from "yargs";
 import { NodeFileSystem } from "../util/filesystem.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 interface McArgs {
   name: string;

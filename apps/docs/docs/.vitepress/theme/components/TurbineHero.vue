@@ -1419,7 +1419,7 @@ function onRadioKey(e: KeyboardEvent, index: number) {
 .turbine-seg-btn:focus-visible,
 .turbine-icon-btn:focus-visible,
 .turbine-gdt-btn:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
+  outline: 2px solid var(--ms-focus-border);
   outline-offset: 1px;
 }
 

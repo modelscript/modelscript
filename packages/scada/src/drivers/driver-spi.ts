@@ -62,7 +62,7 @@ export function computeSupervisoryCommandHash(command: SupervisoryCommand): stri
 }
 
 /**
- * Verifies an Ed25519 `SupervisoryCommandToken` offline at the OT Edge Gateway.
+ * Verifies an asymmetric (Ed25519 or ML-DSA) `SupervisoryCommandToken` offline at the OT Edge Gateway.
  */
 export function verifyTokenOfflineAtGateway(
   command: SupervisoryCommand,
@@ -93,6 +93,13 @@ export function verifyTokenOfflineAtGateway(
 
   try {
     const pubKey = crypto.createPublicKey(trustedPublicKeyPem);
+    const keyAlg = String(pubKey.asymmetricKeyType ?? "").toLowerCase();
+    if (keyAlg && keyAlg !== token.signatureAlgorithm) {
+      return {
+        valid: false,
+        reason: `Public key algorithm '${keyAlg}' does not match token signatureAlgorithm '${token.signatureAlgorithm}'.`,
+      };
+    }
     const verified = crypto.verify(
       null,
       Buffer.from(signingPayload, "utf8"),
@@ -100,12 +107,13 @@ export function verifyTokenOfflineAtGateway(
       Buffer.from(token.signatureHex, "hex"),
     );
     if (!verified) {
-      return { valid: false, reason: "Ed25519 signature verification failed at OT Edge Gateway." };
+      const algLabel = token.signatureAlgorithm === "ed25519" ? "Ed25519" : token.signatureAlgorithm.toUpperCase();
+      return { valid: false, reason: `${algLabel} signature verification failed at OT Edge Gateway.` };
     }
     return { valid: true, reason: "Verified offline by OT Edge Gateway." };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { valid: false, reason: `Ed25519 verification error: ${msg}` };
+    return { valid: false, reason: `Signature verification error (${token.signatureAlgorithm}): ${msg}` };
   }
 }
 

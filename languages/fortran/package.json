@@ -44,7 +44,8 @@
       "types": "./dist/src/formal/verifier.d.ts",
       "default": "./dist/src/formal/verifier.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./dist/parser.wasm": "./dist/parser.wasm"
   },
   "files": [

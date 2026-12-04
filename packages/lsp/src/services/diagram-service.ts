@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { DiagramBackend } from "@modelscript/diagram/protocol";
 import * as defaultModelicaDiagramOps from "@modelscript/modelica/diagram";
-import { TableauReasoner } from "@modelscript/runtime";
-import * as defaultSysml2DiagramOps from "@modelscript/sysml2/diagram";
-import { buildSysML2DiagramData } from "@modelscript/sysml2/factory";
+import type { TableauReasoner as TableauReasonerType } from "@modelscript/runtime";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Connection } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { resolveCrossLanguageComponentDrop } from "../cross-language-drop.js";
-import {
-  GenericDSLDiagramBackend,
-  ModelicaDiagramBackend,
-  Owl2DiagramBackend,
-  SysML2DiagramBackend,
-  createDiagramDispatch,
-} from "../diagramApi.js";
+import { createDiagramDispatch } from "../diagram/domain-diagram-dispatch.js";
+import { GenericDSLDiagramBackend } from "../diagram/generic-dsl-diagram-backend.js";
+import { ModelicaDiagramBackend } from "../diagram/modelica-diagram-backend.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import type { CstNodeLike, CstTreeLike } from "../utils/ast-utils.js";
 import { isIdentContCode, isWsCode, readIdentAt, skipWs } from "../utils/lexical-utils.js";
@@ -403,23 +398,48 @@ export interface DiagramServiceOptions {
 
 const DEFAULT_MODELICA_DIAGRAM_OPS: ModelicaDiagramOpsLike =
   defaultModelicaDiagramOps as unknown as ModelicaDiagramOpsLike;
-const DEFAULT_SYSML2_DIAGRAM_OPS: SysML2DiagramOpsLike = {
-  ...defaultSysml2DiagramOps,
-  buildSysML2DiagramData,
-} as unknown as SysML2DiagramOpsLike;
 
-/**
- * Retrieves the registered Modelica diagram operations module.
- */
 function getModelicaDiagramOps(service?: DiagramService): ModelicaDiagramOpsLike {
   return service?.modelicaDiagramOps ?? DEFAULT_MODELICA_DIAGRAM_OPS;
 }
 
-/**
- * Retrieves the registered SysML v2 diagram operations module.
- */
-function getSysML2DiagramOps(service?: DiagramService): SysML2DiagramOpsLike {
-  return service?.sysml2DiagramOps ?? DEFAULT_SYSML2_DIAGRAM_OPS;
+async function resolveSysML2DiagramOps(service?: DiagramService): Promise<SysML2DiagramOpsLike> {
+  if (service?.sysml2DiagramOps) return service.sysml2DiagramOps;
+  const [defaultSysml2DiagramOps, { buildSysML2DiagramData }] = await Promise.all([
+    import("@modelscript/sysml2/diagram"),
+    import("@modelscript/sysml2/factory"),
+  ]);
+  return {
+    ...defaultSysml2DiagramOps,
+    buildSysML2DiagramData,
+  } as unknown as SysML2DiagramOpsLike;
+}
+
+function createLazyServiceBackend(loader: () => Promise<DiagramBackend>): DiagramBackend {
+  let cached: Promise<DiagramBackend> | null = null;
+  const load = () => {
+    if (!cached) cached = loader();
+    return cached;
+  };
+  return {
+    async getData(params) {
+      return (await load()).getData(params);
+    },
+    async getComponentProperties(params) {
+      return (await load()).getComponentProperties(params);
+    },
+    async applyEdits(params) {
+      return (await load()).applyEdits(params);
+    },
+    async getPalette(params) {
+      const b = await load();
+      return b.getPalette ? b.getPalette(params) : null;
+    },
+    async drillDown(params) {
+      const b = await load();
+      return b.drillDown ? b.drillDown(params) : null;
+    },
+  };
 }
 
 /**
@@ -692,10 +712,16 @@ export class DiagramService {
       const buildPromise = (async (): Promise<DiagramDataLike | null> => {
         if (params.sidecarContent) {
           try {
-            const sysmlOps = getSysML2DiagramOps(this);
-            const parsed = (
-              sysmlOps.parseLayout ? sysmlOps.parseLayout(params.sidecarContent) : JSON.parse(params.sidecarContent)
-            ) as DiagramLayoutLike | undefined;
+            const lowerUri = params.uri.toLowerCase();
+            let parsed: DiagramLayoutLike | undefined;
+            if (lowerUri.endsWith(".sysml") || lowerUri.endsWith(".sysml2") || lowerUri.endsWith(".kerml")) {
+              const sysmlOps = await resolveSysML2DiagramOps(this);
+              parsed = (
+                sysmlOps.parseLayout ? sysmlOps.parseLayout(params.sidecarContent) : JSON.parse(params.sidecarContent)
+              ) as DiagramLayoutLike | undefined;
+            } else {
+              parsed = JSON.parse(params.sidecarContent) as DiagramLayoutLike | undefined;
+            }
             if (parsed) {
               this.sysml2Layouts.set(params.uri, parsed);
               this.owl2Layouts.set(params.uri, parsed);
@@ -951,128 +977,35 @@ export class DiagramService {
         },
       });
 
-      const sysmlOps = getSysML2DiagramOps(this);
-      const sysml2Backend = new SysML2DiagramBackend({
-        resolveCrossLanguageDrop: (unifiedIndex, className, targetLang, docText) =>
-          resolveCrossLanguageComponentDrop(
-            unifiedIndex as Parameters<typeof resolveCrossLanguageComponentDrop>[0],
-            className,
-            targetLang,
-            docText,
-          ),
-        getDocumentText: (uri) => this.documentManager.documents.get(uri)?.getText(),
-        getLayout: (uri) => {
-          let layout = this.sysml2Layouts.get(uri);
-          if (!layout && typeof uri === "string" && uri.startsWith("file://")) {
-            try {
-              const candidates = [fileURLToPath(`${uri}.layout`)];
-              const lastDot = uri.lastIndexOf(".");
-              if (lastDot !== -1) {
-                candidates.push(fileURLToPath(`${uri.substring(0, lastDot)}.layout`));
-              }
-              for (const layoutPath of candidates) {
-                if (fs.existsSync(layoutPath)) {
-                  const content = fs.readFileSync(layoutPath, "utf-8");
-                  layout = sysmlOps.parseLayout ? (sysmlOps.parseLayout(content) ?? undefined) : undefined;
-                  if (layout) {
-                    this.sysml2Layouts.set(uri, layout);
-                    break;
-                  }
-                }
-              }
-            } catch {
-              // ignore
-            }
-          }
-          return layout as ReturnType<NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["getLayout"]>>;
-        },
-        setLayout: (uri, layout) => {
-          this.sysml2Layouts.set(uri, layout as unknown as DiagramLayoutLike);
-          if (typeof uri === "string" && uri.startsWith("file://") && layout) {
-            try {
-              const layoutPath = fileURLToPath(`${uri}.layout`);
-              if (sysmlOps.serializeLayout) {
-                fs.writeFileSync(layoutPath, sysmlOps.serializeLayout(layout), "utf-8");
-              }
-            } catch {
-              // ignore
-            }
-          }
-        },
-        createEmptyLayout: () =>
-          (sysmlOps.createEmptyLayout ? sysmlOps.createEmptyLayout() : { elements: {}, connections: {} }) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["createEmptyLayout"]>
-          >,
-        updateElementPositions: (...args: unknown[]) =>
-          sysmlOps.updateElementPositions?.(...args) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["updateElementPositions"]>
-          >,
-        updateConnectionVertices: (...args: unknown[]) =>
-          sysmlOps.updateConnectionVertices?.(...args) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["updateConnectionVertices"]>
-          >,
-        removeElements: (...args: unknown[]) =>
-          sysmlOps.removeElements?.(...args) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["removeElements"]>
-          >,
-        renameElement: (...args: unknown[]) =>
-          sysmlOps.renameElement?.(...args) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["renameElement"]>
-          >,
-        serializeLayout: (layout) =>
-          sysmlOps.serializeLayout ? sysmlOps.serializeLayout(layout) : JSON.stringify(layout, null, 2) + "\n",
-        parseLayout: (text) =>
-          (sysmlOps.parseLayout ? sysmlOps.parseLayout(text) : JSON.parse(text)) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["parseLayout"]>
-          >,
-        getSidecarUri: (uri) =>
-          sysmlOps.layoutUriFromSysmlUri ? sysmlOps.layoutUriFromSysmlUri(uri) : `${uri}.layout`,
-        buildDiagramData: (params) => {
-          // Delegate to the existing SysML2 diagram data builder inline
-          try {
-            const sysmlIdx = this.workspaceManager.getWorkspaceIndex("sysml2") as
-              { ensureIndexed?: (uri: string) => void } | undefined;
-            sysmlIdx?.ensureIndexed?.(params.uri);
-            const unified = this.workspaceManager.unifiedWorkspace.getIndex();
-            const diagramTypeRaw = params.diagramType ?? "All";
-            const validTypes = [
-              "All",
-              "BDD",
-              "IBD",
-              "StateMachine",
-              "Activity",
-              "UseCase",
-              "Requirement",
-              "Parametric",
-              "Sequence",
-              "Package",
-            ] as const;
-            const matchedType = validTypes.find((t) => t.toLowerCase() === diagramTypeRaw.toLowerCase());
-            const diagramType = matchedType ?? "All";
-            const data = (
-              sysmlOps.buildSysML2DiagramData
-                ? sysmlOps.buildSysML2DiagramData(unified, params.uri, undefined, diagramType)
-                : null
-            ) as DiagramDataLike | null;
-
-            // Merge stored layout positions
-            let layout = this.sysml2Layouts.get(params.uri);
-            if (!layout && typeof params.uri === "string" && params.uri.startsWith("file://")) {
+      const sysml2Backend = createLazyServiceBackend(async () => {
+        const [{ SysML2DiagramBackend }, sysmlOps] = await Promise.all([
+          import("@modelscript/sysml2"),
+          resolveSysML2DiagramOps(this),
+        ]);
+        return new SysML2DiagramBackend({
+          resolveCrossLanguageDrop: (unifiedIndex, className, targetLang, docText) =>
+            resolveCrossLanguageComponentDrop(
+              unifiedIndex as Parameters<typeof resolveCrossLanguageComponentDrop>[0],
+              className,
+              targetLang,
+              docText,
+            ),
+          getDocumentText: (uri) => this.documentManager.documents.get(uri)?.getText(),
+          getLayout: (uri) => {
+            let layout = this.sysml2Layouts.get(uri);
+            if (!layout && typeof uri === "string" && uri.startsWith("file://")) {
               try {
-                const candidates = [fileURLToPath(`${params.uri}.layout`)];
-                const lastDot = params.uri.lastIndexOf(".");
+                const candidates = [fileURLToPath(`${uri}.layout`)];
+                const lastDot = uri.lastIndexOf(".");
                 if (lastDot !== -1) {
-                  candidates.push(fileURLToPath(`${params.uri.substring(0, lastDot)}.layout`));
+                  candidates.push(fileURLToPath(`${uri.substring(0, lastDot)}.layout`));
                 }
                 for (const layoutPath of candidates) {
                   if (fs.existsSync(layoutPath)) {
                     const content = fs.readFileSync(layoutPath, "utf-8");
-                    const parsed = (
-                      sysmlOps.parseLayout ? sysmlOps.parseLayout(content) : JSON.parse(content)
-                    ) as DiagramLayoutLike | null;
-                    if (parsed) {
-                      layout = parsed;
-                      this.sysml2Layouts.set(params.uri, parsed);
+                    layout = sysmlOps.parseLayout ? (sysmlOps.parseLayout(content) ?? undefined) : undefined;
+                    if (layout) {
+                      this.sysml2Layouts.set(uri, layout);
                       break;
                     }
                   }
@@ -1081,284 +1014,386 @@ export class DiagramService {
                 // ignore
               }
             }
-            if (layout && data) {
-              const nodeSymMap = new Map<
-                string,
-                { id: number; name?: string | undefined; resourceId?: string | undefined }
-              >();
-              const resSymIds = unified.symbolsByResource?.get(params.uri);
-              if (resSymIds) {
-                for (const id of resSymIds) {
-                  const s = unified.symbols.get(id);
-                  if (s) nodeSymMap.set(`n_${s.id}`, s);
+            return layout as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["getLayout"]>
+            >;
+          },
+          setLayout: (uri, layout) => {
+            this.sysml2Layouts.set(uri, layout as unknown as DiagramLayoutLike);
+            if (typeof uri === "string" && uri.startsWith("file://") && layout) {
+              try {
+                const layoutPath = fileURLToPath(`${uri}.layout`);
+                if (sysmlOps.serializeLayout) {
+                  fs.writeFileSync(layoutPath, sysmlOps.serializeLayout(layout), "utf-8");
                 }
-              } else {
-                for (const s of unified.symbols.values()) {
-                  if (s.resourceId === params.uri) {
-                    nodeSymMap.set(`n_${s.id}`, s);
-                  }
-                }
-              }
-
-              const nodeIdToName = new Map<string, string>();
-              for (const node of data.nodes ?? []) {
-                const sym = nodeSymMap.get(node.id);
-                const resolvedName = sym?.name ?? node.name ?? node.label;
-                if (resolvedName) {
-                  nodeIdToName.set(node.id, resolvedName);
-                }
-              }
-
-              if (layout.elements && data.nodes) {
-                const nodeById = new Map<string, (typeof data.nodes)[number]>();
-                for (const node of data.nodes) {
-                  nodeById.set(node.id, node);
-                  const sym = nodeSymMap.get(node.id);
-                  const name = sym?.name;
-                  const symbolId = sym ? String(sym.id) : undefined;
-                  const el = sysmlOps.findElementLayout
-                    ? sysmlOps.findElementLayout(layout, name ?? "", symbolId)
-                    : name
-                      ? layout.elements[name]
-                      : undefined;
-                  if (el) {
-                    if (el.x !== undefined) node.x = el.x;
-                    if (el.y !== undefined) node.y = el.y;
-                    // Never shrink a node below its computed text/compartment minimum dimensions
-                    if (el.width && el.width > (node.width ?? 0)) node.width = el.width;
-                    if (el.height && el.height > (node.height ?? 0)) node.height = el.height;
-                    node.autoLayout = false;
-                    const existingData = ((node as { data?: Record<string, unknown> }).data ?? {}) as Record<
-                      string,
-                      unknown
-                    >;
-                    (node as { data?: Record<string, unknown> }).data = {
-                      ...existingData,
-                      hasExplicitPosition: true,
-                    };
-                  }
-                }
-
-                // If a node has an explicit saved position outside its parent package bounds (or the parent
-                // itself is auto-laid out), detach its visual parent so it stays at its exact drop location.
-                for (const node of data.nodes) {
-                  const nodeParent = (node as { parent?: string }).parent;
-                  const nodeData = (node as { data?: Record<string, unknown> }).data;
-                  if (!nodeParent || nodeData?.["hasExplicitPosition"] !== true) continue;
-                  const parentNode = nodeById.get(nodeParent);
-                  if (!parentNode) continue;
-                  const parentData = (parentNode as { data?: Record<string, unknown> }).data;
-                  if (parentData?.["hasExplicitPosition"] !== true) {
-                    delete (node as { parent?: string }).parent;
-                    continue;
-                  }
-                  const px = parentNode.x ?? 0;
-                  const py = parentNode.y ?? 0;
-                  const pw = parentNode.width ?? 0;
-                  const ph = parentNode.height ?? 0;
-                  const nx = node.x ?? 0;
-                  const ny = node.y ?? 0;
-                  if (pw > 0 && ph > 0 && (nx < px || ny < py || nx > px + pw || ny > py + ph)) {
-                    delete (node as { parent?: string }).parent;
-                  }
-                }
-              }
-              if (layout.connections && data.edges) {
-                const resolveEndpointCandidates = (
-                  ep: string | { cell?: string | undefined; port?: string | undefined } | undefined,
-                ): string[] => {
-                  if (!ep) return [];
-                  const rawCell = typeof ep === "string" ? ep : ep.cell;
-                  const rawPort = typeof ep === "string" ? undefined : ep.port;
-                  if (!rawCell) return [];
-
-                  let cellOnly = rawCell;
-                  let portOnly = rawPort;
-                  if (!portOnly && !nodeIdToName.has(rawCell)) {
-                    const dotIdx = rawCell.indexOf(".");
-                    if (dotIdx !== -1) {
-                      cellOnly = rawCell.slice(0, dotIdx);
-                      portOnly = rawCell.slice(dotIdx + 1);
-                    }
-                  }
-
-                  let name = nodeIdToName.get(cellOnly);
-                  if (!name && cellOnly.startsWith("n_")) {
-                    const symId = cellOnly.slice(2);
-                    const sym = [...unified.symbols.values()].find(
-                      (s) => String(s.id) === symId && s.resourceId === params.uri,
-                    );
-                    if (sym?.name) name = sym.name;
-                  }
-
-                  const candidates: string[] = [];
-                  if (name) {
-                    if (portOnly) candidates.push(`${name}.${portOnly}`);
-                    candidates.push(name);
-                  }
-                  if (portOnly) candidates.push(`${cellOnly}.${portOnly}`);
-                  candidates.push(cellOnly);
-                  if (rawCell !== cellOnly) candidates.push(rawCell);
-                  return [...new Set(candidates)];
-                };
-
-                for (const edge of data.edges) {
-                  let conn = layout.connections[edge.id];
-                  if (!conn) {
-                    const srcCands = resolveEndpointCandidates(edge.source);
-                    const tgtCands = resolveEndpointCandidates(edge.target);
-                    for (const s of srcCands) {
-                      for (const t of tgtCands) {
-                        const hit = layout.connections[`${s}→${t}`];
-                        if (hit) {
-                          conn = hit;
-                          break;
-                        }
-                      }
-                      if (conn) break;
-                    }
-                  }
-                  if (conn) {
-                    const verts = Array.isArray(conn) ? conn : conn.vertices;
-                    if (verts) {
-                      edge.vertices = verts;
-                    }
-                  }
-                }
+              } catch {
+                // ignore
               }
             }
-            return data as ReturnType<
-              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["buildDiagramData"]>
-            >;
-          } catch (e: unknown) {
-            const msg = e instanceof Error ? e.message : String(e);
-            const stack = e instanceof Error ? (e.stack ?? "") : "";
-            this.connection.console.error(`[sysml2-diagram] Error building diagram data: ${msg}\n${stack}`);
-            return null;
-          }
-        },
-        getSysML2Parser: () => {
-          if (this.parserService?.isParserReady?.("sysml2")) {
-            return this.parserService.getParser?.("sysml2") as ReturnType<
+          },
+          createEmptyLayout: () =>
+            (sysmlOps.createEmptyLayout
+              ? sysmlOps.createEmptyLayout()
+              : { elements: {}, connections: {} }) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["createEmptyLayout"]>
+            >,
+          updateElementPositions: (...args: unknown[]) =>
+            sysmlOps.updateElementPositions?.(...args) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["updateElementPositions"]>
+            >,
+          updateConnectionVertices: (...args: unknown[]) =>
+            sysmlOps.updateConnectionVertices?.(...args) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["updateConnectionVertices"]>
+            >,
+          removeElements: (...args: unknown[]) =>
+            sysmlOps.removeElements?.(...args) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["removeElements"]>
+            >,
+          renameElement: (...args: unknown[]) =>
+            sysmlOps.renameElement?.(...args) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["renameElement"]>
+            >,
+          serializeLayout: (layout) =>
+            sysmlOps.serializeLayout ? sysmlOps.serializeLayout(layout) : JSON.stringify(layout, null, 2) + "\n",
+          parseLayout: (text) =>
+            (sysmlOps.parseLayout ? sysmlOps.parseLayout(text) : JSON.parse(text)) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["parseLayout"]>
+            >,
+          getSidecarUri: (uri) =>
+            sysmlOps.layoutUriFromSysmlUri ? sysmlOps.layoutUriFromSysmlUri(uri) : `${uri}.layout`,
+          buildDiagramData: (params) => {
+            // Delegate to the existing SysML2 diagram data builder inline
+            try {
+              const sysmlIdx = this.workspaceManager.getWorkspaceIndex?.("sysml2") as
+                { ensureIndexed?: (uri: string) => void } | undefined;
+              sysmlIdx?.ensureIndexed?.(params.uri);
+              const unified = this.workspaceManager.unifiedWorkspace.getIndex();
+              const diagramTypeRaw = params.diagramType ?? "All";
+              const validTypes = [
+                "All",
+                "BDD",
+                "IBD",
+                "StateMachine",
+                "Activity",
+                "UseCase",
+                "Requirement",
+                "Parametric",
+                "Sequence",
+                "Package",
+              ] as const;
+              const matchedType = validTypes.find((t) => t.toLowerCase() === diagramTypeRaw.toLowerCase());
+              const diagramType = matchedType ?? "All";
+              const data = (
+                sysmlOps.buildSysML2DiagramData
+                  ? sysmlOps.buildSysML2DiagramData(unified, params.uri, undefined, diagramType)
+                  : null
+              ) as DiagramDataLike | null;
+
+              // Merge stored layout positions
+              let layout = this.sysml2Layouts.get(params.uri);
+              if (!layout && typeof params.uri === "string" && params.uri.startsWith("file://")) {
+                try {
+                  const candidates = [fileURLToPath(`${params.uri}.layout`)];
+                  const lastDot = params.uri.lastIndexOf(".");
+                  if (lastDot !== -1) {
+                    candidates.push(fileURLToPath(`${params.uri.substring(0, lastDot)}.layout`));
+                  }
+                  for (const layoutPath of candidates) {
+                    if (fs.existsSync(layoutPath)) {
+                      const content = fs.readFileSync(layoutPath, "utf-8");
+                      const parsed = (
+                        sysmlOps.parseLayout ? sysmlOps.parseLayout(content) : JSON.parse(content)
+                      ) as DiagramLayoutLike | null;
+                      if (parsed) {
+                        layout = parsed;
+                        this.sysml2Layouts.set(params.uri, parsed);
+                        break;
+                      }
+                    }
+                  }
+                } catch {
+                  // ignore
+                }
+              }
+              if (layout && data) {
+                const nodeSymMap = new Map<
+                  string,
+                  { id: number; name?: string | undefined; resourceId?: string | undefined }
+                >();
+                const resSymIds = unified.symbolsByResource?.get(params.uri);
+                if (resSymIds) {
+                  for (const id of resSymIds) {
+                    const s = unified.symbols.get(id);
+                    if (s) nodeSymMap.set(`n_${s.id}`, s);
+                  }
+                } else {
+                  for (const s of unified.symbols.values()) {
+                    if (s.resourceId === params.uri) {
+                      nodeSymMap.set(`n_${s.id}`, s);
+                    }
+                  }
+                }
+
+                const nodeIdToName = new Map<string, string>();
+                for (const node of data.nodes ?? []) {
+                  const sym = nodeSymMap.get(node.id);
+                  const resolvedName = sym?.name ?? node.name ?? node.label;
+                  if (resolvedName) {
+                    nodeIdToName.set(node.id, resolvedName);
+                  }
+                }
+
+                if (layout.elements && data.nodes) {
+                  const nodeById = new Map<string, (typeof data.nodes)[number]>();
+                  for (const node of data.nodes) {
+                    nodeById.set(node.id, node);
+                    const sym = nodeSymMap.get(node.id);
+                    const name = sym?.name;
+                    const symbolId = sym ? String(sym.id) : undefined;
+                    const el = sysmlOps.findElementLayout
+                      ? sysmlOps.findElementLayout(layout, name ?? "", symbolId)
+                      : name
+                        ? layout.elements[name]
+                        : undefined;
+                    if (el) {
+                      if (el.x !== undefined) node.x = el.x;
+                      if (el.y !== undefined) node.y = el.y;
+                      // Never shrink a node below its computed text/compartment minimum dimensions
+                      if (el.width && el.width > (node.width ?? 0)) node.width = el.width;
+                      if (el.height && el.height > (node.height ?? 0)) node.height = el.height;
+                      node.autoLayout = false;
+                      const existingData = ((node as { data?: Record<string, unknown> }).data ?? {}) as Record<
+                        string,
+                        unknown
+                      >;
+                      (node as { data?: Record<string, unknown> }).data = {
+                        ...existingData,
+                        hasExplicitPosition: true,
+                      };
+                    }
+                  }
+
+                  // If a node has an explicit saved position outside its parent package bounds (or the parent
+                  // itself is auto-laid out), detach its visual parent so it stays at its exact drop location.
+                  for (const node of data.nodes) {
+                    const nodeParent = (node as { parent?: string }).parent;
+                    const nodeData = (node as { data?: Record<string, unknown> }).data;
+                    if (!nodeParent || nodeData?.["hasExplicitPosition"] !== true) continue;
+                    const parentNode = nodeById.get(nodeParent);
+                    if (!parentNode) continue;
+                    const parentData = (parentNode as { data?: Record<string, unknown> }).data;
+                    if (parentData?.["hasExplicitPosition"] !== true) {
+                      delete (node as { parent?: string }).parent;
+                      continue;
+                    }
+                    const px = parentNode.x ?? 0;
+                    const py = parentNode.y ?? 0;
+                    const pw = parentNode.width ?? 0;
+                    const ph = parentNode.height ?? 0;
+                    const nx = node.x ?? 0;
+                    const ny = node.y ?? 0;
+                    if (pw > 0 && ph > 0 && (nx < px || ny < py || nx > px + pw || ny > py + ph)) {
+                      delete (node as { parent?: string }).parent;
+                    }
+                  }
+                }
+                if (layout.connections && data.edges) {
+                  const resolveEndpointCandidates = (
+                    ep: string | { cell?: string | undefined; port?: string | undefined } | undefined,
+                  ): string[] => {
+                    if (!ep) return [];
+                    const rawCell = typeof ep === "string" ? ep : ep.cell;
+                    const rawPort = typeof ep === "string" ? undefined : ep.port;
+                    if (!rawCell) return [];
+
+                    let cellOnly = rawCell;
+                    let portOnly = rawPort;
+                    if (!portOnly && !nodeIdToName.has(rawCell)) {
+                      const dotIdx = rawCell.indexOf(".");
+                      if (dotIdx !== -1) {
+                        cellOnly = rawCell.slice(0, dotIdx);
+                        portOnly = rawCell.slice(dotIdx + 1);
+                      }
+                    }
+
+                    let name = nodeIdToName.get(cellOnly);
+                    if (!name && cellOnly.startsWith("n_")) {
+                      const symId = cellOnly.slice(2);
+                      const sym = [...unified.symbols.values()].find(
+                        (s) => String(s.id) === symId && s.resourceId === params.uri,
+                      );
+                      if (sym?.name) name = sym.name;
+                    }
+
+                    const candidates: string[] = [];
+                    if (name) {
+                      if (portOnly) candidates.push(`${name}.${portOnly}`);
+                      candidates.push(name);
+                    }
+                    if (portOnly) candidates.push(`${cellOnly}.${portOnly}`);
+                    candidates.push(cellOnly);
+                    if (rawCell !== cellOnly) candidates.push(rawCell);
+                    return [...new Set(candidates)];
+                  };
+
+                  for (const edge of data.edges) {
+                    let conn = layout.connections[edge.id];
+                    if (!conn) {
+                      const srcCands = resolveEndpointCandidates(edge.source);
+                      const tgtCands = resolveEndpointCandidates(edge.target);
+                      for (const s of srcCands) {
+                        for (const t of tgtCands) {
+                          const hit = layout.connections[`${s}→${t}`];
+                          if (hit) {
+                            conn = hit;
+                            break;
+                          }
+                        }
+                        if (conn) break;
+                      }
+                    }
+                    if (conn) {
+                      const verts = Array.isArray(conn) ? conn : conn.vertices;
+                      if (verts) {
+                        edge.vertices = verts;
+                      }
+                    }
+                  }
+                }
+              }
+              return data as ReturnType<
+                NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["buildDiagramData"]>
+              >;
+            } catch (e: unknown) {
+              const msg = e instanceof Error ? e.message : String(e);
+              const stack = e instanceof Error ? (e.stack ?? "") : "";
+              this.connection.console.error(`[sysml2-diagram] Error building diagram data: ${msg}\n${stack}`);
+              return null;
+            }
+          },
+          getSysML2Parser: () => {
+            if (this.parserService?.isParserReady?.("sysml2")) {
+              return this.parserService.getParser?.("sysml2") as ReturnType<
+                NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["getSysML2Parser"]>
+              >;
+            }
+            const p = globalLanguageRegistry.getPluginById("sysml2")?.parser;
+            return (p ?? null) as ReturnType<
               NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["getSysML2Parser"]>
             >;
-          }
-          const p = globalLanguageRegistry.getPluginById("sysml2")?.parser;
-          return (p ?? null) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["getSysML2Parser"]>
-          >;
-        },
-        computeConnectionInsert: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2ConnectionInsert?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeConnectionInsert"]>
-          >,
-        computeConnectionDelete: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2ConnectionDelete?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeConnectionDelete"]>
-          >,
-        computeElementInsert: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2ElementInsert?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeElementInsert"]>
-          >,
-        computeElementDelete: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2ElementDelete?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeElementDelete"]>
-          >,
-        generateUniqueName: (...args: unknown[]) => sysmlOps.generateUniqueName?.(...args) ?? "element",
-        computeNameEdit: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2NameEdit?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeNameEdit"]>
-          >,
-        computeDescriptionEdit: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2DescriptionEdit?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeDescriptionEdit"]>
-          >,
-        computeParameterEdit: (...args: unknown[]) =>
-          (sysmlOps.computeSysML2ParameterEdit?.(...args) ?? []) as ReturnType<
-            NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeParameterEdit"]>
-          >,
-        getSymbolData: (uri, componentName) => {
-          try {
-            const unified = this.workspaceManager.unifiedWorkspace.getIndex();
-            // Find the symbol matching the component name in this document
-            for (const [, sym] of unified.symbols) {
-              if (sym.resourceId === uri && sym.name === componentName) {
-                // Get children of this symbol
-                const childIds = unified.childrenOf?.get(sym.id) ?? [];
-                const children: {
-                  name: string;
-                  ruleName: string;
-                  value?: string | undefined;
-                  description?: string | undefined;
-                }[] = [];
-                for (const childId of childIds) {
-                  const child = unified.symbols.get(childId);
-                  if (child && child.name) {
-                    const meta = child.metadata as Record<string, unknown> | undefined;
-                    children.push({
-                      name: child.name,
-                      ruleName: child.ruleName,
-                      value: typeof meta?.["defaultValue"] === "string" ? meta["defaultValue"] : undefined,
-                      description: typeof meta?.["description"] === "string" ? meta["description"] : undefined,
-                    });
-                  }
-                }
-                // Try to extract doc comment from CST node or source slice
-                let description: string | undefined;
-                const docText = this.documentManager.documents.get(uri)?.getText();
-                const startOff = sym.startOffset;
-                const endOff = sym.endOffset;
-                const treeRoot = this.documentManager.documentTrees.get(uri)?.tree?.rootNode;
-                if (treeRoot && typeof startOff === "number" && typeof endOff === "number") {
-                  const stack: import("../utils/ast-utils.js").CstNodeLike[] = [treeRoot];
-                  while (stack.length > 0) {
-                    const n = stack.pop();
-                    if (!n) continue;
-                    if (
-                      typeof n.startIndex === "number" &&
-                      n.startIndex >= startOff &&
-                      typeof n.endIndex === "number" &&
-                      n.endIndex <= endOff &&
-                      (n.type === "Documentation" || n.type === "DOC_COMMENT" || n.type === "COMMENT")
-                    ) {
-                      description = extractDocCommentBody(n.text);
-                      if (description !== undefined) break;
-                    }
-                    for (let i = (n.children?.length ?? 0) - 1; i >= 0; i--) {
-                      const ch = n.children?.[i];
-                      if (ch) stack.push(ch);
+          },
+          computeConnectionInsert: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2ConnectionInsert?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeConnectionInsert"]>
+            >,
+          computeConnectionDelete: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2ConnectionDelete?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeConnectionDelete"]>
+            >,
+          computeElementInsert: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2ElementInsert?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeElementInsert"]>
+            >,
+          computeElementDelete: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2ElementDelete?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeElementDelete"]>
+            >,
+          generateUniqueName: (...args: unknown[]) => sysmlOps.generateUniqueName?.(...args) ?? "element",
+          computeNameEdit: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2NameEdit?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeNameEdit"]>
+            >,
+          computeDescriptionEdit: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2DescriptionEdit?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeDescriptionEdit"]>
+            >,
+          computeParameterEdit: (...args: unknown[]) =>
+            (sysmlOps.computeSysML2ParameterEdit?.(...args) ?? []) as ReturnType<
+              NonNullable<ConstructorParameters<typeof SysML2DiagramBackend>[0]["computeParameterEdit"]>
+            >,
+          getSymbolData: (uri, componentName) => {
+            try {
+              const unified = this.workspaceManager.unifiedWorkspace.getIndex();
+              // Find the symbol matching the component name in this document
+              for (const [, sym] of unified.symbols) {
+                if (sym.resourceId === uri && sym.name === componentName) {
+                  // Get children of this symbol
+                  const childIds = unified.childrenOf?.get(sym.id) ?? [];
+                  const children: {
+                    name: string;
+                    ruleName: string;
+                    value?: string | undefined;
+                    description?: string | undefined;
+                  }[] = [];
+                  for (const childId of childIds) {
+                    const child = unified.symbols.get(childId);
+                    if (child && child.name) {
+                      const meta = child.metadata as Record<string, unknown> | undefined;
+                      children.push({
+                        name: child.name,
+                        ruleName: child.ruleName,
+                        value: typeof meta?.["defaultValue"] === "string" ? meta["defaultValue"] : undefined,
+                        description: typeof meta?.["description"] === "string" ? meta["description"] : undefined,
+                      });
                     }
                   }
+                  // Try to extract doc comment from CST node or source slice
+                  let description: string | undefined;
+                  const docText = this.documentManager.documents.get(uri)?.getText();
+                  const startOff = sym.startOffset;
+                  const endOff = sym.endOffset;
+                  const treeRoot = this.documentManager.documentTrees.get(uri)?.tree?.rootNode;
+                  if (treeRoot && typeof startOff === "number" && typeof endOff === "number") {
+                    const stack: import("../utils/ast-utils.js").CstNodeLike[] = [treeRoot];
+                    while (stack.length > 0) {
+                      const n = stack.pop();
+                      if (!n) continue;
+                      if (
+                        typeof n.startIndex === "number" &&
+                        n.startIndex >= startOff &&
+                        typeof n.endIndex === "number" &&
+                        n.endIndex <= endOff &&
+                        (n.type === "Documentation" || n.type === "DOC_COMMENT" || n.type === "COMMENT")
+                      ) {
+                        description = extractDocCommentBody(n.text);
+                        if (description !== undefined) break;
+                      }
+                      for (let i = (n.children?.length ?? 0) - 1; i >= 0; i--) {
+                        const ch = n.children?.[i];
+                        if (ch) stack.push(ch);
+                      }
+                    }
+                  }
+                  if (
+                    description === undefined &&
+                    docText &&
+                    typeof startOff === "number" &&
+                    typeof endOff === "number"
+                  ) {
+                    description = extractDocCommentBody(docText.substring(startOff, endOff));
+                  }
+                  return {
+                    ruleName: sym.ruleName,
+                    name: sym.name,
+                    description,
+                    children,
+                  };
                 }
-                if (
-                  description === undefined &&
-                  docText &&
-                  typeof startOff === "number" &&
-                  typeof endOff === "number"
-                ) {
-                  description = extractDocCommentBody(docText.substring(startOff, endOff));
-                }
-                return {
-                  ruleName: sym.ruleName,
-                  name: sym.name,
-                  description,
-                  children,
-                };
               }
+              return null;
+            } catch (e) {
+              this.connection.console.error(`[sysml2] Error getting symbol data: ${e}`);
+              return null;
             }
-            return null;
-          } catch (e) {
-            this.connection.console.error(`[sysml2] Error getting symbol data: ${e}`);
-            return null;
-          }
-        },
-        getUnifiedIndex: () => {
-          try {
-            return this.workspaceManager.unifiedWorkspace?.getIndex?.({ eager: false }) ?? null;
-          } catch {
-            return null;
-          }
-        },
+          },
+          getUnifiedIndex: () => {
+            try {
+              return this.workspaceManager.unifiedWorkspace?.getIndex?.({ eager: false }) ?? null;
+            } catch {
+              return null;
+            }
+          },
+        });
       });
 
       const wsExt = this.workspaceManager as unknown as {
@@ -1406,94 +1441,102 @@ export class DiagramService {
         },
       });
 
-      const owl2Backend = new Owl2DiagramBackend({
-        getDocumentText: (uri) => this.documentManager.documents.get(uri)?.getText(),
-        getAxioms: (uri) => {
-          const store = this.workspaceManager.unifiedWorkspace?.owl2Store;
-          if (store) {
-            const uriAxioms = store.axiomsBySource?.get(uri);
-            if (uriAxioms && uriAxioms.length > 0) return [...uriAxioms];
-            if (store.axioms && store.axioms.length > 0) return [...store.axioms];
-          }
-          return [];
-        },
-        getInferredSubClassOf: (_uri, axioms) => {
-          if (!axioms || axioms.length === 0) return [];
-          try {
-            const reasoner = new TableauReasoner();
-            reasoner.loadOntology(axioms as Parameters<TableauReasoner["loadOntology"]>[0]);
-            reasoner.classify();
-            const taxonomy = reasoner.getTaxonomy();
-            const pairs: { subClassIri: string; superClassIri: string }[] = [];
-            if (Array.isArray(taxonomy)) {
-              for (const node of taxonomy) {
-                for (const sup of node.directSuperClasses || []) {
-                  if (sup !== "owl:Thing" && sup !== node.iri) {
-                    pairs.push({ subClassIri: node.iri, superClassIri: sup });
+      const owl2Backend = createLazyServiceBackend(async () => {
+        const [{ Owl2DiagramBackend }, { TableauReasoner }] = await Promise.all([
+          import("@modelscript/owl2/diagram"),
+          import("@modelscript/runtime"),
+        ]);
+        return new Owl2DiagramBackend({
+          getDocumentText: (uri) => this.documentManager.documents.get(uri)?.getText(),
+          getAxioms: (uri) => {
+            const store = this.workspaceManager.unifiedWorkspace?.owl2Store;
+            if (store) {
+              const uriAxioms = store.axiomsBySource?.get(uri);
+              if (uriAxioms && uriAxioms.length > 0) return [...uriAxioms];
+              if (store.axioms && store.axioms.length > 0) return [...store.axioms];
+            }
+            return [];
+          },
+          getInferredSubClassOf: (_uri, axioms) => {
+            if (!axioms || axioms.length === 0) return [];
+            try {
+              const reasoner: TableauReasonerType = new TableauReasoner();
+              reasoner.loadOntology(axioms as Parameters<TableauReasonerType["loadOntology"]>[0]);
+              reasoner.classify();
+              const taxonomy = reasoner.getTaxonomy();
+              const pairs: { subClassIri: string; superClassIri: string }[] = [];
+              if (Array.isArray(taxonomy)) {
+                for (const node of taxonomy) {
+                  for (const sup of node.directSuperClasses || []) {
+                    if (sup !== "owl:Thing" && sup !== node.iri) {
+                      pairs.push({ subClassIri: node.iri, superClassIri: sup });
+                    }
                   }
                 }
               }
+              return pairs;
+            } catch {
+              return [];
             }
-            return pairs;
-          } catch {
-            return [];
-          }
-        },
+          },
 
-        getLayout: (uri) => {
-          let layout = this.owl2Layouts.get(uri);
-          if (!layout && typeof uri === "string" && uri.startsWith("file://")) {
-            try {
-              const layoutPath = fileURLToPath(`${uri}.layout`);
-              if (fs.existsSync(layoutPath)) {
-                const content = fs.readFileSync(layoutPath, "utf-8");
-                layout = JSON.parse(content);
-                if (layout) this.owl2Layouts.set(uri, layout);
+          getLayout: (uri) => {
+            let layout = this.owl2Layouts.get(uri);
+            if (!layout && typeof uri === "string" && uri.startsWith("file://")) {
+              try {
+                const layoutPath = fileURLToPath(`${uri}.layout`);
+                if (fs.existsSync(layoutPath)) {
+                  const content = fs.readFileSync(layoutPath, "utf-8");
+                  layout = JSON.parse(content);
+                  if (layout) this.owl2Layouts.set(uri, layout);
+                }
+              } catch {
+                // ignore
               }
-            } catch {
-              // ignore
             }
-          }
-          return layout;
-        },
-        setLayout: (uri, layout) => {
-          this.owl2Layouts.set(uri, layout);
-          if (typeof uri === "string" && uri.startsWith("file://")) {
-            try {
-              const layoutPath = fileURLToPath(`${uri}.layout`);
-              fs.writeFileSync(layoutPath, JSON.stringify(layout, null, 2), "utf-8");
-            } catch {
-              // ignore
+            return layout;
+          },
+          setLayout: (uri, layout) => {
+            this.owl2Layouts.set(uri, layout);
+            if (typeof uri === "string" && uri.startsWith("file://")) {
+              try {
+                const layoutPath = fileURLToPath(`${uri}.layout`);
+                fs.writeFileSync(layoutPath, JSON.stringify(layout, null, 2), "utf-8");
+              } catch {
+                // ignore
+              }
             }
-          }
-        },
-        createEmptyLayout: () => ({ elements: {}, connections: {} }),
-        updateElementPositions: (layout, items) => {
-          const updated = { ...layout, elements: { ...(layout?.elements ?? {}) } };
-          for (const item of items) {
-            updated.elements[item.name] = {
-              x: item.x,
-              y: item.y,
-              width: item.width,
-              height: item.height,
-            };
-          }
-          return updated;
-        },
-        updateConnectionVertices: (layout, updates) => {
-          const prevConns = (layout as DiagramLayoutLike | undefined)?.connections ?? {};
-          const updated: DiagramLayoutLike = { ...layout, connections: { ...prevConns } };
-          for (const u of updates) {
-            updated.connections![u.id] = u.vertices;
-          }
-          return updated;
-        },
-        removeElements: (layout, names) => {
-          const updated = { ...layout, elements: { ...(layout?.elements ?? {}) } };
-          const nameSet = new Set(names);
-          updated.elements = Object.fromEntries(Object.entries(updated.elements).filter(([key]) => !nameSet.has(key)));
-          return updated;
-        },
+          },
+          createEmptyLayout: () => ({ elements: {}, connections: {} }),
+          updateElementPositions: (layout, items) => {
+            const updated = { ...layout, elements: { ...(layout?.elements ?? {}) } };
+            for (const item of items) {
+              updated.elements[item.name] = {
+                x: item.x,
+                y: item.y,
+                width: item.width,
+                height: item.height,
+              };
+            }
+            return updated;
+          },
+          updateConnectionVertices: (layout, updates) => {
+            const prevConns = (layout as DiagramLayoutLike | undefined)?.connections ?? {};
+            const updated: DiagramLayoutLike = { ...layout, connections: { ...prevConns } };
+            for (const u of updates) {
+              updated.connections![u.id] = u.vertices;
+            }
+            return updated;
+          },
+          removeElements: (layout, names) => {
+            const updated = { ...layout, elements: { ...(layout?.elements ?? {}) } };
+            const nameSet = new Set(names);
+            updated.elements = Object.fromEntries(
+              Object.entries(updated.elements).filter(([key]) => !nameSet.has(key)),
+            );
+            return updated;
+          },
+        });
       });
 
       this.diagramDispatch = createDiagramDispatch({

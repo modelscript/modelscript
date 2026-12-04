@@ -60,7 +60,7 @@ export const AiSearchBar = styled.div`
 
   &:hover,
   &:focus-visible {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
     background: color-mix(in srgb, var(--color-bg-primary) 92%, var(--color-search-bg));
     box-shadow: var(--ms-focus-ring);
     color: var(--color-text-primary);

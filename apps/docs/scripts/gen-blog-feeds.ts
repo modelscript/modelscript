@@ -47,6 +47,7 @@ function buildSocialPack(post: BlogPostRecord) {
 
   return {
     slug: post.slug,
+    urlSlug: post.urlSlug,
     title: post.title,
     date: post.date,
     canonicalUrl: post.canonicalUrl,
@@ -139,7 +140,7 @@ function main(): void {
 
   const packs = posts.map((post) => {
     const pack = buildSocialPack(post);
-    fs.writeFileSync(path.join(socialDir, `${post.slug}.json`), `${JSON.stringify(pack, null, 2)}\n`, "utf8");
+    fs.writeFileSync(path.join(socialDir, `${post.urlSlug}.json`), `${JSON.stringify(pack, null, 2)}\n`, "utf8");
     return pack;
   });
 

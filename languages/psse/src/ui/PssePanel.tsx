@@ -963,10 +963,27 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
                 border: "1px solid var(--ms-border)",
                 background: "var(--ms-bg-soft)",
                 color: "var(--ms-text-1)",
+                colorScheme: colorMode === "dark" ? "dark" : "light",
               }}
             >
-              <option value="newton_raphson">Newton-Raphson</option>
-              <option value="fast_decoupled">Fast Decoupled</option>
+              <option
+                value="newton_raphson"
+                style={{
+                  background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                  color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                }}
+              >
+                Newton-Raphson
+              </option>
+              <option
+                value="fast_decoupled"
+                style={{
+                  background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                  color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                }}
+              >
+                Fast Decoupled
+              </option>
             </select>
             {computed.pfDeferred && computed.parsed && (
               <PanelButton onClick={() => setManualPfCode(code)} variant="primary">
@@ -1387,10 +1404,18 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
                   border: "1px solid var(--ms-border)",
                   background: "var(--ms-bg-soft)",
                   color: "var(--ms-text-1)",
+                  colorScheme: colorMode === "dark" ? "dark" : "light",
                 }}
               >
                 {busRows.map((b) => (
-                  <option key={b.i} value={b.i}>
+                  <option
+                    key={b.i}
+                    value={b.i}
+                    style={{
+                      background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                      color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                    }}
+                  >
                     {b.i}: {b.name || `Bus ${b.i}`} ({b.baseKv} kV)
                   </option>
                 ))}
@@ -1408,12 +1433,45 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
                   border: "1px solid var(--ms-border)",
                   background: "var(--ms-bg-soft)",
                   color: "var(--ms-text-1)",
+                  colorScheme: colorMode === "dark" ? "dark" : "light",
                 }}
               >
-                <option value={80}>80 ms (4 cyc)</option>
-                <option value={120}>120 ms (6 cyc)</option>
-                <option value={150}>150 ms</option>
-                <option value={200}>200 ms</option>
+                <option
+                  value={80}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  80 ms (4 cyc)
+                </option>
+                <option
+                  value={120}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  120 ms (6 cyc)
+                </option>
+                <option
+                  value={150}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  150 ms
+                </option>
+                <option
+                  value={200}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  200 ms
+                </option>
               </select>
             </label>
             <label style={{ display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "11px" }}>
@@ -1428,11 +1486,36 @@ export const PssePanel: React.FC<LanguagePanelProps> = ({
                   border: "1px solid var(--ms-border)",
                   background: "var(--ms-bg-soft)",
                   color: "var(--ms-text-1)",
+                  colorScheme: colorMode === "dark" ? "dark" : "light",
                 }}
               >
-                <option value={5}>5 s</option>
-                <option value={10}>10 s</option>
-                <option value={20}>20 s</option>
+                <option
+                  value={5}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  5 s
+                </option>
+                <option
+                  value={10}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  10 s
+                </option>
+                <option
+                  value={20}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  20 s
+                </option>
               </select>
             </label>
             <PanelButton variant="primary" disabled={!computed.parsed} onClick={handleRunDynamics}>

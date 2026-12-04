@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  getOwl2ClassHierarchy,
-  getOwl2DiagramData,
-  getOwl2PropertyHierarchy,
-  type OWL2ClassNode,
-  type OWL2DiagramData,
-  type OWL2DiagramEdge,
-  type OWL2DiagramNode,
-  type OWL2PropertyNode,
+import type {
+  OWL2ClassNode,
+  OWL2DiagramData,
+  OWL2DiagramEdge,
+  OWL2DiagramNode,
+  OWL2PropertyNode,
 } from "@modelscript/owl2";
 import { LspContext } from "../lsp-context.js";
 
@@ -32,6 +29,7 @@ export function registerOwl2Endpoints(context: LspContext): void {
     "modelscript/owl2/classHierarchy",
     async (params: { uri?: string | undefined; parentIri?: string | null | undefined }): Promise<OWL2ClassNode[]> => {
       try {
+        const { getOwl2ClassHierarchy } = await import("@modelscript/owl2");
         return await getOwl2ClassHierarchy(context.workspaceManager.unifiedWorkspace?.owl2Store, params.parentIri);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -49,6 +47,7 @@ export function registerOwl2Endpoints(context: LspContext): void {
       propertyType?: string | null | undefined;
     }): Promise<OWL2PropertyNode[]> => {
       try {
+        const { getOwl2PropertyHierarchy } = await import("@modelscript/owl2");
         return getOwl2PropertyHierarchy(context.workspaceManager.unifiedWorkspace?.owl2Store);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
@@ -62,6 +61,7 @@ export function registerOwl2Endpoints(context: LspContext): void {
     "modelscript/owl2/diagramData",
     async (_params: { uri?: string | undefined }): Promise<OWL2DiagramData> => {
       try {
+        const { getOwl2DiagramData } = await import("@modelscript/owl2");
         return getOwl2DiagramData(context.workspaceManager.unifiedWorkspace?.owl2Store);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);

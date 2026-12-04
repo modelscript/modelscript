@@ -27,10 +27,13 @@ const HDR_VSCDC: u8 = 7;
 const HDR_FACTS: u8 = 8;
 const HDR_USRMDL: u8 = 9;
 
-// Linear memory bump allocator starting after static data (__heap_base)
+// Linear memory heap buffers (safe alongside other kernels inside modelscript-core.wasm)
 let inputBase: usize = 0;
-let inputCap: i32 = 0;
-let workBase: usize = 0;
+let inputCap: usize = 0;
+let workBuf: usize = 0;
+let workCap: usize = 0;
+let outArenaBase: usize = 0;
+let outArenaCap: usize = 0;
 
 // Output SoA column pointers & counts
 let outRecCount: i32 = 0;
@@ -53,18 +56,20 @@ let ptrSpanEnd: usize = 0;      // u32[nRec]
 let ptrSpanLine: usize = 0;     // u32[nRec]
 let ptrUsrMeta: usize = 0;      // i32[nRec * 6] (ic, it, ni, nc, ns, nv; -1 if not USRMDL)
 
-import { align8, ensureMemoryEnd } from "../../../packages/wasm-core/assembly/memory/allocator";
+@inline
+function align8(val: usize): usize {
+  return (val + 7) & ~(<usize>7);
+}
 
 export function dyr_allocInput(byteLen: i32): usize {
-  const heapStart = align8(__heap_base + 1024);
-  if (inputBase == 0) inputBase = heapStart;
-  const alignedCap = <i32>align8(<usize>(byteLen + 64));
-  if (alignedCap > inputCap) {
+  const alignedCap = align8(<usize>(byteLen > 0 ? byteLen + 64 : 64));
+  if (inputBase == 0) {
     inputCap = alignedCap;
+    inputBase = heap.alloc(inputCap);
+  } else if (alignedCap > inputCap) {
+    inputCap = alignedCap;
+    inputBase = heap.realloc(inputBase, inputCap);
   }
-  const needed = inputBase + <usize>inputCap;
-  ensureMemoryEnd(needed);
-  workBase = align8(needed);
   return inputBase;
 }
 
@@ -348,18 +353,23 @@ export function dyr_parse(byteLen: i32): i32 {
   outParamCount = 0;
   if (byteLen <= 0 || inputBase == 0) return 0;
 
-  // Scratch token buffer layout in workBase:
+  // Scratch token buffer layout in workBuf:
   // Each token is 20 bytes: off:u32 (0), len:u16 (4), kind:u8 (6), isInt:u8 (7), line:u32 (8), val:f64 (12)
-  // Estimate upper bound on tokens <= byteLen / 2 + 16, records <= byteLen / 6 + 16
+  // Estimate upper bound on tokens <= byteLen / 2 + 16, records <= byteLen / 4 + 32
   const maxTokEst = (byteLen >> 1) + 32;
   const maxRecEst = (byteLen >> 2) + 32;
-  const tokBuf = workBase;
   const tokStride: usize = 20;
-  const recBoundStart = align8(tokBuf + <usize>maxTokEst * tokStride);
-  // Each preliminary record boundary: firstTok:u32 (0), tokCount:u32 (4), spanStart:u32 (8), spanEnd:u32 (12), spanLine:u32 (16) -> 20 bytes
   const recBoundStride: usize = 20;
-  const outArenaBase = align8(recBoundStart + <usize>maxRecEst * recBoundStride);
-  ensureMemoryEnd(outArenaBase + 65536);
+  const workNeeded = align8(<usize>maxTokEst * tokStride) + align8(<usize>maxRecEst * recBoundStride) + 64;
+  if (workBuf == 0) {
+    workCap = workNeeded;
+    workBuf = heap.alloc(workCap);
+  } else if (workNeeded > workCap) {
+    workCap = workNeeded;
+    workBuf = heap.realloc(workBuf, workCap);
+  }
+  const tokBuf = workBuf;
+  const recBoundStart = align8(tokBuf + <usize>maxTokEst * tokStride);
 
   const src = inputBase;
   let pos: i32 = 0;
@@ -553,8 +563,25 @@ export function dyr_parse(byteLen: i32): i32 {
     recCount++;
   }
 
-  // Now allocate final contiguous SoA columns at outArenaBase
+  // Now allocate final contiguous SoA columns in outArenaBase
   const maxTotalParams = tokCount;
+  const neededOut =
+    align8(<usize>(recCount + 1) * 2) +
+    align8(<usize>(recCount + 1)) * 2 +
+    align8(<usize>(recCount + 1) * 4) * 5 +
+    align8(<usize>(recCount + 1) * 2) * 2 +
+    align8(<usize>(recCount + 2) * 4) +
+    align8(<usize>(recCount + 1) * 24) +
+    align8(<usize>(maxTotalParams + 1) * 8) +
+    align8(<usize>(maxTotalParams + 1)) +
+    256;
+  if (outArenaBase == 0) {
+    outArenaCap = neededOut;
+    outArenaBase = heap.alloc(outArenaCap);
+  } else if (neededOut > outArenaCap) {
+    outArenaCap = neededOut;
+    outArenaBase = heap.realloc(outArenaBase, outArenaCap);
+  }
   let cursor = outArenaBase;
   ptrSchemaIds = cursor; cursor = align8(cursor + <usize>(recCount + 1) * 2);
   ptrCategories = cursor; cursor = align8(cursor + <usize>(recCount + 1));
@@ -572,7 +599,6 @@ export function dyr_parse(byteLen: i32): i32 {
   ptrUsrMeta = cursor; cursor = align8(cursor + <usize>(recCount + 1) * 24);
   ptrParamVals = cursor; cursor = align8(cursor + <usize>(maxTotalParams + 1) * 8);
   ptrParamIsInt = cursor; cursor = align8(cursor + <usize>(maxTotalParams + 1));
-  ensureMemoryEnd(cursor);
 
   let finalRecs: i32 = 0;
   let finalParams: i32 = 0;

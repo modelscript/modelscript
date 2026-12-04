@@ -63,6 +63,43 @@ export class PsoutWasmBridge {
   }
 
   static create(): PsoutWasmBridge {
+    const g = globalThis as Record<string, unknown>;
+    let shared = g["__msKernelCoreExports"] as PsoutWasmExports | undefined;
+    if (!shared) {
+      const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
+      const fs = proc.getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
+      const path = proc.getBuiltinModule?.("node:path") as typeof import("node:path") | undefined;
+      const url = proc.getBuiltinModule?.("node:url") as typeof import("node:url") | undefined;
+      if (fs && path && url) {
+        const here = path.dirname(url.fileURLToPath(import.meta.url));
+        const candidates = [
+          path.resolve(here, "../../../../packages/dsl/dist/modelscript-core.wasm"),
+          path.resolve(here, "../../../../../packages/dsl/dist/modelscript-core.wasm"),
+          path.resolve(process.cwd(), "packages/dsl/dist/modelscript-core.wasm"),
+        ];
+        const found = candidates.find((p) => fs.existsSync(p));
+        if (found) {
+          const mod = new WebAssembly.Module(fs.readFileSync(found));
+          const inst = new WebAssembly.Instance(mod, {
+            env: {
+              abort: (msg: number, file: number, line: number, col: number) => {
+                throw new Error(
+                  `AssemblyScript abort in modelscript-core.wasm at ${file}:${line}:${col} (msg: ${msg})`,
+                );
+              },
+              trace: () => {},
+              seed: () => 0.5,
+            },
+            engine: { debugLog: () => {} },
+          });
+          shared = inst.exports as unknown as PsoutWasmExports;
+          g["__msKernelCoreExports"] = shared;
+        }
+      }
+    }
+    if (shared && typeof shared.psout_decode === "function") {
+      return new PsoutWasmBridge({ exports: shared } as unknown as WebAssembly.Instance);
+    }
     const wasmBytes = getPsoutWasmBinary();
     const module = new WebAssembly.Module(wasmBytes.buffer as ArrayBuffer);
     const instance = new WebAssembly.Instance(module, {

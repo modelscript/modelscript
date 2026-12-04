@@ -171,7 +171,7 @@ button.cta {
 }
 .cta:focus-visible,
 .table-wrap:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
+  outline: 2px solid var(--ms-focus-border);
   outline-offset: 2px;
 }
 .grid {

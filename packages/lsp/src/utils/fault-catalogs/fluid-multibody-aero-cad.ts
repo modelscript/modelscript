@@ -12,8 +12,9 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       code: "M7002",
       anchor: {
         position: "before",
-        fallbackRegex: /^GEOMETRY\b/m,
-        snippet: 'BRANCH LABEL = "RISER_FAULT", DIAMETER = -0.25, ROUGHNESS = 4.5E-5\n',
+        fallbackRegex: /^PIPE\b/m,
+        snippet:
+          'PIPE LABEL = "RISER_FAULT", LENGTH = 500.0, DIAMETER = -0.25, ROUGHNESS = 4.5e-5, XEND = 100.0, ELEVATION = 0.0\n',
       },
     },
     {
@@ -24,19 +25,20 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       code: "M7005",
       anchor: {
         position: "before",
-        fallbackRegex: /^BOUNDARY\b/m,
-        snippet: 'VALVE LABEL = "BLOCKED_CHOKE", BRANCH = "SEABED_FLOWLINE", OPENING = 0.0, CD = 0.84\n',
+        fallbackRegex: /^VALVE\b/m,
+        snippet: 'VALVE LABEL = "BLOCKED_CHOKE", FLOWPATH = "SEABED_FLOWLINE", OPENING = 0.0, CD = 0.84\n',
       },
     },
     {
       id: "missing-branch-ref",
-      title: "Source references missing branch",
-      description: "Wellhead source targets undeclared flowline branch MISSING_BRANCH (M7003)",
+      title: "Unbound flowpath missing boundary conditions",
+      description: "Declares flowpath UNBOUND_FLOWPATH without inlet source or outlet pressure boundary (M7003)",
       category: "topology",
       code: "M7003",
       anchor: {
-        position: "after",
-        snippet: '\nSOURCE LABEL = "WELLHEAD_FAULT", BRANCH = "MISSING_BRANCH", MASSFLOW = 15.0, TEMPERATURE = 340.0',
+        position: "before",
+        fallbackRegex: /^NODE\b/m,
+        snippet: 'FLOWPATH NAME = "UNBOUND_FLOWPATH"\n',
       },
     },
     {
@@ -46,8 +48,9 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       category: "syntax",
       code: "M1001",
       anchor: {
-        position: "after",
-        snippet: '\nCASE AUTHOR = "UNTERMINATED_CASE_STR',
+        position: "before",
+        fallbackRegex: /^INTEGRATION\b|^OPTIONS\b/m,
+        snippet: 'CASE AUTHOR = "UNTERMINATED_CASE_STR\n',
       },
     },
   ],
@@ -1062,7 +1065,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /<\/robot>/,
         snippet:
-          '  <link name="fault_inertia_link">\n    <inertial>\n      <mass value="2.0" />\n      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.09" />\n    </inertial>\n  </link>\n',
+          '  <link name="fault_inertia_link">\n    <inertial>\n      <mass value="2.0" />\n      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.09" />\n    </inertial>\n  </link>\n  <joint name="j_fault_inertia" type="fixed">\n    <parent link="torso" />\n    <child link="fault_inertia_link" />\n  </joint>\n',
       },
     },
     {
@@ -1078,7 +1081,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /<\/robot>/,
         snippet:
-          '  <joint name="j_fault_limits" type="revolute">\n    <parent link="torso" />\n    <child link="neck_lower" />\n    <axis xyz="0 0 1" />\n    <limit lower="2.5" upper="-2.5" effort="100" velocity="2.0" />\n  </joint>\n',
+          '  <link name="fault_limits_link">\n    <inertial>\n      <mass value="0.1" />\n      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001" />\n    </inertial>\n  </link>\n  <joint name="j_fault_limits" type="revolute">\n    <parent link="torso" />\n    <child link="fault_limits_link" />\n    <axis xyz="0 0 1" />\n    <limit lower="2.5" upper="-2.5" effort="100" velocity="2.0" />\n  </joint>\n',
       },
     },
     {
@@ -1110,7 +1113,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /<\/robot>/,
         snippet:
-          '  <joint name="j_fault_axis" type="revolute">\n    <parent link="left_thigh" />\n    <child link="left_shin" />\n    <axis xyz="0 0 0" />\n    <limit lower="-1.0" upper="1.0" effort="40" velocity="2.0" />\n  </joint>\n',
+          '  <link name="fault_axis_link">\n    <inertial>\n      <mass value="0.1" />\n      <inertia ixx="0.001" ixy="0" ixz="0" iyy="0.001" iyz="0" izz="0.001" />\n    </inertial>\n  </link>\n  <joint name="j_fault_axis" type="revolute">\n    <parent link="left_thigh" />\n    <child link="fault_axis_link" />\n    <axis xyz="0 0 0" />\n    <limit lower="-1.0" upper="1.0" effort="40" velocity="2.0" />\n  </joint>\n',
       },
     },
   ],
@@ -1804,7 +1807,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
         position: "before-close",
         fallbackRegex: /ENDSEC;\s*END-ISO-10303-21;/i,
         snippet:
-          "#999980 = OPEN_SHELL('UnclosedShell',(#144,#146));\n#999981 = MANIFOLD_SOLID_BREP('BrokenOpenSolid',#999980);\n",
+          "#999980 = OPEN_SHELL('UnclosedShell',());\n#999981 = MANIFOLD_SOLID_BREP('BrokenOpenSolid',#999980);\n",
       },
     },
     {
@@ -1974,10 +1977,10 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       code: "USD1002",
       anchor: {
         cstNodeTypes: ["prim_spec", "prim_definition"],
-        occurrence: "first",
+        occurrence: "last",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
-        snippet: "    rel fault:target = </IndustrialArm/NonExistentLink>\n",
+        snippet: "    rel fault:target = </Microduck/NonExistentLink>\n",
       },
     },
     {
@@ -1988,7 +1991,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       code: "USD1007",
       anchor: {
         cstNodeTypes: ["prim_spec", "prim_definition"],
-        occurrence: "first",
+        occurrence: "last",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet: '    def PhysicsRevoluteJoint "fault_axis_joint" {\n        uniform token physics:axis = "W"\n    }\n',
@@ -2002,7 +2005,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       code: "USD1004",
       anchor: {
         cstNodeTypes: ["prim_spec", "prim_definition"],
-        occurrence: "first",
+        occurrence: "last",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet: "    float physics:mass = -5.0\n    float3 physics:diagonalInertia = (-1.0, 0.5, 0.5)\n",
@@ -2016,7 +2019,7 @@ export const FLUID_MULTIBODY_AERO_CAD_FAULTS: Record<string, readonly FaultDefin
       code: "USD1006",
       anchor: {
         cstNodeTypes: ["prim_spec", "prim_definition"],
-        occurrence: "first",
+        occurrence: "last",
         position: "before-close",
         fallbackRegex: /\}\s*$/,
         snippet:

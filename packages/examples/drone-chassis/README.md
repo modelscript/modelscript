@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # Drone Chassis Multi-Disciplinary CAD/FEA/CFD & Manufacturing Workspace
 
 A reference multi-disciplinary design optimization (MDO) workspace demonstrating how ModelScript couples **ISO 10303-21 STEP B-Rep geometry**, programmatic **`@modelscript/cad` CSG**, **SysML v2** system requirements, **1D Modelica** structural & manufacturing process models, and **3D VTK Unstructured Grid (`.vtu`)** FEA/CFD continuum field snapshots.

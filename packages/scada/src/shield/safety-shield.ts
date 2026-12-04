@@ -19,13 +19,19 @@ import type {
   SafetyVerdict,
   SupervisoryCommand,
   SupervisoryCommandToken,
+  SupervisorySignatureAlgorithm,
 } from "../types.js";
 import { PhysicsFdiDetector, type FdiMeasurementFrame } from "./fdi-detector.js";
 import { SubstationInterlockProver } from "./interlock-prover.js";
 
+function isSupervisorySignatureAlgorithm(alg: string): alg is SupervisorySignatureAlgorithm {
+  return alg === "ed25519" || alg === "ml-dsa-44" || alg === "ml-dsa-65" || alg === "ml-dsa-87";
+}
+
 export interface SafetyShieldOptions {
   privateKeyPem?: string | undefined;
   publicKeyPem?: string | undefined;
+  signatureAlgorithm?: SupervisorySignatureAlgorithm | undefined;
   tokenTtlMs?: number | undefined;
   loadUncertaintyFraction?: number | undefined;
   fdiToleranceMw?: number | undefined;
@@ -207,6 +213,7 @@ export function recomputeApproximateGridFlows(topology: ElectricTopologyModel): 
 export class ElectricSafetyShield {
   private readonly privateKeyPem: string;
   public readonly publicKeyPem: string;
+  public readonly signatureAlgorithm: SupervisorySignatureAlgorithm;
   private readonly tokenTtlMs: number;
   private readonly loadUncertaintyFraction: number;
   private readonly fdiDetector: PhysicsFdiDetector;
@@ -219,8 +226,18 @@ export class ElectricSafetyShield {
     if (options?.privateKeyPem && options?.publicKeyPem) {
       this.privateKeyPem = options.privateKeyPem;
       this.publicKeyPem = options.publicKeyPem;
+      const privKey = crypto.createPrivateKey(options.privateKeyPem);
+      const detected = String(privKey.asymmetricKeyType ?? "").toLowerCase();
+      this.signatureAlgorithm = isSupervisorySignatureAlgorithm(detected) ? detected : "ed25519";
     } else {
-      const kp = crypto.generateKeyPairSync("ed25519");
+      const alg: SupervisorySignatureAlgorithm = options?.signatureAlgorithm ?? "ed25519";
+      this.signatureAlgorithm = alg;
+      const kp = (
+        crypto.generateKeyPairSync as unknown as (t: string) => {
+          publicKey: crypto.KeyObject;
+          privateKey: crypto.KeyObject;
+        }
+      )(alg);
       this.privateKeyPem = kp.privateKey.export({ type: "pkcs8", format: "pem" }).toString();
       this.publicKeyPem = kp.publicKey.export({ type: "spki", format: "pem" }).toString();
     }
@@ -369,14 +386,15 @@ export class ElectricSafetyShield {
       };
     }
 
-    // ── Stage 3: Ed25519 Signed Supervisory Command Token ──
+    // ── Stage 3: Asymmetric Signed Supervisory Command Token ──
     const t3 = performance.now();
     const token = this.mintCommandToken(command, postCmd, stages, nowMs);
+    const algLabel = this.signatureAlgorithm === "ed25519" ? "Ed25519" : this.signatureAlgorithm.toUpperCase();
     stages.push({
       stage: "STAGE_3_PROOF_TOKEN",
       passed: true,
       latencyMs: Number((performance.now() - t3).toFixed(3)),
-      summary: `Minted Ed25519 SupervisoryCommandToken '${token.tokenId}' (expires in ${this.tokenTtlMs}ms).`,
+      summary: `Minted ${algLabel} SupervisoryCommandToken '${token.tokenId}' (expires in ${this.tokenTtlMs}ms).`,
     });
 
     return {
@@ -535,7 +553,7 @@ export class ElectricSafetyShield {
       coSignerOperatorId: command.coSignerOperatorId,
       issuedAtMs,
       expiresAtMs,
-      signatureAlgorithm: "ed25519",
+      signatureAlgorithm: this.signatureAlgorithm,
       signatureHex,
       publicKeyPem: this.publicKeyPem,
     };

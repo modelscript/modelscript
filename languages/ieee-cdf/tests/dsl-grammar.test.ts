@@ -35,7 +35,8 @@ describe("@modelscript/ieee-cdf DSL Grammar & WASM Parser", () => {
   });
 
   it("produces dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsJs = path.join(pkgRoot, "src-gen", "bindings.js");
     const bindingsDts = path.join(pkgRoot, "src-gen", "bindings.d.ts");
 

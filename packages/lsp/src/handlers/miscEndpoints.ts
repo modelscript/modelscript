@@ -11,7 +11,7 @@ import {
   type SymbolEntry,
   type SymbolIndex,
 } from "@modelscript/runtime";
-import { createSysML2QueryEngine, createSysML2WorkspaceIndex } from "@modelscript/sysml2/factory";
+import type { createSysML2QueryEngine as CreateSysML2QueryEngineFn } from "@modelscript/sysml2/factory";
 import path from "node:path";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LspContext, type ModelScriptLspSettings } from "../lsp-context.js";
@@ -676,24 +676,29 @@ export function registerMiscEndpoints(context: LspContext) {
         let oldTree: DiffTreeLike | null = null;
         let newTree: DiffTreeLike | null = null;
         try {
+          const sysmlFactory = isSysml ? await import("@modelscript/sysml2/factory") : null;
           oldTree = langParser.parse(change.oldText);
-          const oldWs = isSysml ? createSysML2WorkspaceIndex() : createModelicaWorkspaceIndex();
+          const oldWs = sysmlFactory ? sysmlFactory.createSysML2WorkspaceIndex() : createModelicaWorkspaceIndex();
           oldWs.reindexDocument(
             change.uri,
             () => oldTree!.rootNode as ReturnType<NonNullable<Parameters<typeof oldWs.reindexDocument>[1]>>,
           );
           const oldIndex = oldWs.getIndex();
-          const oldDb = isSysml ? createSysML2QueryEngine(oldIndex) : createModelicaQueryEngine(oldIndex);
+          const oldDb = sysmlFactory
+            ? sysmlFactory.createSysML2QueryEngine(oldIndex)
+            : createModelicaQueryEngine(oldIndex);
           const oldRootEntries = oldIndex.childrenOf.get(null) || [];
 
           newTree = langParser.parse(change.newText);
-          const newWs = isSysml ? createSysML2WorkspaceIndex() : createModelicaWorkspaceIndex();
+          const newWs = sysmlFactory ? sysmlFactory.createSysML2WorkspaceIndex() : createModelicaWorkspaceIndex();
           newWs.reindexDocument(
             change.uri,
             () => newTree!.rootNode as ReturnType<NonNullable<Parameters<typeof newWs.reindexDocument>[1]>>,
           );
           const newIndex = newWs.getIndex();
-          const newDb = isSysml ? createSysML2QueryEngine(newIndex) : createModelicaQueryEngine(newIndex);
+          const newDb = sysmlFactory
+            ? sysmlFactory.createSysML2QueryEngine(newIndex)
+            : createModelicaQueryEngine(newIndex);
           const newRootEntries = newIndex.childrenOf.get(null) || [];
 
           const maxLen = Math.max(oldRootEntries.length, newRootEntries.length);
@@ -779,8 +784,9 @@ export function registerMiscEndpoints(context: LspContext) {
         const oldDoc = TextDocument.create(params.uri, docLang, 1, params.oldText);
         const newDoc = TextDocument.create(params.uri, docLang, 1, params.newText);
 
+        const sysmlFactory = isSysml ? await import("@modelscript/sysml2/factory") : null;
         const createWsIndex = (): DiffWorkspaceIndexLike => {
-          if (isSysml) return createSysML2WorkspaceIndex();
+          if (sysmlFactory) return sysmlFactory.createSysML2WorkspaceIndex();
           if (isModelica) return createModelicaWorkspaceIndex();
           if (langId) {
             const pluginWithFactory = plugin as { createWorkspaceIndex?: () => DiffWorkspaceIndexLike } | undefined;
@@ -792,7 +798,7 @@ export function registerMiscEndpoints(context: LspContext) {
         };
 
         const createDb = (idx: SymbolIndex) => {
-          if (isSysml) return createSysML2QueryEngine(idx);
+          if (sysmlFactory) return sysmlFactory.createSysML2QueryEngine(idx);
           if (isModelica) return createModelicaQueryEngine(idx);
           if (plugin?.createQueryEngine) {
             try {
@@ -1099,13 +1105,16 @@ export function registerMiscEndpoints(context: LspContext) {
           }
 
           if (includeFormal && isSysml) {
-            const sysmlMod = await import("@modelscript/sysml2");
+            const [sysmlMod, sysmlFactory] = await Promise.all([
+              import("@modelscript/sysml2"),
+              import("@modelscript/sysml2/factory"),
+            ]);
             if (parser && typeof sysmlMod.registerSysmlWasmParser === "function") {
               sysmlMod.registerSysmlWasmParser(
                 parser as unknown as Parameters<typeof sysmlMod.registerSysmlWasmParser>[0],
               );
             }
-            const wsIdx = createSysML2WorkspaceIndex();
+            const wsIdx = sysmlFactory.createSysML2WorkspaceIndex();
             if (parser && typeof sysmlMod.loadEmbeddedKerMLStdlib === "function") {
               sysmlMod.loadEmbeddedKerMLStdlib(
                 wsIdx,
@@ -1120,9 +1129,9 @@ export function registerMiscEndpoints(context: LspContext) {
               );
             }
             const localUnified = await wsIdx.getIndexAsync();
-            const qe = createSysML2QueryEngine(
+            const qe = sysmlFactory.createSysML2QueryEngine(
               localUnified,
-              parsedTree as unknown as Parameters<typeof createSysML2QueryEngine>[1],
+              parsedTree as unknown as Parameters<typeof CreateSysML2QueryEngineFn>[1],
             );
             const formalDiags = await sysmlMod.verifySysML2Formal(qe.toQueryDB(), { resourceUri: targetUri });
             for (const fd of formalDiags) {

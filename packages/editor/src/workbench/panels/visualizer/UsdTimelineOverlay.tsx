@@ -105,8 +105,8 @@ export const UsdTimelineOverlay: React.FC<UsdTimelineOverlayProps> = ({
   const border = isDark ? "rgba(148, 163, 184, 0.25)" : "rgba(15, 23, 42, 0.14)";
   const textPrimary = isDark ? "#f1f5f9" : "#0f172a";
   const textMuted = isDark ? "#94a3b8" : "#64748b";
-  const accentBg = isDark ? "rgba(14, 165, 233, 0.18)" : "rgba(14, 165, 233, 0.12)";
-  const accentBorder = isDark ? "rgba(56, 189, 248, 0.45)" : "rgba(2, 132, 199, 0.35)";
+  const accentBg = "var(--ms-brand-soft, var(--bgColor-accent-muted, rgba(9, 105, 218, 0.14)))";
+  const accentBorder = "var(--ms-focus-border, var(--ms-brand, var(--borderColor-default)))";
 
   const span = timeline.endTimeCode - timeline.startTimeCode;
   const step = span / 120 || 0.01;

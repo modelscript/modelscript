@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/hec-ras
 
 **Maturity:** Alpha · **Extensions:** `.g01`, `.g02`, `.rasgeo`, `.u01`, `.f01`, `.prj` · **Docs:** [modelscript.org/languages/hec-ras](https://modelscript.org/languages/hec-ras)

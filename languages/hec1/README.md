@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/hec1
 
 USACE **HEC-1** (Flood Hydrograph Package, 1968) card-deck language implementation for ModelScript at **Beta** tier.

@@ -206,6 +206,7 @@ export function generateLanguagesManifest(): GeneratedLanguageData[] {
         "cellml",
         "febio",
         "topas",
+        "fortran",
       ].includes(lang.slug) ||
       "@modelscript/simulate" in allDeps;
 

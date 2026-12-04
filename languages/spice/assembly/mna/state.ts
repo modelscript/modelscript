@@ -50,88 +50,19 @@ export const METRIC_AC_MIN_DB: i32 = 5;
 export const THERMAL_VOLTAGE_VT: f64 = 0.02585;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Standalone Coalescing Block Allocator (zero host imports)
-// Block Header (8 bytes): [payloadBytes: u32, usedFlag: u32]
+// Unified Linear-Memory Allocator (delegates to AssemblyScript stub heap)
 // ─────────────────────────────────────────────────────────────────────────────
 
-let heapStart: usize = 0;
-let heapEnd: usize = 0;
-
-export function initHeap(): void {
-  if (heapStart == 0) {
-    heapStart = align8(__heap_base + 1024);
-    heapEnd = heapStart;
-  }
-}
+export function initHeap(): void {}
 
 export function alloc(bytes: usize): usize {
-  initHeap();
-  const need: usize = align8(bytes < 8 ? 8 : bytes);
-
-  let cur = heapStart;
-  while (cur < heapEnd) {
-    let blkSize = <usize>load<u32>(cur);
-    const used = load<u32>(cur + 4);
-    if (used == 0) {
-      // Coalesce contiguous free blocks
-      let next = cur + 8 + blkSize;
-      while (next < heapEnd && load<u32>(next + 4) == 0) {
-        const nextSize = <usize>load<u32>(next);
-        blkSize += 8 + nextSize;
-        store<u32>(cur, <u32>blkSize);
-        next = cur + 8 + blkSize;
-      }
-      if (blkSize >= need) {
-        if (blkSize >= need + 24) {
-          const rem = blkSize - need - 8;
-          store<u32>(cur, <u32>need);
-          store<u32>(cur + 4, 1);
-          const split = cur + 8 + need;
-          store<u32>(split, <u32>rem);
-          store<u32>(split + 4, 0);
-        } else {
-          store<u32>(cur + 4, 1);
-        }
-        return cur + 8;
-      }
-    }
-    cur += 8 + blkSize;
-  }
-
-  const blk = heapEnd;
-  const newEnd = blk + 8 + need;
-  ensureMemoryEnd(newEnd);
-  store<u32>(blk, <u32>need);
-  store<u32>(blk + 4, 1);
-  heapEnd = newEnd;
-  return blk + 8;
+  return heap.alloc(align8(bytes < 8 ? 8 : bytes));
 }
 
 export function free(ptr: usize): void {
-  if (ptr == 0 || heapStart == 0) return;
-  const blk = ptr - 8;
-  if (blk < heapStart || blk >= heapEnd) return;
-  store<u32>(blk + 4, 0);
-
-  // Reclaim trailing free blocks back to heapEnd
-  let cur = heapStart;
-  let lastUsedEnd = heapStart;
-  while (cur < heapEnd) {
-    let blkSize = <usize>load<u32>(cur);
-    const used = load<u32>(cur + 4);
-    if (used == 0) {
-      let next = cur + 8 + blkSize;
-      while (next < heapEnd && load<u32>(next + 4) == 0) {
-        blkSize += 8 + <usize>load<u32>(next);
-        store<u32>(cur, <u32>blkSize);
-        next = cur + 8 + blkSize;
-      }
-    } else {
-      lastUsedEnd = cur + 8 + blkSize;
-    }
-    cur += 8 + blkSize;
+  if (ptr != 0) {
+    heap.free(ptr);
   }
-  heapEnd = lastUsedEnd;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

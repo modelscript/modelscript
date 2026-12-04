@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/hec2`
 
 US Army Corps of Engineers **HEC-2** (_Water Surface Profiles_, Hydrologic Engineering Center, 1960s–1970s) open-channel hydraulics card-deck language package for ModelScript (**Beta** tier).

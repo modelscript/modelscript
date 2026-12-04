@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/chemkin`
 
 ModelScript **Beta**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).

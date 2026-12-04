@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/epanet
 
 **Maturity:** Beta · **Extensions:** `.epanet`, `.epanet.inp`, `.inp`, `.net` · **Docs:** [modelscript.org/languages/epanet](https://modelscript.org/languages/epanet)

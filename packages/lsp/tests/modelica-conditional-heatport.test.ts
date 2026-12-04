@@ -14,7 +14,7 @@ import { WorkspaceManager } from "../src/services/workspace-manager.js";
 describe("Modelica Conditional HeatPort LSP & Diagram Integration", () => {
   it("should resolve real MSL Resistor heatPort dynamically when useHeatPort=true in WorkspaceManager and buildDiagramData", async () => {
     const require = createRequire(import.meta.url);
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(wasmPath);
     (globalThis as any).modelicaParser = parser;
     (globalThis as any).AnnotationEvaluator = AnnotationEvaluator;

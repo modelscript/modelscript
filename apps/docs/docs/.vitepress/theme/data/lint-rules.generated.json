@@ -3627,6 +3627,12 @@
         "rule": "qif-spc-subgroup-size-insufficient",
         "severity": "warning",
         "message": "SPC capability study on '<charName>' specifies subgroup size n < 2 (found <n>)."
+      },
+      {
+        "code": "M8113",
+        "rule": "qif-negative-tolerance-zone",
+        "severity": "error",
+        "message": "Characteristic '<charName>' specifies negative tolerance zone '<zone>'. Tolerance zone must be strictly positive."
       }
     ]
   },

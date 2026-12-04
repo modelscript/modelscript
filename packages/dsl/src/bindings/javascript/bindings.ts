@@ -6764,6 +6764,224 @@ export class LspWorkspaceManager {
  * Asynchronously loads a ModelScript language WebAssembly parser module from a URL,
  * local file path, or in-memory byte buffer and wraps it in a high-performance LspFacade and TreeSitterParser.
  */
+function getNodeFsModule(): { existsSync: (p: string) => boolean; readFileSync: (p: string) => Uint8Array } | null {
+  try {
+    if (typeof process !== "undefined" && typeof (process as any).getBuiltinModule === "function") {
+      const m = (process as any).getBuiltinModule("node:fs");
+      if (m) return m;
+    }
+  } catch {}
+  try {
+    if (typeof require !== "undefined") {
+      return require("node:fs");
+    }
+  } catch {}
+  return null;
+}
+
+function getNodePathModule(): { dirname: (p: string) => string; resolve: (...p: string[]) => string } | null {
+  try {
+    if (typeof process !== "undefined" && typeof (process as any).getBuiltinModule === "function") {
+      const m = (process as any).getBuiltinModule("node:path");
+      if (m) return m;
+    }
+  } catch {}
+  try {
+    if (typeof require !== "undefined") {
+      return require("node:path");
+    }
+  } catch {}
+  return null;
+}
+
+function hasMstbMagic(bytes: ArrayBuffer | Uint8Array): boolean {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes, 0, Math.min(4, bytes.byteLength));
+  return view.byteLength >= 4 && view[0] === 0x4d && view[1] === 0x53 && view[2] === 0x54 && view[3] === 0x42;
+}
+
+function isRemoteUrl(target: string): boolean {
+  return (
+    target.startsWith("http://") ||
+    target.startsWith("https://") ||
+    target.startsWith("blob:") ||
+    target.startsWith("data:") ||
+    target.startsWith("vscode-")
+  );
+}
+
+function getCoreWasmModuleCache(): Map<string, WebAssembly.Module | Promise<WebAssembly.Module>> {
+  const g = globalThis as Record<string, unknown>;
+  let map = g["__msCoreWasmModules"] as Map<string, WebAssembly.Module | Promise<WebAssembly.Module>> | undefined;
+  if (!(map instanceof Map)) {
+    map = new Map();
+    g["__msCoreWasmModules"] = map;
+  }
+  return map;
+}
+
+function resolveCoreWasmLocation(hint?: string): string {
+  const g = globalThis as Record<string, unknown>;
+  const globalOverride = g["__msCoreWasmUrl"];
+  if (typeof globalOverride === "string" && globalOverride.length > 0) {
+    return globalOverride;
+  }
+
+  const pathMod = getNodePathModule();
+  const fsMod = getNodeFsModule();
+
+  if (hint && typeof hint === "string") {
+    if (isRemoteUrl(hint) || (typeof window !== "undefined" && !hint.startsWith("/")) || hint.includes("://")) {
+      try {
+        return new URL("./modelscript-core.wasm", hint).href;
+      } catch {}
+    }
+    if (pathMod && fsMod) {
+      let cur = pathMod.dirname(hint);
+      const localCore = pathMod.resolve(cur, "modelscript-core.wasm");
+      if (fsMod.existsSync(localCore)) return localCore;
+      for (let i = 0; i < 8; i++) {
+        const candWorkspace = pathMod.resolve(cur, "packages/dsl/dist/modelscript-core.wasm");
+        if (fsMod.existsSync(candWorkspace)) return candWorkspace;
+        const candNodeModules = pathMod.resolve(cur, "node_modules/@modelscript/dsl/dist/modelscript-core.wasm");
+        if (fsMod.existsSync(candNodeModules)) return candNodeModules;
+        const next = pathMod.dirname(cur);
+        if (next === cur) break;
+        cur = next;
+      }
+    }
+  }
+
+  if (pathMod && fsMod && typeof process !== "undefined" && typeof process.cwd === "function") {
+    let cur = process.cwd();
+    const localCwd = pathMod.resolve(cur, "modelscript-core.wasm");
+    if (fsMod.existsSync(localCwd)) return localCwd;
+    for (let i = 0; i < 8; i++) {
+      const candWorkspace = pathMod.resolve(cur, "packages/dsl/dist/modelscript-core.wasm");
+      if (fsMod.existsSync(candWorkspace)) return candWorkspace;
+      const candNodeModules = pathMod.resolve(cur, "node_modules/@modelscript/dsl/dist/modelscript-core.wasm");
+      if (fsMod.existsSync(candNodeModules)) return candNodeModules;
+      const next = pathMod.dirname(cur);
+      if (next === cur) break;
+      cur = next;
+    }
+  }
+
+  if (typeof require !== "undefined") {
+    try {
+      return require.resolve("@modelscript/dsl/modelscript-core.wasm");
+    } catch {}
+  }
+
+  try {
+    if (pathMod && typeof process !== "undefined" && typeof (process as any).getBuiltinModule === "function") {
+      const modMod = (process as any).getBuiltinModule("node:module");
+      if (modMod && typeof modMod.createRequire === "function") {
+        const req = modMod.createRequire(pathMod.resolve(process.cwd(), "package.json"));
+        return req.resolve("@modelscript/dsl/modelscript-core.wasm");
+      }
+    }
+  } catch {}
+
+  try {
+    if (typeof location !== "undefined" && typeof location.href === "string") {
+      return new URL("/wasm/modelscript-core.wasm", location.href).href;
+    }
+  } catch {}
+  return "modelscript-core.wasm";
+}
+
+async function readBinaryAsync(source: string | Uint8Array | ArrayBuffer): Promise<ArrayBuffer> {
+  if (source instanceof Uint8Array) {
+    return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer;
+  }
+  if (source instanceof ArrayBuffer) {
+    return source;
+  }
+  const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
+  const shouldFetch = !isNode || isRemoteUrl(source);
+  if (typeof fetch !== "undefined" && shouldFetch) {
+    try {
+      const res = await fetch(source);
+      if (!res.ok) {
+        throw new Error(`Failed to fetch binary from ${source}: HTTP ${res.status} ${res.statusText}`);
+      }
+      return await res.arrayBuffer();
+    } catch (fetchErr) {
+      if (!isNode) throw fetchErr;
+    }
+  }
+  const fs = getNodeFsModule();
+  if (!fs) {
+    throw new Error(`Cannot load binary from '${source}': fetch and node:fs are unavailable.`);
+  }
+  const buf = fs.readFileSync(source);
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+}
+
+function readBinarySync(source: string | Uint8Array | ArrayBuffer): ArrayBuffer {
+  if (source instanceof Uint8Array) {
+    return source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength) as ArrayBuffer;
+  }
+  if (source instanceof ArrayBuffer) {
+    return source;
+  }
+  const fs = getNodeFsModule();
+  if (!fs) {
+    throw new Error("createWasmParserSync requires a Node.js filesystem environment to read file paths synchronously.");
+  }
+  const buf = fs.readFileSync(source);
+  return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+}
+
+function applyTablesBlobToExports(exports: any, tablesBytes: ArrayBuffer): void {
+  if (typeof exports.allocTablesBlob !== "function" || typeof exports.initTablesFromBlob !== "function") {
+    throw new Error("Core WASM does not export allocTablesBlob/initTablesFromBlob.");
+  }
+  const u8 = new Uint8Array(tablesBytes);
+  const ptr = exports.allocTablesBlob(u8.byteLength);
+  if (!ptr) {
+    throw new Error(`allocTablesBlob(${u8.byteLength}) returned 0.`);
+  }
+  new Uint8Array(exports.memory.buffer, ptr, u8.byteLength).set(u8);
+  const rc = exports.initTablesFromBlob(ptr, u8.byteLength);
+  if (rc !== 0) {
+    throw new Error(`initTablesFromBlob failed with status ${rc}.`);
+  }
+}
+
+function normalizeWasmParserInputs(
+  wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
+  explicitTables?: string | Uint8Array | ArrayBuffer | undefined,
+): { coreInput: string | Uint8Array | ArrayBuffer; tablesInput: string | Uint8Array | ArrayBuffer | undefined } {
+  let tablesInput = explicitTables;
+  let coreInput = wasmUrlOrBytes;
+  if (!tablesInput) {
+    if (typeof wasmUrlOrBytes === "string") {
+      if (wasmUrlOrBytes.endsWith(".tables.bin")) {
+        tablesInput = wasmUrlOrBytes;
+        coreInput = resolveCoreWasmLocation(wasmUrlOrBytes);
+      } else if (wasmUrlOrBytes.endsWith(".wasm") && !isRemoteUrl(wasmUrlOrBytes)) {
+        const fs = getNodeFsModule();
+        if (fs && !fs.existsSync(wasmUrlOrBytes)) {
+          const siblingTables = wasmUrlOrBytes.replace(/\.wasm$/, ".tables.bin");
+          if (fs.existsSync(siblingTables)) {
+            tablesInput = siblingTables;
+            coreInput = resolveCoreWasmLocation(siblingTables);
+          }
+        }
+      }
+    } else if (hasMstbMagic(wasmUrlOrBytes)) {
+      tablesInput = wasmUrlOrBytes;
+      coreInput = resolveCoreWasmLocation();
+    }
+  }
+  return { coreInput, tablesInput };
+}
+
+/**
+ * Instantiates a WASM GLR parser asynchronously from either a standalone per-language `parser.wasm`
+ * OR a shared `modelscript-core.wasm` + per-language `.tables.bin` ("MSTB") blob.
+ */
 export async function createWasmParser(
   wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
   options?: {
@@ -6771,88 +6989,51 @@ export async function createWasmParser(
     fieldNames?: Record<string, number> | undefined;
     lintMessages?: Record<string, any> | undefined;
     lintSeverities?: Record<string, number> | undefined;
+    tablesBlob?: string | Uint8Array | ArrayBuffer | undefined;
   },
 ): Promise<{ facade: LspFacade; parser: TreeSitterParser }> {
-  let bytes: ArrayBuffer;
   let syntaxNames = options?.syntaxNames;
   let fieldNames = options?.fieldNames;
   let lintMessages = options?.lintMessages;
   let lintSeverities = options?.lintSeverities;
+  const { coreInput, tablesInput } = normalizeWasmParserInputs(wasmUrlOrBytes, options?.tablesBlob);
 
-  if (typeof wasmUrlOrBytes === "string") {
-    const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
-    const isUrl =
-      !isNode ||
-      wasmUrlOrBytes.startsWith("http://") ||
-      wasmUrlOrBytes.startsWith("https://") ||
-      wasmUrlOrBytes.startsWith("blob:") ||
-      wasmUrlOrBytes.startsWith("data:") ||
-      wasmUrlOrBytes.startsWith("vscode-");
+  const companionHintPath =
+    typeof tablesInput === "string" ? tablesInput : typeof wasmUrlOrBytes === "string" ? wasmUrlOrBytes : undefined;
+  const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
 
-    if (typeof fetch !== "undefined" && isUrl) {
-      try {
-        const res = await fetch(wasmUrlOrBytes);
-        if (!res.ok) {
-          throw new Error(`Failed to fetch WASM binary from ${wasmUrlOrBytes}: HTTP ${res.status} ${res.statusText}`);
-        }
-        bytes = await res.arrayBuffer();
-      } catch (fetchErr) {
-        if (isNode) {
-          const modName = "node" + ":fs";
-          const fs = await import(/* @vite-ignore */ modName);
-          const buf = fs.readFileSync(wasmUrlOrBytes);
-          bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-        } else {
-          throw fetchErr;
-        }
-      }
-    } else if (isNode) {
-      const modName = "node" + ":fs";
-      const fs = await import(/* @vite-ignore */ modName);
-      const buf = fs.readFileSync(wasmUrlOrBytes);
-      bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-    } else {
-      throw new Error(`Cannot load WASM binary from '${wasmUrlOrBytes}': fetch is unavailable in this environment.`);
-    }
-
-    if (!syntaxNames || !fieldNames) {
-      const candidates = [
-        wasmUrlOrBytes.replace(/\/dist\/parser\.wasm$/, "/src-gen/bindings.js"),
-        wasmUrlOrBytes.replace(/\.wasm$/, ".bindings.js"),
-        wasmUrlOrBytes.replace(/\/parser\.wasm$/, "/bindings.js"),
-      ];
-      const bindingsPaths = candidates.filter((p) => p !== wasmUrlOrBytes && !p.endsWith(".wasm"));
-      for (const bPath of bindingsPaths) {
-        try {
-          const fileUrl = isNode && typeof bPath === "string" && bPath.startsWith("/") ? `file://${bPath}` : bPath;
-          const mod = await import(/* @vite-ignore */ fileUrl);
-          if (mod) {
-            if (!syntaxNames && mod.SYNTAX_NAMES && mod.SYNTAX_NAMES.length > 0) {
-              syntaxNames = mod.SYNTAX_NAMES;
-            }
-            if (!fieldNames && mod.FIELD_NAMES && typeof mod.FIELD_NAMES === "object") {
-              fieldNames = mod.FIELD_NAMES;
-            }
-            if (!lintMessages && mod.LINT_MESSAGES && typeof mod.LINT_MESSAGES === "object") {
-              lintMessages = mod.LINT_MESSAGES;
-            }
-            if (!lintSeverities && mod.LINT_SEVERITIES && typeof mod.LINT_SEVERITIES === "object") {
-              lintSeverities = mod.LINT_SEVERITIES;
-            }
-            if (syntaxNames && fieldNames) break;
-          }
-        } catch {
-          // Companion bindings optional; ignore if not present
-        }
-      }
-    }
-  } else if (wasmUrlOrBytes instanceof Uint8Array) {
-    bytes = wasmUrlOrBytes.buffer.slice(
-      wasmUrlOrBytes.byteOffset,
-      wasmUrlOrBytes.byteOffset + wasmUrlOrBytes.byteLength,
+  if (companionHintPath && (!syntaxNames || !fieldNames)) {
+    const candidates = [
+      companionHintPath.replace(/\/dist\/parser\.(?:wasm|tables\.bin)$/, "/src-gen/bindings.js"),
+      companionHintPath.replace(/\.(?:wasm|tables\.bin)$/, ".bindings.js"),
+      companionHintPath.replace(/\/parser\.(?:wasm|tables\.bin)$/, "/bindings.js"),
+    ];
+    const bindingsPaths = candidates.filter(
+      (p) => p !== companionHintPath && !p.endsWith(".wasm") && !p.endsWith(".bin"),
     );
-  } else {
-    bytes = wasmUrlOrBytes;
+    for (const bPath of bindingsPaths) {
+      try {
+        const fileUrl = isNode && typeof bPath === "string" && bPath.startsWith("/") ? `file://${bPath}` : bPath;
+        const mod = await import(/* @vite-ignore */ fileUrl);
+        if (mod) {
+          if (!syntaxNames && mod.SYNTAX_NAMES && mod.SYNTAX_NAMES.length > 0) {
+            syntaxNames = mod.SYNTAX_NAMES;
+          }
+          if (!fieldNames && mod.FIELD_NAMES && typeof mod.FIELD_NAMES === "object") {
+            fieldNames = mod.FIELD_NAMES;
+          }
+          if (!lintMessages && mod.LINT_MESSAGES && typeof mod.LINT_MESSAGES === "object") {
+            lintMessages = mod.LINT_MESSAGES;
+          }
+          if (!lintSeverities && mod.LINT_SEVERITIES && typeof mod.LINT_SEVERITIES === "object") {
+            lintSeverities = mod.LINT_SEVERITIES;
+          }
+          if (syntaxNames && fieldNames) break;
+        }
+      } catch {
+        // Companion bindings optional; ignore if not present
+      }
+    }
   }
 
   const imports = {
@@ -6866,7 +7047,7 @@ export async function createWasmParser(
     },
     engine: {
       debugLog: (id: number, p1: number, p2: number, p3: number) => {
-        if (process.env.DEBUG_PARSER) {
+        if (typeof process !== "undefined" && process.env?.DEBUG_PARSER) {
           console.log(`[debugLog] id: ${id}, p1: ${p1}, p2: ${p2}, p3: ${p3}`);
         }
       },
@@ -6876,8 +7057,36 @@ export async function createWasmParser(
     },
   };
 
-  const wasmModule = await WebAssembly.instantiate(bytes, imports);
-  const exports = wasmModule.instance ? wasmModule.instance.exports : (wasmModule as any).exports;
+  let tablesBytes: ArrayBuffer | null = null;
+  let exports: any;
+
+  if (tablesInput) {
+    const cache = getCoreWasmModuleCache();
+    const cacheKey = typeof coreInput === "string" ? coreInput : "__inline_core__";
+    let compiledOrPromise = typeof coreInput === "string" ? cache.get(cacheKey) : undefined;
+    if (!compiledOrPromise) {
+      compiledOrPromise = readBinaryAsync(coreInput).then((b) => WebAssembly.compile(b));
+      if (typeof coreInput === "string") {
+        cache.set(cacheKey, compiledOrPromise);
+      }
+    }
+    const [coreMod, loadedTables] = await Promise.all([
+      Promise.resolve(compiledOrPromise),
+      readBinaryAsync(tablesInput),
+    ]);
+    if (typeof coreInput === "string") {
+      cache.set(cacheKey, coreMod);
+    }
+    tablesBytes = loadedTables;
+    const instance = await WebAssembly.instantiate(coreMod, imports);
+    exports = instance.exports;
+    applyTablesBlobToExports(exports, tablesBytes);
+  } else {
+    const bytes = await readBinaryAsync(coreInput);
+    const wasmModule = await WebAssembly.instantiate(bytes, imports);
+    exports = wasmModule.instance ? wasmModule.instance.exports : (wasmModule as any).exports;
+  }
+
   const facade = new LspFacade(exports);
   if (syntaxNames && syntaxNames.length > 0) {
     facade.syntaxNames = syntaxNames;
@@ -6903,8 +7112,8 @@ export async function createWasmParser(
 }
 
 /**
- * Synchronously instantiates a WebAssembly parser from a file path, Uint8Array buffer, or ArrayBuffer.
- * Useful for synchronous compiler pipelines and CLI transformations.
+ * Synchronously instantiates a WebAssembly parser from a standalone `parser.wasm`,
+ * a `.tables.bin` ("MSTB") path/buffer, or `modelscript-core.wasm` + `{ tablesBlob }`.
  */
 export function createWasmParserSync(
   wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
@@ -6913,42 +7122,14 @@ export function createWasmParserSync(
     fieldNames?: Record<string, number> | undefined;
     lintMessages?: Record<string, any> | undefined;
     lintSeverities?: Record<string, number> | undefined;
+    tablesBlob?: string | Uint8Array | ArrayBuffer | undefined;
   },
 ): { facade: LspFacade; parser: TreeSitterParser } {
-  let bytes: ArrayBuffer;
   const syntaxNames = options?.syntaxNames;
   const fieldNames = options?.fieldNames;
   const lintMessages = options?.lintMessages;
   const lintSeverities = options?.lintSeverities;
-
-  if (typeof wasmUrlOrBytes === "string") {
-    let fsModule: any;
-    try {
-      if (typeof process !== "undefined" && typeof (process as any).getBuiltinModule === "function") {
-        fsModule = (process as any).getBuiltinModule("node:fs");
-      }
-    } catch {}
-    if (!fsModule) {
-      try {
-        // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
-        fsModule = typeof require !== "undefined" ? require("node:fs") : null;
-      } catch {}
-    }
-    if (!fsModule) {
-      throw new Error(
-        "createWasmParserSync requires a Node.js filesystem environment to read file paths synchronously.",
-      );
-    }
-    const buf = fsModule.readFileSync(wasmUrlOrBytes);
-    bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  } else if (wasmUrlOrBytes instanceof Uint8Array) {
-    bytes = wasmUrlOrBytes.buffer.slice(
-      wasmUrlOrBytes.byteOffset,
-      wasmUrlOrBytes.byteOffset + wasmUrlOrBytes.byteLength,
-    );
-  } else {
-    bytes = wasmUrlOrBytes;
-  }
+  const { coreInput, tablesInput } = normalizeWasmParserInputs(wasmUrlOrBytes, options?.tablesBlob);
 
   const imports = {
     env: {
@@ -6961,7 +7142,7 @@ export function createWasmParserSync(
     },
     engine: {
       debugLog: (id: number, p1: number, p2: number, p3: number) => {
-        if (process.env.DEBUG_PARSER) {
+        if (typeof process !== "undefined" && process.env?.DEBUG_PARSER) {
           console.log(`[debugLog] id: ${id}, p1: ${p1}, p2: ${p2}, p3: ${p3}`);
         }
       },
@@ -6971,9 +7152,26 @@ export function createWasmParserSync(
     },
   };
 
-  const wasmModule = new WebAssembly.Module(bytes);
+  let wasmModule: WebAssembly.Module;
+  if (tablesInput && typeof coreInput === "string") {
+    const cache = getCoreWasmModuleCache();
+    const cached = cache.get(coreInput);
+    if (cached && !(cached instanceof Promise)) {
+      wasmModule = cached;
+    } else {
+      wasmModule = new WebAssembly.Module(readBinarySync(coreInput));
+      cache.set(coreInput, wasmModule);
+    }
+  } else {
+    wasmModule = new WebAssembly.Module(readBinarySync(coreInput));
+  }
+
   const wasmInstance = new WebAssembly.Instance(wasmModule, imports);
   const exports = wasmInstance.exports as any;
+  if (tablesInput) {
+    applyTablesBlobToExports(exports, readBinarySync(tablesInput));
+  }
+
   const facade = new LspFacade(exports);
   if (syntaxNames && syntaxNames.length > 0) {
     facade.syntaxNames = syntaxNames;
@@ -7057,23 +7255,17 @@ export function getPreloadedWasmParser(langId: string): TreeSitterParser | undef
  * Resolves the filesystem path or URL to a language package's `parser.wasm` without `node:module`.
  */
 export function resolveLanguageWasmPath(importMetaUrl: string, langId?: string): string {
-  const relCandidates = importMetaUrl.includes("/dist/src/")
-    ? ["../../parser.wasm", "../../../parser.wasm", "../parser.wasm"]
+  const defaultArtifact = "__DEFAULT_PARSER_ARTIFACT__";
+  const preferredFile = defaultArtifact === "parser.tables.bin" ? "parser.tables.bin" : "parser.wasm";
+  const dirPrefixes = importMetaUrl.includes("/dist/src/")
+    ? ["../../", "../../../", "../"]
     : importMetaUrl.includes("/dist/")
-      ? ["../parser.wasm", "../../parser.wasm", "./parser.wasm"]
-      : ["../../dist/parser.wasm", "../../../dist/parser.wasm", "../dist/parser.wasm"];
+      ? ["../", "../../", "./"]
+      : ["../../dist/", "../../../dist/", "../dist/"];
+  const fileNames =
+    preferredFile === "parser.tables.bin" ? ["parser.tables.bin", "parser.wasm"] : ["parser.tables.bin", "parser.wasm"];
 
-  let fsModule: { existsSync?: (p: string) => boolean } | undefined;
-  try {
-    if (
-      typeof process !== "undefined" &&
-      typeof (process as { getBuiltinModule?: unknown }).getBuiltinModule === "function"
-    ) {
-      fsModule = (
-        process as { getBuiltinModule: (id: string) => { existsSync?: (p: string) => boolean } }
-      ).getBuiltinModule("node:fs");
-    }
-  } catch {}
+  const fsModule = getNodeFsModule();
 
   const toLocalPath = (u: URL): string => {
     const pathname = decodeURIComponent(u.pathname);
@@ -7082,28 +7274,30 @@ export function resolveLanguageWasmPath(importMetaUrl: string, langId?: string):
       : pathname;
   };
 
-  for (const rel of relCandidates) {
-    try {
-      const url = new URL(rel, importMetaUrl);
-      if (url.protocol === "file:") {
-        const p = toLocalPath(url);
-        if (!fsModule?.existsSync || fsModule.existsSync(p)) {
-          return p;
+  for (const fname of fileNames) {
+    for (const prefix of dirPrefixes) {
+      try {
+        const url = new URL(`${prefix}${fname}`, importMetaUrl);
+        if (url.protocol === "file:") {
+          const p = toLocalPath(url);
+          if (fsModule?.existsSync && fsModule.existsSync(p)) {
+            return p;
+          }
         }
-      } else {
-        return url.href;
-      }
-    } catch {}
-  }
-
-  if (langId && fsModule?.existsSync && typeof process !== "undefined" && typeof process.cwd === "function") {
-    const cwdCandidate = `${process.cwd()}/languages/${langId}/dist/parser.wasm`;
-    if (fsModule.existsSync(cwdCandidate)) {
-      return cwdCandidate;
+      } catch {}
     }
   }
 
-  const fallbackUrl = new URL(relCandidates[0]!, importMetaUrl);
+  if (langId && fsModule?.existsSync && typeof process !== "undefined" && typeof process.cwd === "function") {
+    for (const fname of fileNames) {
+      const cwdCandidate = `${process.cwd()}/languages/${langId}/dist/${fname}`;
+      if (fsModule.existsSync(cwdCandidate)) {
+        return cwdCandidate;
+      }
+    }
+  }
+
+  const fallbackUrl = new URL(`${dirPrefixes[0]!}${preferredFile}`, importMetaUrl);
   return fallbackUrl.protocol === "file:" ? toLocalPath(fallbackUrl) : fallbackUrl.href;
 }
 

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/cif`
 
 Caltech Intermediate Form 2.0 (CIF, 1979) IC Mask Layout language package for ModelScript (**Beta** tier).

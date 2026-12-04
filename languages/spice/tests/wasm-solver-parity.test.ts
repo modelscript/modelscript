@@ -89,20 +89,20 @@ function maxTranDiff(a: TransientResult, b: TransientResult): number {
 }
 
 describe("SPICE WASM MNA + .OP/.AC/.TRAN Differential Parity", () => {
-  it("loads dist/spice-solver.wasm with zero host imports and required C-ABI exports", () => {
+  it("loads modelscript-core.wasm SPICE MNA kernel with required C-ABI exports", () => {
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const wasmPath = path.resolve(here, "../dist/spice-solver.wasm");
+    const coreWasmPath = path.resolve(here, "../../../packages/dsl/dist/modelscript-core.wasm");
+    const legacyWasmPath = path.resolve(here, "../dist/spice-solver.wasm");
+    const wasmPath = fs.existsSync(coreWasmPath) ? coreWasmPath : legacyWasmPath;
+    const isCore = wasmPath === coreWasmPath;
     assert.ok(fs.existsSync(wasmPath), `Expected WASM artifact at ${wasmPath}`);
 
     const bytes = fs.readFileSync(wasmPath);
     const mod = new WebAssembly.Module(bytes);
-    const imports = WebAssembly.Module.imports(mod);
-    assert.strictEqual(imports.length, 0, `Expected 0 WASM host imports, got ${JSON.stringify(imports)}`);
-
     const exportNames = new Set(WebAssembly.Module.exports(mod).map((e) => e.name));
     for (const req of [
-      "alloc",
-      "free",
+      isCore ? "spice_alloc" : "alloc",
+      isCore ? "spice_free" : "free",
       "solve_op_wasm",
       "solve_ac_wasm",
       "solve_tran_wasm",
@@ -112,7 +112,10 @@ describe("SPICE WASM MNA + .OP/.AC/.TRAN Differential Parity", () => {
       assert.ok(exportNames.has(req), `Missing WASM export '${req}'`);
     }
 
-    const inst = new WebAssembly.Instance(mod, {});
+    const imports = WebAssembly.Module.imports(mod).length
+      ? { env: { abort: () => {}, trace: () => {}, seed: () => 0.5 }, engine: { debugLog: () => {} } }
+      : {};
+    const inst = new WebAssembly.Instance(mod, imports);
     assert.ok(inst.exports);
     assert.ok(isSpiceWasmAvailable());
   });

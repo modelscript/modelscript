@@ -381,11 +381,27 @@ export const PscadPanel: React.FC<LanguagePanelProps> = ({
                   border: "1px solid var(--ms-border)",
                   background: "var(--ms-bg-soft)",
                   color: "var(--ms-text-1)",
+                  colorScheme: colorMode === "dark" ? "dark" : "light",
                 }}
               >
-                <option value="">Main Canvas</option>
+                <option
+                  value=""
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                  }}
+                >
+                  Main Canvas
+                </option>
                 {moduleNames.map((m) => (
-                  <option key={m} value={m}>
+                  <option
+                    key={m}
+                    value={m}
+                    style={{
+                      background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                      color: colorMode === "dark" ? "#e6edf3" : "#1f2328",
+                    }}
+                  >
                     {m}
                   </option>
                 ))}

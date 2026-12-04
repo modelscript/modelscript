@@ -276,10 +276,18 @@ export const PscadScriptSegmentsPanel: React.FC<PscadScriptSegmentsPanelProps> =
               border: `1px solid ${borderColor}`,
               background: cardBg,
               color: "inherit",
+              colorScheme: isDark ? "dark" : "light",
             }}
           >
             {definitions.map((d) => (
-              <option key={d.name} value={d.name}>
+              <option
+                key={d.name}
+                value={d.name}
+                style={{
+                  background: isDark ? "#1b1d22" : "#ffffff",
+                  color: isDark ? "#e6edf3" : "#1f2328",
+                }}
+              >
                 {d.name}
               </option>
             ))}

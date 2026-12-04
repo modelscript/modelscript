@@ -98,7 +98,7 @@ test("LSP modelscript/verifyProjectionParity runs end-to-end PSS/E <-> OpenIPSL 
   const validationService = new ValidationService(connection, documentManager, workspaceManager, parserService);
   registerBuiltinLanguagePlugins({ workspaceManager, parserService, connection });
 
-  const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser, facade } = await createWasmParser(wasmPath, {
     syntaxNames: modelicaSyntaxNames,
     fieldNames: modelicaFieldNames,

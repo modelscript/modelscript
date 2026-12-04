@@ -41,7 +41,8 @@ describe("CIF 2.0 @modelscript/dsl Grammar & WASM Parser", () => {
 
   it("emits built dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts", () => {
     const pkgRoot = path.resolve(new URL("..", import.meta.url).pathname);
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsJs = path.join(pkgRoot, "src-gen", "bindings.js");
     const bindingsDts = path.join(pkgRoot, "src-gen", "bindings.d.ts");
 

@@ -3,7 +3,7 @@
 import type { Ieee2800ComplianceReport } from "@modelscript/pscad";
 import type { CursorState, EnsembleDisplayMode, ViewportRange } from "@modelscript/simulate/charts";
 import Papa from "papaparse";
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorHost, useEditorTheme as useTheme } from "../host";
 import { downloadParquetFile } from "../internal/binary-export";
 import { SIMULATION_COLORS } from "./constants";
@@ -14,6 +14,7 @@ import { SimulationToolbar } from "./simulation-results/components/SimulationToo
 import { StatisticsDrawer } from "./simulation-results/components/StatisticsDrawer";
 import { TrajectoryChart } from "./simulation-results/components/TrajectoryChart";
 import type { SimulationResultsProps, VariableStatEntry } from "./simulation-results/types";
+import { PreviousSimulationResultContext, type PreviousSimulationResultContextValue } from "./SimulationResultContext";
 import { loadInitialSnapshotFromJson } from "./util/initial-snapshot-store";
 
 const Ieee2800VerificationCard = lazy(() =>
@@ -27,15 +28,8 @@ const PscadInstrumentsPanel = lazy(() =>
   })),
 );
 
+export { PreviousSimulationResultContext, type PreviousSimulationResultContextValue };
 export type { SimulationResultsProps };
-
-export interface PreviousSimulationResultContextValue {
-  previousSimulationResult: Record<string, number | string>[] | null;
-  comparePrevious?: boolean | undefined;
-  onToggleComparePrevious?: ((next: boolean) => void) | undefined;
-}
-
-export const PreviousSimulationResultContext = createContext<PreviousSimulationResultContextValue | null>(null);
 
 const BASELINE_SCOPE_PREFIX = "modelscript:simulation-baseline";
 const EMPTY_STRING_ARRAY: string[] = [];

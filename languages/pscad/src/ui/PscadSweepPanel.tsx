@@ -224,12 +224,33 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
               border: `1px solid ${borderColor}`,
               background: cardBg,
               color: "inherit",
+              colorScheme: isDark ? "dark" : "light",
             }}
           >
-            <option value="pow">Point-on-Wave (PoW / SSOV)</option>
-            <option value="mrun">Multiple-Run (MRUN)</option>
-            <option value="freq">Frequency Scan Z(f) (SSCI)</option>
-            <option value="relay">Relay Mho (R-X Plane)</option>
+            <option
+              value="pow"
+              style={{ background: isDark ? "#1b1d22" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+            >
+              Point-on-Wave (PoW / SSOV)
+            </option>
+            <option
+              value="mrun"
+              style={{ background: isDark ? "#1b1d22" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+            >
+              Multiple-Run (MRUN)
+            </option>
+            <option
+              value="freq"
+              style={{ background: isDark ? "#1b1d22" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+            >
+              Frequency Scan Z(f) (SSCI)
+            </option>
+            <option
+              value="relay"
+              style={{ background: isDark ? "#1b1d22" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+            >
+              Relay Mho (R-X Plane)
+            </option>
           </select>
           {mode === "pow" || mode === "mrun" ? (
             <div
@@ -273,10 +294,18 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
                         border: `1px solid ${borderColor}`,
                         background: cardBg,
                         color: "inherit",
+                        colorScheme: isDark ? "dark" : "light",
                       }}
                     >
                       {breakerIds.map((b) => (
-                        <option key={b} value={b}>
+                        <option
+                          key={b}
+                          value={b}
+                          style={{
+                            background: isDark ? "#1b1d22" : "#ffffff",
+                            color: isDark ? "#e6edf3" : "#1f2328",
+                          }}
+                        >
                           Brk: {b}
                         </option>
                       ))}
@@ -322,10 +351,18 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
                       border: `1px solid ${borderColor}`,
                       background: cardBg,
                       color: "inherit",
+                      colorScheme: isDark ? "dark" : "light",
                     }}
                   >
                     {mrunTargets.map((t) => (
-                      <option key={t.key} value={t.key}>
+                      <option
+                        key={t.key}
+                        value={t.key}
+                        style={{
+                          background: isDark ? "#1b1d22" : "#ffffff",
+                          color: isDark ? "#e6edf3" : "#1f2328",
+                        }}
+                      >
                         {t.label}
                       </option>
                     ))}
@@ -388,10 +425,18 @@ export const PscadSweepPanel: React.FC<PscadSweepPanelProps> = ({ code, colorMod
                   border: `1px solid ${borderColor}`,
                   background: cardBg,
                   color: "inherit",
+                  colorScheme: isDark ? "dark" : "light",
                 }}
               >
                 {busIds.map((b) => (
-                  <option key={b} value={b}>
+                  <option
+                    key={b}
+                    value={b}
+                    style={{
+                      background: isDark ? "#1b1d22" : "#ffffff",
+                      color: isDark ? "#e6edf3" : "#1f2328",
+                    }}
+                  >
                     Bus: {b}
                   </option>
                 ))}

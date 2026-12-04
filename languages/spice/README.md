@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/spice
 
 **Maturity:** Beta · **Extensions:** `.cir`, `.sp`, `.net`, `.lib` · **Docs:** [modelscript.org/languages/spice](https://modelscript.org/languages/spice)

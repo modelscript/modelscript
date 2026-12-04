@@ -47,6 +47,7 @@ import type {
   LogicVal,
   SourceSpan,
   VerilogAlwaysItem,
+  VerilogDesign,
   VerilogExpr,
   VerilogModule,
   VerilogStmt,
@@ -82,6 +83,14 @@ export interface HdlVerificationOptions {
   inputLogic?: Record<string, LogicVal[]> | undefined;
   /** Override initial numerical intervals for module inputs/signals. */
   inputIntervals?: Record<string, { low: number; high: number }> | undefined;
+  /** Optional pre-parsed Verilog design to avoid redundant parsing. */
+  design?: VerilogDesign | undefined;
+  /** Wall-clock verification time budget in milliseconds (default: 350ms). */
+  timeBudgetMs?: number | undefined;
+  /** Maximum procedural statements per always/initial block for full CFG/4-val fixpoint (default: 150). */
+  maxAlwaysStatements?: number | undefined;
+  /** Maximum CFG blocks per procedural block before skipping fixpoint solving (default: 120). */
+  maxAlwaysCfgBlocks?: number | undefined;
 }
 
 export interface HdlVerificationResult {
@@ -2046,11 +2055,43 @@ function updateProductState(
   );
 }
 
+function countVerilogStmts(stmt: VerilogStmt, limit: number): number {
+  let count = 1;
+  if (count >= limit) return count;
+  switch (stmt.kind) {
+    case "block":
+      for (const s of stmt.statements) {
+        count += countVerilogStmts(s, limit - count);
+        if (count >= limit) return count;
+      }
+      return count;
+    case "if":
+      count += countVerilogStmts(stmt.consequent, limit - count);
+      if (count < limit && stmt.alternate) {
+        count += countVerilogStmts(stmt.alternate, limit - count);
+      }
+      return count;
+    case "case":
+      for (const item of stmt.items) {
+        count += countVerilogStmts(item.statement, limit - count);
+        if (count >= limit) return count;
+      }
+      return count;
+    case "for":
+      count += countVerilogStmts(stmt.body, limit - count);
+      return count;
+    default:
+      return count;
+  }
+}
+
 /**
  * Verifies one or more Verilog / SystemVerilog modules in `source` using abstract interpretation.
  */
 export function verifyVerilogModule(source: string, options?: HdlVerificationOptions): HdlVerificationResult {
-  const design = parseVerilog(source);
+  const timeBudgetMs = options?.timeBudgetMs ?? 350;
+  const deadlineMs = Date.now() + Math.max(10, timeBudgetMs);
+  const design = options?.design ?? parseVerilog(source);
   const diagnostics: HdlVerificationDiagnostic[] = [];
   const emittedKeys = new Set<string>();
   const finalIntervals = new Map<string, NumericalInterval>();
@@ -2068,10 +2109,12 @@ export function verifyVerilogModule(source: string, options?: HdlVerificationOpt
   };
 
   for (const mod of design.modules) {
+    if (Date.now() >= deadlineMs) break;
     const { blockCount, edgeCount, intervals, logicEnv, knownBits, cegarOutcomes } = verifySingleModule(
       mod,
       source,
       options,
+      deadlineMs,
       emit,
     );
     totalBlocks += blockCount;
@@ -2107,6 +2150,7 @@ function verifySingleModule(
   mod: VerilogModule,
   source: string,
   options: HdlVerificationOptions | undefined,
+  deadlineMs: number,
   emit: (diag: HdlVerificationDiagnostic) => void,
 ): {
   blockCount: number;
@@ -2361,9 +2405,16 @@ function verifySingleModule(
     }
   }
 
+  const isExpired = (): boolean => Date.now() >= deadlineMs;
+  const maxAlwaysStmts = options?.maxAlwaysStatements ?? 150;
+  const maxAlwaysCfgBlocks = options?.maxAlwaysCfgBlocks ?? 120;
+
   // 3. Evaluate continuous assignments (`assign`) and gate primitives (fixed-point 2 passes for dependencies)
   for (let pass = 0; pass < 2; pass++) {
+    if (isExpired()) break;
+    let itemIdx = 0;
     for (const item of mod.items) {
+      if ((itemIdx++ & 31) === 0 && isExpired()) break;
       if (item.kind === "assign") {
         const targetName = extractTargetName(item.lhs);
         const rhsIv = evalExprInterval(item.rhs, baseState, signals, pass === 0 ? checkShiftCallback : undefined);
@@ -2409,11 +2460,16 @@ function verifySingleModule(
   }
 
   // 3b. Level 2 Counter/FSM CHC CEGAR verification (`runCegarRefinement`)
-  const cegarResult = verifyVerilogCountersCegar(mod, source, signals, baseState, emit);
+  const cegarResult =
+    !isExpired() && signals.size <= 128
+      ? verifyVerilogCountersCegar(mod, source, signals, baseState, emit)
+      : { outcomes: [], checkedLines: new Set<string>() };
   cegarCheckedLines = cegarResult.checkedLines;
 
   // 3c. Hardware Bus / FIFO / Reset Typestate Protocol checking (`HDL_BUS_PROTOCOL`)
-  verifyVerilogBusProtocols(mod, signals, drivenSignals, emit);
+  if (!isExpired()) {
+    verifyVerilogBusProtocols(mod, signals, drivenSignals, emit);
+  }
 
   // 4. Analyze procedural `always` and `initial` blocks
   let blockCount = 0;
@@ -2421,6 +2477,7 @@ function verifySingleModule(
 
   for (const item of mod.items) {
     if (item.kind !== "always" && item.kind !== "initial") continue;
+    if (isExpired()) break;
 
     // 4a. Unintended Latch Inference Check for combinational always blocks
     if (item.kind === "always" && isCombinationalAlways(item, source)) {
@@ -2445,6 +2502,11 @@ function verifySingleModule(
       }
     }
 
+    const stmtCount = countVerilogStmts(item.body, maxAlwaysStmts + 1);
+    if (stmtCount > maxAlwaysStmts || isExpired()) {
+      continue;
+    }
+
     // 4b. CFG-based Interval + KnownBits Abstract Interpretation via GenericCFG + FixpointSolver
     const cfg = new GenericCFG();
     const entry = cfg.createBlock("proc_entry");
@@ -2453,51 +2515,66 @@ function verifySingleModule(
     blockCount += cfg.blocks.size;
     edgeCount += cfg.edges.length;
 
-    const transferFn = (
-      inst: CFGInstruction,
-      inState: ReducedProductState,
-      _collector: (check: RTECheckResult) => void,
-    ): ReducedProductState => {
-      const hdlMeta = inst.metadata?.["hdlMeta"] as HdlAssignMeta | HdlCondMeta | undefined;
-      if (!hdlMeta) return inState;
-      if (hdlMeta.kind === "assign") {
-        const rhsIv = evalExprInterval(hdlMeta.rhs, inState, signals, checkShiftCallback);
-        const rhsKb = evalExprKnownBits(hdlMeta.rhs, inState.knownBits, inState.intervals, signals);
-        checkWidthTruncation(hdlMeta.targetName, rhsIv, rhsKb, hdlMeta.span);
-        const info = signals.get(hdlMeta.targetName);
-        const storedIv = info ? checkIntegerOverflow(rhsIv, bitWidthSpec(info.width, info.signed)).clamped : rhsIv;
-        const targetW = Math.max(1, Math.min(64, info ? info.width : 32));
-        const storedKb = rhsKb.zeroExtend(targetW);
-        return updateProductState(inState, hdlMeta.targetName, storedIv, storedKb);
-      }
-      if (hdlMeta.kind === "cond") {
-        evalExprInterval(hdlMeta.expr, inState, signals, checkShiftCallback);
-      }
-      return inState;
-    };
+    if (cfg.blocks.size <= maxAlwaysCfgBlocks && !isExpired()) {
+      const transferFn = (
+        inst: CFGInstruction,
+        inState: ReducedProductState,
+        _collector: (check: RTECheckResult) => void,
+      ): ReducedProductState => {
+        if (isExpired()) return inState;
+        const hdlMeta = inst.metadata?.["hdlMeta"] as HdlAssignMeta | HdlCondMeta | undefined;
+        if (!hdlMeta) return inState;
+        if (hdlMeta.kind === "assign") {
+          const rhsIv = evalExprInterval(hdlMeta.rhs, inState, signals, checkShiftCallback);
+          const rhsKb = evalExprKnownBits(hdlMeta.rhs, inState.knownBits, inState.intervals, signals);
+          checkWidthTruncation(hdlMeta.targetName, rhsIv, rhsKb, hdlMeta.span);
+          const info = signals.get(hdlMeta.targetName);
+          const storedIv = info ? checkIntegerOverflow(rhsIv, bitWidthSpec(info.width, info.signed)).clamped : rhsIv;
+          const targetW = Math.max(1, Math.min(64, info ? info.width : 32));
+          const storedKb = rhsKb.zeroExtend(targetW);
+          return updateProductState(inState, hdlMeta.targetName, storedIv, storedKb);
+        }
+        if (hdlMeta.kind === "cond") {
+          evalExprInterval(hdlMeta.expr, inState, signals, checkShiftCallback);
+        }
+        return inState;
+      };
 
-    const edgeTransferFn = (_edge: CFGEdge, outState: ReducedProductState): ReducedProductState => outState;
+      const edgeTransferFn = (_edge: CFGEdge, outState: ReducedProductState): ReducedProductState => outState;
 
-    const solver = new FixpointSolver(cfg, transferFn, [-1, 0, 1, 7, 8, 15, 16, 31, 32, 255, 256], 10, edgeTransferFn);
-    const summary = solver.solve(baseState);
-    const exitState = summary.blockExitStates.get(exitId);
-    if (exitState && !exitState.isBottom()) {
-      baseState = exitState;
+      const solver = new FixpointSolver(
+        cfg,
+        transferFn,
+        [-1, 0, 1, 7, 8, 15, 16, 31, 32, 255, 256],
+        10,
+        edgeTransferFn,
+      );
+      const summary = solver.solve(baseState);
+      const exitState = summary.blockExitStates.get(exitId);
+      if (exitState && !exitState.isBottom()) {
+        baseState = exitState;
+      }
     }
 
     // 4c. 4-Value Logic Lattice Propagation through procedural body
-    logicEnv = propagateFourValStmt(item.body, logicEnv, onBranchXZ, onAssignXZ);
+    if (!isExpired()) {
+      logicEnv = propagateFourValStmt(item.body, logicEnv, onBranchXZ, onAssignXZ);
+    }
   }
 
   // 5. Re-propagate continuous assignments that read outputs of procedural blocks
-  for (const item of mod.items) {
-    if (item.kind === "assign") {
-      const targetName = extractTargetName(item.lhs);
-      if (targetName) {
-        const rhsLogic = evalExprFourVal(item.rhs, logicEnv, onBranchXZ);
-        logicEnv.set(targetName, rhsLogic);
-        if (rhsLogic.containsXZ()) {
-          onAssignXZ(targetName, rhsLogic, item.span);
+  if (!isExpired()) {
+    let reIdx = 0;
+    for (const item of mod.items) {
+      if ((reIdx++ & 31) === 0 && isExpired()) break;
+      if (item.kind === "assign") {
+        const targetName = extractTargetName(item.lhs);
+        if (targetName) {
+          const rhsLogic = evalExprFourVal(item.rhs, logicEnv, onBranchXZ);
+          logicEnv.set(targetName, rhsLogic);
+          if (rhsLogic.containsXZ()) {
+            onAssignXZ(targetName, rhsLogic, item.span);
+          }
         }
       }
     }

@@ -111,6 +111,28 @@ export const SESSION_JWT_ISSUER = "modelscript-api";
 export const SESSION_JWT_AUDIENCE = "modelscript-app";
 export const SESSION_JWT_PURPOSE = "session";
 
+export type SessionJwtAlgorithm = "HS256" | "HS384" | "HS512";
+
+export function getAllowedSessionJwtAlgorithms(): SessionJwtAlgorithm[] {
+  if (process.env["MSX_CNSA_2_MODE"] === "true") {
+    return ["HS384", "HS512"];
+  }
+  return ["HS256", "HS384", "HS512"];
+}
+
+export function getSessionJwtAlgorithm(): SessionJwtAlgorithm {
+  const cnsa2Mode = process.env["MSX_CNSA_2_MODE"] === "true";
+  const configured = process.env["MSX_JWT_ALGORITHM"]?.trim().toUpperCase();
+  if (cnsa2Mode) {
+    if (configured === "HS512") return "HS512";
+    return "HS384";
+  }
+  if (configured === "HS384" || configured === "HS512" || configured === "HS256") {
+    return configured;
+  }
+  return "HS256";
+}
+
 export function signSessionJwt(
   payload: {
     id: number;
@@ -129,6 +151,7 @@ export function signSessionJwt(
     },
     JWT_SECRET,
     {
+      algorithm: getSessionJwtAlgorithm(),
       expiresIn,
       issuer: SESSION_JWT_ISSUER,
       audience: SESSION_JWT_AUDIENCE,
@@ -687,7 +710,9 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 
   // Otherwise, handle as a JWT
   try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as DecodedSessionJwt;
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      algorithms: getAllowedSessionJwtAlgorithms(),
+    }) as DecodedSessionJwt;
 
     const claimCheck = validateSessionJwtClaims(decoded);
     if (!claimCheck.valid) {
@@ -891,7 +916,9 @@ export function optionalAuth(req: Request, _res: Response, next: NextFunction): 
   }
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as DecodedSessionJwt;
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      algorithms: getAllowedSessionJwtAlgorithms(),
+    }) as DecodedSessionJwt;
     if (!validateSessionJwtClaims(decoded).valid) {
       next();
       return;

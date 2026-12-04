@@ -30,6 +30,7 @@ import {
 import { PsseSpreadsheetView } from "@modelscript/psse/ui/PsseSpreadsheetView";
 import { PsseStudyPanel } from "@modelscript/psse/ui/PsseStudyPanel";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu.js";
 import { InspectorTabs } from "./InspectorTabs.js";
 import { collectComparatorPowerFlowSnapshots } from "./powerflow-adapters.js";
 
@@ -179,10 +180,15 @@ export function analyzePowerGrid(code: string, lines: string[], dyrText?: string
   };
 
   let psseDiagnostics: PsseDiagnostic[] | undefined;
+  let baseFreqHz = 60;
   const hasPsseHeaders = /BEGIN\s+BUS\s+DATA|0\s*\/.*PSS|0,\s*[\d.]+,\s*3[0-5]/i.test(code);
   if (hasPsseHeaders && isPsseWasmParserReady()) {
     try {
       const psseCase = parseRaw(code);
+      const parsedFreq = psseCase.header?.basfrq;
+      if (typeof parsedFreq === "number" && Number.isFinite(parsedFreq) && parsedFreq > 0) {
+        baseFreqHz = parsedFreq;
+      }
       if (psseCase.buses.size > 0) {
         for (const b of psseCase.buses.values()) {
           ensureBus(String(b.i), b.span?.line ?? 1, {
@@ -612,7 +618,7 @@ export function analyzePowerGrid(code: string, lines: string[], dyrText?: string
   for (let idx = 0; idx < genInertias.length; idx++) {
     const g = genInertias[idx]!;
     const eqX = g.xDp + (branches[idx]?.x ?? 0.1);
-    const syncCoeff = (2 * Math.PI * 60) / (2 * g.hSec * Math.max(eqX, 0.05));
+    const syncCoeff = (2 * Math.PI * baseFreqHz) / (2 * g.hSec * Math.max(eqX, 0.05));
     const omega = Math.sqrt(syncCoeff);
     const sigma = g.dPu !== undefined && g.hSec > 0 ? Number((-g.dPu / (4 * g.hSec)).toFixed(3)) : -0.35;
     const mag = Math.hypot(sigma, omega);
@@ -708,7 +714,7 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
   const statusPassFg = isDark ? "var(--ms-status-pass-fg, #34d399)" : "var(--ms-status-pass-fg, #047857)";
   const statusFailFg = isDark ? "var(--ms-status-fail-fg, #fb7185)" : "var(--ms-status-fail-fg, #be123c)";
   const statusWarnFg = isDark ? "var(--ms-status-warn-fg, #fbbf24)" : "var(--ms-status-warn-fg, #92400e)";
-  const brandFg = isDark ? "var(--ms-brand, #22d3ee)" : "var(--ms-brand, #0891b2)";
+  const brandFg = "var(--fgColor-accent, var(--ms-brand))";
 
   const workspaceBundle = useMemo(() => {
     const entries = projectFiles ? Object.entries(projectFiles) : [];
@@ -1261,33 +1267,37 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
         </label>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: textMuted }}>
           CHNF
-          <select
+          <PrimerSelectMenu
+            ariaLabel="CHNF channel filter"
             value={chnfPrefix}
-            onChange={(e) => setChnfPrefix(e.target.value)}
-            style={{ ...numInputStyle, width: 112 }}
-          >
-            <option value="all">All Channels</option>
-            <option value="Bus_">BUS V/Ang (Bus_)</option>
-            <option value="Gen_">GEN States (Gen_)</option>
-            <option value="vt_">VOLT (vt_)</option>
-            <option value="delta_">ANGL (delta_)</option>
-            <option value="omega_">FREQ (omega_)</option>
-            <option value="pe_">PELEC (pe_)</option>
-            <option value="efd_">EFD (efd_)</option>
-            <option value="Ibr_">IBR States (Ibr_)</option>
-          </select>
+            onChange={setChnfPrefix}
+            options={[
+              { value: "all", label: "All Channels" },
+              { value: "Bus_", label: "BUS V/Ang (Bus_)" },
+              { value: "Gen_", label: "GEN States (Gen_)" },
+              { value: "vt_", label: "VOLT (vt_)" },
+              { value: "delta_", label: "ANGL (delta_)" },
+              { value: "omega_", label: "FREQ (omega_)" },
+              { value: "pe_", label: "PELEC (pe_)" },
+              { value: "efd_", label: "EFD (efd_)" },
+              { value: "Ibr_", label: "IBR States (Ibr_)" },
+            ]}
+            style={{ width: 128 }}
+          />
         </label>
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: textMuted }}>
           Solver
-          <select
-            value={transientSolverMode}
-            onChange={(e) => setTransientSolverMode(e.target.value as "fast_rk4" | "dae_ida")}
-            style={{ ...numInputStyle, width: 108 }}
+          <PrimerSelectMenu
+            ariaLabel="Transient solver mode"
             title="Select fast_rk4 (nodal RK4) or dae_ida (full 366-model symbolic DAE)"
-          >
-            <option value="fast_rk4">Fast RK4</option>
-            <option value="dae_ida">Full DAE (366)</option>
-          </select>
+            value={transientSolverMode}
+            onChange={(v) => setTransientSolverMode(v as "fast_rk4" | "dae_ida")}
+            options={[
+              { value: "fast_rk4", label: "Fast RK4" },
+              { value: "dae_ida", label: "Full DAE (366)" },
+            ]}
+            style={{ width: 118 }}
+          />
         </label>
         {dyrName && <span style={{ color: textMuted }}>DYR: {dyrName}</span>}
         {seqName && <span style={{ color: textMuted }}>SEQ: {seqName}</span>}
@@ -1612,8 +1622,11 @@ export const PowerGridInspector: React.FC<PowerGridInspectorProps> = ({
                 style={{
                   padding: "4px 10px",
                   borderRadius: 5,
-                  border: `1px solid ${activeReport === rt.id ? "var(--ms-brand, #0891b2)" : borderCol}`,
-                  backgroundColor: activeReport === rt.id ? "rgba(8, 145, 178, 0.14)" : "transparent",
+                  border: `1px solid ${activeReport === rt.id ? "var(--fgColor-accent, var(--ms-brand))" : borderCol}`,
+                  backgroundColor:
+                    activeReport === rt.id
+                      ? "var(--bgColor-accent-muted, var(--ms-brand-soft, rgba(9, 105, 218, 0.12)))"
+                      : "transparent",
                   color: textPrimary,
                   fontSize: 12,
                   fontWeight: 600,

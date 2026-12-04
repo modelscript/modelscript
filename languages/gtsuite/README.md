@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/gtsuite
 
 **Maturity:** Alpha · **Extensions:** `.gtm`, `.gtd`, `.gtx`, `.gt` · **Docs:** [modelscript.org/languages/gtsuite](https://modelscript.org/languages/gtsuite)

@@ -28,6 +28,7 @@ import React, { Suspense, useCallback, useMemo, useState } from "react";
 import { useEditorFeatureFlag } from "../../../host";
 import Spinner from "../../../internal/Spinner";
 import { CadPartIcon } from "../../ComponentList";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 import type { DiagramDataProp } from "../../Diagram";
 import { selectVisibleEnsembleTubes } from "../../util/ensemble-helpers";
 import type { DiagramNode, EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
@@ -115,6 +116,11 @@ const WORKSPACE_EXTENSION_TO_LANGUAGE: ReadonlyArray<readonly [string, string]> 
   [".sp", "spice"],
   [".spice", "spice"],
   [".scad", "scad"],
+  [".usd", "usd"],
+  [".usda", "usd"],
+  [".step", "step"],
+  [".stp", "step"],
+  [".qif", "qif"],
   [".urdf", "urdf"],
   [".pscx", "pscad"],
   [".raw", "psse"],
@@ -711,63 +717,23 @@ export const Cad3DVisualizerSection: React.FC<Cad3DVisualizerSectionProps> = ({
                     <div
                       key={sel.key}
                       style={{
-                        position: "relative",
                         display: "inline-flex",
                         alignItems: "center",
                       }}
                     >
-                      <select
-                        aria-label={sel.ariaLabel}
+                      <PrimerSelectMenu
+                        ariaLabel={sel.ariaLabel}
                         value={sel.value}
-                        onChange={(e) => sel.onChange(e.target.value)}
+                        options={sel.options}
+                        onChange={sel.onChange}
                         style={{
-                          appearance: "none",
-                          WebkitAppearance: "none",
-                          MozAppearance: "none",
-                          colorScheme: colorMode === "dark" ? "dark" : "light",
                           height: 24,
                           maxWidth: sel.maxWidth,
                           fontSize: 11,
-                          fontWeight: 500,
-                          lineHeight: 1,
                           borderRadius: 999,
-                          border: `1px solid ${
-                            colorMode === "dark" ? "rgba(255,255,255,0.16)" : "rgba(15,23,42,0.14)"
-                          }`,
-                          backgroundColor: colorMode === "dark" ? "rgba(255,255,255,0.07)" : "rgba(15,23,42,0.045)",
-                          color: "inherit",
-                          padding: "0 22px 0 9px",
-                          cursor: "pointer",
-                          outline: "none",
+                          padding: "0 9px",
                         }}
-                      >
-                        {sel.options.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                      <svg
-                        width="10"
-                        height="10"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        aria-hidden="true"
-                        style={{
-                          position: "absolute",
-                          right: 7,
-                          pointerEvents: "none",
-                          opacity: 0.65,
-                        }}
-                      >
-                        <path
-                          d="M4 6L8 10L12 6"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
+                      />
                     </div>
                   ))}
               </div>

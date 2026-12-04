@@ -53,7 +53,8 @@
       "types": "./dist/src/lsp.d.ts",
       "default": "./dist/src/lsp.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./dist/parser.wasm": "./dist/parser.wasm",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",

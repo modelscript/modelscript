@@ -34,7 +34,8 @@ describe("MCNP @modelscript/dsl Formal Grammar & WASM Parser", () => {
 
   it("materializes dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
     const pkgDir = path.resolve(new URL("..", import.meta.url).pathname);
-    const wasmPath = path.join(pkgDir, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgDir, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgDir, "dist", "parser.wasm");
     const bindingsJsPath = path.join(pkgDir, "src-gen", "bindings.js");
     const bindingsDtsPath = path.join(pkgDir, "src-gen", "bindings.d.ts");
 

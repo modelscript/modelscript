@@ -400,6 +400,14 @@ Ontology(
     assert.ok(codes.has(Owl2ErrorCode.NEGATIVE_ASSERTION_CLASH.code), "Expected O5002 negative-assertion-clash");
     assert.ok(codes.has(Owl2ErrorCode.UNSATISFIABLE_CLASS.code), "Expected O5003 unsatisfiable-class for :CatDog");
     assert.ok(codes.has(Owl2ErrorCode.ONTOLOGY_INCONSISTENT.code), "Expected O5004 ontology-inconsistent");
+
+    for (const d of diags) {
+      const span = src.slice(d.startOffset, d.endOffset);
+      assert.ok(
+        !span.includes("\n"),
+        `Diagnostic O${d.code} should stay localized to a single statement, got: ${JSON.stringify(span)}`,
+      );
+    }
   });
 
   it("detects O6001 OWL 2 EL profile violations when profile is EL", () => {

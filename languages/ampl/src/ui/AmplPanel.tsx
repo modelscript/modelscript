@@ -68,7 +68,13 @@ function formatNum(val: unknown): string {
 const AmplConstraints2DSvg: React.FC<{
   geometry: AmplGeomInfo;
   solution?: Record<string, number> | undefined;
-}> = ({ geometry, solution }) => {
+  colorMode: "light" | "dark";
+}> = ({ geometry, solution, colorMode }) => {
+  const isDark = colorMode === "dark";
+  const optionStyle: React.CSSProperties = {
+    background: isDark ? "#161b22" : "#ffffff",
+    color: isDark ? "#e6edf3" : "#1f2328",
+  };
   const [xVar, setXVar] = useState(geometry.variables[0]?.name ?? "");
   const [yVar, setYVar] = useState(geometry.variables[1]?.name ?? geometry.variables[0]?.name ?? "");
 
@@ -150,11 +156,12 @@ const AmplConstraints2DSvg: React.FC<{
               border: "1px solid var(--ms-border)",
               background: "var(--ms-bg-alt, var(--ms-bg))",
               color: "var(--ms-text-1)",
+              colorScheme: isDark ? "dark" : "light",
               fontSize: "11px",
             }}
           >
             {geometry.variables.map((v) => (
-              <option key={v.name} value={v.name}>
+              <option key={v.name} value={v.name} style={optionStyle}>
                 {v.name}
               </option>
             ))}
@@ -171,11 +178,12 @@ const AmplConstraints2DSvg: React.FC<{
               border: "1px solid var(--ms-border)",
               background: "var(--ms-bg-alt, var(--ms-bg))",
               color: "var(--ms-text-1)",
+              colorScheme: isDark ? "dark" : "light",
               fontSize: "11px",
             }}
           >
             {geometry.variables.map((v) => (
-              <option key={v.name} value={v.name}>
+              <option key={v.name} value={v.name} style={optionStyle}>
                 {v.name}
               </option>
             ))}
@@ -636,7 +644,7 @@ export const AmplPanel: React.FC<LanguagePanelProps> = ({
               )}
 
               {vizTab === "constraints2d" && geometry && (
-                <AmplConstraints2DSvg geometry={geometry} solution={solveResult.variables} />
+                <AmplConstraints2DSvg geometry={geometry} solution={solveResult.variables} colorMode={colorMode} />
               )}
 
               {vizTab === "sweep" && (

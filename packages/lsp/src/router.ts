@@ -5,7 +5,7 @@ import { registerAnalysisEndpoints } from "./handlers/analysisEndpoints.js";
 import { registerCanvasEndpoints } from "./handlers/canvasEndpoints.js";
 import { registerClassQueryEndpoints } from "./handlers/classqueryEndpoints.js";
 import { registerDiagramHandlers } from "./handlers/diagramHandler.js";
-import { registerEdaTapeoutEndpoints } from "./handlers/edaTapeoutEndpoints.js";
+import type { EdaIncrementalTapeoutParams } from "./handlers/edaTapeoutEndpoints.js";
 import { registerInteropEndpoints } from "./handlers/interopEndpoints.js";
 import { registerMiscEndpoints } from "./handlers/miscEndpoints.js";
 import { registerOwl2Endpoints } from "./handlers/owl2Endpoints.js";
@@ -153,7 +153,26 @@ export function registerAllLspEndpoints(context: LspContext): void {
   registerMiscEndpoints(context);
   registerReplEndpoints(context);
   registerProjectionParityEndpoints(context);
-  registerEdaTapeoutEndpoints(context);
+  {
+    let edaModPromise: Promise<typeof import("./handlers/edaTapeoutEndpoints.js")> | null = null;
+    const getEdaMod = () => (edaModPromise ??= import("./handlers/edaTapeoutEndpoints.js"));
+    const mgrPromise = () => getEdaMod().then((m) => ({ mod: m, mgr: new m.EdaIncrementalWorkspaceManager() }));
+    let cachedMgr: ReturnType<typeof mgrPromise> | null = null;
+    const ensureMgr = () => (cachedMgr ??= mgrPromise());
+    context.connection.onRequest("modelscript/eda/tapeoutIncremental", async (params: EdaIncrementalTapeoutParams) => {
+      const { mod, mgr } = await ensureMgr();
+      const res = mgr.run(params);
+      return mod.summarizeTapeoutSessionResult(params.sessionId, res, params.includeGdsBase64 === true);
+    });
+    context.connection.onRequest("modelscript/eda/tapeoutStats", async (params: { sessionId: string }) => {
+      const { mgr } = await ensureMgr();
+      return mgr.getStats(params.sessionId);
+    });
+    context.connection.onRequest("modelscript/eda/tapeoutReset", async (params?: { sessionId?: string }) => {
+      const { mgr } = await ensureMgr();
+      return { resetCount: mgr.reset(params?.sessionId) };
+    });
+  }
   registerPolyglotEndpoints(
     context.connection,
     context.documents,

@@ -9,7 +9,6 @@ import { WorkspaceManager } from "./workspace-manager.js";
 
 import { clearIconCache } from "@modelscript/modelica/diagram";
 import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
-import { createOWL2QueryEngine } from "@modelscript/owl2/factory";
 import {
   ExprKind,
   PolyglotTransformer,
@@ -18,7 +17,6 @@ import {
   type UnifiedWorkspace,
   type WorkspaceCstTree,
 } from "@modelscript/runtime";
-import { createSysML2QueryEngine } from "@modelscript/sysml2/factory";
 import { LSPBridge } from "../lsp-bridge.js";
 import {
   computeTreeEdit,
@@ -1080,7 +1078,7 @@ export class ValidationService {
           plugin,
         )
       : rawWasmLspDiags;
-    const fastStaticDiags = collectFastStaticDiagnostics(isModelica, langId, uri, text, tree?.rootNode);
+    const fastStaticDiags = await collectFastStaticDiagnostics(isModelica, langId, uri, text, tree?.rootNode);
     const prevPublished = this.lastSemanticDiagnostics.get(uri);
     const cachedSemantic = (prevPublished || []).filter(
       (d) =>
@@ -1178,9 +1176,7 @@ export class ValidationService {
     const factory =
       plugin?.createQueryEngine ??
       altPlugin?.createQueryEngine ??
-      (norm === "modelica" ? createModelicaQueryEngine : undefined) ??
-      (norm === "sysml2" ? createSysML2QueryEngine : undefined) ??
-      (norm === "owl2" ? createOWL2QueryEngine : undefined);
+      (norm === "modelica" ? createModelicaQueryEngine : undefined);
     if (typeof factory === "function") {
       return (factory as (idx: SymbolIndex, cst: unknown) => QueryEngine)(unifiedIndex, cstTreeWrapper);
     }
@@ -1728,12 +1724,12 @@ export class ValidationService {
    * Verifies cross-file FFI boundary contracts (`external "C"` / `external "Fortran"`)
    * against open C and Fortran documents in the LSP workspace.
    */
-  public postValidateModelicaPolyglotFfi(
+  public async postValidateModelicaPolyglotFfi(
     effectiveUri: string,
     textDocument: TextDocument,
     diagnostics: Diagnostic[],
-  ): void {
-    postValidateModelicaPolyglotFfiImpl(this.getVerificationContext(), effectiveUri, textDocument, diagnostics);
+  ): Promise<void> {
+    await postValidateModelicaPolyglotFfiImpl(this.getVerificationContext(), effectiveUri, textDocument, diagnostics);
   }
 
   /** Per-class DAE verification results keyed by `<uri>#<class>`; valid while the DAE fingerprint matches (K5). */

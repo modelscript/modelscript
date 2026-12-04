@@ -66,7 +66,14 @@ function getModelicaParser() {
   if (cachedMoParser !== undefined) return cachedMoParser;
   try {
     const req = typeof createRequire === "function" ? createRequire(import.meta.url) : null;
-    const modelicaWasm = req?.resolve ? req.resolve("@modelscript/modelica/parser.wasm") : null;
+    let modelicaWasm: string | null = null;
+    if (req?.resolve) {
+      try {
+        modelicaWasm = req.resolve("@modelscript/modelica/parser.tables.bin");
+      } catch {
+        modelicaWasm = req.resolve("@modelscript/modelica/parser.wasm");
+      }
+    }
     if (modelicaWasm) {
       cachedMoParser =
         (createWasmParserSync(modelicaWasm, { syntaxNames: moSyntax })?.parser as {

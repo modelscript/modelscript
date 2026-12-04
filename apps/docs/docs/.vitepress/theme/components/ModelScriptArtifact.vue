@@ -28,6 +28,8 @@ const props = withDefaults(
     figure?: string;
     /** Optional caption rendered beneath the artifact block */
     caption?: string;
+    /** Optional short prompt guiding what parameter/control to try */
+    hint?: string;
     /** Height of the artifact viewport */
     height?: string;
     /** Activation strategy: click (default) or visible (IntersectionObserver) */
@@ -233,6 +235,12 @@ onBeforeUnmount(() => {
       <!-- Optional collapsible code preview before activating -->
       <div v-if="showCodePreview && code && !isInteractive" class="ms-artifact-code-drawer">
         <pre><code>{{ code.trim() }}</code></pre>
+      </div>
+
+      <!-- Optional guided micro-prompt -->
+      <div v-if="hint" class="ms-artifact-hint-bar">
+        <span class="ms-artifact-hint-label">Try this:</span>
+        <span class="ms-artifact-hint-text">{{ hint }}</span>
       </div>
 
       <!-- Viewport: Placeholder -> Live Interactive Iframe -->
@@ -474,6 +482,32 @@ onBeforeUnmount(() => {
   font-family: var(--vp-font-family-mono);
   font-size: 12.5px;
   line-height: 1.55;
+  color: var(--vp-c-text-1);
+}
+
+.ms-artifact-hint-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: color-mix(in srgb, var(--vp-c-brand-soft) 55%, var(--vp-c-bg-soft));
+  border-bottom: 1px solid var(--vp-c-divider);
+  color: var(--vp-c-text-2);
+}
+
+.ms-artifact-hint-label {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--vp-c-brand-1);
+  flex-shrink: 0;
+}
+
+.ms-artifact-hint-text {
   color: var(--vp-c-text-1);
 }
 

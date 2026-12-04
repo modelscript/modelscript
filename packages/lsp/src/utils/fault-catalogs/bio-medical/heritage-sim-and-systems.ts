@@ -10,9 +10,9 @@ export const HERITAGE_SIM_AND_SYSTEMS_FAULTS: Record<string, readonly FaultDefin
     {
       id: "undeclared-var",
       title: "Undeclared variable under implicit none",
-      description: "Assigns to undeclared variable missing_temp (M2002)",
+      description: "Assigns to undeclared variable missing_temp (M4070)",
       category: "semantic",
-      code: "M2002",
+      code: "M4070",
       anchor: {
         fallbackRegex: /^\s*end\s+(?:program|subroutine|module)\b/im,
         position: "before",
@@ -33,9 +33,9 @@ export const HERITAGE_SIM_AND_SYSTEMS_FAULTS: Record<string, readonly FaultDefin
     {
       id: "unclosed-do-loop",
       title: "Unclosed DO construct",
-      description: "DO loop without matching END DO terminator (M1001)",
+      description: "DO loop without matching END DO terminator (M4083)",
       category: "syntax",
-      code: "M1001",
+      code: "M4083",
       anchor: {
         fallbackRegex: /^\s*end\s+(?:program|subroutine|module)\b/im,
         position: "before",
@@ -59,9 +59,9 @@ export const HERITAGE_SIM_AND_SYSTEMS_FAULTS: Record<string, readonly FaultDefin
     {
       id: "undeclared-symbol",
       title: "Reference to undeclared identifier",
-      description: "Function body uses undeclared variable missing_gain (M2002)",
+      description: "Function body uses undeclared variable missing_gain (M8411)",
       category: "semantic",
-      code: "M2002",
+      code: "M8411",
       anchor: {
         position: "after",
         snippet: "\ndouble fault_eval(double x) { return x * missing_gain; }",
@@ -69,10 +69,10 @@ export const HERITAGE_SIM_AND_SYSTEMS_FAULTS: Record<string, readonly FaultDefin
     },
     {
       id: "type-mismatch-return",
-      title: "Pointer-to-integer type mismatch",
-      description: "Returns string literal from double-returning function (M3001)",
+      title: "Incompatible return type",
+      description: "Returns string literal from double-returning function (M8420)",
       category: "type",
-      code: "M3001",
+      code: "M8420",
       anchor: {
         position: "after",
         snippet: '\ndouble fault_type_mismatch(void) { return "bad_return"; }',

@@ -3,8 +3,8 @@
 import type { ActionExecutionContext, LanguageAction } from "@modelscript/dsl";
 import type { DAEBuilder } from "@modelscript/runtime";
 import type { LspContext } from "../lsp-context.js";
-import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry, type LanguagePlugin } from "../registry/LanguageRegistry.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/lazy-clusters.js";
 import { detectPolyglotLanguage } from "../utils/polyglot-detector.js";
 
 export interface PolyglotSimParams {

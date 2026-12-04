@@ -126,7 +126,7 @@ const VersionSelect = styled.select`
   cursor: pointer;
 
   &:focus {
-    outline: 2px solid var(--ms-brand, #3b82f6);
+    outline: 2px solid var(--ms-focus-border, #52525b);
   }
 `;
 
@@ -167,7 +167,7 @@ const AddInput = styled.input`
   color: var(--ms-text-1);
 
   &:focus {
-    outline: 2px solid var(--ms-brand, #3b82f6);
+    outline: 2px solid var(--ms-focus-border, #52525b);
   }
 `;
 

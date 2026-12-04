@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/apdl`
 
 ANSYS APDL (ANSYS Parametric Design Language, 1970) frontend, parametric macro expander, direct-stiffness finite element solver, DAE lowering, cleanroom standard library, and LSP services for ModelScript.

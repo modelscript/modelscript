@@ -15,6 +15,7 @@ const CSRF_EXEMPT_PATHS = new Set([
   "/api/v1/auth/forgot-password",
   "/api/v1/auth/reset-password",
   "/api/v1/setup/complete",
+  "/api/v1/waitlist/inquiry",
   "/api/v1/billing/webhook",
   "/api/v1/federation/inbox",
   "/api/v1/analytics/pageview",

@@ -718,11 +718,16 @@ export function createApp(options?: AppOptions): express.Express {
       req.path.startsWith("/static/solutions/") ||
       req.path === "/static/embed.js" ||
       req.path === "/api/v1/embed.js";
+    const isPublicLibraryRead =
+      (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") &&
+      (req.path.startsWith("/api/v1/libraries") || req.path.startsWith("/api/v1/packages")) &&
+      !req.headers.authorization;
     const federationDisabled = isFederationDisabled(database.isOpen() ? database.getInstanceSettings() : undefined);
     const isPublicFederationPath =
       isEmbedRoute ||
       (!federationDisabled &&
-        (req.path.startsWith("/.well-known/") ||
+        (isPublicLibraryRead ||
+          req.path.startsWith("/.well-known/") ||
           req.path.startsWith("/nodeinfo/") ||
           req.path.startsWith("/actor") ||
           req.path.startsWith("/users/")));
@@ -749,6 +754,7 @@ export function createApp(options?: AppOptions): express.Express {
       "Access-Control-Allow-Headers",
       "Content-Type, Authorization, X-CSRF-Token, Idempotency-Key, X-Package-Signature, X-Package-Public-Key, X-Content-SHA256, X-Package-OIDC-Token, X-Admin-Sudo-Token, X-Request-Id, X-Auth-Transport",
     );
+    res.header("Access-Control-Expose-Headers", "ETag, Content-Length, X-Content-SHA256");
     res.header("X-Content-Type-Options", "nosniff");
     const embedFrameAncestors = process.env["EMBED_FRAME_ANCESTORS"] || "*";
     if (!isEmbedRoute) {
@@ -1036,7 +1042,9 @@ export function createApp(options?: AppOptions): express.Express {
   const referencesFeatureGuard = requireFeatureFlag(() => featureFlagService, "references");
   const gitRepositoriesFeatureGuard = requireFeatureFlag(() => featureFlagService, "git_repositories");
   const organizationsFeatureGuard = requireFeatureFlag(() => featureFlagService, "organizations");
-  const invitesFeatureGuard = requireFeatureFlag(() => featureFlagService, "invites");
+  const invitesFeatureGuard = requireFeatureFlag(() => featureFlagService, "invites", {
+    exemptPaths: ["/config", "/inquiry"],
+  });
   const digitalTwinsFeatureGuard = requireFeatureFlag(() => featureFlagService, "digital_twins");
   const digitalThreadFeatureGuard = requireFeatureFlag(() => featureFlagService, "digital_thread_explorer");
   const publicOpenDataFeatureGuard = requireFeatureFlag(() => featureFlagService, "public_open_data");
@@ -1290,18 +1298,40 @@ export function createApp(options?: AppOptions): express.Express {
     app.use("/static-examples", express.static(path.resolve(API_ROOT, "../../packages/examples")));
   }
 
+  const resolvePublicOrigin = (fallbackOrigin: string): string => {
+    const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
+    if (configuredPublicUrl) {
+      try {
+        const parsed = new URL(configuredPublicUrl);
+        if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+          return parsed.origin;
+        }
+      } catch {
+        // Fallback when PUBLIC_URL is malformed
+      }
+    }
+    return fallbackOrigin;
+  };
+
   // ── RFC 9116 Security Disclosure (security.txt) ──
   const securityTxtHandler = (_req: express.Request, res: express.Response) => {
+    const settings = database.getInstanceSettings();
+    const instanceContact = settings.contactEmail?.trim();
+    const contacts = ["Contact: mailto:security@modelscript.org"];
+    if (instanceContact && instanceContact.toLowerCase() !== "security@modelscript.org") {
+      contacts.push(`Contact: mailto:${instanceContact}`);
+    }
+    const securityOrigin = resolvePublicOrigin("https://modelscript.org");
     res
       .type("text/plain")
       .send(
         [
           "# ModelScript Security Disclosure",
-          "# https://modelscript.org/.well-known/security.txt",
-          "Contact: mailto:security@modelscript.org",
+          `# ${securityOrigin}/.well-known/security.txt`,
+          ...contacts,
           "Expires: 2027-12-31T23:59:59.000Z",
           "Preferred-Languages: en",
-          "Canonical: https://modelscript.org/.well-known/security.txt",
+          `Canonical: ${securityOrigin}/.well-known/security.txt`,
           "Policy: https://github.com/modelscript/modelscript/blob/main/SECURITY.md",
         ].join("\n") + "\n",
       );
@@ -1313,15 +1343,21 @@ export function createApp(options?: AppOptions): express.Express {
   const legalHandler = (_req: express.Request, res: express.Response) => {
     const settings = database.getInstanceSettings();
     const brandName = settings.instanceName || "ModelScript Network";
+    const edition: "ce" | "ee" | "fe" = isPublicDbModeEnabled() ? "fe" : isEnterpriseEditionActive() ? "ee" : "ce";
+    const policyOrigin = resolvePublicOrigin("https://modelscript.net");
+
     res.json({
       name: brandName,
       poweredBy: "ModelScript",
-      edition: isEnterpriseEditionActive() ? "ee" : "ce",
+      edition,
+      deploymentModel: edition === "fe" ? "flagship" : edition === "ee" ? "corporate" : "federated",
+      ...(settings.contactEmail ? { contactEmail: settings.contactEmail } : {}),
       license: "AGPL-3.0-or-later",
       enterpriseLicense: "LicenseRef-ModelScript-Enterprise",
-      termsOfService: "https://modelscript.net/terms",
-      privacyPolicy: "https://modelscript.net/privacy",
-      cookiesPolicy: "https://modelscript.net/cookies",
+      termsOfService: `${policyOrigin}/terms`,
+      privacyPolicy: `${policyOrigin}/privacy`,
+      cookiesPolicy: `${policyOrigin}/cookies`,
+      trademarkPolicy: "https://modelscript.org/trademark",
       exportPolicy: "https://modelscript.org/security",
       securityPolicy: "https://modelscript.org/.well-known/security.txt",
       sourceCode: "https://github.com/modelscript/modelscript",

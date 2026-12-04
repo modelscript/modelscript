@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { buildFmuArchive, parseFmuModelDescription } from "@modelscript/exchange/fmu";
 import type { DAEBuilder } from "@modelscript/runtime";
 import { readZipTextEntry } from "@modelscript/runtime/wasm_container.js";
-import { ArenaSimulator } from "@modelscript/simulate";
 import { LspContext } from "../lsp-context.js";
 import { flattenTargetClassOrPolyglot } from "./simulationEndpoints.js";
 
@@ -122,6 +120,7 @@ export function registerInteropEndpoints(context: LspContext) {
 
       if (!targetClass) throw new Error("Could not determine model name.");
 
+      const { ArenaSimulator } = await import("@modelscript/simulate");
       const simulator = new ArenaSimulator(arena);
       simulator.prepare();
       const stateVars = new Set<string>();
@@ -129,6 +128,7 @@ export function registerInteropEndpoints(context: LspContext) {
         stateVars.add(arena.getVarName(varIdx));
       }
 
+      const { buildFmuArchive } = await import("@modelscript/exchange/fmu");
       const fmiVer = params.fmiVersion === "3.0" ? "3" : "2";
       const { archive } = buildFmuArchive(
         arena,
@@ -154,7 +154,7 @@ export function registerInteropEndpoints(context: LspContext) {
 
   context.connection.onRequest(
     "modelscript/registerFmu",
-    (params: { name: string; data: string }): { ok: boolean; error?: string | undefined } => {
+    async (params: { name: string; data: string }): Promise<{ ok: boolean; error?: string | undefined }> => {
       try {
         const sharedCtx = context.state.sharedContext;
         if (!sharedCtx) return { ok: false, error: "Context not initialized" };
@@ -166,6 +166,7 @@ export function registerInteropEndpoints(context: LspContext) {
         }
         const xml = readZipTextEntry(fmuBytes, "modelDescription.xml");
         if (!xml) return { ok: false, error: "modelDescription.xml not found in FMU" };
+        const { parseFmuModelDescription } = await import("@modelscript/exchange/fmu");
         const parsed = parseFmuModelDescription(xml);
         storeFmuArchive(context, params.name, parsed.modelName, fmuBytes);
         console.log(`[fmu] Registered FMU '${params.name}' (modelName: ${parsed.modelName}) via custom request`);

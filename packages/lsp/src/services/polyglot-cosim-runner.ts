@@ -10,14 +10,13 @@
  */
 
 import {
-  runHybridPhasorEmtCoSimulation,
   type EmtNetworkParticipant,
   type EmtSubStepResult,
   type EmtTrajectoryResult,
   type FmiLsEmtCompanionInstance,
 } from "@modelscript/exchange";
 import { Context as ModelicaContext } from "@modelscript/modelica";
-import { PssePhasorParticipant, type PsseCase, type PsseDyrCase, type PsseSeqCase } from "@modelscript/psse";
+import type { PsseCase, PsseDyrCase, PsseSeqCase } from "@modelscript/psse";
 import {
   UnifiedWorkspace,
   initBltWasm,
@@ -25,12 +24,7 @@ import {
   type SymbolEntry,
   type SymbolIndex,
 } from "@modelscript/runtime";
-import {
-  ArenaSimulator,
-  MultiRateCosimOrchestrator,
-  initializeArenaEnvironment,
-  type SlowSystemStepFn,
-} from "@modelscript/simulate";
+import type { ArenaSimulator, SlowSystemStepFn } from "@modelscript/simulate";
 import { BrowserFileSystem } from "../vfs/browser-file-system.js";
 
 export interface PolyglotSimResponse {
@@ -71,10 +65,11 @@ function buildKnownVarIdMap(dae: DAEBuilder, maxLen: number): Map<string, number
  * (`FmiLsEmtCompanionInstance`) so `EmtSolver` can stamp it directly into the Dommel
  * nodal matrix at each microsecond sub-step without 1-step co-simulation delay.
  */
-export function createModelicaEmtCompanion(
+export async function createModelicaEmtCompanion(
   dae: DAEBuilder,
   options: ModelicaEmtCompanionOptions = {},
-): FmiLsEmtCompanionInstance {
+): Promise<FmiLsEmtCompanionInstance> {
+  const { ArenaSimulator, initializeArenaEnvironment } = await import("@modelscript/simulate");
   const phases = Math.max(1, options.phases ?? 3);
   const gBase = options.conductanceSiemens ?? 1e-3;
   const vVars = options.voltageInputVars ?? ["v_a", "v_b", "v_c"].slice(0, phases);
@@ -144,7 +139,8 @@ export function createModelicaEmtCompanion(
  * Wraps a compiled Modelica `DAEBuilder` as a `SlowSystemStepFn` for `MultiRateCosimOrchestrator`
  * (or macro-step supervisory control in `HybridPhasorEmt`).
  */
-export function createModelicaSlowStepFn(dae: DAEBuilder): SlowSystemStepFn {
+export async function createModelicaSlowStepFn(dae: DAEBuilder): Promise<SlowSystemStepFn> {
+  const { ArenaSimulator, initializeArenaEnvironment } = await import("@modelscript/simulate");
   let simState: {
     sim: ArenaSimulator;
     valuesByStringId: Float64Array;
@@ -583,6 +579,7 @@ export async function runModelicaPscadCosim(options: {
   const dtFast = options.dtFastSec ?? 50e-6;
 
   const { parsePscx, extractEmtNetlist, EmtSolver } = await import("@modelscript/pscad");
+  const { MultiRateCosimOrchestrator } = await import("@modelscript/simulate");
   const project = parsePscx(options.pscadText);
   const netlist = extractEmtNetlist(project);
   if (netlist.buses.size === 0) {
@@ -596,7 +593,7 @@ export async function runModelicaPscadCosim(options: {
     gridFrequencyHz: freqHz,
   });
 
-  const slowStep = createModelicaSlowStepFn(options.modelicaDae);
+  const slowStep = await createModelicaSlowStepFn(options.modelicaDae);
   const emtBusIds = Array.from(netlist.buses.keys());
   const emtBusName = emtBusIds[0]!;
   const primaryBranch = netlist.branches[0];
@@ -720,11 +717,15 @@ export async function runHybridPssePscadModelicaCosim(options: {
   const dtEmtSec = options.dtEmtSec ?? 20e-6;
   const freq = options.psseCase.header.basfrq || 60;
 
-  const { extractEmtNetlist, parsePscx, PscadEmtParticipant } = await import("@modelscript/pscad");
+  const [
+    { extractEmtNetlist, parsePscx, PscadEmtParticipant },
+    { PssePhasorParticipant },
+    { runHybridPhasorEmtCoSimulation },
+  ] = await Promise.all([import("@modelscript/pscad"), import("@modelscript/psse"), import("@modelscript/exchange")]);
   const project = parsePscx(options.pscadText);
   const netlist = extractEmtNetlist(project);
   if (netlist.buses.size === 0) {
-    throw new Error("Extracted PSCAD EMT netlist has 0 buses; cannot run hybrid co-simulation.");
+    throw new Error("Extracted PSCAD EMT netlist has 0 buses; cannot execute hybrid co-simulation.");
   }
 
   const busEntries = Array.from(options.psseCase.buses.values());
@@ -743,7 +744,7 @@ export async function runHybridPssePscadModelicaCosim(options: {
   });
 
   const baseEmtParticipant = new PscadEmtParticipant(netlist, { id: "PSCAD_EMT" });
-  const slowStep = options.modelicaDae ? createModelicaSlowStepFn(options.modelicaDae) : undefined;
+  const slowStep = options.modelicaDae ? await createModelicaSlowStepFn(options.modelicaDae) : undefined;
   const modelicaMacroRows: Array<Record<string, number>> = [];
   const modelicaKeys = new Set<string>();
 

@@ -9,8 +9,7 @@ import {
   type VerificationResult,
   VerificationRunner,
 } from "@modelscript/runtime";
-import { simulateArena } from "@modelscript/simulate";
-import { createSysML2QueryEngine } from "@modelscript/sysml2/factory";
+import type { simulateArena as SimulateArenaFn } from "@modelscript/simulate";
 import { type Connection, type Diagnostic, DiagnosticSeverity, type Range } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { type LSPBridge, PositionIndex } from "../../lsp-bridge.js";
@@ -33,7 +32,7 @@ import {
 } from "../compliance-profile-service.js";
 import type { DocumentManager } from "../document-manager.js";
 import type { ParserService } from "../parser-service.js";
-import { inferPolyglotFfiLanguage, WorkspacePolyglotFfiVerifier } from "../polyglot-ffi-verifier.js";
+import { inferPolyglotFfiLanguage } from "../polyglot-ffi-lang.js";
 import { createFlattenArenaFromInstance } from "../server-lifecycle.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
 import { findFirstNonWsIndex, findNextWordMatchIndex, hasWordMatch, splitLinesPreserve } from "./text-helpers.js";
@@ -393,16 +392,17 @@ const EXTERNAL_FFI_DECL_RE = /\bexternal\s+"(?:C|Fortran(?:\s+77)?)"/i;
  * `external "C"` or `external "Fortran"`, indexing any open `.c`/`.f90`/`.f`
  * documents in the LSP document manager and appending `polyglot-ffi` diagnostics.
  */
-export function postValidateModelicaPolyglotFfiImpl(
+export async function postValidateModelicaPolyglotFfiImpl(
   ctx: Pick<ModelicaVerificationContext, "connection" | "documentManager">,
   effectiveUri: string,
   textDocument: TextDocument,
   diagnostics: Diagnostic[],
-): void {
+): Promise<void> {
   try {
     const text = textDocument.getText();
     if (!EXTERNAL_FFI_DECL_RE.test(text)) return;
 
+    const { WorkspacePolyglotFfiVerifier } = await import("../polyglot-ffi-verifier.js");
     const verifier = new WorkspacePolyglotFfiVerifier();
     let indexedCount = 0;
     const seenUris = new Set<string>();
@@ -933,9 +933,12 @@ export async function runVerificationForUriImpl(
       },
     };
 
-    const sysmlFactory =
-      (globalLanguageRegistry.getPluginForLanguageIdOrUri("sysml2")?.createQueryEngine as
-        QueryEngineFactoryLike | undefined) ?? (createSysML2QueryEngine as unknown as QueryEngineFactoryLike);
+    let sysmlFactory = globalLanguageRegistry.getPluginForLanguageIdOrUri("sysml2")?.createQueryEngine as
+      QueryEngineFactoryLike | undefined;
+    if (typeof sysmlFactory !== "function") {
+      const { createSysML2QueryEngine } = await import("@modelscript/sysml2/factory");
+      sysmlFactory = createSysML2QueryEngine as unknown as QueryEngineFactoryLike;
+    }
     const sysmlEngine = typeof sysmlFactory === "function" ? sysmlFactory(db, verifyCstTreeWrapper) : null;
     if (!sysmlEngine) {
       progressReporter?.done("SysML v2 query engine unavailable");
@@ -1038,22 +1041,23 @@ export async function runVerificationForUriImpl(
       }
       const flattenFn = createFlattenArenaFromInstance(ctx.workspaceManager);
       const arena = flattenFn(targetModel, context);
-      let arenaSimResult: ReturnType<typeof simulateArena>;
+      let arenaSimResult: ReturnType<typeof SimulateArenaFn>;
       const simParameters: { name: string; value: number | string | boolean }[] = [];
       try {
+        const { simulateArena } = await import("@modelscript/simulate");
         const exp = (arena as ArenaWithExperiment | null)?.experiment ?? {};
         const startTime = exp.startTime ?? 0;
         const stopTime = exp.stopTime ?? 10;
         const numIntervals = exp.numberOfIntervals;
         const step = exp.interval ?? (numIntervals && numIntervals > 0 ? (stopTime - startTime) / numIntervals : 0.1);
 
-        arenaSimResult = simulateArena(arena as Parameters<typeof simulateArena>[0], {
+        arenaSimResult = simulateArena(arena as Parameters<typeof SimulateArenaFn>[0], {
           startTime,
           stopTime,
           step,
           atol: exp.tolerance,
           rtol: exp.tolerance,
-          solver: exp.algorithm as NonNullable<Parameters<typeof simulateArena>[1]>["solver"],
+          solver: exp.algorithm as NonNullable<Parameters<typeof SimulateArenaFn>[1]>["solver"],
         });
 
         if (signal.aborted || progressReporter?.isCancelled) {

@@ -279,8 +279,8 @@ export const Input = styled.input`
   font-size: 13px;
   &:focus {
     outline: none;
-    border-color: var(--ms-brand);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ms-brand) 25%, transparent);
+    border-color: var(--ms-focus-border);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 
@@ -302,7 +302,7 @@ export const TextButton = styled.button`
     text-decoration: underline;
   }
   &:focus-visible {
-    outline: 2px solid var(--ms-brand);
+    outline: 2px solid var(--ms-focus-border);
   }
 `;
 

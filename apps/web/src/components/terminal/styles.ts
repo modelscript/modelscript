@@ -207,7 +207,8 @@ export const FilterInput = styled.input`
 
   &:focus {
     outline: none;
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
+    box-shadow: var(--ms-focus-ring);
     width: 200px;
   }
 

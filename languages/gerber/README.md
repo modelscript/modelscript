@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/gerber`
 
 Gerber **RS-274-D** & **RS-274X** (Extended Gerber) PCB photoplotter language support for ModelScript (1960s–1970s legacy and modern extended Gerber X2).

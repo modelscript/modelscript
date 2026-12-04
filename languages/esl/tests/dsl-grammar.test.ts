@@ -35,7 +35,8 @@ describe("@modelscript/esl DSL Grammar & WASM Parser Suite", () => {
 
   it("produces dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
     const pkgDir = path.resolve(new URL("..", import.meta.url).pathname);
-    const wasmPath = path.join(pkgDir, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgDir, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgDir, "dist", "parser.wasm");
     const bindingsJs = path.join(pkgDir, "src-gen", "bindings.js");
     const bindingsDts = path.join(pkgDir, "src-gen", "bindings.d.ts");
 

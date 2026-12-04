@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/oneliner
 
 **Maturity:** Alpha · **Extensions:** `.olx`, `.dxt` · **Docs:** [modelscript.org/languages/oneliner](https://modelscript.org/languages/oneliner)

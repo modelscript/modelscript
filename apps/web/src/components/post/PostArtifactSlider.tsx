@@ -243,7 +243,7 @@ const SkeletonBubble = styled.button<{ $active: boolean }>`
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--ms-brand, #388bfd);
+    box-shadow: 0 0 0 2px var(--ms-focus-border, #52525b);
   }
 `;
 

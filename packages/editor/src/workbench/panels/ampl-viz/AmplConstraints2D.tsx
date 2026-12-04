@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import React, { useMemo, useState } from "react";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 
 export interface AmplGeomVar {
   id: number;
@@ -133,7 +134,6 @@ export const AmplConstraints2D: React.FC<{
 
   const borderCol = "var(--color-border-default, var(--ms-border, rgba(148, 163, 184, 0.18)))";
   const cardBg = "var(--bgColor-muted, var(--ms-bg-elv))";
-  const textPrimary = "var(--ms-text-1, var(--color-fg-default))";
   const textMuted = "var(--ms-text-2, var(--color-fg-muted))";
 
   const varX = vars.find((v) => v.name === effectiveX) ?? vars[0];
@@ -292,46 +292,22 @@ export const AmplConstraints2D: React.FC<{
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
           <span style={{ color: textMuted }}>X-Axis:</span>
-          <select
+          <PrimerSelectMenu
+            ariaLabel="X-Axis variable"
             value={effectiveX}
-            onChange={(e) => setVarXName(e.target.value)}
-            style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-              color: textPrimary,
-              fontSize: 12,
-            }}
-          >
-            {vars.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+            onChange={setVarXName}
+            options={vars.map((v) => ({ value: v.name, label: v.name }))}
+          />
         </label>
 
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
           <span style={{ color: textMuted }}>Y-Axis:</span>
-          <select
+          <PrimerSelectMenu
+            ariaLabel="Y-Axis variable"
             value={effectiveY}
-            onChange={(e) => setVarYName(e.target.value)}
-            style={{
-              padding: "4px 8px",
-              borderRadius: 6,
-              border: `1px solid ${borderCol}`,
-              backgroundColor: cardBg,
-              color: textPrimary,
-              fontSize: 12,
-            }}
-          >
-            {vars.map((v) => (
-              <option key={v.name} value={v.name}>
-                {v.name}
-              </option>
-            ))}
-          </select>
+            onChange={setVarYName}
+            options={vars.map((v) => ({ value: v.name, label: v.name }))}
+          />
         </label>
 
         {hoverPt && (

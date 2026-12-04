@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/twentysim`
 
 20-sim (`.emx`, `.emxz`, and SIDOPS `.sid`) language frontend for ModelScript.

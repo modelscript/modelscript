@@ -841,6 +841,9 @@ function resolveSimulateWasmPath(): string | null {
   try {
     const dir = path.dirname(fileURLToPath(import.meta.url));
     const candidates = [
+      path.resolve(dir, "../../../dsl/dist/modelscript-core.wasm"),
+      path.resolve(dir, "../../dsl/dist/modelscript-core.wasm"),
+      path.resolve(process.cwd(), "packages/dsl/dist/modelscript-core.wasm"),
       path.resolve(dir, "simulate.wasm"),
       path.resolve(dir, "../../build/simulate.wasm"),
       path.resolve(dir, "../../dist/wasm/simulate.wasm"),
@@ -893,6 +896,9 @@ export function getSimulateWasmSync(): SimulateWasmExports | null {
           throw new Error("[simulate.wasm] AssemblyScript abort");
         },
       },
+      parser: { logInt: () => {} },
+      engine: { debugLog: () => {} },
+      host: { runHostQuery: () => 0 },
     });
     _cachedExports = inst.exports as unknown as SimulateWasmExports;
     return _cachedExports;
@@ -902,7 +908,7 @@ export function getSimulateWasmSync(): SimulateWasmExports | null {
 }
 
 /**
- * Asynchronously loads and caches `simulate.wasm` (works in both Node and browser).
+ * Asynchronously loads and caches `modelscript-core.wasm` / `simulate.wasm` (works in both Node and browser).
  */
 export async function initSimulateWasm(wasmBytes?: ArrayBuffer | Uint8Array): Promise<SimulateWasmExports | null> {
   if (_cachedExports) return _cachedExports;
@@ -913,6 +919,9 @@ export async function initSimulateWasm(wasmBytes?: ArrayBuffer | Uint8Array): Pr
           throw new Error("[simulate.wasm] AssemblyScript abort");
         },
       },
+      parser: { logInt: () => {} },
+      engine: { debugLog: () => {} },
+      host: { runHostQuery: () => 0 },
     });
     const inst = "instance" in res ? res.instance : res;
     _cachedExports = inst.exports as unknown as SimulateWasmExports;

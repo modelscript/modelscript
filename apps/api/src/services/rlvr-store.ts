@@ -16,6 +16,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+export type RlvrSigningAlgorithm = "ed25519" | "ml-dsa-65" | "ml-dsa-87";
+
 export interface RlvrVerificationCertificate {
   certificateId: string;
   verdictSha256: string;
@@ -130,9 +132,34 @@ function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null && !Array.isArray(val);
 }
 
-function computeKeyId(publicKeyPem: string): string {
+function resolveRlvrSigningAlgorithm(): RlvrSigningAlgorithm {
+  const raw = (process.env["MSX_RLVR_SIGNING_ALGORITHM"] ?? "").trim().toLowerCase();
+  if (raw === "ml-dsa-65" || raw === "ml-dsa-87") {
+    return raw;
+  }
+  return "ed25519";
+}
+
+function toSigningAlgorithm(keyType: string | undefined): RlvrSigningAlgorithm | null {
+  if (keyType === "ed25519" || keyType === "ml-dsa-65" || keyType === "ml-dsa-87") {
+    return keyType;
+  }
+  return null;
+}
+
+function generateRlvrKeyPair(algorithm: RlvrSigningAlgorithm): {
+  privateKey: crypto.KeyObject;
+  publicKey: crypto.KeyObject;
+} {
+  if (algorithm === "ml-dsa-65" || algorithm === "ml-dsa-87") {
+    return crypto.generateKeyPairSync(algorithm);
+  }
+  return crypto.generateKeyPairSync("ed25519");
+}
+
+function computeKeyId(publicKeyPem: string, algorithm: RlvrSigningAlgorithm = "ed25519"): string {
   const hash = crypto.createHash("sha256").update(publicKeyPem.trim(), "utf8").digest("hex");
-  return `rlvr_ed25519_${hash.slice(0, 16)}`;
+  return `rlvr_${algorithm}_${hash.slice(0, 16)}`;
 }
 
 function writeTextAtomic(filePath: string, content: string, mode?: number): void {
@@ -163,30 +190,34 @@ export function canonicalizeCertificatePayload(data: RlvrCertificatePayloadData)
 }
 
 /**
- * Ed25519 certificate signer and verifier for RLVR evaluation verdicts.
+ * Ed25519 / ML-DSA certificate signer and verifier for RLVR evaluation verdicts.
  */
 export class RlvrCertificateSigner {
   readonly #privateKey: crypto.KeyObject;
   readonly #publicKey: crypto.KeyObject;
+  readonly signingAlgorithm: RlvrSigningAlgorithm;
   readonly publicKeyPem: string;
   readonly keyId: string;
 
   constructor(options: RlvrCertificateSignerOptions = {}) {
     const envPem = (options.signingKeyPem ?? process.env["MODELSCRIPT_RLVR_SIGNING_KEY"] ?? "").trim();
+    const signingAlgorithm = resolveRlvrSigningAlgorithm();
 
     if (envPem.length > 0) {
       const normalizedPem = envPem.replace(/\\n/g, "\n");
       const priv = crypto.createPrivateKey(normalizedPem);
-      if (priv.asymmetricKeyType !== "ed25519") {
+      const alg = toSigningAlgorithm(priv.asymmetricKeyType);
+      if (!alg) {
         throw new Error(
-          `MODELSCRIPT_RLVR_SIGNING_KEY must be an Ed25519 key (got '${priv.asymmetricKeyType ?? "unknown"}').`,
+          `MODELSCRIPT_RLVR_SIGNING_KEY must be an Ed25519 or ML-DSA key (got '${priv.asymmetricKeyType ?? "unknown"}').`,
         );
       }
       const pub = crypto.createPublicKey(priv);
       this.#privateKey = priv;
       this.#publicKey = pub;
+      this.signingAlgorithm = alg;
       this.publicKeyPem = pub.export({ type: "spki", format: "pem" }).toString();
-      this.keyId = computeKeyId(this.publicKeyPem);
+      this.keyId = computeKeyId(this.publicKeyPem, alg);
       return;
     }
 
@@ -199,41 +230,47 @@ export class RlvrCertificateSigner {
       if (fs.existsSync(privPath)) {
         const pem = fs.readFileSync(privPath, "utf-8");
         const priv = crypto.createPrivateKey(pem);
-        if (priv.asymmetricKeyType !== "ed25519") {
-          throw new Error(`Persisted signing key at '${privPath}' is not Ed25519.`);
+        const alg = toSigningAlgorithm(priv.asymmetricKeyType);
+        if (!alg) {
+          throw new Error(`Persisted signing key at '${privPath}' is not Ed25519 or ML-DSA.`);
         }
         const pub = crypto.createPublicKey(priv);
         this.#privateKey = priv;
         this.#publicKey = pub;
+        this.signingAlgorithm = alg;
         this.publicKeyPem = pub.export({ type: "spki", format: "pem" }).toString();
-        this.keyId = computeKeyId(this.publicKeyPem);
+        this.keyId = computeKeyId(this.publicKeyPem, alg);
         if (!fs.existsSync(pubPath)) {
           writeTextAtomic(pubPath, this.publicKeyPem);
         }
         return;
       }
 
-      const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+      const { privateKey, publicKey } = generateRlvrKeyPair(signingAlgorithm);
+      const alg = toSigningAlgorithm(privateKey.asymmetricKeyType) ?? "ed25519";
       const privPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
       const pubPem = publicKey.export({ type: "spki", format: "pem" }).toString();
       writeTextAtomic(privPath, privPem, 0o600);
       writeTextAtomic(pubPath, pubPem);
       this.#privateKey = privateKey;
       this.#publicKey = publicKey;
+      this.signingAlgorithm = alg;
       this.publicKeyPem = pubPem;
-      this.keyId = computeKeyId(pubPem);
+      this.keyId = computeKeyId(pubPem, alg);
       return;
     }
 
-    const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+    const { privateKey, publicKey } = generateRlvrKeyPair(signingAlgorithm);
+    const alg = toSigningAlgorithm(privateKey.asymmetricKeyType) ?? "ed25519";
     this.#privateKey = privateKey;
     this.#publicKey = publicKey;
+    this.signingAlgorithm = alg;
     this.publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
-    this.keyId = computeKeyId(this.publicKeyPem);
+    this.keyId = computeKeyId(this.publicKeyPem, alg);
   }
 
   /**
-   * Signs canonical verdict metadata with Ed25519.
+   * Signs canonical verdict metadata with the configured signing key.
    */
   signCertificate(payloadData: RlvrCertificatePayloadData): RlvrCertificateSignature {
     const payload = canonicalizeCertificatePayload(payloadData);
@@ -247,7 +284,7 @@ export class RlvrCertificateSigner {
   }
 
   /**
-   * Verifies an Ed25519 certificate signature against the supplied payload data.
+   * Verifies a certificate signature against the supplied payload data.
    */
   verifyCertificateSignature(
     cert: Partial<RlvrVerificationCertificate>,
@@ -277,17 +314,20 @@ export class RlvrCertificateSigner {
     }
 
     let verifyKey: crypto.KeyObject;
+    let keyAlg: RlvrSigningAlgorithm;
     if (typeof publicKeyPem === "string" && publicKeyPem.trim().length > 0) {
       try {
         verifyKey = crypto.createPublicKey(publicKeyPem);
       } catch {
         return { valid: false, reason: "Invalid publicKeyPem." };
       }
-      if (verifyKey.asymmetricKeyType !== "ed25519") {
-        return { valid: false, reason: "Public key is not an Ed25519 key." };
+      const detectedAlg = toSigningAlgorithm(verifyKey.asymmetricKeyType);
+      if (!detectedAlg) {
+        return { valid: false, reason: "Public key is not an Ed25519 or ML-DSA key." };
       }
+      keyAlg = detectedAlg;
       const normalizedPem = verifyKey.export({ type: "spki", format: "pem" }).toString();
-      const expectedKeyId = computeKeyId(normalizedPem);
+      const expectedKeyId = computeKeyId(normalizedPem, keyAlg);
       if (cert.keyId !== undefined && cert.keyId !== expectedKeyId) {
         return { valid: false, reason: "Certificate 'keyId' does not match provided publicKeyPem." };
       }
@@ -296,6 +336,7 @@ export class RlvrCertificateSigner {
         return { valid: false, reason: "Certificate 'keyId' does not match hub signing key." };
       }
       verifyKey = this.#publicKey;
+      keyAlg = this.signingAlgorithm;
     }
 
     let sigBytes: Buffer;
@@ -304,16 +345,19 @@ export class RlvrCertificateSigner {
     } catch {
       return { valid: false, reason: "Malformed base64 signature." };
     }
-    if (sigBytes.length !== 64) {
+    if (keyAlg === "ed25519" && sigBytes.length !== 64) {
       return { valid: false, reason: "Invalid Ed25519 signature length." };
+    }
+    if (sigBytes.length === 0) {
+      return { valid: false, reason: `Invalid ${keyAlg} signature length.` };
     }
 
     try {
       const payload = canonicalizeCertificatePayload(payloadData);
       const ok = crypto.verify(null, payload, verifyKey, sigBytes);
-      return ok ? { valid: true } : { valid: false, reason: "Ed25519 signature verification failed." };
+      return ok ? { valid: true } : { valid: false, reason: `${keyAlg} signature verification failed.` };
     } catch {
-      return { valid: false, reason: "Ed25519 signature verification error." };
+      return { valid: false, reason: `${keyAlg} signature verification error.` };
     }
   }
 }

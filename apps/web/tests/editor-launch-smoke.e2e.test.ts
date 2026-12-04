@@ -170,6 +170,7 @@ const VIRTUAL_LANGUAGE_UI_ID = "virtual:modelscript-language-ui";
 const VIRTUAL_LANGUAGE_UI_RESOLVED = `\0${VIRTUAL_LANGUAGE_UI_ID}`;
 
 function createVirtualHarnessPlugin(): Plugin {
+  const coreWasmPath = path.resolve(REPO_ROOT, "packages/dsl/dist/modelscript-core.wasm");
   const runtimeWasmPath = path.resolve(REPO_ROOT, "packages/runtime/build/release.wasm");
   const lspWorkerClassicPath = path.resolve(REPO_ROOT, "packages/lsp/dist/browser/browserServerMain.js");
   const lspEsmRoot = path.resolve(REPO_ROOT, "packages/lsp/dist/esm");
@@ -283,6 +284,15 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
             return;
           }
         }
+        if (reqPath === "/lsp/server/dist/modelscript-core.wasm") {
+          const resolved = fs.existsSync(coreWasmPath) ? coreWasmPath : runtimeWasmPath;
+          if (fs.existsSync(resolved)) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/wasm");
+            fs.createReadStream(resolved).pipe(res);
+            return;
+          }
+        }
         if (reqPath === "/lsp/server/dist/release.wasm" && fs.existsSync(runtimeWasmPath)) {
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/wasm");
@@ -296,11 +306,23 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
           return;
         }
         if (reqPath === "/lsp/server/dist/languages-manifest.json") {
-          const manifest = [{ id: "modelica", extensions: [".mo"], wasm: "modelica.wasm" }];
+          const manifest = [{ id: "modelica", extensions: [".mo"], tables: "modelica.tables.bin" }];
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
           res.end(JSON.stringify(manifest));
           return;
+        }
+        if (reqPath.startsWith("/lsp/server/dist/") && reqPath.endsWith(".tables.bin")) {
+          const lang = reqPath.slice("/lsp/server/dist/".length, -".tables.bin".length);
+          if (/^[a-z0-9-]+$/i.test(lang)) {
+            const distTables = path.resolve(REPO_ROOT, "languages", lang, "dist/parser.tables.bin");
+            if (fs.existsSync(distTables)) {
+              res.statusCode = 200;
+              res.setHeader("Content-Type", "application/octet-stream");
+              fs.createReadStream(distTables).pipe(res);
+              return;
+            }
+          }
         }
         if (reqPath.startsWith("/lsp/server/dist/") && reqPath.endsWith(".wasm")) {
           const lang = reqPath.slice("/lsp/server/dist/".length, -".wasm".length);

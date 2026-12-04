@@ -264,7 +264,7 @@ export const NavCenter = styled.div`
   }
 
   ul[data-size="small"] button:focus-visible {
-    outline: 2px solid var(--ms-brand, #0891b2) !important;
+    outline: 2px solid var(--ms-focus-border, #52525b) !important;
     outline-offset: 1px;
   }
 
@@ -345,7 +345,7 @@ export const SplitToggleButton = styled.button<{ $active?: boolean }>`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0891b2);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 
@@ -395,7 +395,7 @@ export const VrToggleButton = styled.button<{ $active?: boolean }>`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0891b2);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 
@@ -449,7 +449,7 @@ export const BrandLink = styled.a`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0891b2);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 2px;
   }
 `;
@@ -539,8 +539,8 @@ export const DocTitleInput = styled.input`
   &:focus {
     outline: none;
     background: var(--ms-bg-elv, #ffffff);
-    border-color: var(--ms-brand, #0891b2);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ms-brand, #0891b2) 18%, transparent);
+    border-color: var(--ms-focus-border, #52525b);
+    box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(82, 82, 91, 0.2));
   }
 `;
 
@@ -614,7 +614,7 @@ export const SearchTrigger = styled.button`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0891b2);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 

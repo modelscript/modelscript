@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/trnsys`
 
 ModelScript **Beta**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).

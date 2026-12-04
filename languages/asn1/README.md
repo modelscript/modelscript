@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/asn1
 
 **Maturity:** Beta · **Extensions:** `.asn`, `.asn1`, `.mib` · **Docs:** [modelscript.org/languages/asn1](https://modelscript.org/languages/asn1)

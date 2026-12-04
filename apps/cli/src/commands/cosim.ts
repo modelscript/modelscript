@@ -561,7 +561,7 @@ export const optimizeCosim: CommandModule<{}, CosimOptimizeArgs> = {
                   const { Context } = await import("@modelscript/modelica/context");
                   const { simulateArenaAsync } = await import("@modelscript/simulate");
                   const { NodeFileSystem } = await import("../util/filesystem.js");
-                  const wasmPath = req.resolve("@modelscript/modelica/parser.wasm");
+                  const wasmPath = req.resolve("@modelscript/modelica/parser.tables.bin");
                   const { parser } = await createWasmParser(wasmPath);
                   Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
 

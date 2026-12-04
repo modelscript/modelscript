@@ -304,7 +304,7 @@ const StyledTextarea = styled.textarea`
   outline: none;
 
   &:focus {
-    border-color: var(--ms-brand, #06b6d4);
+    border-color: var(--ms-focus-border, #52525b);
   }
 `;
 

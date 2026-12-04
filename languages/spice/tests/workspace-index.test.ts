@@ -63,7 +63,10 @@ describe("SPICE Multi-File UnifiedWorkspace Indexer (@modelscript/spice)", () =>
     const { createWasmParser } = await import("../src-gen/bindings.js");
 
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const wasmBytes = fs.readFileSync(path.join(__dirname, "../dist/parser.wasm"));
+    const _tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+    const wasmBytes = fs.readFileSync(
+      fs.existsSync(_tablesPath) ? _tablesPath : path.join(__dirname, "../dist/parser.wasm"),
+    );
     const { parser } = await createWasmParser(wasmBytes);
 
     const cstNetlist = `* RC Filter Netlist

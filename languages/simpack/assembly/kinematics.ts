@@ -20,23 +20,19 @@ export const ROT_MATRIX_BYTES: usize = 72;     // 9 x f64
 export const SPATIAL_TRANSFORM_BYTES: usize = 96; // Vector (24) + Matrix (72)
 export const JOINT_RESIDUAL_BYTES: usize = 56;    // posError (24) + orientError (24) + norm (8)
 
-// Pre-allocated static scratchpad (64KB at offset 1024 to avoid zero pointer)
-export const SCRATCH_BASE: usize = 1024;
+// Lazily heap-allocated scratchpad (64KB) so multiple kernels share linear memory safely
 export const SCRATCH_SIZE: usize = 64512;
+let scratchBase: usize = 0;
 
-// Inertial reference frame (0 pos, identity rot) stored at SCRATCH_BASE
-const INERTIAL_POS_PTR: usize = SCRATCH_BASE;
-const INERTIAL_ROT_PTR: usize = SCRATCH_BASE + 24;
+function ensureScratch(): usize {
+  if (scratchBase == 0) {
+    scratchBase = heap.alloc(SCRATCH_SIZE);
+  }
+  return scratchBase;
+}
 
-// Global working scratch pointers
-const SCRATCH_VEC_0: usize = SCRATCH_BASE + 96;
-const SCRATCH_VEC_1: usize = SCRATCH_BASE + 120;
-const SCRATCH_VEC_2: usize = SCRATCH_BASE + 144;
-const SCRATCH_MAT_0: usize = SCRATCH_BASE + 168;
-const SCRATCH_MAT_1: usize = SCRATCH_BASE + 240;
-const SCRATCH_MAT_2: usize = SCRATCH_BASE + 312;
-const SCRATCH_RESIDUAL_0: usize = SCRATCH_BASE + 384;
-const SCRATCH_BUFFER_START: usize = SCRATCH_BASE + 512;
+@inline function inertialPosPtr(): usize { return ensureScratch(); }
+@inline function inertialRotPtr(): usize { return ensureScratch() + 24; }
 
 // =============================================================================
 // Memory Allocation & Initialization
@@ -47,27 +43,29 @@ export function kin_alloc(size: usize): usize {
 }
 
 export function kin_free(ptr: usize): void {
-  if (ptr != 0 && ptr >= (SCRATCH_BASE + SCRATCH_SIZE)) {
+  if (ptr != 0 && (scratchBase == 0 || ptr < scratchBase || ptr >= scratchBase + SCRATCH_SIZE)) {
     heap.free(ptr);
   }
 }
 
 export function kin_get_scratch_base(): usize {
-  return SCRATCH_BASE;
+  return ensureScratch();
 }
 
 export function kin_get_scratch_buffer(): usize {
-  return SCRATCH_BUFFER_START;
+  return ensureScratch() + 512;
 }
 
 export function kin_init(): void {
+  const posPtr = inertialPosPtr();
+  const rotPtr = inertialRotPtr();
   // Initialize inertial frame position (0, 0, 0)
-  store<f64>(INERTIAL_POS_PTR + 0, 0.0);
-  store<f64>(INERTIAL_POS_PTR + 8, 0.0);
-  store<f64>(INERTIAL_POS_PTR + 16, 0.0);
+  store<f64>(posPtr + 0, 0.0);
+  store<f64>(posPtr + 8, 0.0);
+  store<f64>(posPtr + 16, 0.0);
 
   // Initialize inertial frame rotation (Identity 3x3)
-  kin_identity_matrix(INERTIAL_ROT_PTR);
+  kin_identity_matrix(rotPtr);
 }
 
 // =============================================================================
@@ -574,8 +572,8 @@ export function kin_batch_marker_transforms(
     let bodyRotPtr: usize;
 
     if (bodyIdx < 0) {
-      bodyPosPtr = INERTIAL_POS_PTR;
-      bodyRotPtr = INERTIAL_ROT_PTR;
+      bodyPosPtr = inertialPosPtr();
+      bodyRotPtr = inertialRotPtr();
     } else {
       const bOff: usize = <usize>(bodyIdx * 96);
       bodyPosPtr = bodyTransformsPtr + bOff;

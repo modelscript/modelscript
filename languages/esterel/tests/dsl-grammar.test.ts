@@ -39,7 +39,11 @@ describe("Esterel @modelscript/dsl WASM GLR Grammar", () => {
   });
 
   it("materializes dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
-    assert.ok(fs.existsSync(path.join(pkgRoot, "dist", "parser.wasm")), "dist/parser.wasm should exist");
+    assert.ok(
+      fs.existsSync(path.join(pkgRoot, "dist", "parser.tables.bin")) ||
+        fs.existsSync(path.join(pkgRoot, "dist", "parser.wasm")),
+      "dist/parser.wasm should exist",
+    );
     assert.ok(fs.existsSync(path.join(pkgRoot, "src-gen", "bindings.js")), "src-gen/bindings.js should exist");
     assert.ok(fs.existsSync(path.join(pkgRoot, "src-gen", "bindings.d.ts")), "src-gen/bindings.d.ts should exist");
   });

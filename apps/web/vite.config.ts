@@ -168,59 +168,84 @@ function discoverLanguageMaturityTiers(): Record<string, "beta" | "alpha" | "pre
 
 function discoverLanguageWasmTargets(): {
   targets: StaticCopyTarget[];
-  manifest: { id: string; extensions: string[]; wasm: string }[];
+  manifest: { id: string; extensions: string[]; wasm: string; tables?: string }[];
 } {
   const languagesRoot = path.resolve(import.meta.dirname, "../../languages");
   const targets: StaticCopyTarget[] = [];
-  const manifest: { id: string; extensions: string[]; wasm: string }[] = [];
+  const manifest: { id: string; extensions: string[]; wasm: string; tables?: string }[] = [];
 
   if (fs.existsSync(languagesRoot)) {
     const entries = fs.readdirSync(languagesRoot, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const lang = entry.name;
+      const distTables = path.join(languagesRoot, lang, "dist", "parser.tables.bin");
       const distWasm = path.join(languagesRoot, lang, "dist", "parser.wasm");
       const rootWasm = path.join(languagesRoot, lang, "parser.wasm");
-      const wasmPath = fs.existsSync(distWasm)
-        ? `../../languages/${lang}/dist/parser.wasm`
-        : fs.existsSync(rootWasm)
-          ? `../../languages/${lang}/parser.wasm`
-          : null;
 
-      if (wasmPath) {
-        const wasmFileName = `${lang}.wasm`;
+      if (fs.existsSync(distTables)) {
+        const tablesFileName = `${lang}.tables.bin`;
         targets.push({
-          src: wasmPath,
+          src: `../../languages/${lang}/dist/parser.tables.bin`,
           dest: "lsp/server/dist",
-          rename: wasmFileName,
+          rename: tablesFileName,
         });
         manifest.push({
           id: lang,
           extensions: LANGUAGE_EXTENSIONS_MAP[lang] ?? [`.${lang}`],
-          wasm: wasmFileName,
+          wasm: "modelscript-core.wasm",
+          tables: tablesFileName,
         });
-
-        const distBindings = path.join(languagesRoot, lang, "dist", "src-gen", "bindings.js");
-        const srcGenBindings = path.join(languagesRoot, lang, "src-gen", "bindings.js");
-        const bindingsPath = fs.existsSync(distBindings)
-          ? `../../languages/${lang}/dist/src-gen/bindings.js`
-          : fs.existsSync(srcGenBindings)
-            ? `../../languages/${lang}/src-gen/bindings.js`
+      } else {
+        const wasmPath = fs.existsSync(distWasm)
+          ? `../../languages/${lang}/dist/parser.wasm`
+          : fs.existsSync(rootWasm)
+            ? `../../languages/${lang}/parser.wasm`
             : null;
-        if (bindingsPath) {
+        if (wasmPath) {
+          const wasmFileName = `${lang}.wasm`;
           targets.push({
-            src: bindingsPath,
+            src: wasmPath,
             dest: "lsp/server/dist",
-            rename: `${lang}.bindings.js`,
+            rename: wasmFileName,
           });
+          manifest.push({
+            id: lang,
+            extensions: LANGUAGE_EXTENSIONS_MAP[lang] ?? [`.${lang}`],
+            wasm: wasmFileName,
+          });
+        } else {
+          continue;
         }
+      }
+
+      const distBindings = path.join(languagesRoot, lang, "dist", "src-gen", "bindings.js");
+      const srcGenBindings = path.join(languagesRoot, lang, "src-gen", "bindings.js");
+      const bindingsPath = fs.existsSync(distBindings)
+        ? `../../languages/${lang}/dist/src-gen/bindings.js`
+        : fs.existsSync(srcGenBindings)
+          ? `../../languages/${lang}/src-gen/bindings.js`
+          : null;
+      if (bindingsPath) {
+        targets.push({
+          src: bindingsPath,
+          dest: "lsp/server/dist",
+          rename: `${lang}.bindings.js`,
+        });
       }
     }
   }
 
-  // Serve the shared XML v2 WASM GLR parser for the Dedicated CST Edit Worker (covers all ~25 XML languages)
+  // Serve the shared XML v2 parser tables for the Dedicated CST Edit Worker (covers all ~25 XML languages)
+  const sharedXmlTables = path.resolve(import.meta.dirname, "../../packages/dsl/dist/xml/parser.tables.bin");
   const sharedXmlWasm = path.resolve(import.meta.dirname, "../../packages/dsl/dist/xml/parser.wasm");
-  if (fs.existsSync(sharedXmlWasm)) {
+  if (fs.existsSync(sharedXmlTables)) {
+    targets.push({
+      src: "../../packages/dsl/dist/xml/parser.tables.bin",
+      dest: "lsp/server/dist",
+      rename: "xml.tables.bin",
+    });
+  } else if (fs.existsSync(sharedXmlWasm)) {
     targets.push({
       src: "../../packages/dsl/dist/xml/parser.wasm",
       dest: "lsp/server/dist",
@@ -895,13 +920,13 @@ export default defineConfig({
         },
         ...languageWasmTargets,
         {
-          src: "../../packages/runtime/build/release.wasm",
+          src: "../../packages/dsl/dist/modelscript-core.wasm",
           dest: "lsp/server/dist",
         },
         {
-          src: "../../packages/webgpu-slm/build/release.wasm",
+          src: "../../packages/runtime/build/release.wasm",
           dest: "lsp/server/dist",
-          rename: "slm-release.wasm",
+          rename: "release.wasm",
         },
         {
           src: "../../node_modules/occt-import-js/dist/occt-import-js.wasm",
@@ -1227,6 +1252,11 @@ export default defineConfig({
             if (url === "/api/v1/analytics/pageview" || url === "/api/v1/analytics/client-error") {
               res.writeHead(204);
               res.end();
+              return;
+            }
+            if (url === "/api/v1/waitlist/config") {
+              res.writeHead(200);
+              res.end(JSON.stringify({ turnstileEnabled: false }));
               return;
             }
             if (

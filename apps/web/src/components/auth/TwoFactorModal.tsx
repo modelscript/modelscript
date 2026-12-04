@@ -75,8 +75,8 @@ const CodeInput = styled.input`
   margin-top: 12px;
   outline: none;
   &:focus {
-    border-color: var(--color-accent-cyan, #06b6d4);
-    box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.3);
+    border-color: var(--ms-focus-border, #52525b);
+    box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(82, 82, 91, 0.2));
   }
 `;
 

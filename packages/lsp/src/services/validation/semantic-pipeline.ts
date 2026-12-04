@@ -2,7 +2,6 @@
 
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import { QueryEngine, type SymbolIndex, type UnifiedWorkspace } from "@modelscript/runtime";
-import { verifySysmlStateMachineGuards } from "@modelscript/sysml2";
 import { Connection, Diagnostic, DiagnosticSeverity } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../../lsp-bridge.js";
@@ -147,7 +146,11 @@ export interface SemanticPipelineContext {
     textDocument: TextDocument,
     diagnostics: Diagnostic[],
   ): Promise<void>;
-  postValidateModelicaPolyglotFfi?(effectiveUri: string, textDocument: TextDocument, diagnostics: Diagnostic[]): void;
+  postValidateModelicaPolyglotFfi?(
+    effectiveUri: string,
+    textDocument: TextDocument,
+    diagnostics: Diagnostic[],
+  ): Promise<void> | void;
   postValidateModelicaReasoner(effectiveUri: string, diagnostics: Diagnostic[]): void;
   postValidatePolyglotReasoner(effectiveUri: string, langId: string, diagnostics: Diagnostic[]): void;
   postValidatePolyglotDrift(effectiveUri: string, langId: string, diagnostics: Diagnostic[]): void;
@@ -697,6 +700,7 @@ export async function runUnifiedSemanticPipelineImpl(
         if (!hasSyntaxErrors) {
           ctx.postValidateSysml2(effectiveUri, newSemanticDiagnostics);
           try {
+            const { verifySysmlStateMachineGuards } = await import("@modelscript/sysml2");
             const guardRes = verifySysmlStateMachineGuards(textDocument ? textDocument.getText() : text);
             const docLines = (textDocument ? textDocument.getText() : text).split(/\r?\n/);
             for (const gDiag of guardRes.diagnostics) {
@@ -727,7 +731,7 @@ export async function runUnifiedSemanticPipelineImpl(
           }
         }
         ctx.postValidateModelicaReasoner(effectiveUri, newSemanticDiagnostics);
-        ctx.postValidateModelicaPolyglotFfi?.(effectiveUri, textDocument, newSemanticDiagnostics);
+        await ctx.postValidateModelicaPolyglotFfi?.(effectiveUri, textDocument, newSemanticDiagnostics);
       } else if (!hasSyntaxErrors) {
         ctx.postValidatePolyglotReasoner(effectiveUri, langId, newSemanticDiagnostics);
       }

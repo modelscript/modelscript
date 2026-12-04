@@ -2,6 +2,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type DefaultTheme } from "vitepress";
@@ -12,6 +13,9 @@ import { createSiteNav, SHARED_SOCIAL_LINKS } from "./shared-nav";
 import { INDUSTRIES } from "./theme/data/industries";
 import { isModelScriptLangVisible, LANGUAGES, PLATFORM_GROUPS, type LanguageGroupId } from "./theme/data/languages";
 import { expandMetricTokens, METRIC_TOKEN_RE, METRIC_TOKENS, METRICS } from "./theme/data/metrics";
+
+const require = createRequire(import.meta.url);
+const vitepressDir = path.dirname(require.resolve("vitepress/package.json"));
 
 const SITE_DESCRIPTION = `Open-core computable digital thread that imports ${METRICS.languages} simulation and CAE formats, links them to requirements, and lets you simulate, verify, and export — in the browser, CLI, VS Code, or air-gapped enterprise appliances.`;
 
@@ -398,6 +402,14 @@ export default defineConfig({
           replacement: path.resolve(__dirname, "./theme/util/xml-browser.ts"),
         },
         {
+          find: "@vitepress-original/VPLocalSearchBox.vue",
+          replacement: path.resolve(vitepressDir, "dist/client/theme-default/components/VPLocalSearchBox.vue"),
+        },
+        {
+          find: /^.*\/VPLocalSearchBox\.vue$/,
+          replacement: path.resolve(__dirname, "./theme/components/MsLocalSearchBox.vue"),
+        },
+        {
           find: /^.*\/VPSocialLink\.vue$/,
           replacement: path.resolve(__dirname, "./theme/components/MsSocialLink.vue"),
         },
@@ -452,7 +464,7 @@ export default defineConfig({
       : []),
   ],
   rewrites(page) {
-    const match = /^blog\/posts\/\d{4}-\d{2}-\d{2}-([^/]+)\/index\.md$/.exec(page);
+    const match = /^blog\/posts\/(\d{4}-\d{2}-\d{2}-[^/]+)\/index\.md$/.exec(page);
     if (match && match[1]) {
       return `blog/${match[1]}.md`;
     }
@@ -495,6 +507,15 @@ export default defineConfig({
     const isBlogPost = cleanRoute.startsWith("blog/") && typeof fm.slug === "string" && fm.slug.trim().length > 0;
     const isBlogIndex = cleanRoute === "blog";
     const blogSlug = isBlogPost ? String(fm.slug).trim() : "";
+    const blogDateStr =
+      fm.date instanceof Date
+        ? fm.date.toISOString().slice(0, 10)
+        : typeof fm.date === "string"
+          ? fm.date.trim().slice(0, 10)
+          : "";
+    const blogUrlSlug = isBlogPost
+      ? cleanRoute.replace(/^blog\//, "") || (blogDateStr ? `${blogDateStr}-${blogSlug}` : blogSlug)
+      : "";
 
     const url = isBlogIndex
       ? "https://modelscript.org/blog/"
@@ -513,7 +534,7 @@ export default defineConfig({
     let ogImageUrl: string;
     if (isBlogPost || isBlogIndex) {
       const explicitOg = typeof fm.ogImage === "string" ? fm.ogImage.trim() : "";
-      const ogPath = explicitOg || (isBlogPost ? `/blog/og/${blogSlug}.png` : "/blog/og/index.png");
+      const ogPath = explicitOg || (isBlogPost ? `/blog/og/${blogUrlSlug}.png` : "/blog/og/index.png");
       ogImageUrl = /^https?:\/\//.test(ogPath) ? ogPath : `https://modelscript.org/${ogPath.replace(/^\/+/, "")}`;
     } else {
       const ogRelPath = fs.existsSync(path.join(publicDir, `og/${slug}.png`))

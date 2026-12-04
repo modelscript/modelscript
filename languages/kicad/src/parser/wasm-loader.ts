@@ -25,9 +25,15 @@ export function getKiCadWasmPath(): string {
 }
 
 /** Instantiates the native `kicad` WebAssembly GLR parser asynchronously. */
-export async function createKiCadWasmParser(wasmUrlOrBytes?: string | Uint8Array | ArrayBuffer) {
+export async function createKiCadWasmParser(
+  wasmUrlOrBytes?: string | Uint8Array | ArrayBuffer,
+  options?: { tablesBlob?: string | Uint8Array | ArrayBuffer },
+) {
   const target = wasmUrlOrBytes ?? getKiCadWasmPath();
-  const res = await createWasmParser(target as Parameters<typeof createWasmParser>[0]);
+  const res = await createWasmParser(
+    target as Parameters<typeof createWasmParser>[0],
+    options as Parameters<typeof createWasmParser>[1],
+  );
   registerPreloadedWasmParser("kicad", res.parser as never, res.facade as never);
   return res;
 }
@@ -84,6 +90,58 @@ function convertLinearSExprItem(item: LinearSExprItem): SExprNode {
   return atom;
 }
 
+function findFallbackSExprErrorSpan(source: string): { startOffset: number; endOffset: number } {
+  const openParens: number[] = [];
+  let inString = false;
+  let stringStart = -1;
+
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i]!;
+    if (inString) {
+      if (ch === "\\") {
+        i++;
+      } else if (ch === '"') {
+        inString = false;
+        stringStart = -1;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      stringStart = i;
+    } else if (ch === "(") {
+      openParens.push(i);
+    } else if (ch === ")") {
+      if (openParens.length === 0) {
+        return { startOffset: i, endOffset: Math.min(source.length, i + 1) };
+      }
+      openParens.pop();
+    }
+  }
+
+  if (inString && stringStart >= 0) {
+    return { startOffset: stringStart, endOffset: Math.min(source.length, stringStart + 1) };
+  }
+
+  if (openParens.length > 0) {
+    const firstUnclosed = openParens[0]!;
+    return { startOffset: firstUnclosed, endOffset: Math.min(source.length, firstUnclosed + 1) };
+  }
+
+  let endNonWs = source.length - 1;
+  while (endNonWs >= 0 && /\s/.test(source[endNonWs]!)) endNonWs--;
+  if (endNonWs >= 0) {
+    const prevNl = source.lastIndexOf("\n", endNonWs);
+    let lineStart = prevNl + 1;
+    while (lineStart <= endNonWs && (source[lineStart] === " " || source[lineStart] === "\t")) {
+      lineStart++;
+    }
+    return { startOffset: lineStart, endOffset: endNonWs + 1 };
+  }
+
+  return { startOffset: 0, endOffset: Math.min(1, source.length) };
+}
+
 /**
  * Parses KiCad S-expressions strictly via `parser.wasm` and zero-allocation linear memory CST.
  */
@@ -117,7 +175,7 @@ export function parseKiCadSExprViaWasm(source: string): { roots: SExprList[]; di
           code: "K1001",
           severity: "error",
           message: "Syntax error in KiCad S-expression.",
-          span: { startOffset: 0, endOffset: source.length },
+          span: findFallbackSExprErrorSpan(source),
         });
       }
     }

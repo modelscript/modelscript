@@ -424,7 +424,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
   const editorWordWrap: "on" | "off" | "wordWrapColumn" | "bounded" =
     rawWordWrap === "on" || rawWordWrap === "off" || rawWordWrap === "wordWrapColumn" || rawWordWrap === "bounded"
       ? rawWordWrap
-      : "on";
+      : "off";
   const rawLineNumbers = modelingPrefs.editorLineNumbers ?? modelingPrefs.lineNumbers;
   const editorLineNumbers: editor.LineNumbersType =
     rawLineNumbers === "on" ||
@@ -1398,7 +1398,7 @@ export const CodeEditor = React.forwardRef<CodeEditorHandle, CodeEditorProps>((p
                   overflowWidgetsDomNode,
                   codeLens: false,
                   folding: true,
-                  wordWrap: "on",
+                  wordWrap: editorWordWrap,
                   glyphMargin: Boolean(props.showHypergraphOverlay),
                   lineDecorationsWidth: 4,
                   lineNumbers: "on",

@@ -19,7 +19,7 @@ function getNodeCryptoOptional(): typeof cryptoType | undefined {
 function getNodeCrypto(): typeof cryptoType {
   const c = getNodeCryptoOptional();
   if (!c) {
-    throw new Error("ProofManifestGenerator Ed25519 signing/verification requires Node.js node:crypto");
+    throw new Error("ProofManifestGenerator asymmetric signing/verification requires Node.js node:crypto");
   }
   return c;
 }
@@ -168,8 +168,16 @@ export interface ProofManifestItem {
   timestamp?: string | undefined;
 }
 
+export type ProofSignatureAlgorithm = "sha256" | "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87";
+
+type AsymmetricProofSignatureAlgorithm = Exclude<ProofSignatureAlgorithm, "sha256">;
+
+function isAsymmetricAlgorithm(alg: ProofSignatureAlgorithm | undefined): alg is AsymmetricProofSignatureAlgorithm {
+  return alg === "ed25519" || alg === "ml-dsa-44" || alg === "ml-dsa-65" || alg === "ml-dsa-87";
+}
+
 export interface ManifestSigningOptions {
-  algorithm?: "sha256" | "ed25519" | undefined;
+  algorithm?: ProofSignatureAlgorithm | undefined;
   privateKey?: cryptoType.KeyObject | string | undefined;
   publicKey?: cryptoType.KeyObject | string | undefined;
 }
@@ -183,7 +191,7 @@ export interface DigitalThreadProofManifest {
   compositeRootHash: string;
   isCertifiedCompliant: boolean;
   signatureToken: string;
-  signatureAlgorithm?: "sha256" | "ed25519" | undefined;
+  signatureAlgorithm?: ProofSignatureAlgorithm | undefined;
   publicKey?: string | undefined;
 }
 
@@ -229,16 +237,22 @@ export class ProofManifestGenerator {
 
     const sigPayload = `PROOF-TOKEN::${compositeRootHash}::${gitCommitSha}::${isCertifiedCompliant ? "VALID" : "INVALID"}`;
 
-    if (options?.algorithm === "ed25519") {
+    const alg = options?.algorithm;
+    if (isAsymmetricAlgorithm(alg)) {
       const nodeCrypto = getNodeCrypto();
-      let privKey = options.privateKey;
-      let pubKeyPem = typeof options.publicKey === "string" ? options.publicKey : undefined;
+      let privKey = options?.privateKey;
+      let pubKeyPem = typeof options?.publicKey === "string" ? options.publicKey : undefined;
 
       if (!privKey) {
-        const keyPair = nodeCrypto.generateKeyPairSync("ed25519");
+        const keyPair = (
+          nodeCrypto.generateKeyPairSync as unknown as (t: string) => {
+            publicKey: cryptoType.KeyObject;
+            privateKey: cryptoType.KeyObject;
+          }
+        )(alg);
         privKey = keyPair.privateKey;
         pubKeyPem = keyPair.publicKey.export({ type: "spki", format: "pem" }).toString();
-      } else if (options.publicKey && typeof options.publicKey !== "string") {
+      } else if (options?.publicKey && typeof options.publicKey !== "string") {
         pubKeyPem = options.publicKey.export({ type: "spki", format: "pem" }).toString();
       }
 
@@ -254,7 +268,7 @@ export class ProofManifestGenerator {
         compositeRootHash,
         isCertifiedCompliant,
         signatureToken,
-        signatureAlgorithm: "ed25519",
+        signatureAlgorithm: alg,
         publicKey: pubKeyPem,
       };
     }
@@ -301,10 +315,25 @@ export class ProofManifestGenerator {
 
     const sigPayload = `PROOF-TOKEN::${computedRootHash}::${manifest.gitCommitSha}::${manifest.isCertifiedCompliant ? "VALID" : "INVALID"}`;
 
-    if (manifest.signatureAlgorithm === "ed25519" && manifest.publicKey) {
+    if (isAsymmetricAlgorithm(manifest.signatureAlgorithm)) {
+      if (!manifest.publicKey) {
+        return {
+          isValid: false,
+          computedRootHash,
+          reason: `Missing public key for asymmetric signature algorithm '${manifest.signatureAlgorithm}'.`,
+        };
+      }
       try {
         const nodeCrypto = getNodeCrypto();
         const pubKey = nodeCrypto.createPublicKey(manifest.publicKey);
+        const keyAlg = String(pubKey.asymmetricKeyType ?? "").toLowerCase();
+        if (keyAlg !== manifest.signatureAlgorithm) {
+          return {
+            isValid: false,
+            computedRootHash,
+            reason: `Cryptographic signature algorithm mismatch: manifest specifies '${manifest.signatureAlgorithm}', public key is '${keyAlg || "unknown"}'.`,
+          };
+        }
         const isVerified = nodeCrypto.verify(
           null,
           Buffer.from(sigPayload, "utf8"),
@@ -312,10 +341,12 @@ export class ProofManifestGenerator {
           Buffer.from(manifest.signatureToken, "hex"),
         );
         if (!isVerified) {
+          const algLabel =
+            manifest.signatureAlgorithm === "ed25519" ? "Ed25519" : manifest.signatureAlgorithm.toUpperCase();
           return {
             isValid: false,
             computedRootHash,
-            reason: "Cryptographic asymmetric signature (Ed25519) verification failed.",
+            reason: `Cryptographic asymmetric signature (${algLabel}) verification failed.`,
           };
         }
         return {
@@ -330,6 +361,14 @@ export class ProofManifestGenerator {
           reason: `Cryptographic signature verification error: ${message}`,
         };
       }
+    }
+
+    if (manifest.signatureAlgorithm !== undefined && manifest.signatureAlgorithm !== "sha256") {
+      return {
+        isValid: false,
+        computedRootHash,
+        reason: `Unsupported signature algorithm '${String(manifest.signatureAlgorithm)}'.`,
+      };
     }
 
     const expectedSig = createSha256().update(sigPayload).digest();

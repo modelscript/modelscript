@@ -35,6 +35,12 @@ const props = withDefaults(
     posterDarkUrl?: string;
     cardClass?: string;
     compact?: boolean;
+    /** Optional poster title override (defaults to the example title) */
+    titleOverride?: string;
+    /** Optional poster description override (defaults to the example description) */
+    descriptionOverride?: string;
+    /** Optional poster status pill override */
+    pillLabel?: string;
   }>(),
   {
     compact: false,
@@ -103,12 +109,14 @@ const displayFilename = computed(
 
 const displayTitle = computed(
   () =>
+    props.titleOverride ||
     resolvedExample.value?.title ||
     `${langMeta.value?.name ?? props.languageSlug} Verification Editor`,
 );
 
 const displayDescription = computed(
   () =>
+    props.descriptionOverride ||
     resolvedExample.value?.description ||
     `Parse, lint, inspect diagrams, and verify ${langMeta.value?.name ?? props.languageSlug} models 100% locally in WebAssembly.`,
 );
@@ -259,7 +267,7 @@ function activate(): void {
           <div class="ves-poster-meta">
             <span class="ves-poster-pill">
               <span class="ves-poster-dot" aria-hidden="true" />
-              Runs 100% in your browser · Click to activate
+              {{ pillLabel || "Runs 100% in your browser · Click to activate" }}
             </span>
             <span v-if="domainLabel" class="ves-poster-context">{{ domainLabel }}</span>
             <span v-else-if="langMeta?.name" class="ves-poster-context">{{ langMeta.name }} ({{ primaryExt }})</span>
@@ -327,7 +335,7 @@ function activate(): void {
 }
 
 .ves-poster-media:focus-visible {
-  box-shadow: inset 0 0 0 2px var(--vp-c-brand-1);
+  box-shadow: inset 0 0 0 2px var(--ms-focus-border);
 }
 
 .ves-poster-media::after {
@@ -578,7 +586,7 @@ function activate(): void {
 .ves-poster-media:hover .ves-play-pill,
 .ves-poster-media:focus-visible .ves-play-pill {
   transform: translateY(-2px) scale(1.02);
-  border-color: var(--vp-c-brand-1);
+  border-color: var(--ms-focus-border);
 }
 
 /* ── Poster footer body ── */

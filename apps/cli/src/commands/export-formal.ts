@@ -96,9 +96,9 @@ export const ExportFormal: CommandModule<{}, ExportFormalArgs> = {
 
     let wasmPath: string;
     try {
-      wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+      wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     } catch {
-      wasmPath = path.resolve(__dirname, "../../../../languages/sysml2/dist/parser.wasm");
+      wasmPath = path.resolve(__dirname, "../../../../languages/sysml2/dist/parser.tables.bin");
     }
 
     const { parser: sysmlParser } = await createWasmParser(wasmPath);

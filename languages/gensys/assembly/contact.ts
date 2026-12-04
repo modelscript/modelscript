@@ -18,15 +18,16 @@ export const FASTSIM_OUTPUT_BYTES: usize = 32; // 4 x f64
 export const POLACH_INPUT_BYTES: usize = 88;   // 11 x f64
 export const POLACH_OUTPUT_BYTES: usize = 40;  // 5 x f64
 
-// Static scratchpad
-export const SCRATCH_BASE: usize = 1024;
+// Lazily heap-allocated scratchpad (64KB) so multiple kernels share linear memory safely
 export const SCRATCH_SIZE: usize = 64512;
+let scratchBase: usize = 0;
 
-const SCRATCH_FASTSIM_IN: usize = SCRATCH_BASE;
-const SCRATCH_FASTSIM_OUT: usize = SCRATCH_BASE + 128;
-const SCRATCH_POLACH_IN: usize = SCRATCH_BASE + 256;
-const SCRATCH_POLACH_OUT: usize = SCRATCH_BASE + 384;
-const SCRATCH_BUFFER_START: usize = SCRATCH_BASE + 512;
+function ensureScratch(): usize {
+  if (scratchBase == 0) {
+    scratchBase = heap.alloc(SCRATCH_SIZE);
+  }
+  return scratchBase;
+}
 
 // =============================================================================
 // Memory Management
@@ -37,17 +38,17 @@ export function contact_alloc(size: usize): usize {
 }
 
 export function contact_free(ptr: usize): void {
-  if (ptr != 0 && ptr >= (SCRATCH_BASE + SCRATCH_SIZE)) {
+  if (ptr != 0 && (scratchBase == 0 || ptr < scratchBase || ptr >= scratchBase + SCRATCH_SIZE)) {
     heap.free(ptr);
   }
 }
 
 export function contact_get_scratch_base(): usize {
-  return SCRATCH_BASE;
+  return ensureScratch();
 }
 
 export function contact_get_scratch_buffer(): usize {
-  return SCRATCH_BUFFER_START;
+  return ensureScratch() + 512;
 }
 
 // =============================================================================

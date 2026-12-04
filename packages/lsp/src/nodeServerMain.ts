@@ -181,13 +181,12 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
   for (const item of builtInPkgs) {
     try {
       let wasmPath: string | undefined;
-      try {
-        wasmPath = require.resolve(`${item.pkg}/parser.wasm`);
-      } catch {
+      for (const rel of ["parser.tables.bin", "dist/parser.tables.bin", "parser.wasm", "dist/parser.wasm"]) {
         try {
-          wasmPath = require.resolve(`${item.pkg}/dist/parser.wasm`);
+          wasmPath = require.resolve(`${item.pkg}/${rel}`);
+          break;
         } catch {
-          // Optional built-in language parser package not built or installed.
+          /* try next candidate */
         }
       }
       if (wasmPath) {
@@ -318,12 +317,16 @@ export function startNodeServer(input?: NodeJS.ReadableStream, output?: NodeJS.W
     try {
       let wasmPath: string | undefined;
       try {
-        wasmPath = require.resolve("@modelscript/runtime/release.wasm");
+        wasmPath = require.resolve("@modelscript/dsl/modelscript-core.wasm");
       } catch {
         try {
-          wasmPath = require.resolve("@modelscript/runtime/build/release.wasm");
+          wasmPath = require.resolve("@modelscript/runtime/release.wasm");
         } catch {
-          // Fallback to default initBltWasm() loader path below.
+          try {
+            wasmPath = require.resolve("@modelscript/runtime/build/release.wasm");
+          } catch {
+            // Fallback to default initBltWasm() loader path below.
+          }
         }
       }
       if (wasmPath) {

@@ -1392,12 +1392,12 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
     nodes: ["component_declaration", "component_declaration1"],
     severity: "error",
     code: 4076,
-    message: (node, lowerNode, upperNode, declNode) => {
+    message: (node, lowerNode, upperNode) => {
       let pName = "parameter";
-      const src = declNode && declNode.text && declNode.text !== "0" ? declNode : node;
-      if (src && src.text) {
-        const parts = src.text.split("(")[0]!.split("=");
-        pName = parts[0]!.trim();
+      if (node && node.text) {
+        const parts = node.text.split("(")[0]!.split("=")[0]!.split("[");
+        const trimmed = parts[0]!.trim();
+        if (trimmed) pName = trimmed;
       }
       const lVal = lowerNode && lowerNode.text ? lowerNode.text : "min";
       const uVal = upperNode && upperNode.text ? upperNode.text : "max";
@@ -1474,7 +1474,7 @@ export const modelicaTypeLints: Record<string, CompilerLint> = {
       }
 
       if (minNode != 0 && maxNode != 0 && minVal > maxVal) {
-        db.diagnostic(minNode, minNode, maxNode, node);
+        db.diagnostic(node, minNode, maxNode);
       }
     },
   },

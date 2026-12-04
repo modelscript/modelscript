@@ -169,7 +169,7 @@ const SpaceTabButton = styled.button<{ $active?: boolean; $accentColor?: string 
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand);
+    outline: 2px solid var(--ms-focus-border);
     outline-offset: -2px;
   }
 

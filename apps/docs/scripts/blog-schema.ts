@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse as parseYaml } from "yaml";
+import { expandMetricTokens } from "../docs/.vitepress/theme/data/metrics.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DOCS_ROOT = path.resolve(here, "../docs");
@@ -44,6 +45,7 @@ export interface BlogPostRecord {
   canonicalUrl: string;
   title: string;
   slug: string;
+  urlSlug: string;
   date: string;
   updated?: string;
   author: string;
@@ -145,8 +147,8 @@ export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
     const slug = typeof data.slug === "string" ? data.slug.trim() : "";
     const date = normalizeDateString(data.date);
     const updated = data.updated ? normalizeDateString(data.updated) : undefined;
-    const title = typeof data.title === "string" ? data.title.trim() : "";
-    const description = typeof data.description === "string" ? data.description.trim() : "";
+    const title = typeof data.title === "string" ? expandMetricTokens(data.title.trim()) : "";
+    const description = typeof data.description === "string" ? expandMetricTokens(data.description.trim()) : "";
     const author = typeof data.author === "string" ? data.author.trim() : "";
     const tags = normalizeStringArray(data.tags);
     const draft = data.draft === true;
@@ -159,23 +161,25 @@ export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
 
     const twitter =
       typeof rawSocial.twitter === "string"
-        ? rawSocial.twitter.trim()
+        ? expandMetricTokens(rawSocial.twitter.trim())
         : typeof data.summaryShort === "string"
-          ? data.summaryShort.trim()
+          ? expandMetricTokens(data.summaryShort.trim())
           : "";
     const linkedin =
       typeof rawSocial.linkedin === "string"
-        ? rawSocial.linkedin.trim()
+        ? expandMetricTokens(rawSocial.linkedin.trim())
         : typeof data.summaryMedium === "string"
-          ? data.summaryMedium.trim()
+          ? expandMetricTokens(data.summaryMedium.trim())
           : "";
-    const twitterThread = normalizeStringArray(rawSocial.twitterThread);
+    const twitterThread = normalizeStringArray(rawSocial.twitterThread).map((t) => expandMetricTokens(t));
     const hashtags = normalizeStringArray(rawSocial.hashtags);
 
     const ogImageExplicit = typeof data.ogImage === "string" && data.ogImage.trim() ? data.ogImage.trim() : undefined;
     const effectiveSlug = slug || folderSlug;
-    const ogImage = ogImageExplicit || `/blog/og/${effectiveSlug}.png`;
-    const ogAlt = typeof data.ogAlt === "string" && data.ogAlt.trim() ? data.ogAlt.trim() : undefined;
+    const urlSlug = folderDate ? `${folderDate}-${effectiveSlug}` : effectiveSlug;
+    const ogImage = ogImageExplicit || `/blog/og/${urlSlug}.png`;
+    const ogAlt =
+      typeof data.ogAlt === "string" && data.ogAlt.trim() ? expandMetricTokens(data.ogAlt.trim()) : undefined;
 
     const record: BlogPostRecord = {
       folderName: entry.name,
@@ -183,10 +187,11 @@ export function discoverPosts(options: { includeDrafts?: boolean } = {}): {
       folderSlug,
       filePath: indexPath,
       relativePath: path.relative(DOCS_ROOT, indexPath).replace(/\\/g, "/"),
-      url: `/blog/${effectiveSlug}`,
-      canonicalUrl: `${SITE_URL}/${effectiveSlug}`,
+      url: `/blog/${urlSlug}`,
+      canonicalUrl: `${SITE_URL}/${urlSlug}`,
       title,
       slug,
+      urlSlug,
       date,
       ...(updated ? { updated } : {}),
       author,

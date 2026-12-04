@@ -32,7 +32,10 @@ describe("DATCOM @modelscript/dsl Grammar & WASM Parser", () => {
 
   it("materializes dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
     const pkgDir = new URL("..", import.meta.url).pathname;
-    assert.ok(fs.existsSync(path.join(pkgDir, "dist", "parser.wasm")));
+    assert.ok(
+      fs.existsSync(path.join(pkgDir, "dist", "parser.tables.bin")) ||
+        fs.existsSync(path.join(pkgDir, "dist", "parser.wasm")),
+    );
     assert.ok(fs.existsSync(path.join(pkgDir, "src-gen", "bindings.js")));
     assert.ok(fs.existsSync(path.join(pkgDir, "src-gen", "bindings.d.ts")));
   });

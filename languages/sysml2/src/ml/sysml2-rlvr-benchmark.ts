@@ -53,6 +53,9 @@ let cachedWasmBundle: WasmBundle | null = null;
 function resolveSysmlWasmPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(currentDir, "../../dist/parser.tables.bin"),
+    path.resolve(currentDir, "../../../dist/parser.tables.bin"),
+    path.resolve(currentDir, "../dist/parser.tables.bin"),
     path.resolve(currentDir, "../../dist/parser.wasm"),
     path.resolve(currentDir, "../../../dist/parser.wasm"),
     path.resolve(currentDir, "../../parser.wasm"),

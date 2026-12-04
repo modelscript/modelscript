@@ -157,33 +157,37 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
     try {
       switch (activeTab) {
         case "schematic":
-          return renderOlgaSchematicSvg({ ...modelLike, title });
+          return renderOlgaSchematicSvg({ ...modelLike, title }, { theme: colorMode });
         case "elevation":
           return renderOlgaElevationProfileSvg(
             { ...modelLike, title },
             computed.simResult ?? undefined,
             effectiveSnapIdx,
+            { theme: colorMode },
           );
         case "bathymetry3d":
           return renderOlgaBathymetry3dSvg({ ...modelLike, title }, undefined, {
             showSlugPackets: effectiveSnapIdx >= 0,
+            theme: colorMode,
           });
         case "pvt":
-          return renderOlgaPvtEnvelopeSvg(undefined, computed.simResult ?? undefined, title);
+          return renderOlgaPvtEnvelopeSvg(undefined, computed.simResult ?? undefined, title, { theme: colorMode });
         case "ipr": {
           const firstFp = computed.model.flowpaths?.[0];
           const iprSource = firstFp?.ipr ?? firstFp?.sources?.[0];
-          return renderOlgaWellboreIprSvg(iprSource as never, firstFp?.name ?? title);
+          return renderOlgaWellboreIprSvg(iprSource as never, firstFp?.name ?? title, undefined, undefined, {
+            theme: colorMode,
+          });
         }
         case "slug":
-          return renderOlgaSlugStatisticsSvg(computed.simResult ?? undefined);
+          return renderOlgaSlugStatisticsSvg(computed.simResult ?? undefined, undefined, { theme: colorMode });
         default:
           return "";
       }
     } catch {
       return "";
     }
-  }, [activeTab, modelLike, title, computed.simResult, computed.model.flowpaths, effectiveSnapIdx]);
+  }, [activeTab, modelLike, title, computed.simResult, computed.model.flowpaths, effectiveSnapIdx, colorMode]);
 
   const kpis = useMemo<PanelKpiItem[]>(() => {
     const fpCount = computed.model.flowpaths?.length ?? 0;
@@ -376,6 +380,7 @@ export const OlgaPanel: React.FC<LanguagePanelProps> = ({
       ) : (
         <PanelSvgStage
           svg={activeSvg}
+          canvasTheme={colorMode}
           onRevealLine={host.onRevealLine}
           emptyMessage={
             computed.parseError

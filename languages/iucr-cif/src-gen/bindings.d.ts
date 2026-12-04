@@ -1372,8 +1372,8 @@ export declare class LspWorkspaceManager {
   }[];
 }
 /**
- * Asynchronously loads a ModelScript language WebAssembly parser module from a URL,
- * local file path, or in-memory byte buffer and wraps it in a high-performance LspFacade and TreeSitterParser.
+ * Instantiates a WASM GLR parser asynchronously from either a standalone per-language `parser.wasm`
+ * OR a shared `modelscript-core.wasm` + per-language `.tables.bin` ("MSTB") blob.
  */
 export declare function createWasmParser(
   wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
@@ -1382,14 +1382,15 @@ export declare function createWasmParser(
     fieldNames?: Record<string, number> | undefined;
     lintMessages?: Record<string, any> | undefined;
     lintSeverities?: Record<string, number> | undefined;
+    tablesBlob?: string | Uint8Array | ArrayBuffer | undefined;
   },
 ): Promise<{
   facade: LspFacade;
   parser: TreeSitterParser;
 }>;
 /**
- * Synchronously instantiates a WebAssembly parser from a file path, Uint8Array buffer, or ArrayBuffer.
- * Useful for synchronous compiler pipelines and CLI transformations.
+ * Synchronously instantiates a WebAssembly parser from a standalone `parser.wasm`,
+ * a `.tables.bin` ("MSTB") path/buffer, or `modelscript-core.wasm` + `{ tablesBlob }`.
  */
 export declare function createWasmParserSync(
   wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
@@ -1398,6 +1399,7 @@ export declare function createWasmParserSync(
     fieldNames?: Record<string, number> | undefined;
     lintMessages?: Record<string, any> | undefined;
     lintSeverities?: Record<string, number> | undefined;
+    tablesBlob?: string | Uint8Array | ArrayBuffer | undefined;
   },
 ): {
   facade: LspFacade;

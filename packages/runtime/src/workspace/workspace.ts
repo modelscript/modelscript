@@ -3048,6 +3048,7 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
                   dcCount,
                   dotNodeBuf,
                 );
+                if (mem32.byteLength === 0) mem32 = (wasmTree.mem32 as Uint32Array | undefined) ?? mem32;
                 if (sIdx === 0 && segs.length > 1) {
                   cachedFirstSegPart = seg.part;
                   cachedFirstSegHit = resolvedSeg;
@@ -3436,6 +3437,7 @@ export class LanguageWorkspaceIndex implements IWorkspaceIndex {
                 const hook = hookByTypeId[typeId];
                 if (hook !== undefined) {
                   const fastId = extractLinearSymbol(ptr, rawOffset, pad, len, isLeaf, typeId, hook, parentId);
+                  if (mem32.byteLength === 0) mem32 = (wasmTree.mem32 as Uint32Array | undefined) ?? mem32;
                   if (fastId !== null) {
                     nextParentId = fastId;
                   } else {

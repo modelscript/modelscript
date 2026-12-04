@@ -311,12 +311,30 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                 border: "1px solid var(--ms-border, #2a2d3a)",
                 background: "var(--ms-surface-2, #161b22)",
                 color: "var(--ms-text, #e2e8f0)",
+                colorScheme: colorMode === "dark" ? "dark" : "light",
                 fontSize: 13,
               }}
             >
-              {model.components.length === 0 && <option value="">(No components declared)</option>}
+              {model.components.length === 0 && (
+                <option
+                  value=""
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e2e8f0" : "#1f2328",
+                  }}
+                >
+                  (No components declared)
+                </option>
+              )}
               {model.components.map((c) => (
-                <option key={c.name} value={c.name}>
+                <option
+                  key={c.name}
+                  value={c.name}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e2e8f0" : "#1f2328",
+                  }}
+                >
                   {c.name} : {c.typeName}
                 </option>
               ))}
@@ -653,11 +671,19 @@ export const ModelicaPanel: React.FC<LanguagePanelProps> = ({ code, colorMode, m
                 border: "1px solid var(--ms-border, #2a2d3a)",
                 background: "var(--ms-surface-2, #161b22)",
                 color: "var(--ms-text, #e2e8f0)",
+                colorScheme: colorMode === "dark" ? "dark" : "light",
                 fontSize: 13,
               }}
             >
               {domains.map((d) => (
-                <option key={d} value={d}>
+                <option
+                  key={d}
+                  value={d}
+                  style={{
+                    background: colorMode === "dark" ? "#161b22" : "#ffffff",
+                    color: colorMode === "dark" ? "#e2e8f0" : "#1f2328",
+                  }}
+                >
                   {d === "all" ? "All Domains" : d}
                 </option>
               ))}

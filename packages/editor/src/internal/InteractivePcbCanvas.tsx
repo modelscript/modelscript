@@ -1409,7 +1409,7 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
       border: isDark ? "#30363d" : "#d0d7de",
       text: isDark ? "#e6edf3" : "#1f2328",
       muted: isDark ? "#8b949e" : "#656d76",
-      accent: "#38bdf8",
+      accent: isDark ? "#38bdf8" : "#0284c7",
       activeBtnBg: isDark ? "rgba(56, 189, 248, 0.18)" : "rgba(14, 165, 233, 0.16)",
       inputBg: isDark ? "#0b0f14" : "#ffffff",
       err: isDark ? "#f85149" : "#cf222e",
@@ -2844,6 +2844,7 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
     border: `1px solid ${palette.border}`,
     background: palette.inputBg,
     color: palette.text,
+    colorScheme: isDark ? "dark" : "light",
   };
 
   const numInputStyle: React.CSSProperties = {
@@ -2952,9 +2953,15 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
               onChange={(e) => controllerRef.current?.setObstacleMode(e.target.value as ObstacleMode)}
               style={selectStyle}
             >
-              <option value="walkaround">Walkaround</option>
-              <option value="shove">Shove</option>
-              <option value="highlight">Highlight</option>
+              <option value="walkaround" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                Walkaround
+              </option>
+              <option value="shove" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                Shove
+              </option>
+              <option value="highlight" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                Highlight
+              </option>
             </select>
           </label>
 
@@ -2967,7 +2974,7 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
               style={selectStyle}
             >
               {availableLayers.map((layer) => (
-                <option key={layer} value={layer}>
+                <option key={layer} value={layer} style={{ backgroundColor: palette.inputBg, color: palette.text }}>
                   {formatLayerLabel(layer)}
                 </option>
               ))}
@@ -2983,7 +2990,7 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
               style={selectStyle}
             >
               {GRID_OPTIONS_MM.map((g) => (
-                <option key={g} value={String(g)}>
+                <option key={g} value={String(g)} style={{ backgroundColor: palette.inputBg, color: palette.text }}>
                   {g} mm
                 </option>
               ))}
@@ -2998,9 +3005,15 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
               onChange={(e) => setRenderMode(e.target.value as PcbRenderMode)}
               style={selectStyle}
             >
-              <option value="auto">Auto</option>
-              <option value="svg">SVG</option>
-              <option value="canvas2d">Canvas2D</option>
+              <option value="auto" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                Auto
+              </option>
+              <option value="svg" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                SVG
+              </option>
+              <option value="canvas2d" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                Canvas2D
+              </option>
             </select>
           </label>
 
@@ -3148,7 +3161,7 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
                 style={selectStyle}
               >
                 {zoneNetOptions.map((n) => (
-                  <option key={n} value={n}>
+                  <option key={n} value={n} style={{ backgroundColor: palette.inputBg, color: palette.text }}>
                     {n}
                   </option>
                 ))}
@@ -3196,9 +3209,13 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
                 onChange={(e) => setDiffPairNetP(e.target.value)}
                 style={selectStyle}
               >
-                {boardNets.length === 0 && <option value="">(no nets)</option>}
+                {boardNets.length === 0 && (
+                  <option value="" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                    (no nets)
+                  </option>
+                )}
                 {boardNets.map((n) => (
-                  <option key={n} value={n}>
+                  <option key={n} value={n} style={{ backgroundColor: palette.inputBg, color: palette.text }}>
                     {n}
                   </option>
                 ))}
@@ -3264,9 +3281,13 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
                 onChange={(e) => setMeanderNet(e.target.value)}
                 style={selectStyle}
               >
-                {boardNets.length === 0 && <option value="">(no nets)</option>}
+                {boardNets.length === 0 && (
+                  <option value="" style={{ backgroundColor: palette.inputBg, color: palette.text }}>
+                    (no nets)
+                  </option>
+                )}
                 {boardNets.map((n) => (
-                  <option key={n} value={n}>
+                  <option key={n} value={n} style={{ backgroundColor: palette.inputBg, color: palette.text }}>
                     {n}
                   </option>
                 ))}
@@ -4028,7 +4049,9 @@ export const InteractivePcbCanvas: React.FC<InteractivePcbCanvasProps> = ({
             {editorState.isRouting ? "Active (ESC cancel / dbl-click commit)" : toolMode}
           </strong>
         </span>
-        {highlightedNet && <span style={{ color: "#22d3ee", fontWeight: 600 }}>Net: {highlightedNet}</span>}
+        {highlightedNet && (
+          <span style={{ color: isDark ? "#38bdf8" : "#0284c7", fontWeight: 600 }}>Net: {highlightedNet}</span>
+        )}
         {statusMessage && <span style={{ marginLeft: "auto", color: palette.text }}>{statusMessage}</span>}
       </div>
 

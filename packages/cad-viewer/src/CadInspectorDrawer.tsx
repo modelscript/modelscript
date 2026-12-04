@@ -299,7 +299,7 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
               width: "100%",
               padding: "7px 10px",
               borderRadius: 8,
-              border: "1px solid rgba(34, 211, 238, 0.45)",
+              border: "1px solid var(--ms-focus-border)",
               background: "linear-gradient(135deg, rgba(8, 145, 178, 0.22) 0%, rgba(99, 102, 241, 0.24) 100%)",
               color: dark ? "#e0f2fe" : "#0c4a6e",
               fontSize: 11.5,
@@ -449,19 +449,35 @@ export const CadInspectorDrawer: React.FC<CadInspectorDrawerProps> = ({
                       padding: "2px 5px",
                       borderRadius: 5,
                       background: dark ? "#0f172a" : "#ffffff",
-                      color: "inherit",
+                      color: dark ? "#f8fafc" : "#0f172a",
                       border: `1px solid ${borderCol}`,
+                      colorScheme: dark ? "dark" : "light",
                     }}
                   >
-                    <option value="">Auto Material</option>
-                    <option value="ABS Plastic">Molded ABS Plastic</option>
-                    <option value="Matte Polymer">Matte Polymer</option>
-                    <option value="Rubber">Elastomer Rubber</option>
-                    <option value="Gloss Paint">Gloss Paint</option>
-                    <option value="Clear Polycarbonate">Clear Polycarbonate</option>
-                    <option value="Anodized Aluminum">Anodized Aluminum</option>
-                    <option value="Cast Aluminum">Cast Aluminum</option>
-                    <option value="Stainless Steel">Stainless Steel</option>
+                    {(
+                      [
+                        ["", "Auto Material"],
+                        ["ABS Plastic", "Molded ABS Plastic"],
+                        ["Matte Polymer", "Matte Polymer"],
+                        ["Rubber", "Elastomer Rubber"],
+                        ["Gloss Paint", "Gloss Paint"],
+                        ["Clear Polycarbonate", "Clear Polycarbonate"],
+                        ["Anodized Aluminum", "Anodized Aluminum"],
+                        ["Cast Aluminum", "Cast Aluminum"],
+                        ["Stainless Steel", "Stainless Steel"],
+                      ] as const
+                    ).map(([val, label]) => (
+                      <option
+                        key={val}
+                        value={val}
+                        style={{
+                          backgroundColor: dark ? "#0f172a" : "#ffffff",
+                          color: dark ? "#f8fafc" : "#0f172a",
+                        }}
+                      >
+                        {label}
+                      </option>
+                    ))}
                   </select>
                 )}
               </div>

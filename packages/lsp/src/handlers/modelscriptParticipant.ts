@@ -2,7 +2,6 @@
 
 import type { CoSimParticipant, CosimValue, ParticipantMetadata } from "@modelscript/exchange/cosim";
 import { Causality, DAEBuilder } from "@modelscript/runtime";
-import { simulateArena } from "@modelscript/simulate";
 
 export class ModelScriptParticipant implements CoSimParticipant {
   id: string;
@@ -71,6 +70,7 @@ export class ModelScriptParticipant implements CoSimParticipant {
     }
 
     // Step the simulation by one communication interval
+    const { simulateArena } = await import("@modelscript/simulate");
     const result = simulateArena(this.arena, {
       startTime: time,
       stopTime: time + stepSize,

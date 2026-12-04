@@ -553,7 +553,7 @@ export function FaceTagPopover({
         backdropFilter: "blur(12px)",
         WebkitBackdropFilter: "blur(12px)",
         borderRadius: 10,
-        border: `1px solid ${dark ? "rgba(6, 182, 212, 0.45)" : "rgba(6, 182, 212, 0.35)"}`,
+        border: "1px solid var(--ms-focus-border)",
         boxShadow: "0 10px 28px rgba(0, 0, 0, 0.32)",
         color: dark ? "#f0f6fc" : "#1f2328",
         fontSize: 12,
@@ -612,15 +612,25 @@ export function FaceTagPopover({
             borderRadius: 6,
             border: `1px solid ${dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.16)"}`,
             background: dark ? "#0f172a" : "#ffffff",
-            color: "inherit",
+            color: dark ? "#f0f6fc" : "#1f2328",
             fontSize: 11,
+            colorScheme: dark ? "dark" : "light",
           }}
         >
-          <option value="fixed_support">fixed_support</option>
-          <option value="force_load">force_load</option>
-          <option value="thermal_boundary">thermal_boundary</option>
-          <option value="fluid_inlet">fluid_inlet</option>
-          <option value="mechanical_frame">mechanical_frame</option>
+          {(["fixed_support", "force_load", "thermal_boundary", "fluid_inlet", "mechanical_frame"] as const).map(
+            (opt) => (
+              <option
+                key={opt}
+                value={opt}
+                style={{
+                  backgroundColor: dark ? "#0f172a" : "#ffffff",
+                  color: dark ? "#f0f6fc" : "#1f2328",
+                }}
+              >
+                {opt}
+              </option>
+            ),
+          )}
         </select>
       </label>
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 2 }}>
@@ -706,7 +716,7 @@ export function MateWorkflowPopovers({
             backdropFilter: "blur(10px)",
             WebkitBackdropFilter: "blur(10px)",
             borderRadius: 10,
-            border: `1px solid ${dark ? "rgba(6, 182, 212, 0.45)" : "rgba(6, 182, 212, 0.35)"}`,
+            border: "1px solid var(--ms-focus-border)",
             boxShadow: "0 6px 20px rgba(0, 0, 0, 0.25)",
             color: dark ? "#f0f6fc" : "#1f2328",
             fontSize: 11,
@@ -747,7 +757,7 @@ export function MateWorkflowPopovers({
             backdropFilter: "blur(12px)",
             WebkitBackdropFilter: "blur(12px)",
             borderRadius: 10,
-            border: `1px solid ${dark ? "rgba(6, 182, 212, 0.45)" : "rgba(6, 182, 212, 0.35)"}`,
+            border: "1px solid var(--ms-focus-border)",
             boxShadow: "0 10px 28px rgba(0, 0, 0, 0.32)",
             color: dark ? "#f0f6fc" : "#1f2328",
             fontSize: 12,
@@ -807,15 +817,23 @@ export function MateWorkflowPopovers({
                 borderRadius: 6,
                 border: `1px solid ${dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.16)"}`,
                 background: dark ? "#0f172a" : "#ffffff",
-                color: "inherit",
+                color: dark ? "#f0f6fc" : "#1f2328",
                 fontSize: 11,
+                colorScheme: dark ? "dark" : "light",
               }}
             >
-              <option value="Revolute">Revolute</option>
-              <option value="Prismatic">Prismatic</option>
-              <option value="Cylindrical">Cylindrical</option>
-              <option value="Spherical">Spherical</option>
-              <option value="Fixed">Fixed</option>
+              {(["Revolute", "Prismatic", "Cylindrical", "Spherical", "Fixed"] as const).map((jt) => (
+                <option
+                  key={jt}
+                  value={jt}
+                  style={{
+                    backgroundColor: dark ? "#0f172a" : "#ffffff",
+                    color: dark ? "#f0f6fc" : "#1f2328",
+                  }}
+                >
+                  {jt}
+                </option>
+              ))}
             </select>
           </label>
           <label style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 11 }}>
@@ -830,14 +848,30 @@ export function MateWorkflowPopovers({
                 borderRadius: 6,
                 border: `1px solid ${dark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.16)"}`,
                 background: dark ? "#0f172a" : "#ffffff",
-                color: "inherit",
+                color: dark ? "#f0f6fc" : "#1f2328",
                 fontFamily: "var(--font-mono, monospace)",
                 fontSize: 11,
+                colorScheme: dark ? "dark" : "light",
               }}
             >
-              <option value="z">Z [0, 0, 1]</option>
-              <option value="y">Y [0, 1, 0]</option>
-              <option value="x">X [1, 0, 0]</option>
+              {(
+                [
+                  ["z", "Z [0, 0, 1]"],
+                  ["y", "Y [0, 1, 0]"],
+                  ["x", "X [1, 0, 0]"],
+                ] as const
+              ).map(([axVal, axLabel]) => (
+                <option
+                  key={axVal}
+                  value={axVal}
+                  style={{
+                    backgroundColor: dark ? "#0f172a" : "#ffffff",
+                    color: dark ? "#f0f6fc" : "#1f2328",
+                  }}
+                >
+                  {axLabel}
+                </option>
+              ))}
             </select>
           </label>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 2 }}>

@@ -312,9 +312,6 @@ export function checkPackageManifest(pkgJsonPath: string): Violation[] {
   return violations;
 }
 
-const EXPECTED_BISMILLAH_LINE_1 = '<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>';
-const EXPECTED_BISMILLAH_LINE_2 = '<div align="center">In the name of Allah, the Compassionate, the Merciful</div>';
-
 function checkMarkdownTables(relReadmePath: string, content: string): Violation[] {
   const violations: Violation[] = [];
   const lines = content.split(/\r?\n/);
@@ -370,15 +367,6 @@ function checkWorkspaceReadme(pkgDir: string): Violation[] {
       message: `Workspace README.md at ${relReadmePath} cannot be empty.`,
     });
     return violations;
-  }
-
-  const lines = content.split(/\r?\n/);
-  if (lines[0]?.trim() !== EXPECTED_BISMILLAH_LINE_1 || lines[1]?.trim() !== EXPECTED_BISMILLAH_LINE_2) {
-    violations.push({
-      file: relReadmePath,
-      rule: "readme-bismillah-header",
-      message: `README.md must begin with the standard 2-line UTF-8 Bismillah header.`,
-    });
   }
 
   violations.push(...checkMarkdownTables(relReadmePath, content));

@@ -74,7 +74,7 @@ function getModelicaParser(): PolyglotWasmParser | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/modelica/parser");
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     moParserInstance = res.parser as PolyglotWasmParser;
     return moParserInstance;
@@ -89,7 +89,7 @@ function getSysmlParser(): PolyglotWasmParser | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/sysml2/parser");
-    const wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     sysmlParserInstance = res.parser as PolyglotWasmParser;
     return sysmlParserInstance;
@@ -104,7 +104,7 @@ function getScadParser(): PolyglotWasmParser | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/scad/parser");
-    const wasmPath = require.resolve("@modelscript/scad/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/scad/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     scadParserInstance = res.parser as PolyglotWasmParser;
     return scadParserInstance;
@@ -119,7 +119,7 @@ function getOwlParser(): PolyglotWasmParser | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/owl2/parser");
-    const wasmPath = require.resolve("@modelscript/owl2/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/owl2/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     owlParserInstance = res.parser as PolyglotWasmParser;
     return owlParserInstance;

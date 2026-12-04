@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/jsbsim
 
 **Maturity:** Alpha · **Extensions:** `.jsbsim`, `.jsbsim.xml`, `.xml` · **Docs:** [modelscript.org/languages/jsbsim](https://modelscript.org/languages/jsbsim)

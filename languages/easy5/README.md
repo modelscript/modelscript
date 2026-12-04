@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/easy5
 
 **Maturity:** Beta · **Extensions:** `.ez5`, `.ezm`, `.ezd`, `.eas` · **Docs:** [modelscript.org/languages/easy5](https://modelscript.org/languages/easy5)

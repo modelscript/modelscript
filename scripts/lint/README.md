@@ -105,7 +105,7 @@ flowchart LR
   - Licensing & publishability: `ee/*` must be `private: true` with `LicenseRef-ModelScript-Enterprise`; public packages require `AGPL-3.0-or-later`, non-empty `files`, an entrypoint (`exports`/`bin`/`main`), and zero `private: true` runtime dependencies.
   - Maturity metadata (`package.json#modelscript.{tier,category}`) and minimum test-file counts (`beta >= 100`, `alpha >= 8`, `pre-alpha >= 1`).
   - Decentralized Language UI boundaries: `src/language.ts` and `src/index.ts` must not import React/VS Code/`./ui`; `src/ui/*` must not import `vscode`/`@primer/react`/`apps/web`/`packages/ide`; `exports["./ui"]` and optional `peerDependencies.react` are required when `src/ui/*.tsx` exists.
-  - Workspace `README.md` existence, header, table column consistency, and root `README.md` links.
+  - Workspace `README.md` existence, table column consistency, and root `README.md` links.
   - `Dockerfile` manifest `COPY` completeness, root `devDependencies` version alignment, root `tsconfig.json#compilerOptions.paths`, and monorepo version sync (delegated to `scripts/release/sync-versions.ts`).
 
 ---

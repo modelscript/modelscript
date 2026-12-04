@@ -804,7 +804,7 @@ end A;`;
     "Live WASM CST hover & import resolution: handles alias, wildcard, selective {}, multi-component clauses, and masked Documentation",
     async () => {
       const require = createRequire(import.meta.url);
-      const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+      const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
       const { parser } = await createWasmParser(wasmPath);
 
       const code = `package TestPkg

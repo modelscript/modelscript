@@ -970,7 +970,7 @@ async function ensureModelicaParserRegistered(): Promise<void> {
       const { Context } = await import("@modelscript/modelica");
       const { createWasmParser } = await import("@modelscript/modelica/parser");
       const require = createRequire(import.meta.url);
-      const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+      const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
       const { parser } = await createWasmParser(modelicaWasmPath);
       Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
     })();

@@ -392,7 +392,7 @@
       "inspector": true,
       "defaultView": "diagram"
     },
-    "ruleCount": 12
+    "ruleCount": 13
   },
   {
     "slug": "scad",
@@ -595,7 +595,7 @@
     },
     "workbenchViews": {
       "diagram": false,
-      "simulation": false,
+      "simulation": true,
       "threeD": false,
       "inspector": false,
       "defaultView": "code"
@@ -618,7 +618,7 @@
       "parse": true,
       "lint": true,
       "dae": true,
-      "simulate": false,
+      "simulate": true,
       "projections": []
     },
     "workbenchViews": {

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/sysml2
 
 **Maturity:** Beta · **Extensions:** `.sysml`, `.sysml2`, `.kerml` · **Docs:** [modelscript.org/languages/sysml2](https://modelscript.org/languages/sysml2)

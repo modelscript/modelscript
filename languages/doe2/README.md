@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/doe2`
 
 DOE-2.1E / DOE-2.2 Building Description Language (BDL — LBNL, 1979) compiler, thermal envelope DAE lowering, ASHRAE heat-balance load solver, cleanroom standard library, and polyglot projections for ModelScript.

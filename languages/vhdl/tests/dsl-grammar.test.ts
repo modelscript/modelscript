@@ -40,13 +40,15 @@ describe("@modelscript/vhdl — Declarative @modelscript/dsl WASM GLR Grammar", 
     assert.ok(result.javascriptWrapper.js.length > 0);
   });
 
-  it("materializes dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
+  it("materializes dist/parser.tables.bin and src-gen/bindings.{js,d.ts}", () => {
+    const tablesPath = path.join(PKG_ROOT, "dist", "parser.tables.bin");
     const wasmPath = path.join(PKG_ROOT, "dist", "parser.wasm");
+    const artifactPath = fs.existsSync(tablesPath) ? tablesPath : wasmPath;
     const bindingsJs = path.join(PKG_ROOT, "src-gen", "bindings.js");
     const bindingsDts = path.join(PKG_ROOT, "src-gen", "bindings.d.ts");
 
-    assert.ok(fs.existsSync(wasmPath), "Expected dist/parser.wasm to exist");
-    assert.ok(fs.statSync(wasmPath).size > 1000, "Expected non-empty parser.wasm");
+    assert.ok(fs.existsSync(artifactPath), "Expected dist/parser.tables.bin (or parser.wasm) to exist");
+    assert.ok(fs.statSync(artifactPath).size > 1000, "Expected non-empty parser artifact");
     assert.ok(fs.existsSync(bindingsJs), "Expected src-gen/bindings.js to exist");
     assert.ok(fs.existsSync(bindingsDts), "Expected src-gen/bindings.d.ts to exist");
   });

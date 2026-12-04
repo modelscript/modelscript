@@ -301,6 +301,11 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
     border: `1px solid ${borderCol}`,
     backgroundColor: cardBg,
     color: textPrimary,
+    colorScheme: isDark ? "dark" : "light",
+  };
+  const optionStyle: React.CSSProperties = {
+    backgroundColor: isDark ? "#1e1e22" : "#ffffff",
+    color: isDark ? "#e6edf3" : "#1f2328",
   };
 
   const activeReportText =
@@ -329,16 +334,30 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: textMuted }}>
           Study
           <select value={studyKind} onChange={(e) => setStudyKind(e.target.value as PsseStudyKind)} style={selectStyle}>
-            <option value="powerflow">AC Power Flow</option>
-            <option value="compare">
+            <option value="powerflow" style={optionStyle}>
+              AC Power Flow
+            </option>
+            <option value="compare" style={optionStyle}>
               Cross-Tool Power Flow Comparison (PSS/E ↔ PSCAD / OpenDSS / PSLF / MATPOWER / PF / CGMES)
             </option>
-            <option value="accc">ACCC (N-1 Contingency)</option>
-            <option value="cpf">CPF (PV Nose Curve)</option>
-            <option value="opf">Optimal Power Flow (OPF)</option>
-            <option value="fault">Short-Circuit (IEC 60909 / ANSI)</option>
-            <option value="modes">Small-Signal Eigenmodes</option>
-            <option value="gic">GIC / TPL-007</option>
+            <option value="accc" style={optionStyle}>
+              ACCC (N-1 Contingency)
+            </option>
+            <option value="cpf" style={optionStyle}>
+              CPF (PV Nose Curve)
+            </option>
+            <option value="opf" style={optionStyle}>
+              Optimal Power Flow (OPF)
+            </option>
+            <option value="fault" style={optionStyle}>
+              Short-Circuit (IEC 60909 / ANSI)
+            </option>
+            <option value="modes" style={optionStyle}>
+              Small-Signal Eigenmodes
+            </option>
+            <option value="gic" style={optionStyle}>
+              GIC / TPL-007
+            </option>
           </select>
         </label>
 
@@ -376,9 +395,15 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
               onChange={(e) => setPfAlg(e.target.value as NonNullable<PowerFlowOptions["algorithm"]>)}
               style={selectStyle}
             >
-              <option value="newton_raphson">Newton-Raphson (fnsl)</option>
-              <option value="fast_decoupled">Fast Decoupled (fdns)</option>
-              <option value="helm">HELM</option>
+              <option value="newton_raphson" style={optionStyle}>
+                Newton-Raphson (fnsl)
+              </option>
+              <option value="fast_decoupled" style={optionStyle}>
+                Fast Decoupled (fdns)
+              </option>
+              <option value="helm" style={optionStyle}>
+                HELM
+              </option>
             </select>
             <label style={{ display: "inline-flex", alignItems: "center", gap: 3, color: textMuted }}>
               <input type="checkbox" checked={adjustTaps} onChange={(e) => setAdjustTaps(e.target.checked)} />
@@ -421,8 +446,12 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
             onChange={(e) => setOpfFormulation(e.target.value as "dc" | "ac")}
             style={selectStyle}
           >
-            <option value="dc">DC-OPF</option>
-            <option value="ac">AC-OPF</option>
+            <option value="dc" style={optionStyle}>
+              DC-OPF
+            </option>
+            <option value="ac" style={optionStyle}>
+              AC-OPF
+            </option>
           </select>
         )}
 
@@ -1087,14 +1116,30 @@ export const PsseStudyPanel: React.FC<PsseStudyPanelProps> = ({
                 style={{ ...selectStyle, width: 120 }}
               />
               <select value={channelPrefix} onChange={(e) => setChannelPrefix(e.target.value)} style={selectStyle}>
-                <option value="all">All (up to 24)</option>
-                <option value="Bus_">Bus V/Ang (Bus_)</option>
-                <option value="Gen_">Gen States (Gen_)</option>
-                <option value="vt_">Bus Voltages (vt_)</option>
-                <option value="delta_">Rotor Angles (delta_)</option>
-                <option value="omega_">Speed / Freq (omega_)</option>
-                <option value="pe_">Active Power (pe_)</option>
-                <option value="efd_">Field Voltage (efd_)</option>
+                <option value="all" style={optionStyle}>
+                  All (up to 24)
+                </option>
+                <option value="Bus_" style={optionStyle}>
+                  Bus V/Ang (Bus_)
+                </option>
+                <option value="Gen_" style={optionStyle}>
+                  Gen States (Gen_)
+                </option>
+                <option value="vt_" style={optionStyle}>
+                  Bus Voltages (vt_)
+                </option>
+                <option value="delta_" style={optionStyle}>
+                  Rotor Angles (delta_)
+                </option>
+                <option value="omega_" style={optionStyle}>
+                  Speed / Freq (omega_)
+                </option>
+                <option value="pe_" style={optionStyle}>
+                  Active Power (pe_)
+                </option>
+                <option value="efd_" style={optionStyle}>
+                  Field Voltage (efd_)
+                </option>
               </select>
             </label>
           </div>

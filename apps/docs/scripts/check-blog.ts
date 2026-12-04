@@ -103,9 +103,9 @@ function main(): void {
       }
     }
 
-    // Validate explicit OG image path (auto-generated `/og/<slug>.png` is created by gen-og.ts)
+    // Validate explicit OG image path (auto-generated `/blog/og/<urlSlug>.png` is created by gen-blog-og.ts)
     if (post.ogImageExplicit && !/^https?:\/\//.test(post.ogImageExplicit)) {
-      const autoPath = `/og/${post.slug}.png`;
+      const autoPath = `/blog/og/${post.urlSlug}.png`;
       if (post.ogImageExplicit !== autoPath) {
         const candidatePublic = path.join(PUBLIC_ROOT, post.ogImageExplicit.replace(/^\/+/, ""));
         const candidateLocal = path.resolve(path.dirname(post.filePath), post.ogImageExplicit);

@@ -5,7 +5,7 @@ import type { editor } from "monaco-editor";
 import { useEffect } from "react";
 import { getEditorLanguageUi } from "../../host";
 import { MODELICA_ICON_SHAPE_TOOLS } from "../constants";
-import { EditorView as View } from "../panels";
+import { EditorView as View } from "../panels/types";
 import type { EditorOnDemandLintMode } from "../util/lsp-bridge";
 
 export interface UseEditorToolbarActionsOptions {

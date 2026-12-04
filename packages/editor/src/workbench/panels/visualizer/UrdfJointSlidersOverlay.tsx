@@ -107,7 +107,9 @@ function poseUrdfComponents(
     } else {
       const br = basePose.rotation;
       const bp = basePose.position;
-      const cp = comp.cad.position ?? [0, 0, 0];
+      const cpYUp = comp.cad.position ?? [0, 0, 0];
+      // comp.cad.position is stored in Y-up [x, z, -y]; convert back to URDF Z-up before subtracting bp
+      const cp: [number, number, number] = [cpYUp[0], -cpYUp[2], cpYUp[1]];
       const dx = cp[0] - bp[0];
       const dy = cp[1] - bp[1];
       const dz = cp[2] - bp[2];
@@ -354,12 +356,10 @@ export const UrdfJointSlidersOverlay: React.FC<UrdfJointSlidersOverlayProps> = (
               onClick={() => setIsDemoPlaying((p) => !p)}
               style={{
                 background: isDemoPlaying
-                  ? isDark
-                    ? "rgba(14, 165, 233, 0.18)"
-                    : "rgba(14, 165, 233, 0.12)"
+                  ? "var(--ms-brand-soft, var(--bgColor-accent-muted, rgba(9, 105, 218, 0.14)))"
                   : "transparent",
                 border: `1px solid ${
-                  isDemoPlaying ? (isDark ? "rgba(56, 189, 248, 0.45)" : "rgba(2, 132, 199, 0.35)") : border
+                  isDemoPlaying ? "var(--ms-focus-border, var(--ms-brand, var(--borderColor-default)))" : border
                 }`,
                 borderRadius: 5,
                 padding: "2px 7px",

@@ -2,8 +2,8 @@
 
 import type { LanguageRequestContext } from "@modelscript/dsl";
 import type { LspContext } from "../lsp-context.js";
-import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/lazy-clusters.js";
 
 /**
  * Dispatches a custom JSON-RPC request to the language-specific handler registered for the document URI.

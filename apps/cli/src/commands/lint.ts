@@ -28,7 +28,7 @@ import { LanguageResolver } from "../util/language-registry.js";
 import { buildSarifLog } from "../util/sarif.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 /** CLI arguments for the `msx lint` polyglot linting command. */
 interface LintArgs {
@@ -1002,11 +1002,11 @@ export const Lint: CommandModule<{}, LintArgs> = {
       const { createWasmParser: createDslWasmParser } = await import("@modelscript/dsl");
       let wasmPath: string;
       try {
-        wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+        wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
       } catch {
         const __filename = fileURLToPath(import.meta.url);
         const __dirname = path.dirname(__filename);
-        wasmPath = path.resolve(__dirname, "../../../../languages/sysml2/dist/parser.wasm");
+        wasmPath = path.resolve(__dirname, "../../../../languages/sysml2/dist/parser.tables.bin");
       }
       const sysmlResult = await createDslWasmParser(wasmPath);
       const sysmlParser = sysmlResult.parser;

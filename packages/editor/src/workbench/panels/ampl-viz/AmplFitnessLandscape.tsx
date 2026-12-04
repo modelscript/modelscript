@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 import { executeLspAction } from "../../util/lsp-bridge";
 import type { AmplGeomInfo } from "./AmplConstraints2D";
 
@@ -194,38 +195,22 @@ export const AmplFitnessLandscape: React.FC<{
           fontSize: 12,
         }}
       >
-        <select
+        <PrimerSelectMenu
+          ariaLabel="Sweep mode"
           value={mode}
-          onChange={(e) => setMode(e.target.value as "1d" | "2d")}
-          style={{
-            padding: "4px 8px",
-            borderRadius: 6,
-            border: `1px solid ${borderCol}`,
-            backgroundColor: "var(--color-bg-primary)",
-            color: textPrimary,
-          }}
-        >
-          <option value="1d">1D Parameter Sweep</option>
-          {options.length >= 2 && <option value="2d">2D Fitness Landscape</option>}
-        </select>
+          onChange={(v) => setMode(v as "1d" | "2d")}
+          options={[
+            { value: "1d", label: "1D Parameter Sweep" },
+            ...(options.length >= 2 ? [{ value: "2d", label: "2D Fitness Landscape" }] : []),
+          ]}
+        />
 
-        <select
+        <PrimerSelectMenu
+          ariaLabel="Primary sweep parameter"
           value={t1?.id ?? ""}
-          onChange={(e) => handleSelect1(e.target.value)}
-          style={{
-            padding: "4px 8px",
-            borderRadius: 6,
-            border: `1px solid ${borderCol}`,
-            backgroundColor: "var(--color-bg-primary)",
-            color: textPrimary,
-          }}
-        >
-          {options.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+          onChange={handleSelect1}
+          options={options.map((o) => ({ value: o.id, label: o.label }))}
+        />
 
         <input
           type="number"
@@ -236,7 +221,7 @@ export const AmplFitnessLandscape: React.FC<{
             padding: "4px 6px",
             borderRadius: 6,
             border: `1px solid ${borderCol}`,
-            backgroundColor: "var(--color-bg-primary)",
+            backgroundColor: "var(--ms-bg, var(--bgColor-default))",
             color: textPrimary,
           }}
           title="Min 1"
@@ -251,7 +236,7 @@ export const AmplFitnessLandscape: React.FC<{
             padding: "4px 6px",
             borderRadius: 6,
             border: `1px solid ${borderCol}`,
-            backgroundColor: "var(--color-bg-primary)",
+            backgroundColor: "var(--ms-bg, var(--bgColor-default))",
             color: textPrimary,
           }}
           title="Max 1"
@@ -260,23 +245,12 @@ export const AmplFitnessLandscape: React.FC<{
         {mode === "2d" && (
           <>
             <span style={{ color: textMuted, marginLeft: 4 }}>×</span>
-            <select
+            <PrimerSelectMenu
+              ariaLabel="Secondary sweep parameter"
               value={t2?.id ?? ""}
-              onChange={(e) => handleSelect2(e.target.value)}
-              style={{
-                padding: "4px 8px",
-                borderRadius: 6,
-                border: `1px solid ${borderCol}`,
-                backgroundColor: "var(--color-bg-primary)",
-                color: textPrimary,
-              }}
-            >
-              {options.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              onChange={handleSelect2}
+              options={options.map((o) => ({ value: o.id, label: o.label }))}
+            />
             <input
               type="number"
               value={min2}
@@ -286,7 +260,7 @@ export const AmplFitnessLandscape: React.FC<{
                 padding: "4px 6px",
                 borderRadius: 6,
                 border: `1px solid ${borderCol}`,
-                backgroundColor: "var(--color-bg-primary)",
+                backgroundColor: "var(--ms-bg, var(--bgColor-default))",
                 color: textPrimary,
               }}
               title="Min 2"
@@ -301,7 +275,7 @@ export const AmplFitnessLandscape: React.FC<{
                 padding: "4px 6px",
                 borderRadius: 6,
                 border: `1px solid ${borderCol}`,
-                backgroundColor: "var(--color-bg-primary)",
+                backgroundColor: "var(--ms-bg, var(--bgColor-default))",
                 color: textPrimary,
               }}
               title="Max 2"
@@ -322,7 +296,7 @@ export const AmplFitnessLandscape: React.FC<{
               padding: "4px 6px",
               borderRadius: 6,
               border: `1px solid ${borderCol}`,
-              backgroundColor: "var(--color-bg-primary)",
+              backgroundColor: "var(--ms-bg, var(--bgColor-default))",
               color: textPrimary,
             }}
           />
@@ -393,10 +367,11 @@ export const AmplFitnessLandscape: React.FC<{
               <YAxis stroke="#94a3b8" fontSize={11} />
               <Tooltip
                 contentStyle={{
-                  backgroundColor: "#0f172a",
-                  border: "1px solid #334155",
+                  backgroundColor: "var(--ms-bg-elv, var(--bgColor-default))",
+                  border: `1px solid ${borderCol}`,
                   borderRadius: 6,
                   fontSize: 12,
+                  color: textPrimary,
                 }}
               />
               <Area

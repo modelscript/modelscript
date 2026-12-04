@@ -34,7 +34,8 @@ describe("@modelscript/sinda — DSL Grammar & WASM GLR Parser", () => {
     assert.ok(result.assemblyScriptFiles.length > 0, "Expected generated AssemblyScript files");
     assert.ok(result.javascriptWrapper.js.length > 0, "Expected generated JS wrapper");
 
-    const wasmPath = path.join(PKG_ROOT, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(PKG_ROOT, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(PKG_ROOT, "dist", "parser.wasm");
     const bindingsJs = path.join(PKG_ROOT, "src-gen", "bindings.js");
     const bindingsDts = path.join(PKG_ROOT, "src-gen", "bindings.d.ts");
 

@@ -362,7 +362,7 @@ html [data-color-mode][data-light-theme][data-dark-theme] {
   --borderColor-attention-emphasis: var(--ms-warning);
   --borderColor-done-muted: color-mix(in srgb, var(--hue-indigo) 30%, transparent);
   --borderColor-done-emphasis: var(--hue-indigo);
-  --focus-outlineColor: var(--ms-brand);
+  --focus-outlineColor: var(--ms-focus-border);
 
   --button-primary-bgColor-rest: var(--ms-brand);
   --button-primary-bgColor-hover: var(--ms-brand-hover);
@@ -672,7 +672,7 @@ a.handle-text:hover,
 
 /* ─── Global Focus-Visible & Accessibility Standard (WCAG 2.1 AA) ─── */
 :focus-visible {
-  outline: 2px solid var(--ms-brand, var(--color-accent-cyan, #06b6d4));
+  outline: 2px solid var(--ms-focus-border, #52525b);
   outline-offset: 2px;
 }
 
@@ -682,7 +682,7 @@ select:focus-visible,
 textarea:focus-visible,
 [tabindex]:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--ms-brand, var(--color-accent-cyan, #06b6d4));
+  outline: 2px solid var(--ms-focus-border, #52525b);
   outline-offset: 2px;
 }
 

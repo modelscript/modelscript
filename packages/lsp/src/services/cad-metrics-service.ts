@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  computeMeshVolumeAndArea,
-  computeProjectedFrontalArea,
-  ManifoldWorker,
-  type ManifoldSurfaceMesh,
-} from "@modelscript/cad";
-import { ScadEvaluator, type ScadCstNode } from "@modelscript/scad";
+import type { ManifoldSurfaceMesh } from "@modelscript/cad";
+import type { ScadCstNode } from "@modelscript/scad";
 import type { Connection } from "vscode-languageserver";
+
+let cachedCadMod: typeof import("@modelscript/cad") | null = null;
+let cachedScadMod: typeof import("@modelscript/scad") | null = null;
 
 export type CadMetricsConnectionLike = Connection | { sendRequest?: (method: string) => Promise<unknown> };
 
@@ -156,11 +154,13 @@ export class CadMetricsService {
   ): Promise<CadCsgMetrics | null> {
     if (!rootNode) return null;
     try {
-      const { evaluateSolidAsync } = await import("@modelscript/cad");
-      const evaluator = new ScadEvaluator();
+      const [cadMod, scadMod] = await Promise.all([import("@modelscript/cad"), import("@modelscript/scad")]);
+      cachedCadMod = cadMod;
+      cachedScadMod = scadMod;
+      const evaluator = new scadMod.ScadEvaluator();
       const solid = evaluator.evaluate(rootNode);
       if (!solid) return null;
-      const mesh = await evaluateSolidAsync(solid);
+      const mesh = await cadMod.evaluateSolidAsync(solid);
       return this.finalizeMetrics(uri, text, hash, mesh);
     } catch {
       return null;
@@ -176,14 +176,14 @@ export class CadMetricsService {
     hash: string,
     rootNode: ScadCstNode | null | undefined,
   ): CadCsgMetrics | null {
-    if (!rootNode) return null;
+    if (!rootNode || !cachedCadMod || !cachedScadMod) return null;
 
     try {
-      const evaluator = new ScadEvaluator();
+      const evaluator = new cachedScadMod.ScadEvaluator();
       const solid = evaluator.evaluate(rootNode);
       if (!solid) return null;
 
-      const mesh = ManifoldWorker.evaluateSolid(solid);
+      const mesh = cachedCadMod.ManifoldWorker.evaluateSolid(solid);
       return this.finalizeMetrics(uri, text, hash, mesh);
     } catch {
       return null;
@@ -191,8 +191,11 @@ export class CadMetricsService {
   }
 
   private finalizeMetrics(uri: string, text: string, hash: string, mesh: ManifoldSurfaceMesh): CadCsgMetrics {
-    const { volume } = computeMeshVolumeAndArea(mesh);
-    const frontalAreaM2 = computeProjectedFrontalArea(mesh, [0, 0, 1]);
+    if (!cachedCadMod) {
+      throw new Error("CAD metrics module not loaded");
+    }
+    const { volume } = cachedCadMod.computeMeshVolumeAndArea(mesh);
+    const frontalAreaM2 = cachedCadMod.computeProjectedFrontalArea(mesh, [0, 0, 1]);
 
     const densityMatch = /\/\/\s*@density\s*:\s*([0-9.eE+-]+)/i.exec(text);
     const densityKgM3 = densityMatch ? parseFloat(densityMatch[1]!) : 2700;

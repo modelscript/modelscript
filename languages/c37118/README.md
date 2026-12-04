@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/c37118
 
 **Maturity:** Alpha · **Extensions:** `.c37118`, `.pmu` · **Docs:** [modelscript.org/languages/c37118](https://modelscript.org/languages/c37118)

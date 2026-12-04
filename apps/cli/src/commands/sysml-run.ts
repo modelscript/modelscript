@@ -150,7 +150,7 @@ async function simulateModelicaFile(
   const { createWasmParser } = await import("@modelscript/modelica/parser");
   const { simulateArenaAsync } = await import("@modelscript/simulate");
   const req = createRequire(import.meta.url);
-  const { parser } = await createWasmParser(req.resolve("@modelscript/modelica/parser.wasm"));
+  const { parser } = await createWasmParser(req.resolve("@modelscript/modelica/parser.tables.bin"));
   Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
   const ctx = Context.createBatch(new NodeFileSystem());
   await ctx.addLibrary(candidate);

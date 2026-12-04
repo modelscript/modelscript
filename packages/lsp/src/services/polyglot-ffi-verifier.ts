@@ -28,7 +28,10 @@ import {
   type ParamContract,
 } from "@modelscript/runtime";
 
-export type PolyglotFfiLanguage = "c" | "fortran" | "modelica";
+import { inferPolyglotFfiLanguage, type PolyglotFfiLanguage } from "./polyglot-ffi-lang.js";
+
+export { inferPolyglotFfiLanguage };
+export type { PolyglotFfiLanguage };
 
 export interface PolyglotWorkspaceFile {
   readonly uri: string;
@@ -408,23 +411,7 @@ export function extractFortranSummaries(source: string): FunctionSummary[] {
 /**
  * Infer polyglot FFI language from a file URI or path extension.
  */
-export function inferPolyglotFfiLanguage(uri: string): PolyglotFfiLanguage | undefined {
-  const lower = uri.toLowerCase();
-  if (lower.endsWith(".c") || lower.endsWith(".h")) return "c";
-  if (
-    lower.endsWith(".f90") ||
-    lower.endsWith(".f95") ||
-    lower.endsWith(".f03") ||
-    lower.endsWith(".f08") ||
-    lower.endsWith(".f") ||
-    lower.endsWith(".for") ||
-    lower.endsWith(".f77")
-  ) {
-    return "fortran";
-  }
-  if (lower.endsWith(".mo")) return "modelica";
-  return undefined;
-}
+// inferPolyglotFfiLanguage re-exported from ./polyglot-ffi-lang.js
 
 function normalizeWorkspaceFiles(
   files: readonly PolyglotWorkspaceFile[] | ReadonlyMap<string, string>,

@@ -14,7 +14,9 @@ const { parser } = await createWasmParser(path.resolve(__dirname, "../dist/parse
 
 describe("SPARQL 1.1 Execution over WASM PagedStorageEngine (4KB Slotted B+Tree)", () => {
   it("executes SELECT, Property Paths, and Leapfrog Triejoin directly against PagedStorageEngine", async () => {
-    const wasmPath = path.resolve(__dirname, "../../../packages/runtime/build/release.wasm");
+    const corePath = path.resolve(__dirname, "../../../packages/dsl/dist/modelscript-core.wasm");
+    const legacyPath = path.resolve(__dirname, "../../../packages/runtime/build/release.wasm");
+    const wasmPath = fs.existsSync(corePath) ? corePath : legacyPath;
     const wasmBytes = fs.readFileSync(wasmPath);
     const wasmMod = await WebAssembly.instantiate(wasmBytes, {
       env: {
@@ -24,6 +26,7 @@ describe("SPARQL 1.1 Execution over WASM PagedStorageEngine (4KB Slotted B+Tree)
         trace: () => {},
         seed: () => 42,
       },
+      engine: { debugLog: () => {} },
     });
     const exports = ("instance" in wasmMod ? wasmMod.instance : (wasmMod as unknown as WebAssembly.Instance)).exports;
     const paged = new PagedStorageEngine(exports as unknown as PagedWasmExports, 64);

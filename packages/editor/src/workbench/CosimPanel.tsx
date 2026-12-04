@@ -11,9 +11,10 @@
  */
 
 import { LinkExternalIcon, PauseIcon, PlayIcon, PulseIcon, ServerIcon, SyncIcon } from "@primer/octicons-react";
-import { ActionList, ActionMenu, Button, Flash, IconButton, Select } from "@primer/react";
+import { ActionList, ActionMenu, Button, Flash, IconButton } from "@primer/react";
 import { useCallback, useState } from "react";
 import { useEditorCapabilities as useCapabilities, useEditorFeatureFlag } from "../host";
+import { PrimerSelectMenu } from "./components/PrimerSelectMenu";
 import type { MqttConnectionState, MqttParticipantMeta } from "./util/mqtt-client";
 import type { SimulationDataSource } from "./util/use-mqtt-simulation";
 import { useMqttSimulation } from "./util/use-mqtt-simulation";
@@ -245,18 +246,16 @@ export function CosimPanel({
                   </div>
                 ) : (
                   <>
-                    <Select
-                      size="small"
+                    <PrimerSelectMenu
+                      ariaLabel="Recorded Session"
                       value={selectedSession?.id ?? ""}
-                      onChange={(e) => setSelectedSessionId(e.target.value)}
-                      aria-label="Recorded Session"
-                    >
-                      {sessions.map((s) => (
-                        <Select.Option key={s.id} value={s.id}>
-                          {s.name} ({s.durationSeconds}s)
-                        </Select.Option>
-                      ))}
-                    </Select>
+                      options={sessions.map((s) => ({
+                        value: s.id,
+                        label: `${s.name} (${s.durationSeconds}s)`,
+                      }))}
+                      onChange={(v) => setSelectedSessionId(v)}
+                      style={{ height: 28, fontSize: 12 }}
+                    />
 
                     {selectedSession && (
                       <div
@@ -300,18 +299,19 @@ export function CosimPanel({
                 >
                   <div style={{ display: "flex", alignItems: "center", gap: 4, flex: 1 }}>
                     <span style={{ fontSize: 11, color: textMuted }}>Speed:</span>
-                    <Select
-                      size="small"
+                    <PrimerSelectMenu
+                      ariaLabel="Replay Speed"
                       value={String(replaySpeed)}
-                      onChange={(e) => setReplaySpeed(parseFloat(e.target.value))}
-                      aria-label="Replay Speed"
-                    >
-                      <Select.Option value="0.25">0.25x</Select.Option>
-                      <Select.Option value="0.5">0.5x</Select.Option>
-                      <Select.Option value="1">1.0x</Select.Option>
-                      <Select.Option value="2">2.0x</Select.Option>
-                      <Select.Option value="5">5.0x</Select.Option>
-                    </Select>
+                      options={[
+                        { value: "0.25", label: "0.25x" },
+                        { value: "0.5", label: "0.5x" },
+                        { value: "1", label: "1.0x" },
+                        { value: "2", label: "2.0x" },
+                        { value: "5", label: "5.0x" },
+                      ]}
+                      onChange={(v) => setReplaySpeed(parseFloat(v))}
+                      style={{ height: 26, fontSize: 12 }}
+                    />
                   </div>
 
                   <Button

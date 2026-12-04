@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # Telecom Central Office -48V DC Microgrid
 
 This example package models and verifies a resilient -48V DC power microgrid for telecom central offices, wireless base stations, and cable headends conforming to Telcordia GR-513-CORE and ETSI EN 300 132-2.

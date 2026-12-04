@@ -9,14 +9,17 @@ const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 export interface PackageSignatureVerificationResult {
   valid: boolean;
   signerPublicKey?: string | undefined;
+  algorithm?: string | undefined;
+  quantumSafe?: boolean | undefined;
   error?: string | undefined;
 }
 
 /**
  * Normalizes various public key representations (PEM, OpenSSH, Multibase did:key, raw bytes)
  * into a Node.js crypto KeyObject suitable for crypto.verify().
+ * Supports Ed25519 as well as ML-DSA (ml-dsa-44, ml-dsa-65, ml-dsa-87) SPKI PEM keys.
  */
-function normalizeEd25519PublicKey(keyInput: string | Buffer): { key: crypto.KeyObject; repr: string } | null {
+function normalizeSigningPublicKey(keyInput: string | Buffer): { key: crypto.KeyObject; repr: string } | null {
   try {
     if (Buffer.isBuffer(keyInput) && keyInput.length === 32) {
       const spkiDer = Buffer.concat([ED25519_SPKI_PREFIX, keyInput]);
@@ -56,7 +59,7 @@ function normalizeEd25519PublicKey(keyInput: string | Buffer): { key: crypto.Key
 
     // 3. W3C Multibase / did:key: "z6Mku..."
     if (str.startsWith("z") || str.startsWith("did:key:z")) {
-      const multibase = str.startsWith("did:key:") ? str.slice(8).split("#")[0]! : str;
+      const multibase = str.startsWith("did:key:") ? (str.slice(8).split("#")[0] ?? "") : str;
       const raw = decodeBase58Btc(multibase);
       // ed25519-pub varint prefix is 0xed01 (2 bytes)
       if (raw.length === 34 && raw[0] === 0xed && raw[1] === 0x01) {
@@ -86,27 +89,27 @@ function normalizeEd25519PublicKey(keyInput: string | Buffer): { key: crypto.Key
 
 /**
  * Extracts candidate signature binary buffers from a signature string.
- * Supports Base64, Hex, and Base58btc multibase.
+ * Supports Base64, Hex, and Base58btc multibase for Ed25519 (64 bytes) and ML-DSA (variable length).
  */
 function extractSignatureCandidateBuffers(sigStr: string): Buffer[] {
   const trimmed = sigStr.trim();
   const candidates: Buffer[] = [];
 
-  // 1. Raw 64-byte Base64 (86-88 chars)
+  // 1. Base64 (64 bytes for Ed25519; 2420 / 3309 / 4627 bytes for ML-DSA)
   try {
     const b64 = Buffer.from(trimmed, "base64");
-    if (b64.length === 64) {
+    if (b64.length >= 64) {
       candidates.push(b64);
     }
   } catch {
     // Not a valid base64 signature candidate
   }
 
-  // 2. Raw 64-byte Hex (128 chars)
-  if (/^[0-9a-fA-F]{128}$/.test(trimmed)) {
+  // 2. Hex (128+ chars, even length)
+  if (/^[0-9a-fA-F]{128,}$/.test(trimmed) && trimmed.length % 2 === 0) {
     try {
       const hex = Buffer.from(trimmed, "hex");
-      if (hex.length === 64) {
+      if (hex.length >= 64) {
         candidates.push(hex);
       }
     } catch {
@@ -118,7 +121,7 @@ function extractSignatureCandidateBuffers(sigStr: string): Buffer[] {
   if (trimmed.startsWith("z")) {
     try {
       const mb = decodeBase58Btc(trimmed);
-      if (mb.length === 64) {
+      if (mb.length >= 64) {
         candidates.push(mb);
       }
     } catch {
@@ -179,7 +182,7 @@ export function verifyPackageReleaseSignature(
       // 1. Check user federation Ed25519 public key
       const fedInfo = database.getUserFederationInfo(userId);
       if (fedInfo?.ed25519_public_key) {
-        const norm = normalizeEd25519PublicKey(fedInfo.ed25519_public_key);
+        const norm = normalizeSigningPublicKey(fedInfo.ed25519_public_key);
         if (norm) candidateKeys.push(norm);
       }
 
@@ -187,11 +190,11 @@ export function verifyPackageReleaseSignature(
       const accountSigningKeys = database.getSigningKeysForUser(userId, false);
       for (const k of accountSigningKeys) {
         if (k.public_key_openssh) {
-          const norm = normalizeEd25519PublicKey(k.public_key_openssh);
+          const norm = normalizeSigningPublicKey(k.public_key_openssh);
           if (norm) candidateKeys.push(norm);
         }
         if (k.public_key_multibase) {
-          const norm = normalizeEd25519PublicKey(k.public_key_multibase);
+          const norm = normalizeSigningPublicKey(k.public_key_multibase);
           if (norm) candidateKeys.push(norm);
         }
       }
@@ -200,7 +203,7 @@ export function verifyPackageReleaseSignature(
       const userPubKeys = database.getPublicKeysForUser(userId);
       for (const pk of userPubKeys) {
         if (pk.public_key_pem) {
-          const norm = normalizeEd25519PublicKey(pk.public_key_pem);
+          const norm = normalizeSigningPublicKey(pk.public_key_pem);
           if (norm) candidateKeys.push(norm);
         }
       }
@@ -209,7 +212,7 @@ export function verifyPackageReleaseSignature(
     }
 
     if (explicitPublicKey) {
-      const explicitNorm = normalizeEd25519PublicKey(explicitPublicKey);
+      const explicitNorm = normalizeSigningPublicKey(explicitPublicKey);
       if (explicitNorm) {
         const matchingKey = candidateKeys.find(
           (k) =>
@@ -230,7 +233,7 @@ export function verifyPackageReleaseSignature(
       }
     }
   } else if (explicitPublicKey) {
-    const norm = normalizeEd25519PublicKey(explicitPublicKey);
+    const norm = normalizeSigningPublicKey(explicitPublicKey);
     if (norm) candidateKeys.push(norm);
   }
 
@@ -240,9 +243,12 @@ export function verifyPackageReleaseSignature(
       for (const msgBuf of candidateMessages) {
         try {
           if (crypto.verify(null, msgBuf, pub.key, sigBuf)) {
+            const algorithm = String(pub.key.asymmetricKeyType ?? "unknown");
             return {
               valid: true,
               signerPublicKey: pub.repr,
+              algorithm,
+              quantumSafe: algorithm.startsWith("ml-dsa-"),
             };
           }
         } catch {

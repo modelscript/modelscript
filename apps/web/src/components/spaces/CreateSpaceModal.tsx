@@ -34,6 +34,8 @@ import {
   type SpaceVisibility,
 } from "../../api";
 import { useAuth } from "../../AuthContext";
+import { useCapabilities } from "../../CapabilitiesContext";
+import { useInstanceBranding } from "../../InstanceBrandingContext";
 import { getApiErrorMessage } from "../../util/error";
 import { useToast } from "../ToastContext";
 
@@ -173,6 +175,9 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
   onCreated,
 }) => {
   const { user } = useAuth();
+  const { edition } = useCapabilities();
+  const branding = useInstanceBranding();
+  const brandName = branding.instanceName || "ModelScript Network";
   const navigate = useNavigate();
   const toast = useToast();
   const nameInputId = useId();
@@ -991,7 +996,11 @@ export const CreateSpaceModal: React.FC<CreateSpaceModalProps> = ({
                     <span>Public</span>
                   </div>
                   <div style={{ fontSize: "10px", color: "#94a3b8", marginTop: "4px", lineHeight: 1.3 }}>
-                    All Spaces on ModelScript Network are public with no expectation of privacy
+                    {edition === "fe"
+                      ? `All Spaces on ${brandName} are public with no expectation of privacy`
+                      : edition === "ee"
+                        ? `Visible according to ${brandName} workspace permissions and enterprise policies`
+                        : `Public Spaces on ${brandName} are visible and may federate according to instance settings`}
                   </div>
                 </button>
               </div>

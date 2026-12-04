@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/canvas`
 
 Polyglot Infinite Spatial Canvas (_Figma / Miro for Systems Engineering_) — a zoomable, multiplayer spatial whiteboard where live artifacts from all **170 ModelScript languages** coexist on a single infinite plane.

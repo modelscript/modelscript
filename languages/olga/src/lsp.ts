@@ -4,6 +4,7 @@ import { parseXmlSync, type XmlElement } from "@modelscript/dsl/xml";
 import { lowerOlgaToDae } from "./dae/olga-to-dae.js";
 import { getOlgaQuickFixes, lintOlgaModel, type OlgaDiagnostic, type OlgaQuickFix } from "./lints/index.js";
 import { parseOlga } from "./parser/index.js";
+import { collectKeyDeckSyntaxErrors } from "./parser/key-parser.js";
 import { olgaToSysml2 } from "./projections/olga-to-sysml2.js";
 import { simulateDriftFlux } from "./solver/drift-flux-dae.js";
 import type { OlgaFlowpath, OlgaModel, OlgaSimulationResult } from "./types.js";
@@ -119,51 +120,67 @@ function findNeedleSpan(lines: string[], needle: string | undefined): LspRange {
 export function validateOlga(content: string, _uri: string = "model.genkey"): LspDiagnostic[] {
   const lines = content.split(/\r?\n/);
   try {
+    const syntaxDiags: LspDiagnostic[] = !content.trimStart().startsWith("<")
+      ? collectKeyDeckSyntaxErrors(content).map((e) => ({
+          range: {
+            start: { line: Math.max(0, e.line - 1), character: Math.max(0, e.column - 1) },
+            end: { line: Math.max(0, e.endLine - 1), character: Math.max(1, e.endCol - 1) },
+          },
+          severity: 1 as const,
+          code: e.code,
+          rule: "syntax-error",
+          source: "modelscript-olga",
+          message: e.message,
+        }))
+      : [];
     const model = parseOlga(content);
     const rawDiags = lintOlgaModel(model);
     const lineOffsets = computeOlgaLineOffsets(content);
 
-    return rawDiags.map((d) => {
-      let range: LspRange;
-      if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
-        range = {
-          start: olgaOffsetToPosition(d.startOffset, lineOffsets),
-          end: olgaOffsetToPosition(d.endOffset, lineOffsets),
-        };
-      } else if (d.line !== undefined) {
-        const lineIdx = Math.max(0, d.line - 1);
-        const lt = lines[lineIdx] ?? "";
-        const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : Math.max(0, lt.search(/\S/));
-        const endLine = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
-        const endLt = lines[endLine] ?? "";
-        const endChar =
-          d.endCol !== undefined
-            ? Math.max(0, d.endCol - 1)
-            : endLine === lineIdx
-              ? Math.max(startChar + 1, lt.trimEnd().length)
-              : Math.max(1, endLt.trimEnd().length);
-        range = {
-          start: { line: lineIdx, character: startChar },
-          end: { line: endLine, character: endLine === lineIdx ? Math.max(startChar + 1, endChar) : endChar },
-        };
-      } else {
-        const hint = d.target ?? d.message.match(/'([^']+)'/)?.[1];
-        range = findNeedleSpan(lines, hint);
-      }
+    return [
+      ...syntaxDiags,
+      ...rawDiags.map((d) => {
+        let range: LspRange;
+        if (d.startOffset !== undefined && d.endOffset !== undefined && d.endOffset > d.startOffset) {
+          range = {
+            start: olgaOffsetToPosition(d.startOffset, lineOffsets),
+            end: olgaOffsetToPosition(d.endOffset, lineOffsets),
+          };
+        } else if (d.line !== undefined) {
+          const lineIdx = Math.max(0, d.line - 1);
+          const lt = lines[lineIdx] ?? "";
+          const startChar = d.column !== undefined ? Math.max(0, d.column - 1) : Math.max(0, lt.search(/\S/));
+          const endLine = d.endLine !== undefined ? Math.max(lineIdx, d.endLine - 1) : lineIdx;
+          const endLt = lines[endLine] ?? "";
+          const endChar =
+            d.endCol !== undefined
+              ? Math.max(0, d.endCol - 1)
+              : endLine === lineIdx
+                ? Math.max(startChar + 1, lt.trimEnd().length)
+                : Math.max(1, endLt.trimEnd().length);
+          range = {
+            start: { line: lineIdx, character: startChar },
+            end: { line: endLine, character: endLine === lineIdx ? Math.max(startChar + 1, endChar) : endChar },
+          };
+        } else {
+          const hint = d.target ?? d.message.match(/'([^']+)'/)?.[1];
+          range = findNeedleSpan(lines, hint);
+        }
 
-      return {
-        range,
-        severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
-        code: d.code,
-        rule: d.rule,
-        source: "modelscript-olga",
-        message: d.message,
-        ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
-        ...(d.relatedInformation && d.relatedInformation.length > 0
-          ? { relatedInformation: d.relatedInformation }
-          : {}),
-      };
-    });
+        return {
+          range,
+          severity: (d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3) as 1 | 2 | 3 | 4,
+          code: d.code,
+          rule: d.rule,
+          source: "modelscript-olga",
+          message: d.message,
+          ...(d.tags && d.tags.length > 0 ? { tags: d.tags } : {}),
+          ...(d.relatedInformation && d.relatedInformation.length > 0
+            ? { relatedInformation: d.relatedInformation }
+            : {}),
+        };
+      }),
+    ];
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     const firstNonEmpty = lines.findIndex((l) => l.trim().length > 0);

@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  Scissor3DViewport,
-  SharedScissor3DHost,
-  type Embedded3DPortalKind,
-} from "@modelscript/cad-viewer/SharedScissor3DHost";
+import type { Embedded3DPortalKind } from "@modelscript/cad-viewer/SharedScissor3DHost";
 import type {
   FaultGeneratorSpec,
   LinearConstraintSpec,
@@ -34,10 +30,17 @@ import {
 } from "@modelscript/diagram";
 import type { DiagramData } from "@modelscript/diagram/protocol";
 import type { Theme } from "@monaco-editor/react";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { DiagramZonotopeOverlay } from "./panels/DiagramZonotopeOverlay";
 import { clearPlacement, movePlacementGhost } from "./placement";
 import type { EditorRelationalHypergraphRecord } from "./util/lsp-bridge";
+
+const SharedScissor3DHost = lazy(() =>
+  import("@modelscript/cad-viewer/SharedScissor3DHost").then((m) => ({ default: m.SharedScissor3DHost })),
+);
+const Scissor3DViewport = lazy(() =>
+  import("@modelscript/cad-viewer/SharedScissor3DHost").then((m) => ({ default: m.Scissor3DViewport })),
+);
 
 export interface PinPlotSeriesInput {
   id: string;
@@ -1546,8 +1549,19 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
   }, [focusedPortalId, syncEmbeddedPortals]);
 
   useEffect(() => {
+    stopSimPlaybackLoop();
     scrubHistoryRef.current = [];
-  }, [props.diagramClassName]);
+    simDataRef.current = null;
+    simStateRef.current = null;
+    setSimPlayback(null);
+    setScrubbedPoint({ time: null, values: null });
+    const g = getGraphFor(containerRef.current) as DiagramGraphInstance | null;
+    if (typeof g?.pauseSimulation === "function") {
+      g.pauseSimulation();
+    } else {
+      g?.timelineStore?.setPlaying?.(false);
+    }
+  }, [props.diagramClassName, props.language, stopSimPlaybackLoop]);
 
   useEffect(() => {
     if (props.selectedName !== undefined) {
@@ -1946,186 +1960,184 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
     };
   }, []);
 
-  return (
-    <SharedScissor3DHost>
-      <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
-        <div
-          ref={containerRef}
-          role="application"
-          aria-label="Schematic diagram canvas"
-          style={
-            {
-              width: "100%",
-              height: "100%",
-              maxWidth: "100%",
-              maxHeight: "100%",
-              outline: "none",
-              "--vscode-editor-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
-              "--vscode-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
-              "--vscode-editor-background": props.theme === "vs-dark" ? "#0f172a" : "#ffffff",
-            } as React.CSSProperties
-          }
-          tabIndex={0}
-          onDragOver={(e) => {
-            if (e.dataTransfer?.types?.includes("Files")) {
-              e.preventDefault();
-              e.stopPropagation();
-              e.dataTransfer.dropEffect = "copy";
-              setIsFileDragOver(true);
-              return;
-            }
+  const diagramCanvas = (
+    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+      <div
+        ref={containerRef}
+        role="application"
+        aria-label="Schematic diagram canvas"
+        style={
+          {
+            width: "100%",
+            height: "100%",
+            maxWidth: "100%",
+            maxHeight: "100%",
+            outline: "none",
+            "--vscode-editor-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+            "--vscode-foreground": props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+            "--vscode-editor-background": props.theme === "vs-dark" ? "#0f172a" : "#ffffff",
+          } as React.CSSProperties
+        }
+        tabIndex={0}
+        onDragOver={(e) => {
+          if (e.dataTransfer?.types?.includes("Files")) {
             e.preventDefault();
+            e.stopPropagation();
             e.dataTransfer.dropEffect = "copy";
-            const g = getGraphFor(containerRef.current);
-            if (g && containerRef.current) {
-              const p = g.clientToLocal(e.clientX, e.clientY);
-              movePlacementGhost(p.x, p.y);
-            }
-          }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              setIsFileDragOver(false);
-            }
-          }}
-          onDrop={(e) => {
-            if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
-              e.preventDefault();
-              e.stopPropagation();
-              setIsFileDragOver(false);
-              const droppedFiles = Array.from(e.dataTransfer.files);
-              const g = containerRef.current ? getGraphFor(containerRef.current) : null;
-              const p = g ? g.clientToLocal(e.clientX, e.clientY) : { x: 0, y: 0 };
-              props.onFileDrop?.(droppedFiles, p.x, p.y);
-              return;
-            }
+            setIsFileDragOver(true);
+            return;
+          }
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          const g = getGraphFor(containerRef.current);
+          if (g && containerRef.current) {
+            const p = g.clientToLocal(e.clientX, e.clientY);
+            movePlacementGhost(p.x, p.y);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsFileDragOver(false);
+          }
+        }}
+        onDrop={(e) => {
+          if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
             e.preventDefault();
-            let className = e.dataTransfer.getData("application/vnd.modelscript.classname");
-            let iconSvg = e.dataTransfer.getData("application/vnd.modelscript.iconsvg");
-            if (!className) {
-              try {
-                const json = e.dataTransfer.getData("application/json") || e.dataTransfer.getData("text/plain");
-                if (json) {
-                  const parsed = JSON.parse(json);
-                  if (parsed.className) {
-                    className = parsed.className;
-                    if (parsed.iconSvg) iconSvg = parsed.iconSvg;
-                  }
+            e.stopPropagation();
+            setIsFileDragOver(false);
+            const droppedFiles = Array.from(e.dataTransfer.files);
+            const g = containerRef.current ? getGraphFor(containerRef.current) : null;
+            const p = g ? g.clientToLocal(e.clientX, e.clientY) : { x: 0, y: 0 };
+            props.onFileDrop?.(droppedFiles, p.x, p.y);
+            return;
+          }
+          e.preventDefault();
+          let className = e.dataTransfer.getData("application/vnd.modelscript.classname");
+          let iconSvg = e.dataTransfer.getData("application/vnd.modelscript.iconsvg");
+          if (!className) {
+            try {
+              const json = e.dataTransfer.getData("application/json") || e.dataTransfer.getData("text/plain");
+              if (json) {
+                const parsed = JSON.parse(json);
+                if (parsed.className) {
+                  className = parsed.className;
+                  if (parsed.iconSvg) iconSvg = parsed.iconSvg;
                 }
-              } catch {
-                // ignore json parse error
               }
+            } catch {
+              // ignore json parse error
             }
+          }
 
-            if (className && containerRef.current) {
-              syncDiagramOptions();
-              const g = getGraphFor(containerRef.current) ?? initGraph(props.theme === "vs-dark", containerRef.current);
-              if (!g) return;
-              const p = g.clientToLocal(e.clientX, e.clientY);
+          if (className && containerRef.current) {
+            syncDiagramOptions();
+            const g = getGraphFor(containerRef.current) ?? initGraph(props.theme === "vs-dark", containerRef.current);
+            if (!g) return;
+            const p = g.clientToLocal(e.clientX, e.clientY);
 
-              // Clear drag placement ghost without dispatching Escape (which would destroy the drop placeholder)
-              clearPlacement();
+            // Clear drag placement ghost without dispatching Escape (which would destroy the drop placeholder)
+            clearPlacement();
 
-              // Render the pop & bounce animation placeholder while the action queues
-              dropComponentGhost(g, p.x, p.y, className, iconSvg, props.theme === "vs-dark");
+            // Render the pop & bounce animation placeholder while the action queues
+            dropComponentGhost(g, p.x, p.y, className, iconSvg, props.theme === "vs-dark");
 
-              if (props.onDrop) {
-                props.onDrop(className, p.x, p.y, iconSvg);
-              }
+            if (props.onDrop) {
+              props.onDrop(className, p.x, p.y, iconSvg);
             }
+          }
+        }}
+      />
+      {isFileDragOver && (
+        <div
+          data-testid="diagram-file-drop-overlay"
+          style={{
+            position: "absolute",
+            inset: 10,
+            zIndex: 45,
+            pointerEvents: "none",
+            borderRadius: 10,
+            border: "2px dashed var(--ms-brand, #0891b2)",
+            backgroundColor: props.theme === "vs-dark" ? "rgba(8, 145, 178, 0.10)" : "rgba(8, 145, 178, 0.08)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
           }}
-        />
-        {isFileDragOver && (
+        >
           <div
-            data-testid="diagram-file-drop-overlay"
             style={{
-              position: "absolute",
-              inset: 10,
-              zIndex: 45,
-              pointerEvents: "none",
-              borderRadius: 10,
-              border: "2px dashed var(--ms-brand, #0891b2)",
-              backgroundColor: props.theme === "vs-dark" ? "rgba(8, 145, 178, 0.10)" : "rgba(8, 145, 178, 0.08)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              padding: "8px 14px",
+              borderRadius: 8,
+              fontSize: 13,
+              fontWeight: 600,
+              backgroundColor: props.theme === "vs-dark" ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.94)",
+              color: props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
+              border: "1px solid rgba(8, 145, 178, 0.45)",
+              boxShadow: "0 8px 24px rgba(0, 0, 0, 0.18)",
             }}
           >
-            <div
-              style={{
-                padding: "8px 14px",
-                borderRadius: 8,
-                fontSize: 13,
-                fontWeight: 600,
-                backgroundColor: props.theme === "vs-dark" ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.94)",
-                color: props.theme === "vs-dark" ? "#e2e8f0" : "#0f172a",
-                border: "1px solid rgba(8, 145, 178, 0.45)",
-                boxShadow: "0 8px 24px rgba(0, 0, 0, 0.18)",
-              }}
-            >
-              Drop .mo, .fmu, or model files
-            </div>
+            Drop .mo, .fmu, or model files
           </div>
-        )}
-        {embeddedPortals.map((p) => {
-          const isFocused = focusedPortalId === p.portalId;
-          return (
-            <div
-              key={p.portalId}
-              data-testid={`diagram-embedded-portal-${p.portalId}`}
-              data-portal-kind={p.kind}
-              data-portal-focused={isFocused ? "true" : "false"}
-              onDoubleClick={(e) => {
-                e.stopPropagation();
-                setFocusedPortalId(p.portalId);
-              }}
-              style={{
-                position: "absolute",
-                left: p.cssX,
-                top: p.cssY,
-                width: p.cssWidth,
-                height: p.cssHeight,
-                pointerEvents: "auto",
-                borderRadius: 6,
-                boxSizing: "border-box",
-              }}
-            >
-              {!p.renderLive && p.snapshotDataUrl && !isFocused ? (
-                <div
-                  style={{ position: "relative", width: "100%", height: "100%", borderRadius: 6, overflow: "hidden" }}
+        </div>
+      )}
+      {embeddedPortals.map((p) => {
+        const isFocused = focusedPortalId === p.portalId;
+        return (
+          <div
+            key={p.portalId}
+            data-testid={`diagram-embedded-portal-${p.portalId}`}
+            data-portal-kind={p.kind}
+            data-portal-focused={isFocused ? "true" : "false"}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setFocusedPortalId(p.portalId);
+            }}
+            style={{
+              position: "absolute",
+              left: p.cssX,
+              top: p.cssY,
+              width: p.cssWidth,
+              height: p.cssHeight,
+              pointerEvents: "auto",
+              borderRadius: 6,
+              boxSizing: "border-box",
+            }}
+          >
+            {!p.renderLive && p.snapshotDataUrl && !isFocused ? (
+              <div style={{ position: "relative", width: "100%", height: "100%", borderRadius: 6, overflow: "hidden" }}>
+                <img
+                  src={p.snapshotDataUrl}
+                  alt={`${p.kind.toUpperCase()} portal snapshot`}
+                  draggable={false}
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+                <button
+                  type="button"
+                  data-testid={`diagram-embedded-portal-orbit-${p.portalId}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setFocusedPortalId(p.portalId);
+                  }}
+                  style={{
+                    position: "absolute",
+                    top: 6,
+                    right: 6,
+                    zIndex: 6,
+                    pointerEvents: "auto",
+                    cursor: "pointer",
+                    fontSize: 10,
+                    fontWeight: 600,
+                    color: "#e2e8f0",
+                    background: "rgba(15, 23, 42, 0.88)",
+                    border: "1px solid rgba(56, 189, 248, 0.55)",
+                    borderRadius: 4,
+                    padding: "2px 6px",
+                  }}
                 >
-                  <img
-                    src={p.snapshotDataUrl}
-                    alt={`${p.kind.toUpperCase()} portal snapshot`}
-                    draggable={false}
-                    style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-                  />
-                  <button
-                    type="button"
-                    data-testid={`diagram-embedded-portal-orbit-${p.portalId}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFocusedPortalId(p.portalId);
-                    }}
-                    style={{
-                      position: "absolute",
-                      top: 6,
-                      right: 6,
-                      zIndex: 6,
-                      pointerEvents: "auto",
-                      cursor: "pointer",
-                      fontSize: 10,
-                      fontWeight: 600,
-                      color: "#e2e8f0",
-                      background: "rgba(15, 23, 42, 0.88)",
-                      border: "1px solid rgba(56, 189, 248, 0.55)",
-                      borderRadius: 4,
-                      padding: "2px 6px",
-                    }}
-                  >
-                    Orbit 3D
-                  </button>
-                </div>
-              ) : (
+                  Orbit 3D
+                </button>
+              </div>
+            ) : (
+              <Suspense fallback={null}>
                 <Scissor3DViewport
                   kind={p.kind}
                   artifactUri={p.artifactUri}
@@ -2141,275 +2153,271 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
                     setFocusedPortalId((prev) => (prev === p.portalId ? null : p.portalId));
                   }}
                 />
-              )}
-            </div>
-          );
-        })}
-        {props.showZonotopeOverlay && props.zonotopeWorkbenchState && props.diagramData && (
-          <DiagramZonotopeOverlay
-            diagramData={props.diagramData}
-            hypergraphRecord={props.hypergraphRecord}
-            workbenchState={props.zonotopeWorkbenchState}
-            colorMode={props.theme === "vs-dark" ? "dark" : "light"}
-            viewportTransform={zonotopeViewport}
-            onSelectGroup={props.onSelectZonotopeGroup}
-            onAddOverride={props.onAddZonotopeOverride}
-            onAddConstraint={props.onAddZonotopeConstraint}
-            onToggleFaultGenerator={props.onToggleFaultGenerator}
-          />
-        )}
-        {(() => {
-          const hudTop = Math.max(12, props.fitInsets?.top ?? 12);
-          const hudLeft = Math.max(12, props.fitInsets?.left ?? 12);
-          const hudRight = Math.max(12, props.fitInsets?.right ?? 12);
-          const hudBottom = Math.max(60, (props.fitInsets?.bottom ?? 0) + 4);
-          const hudMaxWidth = `calc(100% - ${hudLeft + hudRight}px)`;
-          const hudCenterLeft = `calc(${hudLeft}px + (100% - ${hudLeft + hudRight}px) / 2)`;
-          return (
-            <>
-              {scrubbedPoint.time != null && (
-                <div
-                  data-testid="diagram-time-scrub-hud"
-                  style={{
-                    position: "absolute",
-                    top: hudTop,
-                    right: hudRight,
-                    maxWidth: hudMaxWidth,
-                    zIndex: 20,
-                    pointerEvents: "none",
-                    display: "flex",
-                    alignItems: "center",
-                    flexWrap: "wrap",
-                    gap: "8px 12px",
-                    padding: "6px 12px",
-                    borderRadius: "999px",
-                    fontSize: "11px",
-                    fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
-                    backgroundColor: "var(--ms-surface-glass)",
-                    color: "var(--fgColor-default, var(--ms-text-1))",
-                    border: "1px solid var(--borderColor-default, var(--ms-border))",
-                    boxShadow: "0 4px 14px rgba(0,0,0,0.22)",
-                    backdropFilter: "blur(8px)",
-                    boxSizing: "border-box",
-                  }}
-                >
-                  <span style={{ fontWeight: 700, color: "var(--fgColor-accent, var(--ms-brand))" }}>
-                    t = {scrubbedPoint.time.toFixed(3)}s
-                  </span>
-                  {scrubbedPoint.values &&
-                    Object.entries(scrubbedPoint.values)
-                      .slice(0, 4)
-                      .map(([varName, val]) => (
-                        <span key={varName} style={{ display: "inline-flex", gap: 4 }}>
-                          <span style={{ opacity: 0.75 }}>{varName}:</span>
-                          <span style={{ fontWeight: 600, color: "var(--ms-status-pass-fg, #34d399)" }}>
-                            {typeof val === "number" && Number.isFinite(val) ? val.toFixed(3) : String(val)}
-                          </span>
-                        </span>
-                      ))}
-                  <button
-                    type="button"
-                    data-testid="diagram-pin-plot-btn"
-                    title="Pin live Canvas2D plot widget onto the schematic"
-                    onClick={handlePinScrubbedPlot}
-                    style={{
-                      pointerEvents: "auto",
-                      cursor: "pointer",
-                      fontSize: "10px",
-                      fontWeight: 600,
-                      lineHeight: 1.2,
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
-                      backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
-                      color: "var(--fgColor-accent, #38bdf8)",
-                    }}
-                  >
-                    + Pin Plot
-                  </button>
-                </div>
-              )}
-              {simPlayback && (
-                <div
-                  data-testid="diagram-sim-transport"
-                  style={{
-                    position: "absolute",
-                    bottom: hudBottom,
-                    left: hudCenterLeft,
-                    transform: "translateX(-50%)",
-                    zIndex: 25,
-                    pointerEvents: "auto",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    flexWrap: "wrap",
-                    gap: 10,
-                    padding: "6px 12px",
-                    borderRadius: "999px",
-                    fontSize: "11px",
-                    fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
-                    backgroundColor: "var(--ms-surface-glass, rgba(15, 23, 42, 0.88))",
-                    color: "var(--fgColor-default, var(--ms-text-1, #e2e8f0))",
-                    border: "1px solid var(--borderColor-default, var(--ms-border, rgba(148, 163, 184, 0.25)))",
-                    boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
-                    backdropFilter: "blur(10px)",
-                    maxWidth: hudMaxWidth,
-                    boxSizing: "border-box",
-                  }}
-                >
-                  <button
-                    type="button"
-                    data-testid="diagram-sim-play-toggle"
-                    aria-label={simPlayback.isPlaying ? "Pause simulation" : "Play simulation"}
-                    title={simPlayback.isPlaying ? "Pause simulation playback" : "Play simulation playback"}
-                    onClick={() => {
-                      if (simPlayback.isPlaying) {
-                        pauseSimulation();
-                      } else {
-                        playSimulation();
-                      }
-                    }}
-                    style={{
-                      cursor: "pointer",
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 4,
-                      minWidth: 58,
-                      padding: "3px 9px",
-                      borderRadius: "999px",
-                      fontSize: "10px",
-                      fontWeight: 700,
-                      lineHeight: 1.2,
-                      border: "1px solid rgba(56, 189, 248, 0.55)",
-                      backgroundColor: simPlayback.isPlaying ? "rgba(56, 189, 248, 0.24)" : "rgba(56, 189, 248, 0.14)",
-                      color: "var(--fgColor-accent, #38bdf8)",
-                    }}
-                  >
-                    {simPlayback.isPlaying ? "Pause" : "Play"}
-                  </button>
-                  <input
-                    type="range"
-                    data-testid="diagram-sim-slider"
-                    aria-label="Simulation time"
-                    min={simPlayback.start}
-                    max={simPlayback.end > simPlayback.start ? simPlayback.end : simPlayback.start + 1}
-                    step={Math.max(1e-6, (simPlayback.end - simPlayback.start) / 500 || 0.01)}
-                    value={simPlayback.current}
-                    onChange={(e) => {
-                      seekSimulation(Number(e.target.value));
-                    }}
-                    style={{
-                      width: 150,
-                      accentColor: "#38bdf8",
-                      cursor: "pointer",
-                    }}
-                  />
-                  <span
-                    data-testid="diagram-sim-time"
-                    style={{
-                      fontWeight: 600,
-                      whiteSpace: "nowrap",
-                      color: "var(--fgColor-accent, var(--ms-brand, #38bdf8))",
-                    }}
-                  >
-                    t = {simPlayback.current.toFixed(3)}s / {simPlayback.end.toFixed(2)}s
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="diagram-sim-pin-plot-btn"
-                    title="Pin live Float64Array plot widget onto the schematic"
-                    onClick={handlePinScrubbedPlot}
-                    style={{
-                      cursor: "pointer",
-                      fontSize: "10px",
-                      fontWeight: 600,
-                      lineHeight: 1.2,
-                      padding: "2px 8px",
-                      borderRadius: "999px",
-                      whiteSpace: "nowrap",
-                      border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
-                      backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
-                      color: "var(--fgColor-accent, #38bdf8)",
-                    }}
-                  >
-                    + Pin Plot
-                  </button>
-                </div>
-              )}
-            </>
-          );
-        })()}
-        {props.isLoading &&
-          (() => {
-            const g = getGraphFor(containerRef.current) as {
-              scale?: () => { sx: number; sy: number };
-              translate?: () => { tx: number; ty: number };
-            } | null;
-            const cs = props.diagramData?.coordinateSystem;
-            const ox = cs?.axesStyle?.origin?.[0] ?? 0;
-            const oy = cs?.axesStyle?.origin?.[1] ?? 0;
-            let originScreenPos: { x: number; y: number } | null = null;
-            if (
-              g &&
-              hasFittedViewportRef.current &&
-              typeof g.scale === "function" &&
-              typeof g.translate === "function"
-            ) {
-              const s = g.scale();
-              const t = g.translate();
-              if (s && t && typeof s.sx === "number" && typeof t.tx === "number") {
-                originScreenPos = { x: ox * s.sx + t.tx, y: oy * s.sy + t.ty };
-              }
-            }
-            return (
+              </Suspense>
+            )}
+          </div>
+        );
+      })}
+      {props.showZonotopeOverlay && props.zonotopeWorkbenchState && props.diagramData && (
+        <DiagramZonotopeOverlay
+          diagramData={props.diagramData}
+          hypergraphRecord={props.hypergraphRecord}
+          workbenchState={props.zonotopeWorkbenchState}
+          colorMode={props.theme === "vs-dark" ? "dark" : "light"}
+          viewportTransform={zonotopeViewport}
+          onSelectGroup={props.onSelectZonotopeGroup}
+          onAddOverride={props.onAddZonotopeOverride}
+          onAddConstraint={props.onAddZonotopeConstraint}
+          onToggleFaultGenerator={props.onToggleFaultGenerator}
+        />
+      )}
+      {(() => {
+        const hudTop = Math.max(12, props.fitInsets?.top ?? 12);
+        const hudLeft = Math.max(12, props.fitInsets?.left ?? 12);
+        const hudRight = Math.max(12, props.fitInsets?.right ?? 12);
+        const hudBottom = Math.max(60, (props.fitInsets?.bottom ?? 0) + 4);
+        const hudMaxWidth = `calc(100% - ${hudLeft + hudRight}px)`;
+        const hudCenterLeft = `calc(${hudLeft}px + (100% - ${hudLeft + hudRight}px) / 2)`;
+        return (
+          <>
+            {scrubbedPoint.time != null && (
               <div
+                data-testid="diagram-time-scrub-hud"
                 style={{
                   position: "absolute",
-                  inset: 0,
+                  top: hudTop,
+                  right: hudRight,
+                  maxWidth: hudMaxWidth,
+                  zIndex: 20,
+                  pointerEvents: "none",
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px 12px",
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  fontSize: "11px",
+                  fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
+                  backgroundColor: "var(--ms-surface-glass)",
+                  color: "var(--fgColor-default, var(--ms-text-1))",
+                  border: "1px solid var(--borderColor-default, var(--ms-border))",
+                  boxShadow: "0 4px 14px rgba(0,0,0,0.22)",
+                  backdropFilter: "blur(8px)",
+                  boxSizing: "border-box",
+                }}
+              >
+                <span style={{ fontWeight: 700, color: "var(--fgColor-accent, var(--ms-brand))" }}>
+                  t = {scrubbedPoint.time.toFixed(3)}s
+                </span>
+                {scrubbedPoint.values &&
+                  Object.entries(scrubbedPoint.values)
+                    .slice(0, 4)
+                    .map(([varName, val]) => (
+                      <span key={varName} style={{ display: "inline-flex", gap: 4 }}>
+                        <span style={{ opacity: 0.75 }}>{varName}:</span>
+                        <span style={{ fontWeight: 600, color: "var(--ms-status-pass-fg, #34d399)" }}>
+                          {typeof val === "number" && Number.isFinite(val) ? val.toFixed(3) : String(val)}
+                        </span>
+                      </span>
+                    ))}
+                <button
+                  type="button"
+                  data-testid="diagram-pin-plot-btn"
+                  title="Pin live Canvas2D plot widget onto the schematic"
+                  onClick={handlePinScrubbedPlot}
+                  style={{
+                    pointerEvents: "auto",
+                    cursor: "pointer",
+                    fontSize: "10px",
+                    fontWeight: 600,
+                    lineHeight: 1.2,
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
+                    backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
+                    color: "var(--fgColor-accent, #38bdf8)",
+                  }}
+                >
+                  + Pin Plot
+                </button>
+              </div>
+            )}
+            {simPlayback && (
+              <div
+                data-testid="diagram-sim-transport"
+                style={{
+                  position: "absolute",
+                  bottom: hudBottom,
+                  left: hudCenterLeft,
+                  transform: "translateX(-50%)",
+                  zIndex: 25,
+                  pointerEvents: "auto",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  paddingTop: originScreenPos ? 0 : (props.fitInsets?.top ?? 0),
-                  paddingRight: originScreenPos ? 0 : (props.fitInsets?.right ?? 0),
-                  paddingBottom: originScreenPos ? 0 : (props.fitInsets?.bottom ?? 0),
-                  paddingLeft: originScreenPos ? 0 : (props.fitInsets?.left ?? 0),
+                  flexWrap: "wrap",
+                  gap: 10,
+                  padding: "6px 12px",
+                  borderRadius: "999px",
+                  fontSize: "11px",
+                  fontFamily: "'SF Mono', 'Cascadia Code', 'Fira Code', monospace",
+                  backgroundColor: "var(--ms-surface-glass, rgba(15, 23, 42, 0.88))",
+                  color: "var(--fgColor-default, var(--ms-text-1, #e2e8f0))",
+                  border: "1px solid var(--borderColor-default, var(--ms-border, rgba(148, 163, 184, 0.25)))",
+                  boxShadow: "0 8px 24px rgba(0, 0, 0, 0.28)",
+                  backdropFilter: "blur(10px)",
+                  maxWidth: hudMaxWidth,
                   boxSizing: "border-box",
-                  backgroundColor: props.theme === "vs-dark" ? "rgba(18, 18, 20, 0.72)" : "rgba(248, 250, 252, 0.72)",
-                  zIndex: 1000,
-                  pointerEvents: "none",
                 }}
               >
-                <div
-                  style={
-                    originScreenPos
-                      ? {
-                          position: "absolute",
-                          left: originScreenPos.x,
-                          top: originScreenPos.y,
-                          transform: "translate(-50%, -50%)",
-                        }
-                      : undefined
-                  }
+                <button
+                  type="button"
+                  data-testid="diagram-sim-play-toggle"
+                  aria-label={simPlayback.isPlaying ? "Pause simulation" : "Play simulation"}
+                  title={simPlayback.isPlaying ? "Pause simulation playback" : "Play simulation playback"}
+                  onClick={() => {
+                    if (simPlayback.isPlaying) {
+                      pauseSimulation();
+                    } else {
+                      playSimulation();
+                    }
+                  }}
+                  style={{
+                    cursor: "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 4,
+                    minWidth: 58,
+                    padding: "3px 9px",
+                    borderRadius: "999px",
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    lineHeight: 1.2,
+                    border: "1px solid rgba(56, 189, 248, 0.55)",
+                    backgroundColor: simPlayback.isPlaying ? "rgba(56, 189, 248, 0.24)" : "rgba(56, 189, 248, 0.14)",
+                    color: "var(--fgColor-accent, #38bdf8)",
+                  }}
                 >
-                  <div
-                    className="diagram-loading-spinner"
-                    role="status"
-                    aria-label="Loading diagram"
-                    style={{
-                      width: 36,
-                      height: 36,
-                      border: `3px solid ${props.theme === "vs-dark" ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)"}`,
-                      borderTopColor: props.theme === "vs-dark" ? "#ccc" : "#333",
-                      borderRadius: "50%",
-                      animation: "diagram-spin 0.7s linear infinite",
-                    }}
-                  />
-                </div>
+                  {simPlayback.isPlaying ? "Pause" : "Play"}
+                </button>
+                <input
+                  type="range"
+                  data-testid="diagram-sim-slider"
+                  aria-label="Simulation time"
+                  min={simPlayback.start}
+                  max={simPlayback.end > simPlayback.start ? simPlayback.end : simPlayback.start + 1}
+                  step={Math.max(1e-6, (simPlayback.end - simPlayback.start) / 500 || 0.01)}
+                  value={simPlayback.current}
+                  onChange={(e) => {
+                    seekSimulation(Number(e.target.value));
+                  }}
+                  style={{
+                    width: 150,
+                    accentColor: "#38bdf8",
+                    cursor: "pointer",
+                  }}
+                />
+                <span
+                  data-testid="diagram-sim-time"
+                  style={{
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                    color: "var(--fgColor-accent, var(--ms-brand, #38bdf8))",
+                  }}
+                >
+                  t = {simPlayback.current.toFixed(3)}s / {simPlayback.end.toFixed(2)}s
+                </span>
+                <button
+                  type="button"
+                  data-testid="diagram-sim-pin-plot-btn"
+                  title="Pin live Float64Array plot widget onto the schematic"
+                  onClick={handlePinScrubbedPlot}
+                  style={{
+                    cursor: "pointer",
+                    fontSize: "10px",
+                    fontWeight: 600,
+                    lineHeight: 1.2,
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    whiteSpace: "nowrap",
+                    border: "1px solid var(--borderColor-accent-muted, rgba(56, 189, 248, 0.45))",
+                    backgroundColor: "var(--bgColor-accent-muted, rgba(56, 189, 248, 0.14))",
+                    color: "var(--fgColor-accent, #38bdf8)",
+                  }}
+                >
+                  + Pin Plot
+                </button>
               </div>
-            );
-          })()}
-        <style>{`
+            )}
+          </>
+        );
+      })()}
+      {props.isLoading &&
+        (() => {
+          const g = getGraphFor(containerRef.current) as {
+            scale?: () => { sx: number; sy: number };
+            translate?: () => { tx: number; ty: number };
+          } | null;
+          const cs = props.diagramData?.coordinateSystem;
+          const ox = cs?.axesStyle?.origin?.[0] ?? 0;
+          const oy = cs?.axesStyle?.origin?.[1] ?? 0;
+          let originScreenPos: { x: number; y: number } | null = null;
+          if (g && hasFittedViewportRef.current && typeof g.scale === "function" && typeof g.translate === "function") {
+            const s = g.scale();
+            const t = g.translate();
+            if (s && t && typeof s.sx === "number" && typeof t.tx === "number") {
+              originScreenPos = { x: ox * s.sx + t.tx, y: oy * s.sy + t.ty };
+            }
+          }
+          return (
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                paddingTop: originScreenPos ? 0 : (props.fitInsets?.top ?? 0),
+                paddingRight: originScreenPos ? 0 : (props.fitInsets?.right ?? 0),
+                paddingBottom: originScreenPos ? 0 : (props.fitInsets?.bottom ?? 0),
+                paddingLeft: originScreenPos ? 0 : (props.fitInsets?.left ?? 0),
+                boxSizing: "border-box",
+                backgroundColor: props.theme === "vs-dark" ? "rgba(18, 18, 20, 0.72)" : "rgba(248, 250, 252, 0.72)",
+                zIndex: 1000,
+                pointerEvents: "none",
+              }}
+            >
+              <div
+                style={
+                  originScreenPos
+                    ? {
+                        position: "absolute",
+                        left: originScreenPos.x,
+                        top: originScreenPos.y,
+                        transform: "translate(-50%, -50%)",
+                      }
+                    : undefined
+                }
+              >
+                <div
+                  className="diagram-loading-spinner"
+                  role="status"
+                  aria-label="Loading diagram"
+                  style={{
+                    width: 36,
+                    height: 36,
+                    border: `3px solid ${props.theme === "vs-dark" ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.1)"}`,
+                    borderTopColor: props.theme === "vs-dark" ? "#ccc" : "#333",
+                    borderRadius: "50%",
+                    animation: "diagram-spin 0.7s linear infinite",
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })()}
+      <style>{`
           @keyframes diagram-spin { to { transform: rotate(360deg); } }
           @media (prefers-reduced-motion: reduce) {
             .diagram-loading-spinner {
@@ -2417,8 +2425,17 @@ const DiagramEditor = forwardRef<DiagramEditorHandle, DiagramEditorProps>((props
             }
           }
         `}</style>
-      </div>
-    </SharedScissor3DHost>
+    </div>
+  );
+
+  if (embeddedPortals.length === 0) {
+    return diagramCanvas;
+  }
+
+  return (
+    <Suspense fallback={diagramCanvas}>
+      <SharedScissor3DHost>{diagramCanvas}</SharedScissor3DHost>
+    </Suspense>
   );
 });
 

@@ -57,11 +57,11 @@ export const SearchInputWrapper = styled.div`
 
   &:focus-within {
     background: color-mix(in srgb, var(--color-bg-primary) 90%, var(--color-search-bg));
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
     box-shadow: var(--ms-focus-ring);
 
     > svg {
-      color: var(--ms-brand);
+      color: var(--color-text-primary);
     }
   }
 

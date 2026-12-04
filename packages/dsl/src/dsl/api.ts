@@ -3,8 +3,14 @@
 import { generateJavaScriptWrapper } from "../bindings/javascript/index.js";
 import { compileMcpConfig, type McpManifest } from "../codegen/compile_mcp.js";
 import { emitAssemblyScriptCodec, emitTypeScriptCodecBindings } from "../codegen/emitters/codec-emitter.js";
-import type { GeneratedFile } from "../codegen/parser.js";
-import { generateParser, generateParserTables } from "../codegen/parser.js";
+import type { CollectedParserTables, GeneratedFile } from "../codegen/parser/index.js";
+import {
+  extractLexerTableData,
+  generateParser,
+  generateParserTables,
+  serializeLanguageTablesBlob,
+} from "../codegen/parser/index.js";
+import { planTGGRules, serializeTGGPlanToBytecode } from "../codegen/rewriting/compile_tgg.js";
 import { generateTextMate } from "../codegen/textmate.js";
 import { type TranspileSubsetDiagnostic, validateLanguageQueries } from "../codegen/transpiler/transpiler.js";
 import type { GrammarConflictDiagnostic } from "./automata.js";
@@ -49,6 +55,10 @@ export interface BuildOptions {
   patchStaticTables?: boolean | undefined;
   /** Runtime subsystem profile: `"full"` (default, includes DAE/solvers/TGG/ontology) or `"parser"` (lightweight parser+LSP+lints only). */
   runtimeProfile?: "full" | "parser" | undefined;
+  /** Emit a self-contained `"MSTB"` `.tables.bin` blob (`BuildResult.tablesBlob`) for `modelscript-core.wasm`. */
+  emitTablesBlob?: boolean | undefined;
+  /** Skip emitting AssemblyScript source files and generate only `tablesBlob` + JS bindings + TextMate/Monarch assets. */
+  tablesOnly?: boolean | undefined;
 }
 
 /**
@@ -100,6 +110,8 @@ export interface BuildResult {
   binaryCodecs?: GeneratedBinaryCodec[] | undefined;
   /** Concatenated little-endian binary blob for static parse tables when `BuildOptions.patchStaticTables` is enabled. */
   staticTablesBlob?: Uint8Array | undefined;
+  /** Self-contained `"MSTB"` binary blob (`parser.tables.bin`) containing GLR, lexer, and TGG tables for `modelscript-core.wasm`. */
+  tablesBlob?: Uint8Array | undefined;
 }
 
 /**
@@ -130,7 +142,9 @@ export function buildParser(languageDef: LanguageOptions, options?: BuildOptions
     statesCount: result.table.actionTable.size,
   };
 
+  const wantTablesBlob = Boolean(options?.emitTablesBlob || options?.tablesOnly);
   const staticTablesOut: { blob?: Uint8Array | undefined } = {};
+  const collectedTablesOut: { data?: CollectedParserTables | undefined } = {};
   const assemblyScriptFiles = generateParserTables(
     languageDef,
     result.grammar,
@@ -140,11 +154,26 @@ export function buildParser(languageDef: LanguageOptions, options?: BuildOptions
     {
       patchStaticTables: Boolean(options?.patchStaticTables),
       staticTablesOut,
+      ...(wantTablesBlob ? { collectedTablesOut } : {}),
+      ...(options?.tablesOnly ? { tablesOnly: true } : {}),
       ...(options?.runtimeProfile ? { runtimeProfile: options.runtimeProfile } : {}),
     },
   );
 
-  const javascriptWrapper = generateJavaScriptWrapper(languageDef, result.grammar);
+  let tablesBlob: Uint8Array | undefined;
+  if (wantTablesBlob && collectedTablesOut.data) {
+    const lexerData = extractLexerTableData(languageDef, result.grammar);
+    let tggBytecode;
+    if (languageDef.polyglot) {
+      const tggPlan = planTGGRules(languageDef.polyglot, { syntaxTypes: result.grammar.symToInt });
+      tggBytecode = serializeTGGPlanToBytecode(tggPlan);
+    }
+    tablesBlob = serializeLanguageTablesBlob(collectedTablesOut.data, lexerData, tggBytecode);
+  }
+
+  const javascriptWrapper = generateJavaScriptWrapper(languageDef, result.grammar, {
+    defaultArtifact: options?.tablesOnly ? "parser.tables.bin" : "parser.wasm",
+  });
 
   const textMateContent = generateTextMate(languageDef);
   assemblyScriptFiles.push({ filename: "tmLanguage.json", content: textMateContent.tm });
@@ -196,5 +225,6 @@ export function buildParser(languageDef: LanguageOptions, options?: BuildOptions
     mcpManifest,
     binaryCodecs,
     ...(staticTablesOut.blob ? { staticTablesBlob: staticTablesOut.blob } : {}),
+    ...(tablesBlob ? { tablesBlob } : {}),
   };
 }

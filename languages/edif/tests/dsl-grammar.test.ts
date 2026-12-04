@@ -59,7 +59,11 @@ describe("@modelscript/edif DSL Grammar & WASM Parser Suite", () => {
   });
 
   it("produces dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts", () => {
-    assert.ok(fs.existsSync(path.join(pkgRoot, "dist", "parser.wasm")), "dist/parser.wasm must exist");
+    assert.ok(
+      fs.existsSync(path.join(pkgRoot, "dist", "parser.tables.bin")) ||
+        fs.existsSync(path.join(pkgRoot, "dist", "parser.wasm")),
+      "dist/parser.wasm must exist",
+    );
     assert.ok(fs.existsSync(path.join(pkgRoot, "src-gen", "bindings.js")), "src-gen/bindings.js must exist");
     assert.ok(fs.existsSync(path.join(pkgRoot, "src-gen", "bindings.d.ts")), "src-gen/bindings.d.ts must exist");
   });

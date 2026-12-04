@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/gaussian`
 
 ModelScript **Beta**-tier language package for **Gaussian Input** (`.gjf` / `.com`) and **Internal Z-Matrix** quantum chemistry specifications (1970–present).

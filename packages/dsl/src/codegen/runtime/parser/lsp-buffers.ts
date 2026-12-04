@@ -40,6 +40,9 @@ export function setLastParsedAstRoot(root: u32): void {
 export let globalEnclosingClassRoot: u32 = 0;
 export let globalEnclosingClassNode: u32 = 0;
 export let currentLintNode: u32 = 0;
+export function lsp_setCurrentLintNode(node: u32): void {
+  currentLintNode = node;
+}
 
 export let t_nodeOffsetMap: UnmanagedMap64 = changetype<UnmanagedMap64>(0);
 export let t_nodeOffsetMapAstRoot: u32 = 0;

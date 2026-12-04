@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/cea`
 
 NASA **CEA** (_Chemical Equilibrium with Applications_, Gordon & McBride / NASA RP-1311) language frontend, WebAssembly GLR parser, Gibbs free-energy minimization solver, 1D isentropic rocket nozzle & CJ detonation analyzer, linear-memory DAE lowering, cleanroom NASA-7/NASA-9 standard library, and polyglot projections for ModelScript.

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/modflow
 
 **Maturity:** Alpha · **Extensions:** `.dis`, `.dis6`, `.npf`, `.npf6`, `.wel`, … (11 extensions) · **Docs:** [modelscript.org/languages/modflow](https://modelscript.org/languages/modflow)

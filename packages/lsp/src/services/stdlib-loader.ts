@@ -12,14 +12,15 @@ import {
 } from "@modelscript/runtime/wasm_cache_store.js";
 import type { Connection, TextDocuments } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
-import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry, type WasmParserInstance } from "../registry/LanguageRegistry.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/lazy-clusters.js";
 import { mountedLibraryMetadata, normalizeLibraryName } from "../utils/hierarchy-utils.js";
 import {
   BrowserFileSystem,
   fetchWithTimeout,
   getRemoteLspCdnUrls,
   hasAssetHashManifest,
+  isLocalOriginUrl,
   loadAssetHashes,
   readCachedStdlibZip,
   verifySha256,
@@ -53,6 +54,7 @@ export interface SyntaxTableEntry {
 export interface WasmManifestEntry {
   id: string;
   wasm?: string | undefined;
+  tables?: string | undefined;
   displayName?: string | undefined;
   fileExtensions?: string[] | undefined;
   extensions?: string[] | undefined;
@@ -85,18 +87,43 @@ export interface ValidationServiceRefLike {
 }
 
 export const DEFAULT_WASM_MANIFEST: WasmManifestEntry[] = [
-  { id: "modelica", wasm: "modelica.wasm", displayName: "Modelica", fileExtensions: [".mo"] },
+  {
+    id: "modelica",
+    wasm: "modelscript-core.wasm",
+    tables: "modelica.tables.bin",
+    displayName: "Modelica",
+    fileExtensions: [".mo"],
+  },
   {
     id: "sysml2",
-    wasm: "sysml2.wasm",
+    wasm: "modelscript-core.wasm",
+    tables: "sysml2.tables.bin",
     displayName: "SysML v2",
     fileExtensions: [".sysml", ".sysml2", ".kerml"],
   },
-  { id: "step", wasm: "step.wasm", displayName: "Step", fileExtensions: [".step"] },
-  { id: "owl2", wasm: "owl2.wasm", displayName: "Owl2", fileExtensions: [".owl", ".owl2", ".ofn", ".ttl"] },
-  { id: "csv", wasm: "csv.wasm", displayName: "Csv", fileExtensions: [".csv"] },
-  { id: "las", wasm: "las.wasm", displayName: "Las", fileExtensions: [".las"] },
-  { id: "scad", wasm: "scad.wasm", displayName: "Scad", fileExtensions: [".scad"] },
+  {
+    id: "step",
+    wasm: "modelscript-core.wasm",
+    tables: "step.tables.bin",
+    displayName: "Step",
+    fileExtensions: [".step"],
+  },
+  {
+    id: "owl2",
+    wasm: "modelscript-core.wasm",
+    tables: "owl2.tables.bin",
+    displayName: "Owl2",
+    fileExtensions: [".owl", ".owl2", ".ofn", ".ttl"],
+  },
+  { id: "csv", wasm: "modelscript-core.wasm", tables: "csv.tables.bin", displayName: "Csv", fileExtensions: [".csv"] },
+  { id: "las", wasm: "modelscript-core.wasm", tables: "las.tables.bin", displayName: "Las", fileExtensions: [".las"] },
+  {
+    id: "scad",
+    wasm: "modelscript-core.wasm",
+    tables: "scad.tables.bin",
+    displayName: "Scad",
+    fileExtensions: [".scad"],
+  },
 ];
 
 export interface StdlibLoaderHost {
@@ -277,17 +304,56 @@ export async function loadSingleWasmEntryImpl(host: StdlibLoaderHost, entry: Was
     try {
       let result: Awaited<ReturnType<typeof createWasmParser>> | null = null;
       let lastError: unknown = null;
-      for (const candUrl of uniqueCandidates) {
+
+      if (entry.tables && serverDistBase) {
         try {
-          result = await createWasmParser(candUrl, { syntaxNames, fieldNames });
-          if (result) break;
+          const coreUrl = `${serverDistBase}/modelscript-core.wasm`;
+          const tablesUrl = `${serverDistBase}/${entry.tables}`;
+          result = await createWasmParser(coreUrl, { tablesBlob: tablesUrl, syntaxNames, fieldNames });
         } catch (err) {
           lastError = err;
         }
       }
 
+      if (!result && isNode) {
+        try {
+          const modName = "node" + ":module";
+          const { createRequire } = await import(/* @vite-ignore */ modName);
+          const req = createRequire(import.meta.url);
+          const coreWasmPath = req.resolve("@modelscript/dsl/modelscript-core.wasm");
+          for (const pkgSuffix of ["parser.tables.bin", "dist/parser.tables.bin"]) {
+            try {
+              const tablesPath = req.resolve(`@modelscript/${entry.id}/${pkgSuffix}`);
+              result = await createWasmParser(coreWasmPath, { tablesBlob: tablesPath, syntaxNames, fieldNames });
+              if (result) break;
+            } catch {
+              /* try next tablesBlob candidate */
+            }
+          }
+        } catch {
+          /* fall through to URL candidates */
+        }
+      }
+
+      if (!result) {
+        for (const candUrl of uniqueCandidates) {
+          try {
+            result = await createWasmParser(candUrl, { syntaxNames, fieldNames });
+            if (result) break;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+      }
+
       // Lazy-download niche WASM parsers from Cloudflare-cached modelscript.org CDN when not bundled locally
-      if (!result && !host.isDisableRemoteLookups?.() && typeof fetch === "function") {
+      // Skip remote CDN fallback on localhost dev servers to avoid cross-origin CORS blocks.
+      if (
+        !result &&
+        !host.isDisableRemoteLookups?.() &&
+        !isLocalOriginUrl(serverDistBase || "") &&
+        typeof fetch === "function"
+      ) {
         const assetManifest = await loadAssetHashes(serverDistBase || "");
         const failClosed = hasAssetHashManifest(assetManifest);
         const wasmRel = entry.wasm || `${entry.id}.wasm`;

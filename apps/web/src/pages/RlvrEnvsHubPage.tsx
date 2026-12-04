@@ -581,8 +581,8 @@ const SearchInput = styled.input`
   font-size: 13px;
   outline: none;
   &:focus {
-    border-color: var(--ms-brand);
-    box-shadow: 0 0 0 2px var(--ms-brand-soft);
+    border-color: var(--ms-focus-border);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 
@@ -926,7 +926,7 @@ const EvalInlineInput = styled.input`
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   outline: none;
   &:focus {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
   }
 `;
 
@@ -945,7 +945,7 @@ const EvalCodeArea = styled.textarea`
   box-sizing: border-box;
   outline: none;
   &:focus {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
   }
 `;
 
@@ -1098,8 +1098,8 @@ const SelectControl = styled.select`
   font-weight: 600;
   outline: none;
   &:focus {
-    border-color: var(--ms-brand);
-    box-shadow: 0 0 0 2px var(--ms-brand-soft);
+    border-color: var(--ms-focus-border);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 

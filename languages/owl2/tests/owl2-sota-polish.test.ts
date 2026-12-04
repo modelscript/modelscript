@@ -197,8 +197,10 @@ describe("OWL 2 Diagram Backend drillDown", () => {
 
 describe("OWL 2 Reasoner Enhancements (HasKey, DataComplementOf, String Facets, Configurable Bounds)", () => {
   it("lowers HasKey and DataComplementOf from native WASM CST", async () => {
-    assert.ok(fs.existsSync(wasmPath), "parser.wasm should exist");
-    const { parser } = await createWasmParser(wasmPath);
+    const tablesPath = wasmPath.replace(/\.wasm$/, ".tables.bin");
+    const artifactPath = fs.existsSync(tablesPath) ? tablesPath : wasmPath;
+    assert.ok(fs.existsSync(artifactPath), "parser.tables.bin or parser.wasm should exist");
+    const { parser } = await createWasmParser(artifactPath);
     const source = `
       Prefix(:=<http://example.org/ont#>)
       Prefix(xsd:=<http://www.w3.org/2001/XMLSchema#>)

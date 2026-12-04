@@ -185,6 +185,7 @@ const VIRTUAL_LANGUAGE_UI_ID = "virtual:modelscript-language-ui";
 const VIRTUAL_LANGUAGE_UI_RESOLVED = `\0${VIRTUAL_LANGUAGE_UI_ID}`;
 
 function createVirtualHarnessPlugin(): Plugin {
+  const coreWasmPath = path.resolve(REPO_ROOT, "packages/dsl/dist/modelscript-core.wasm");
   const runtimeWasmPath = path.resolve(REPO_ROOT, "packages/runtime/build/release.wasm");
   const lspWorkerPath = path.resolve(REPO_ROOT, "packages/lsp/dist/browser/browserServerMain.js");
   const entrySource = buildVirtualEntrySource();
@@ -223,6 +224,15 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
       server.middlewares.use((req, res, next) => {
         const reqPath = (req.url ?? "").split("?")[0] ?? "";
 
+        if (reqPath === "/lsp/server/dist/modelscript-core.wasm") {
+          const resolved = fs.existsSync(coreWasmPath) ? coreWasmPath : runtimeWasmPath;
+          if (fs.existsSync(resolved)) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/wasm");
+            fs.createReadStream(resolved).pipe(res);
+            return;
+          }
+        }
         if (reqPath === "/lsp/server/dist/release.wasm" && fs.existsSync(runtimeWasmPath)) {
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/wasm");
@@ -237,9 +247,9 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
         }
         if (reqPath === "/lsp/server/dist/languages-manifest.json") {
           const manifest = [
-            { id: "modelica", extensions: [".mo"], wasm: "modelica.wasm" },
-            { id: "scad", extensions: [".scad"], wasm: "scad.wasm" },
-            { id: "step", extensions: [".step", ".stp"], wasm: "step.wasm" },
+            { id: "modelica", extensions: [".mo"], tables: "modelica.tables.bin" },
+            { id: "scad", extensions: [".scad"], tables: "scad.tables.bin" },
+            { id: "step", extensions: [".step", ".stp"], tables: "step.tables.bin" },
           ];
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -263,6 +273,21 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/wasm");
           fs.createReadStream(mappedWasm).pipe(res);
+          return;
+        }
+        if (reqPath.startsWith("/lsp/server/dist/") && reqPath.endsWith(".tables.bin")) {
+          const lang = reqPath.slice("/lsp/server/dist/".length, -".tables.bin".length);
+          if (/^[a-z0-9-]+$/i.test(lang)) {
+            const distTables = path.resolve(REPO_ROOT, "languages", lang, "dist/parser.tables.bin");
+            if (fs.existsSync(distTables)) {
+              res.statusCode = 200;
+              res.setHeader("Content-Type", "application/octet-stream");
+              fs.createReadStream(distTables).pipe(res);
+              return;
+            }
+          }
+          res.statusCode = 404;
+          res.end("Tables blob asset not found");
           return;
         }
         if (reqPath.startsWith("/lsp/server/dist/") && reqPath.endsWith(".wasm")) {

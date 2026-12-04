@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useNetworkOrigin } from "../util/network";
+import MsSelect from "./MsSelect.vue";
 
 interface TurnstileApi {
   render: (
@@ -284,14 +285,15 @@ async function handleSubmit(): Promise<void> {
             :disabled="submitting"
           />
           <label class="ms-sr-only" for="ms-inline-discipline">Primary domain</label>
-          <select
-            id="ms-inline-discipline"
-            v-model="discipline"
-            class="ms-select"
-            :disabled="submitting"
-          >
-            <option v-for="d in disciplines" :key="d" :value="d">{{ d }}</option>
-          </select>
+          <div class="ms-select-inline">
+            <MsSelect
+              id="ms-inline-discipline"
+              v-model="discipline"
+              :options="disciplines"
+              aria-label="Primary domain"
+              :disabled="submitting"
+            />
+          </div>
           <button type="submit" class="ms-submit" :disabled="submitting">
             {{ submitting ? "Sending…" : submitLabel }}
           </button>
@@ -342,9 +344,7 @@ async function handleSubmit(): Promise<void> {
           </div>
           <div class="ms-field">
             <label for="ms-wl-plan">Interest / Plan</label>
-            <select id="ms-wl-plan" v-model="plan" class="ms-select" :disabled="submitting">
-              <option v-for="p in plans" :key="p.value" :value="p.value">{{ p.label }}</option>
-            </select>
+            <MsSelect id="ms-wl-plan" v-model="plan" :options="plans" :disabled="submitting" />
           </div>
         </div>
 
@@ -377,9 +377,7 @@ async function handleSubmit(): Promise<void> {
 
         <div class="ms-field">
           <label for="ms-wl-discipline">Primary domain / format</label>
-          <select id="ms-wl-discipline" v-model="discipline" class="ms-select" :disabled="submitting">
-            <option v-for="d in disciplines" :key="d" :value="d">{{ d }}</option>
-          </select>
+          <MsSelect id="ms-wl-discipline" v-model="discipline" :options="disciplines" :disabled="submitting" />
         </div>
 
         <div class="ms-field">
@@ -476,7 +474,7 @@ async function handleSubmit(): Promise<void> {
   min-width: 0;
 }
 
-.ms-waitlist-inline .ms-select {
+.ms-waitlist-inline .ms-select-inline {
   flex: 1 1 190px;
   min-width: 0;
 }
@@ -527,7 +525,8 @@ async function handleSubmit(): Promise<void> {
 .ms-select:focus,
 .ms-textarea:focus {
   outline: none;
-  border-color: var(--vp-c-brand-1);
+  border-color: var(--ms-focus-border);
+  box-shadow: var(--ms-focus-ring);
 }
 
 .ms-select {

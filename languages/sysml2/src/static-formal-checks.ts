@@ -19,19 +19,27 @@ import { HjiLevelSetSolver, Interval, StarSet } from "@modelscript/runtime";
 import { SysML2ErrorCode, type DiagnosticSeverity, type SysML2Diagnostic } from "./errors.js";
 
 function stripSysmlComments(src: string): string {
-  return src.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, "");
+  // Preserve character offsets and line breaks so regex match indices map directly to `src`.
+  return src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (m) => m.replace(/[^\n]/g, " "));
 }
 
 function makeDiag(
   codeDef: { readonly code: number; readonly rule: string; readonly severity: DiagnosticSeverity },
   message: string,
+  startOffset?: number,
+  endOffset?: number,
 ): SysML2Diagnostic {
-  return {
+  const diag: SysML2Diagnostic = {
     code: codeDef.code,
     rule: codeDef.rule,
     severity: codeDef.severity,
     message,
   };
+  if (startOffset !== undefined && endOffset !== undefined && endOffset > startOffset) {
+    diag.startOffset = startOffset;
+    diag.endOffset = endOffset;
+  }
+  return diag;
 }
 
 // ============================================================================
@@ -51,6 +59,8 @@ export function verifySysML2EgraphRequirements(sysmlSource: string): SysML2Diagn
     varName: string;
     op: "<=" | "<" | ">=" | ">" | "==";
     val: number;
+    startOffset: number;
+    endOffset: number;
   }
   const bounds: AtomicBound[] = [];
 
@@ -70,11 +80,14 @@ export function verifySysML2EgraphRequirements(sysmlSource: string): SysML2Diagn
     const cmpRe = /\b([A-Za-z_]\w*)\s*(<=|>=|==|<|>)\s*([-+]?\d+(?:\.\d+)?)/g;
     let cm: RegExpExecArray | null;
     while ((cm = cmpRe.exec(body)) !== null) {
+      const startOffset = start + cm.index;
       bounds.push({
         reqName,
         varName: cm[1]!,
         op: cm[2]! as AtomicBound["op"],
         val: parseFloat(cm[3]!),
+        startOffset,
+        endOffset: startOffset + cm[0].length,
       });
     }
   }
@@ -95,6 +108,8 @@ export function verifySysML2EgraphRequirements(sysmlSource: string): SysML2Diagn
               b.reqName,
               `redundant duplicate constraint '${a.varName} ${a.op} ${a.val}'`,
             ),
+            b.startOffset,
+            b.endOffset,
           ),
         );
         continue;
@@ -140,6 +155,8 @@ export function verifySysML2EgraphRequirements(sysmlSource: string): SysML2Diagn
               b.reqName,
               `direct contradiction on '${a.varName}' (${a.op} ${a.val} vs ${b.op} ${b.val})`,
             ),
+            b.startOffset,
+            b.endOffset,
           ),
         );
       }
@@ -185,6 +202,8 @@ export function verifySysML2Hc4RollupBudgets(sysmlSource: string): SysML2Diagnos
               capKey,
               `subpart sum (${sum.toFixed(2)}) across ${count} parts exceeds budget ceiling (${budget.toFixed(2)})`,
             ),
+            bm.index,
+            bm.index + bm[0].length,
           ),
         );
       }
@@ -202,10 +221,12 @@ export function verifySysML2TarjanCyclicBindings(sysmlSource: string): SysML2Dia
   const clean = stripSysmlComments(sysmlSource);
 
   const adj = new Map<string, Set<string>>();
-  const addEdge = (u: string, v: string) => {
+  const nodeSpan = new Map<string, { startOffset: number; endOffset: number }>();
+  const addEdge = (u: string, v: string, startOffset: number, endOffset: number) => {
     if (!adj.has(u)) adj.set(u, new Set());
     if (!adj.has(v)) adj.set(v, new Set());
     adj.get(u)!.add(v);
+    if (!nodeSpan.has(u)) nodeSpan.set(u, { startOffset, endOffset });
   };
 
   // `bind a = b;` or `bind a = b + 1;`
@@ -218,7 +239,9 @@ export function verifySysML2TarjanCyclicBindings(sysmlSource: string): SysML2Dia
     let im: RegExpExecArray | null;
     while ((im = idRe.exec(rhs)) !== null) {
       const sym = im[1]!;
-      if (sym !== "true" && sym !== "false") addEdge(lhs, sym);
+      if (sym !== "true" && sym !== "false") {
+        addEdge(lhs, sym, bm.index, bm.index + bm[0].length);
+      }
     }
   }
 
@@ -226,7 +249,7 @@ export function verifySysML2TarjanCyclicBindings(sysmlSource: string): SysML2Dia
   const flowRe = /\bflow\b[^;]*?\bfrom\s+([A-Za-z_]\w*)\.[A-Za-z_]\w*\s+to\s+([A-Za-z_]\w*)\.[A-Za-z_]\w*\s*;/g;
   let fm: RegExpExecArray | null;
   while ((fm = flowRe.exec(clean)) !== null) {
-    addEdge(fm[1]!, fm[2]!);
+    addEdge(fm[1]!, fm[2]!, fm.index, fm.index + fm[0].length);
   }
 
   // Tarjan SCC
@@ -259,10 +282,13 @@ export function verifySysML2TarjanCyclicBindings(sysmlSource: string): SysML2Dia
         comp.push(w);
       } while (w !== v);
       if (comp.length > 1 || adj.get(v)?.has(v)) {
+        const span = nodeSpan.get(v) ?? nodeSpan.get(comp[0]!);
         out.push(
           makeDiag(
             SysML2ErrorCode.TARJAN_CYCLIC_BINDING_OR_FLOW_DEADLOCK,
             SysML2ErrorCode.TARJAN_CYCLIC_BINDING_OR_FLOW_DEADLOCK.message(comp.join(" -> ")),
+            span?.startOffset,
+            span?.endOffset,
           ),
         );
       }
@@ -302,6 +328,7 @@ export function verifySysML2ChcActionLoops(sysmlSource: string): SysML2Diagnosti
     const cond = m[1]!.trim();
     const body = m[2]!;
     if (cond === "true" && !/\buntil\b|\bterminate\b|\bbreak\b/.test(body)) {
+      const headerLen = m[0].indexOf("{");
       out.push(
         makeDiag(
           SysML2ErrorCode.CHC_ACTION_LOOP_TERMINATION,
@@ -309,6 +336,8 @@ export function verifySysML2ChcActionLoops(sysmlSource: string): SysML2Diagnosti
             "while true",
             "unconditional while-action has no termination guard or exit transition",
           ),
+          m.index,
+          m.index + (headerLen > 0 ? headerLen : m[0].length),
         ),
       );
     }
@@ -338,6 +367,7 @@ export function verifySysML2DdeCyberPhysicalLatency(sysmlSource: string): SysML2
     if (bwHz > 0 && totalDelay > 0) {
       const phaseLagDeg = 360.0 * bwHz * totalDelay;
       if (phaseLagDeg > 60.0) {
+        const headerLen = m[0].indexOf("{");
         out.push(
           makeDiag(
             SysML2ErrorCode.DDE_CYBERPHYSICAL_LATENCY_INSTABILITY,
@@ -345,6 +375,8 @@ export function verifySysML2DdeCyberPhysicalLatency(sysmlSource: string): SysML2
               name,
               `total latency ${(totalDelay * 1e3).toFixed(2)} ms at ${bwHz} Hz bandwidth induces ${phaseLagDeg.toFixed(1)} deg phase lag (> 60 deg margin)`,
             ),
+            m.index,
+            m.index + (headerLen > 0 ? headerLen : m[0].length),
           ),
         );
       }
@@ -388,6 +420,7 @@ export function verifySysML2HjiAdversarialHazards(sysmlSource: string): SysML2Di
         0.05,
       );
       if (!hji.isSafe || Math.abs(dist * gain) > margin) {
+        const headerLen = m[0].indexOf("{");
         out.push(
           makeDiag(
             SysML2ErrorCode.HJI_ADVERSARIAL_HAZARD_REACHABLE,
@@ -395,6 +428,8 @@ export function verifySysML2HjiAdversarialHazards(sysmlSource: string): SysML2Di
               name,
               `worst-case adversarial deflection ${(dist * gain).toFixed(3)} exceeds safetyMargin=${margin.toFixed(3)} (HJI BRT unsafeFrac=${(hji.unsafeVolumeFraction * 100).toFixed(1)}%)`,
             ),
+            m.index,
+            m.index + (headerLen > 0 ? headerLen : m[0].length),
           ),
         );
       }
@@ -429,6 +464,7 @@ export function verifySysML2StarSetCalcEnvelopes(sysmlSource: string): SysML2Dia
       const outBox = starOut.toIntervals()[0];
       const yPeak = outBox ? Math.max(Math.abs(outBox.lo), Math.abs(outBox.hi)) : Math.abs(inMax * slope);
       if (yPeak > outMax) {
+        const headerLen = m[0].indexOf("{");
         out.push(
           makeDiag(
             SysML2ErrorCode.STARSET_DECISION_TABLE_BREACH,
@@ -436,6 +472,8 @@ export function verifySysML2StarSetCalcEnvelopes(sysmlSource: string): SysML2Dia
               name,
               `Star-Set reachable output [${outBox ? outBox.lo.toFixed(2) : (-yPeak).toFixed(2)}, ${outBox ? outBox.hi.toFixed(2) : yPeak.toFixed(2)}] exceeds outMax=${outMax.toFixed(3)}`,
             ),
+            m.index,
+            m.index + (headerLen > 0 ? headerLen : m[0].length),
           ),
         );
       }

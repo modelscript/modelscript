@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/jedec
 
 **Maturity:** Beta · **Extensions:** `.jed`, `.jedec`, `.pld` · **Docs:** [modelscript.org/languages/jedec](https://modelscript.org/languages/jedec)

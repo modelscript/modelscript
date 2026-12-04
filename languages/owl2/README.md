@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/owl2
 
 **Maturity:** Beta · **Extensions:** `.owl`, `.owl2`, `.ofn`, `.owx`, `.ttl`, `.rdf` · **Docs:** [modelscript.org/languages/owl2](https://modelscript.org/languages/owl2)

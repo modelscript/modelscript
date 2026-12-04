@@ -170,7 +170,7 @@ describe("@modelscript/docs TurbineHero Live WASM LSP Studio", () => {
     const byId = Object.fromEntries(TURBINE_ARTIFACTS.map((a) => [a.id, a]));
 
     // 1. Modelica CST parse clean
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { facade } = await createWasmParser(wasmPath);
     const moSpec = byId.modelica!;
     const moRoot = facade.parseIncremental(moSpec.code, 0, 0, moSpec.code.length, moSpec.uri);

@@ -16,7 +16,7 @@ describe("Full Modelica Grammar Hang Reproduction", () => {
   let buildResult: any;
 
   beforeAll(async () => {
-    const precompiledWasm = path.resolve(__dirname, "../../../languages/modelica/dist/parser.wasm");
+    const precompiledWasm = path.resolve(__dirname, "../../../languages/modelica/dist/parser.tables.bin");
     const precompiledBindings = path.resolve(__dirname, "../../../languages/modelica/src-gen/bindings.js");
 
     if (fs.existsSync(precompiledWasm) && fs.existsSync(precompiledBindings)) {

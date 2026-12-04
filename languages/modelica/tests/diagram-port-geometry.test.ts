@@ -638,7 +638,7 @@ describe("Diagram Port Centering and Ground Alignment Geometry", () => {
     const { AnnotationEvaluator } = await import("../src/diagram/annotation-evaluator.js");
     const { createRequire } = await import("node:module");
     const require = createRequire(import.meta.url);
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(wasmPath);
 
     const source = `
@@ -908,7 +908,7 @@ describe("Diagram Port Centering and Ground Alignment Geometry", () => {
     const { AnnotationEvaluator, evaluateCondition } = await import("../src/diagram/annotation-evaluator.js");
     const { createRequire } = await import("node:module");
     const require = createRequire(import.meta.url);
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(wasmPath);
 
     const source = `

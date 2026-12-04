@@ -50,7 +50,8 @@ describe("@modelscript/csmp — DSL WASM GLR Grammar Specification", () => {
   });
 
   it("produces built dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
-    const wasmPath = path.join(PKG_ROOT, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(PKG_ROOT, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(PKG_ROOT, "dist", "parser.wasm");
     const bindingsJsPath = path.join(PKG_ROOT, "src-gen", "bindings.js");
     const bindingsDtsPath = path.join(PKG_ROOT, "src-gen", "bindings.d.ts");
 

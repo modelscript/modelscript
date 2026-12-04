@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/rlvr-core`
 
 Verifiable RLVR (Reinforcement Learning with Verifiable Rewards) environment runtime, multi-gate engineering rubric evaluator, sandboxed rollout guard, and seeded procedural starter benchmarks for ModelScript.

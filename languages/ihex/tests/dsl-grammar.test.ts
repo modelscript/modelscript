@@ -22,7 +22,10 @@ describe("@modelscript/ihex WASM GLR Grammar Suite", () => {
   });
 
   it("loads dist/parser.wasm and parses I32HEX records with zero syntax errors", async () => {
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const _tables_wasmPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(__dirname, "../dist/parser.wasm");
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm should exist after build");
 
     const { parser } = await createWasmParser(wasmPath);

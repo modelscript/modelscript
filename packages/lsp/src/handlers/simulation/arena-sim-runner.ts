@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { verifyCRoutine } from "@modelscript/c";
+import type { verifyCRoutine as VerifyCRoutineFn } from "@modelscript/c";
 import type { Orchestrator } from "@modelscript/exchange/cosim";
 import { isSecondaryOutputName } from "@modelscript/modelica/factory";
 import { Interval, type DAEBuilder } from "@modelscript/runtime";
-import { runEnsembleArena, simulateArenaAsync } from "@modelscript/simulate";
+import type { simulateArenaAsync as SimulateArenaAsyncFn } from "@modelscript/simulate";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LspContext } from "../../lsp-context.js";
-import { inferPolyglotFfiLanguage, WorkspacePolyglotFfiVerifier } from "../../services/polyglot-ffi-verifier.js";
+import { inferPolyglotFfiLanguage } from "../../services/polyglot-ffi-lang.js";
+import type { WorkspacePolyglotFfiVerifier as WorkspacePolyglotFfiVerifierType } from "../../services/polyglot-ffi-verifier.js";
 import { dispatchPolyglotSimulation, type PolyglotSimResult } from "../../services/polyglot-sim-dispatcher.js";
 import { getArenaOutputStringIds, getArenaParameterInfo, getArenaVariableMetadata } from "../../utils/arena-utils.js";
 import { tryRunStandaloneDomainSimulation } from "./domain-simulators.js";
@@ -18,6 +19,8 @@ import type { SimSolverOption, SimulateExperimentMeta, SimulateRequestParams, Si
 
 function buildWorkspaceExternalCallEvaluator(
   context: LspContext,
+  verifyCRoutine?: typeof VerifyCRoutineFn,
+  VerifierCtor?: typeof WorkspacePolyglotFfiVerifierType,
 ): ((funcName: string, argIntervals: Interval[]) => Interval | null) | undefined {
   const docEntries = new Map<string, { lang: "c" | "fortran"; text: string }>();
   const collect = (uri: string, text: string) => {
@@ -38,9 +41,9 @@ function buildWorkspaceExternalCallEvaluator(
       if (typeof entry?.text === "string") collect(uri, entry.text);
     }
   }
-  if (docEntries.size === 0) return undefined;
+  if (docEntries.size === 0 || !VerifierCtor) return undefined;
 
-  const verifier = new WorkspacePolyglotFfiVerifier();
+  const verifier = new VerifierCtor();
   const cSourcesByFunc = new Map<string, string>();
   for (const { lang, text } of docEntries.values()) {
     if (lang === "c") {
@@ -83,12 +86,14 @@ function buildWorkspaceExternalCallEvaluator(
           const hi = argIntervals[i]!.hi;
           inputIntervals[summary.params[i]!.name] = { min: lo, max: hi, low: lo, high: hi };
         }
-        const refined = verifyCRoutine(cSource, { inputIntervals }) as {
-          summaries?: {
-            get(name: string): { returnInterval?: { low: number; high: number; isBottom?(): boolean } } | undefined;
-          };
-        };
-        const retIv = refined.summaries?.get(summary.name)?.returnInterval;
+        const refined = verifyCRoutine
+          ? (verifyCRoutine(cSource, { inputIntervals }) as {
+              summaries?: {
+                get(name: string): { returnInterval?: { low: number; high: number; isBottom?(): boolean } } | undefined;
+              };
+            })
+          : undefined;
+        const retIv = refined?.summaries?.get(summary.name)?.returnInterval;
         if (retIv && !retIv.isBottom?.() && Number.isFinite(retIv.low) && Number.isFinite(retIv.high)) {
           return widen(retIv.low, retIv.high);
         }
@@ -283,8 +288,18 @@ export async function executeSimulateRequest(
         percent: 45,
         ...(typeof totalRuns === "number" ? { completedRuns: 0, totalRuns } : {}),
       });
+      const { runEnsembleArena } = await import("@modelscript/simulate");
+      const [verifyCRoutine, VerifierCtor] =
+        params.ensembleConfig.mode === "reachability"
+          ? await Promise.all([
+              import("@modelscript/c").then((m) => m.verifyCRoutine),
+              import("../../services/polyglot-ffi-verifier.js").then((m) => m.WorkspacePolyglotFfiVerifier),
+            ])
+          : [undefined, undefined];
       const externalCall =
-        params.ensembleConfig.mode === "reachability" ? buildWorkspaceExternalCallEvaluator(context) : undefined;
+        params.ensembleConfig.mode === "reachability"
+          ? buildWorkspaceExternalCallEvaluator(context, verifyCRoutine, VerifierCtor)
+          : undefined;
       const ensembleResult = await runEnsembleArena(arena, params.ensembleConfig, {
         startTime,
         stopTime,
@@ -323,6 +338,7 @@ export async function executeSimulateRequest(
       let baseT: number[] = [];
       let baseStates: string[] = [];
 
+      const { simulateArenaAsync } = await import("@modelscript/simulate");
       for (let i = 0; i < steps; i++) {
         const val = steps > 1 ? start + i * ((end - start) / (steps - 1)) : start;
         emitSimProgress(context, params.uri, {
@@ -370,13 +386,14 @@ export async function executeSimulateRequest(
       };
     }
 
-    let result: Awaited<ReturnType<typeof simulateArenaAsync>>;
+    let result: Awaited<ReturnType<typeof SimulateArenaAsyncFn>>;
     try {
       emitSimProgress(context, params.uri, {
         phase: "solving",
         message: `Integrating transient response (${startTime}s → ${stopTime}s)…`,
         percent: 55,
       });
+      const { simulateArenaAsync } = await import("@modelscript/simulate");
       result = await simulateArenaAsync(arena, {
         startTime,
         stopTime,

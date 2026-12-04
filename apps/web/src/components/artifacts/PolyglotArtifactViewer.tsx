@@ -1022,7 +1022,7 @@ const ToggleBtn = styled.button<{ $active: boolean }>`
     color: ${(p) => (p.$active ? "#ffffff" : "var(--color-fg-default)")};
   }
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0e7490);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 `;
@@ -1047,7 +1047,7 @@ const IconBtn = styled.button<{ $primary?: boolean; $success?: boolean }>`
     background: ${(p) => (p.$primary ? "var(--ms-brand, #0e7490)" : "var(--color-canvas-subtle)")};
   }
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0e7490);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 `;

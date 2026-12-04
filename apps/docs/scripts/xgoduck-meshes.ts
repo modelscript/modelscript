@@ -1554,7 +1554,7 @@ ${meshInstanceToUsda("right_foot_sole", "/_Prototypes/FootSole", "/Materials/Duc
 
     def PhysicsRevoluteJoint "right_knee_joint"
     {
-        rel physics:body0 = </Microduck/right_hip_yaw/right_hip_roll>
+        rel physics:body0 = </Microduck/right_hip_yaw/right_hip_roll/right_thigh>
         rel physics:body1 = </Microduck/right_hip_yaw/right_hip_roll/right_thigh/right_shin>
         uniform token physics:axis = "Y"
         float physics:lowerLimit = 0.0

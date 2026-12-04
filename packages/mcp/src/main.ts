@@ -40,9 +40,9 @@ if (args.includes("--help") || args.includes("-h")) {
 const require = createRequire(import.meta.url);
 let modelicaWasmPath: string;
 try {
-  modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 } catch {
-  modelicaWasmPath = require.resolve("@modelscript/modelica/dist/parser.wasm");
+  modelicaWasmPath = require.resolve("@modelscript/modelica/dist/parser.tables.bin");
 }
 const { parser } = await createWasmParser(modelicaWasmPath);
 Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);

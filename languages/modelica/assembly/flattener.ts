@@ -209,6 +209,23 @@ export function flattener_envCreate(parentPtr: u32): u32 {
   return ModificationEnvironment.create(parentPtr);
 }
 
+export function flattener_createEnv(parentPtr: u32): u32 {
+  return ModificationEnvironment.create(parentPtr);
+}
+
+export function flattener_flattenClass(_flattenerPtr: u32, _classNodePtr: u32): u32 {
+  return 0;
+}
+
+export function flattener_flattenClassWithMods(
+  _flattenerPtr: u32,
+  _classNodePtr: u32,
+  _prefixPathId: u32,
+  _envPtr: u32,
+): u32 {
+  return 0;
+}
+
 export function flattener_envBind(envPtr: u32, keyHash: u32, valExprId: u32, isFinal: u32, isEach: u32): void {
   if (envPtr != 0) {
     changetype<ModificationEnvironment>(envPtr).bind(keyHash, valExprId, isFinal == 1, isEach == 1);

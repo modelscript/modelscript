@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/scale`
 
 ModelScript **Beta**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createContentLoader } from "vitepress";
+import { expandMetricTokens } from "./metrics";
 
 export interface BlogPostSummary {
   title: string;
   slug: string;
+  urlSlug: string;
   url: string;
   date: string;
   updated?: string;
@@ -13,6 +15,7 @@ export interface BlogPostSummary {
   description: string;
   ogImage: string;
   featured: boolean;
+  hasInteractiveArtifact: boolean;
   readingTimeMinutes: number;
   social: {
     twitter: string;
@@ -53,31 +56,36 @@ export default createContentLoader("blog/posts/*/index.md", {
       .filter((page) => page.frontmatter?.draft !== true)
       .map((page) => {
         const fm = page.frontmatter ?? {};
-        const urlSlugMatch = /\/posts\/\d{4}-\d{2}-\d{2}-([^/]+)\/?$/.exec(page.url);
+        const urlFolderMatch = /\/posts\/((\d{4}-\d{2}-\d{2})-([^/]+))\/?$/.exec(page.url);
+        const date = normalizeDate(fm.date) || (urlFolderMatch?.[2] ?? "");
         const slug =
           (typeof fm.slug === "string" && fm.slug.trim()) ||
-          (urlSlugMatch && urlSlugMatch[1]) ||
+          (urlFolderMatch && urlFolderMatch[3]) ||
           page.url.replace(/^\/|\/$/g, "");
-        const date = normalizeDate(fm.date);
+        const urlSlug = (urlFolderMatch && urlFolderMatch[1]) || (date ? `${date}-${slug}` : slug);
         const updated = fm.updated ? normalizeDate(fm.updated) : undefined;
         const rawSocial = fm.social && typeof fm.social === "object" ? (fm.social as Record<string, unknown>) : {};
+        const title = expandMetricTokens(String(fm.title || slug));
+        const description = expandMetricTokens(String(fm.description || ""));
 
         return {
-          title: String(fm.title || slug),
+          title,
           slug,
-          url: `/blog/${slug}`,
+          urlSlug,
+          url: `/blog/${urlSlug}`,
           date,
           ...(updated ? { updated } : {}),
           author: String(fm.author || "modelscript"),
           tags: Array.isArray(fm.tags) ? fm.tags.map((t: unknown) => String(t)) : [],
-          description: String(fm.description || ""),
+          description,
           ogImage:
-            typeof fm.ogImage === "string" && fm.ogImage.trim() ? fm.ogImage.trim() : `/blog/og/${slug}.png`,
+            typeof fm.ogImage === "string" && fm.ogImage.trim() ? fm.ogImage.trim() : `/blog/og/${urlSlug}.png`,
           featured: fm.featured === true,
+          hasInteractiveArtifact: /:::\s*modelscript-artifact\b|<BlogLiveEditor\b/.test(page.src ?? ""),
           readingTimeMinutes: estimateReadingMinutes(page.src),
           social: {
-            twitter: String(rawSocial.twitter || fm.summaryShort || fm.description || ""),
-            linkedin: String(rawSocial.linkedin || fm.summaryMedium || fm.description || ""),
+            twitter: expandMetricTokens(String(rawSocial.twitter || fm.summaryShort || description)),
+            linkedin: expandMetricTokens(String(rawSocial.linkedin || fm.summaryMedium || description)),
             hashtags: Array.isArray(rawSocial.hashtags) ? rawSocial.hashtags.map((h: unknown) => String(h)) : [],
           },
         };

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/touchstone
 
 **Maturity:** Alpha · **Extensions:** `.s1p`, `.s2p`, `.s3p`, `.s4p`, `.s5p`, … (15 extensions) · **Docs:** [modelscript.org/languages/touchstone](https://modelscript.org/languages/touchstone)

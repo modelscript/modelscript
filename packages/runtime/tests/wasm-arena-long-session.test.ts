@@ -9,7 +9,7 @@ import { Causality, DAEBuilder, ExprKind, VarType, Variability, WasmStringPool }
 
 const require = createRequire(import.meta.url);
 // Dynamic specifier avoids introducing a static @modelscript/runtime -> @modelscript/modelica cycle in Nx's project graph.
-const MODELICA_WASM_SPEC = ["@modelscript", "modelica", "parser.wasm"].join("/");
+const MODELICA_WASM_SPEC = ["@modelscript", "modelica", "parser.tables.bin"].join("/");
 
 describe("WASM Linear Arena — Multi-File & Long-Session Robustness", () => {
   it("evicts per-document arenas, recycles chunks without side-table leakage, and tracks live doc memory", async () => {

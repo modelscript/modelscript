@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/three-mf
 
 **Maturity:** Alpha · **Extensions:** `.3mf` · **Docs:** [modelscript.org/languages/three-mf](https://modelscript.org/languages/three-mf)

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/adams
 
 **Maturity:** Beta · **Extensions:** `.adm`, `.cmd`, `.acf` · **Docs:** [modelscript.org/languages/adams](https://modelscript.org/languages/adams)

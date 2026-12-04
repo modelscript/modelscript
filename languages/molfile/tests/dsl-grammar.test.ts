@@ -38,7 +38,10 @@ describe("Molfile @modelscript/dsl WASM GLR Grammar", () => {
 
   it("instantiates dist/parser.wasm and parses V2000, V3000, and SDF documents without CST errors", async () => {
     const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const _tables_wasmPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(__dirname, "../dist/parser.wasm");
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm must exist");
 
     const { parser } = await createMolfileWasmParser(wasmPath);

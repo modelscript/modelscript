@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CadComponentTree, type CadComponentTreeProps } from "@modelscript/cad-viewer/CadComponentTree";
+import type { CadComponentTreeProps } from "@modelscript/cad-viewer/CadComponentTree";
 import { countCadFeatureNodes, formatCadPartDisplayName } from "@modelscript/cad-viewer/scad-feature-tree";
 import type { DiagramData } from "@modelscript/diagram/protocol";
 import type { EnsembleConfig } from "@modelscript/simulate";
@@ -17,19 +17,12 @@ import {
   XIcon,
 } from "@primer/octicons-react";
 import { ActionList, ActionMenu, Button, IconButton, TextInput } from "@primer/react";
-import React, { useRef, useState } from "react";
+import React, { Suspense, useRef, useState } from "react";
 import { useEditorCapabilities as useCapabilities } from "../../host";
 import Spinner from "../../internal/Spinner";
 import ComponentList, { CadPartIcon } from "../ComponentList";
 import { getLanguageInfo } from "../constants";
-import {
-  OptimizationExperimentSettings,
-  SimulationExperimentSettings,
-  SimulationParameters,
-  type ExperimentOverrides,
-  type ParameterInfo,
-  type SweepState,
-} from "../SimulationParameters";
+import type { ExperimentOverrides, ParameterInfo, SweepState } from "../SimulationParameters";
 import TreeWidget from "../Tree";
 import { computePrimaryActionLabel } from "../util/ensemble-helpers";
 import { getFileIconPath } from "../util/file-icons";
@@ -37,6 +30,19 @@ import type { Translations } from "../util/i18n";
 import type { DiagramNode } from "../util/lsp-bridge";
 import { VariablesTree } from "../VariablesTree";
 import { EditorResizeHandle } from "./EditorResizeHandle";
+
+const CadComponentTree = React.lazy(() =>
+  import("@modelscript/cad-viewer/CadComponentTree").then((m) => ({ default: m.CadComponentTree })),
+);
+const OptimizationExperimentSettings = React.lazy(() =>
+  import("../SimulationParameters").then((m) => ({ default: m.OptimizationExperimentSettings })),
+);
+const SimulationExperimentSettings = React.lazy(() =>
+  import("../SimulationParameters").then((m) => ({ default: m.SimulationExperimentSettings })),
+);
+const SimulationParameters = React.lazy(() =>
+  import("../SimulationParameters").then((m) => ({ default: m.SimulationParameters })),
+);
 
 export interface EditorLeftSidebarProps {
   treeVisible: boolean;
@@ -1054,24 +1060,26 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
               >
                 {showComponentsSection ? (
                   useCadTree && cadTree ? (
-                    <CadComponentTree
-                      {...cadTree}
-                      colorMode={_colorMode}
-                      renderPartIcon={
-                        cadTree.renderPartIcon ??
-                        ((comp, { dark }) => (
-                          <CadPartIcon
-                            partName={comp.name}
-                            displayName={formatCadPartDisplayName(comp.name)}
-                            nodes={Array.isArray(diagramData?.nodes) ? (diagramData.nodes as DiagramNode[]) : null}
-                            language={language}
-                            uri={documentUri}
-                            darkMode={dark}
-                            size={16}
-                          />
-                        ))
-                      }
-                    />
+                    <Suspense fallback={null}>
+                      <CadComponentTree
+                        {...cadTree}
+                        colorMode={_colorMode}
+                        renderPartIcon={
+                          cadTree.renderPartIcon ??
+                          ((comp, { dark }) => (
+                            <CadPartIcon
+                              partName={comp.name}
+                              displayName={formatCadPartDisplayName(comp.name)}
+                              nodes={Array.isArray(diagramData?.nodes) ? (diagramData.nodes as DiagramNode[]) : null}
+                              language={language}
+                              uri={documentUri}
+                              darkMode={dark}
+                              size={16}
+                            />
+                          ))
+                        }
+                      />
+                    </Suspense>
                   ) : (
                     <ComponentList
                       components={diagramData?.nodes ?? null}
@@ -1368,17 +1376,19 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
             {(isNarrow || isParametersExpanded) && (
               <div style={{ flex: 1, overflow: "auto", minHeight: 0, paddingBottom: isNarrow ? 16 : 0 }}>
                 {simulationParameters.length > 0 ? (
-                  <SimulationParameters
-                    parameters={simulationParameters}
-                    overrides={parameterOverrides}
-                    sweepState={sweepState}
-                    ensembleConfig={ensembleConfig}
-                    simulationVariables={simulationVariables}
-                    onChange={onParameterChange}
-                    onReset={onParameterReset}
-                    onSweepChange={onSweepChange}
-                    onEnsembleChange={onEnsembleChange}
-                  />
+                  <Suspense fallback={null}>
+                    <SimulationParameters
+                      parameters={simulationParameters}
+                      overrides={parameterOverrides}
+                      sweepState={sweepState}
+                      ensembleConfig={ensembleConfig}
+                      simulationVariables={simulationVariables}
+                      onChange={onParameterChange}
+                      onReset={onParameterReset}
+                      onSweepChange={onSweepChange}
+                      onEnsembleChange={onEnsembleChange}
+                    />
+                  </Suspense>
                 ) : (
                   <div
                     style={{
@@ -1549,20 +1559,22 @@ export const EditorLeftSidebar: React.FC<EditorLeftSidebarProps> = ({
                         }
                   }
                 >
-                  {isAmpl ? (
-                    <OptimizationExperimentSettings
-                      overrides={experimentOverrides}
-                      onChange={onExperimentOverrideChange}
-                      onReset={onExperimentOverrideReset}
-                    />
-                  ) : (
-                    <SimulationExperimentSettings
-                      experiment={cachedSimulator?.dae?.experiment ?? cachedSimulator?.experiment}
-                      overrides={experimentOverrides}
-                      onChange={onExperimentOverrideChange}
-                      onReset={onExperimentOverrideReset}
-                    />
-                  )}
+                  <Suspense fallback={null}>
+                    {isAmpl ? (
+                      <OptimizationExperimentSettings
+                        overrides={experimentOverrides}
+                        onChange={onExperimentOverrideChange}
+                        onReset={onExperimentOverrideReset}
+                      />
+                    ) : (
+                      <SimulationExperimentSettings
+                        experiment={cachedSimulator?.dae?.experiment ?? cachedSimulator?.experiment}
+                        overrides={experimentOverrides}
+                        onChange={onExperimentOverrideChange}
+                        onReset={onExperimentOverrideReset}
+                      />
+                    )}
+                  </Suspense>
                 </div>
               )}
               <div className="p-3" style={{ display: "flex", gap: 8, flexShrink: 0 }}>

@@ -36,7 +36,7 @@ describe("Generic WASM CST Intelligence & Formatting", () => {
   ].join("\n");
 
   before(async () => {
-    const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     const loaded = await createWasmParser(sysmlWasmPath);
     sysmlParser = loaded.parser as unknown as { parse(input: string): Tree };
     sysmlSyntaxNames = (loaded.facade as { syntaxNames?: string[] } | undefined)?.syntaxNames;

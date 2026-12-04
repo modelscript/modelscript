@@ -236,7 +236,7 @@ function ensureNodeWasmParsersSync(): void {
   nodeInitAttempted = true;
 
   try {
-    const moUrl = new URL("../../../../../../languages/modelica/dist/parser.wasm", import.meta.url);
+    const moUrl = new URL("../../../../../../languages/modelica/dist/parser.tables.bin", import.meta.url);
     const moPath = decodeURIComponent(moUrl.pathname);
     modelicaWasmRuntime = createModelicaParserSync(moPath, {
       syntaxNames: MODELICA_SYNTAX_NAMES,
@@ -249,7 +249,7 @@ function ensureNodeWasmParsersSync(): void {
   }
 
   try {
-    const sysmlUrl = new URL("../../../../../../languages/sysml2/dist/parser.wasm", import.meta.url);
+    const sysmlUrl = new URL("../../../../../../languages/sysml2/dist/parser.tables.bin", import.meta.url);
     const sysmlPath = decodeURIComponent(sysmlUrl.pathname);
     sysmlWasmRuntime = createSysmlParserSync(sysmlPath, {
       syntaxNames: SYSML_SYNTAX_NAMES,
@@ -262,7 +262,7 @@ function ensureNodeWasmParsersSync(): void {
   }
 
   try {
-    const scadUrl = new URL("../../../../../../languages/scad/dist/parser.wasm", import.meta.url);
+    const scadUrl = new URL("../../../../../../languages/scad/dist/parser.tables.bin", import.meta.url);
     const scadPath = decodeURIComponent(scadUrl.pathname);
     scadWasmRuntime = createScadParserSync(scadPath, {
       syntaxNames: SCAD_SYNTAX_NAMES,
@@ -273,7 +273,7 @@ function ensureNodeWasmParsersSync(): void {
   }
 
   try {
-    const stepUrl = new URL("../../../../../../languages/step/dist/parser.wasm", import.meta.url);
+    const stepUrl = new URL("../../../../../../languages/step/dist/parser.tables.bin", import.meta.url);
     const stepPath = decodeURIComponent(stepUrl.pathname);
     stepWasmRuntime = createStepParserSync(stepPath, {
       syntaxNames: STEP_SYNTAX_NAMES,

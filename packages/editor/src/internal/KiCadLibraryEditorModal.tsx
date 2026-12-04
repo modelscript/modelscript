@@ -65,6 +65,7 @@ const SYMBOL_ORIENTATIONS: ReadonlyArray<{ deg: number; label: string }> = [
 ];
 
 interface ModalPalette {
+  isDark: boolean;
   bg: string;
   surface: string;
   surfaceAlt: string;
@@ -73,6 +74,7 @@ interface ModalPalette {
   text: string;
   muted: string;
   accent: string;
+  primaryBg: string;
   accentSoft: string;
   ok: string;
   okSoft: string;
@@ -92,6 +94,7 @@ interface ModalPalette {
 function createModalPalette(colorMode: "dark" | "light"): ModalPalette {
   const isDark = colorMode === "dark";
   return {
+    isDark,
     bg: isDark ? "#0d1117" : "#ffffff",
     surface: isDark ? "#161b22" : "#f6f8fa",
     surfaceAlt: isDark ? "#1c2128" : "#eaeef2",
@@ -100,6 +103,7 @@ function createModalPalette(colorMode: "dark" | "light"): ModalPalette {
     text: isDark ? "#e6edf3" : "#1f2328",
     muted: isDark ? "#8b949e" : "#656d76",
     accent: isDark ? "#38bdf8" : "#0284c7",
+    primaryBg: isDark ? "#0284c7" : "#0969da",
     accentSoft: isDark ? "rgba(56, 189, 248, 0.16)" : "rgba(2, 132, 199, 0.12)",
     ok: isDark ? "#3fb950" : "#1a7f37",
     okSoft: isDark ? "rgba(63, 185, 80, 0.16)" : "rgba(26, 127, 55, 0.12)",
@@ -162,8 +166,8 @@ function makeButtonStyle(
   return {
     padding: "5px 10px",
     borderRadius: 5,
-    border: `1px solid ${primary || active ? palette.accent : palette.border}`,
-    background: primary ? palette.accent : active ? palette.accentSoft : palette.surfaceAlt,
+    border: `1px solid ${primary ? palette.primaryBg : active ? palette.accent : palette.border}`,
+    background: primary ? palette.primaryBg : active ? palette.accentSoft : palette.surfaceAlt,
     color: primary ? "#ffffff" : active ? palette.accent : palette.text,
     fontSize: 11,
     fontWeight: 600,
@@ -182,6 +186,7 @@ function makeInputStyle(palette: ModalPalette): React.CSSProperties {
     border: `1px solid ${palette.border}`,
     background: palette.bg,
     color: palette.text,
+    colorScheme: palette.isDark ? "dark" : "light",
     fontSize: 11,
     outline: "none",
   };
@@ -762,7 +767,7 @@ export const FootprintEditorModal: React.FC<FootprintEditorModalProps> = ({
                 style={inputStyle}
               >
                 {FOOTPRINT_ARRAY_PRESETS.map((p) => (
-                  <option key={p} value={p}>
+                  <option key={p} value={p} style={{ backgroundColor: palette.bg, color: palette.text }}>
                     {p}
                   </option>
                 ))}
@@ -1446,7 +1451,7 @@ export const SymbolEditorModal: React.FC<SymbolEditorModalProps> = ({
               style={inputStyle}
             >
               {[1, 2, 3, 4].map((u) => (
-                <option key={u} value={u}>
+                <option key={u} value={u} style={{ backgroundColor: palette.bg, color: palette.text }}>
                   {u}
                 </option>
               ))}
@@ -1528,7 +1533,7 @@ export const SymbolEditorModal: React.FC<SymbolEditorModalProps> = ({
                 style={inputStyle}
               >
                 {SYMBOL_ELECTRICAL_TYPES.map((t) => (
-                  <option key={t} value={t}>
+                  <option key={t} value={t} style={{ backgroundColor: palette.bg, color: palette.text }}>
                     {t}
                   </option>
                 ))}
@@ -1543,7 +1548,7 @@ export const SymbolEditorModal: React.FC<SymbolEditorModalProps> = ({
                 style={inputStyle}
               >
                 {SYMBOL_ORIENTATIONS.map((o) => (
-                  <option key={o.deg} value={o.deg}>
+                  <option key={o.deg} value={o.deg} style={{ backgroundColor: palette.bg, color: palette.text }}>
                     {o.label}
                   </option>
                 ))}
@@ -1559,7 +1564,7 @@ export const SymbolEditorModal: React.FC<SymbolEditorModalProps> = ({
                   style={inputStyle}
                 >
                   {Array.from({ length: symState.unitCount }, (_, i) => i + 1).map((u) => (
-                    <option key={u} value={u}>
+                    <option key={u} value={u} style={{ backgroundColor: palette.bg, color: palette.text }}>
                       {u}
                     </option>
                   ))}

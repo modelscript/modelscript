@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/sel
 
 **Maturity:** Alpha · **Extensions:** `.rcf`, `.rdb`, `.sel`, `.txt` · **Docs:** [modelscript.org/languages/sel](https://modelscript.org/languages/sel)

@@ -14,7 +14,7 @@ let wasmParserInitialized = false;
 export async function ensureModelicaParser(): Promise<void> {
   if (wasmParserInitialized) return;
   const require = createRequire(import.meta.url);
-  const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser } = await createWasmParser(modelicaWasmPath);
   Context.registerParser(".mo", parser as unknown as Parameters<typeof Context.registerParser>[1]);
   wasmParserInitialized = true;

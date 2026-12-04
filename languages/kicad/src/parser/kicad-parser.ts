@@ -46,6 +46,8 @@ import type {
 } from "../types.js";
 import { parseKiCadSExprViaWasm } from "./wasm-loader.js";
 
+export { createKiCadWasmParser, setKiCadWasmParser } from "./wasm-loader.js";
+
 // ── S-Expression Parser (WASM GLR + Zero-Allocation Linear CST) ──
 
 export function parseKiCadSExpr(source: string): { roots: SExprList[]; diagnostics: KiCadDiagnostic[] } {

@@ -399,6 +399,14 @@ export class WasmOntologyReasoner implements IOWLReasoner {
         this._axioms.push(axiom);
         this.indexAxiom(axiom);
       }
+      if (delta.retractions.length > 0) {
+        const remainingAxioms = [...this._axioms];
+        this.clear();
+        for (const axiom of remainingAxioms) {
+          this._axioms.push(axiom);
+          this.indexAxiom(axiom);
+        }
+      }
       this._classified = false;
       this._bgpIndex = null;
       return;

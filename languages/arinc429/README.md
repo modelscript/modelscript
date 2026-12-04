@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/arinc429
 
 **Maturity:** Beta · **Extensions:** `.a429`, `.arinc429`, `.429` · **Docs:** [modelscript.org/languages/arinc429](https://modelscript.org/languages/arinc429)

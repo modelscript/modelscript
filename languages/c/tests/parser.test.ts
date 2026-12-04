@@ -10,11 +10,12 @@ import { parseCScript } from "../src/ast.js";
 import { lintCSource } from "../src/lints/rules.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const _tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(_tablesPath) ? _tablesPath : path.join(__dirname, "../dist/parser.wasm");
 
 describe("@modelscript/c WASM GLR Parser Suite", () => {
   test("WASM parser parses C99 functions, structs, loops, and expressions", async () => {
-    assert.ok(fs.existsSync(wasmPath), "parser.wasm should exist");
+    assert.ok(fs.existsSync(wasmPath), "parser.tables.bin or parser.wasm should exist");
     const wasmBytes = fs.readFileSync(wasmPath);
     const { parser } = await createWasmParser(wasmBytes);
 

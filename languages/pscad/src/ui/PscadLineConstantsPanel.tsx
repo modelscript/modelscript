@@ -323,10 +323,18 @@ export const PscadLineConstantsPanel: React.FC<PscadLineConstantsPanelProps> = (
                 border: `1px solid ${borderColor}`,
                 background: cardBg,
                 color: "inherit",
+                colorScheme: isDark ? "dark" : "light",
               }}
             >
               {parsedLines.map((ln) => (
-                <option key={ln.id} value={ln.id}>
+                <option
+                  key={ln.id}
+                  value={ln.id}
+                  style={{
+                    background: isDark ? "#1b1d22" : "#ffffff",
+                    color: isDark ? "#e6edf3" : "#1f2328",
+                  }}
+                >
                   {ln.id} ({ln.fromBus}→{ln.toBus})
                 </option>
               ))}

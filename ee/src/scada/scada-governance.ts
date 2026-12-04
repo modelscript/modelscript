@@ -6,12 +6,19 @@
  */
 
 import type { Express, RequestHandler, Router } from "express";
-import crypto from "node:crypto";
 import {
   buildRegulatoryDossier,
   type CompiledRegulatoryDossier,
   type RegulatoryDossierFinding,
 } from "../compliance/regulatory-dossier.js";
+import {
+  detectPublicKeyAlgorithm,
+  isQuantumSafeAlgorithm,
+  signBytes,
+  signHybridBytes,
+  verifyBytes,
+  type SigningAlgorithm,
+} from "../crypto/pqc-signing.js";
 import { requireEnterpriseFeature } from "../license/middleware.js";
 
 export type HaNodeRole = "PRIMARY" | "STANDBY" | "FENCED";
@@ -103,12 +110,16 @@ export interface OperatorSignatureRecord {
   publicKeyPem: string;
   signatureHex: string;
   signedAtMs: number;
+  algorithm?: SigningAlgorithm | undefined;
+  pqcPublicKeyPem?: string | undefined;
+  pqcSignatureHex?: string | undefined;
 }
 
 export interface DualCustodyVerificationResult {
   approved: boolean;
   reason: string;
   operatorIds: string[];
+  quantumSafe?: boolean | undefined;
 }
 
 /**
@@ -116,23 +127,41 @@ export interface DualCustodyVerificationResult {
  */
 export class DualCustodySignoffGate {
   public static signPayload(commandDigestHex: string, privateKeyPem: string): string {
-    const priv = crypto.createPrivateKey(privateKeyPem);
-    return crypto.sign(null, Buffer.from(commandDigestHex, "utf8"), priv).toString("hex");
+    return signBytes(Buffer.from(commandDigestHex, "utf8"), privateKeyPem).toString("hex");
+  }
+
+  public static signHybridPayload(
+    commandDigestHex: string,
+    classicalPrivateKeyPem: string,
+    pqcPrivateKeyPem: string,
+  ): { signatureHex: string; pqcSignatureHex: string } {
+    const { classicalSignature, pqcSignature } = signHybridBytes(Buffer.from(commandDigestHex, "utf8"), {
+      classicalPrivateKeyPem,
+      pqcPrivateKeyPem,
+    });
+    return {
+      signatureHex: classicalSignature.toString("hex"),
+      pqcSignatureHex: pqcSignature.toString("hex"),
+    };
   }
 
   public static verifyDualCustody(
     commandDigestHex: string,
     signatures: readonly OperatorSignatureRecord[],
+    options?: { requireQuantumSafe?: boolean | undefined },
   ): DualCustodyVerificationResult {
     if (signatures.length < 2) {
       return {
         approved: false,
-        reason: "Dual-custody policy requires 2 distinct authorized operator Ed25519 signatures.",
+        reason: "Dual-custody policy requires 2 distinct authorized operator signatures.",
         operatorIds: signatures.map((s) => s.operatorId),
       };
     }
 
+    const payloadBuf = Buffer.from(commandDigestHex, "utf8");
     const distinctOps = new Set<string>();
+    let allQuantumSafe = true;
+
     for (const sig of signatures) {
       if (distinctOps.has(sig.operatorId)) {
         return {
@@ -142,20 +171,65 @@ export class DualCustodySignoffGate {
         };
       }
       try {
-        const pub = crypto.createPublicKey(sig.publicKeyPem);
-        const ok = crypto.verify(
-          null,
-          Buffer.from(commandDigestHex, "utf8"),
-          pub,
-          Buffer.from(sig.signatureHex, "hex"),
-        );
-        if (!ok) {
+        const primaryAlg = detectPublicKeyAlgorithm(sig.publicKeyPem);
+        if (primaryAlg === "unknown") {
           return {
             approved: false,
-            reason: `Invalid Ed25519 operator signature for '${sig.operatorId}'.`,
+            reason: `Unsupported or invalid public key algorithm for '${sig.operatorId}'.`,
             operatorIds: Array.from(distinctOps),
           };
         }
+
+        const primaryOk = verifyBytes(payloadBuf, sig.publicKeyPem, Buffer.from(sig.signatureHex, "hex"));
+        if (!primaryOk) {
+          return {
+            approved: false,
+            reason: `Invalid operator signature for '${sig.operatorId}'.`,
+            operatorIds: Array.from(distinctOps),
+          };
+        }
+
+        let operatorQuantumSafe = isQuantumSafeAlgorithm(primaryAlg);
+        const hasPqcField = Boolean(sig.pqcPublicKeyPem || sig.pqcSignatureHex);
+        if (hasPqcField) {
+          if (!sig.pqcPublicKeyPem || !sig.pqcSignatureHex) {
+            return {
+              approved: false,
+              reason: `Incomplete hybrid PQC signature record for '${sig.operatorId}'.`,
+              operatorIds: Array.from(distinctOps),
+            };
+          }
+          const pqcAlg = detectPublicKeyAlgorithm(sig.pqcPublicKeyPem);
+          if (!isQuantumSafeAlgorithm(pqcAlg)) {
+            return {
+              approved: false,
+              reason: `Hybrid PQC key for '${sig.operatorId}' must use an ML-DSA algorithm (got '${pqcAlg}').`,
+              operatorIds: Array.from(distinctOps),
+            };
+          }
+          const pqcOk = verifyBytes(payloadBuf, sig.pqcPublicKeyPem, Buffer.from(sig.pqcSignatureHex, "hex"));
+          if (!pqcOk) {
+            return {
+              approved: false,
+              reason: `Invalid post-quantum ${pqcAlg} operator signature for '${sig.operatorId}'.`,
+              operatorIds: Array.from(distinctOps),
+            };
+          }
+          operatorQuantumSafe = true;
+        }
+
+        if (!operatorQuantumSafe) {
+          allQuantumSafe = false;
+          if (options?.requireQuantumSafe) {
+            return {
+              approved: false,
+              reason: `Post-quantum (ML-DSA or hybrid) signature is required for '${sig.operatorId}'.`,
+              operatorIds: Array.from(distinctOps),
+              quantumSafe: false,
+            };
+          }
+        }
+
         distinctOps.add(sig.operatorId);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -169,8 +243,11 @@ export class DualCustodySignoffGate {
 
     return {
       approved: true,
-      reason: "Dual-custody two-person Ed25519 authorization verified.",
+      reason: allQuantumSafe
+        ? "Dual-custody two-person post-quantum authorization verified."
+        : "Dual-custody two-person Ed25519 authorization verified.",
       operatorIds: Array.from(distinctOps),
+      quantumSafe: allQuantumSafe,
     };
   }
 }

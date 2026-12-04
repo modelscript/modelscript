@@ -66,12 +66,31 @@ const CapabilitiesContext = createContext<CapabilitiesContextValue>({
 
 let inFlightCapabilitiesPromise: Promise<CapabilitiesResponse> | null = null;
 
-export const CapabilitiesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [tier, setTier] = useState<CapabilitiesResponse["tier"]>("federated");
-  const [edition, setEdition] = useState<"ce" | "ee" | "fe">("ce");
-  const [airgapEnforced, setAirgapEnforced] = useState(false);
-  const [capabilities, setCapabilities] = useState<InstanceCapabilities>(DEFAULT_CAPABILITIES);
-  const [loading, setLoading] = useState(() => !isModelScriptOrgHost());
+export interface CapabilitiesProviderProps {
+  children: React.ReactNode;
+  initialValue?:
+    | (Partial<Pick<CapabilitiesResponse, "tier" | "edition" | "airgapEnforced">> & {
+        capabilities?: Partial<InstanceCapabilities> | undefined;
+      })
+    | undefined;
+}
+
+export const CapabilitiesProvider: React.FC<CapabilitiesProviderProps> = ({ children, initialValue }) => {
+  const [tier, setTier] = useState<CapabilitiesResponse["tier"]>(initialValue?.tier ?? "federated");
+  const [edition, setEdition] = useState<"ce" | "ee" | "fe">(initialValue?.edition ?? "ce");
+  const [airgapEnforced, setAirgapEnforced] = useState(Boolean(initialValue?.airgapEnforced));
+  const [capabilities, setCapabilities] = useState<InstanceCapabilities>(() => {
+    const merged: InstanceCapabilities = { ...DEFAULT_CAPABILITIES };
+    if (initialValue?.capabilities) {
+      for (const [k, v] of Object.entries(initialValue.capabilities)) {
+        if (typeof v === "boolean") {
+          merged[k] = v;
+        }
+      }
+    }
+    return merged;
+  });
+  const [loading, setLoading] = useState(() => !initialValue && !isModelScriptOrgHost());
 
   const refreshCapabilities = useCallback(async () => {
     if (isModelScriptOrgHost()) {
@@ -102,8 +121,9 @@ export const CapabilitiesProvider: React.FC<{ children: React.ReactNode }> = ({ 
   }, []);
 
   useEffect(() => {
+    if (initialValue) return;
     refreshCapabilities();
-  }, [refreshCapabilities]);
+  }, [initialValue, refreshCapabilities]);
 
   const hasCapability = useCallback(
     (key: keyof InstanceCapabilities | string): boolean => {

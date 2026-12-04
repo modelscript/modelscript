@@ -22,7 +22,8 @@ describe("ASN.1 DSL Grammar & Native WASM GLR Parser", () => {
   });
 
   it("materializes native dist/parser.wasm and src-gen/bindings.js", () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsPath = path.join(pkgRoot, "src-gen", "bindings.js");
     assert.equal(fs.existsSync(wasmPath), true, "dist/parser.wasm must exist");
     assert.equal(fs.existsSync(bindingsPath), true, "src-gen/bindings.js must exist");
@@ -31,7 +32,8 @@ describe("ASN.1 DSL Grammar & Native WASM GLR Parser", () => {
 
   it("parses an ASN.1 module cleanly with the compiled WASM GLR parser", async () => {
     const bindingsPath = path.join(pkgRoot, "src-gen", "bindings.js");
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindings = (await import(bindingsPath)) as {
       createWasmParser?: (p: string) => Promise<{ parser: { parse: (src: string) => unknown } }>;
       initParser?: (buf: Uint8Array) => Promise<{ parse: (src: string) => unknown }>;

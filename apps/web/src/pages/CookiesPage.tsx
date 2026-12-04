@@ -4,6 +4,7 @@ import { CheckCircleIcon, ShieldLockIcon, SyncIcon, TrashIcon } from "@primer/oc
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import styledImport from "styled-components";
+import { useCapabilities } from "../CapabilitiesContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { usePageTitle } from "../util/title";
 import { InlineCode, LegalLayout, LegalSection, LegalTable, PillBadge, type TocItem } from "./legal/LegalLayout";
@@ -96,8 +97,10 @@ function classifyStorageKey(key: string): { essential: boolean; purpose: string 
 export default function CookiesPage() {
   usePageTitle("Cookie & Browser Storage Policy");
   const branding = useInstanceBranding();
+  const { edition } = useCapabilities();
   const brandName = branding.instanceName || "ModelScript Network";
-  const contactEmail = branding.contactEmail || "admin@modelscript.net";
+  const contactEmail =
+    branding.contactEmail || (edition === "fe" ? "contact@modelscript.org" : "admin@modelscript.net");
   const isCloudflare = branding.ingressMode === "cloudflare" || Boolean(branding.cloudflareTunnelConfigured);
 
   const [snapshots, setSnapshots] = useState<StorageEntrySnapshot[]>([]);
@@ -222,14 +225,40 @@ export default function CookiesPage() {
           security, and workspace preferences, including first-party session and CSRF cookies (
           <InlineCode>modelscript_token</InlineCode>, <InlineCode>ms_csrf_token</InlineCode>,{" "}
           <InlineCode>oauth_state</InlineCode>, <InlineCode>oidc_state</InlineCode>, <InlineCode>oidc_nonce</InlineCode>
-          ) and Cloudflare edge security cookies (<InlineCode>__cf_bm</InlineCode>,{" "}
-          <InlineCode>cf_clearance</InlineCode>) when proxied through Cloudflare.
+          )
+          {isCloudflare ? (
+            <>
+              {" "}
+              and Cloudflare edge security cookies (<InlineCode>__cf_bm</InlineCode>,{" "}
+              <InlineCode>cf_clearance</InlineCode>) while proxied through Cloudflare.
+            </>
+          ) : (
+            <>
+              ; Cloudflare edge security cookies (<InlineCode>__cf_bm</InlineCode>,{" "}
+              <InlineCode>cf_clearance</InlineCode>) are not set in direct origin ingress mode (only used when proxied
+              through Cloudflare).
+            </>
+          )}
         </p>
         <p>
-          As stated in our <Link to="/privacy">Privacy Policy</Link>, there is{" "}
-          <strong>no expectation of privacy</strong> on hosted instances. You can manage or clear cookies and browser
-          storage at any time through your browser settings or via the live storage inspector below. Contact:{" "}
-          <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
+          {edition === "fe" ? (
+            <>
+              As stated in our <Link to="/privacy">Privacy Policy</Link>, there is{" "}
+              <strong>no expectation of privacy</strong> on this public flagship instance.
+            </>
+          ) : edition === "ee" ? (
+            <>
+              Cookies and browser storage are used strictly for operational authentication, security, and local
+              workspace preferences under this organization&rsquo;s <Link to="/privacy">Privacy Policy</Link>.
+            </>
+          ) : (
+            <>
+              Cookies and browser storage are used for authentication, security, and workspace preferences; see this
+              instance&rsquo;s <Link to="/privacy">Privacy Policy</Link> for data-handling and federation disclosures.
+            </>
+          )}{" "}
+          You can manage or clear cookies and browser storage at any time through your browser settings or via the live
+          storage inspector below. Contact: <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
         </p>
       </LegalSection>
 

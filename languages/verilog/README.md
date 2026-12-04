@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/verilog`
 
 IEEE 1364 Verilog Hardware Description Language (1984/1995/2001) support for ModelScript — **Beta** tier.

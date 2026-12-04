@@ -24,7 +24,7 @@ import {
   ShieldCheckIcon,
   SyncIcon,
 } from "@primer/octicons-react";
-import { Button, Dialog, Select, TextInput } from "@primer/react";
+import { ActionList, ActionMenu, Button, Dialog, TextInput } from "@primer/react";
 import { useEffect, useMemo, useState } from "react";
 
 export type StudyArchetypeId =
@@ -1266,20 +1266,34 @@ export function CadStudyWizardModal({
                   </label>
 
                   {enableOctreeRefinement && (
-                    <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
+                    <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
                       <span style={{ color: mutedFg }}>AMR Levels:</span>
-                      <Select
-                        size="small"
-                        aria-label="AMR Octree Levels"
-                        value={String(octreeLevels)}
-                        onChange={(e) => setOctreeLevels(parseInt(e.target.value, 10) || 2)}
-                      >
-                        <Select.Option value="1">1 Level (2×)</Select.Option>
-                        <Select.Option value="2">2 Levels (4×)</Select.Option>
-                        <Select.Option value="3">3 Levels (8×)</Select.Option>
-                        <Select.Option value="4">4 Levels (16×)</Select.Option>
-                      </Select>
-                    </label>
+                      <div style={{ minWidth: "120px" }}>
+                        <ActionMenu>
+                          <ActionMenu.Button size="small" aria-label="AMR Octree Levels">
+                            {`${octreeLevels} Level${octreeLevels === 1 ? "" : "s"} (${2 ** octreeLevels}×)`}
+                          </ActionMenu.Button>
+                          <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                            <ActionList selectionVariant="single">
+                              {[
+                                { value: 1, label: "1 Level (2×)" },
+                                { value: 2, label: "2 Levels (4×)" },
+                                { value: 3, label: "3 Levels (8×)" },
+                                { value: 4, label: "4 Levels (16×)" },
+                              ].map((opt) => (
+                                <ActionList.Item
+                                  key={opt.value}
+                                  selected={octreeLevels === opt.value}
+                                  onSelect={() => setOctreeLevels(opt.value)}
+                                >
+                                  {opt.label}
+                                </ActionList.Item>
+                              ))}
+                            </ActionList>
+                          </ActionMenu.Overlay>
+                        </ActionMenu>
+                      </div>
+                    </div>
                   )}
                 </div>
               </div>
@@ -1303,82 +1317,142 @@ export function CadStudyWizardModal({
                 </span>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
                     <span style={{ color: mutedFg }}>Element Order</span>
-                    <Select
-                      size="small"
-                      aria-label="Element Order"
-                      value={elementOrder}
-                      onChange={(e) => setElementOrder(e.target.value as FeaElementOrder)}
-                    >
-                      <Select.Option value="Tet4">Tet4 (Linear C3D4)</Select.Option>
-                      <Select.Option value="Tet10">Tet10 (Quadratic C3D10)</Select.Option>
-                    </Select>
-                  </label>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Element Order"
+                        style={{ width: "100%", justifyContent: "space-between" }}
+                      >
+                        {elementOrder === "Tet4" ? "Tet4 (Linear C3D4)" : "Tet10 (Quadratic C3D10)"}
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {(
+                            [
+                              { value: "Tet4", label: "Tet4 (Linear C3D4)" },
+                              { value: "Tet10", label: "Tet10 (Quadratic C3D10)" },
+                            ] as const
+                          ).map((opt) => (
+                            <ActionList.Item
+                              key={opt.value}
+                              selected={elementOrder === opt.value}
+                              onSelect={() => setElementOrder(opt.value)}
+                            >
+                              {opt.label}
+                            </ActionList.Item>
+                          ))}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
+                  </div>
 
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
                     <span style={{ color: mutedFg }}>Mesh Density</span>
-                    <Select
-                      size="small"
-                      aria-label="Mesh Density"
-                      value={meshDensity}
-                      onChange={(e) => setMeshDensity(e.target.value as FeaMeshDensity)}
-                    >
-                      <Select.Option value="Coarse">Coarse</Select.Option>
-                      <Select.Option value="Moderate">Moderate</Select.Option>
-                      <Select.Option value="Fine">Fine</Select.Option>
-                    </Select>
-                  </label>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Mesh Density"
+                        style={{ width: "100%", justifyContent: "space-between" }}
+                      >
+                        {meshDensity}
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {(["Coarse", "Moderate", "Fine"] as const).map((opt) => (
+                            <ActionList.Item
+                              key={opt}
+                              selected={meshDensity === opt}
+                              onSelect={() => setMeshDensity(opt)}
+                            >
+                              {opt}
+                            </ActionList.Item>
+                          ))}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
+                  </div>
 
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
                     <span style={{ color: mutedFg }}>Material Preset</span>
-                    <Select
-                      size="small"
-                      aria-label="Material Preset"
-                      value={materialPreset}
-                      onChange={(e) => setMaterialPreset(e.target.value as FeaMaterialPresetId)}
-                    >
-                      {(Object.keys(FEA_MATERIALS) as FeaMaterialPresetId[]).map((matKey) => (
-                        <Select.Option key={matKey} value={matKey}>
-                          {matKey}
-                        </Select.Option>
-                      ))}
-                    </Select>
-                  </label>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Material Preset"
+                        style={{ width: "100%", justifyContent: "space-between" }}
+                      >
+                        {materialPreset}
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {(Object.keys(FEA_MATERIALS) as FeaMaterialPresetId[]).map((matKey) => (
+                            <ActionList.Item
+                              key={matKey}
+                              selected={materialPreset === matKey}
+                              onSelect={() => setMaterialPreset(matKey)}
+                            >
+                              {matKey}
+                            </ActionList.Item>
+                          ))}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
+                  </div>
                 </div>
 
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "10px" }}>
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
                     <span style={{ color: mutedFg }}>Fixed Support Face Tag</span>
-                    <Select
-                      size="small"
-                      aria-label="Fixed Face Tag"
-                      value={fixedFaceTag}
-                      onChange={(e) => setFixedFaceTag(e.target.value)}
-                    >
-                      {faceOptions.map((tag) => (
-                        <Select.Option key={tag} value={tag}>
-                          {tag}
-                        </Select.Option>
-                      ))}
-                    </Select>
-                  </label>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Fixed Face Tag"
+                        style={{ width: "100%", justifyContent: "space-between" }}
+                      >
+                        {fixedFaceTag}
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {faceOptions.map((tag) => (
+                            <ActionList.Item
+                              key={tag}
+                              selected={fixedFaceTag === tag}
+                              onSelect={() => setFixedFaceTag(tag)}
+                            >
+                              {tag}
+                            </ActionList.Item>
+                          ))}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
+                  </div>
 
-                  <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
                     <span style={{ color: mutedFg }}>Applied Load Face Tag</span>
-                    <Select
-                      size="small"
-                      aria-label="Load Face Tag"
-                      value={loadFaceTag}
-                      onChange={(e) => setLoadFaceTag(e.target.value)}
-                    >
-                      {faceOptions.map((tag) => (
-                        <Select.Option key={tag} value={tag}>
-                          {tag}
-                        </Select.Option>
-                      ))}
-                    </Select>
-                  </label>
+                    <ActionMenu>
+                      <ActionMenu.Button
+                        size="small"
+                        aria-label="Load Face Tag"
+                        style={{ width: "100%", justifyContent: "space-between" }}
+                      >
+                        {loadFaceTag}
+                      </ActionMenu.Button>
+                      <ActionMenu.Overlay width="auto" style={{ maxHeight: "240px", overflowY: "auto" }}>
+                        <ActionList selectionVariant="single">
+                          {faceOptions.map((tag) => (
+                            <ActionList.Item
+                              key={tag}
+                              selected={loadFaceTag === tag}
+                              onSelect={() => setLoadFaceTag(tag)}
+                            >
+                              {tag}
+                            </ActionList.Item>
+                          ))}
+                        </ActionList>
+                      </ActionMenu.Overlay>
+                    </ActionMenu>
+                  </div>
 
                   <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "11px" }}>
                     <span style={{ color: mutedFg }}>Applied Load Magnitude (N)</span>

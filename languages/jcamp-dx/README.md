@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/jcamp-dx
 
 **Maturity:** Beta · **Extensions:** `.jdx`, `.dx`, `.jcamp` · **Docs:** [modelscript.org/languages/jcamp-dx](https://modelscript.org/languages/jcamp-dx)

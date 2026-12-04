@@ -192,7 +192,12 @@ export const PscadComponentWizardModal: React.FC<PscadComponentWizardModalProps>
     borderRadius: 6,
     background: subBg,
     color: strokeColor,
+    colorScheme: colorMode === "dark" ? "dark" : "light",
     border,
+  };
+  const optionStyle: React.CSSProperties = {
+    background: subBg,
+    color: strokeColor,
   };
 
   const loadExistingDefinition = (defName: string) => {
@@ -350,7 +355,7 @@ export const PscadComponentWizardModal: React.FC<PscadComponentWizardModalProps>
               }}
             >
               {existingDefinitions.map((d) => (
-                <option key={d.modelDef.name} value={d.modelDef.name}>
+                <option key={d.modelDef.name} value={d.modelDef.name} style={optionStyle}>
                   {d.modelDef.name} ({d.modelDef.ports.length} ports)
                 </option>
               ))}
@@ -656,9 +661,15 @@ export const PscadComponentWizardModal: React.FC<PscadComponentWizardModalProps>
                   }
                   style={selectStyle}
                 >
-                  <option value="In">In</option>
-                  <option value="Out">Out</option>
-                  <option value="Electrical">Electrical</option>
+                  <option value="In" style={optionStyle}>
+                    In
+                  </option>
+                  <option value="Out" style={optionStyle}>
+                    Out
+                  </option>
+                  <option value="Electrical" style={optionStyle}>
+                    Electrical
+                  </option>
                 </select>
                 <select
                   value={pt.side}
@@ -668,10 +679,18 @@ export const PscadComponentWizardModal: React.FC<PscadComponentWizardModalProps>
                   }
                   style={selectStyle}
                 >
-                  <option value="left">Left</option>
-                  <option value="right">Right</option>
-                  <option value="top">Top</option>
-                  <option value="bottom">Bottom</option>
+                  <option value="left" style={optionStyle}>
+                    Left
+                  </option>
+                  <option value="right" style={optionStyle}>
+                    Right
+                  </option>
+                  <option value="top" style={optionStyle}>
+                    Top
+                  </option>
+                  <option value="bottom" style={optionStyle}>
+                    Bottom
+                  </option>
                 </select>
                 <PanelButton variant="ghost" onClick={() => setPorts((p) => p.filter((_, i) => i !== idx))}>
                   ✕
@@ -737,10 +756,18 @@ export const PscadComponentWizardModal: React.FC<PscadComponentWizardModalProps>
                   }
                   style={selectStyle}
                 >
-                  <option value="Real">Real</option>
-                  <option value="Integer">Integer</option>
-                  <option value="Text">Text</option>
-                  <option value="Boolean">Boolean</option>
+                  <option value="Real" style={optionStyle}>
+                    Real
+                  </option>
+                  <option value="Integer" style={optionStyle}>
+                    Integer
+                  </option>
+                  <option value="Text" style={optionStyle}>
+                    Text
+                  </option>
+                  <option value="Boolean" style={optionStyle}>
+                    Boolean
+                  </option>
                 </select>
                 <input
                   placeholder="Unit"

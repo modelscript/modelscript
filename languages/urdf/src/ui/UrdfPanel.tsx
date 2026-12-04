@@ -46,11 +46,13 @@ export const UrdfPanel: React.FC<LanguagePanelProps> = ({
   const svg = useMemo(() => {
     if (!computed.robot) return "";
     try {
-      return activeTab === "iso3d" ? renderUrdfIsometric3DSvg(computed.robot) : renderUrdfSvg(computed.robot);
+      return activeTab === "iso3d"
+        ? renderUrdfIsometric3DSvg(computed.robot)
+        : renderUrdfSvg(computed.robot, { theme: colorMode });
     } catch {
       return "";
     }
-  }, [computed.robot, activeTab]);
+  }, [computed.robot, activeTab, colorMode]);
 
   const links = useMemo(() => Array.from(computed.robot?.links?.values() ?? []), [computed.robot]);
   const joints = useMemo(() => Array.from(computed.robot?.joints?.values() ?? []), [computed.robot]);
@@ -152,6 +154,7 @@ export const UrdfPanel: React.FC<LanguagePanelProps> = ({
       {(activeTab === "tree" || activeTab === "iso3d") && (
         <PanelSvgStage
           svg={svg}
+          canvasTheme={colorMode}
           onRevealLine={host.onRevealLine}
           emptyMessage={computed.error ?? "Load a URDF / SDF / Xacro robot description."}
         />

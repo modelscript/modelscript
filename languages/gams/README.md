@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/gams`
 
 General Algebraic Modeling System (**GAMS**, 1978–1987) language package for ModelScript (**Beta** tier).

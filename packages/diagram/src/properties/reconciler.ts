@@ -613,13 +613,28 @@ function mountInputWidget(
     const cb = container.querySelector<HTMLInputElement>("input")!;
     cb.addEventListener("change", () => emitRowChange(row, cb.checked ? "true" : "false"));
   } else if (field.kind === "choice" && Array.isArray(field.choices)) {
+    const colorModeEl =
+      typeof container.closest === "function" ? container.closest("[data-color-mode], [data-theme]") : null;
+    const colorMode =
+      colorModeEl?.getAttribute("data-color-mode") ??
+      colorModeEl?.getAttribute("data-theme") ??
+      (typeof document !== "undefined"
+        ? (document.documentElement.getAttribute("data-color-mode") ??
+          document.documentElement.getAttribute("data-theme"))
+        : null);
+    const isDark =
+      colorMode === "dark" ||
+      (colorMode !== "light" && typeof document !== "undefined" && document.documentElement.classList.contains("dark"));
+    const colorScheme = colorMode === "light" ? "light" : isDark ? "dark" : "var(--ms-color-scheme, light dark)";
+    const optBg = isDark ? "var(--ms-prop-dropdown-bg, #0f172a)" : "var(--ms-prop-dropdown-bg, #ffffff)";
+    const optFg = isDark ? "var(--ms-prop-dropdown-fg, #f8fafc)" : "var(--ms-prop-dropdown-fg, #0f172a)";
     container.innerHTML = `
-      <select class="ms-prop-input" style="width:130px;height:24px;background:var(--ms-prop-dropdown-bg);color:var(--ms-prop-dropdown-fg);border:1px solid var(--ms-prop-dropdown-border);border-radius:4px;padding:2px 4px;font-size:12px;">
+      <select class="ms-prop-input" style="width:130px;height:24px;background:var(--ms-prop-dropdown-bg);color:var(--ms-prop-dropdown-fg);border:1px solid var(--ms-prop-dropdown-border);border-radius:4px;padding:2px 4px;font-size:12px;color-scheme:${colorScheme};">
         ${field.choices
           .map((c: string | PropertyChoiceOption) => {
             const v = typeof c === "string" ? c : c.value;
             const l = typeof c === "string" ? c : c.label;
-            return `<option value="${escapeHtml(v)}">${escapeHtml(l)}</option>`;
+            return `<option value="${escapeHtml(v)}" style="background:${optBg};color:${optFg};">${escapeHtml(l)}</option>`;
           })
           .join("")}
       </select>

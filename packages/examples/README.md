@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/examples
 
 End-to-end polyglot Digital Thread reference workspaces demonstrating how ModelScript unifies systems architecture (**SysML v2**), continuous-time dynamics (**Modelica**), 3D parametric & B-Rep geometry (**OpenSCAD**, **STEP**), continuum finite-element & fluid analysis (**CalculiX FEA**, **SU2 CFD**), electromagnetic transients (**PSCAD EMT**), formal reachability verification, and manufacturing trade studies in a single zero-glue compilation pipeline.

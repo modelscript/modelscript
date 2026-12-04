@@ -98,7 +98,7 @@ test("Editor double-click example simulation model: fast standalone extraction, 
     }, `getWorkspaceIndex('${plugin.id}') must not throw stack overflow`);
   }
 
-  const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser, facade } = await createWasmParser(wasmPath, {
     syntaxNames: modelicaSyntaxNames,
     fieldNames: modelicaFieldNames,

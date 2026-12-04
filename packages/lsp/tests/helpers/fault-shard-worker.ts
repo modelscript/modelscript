@@ -131,7 +131,7 @@ async function main(): Promise<void> {
 
   const shardNeedsModelica = shardExamples.some((ex) => ex.slug === "modelica");
   if (shardNeedsModelica) {
-    const moWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const moWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser: moParser, facade: moFacade } = await createWasmParser(moWasmPath, {
       syntaxNames: modelicaSyntaxNames,
       fieldNames: modelicaFieldNames,
@@ -156,7 +156,7 @@ async function main(): Promise<void> {
     (ex) => ex.slug === "sysml2" || (ex.companionFiles ?? []).some((cf) => cf.langSlug === "sysml2"),
   );
   if (shardNeedsSysml) {
-    const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     const { parser: sysmlParser, facade: sysmlFacade } = await createWasmParser(sysmlWasmPath, {
       syntaxNames: sysml2SyntaxNames,
       fieldNames: sysml2FieldNames,

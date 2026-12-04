@@ -35,7 +35,8 @@ describe("PLOT3D @modelscript/dsl Grammar & WASM GLR Parser", () => {
   });
 
   it("loads compiled dist/parser.wasm and parses ASCII PLOT3D .xyz, .q, and .nam documents", async () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsPath = path.join(pkgRoot, "src-gen", "bindings.js");
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm should exist");
     assert.ok(fs.existsSync(bindingsPath), "src-gen/bindings.js should exist");

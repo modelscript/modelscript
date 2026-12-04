@@ -228,11 +228,11 @@ export function euler2dEdgeFluxSweepWasm(input: Euler2DEdgeSweepInput): { res: F
       lam.set(new Float64Array(outBuf, lamPtr, nNodes));
       return { res, lam };
     } finally {
-      w.free!(uPtr);
-      w.free!(eIdxPtr);
-      w.free!(eGeomPtr);
-      w.free!(resPtr);
       w.free!(lamPtr);
+      w.free!(resPtr);
+      w.free!(eGeomPtr);
+      w.free!(eIdxPtr);
+      w.free!(uPtr);
     }
   }
 
@@ -385,11 +385,11 @@ export function euler2dRkStageUpdateWasm(
       uOut.set(new Float64Array(w.memory.buffer, uOutPtr, nNodes * 4));
       return uOut;
     } finally {
-      w.free!(u0Ptr);
-      w.free!(uOutPtr);
-      w.free!(resPtr);
-      if (volPtr) w.free!(volPtr);
       if (dtPtr) w.free!(dtPtr);
+      if (volPtr) w.free!(volPtr);
+      w.free!(resPtr);
+      w.free!(uOutPtr);
+      w.free!(u0Ptr);
     }
   }
 
@@ -556,27 +556,27 @@ export function ulmStepRecursiveConvWasm(p: UlmRecursiveConvStepParams): number 
       }
       return nextPtr;
     } finally {
-      w.free!(vkPtr);
-      w.free!(vmPtr);
-      w.free!(gEqPtr);
-      w.free!(iHistKPtr);
-      w.free!(iHistMPtr);
-      w.free!(ringKPtr);
-      w.free!(ringMPtr);
-      if (yAlphaPtr) w.free!(yAlphaPtr);
-      if (yBetaPtr) w.free!(yBetaPtr);
-      if (yResPtr) w.free!(yResPtr);
-      if (statesYkPtr) w.free!(statesYkPtr);
-      if (statesYmPtr) w.free!(statesYmPtr);
-      if (grpDelayStepsPtr) w.free!(grpDelayStepsPtr);
-      if (grpFracDelayPtr) w.free!(grpFracDelayPtr);
-      if (grpNumPolesPtr) w.free!(grpNumPolesPtr);
-      if (grpD0Ptr) w.free!(grpD0Ptr);
-      if (hAlphaPtr) w.free!(hAlphaPtr);
-      if (hBetaPtr) w.free!(hBetaPtr);
-      if (hResPtr) w.free!(hResPtr);
-      if (statesHkPtr) w.free!(statesHkPtr);
       if (statesHmPtr) w.free!(statesHmPtr);
+      if (statesHkPtr) w.free!(statesHkPtr);
+      if (hResPtr) w.free!(hResPtr);
+      if (hBetaPtr) w.free!(hBetaPtr);
+      if (hAlphaPtr) w.free!(hAlphaPtr);
+      if (grpD0Ptr) w.free!(grpD0Ptr);
+      if (grpNumPolesPtr) w.free!(grpNumPolesPtr);
+      if (grpFracDelayPtr) w.free!(grpFracDelayPtr);
+      if (grpDelayStepsPtr) w.free!(grpDelayStepsPtr);
+      if (statesYmPtr) w.free!(statesYmPtr);
+      if (statesYkPtr) w.free!(statesYkPtr);
+      if (yResPtr) w.free!(yResPtr);
+      if (yBetaPtr) w.free!(yBetaPtr);
+      if (yAlphaPtr) w.free!(yAlphaPtr);
+      w.free!(ringMPtr);
+      w.free!(ringKPtr);
+      w.free!(iHistMPtr);
+      w.free!(iHistKPtr);
+      w.free!(gEqPtr);
+      w.free!(vmPtr);
+      w.free!(vkPtr);
     }
   }
 
@@ -805,22 +805,22 @@ export function swmmConduitMomentumStepWasm(p: SwmmConduitStepParams): void {
       p.heads.set(new Float64Array(outBuf, headsPtr, tn));
       return;
     } finally {
-      w.free!(cInletPtr);
-      w.free!(cOutletPtr);
-      w.free!(cDiamPtr);
-      w.free!(cRoughPtr);
-      w.free!(cLenPtr);
-      w.free!(cFlowsPtr);
-      if (cVelsPtr) w.free!(cVelsPtr);
-      if (cDepthsPtr) w.free!(cDepthsPtr);
-      if (cSurPtr) w.free!(cSurPtr);
-      if (cPeakPtr) w.free!(cPeakPtr);
-      w.free!(elevPtr);
-      w.free!(pondPtr);
-      w.free!(minDPtr);
-      w.free!(depthsPtr);
-      w.free!(headsPtr);
       if (runoffPtr) w.free!(runoffPtr);
+      w.free!(headsPtr);
+      w.free!(depthsPtr);
+      w.free!(minDPtr);
+      w.free!(pondPtr);
+      w.free!(elevPtr);
+      if (cPeakPtr) w.free!(cPeakPtr);
+      if (cSurPtr) w.free!(cSurPtr);
+      if (cDepthsPtr) w.free!(cDepthsPtr);
+      if (cVelsPtr) w.free!(cVelsPtr);
+      w.free!(cFlowsPtr);
+      w.free!(cLenPtr);
+      w.free!(cRoughPtr);
+      w.free!(cDiamPtr);
+      w.free!(cOutletPtr);
+      w.free!(cInletPtr);
     }
   }
 
@@ -967,11 +967,11 @@ export function eosMixParametersWasm(
       const out = new Float64Array(w.memory.buffer, outPtr, 2);
       return { aMix: out[0]!, bMix: out[1]! };
     } finally {
-      w.free!(xPtr);
-      w.free!(aPtr);
-      w.free!(bPtr);
-      w.free!(kijPtr);
       w.free!(outPtr);
+      w.free!(kijPtr);
+      w.free!(bPtr);
+      w.free!(aPtr);
+      w.free!(xPtr);
     }
   }
 
@@ -1159,10 +1159,10 @@ export function kineticsEvalArrheniusBatchWasm(
       out.set(new Float64Array(w.memory.buffer, outPtr, nRxns));
       return out;
     } finally {
-      w.free!(aPtr);
-      w.free!(bPtr);
-      w.free!(eaPtr);
       w.free!(outPtr);
+      w.free!(eaPtr);
+      w.free!(bPtr);
+      w.free!(aPtr);
     }
   }
 
@@ -1228,14 +1228,14 @@ export function kineticsEvalFalloffTroeBatchWasm(
       out.set(new Float64Array(w.memory.buffer, outPtr, nRxns));
       return out;
     } finally {
-      w.free!(kInfPtr);
-      w.free!(aLowPtr);
-      w.free!(bLowPtr);
-      w.free!(eaLowPtr);
-      w.free!(troePtr);
-      w.free!(mEffPtr);
-      w.free!(hasTroePtr);
       w.free!(outPtr);
+      w.free!(hasTroePtr);
+      w.free!(mEffPtr);
+      w.free!(troePtr);
+      w.free!(eaLowPtr);
+      w.free!(bLowPtr);
+      w.free!(aLowPtr);
+      w.free!(kInfPtr);
     }
   }
 
@@ -1305,12 +1305,12 @@ export function kineticsEvalNasa7BatchWasm(
       g.set(new Float64Array(outBuf, gPtr, nSpecies));
       return { cp, h, s, g };
     } finally {
-      w.free!(coeffsPtr);
-      if (tMidPtr) w.free!(tMidPtr);
-      w.free!(cpPtr);
-      w.free!(hPtr);
-      w.free!(sPtr);
       w.free!(gPtr);
+      w.free!(sPtr);
+      w.free!(hPtr);
+      w.free!(cpPtr);
+      if (tMidPtr) w.free!(tMidPtr);
+      w.free!(coeffsPtr);
     }
   }
 
@@ -1434,16 +1434,16 @@ export function edaHpwlAndForceStepWasm(p: EdaHpwlForceParams): number {
       }
       return hpwl;
     } finally {
-      w.free!(cxPtr);
-      w.free!(cyPtr);
-      if (cellWPtr) w.free!(cellWPtr);
-      w.free!(startPtr);
-      w.free!(idsPtr);
-      if (ioXPtr) w.free!(ioXPtr);
-      if (ioYPtr) w.free!(ioYPtr);
-      if (ioWPtr) w.free!(ioWPtr);
-      if (fxPtr) w.free!(fxPtr);
       if (fyPtr) w.free!(fyPtr);
+      if (fxPtr) w.free!(fxPtr);
+      if (ioWPtr) w.free!(ioWPtr);
+      if (ioYPtr) w.free!(ioYPtr);
+      if (ioXPtr) w.free!(ioXPtr);
+      w.free!(idsPtr);
+      w.free!(startPtr);
+      if (cellWPtr) w.free!(cellWPtr);
+      w.free!(cyPtr);
+      w.free!(cxPtr);
     }
   }
 
@@ -1594,10 +1594,10 @@ export function edaBeolDrcBoxScanWasm(
       }
       return count;
     } finally {
-      w.free!(boxesPtr);
-      if (keysPtr) w.free!(keysPtr);
-      w.free!(sqPtr);
       if (outPtr) w.free!(outPtr);
+      w.free!(sqPtr);
+      if (keysPtr) w.free!(keysPtr);
+      w.free!(boxesPtr);
     }
   }
 

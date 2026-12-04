@@ -11,7 +11,8 @@ import { doe2Grammar } from "../src/grammar/doe2-grammar.js";
 import { doe2Language } from "../src/language.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WASM_PATH = path.resolve(__dirname, "../dist/parser.wasm");
+const _tables_WASM_PATH = path.resolve(__dirname, "../dist/parser.tables.bin");
+const WASM_PATH = fs.existsSync(_tables_WASM_PATH) ? _tables_WASM_PATH : path.resolve(__dirname, "../dist/parser.wasm");
 
 describe("@modelscript/doe2 — DSL Grammar & Native WASM GLR Parser", () => {
   it("defines formal DOE-2 BDL grammar conforming to @modelscript/dsl spec", () => {

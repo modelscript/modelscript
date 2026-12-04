@@ -15,7 +15,9 @@ import { createSysML2WorkspaceIndex } from "../src/factory.js";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const sysmlDir = path.resolve(__dirname, "..");
-const wasmPath = path.resolve(sysmlDir, "dist/parser.wasm");
+const tablesPath = path.resolve(sysmlDir, "dist/parser.tables.bin");
+const legacyWasmPath = path.resolve(sysmlDir, "dist/parser.wasm");
+const wasmPath = fs.existsSync(tablesPath) ? tablesPath : legacyWasmPath;
 const kermlPath = path.resolve(sysmlDir, "stdlib/KerML.sysml");
 const omgStdlibDir = path.resolve(sysmlDir, "stdlib/omg");
 const outSnapshotTs = path.resolve(sysmlDir, "src-gen/kerml-snapshot.ts");
@@ -42,7 +44,7 @@ function collectOmgFiles(dir: string): string[] {
 async function main() {
   console.log("[sysml2] Generating pre-compiled KerML & OMG SysML v2 standard library snapshot...");
   if (!fs.existsSync(wasmPath)) {
-    throw new Error(`parser.wasm not found at ${wasmPath}. Build the parser first.`);
+    throw new Error(`parser.tables.bin / parser.wasm not found at ${wasmPath}. Build the parser first.`);
   }
   if (!fs.existsSync(kermlPath)) {
     throw new Error(`KerML.sysml not found at ${kermlPath}`);

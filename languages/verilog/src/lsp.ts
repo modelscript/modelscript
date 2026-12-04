@@ -164,7 +164,7 @@ export function validateVerilog(content: string, _uri: string = "design.v"): Lsp
     }));
 
     try {
-      const formalResult = verifyVerilogModule(content);
+      const formalResult = verifyVerilogModule(content, { design, timeBudgetMs: 250 });
       for (const fd of formalResult.diagnostics) {
         lspDiags.push({
           range: resolveVerilogDiagRange(lines, fd.line, fd.column, fd.signalName, fd.startOffset, fd.endOffset),

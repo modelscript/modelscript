@@ -14,11 +14,16 @@ export interface SlmWasmExports {
   readonly _start?: () => void;
 
   // Linear Arena Allocator
-  arena_init(baseOffset: number): void;
-  arena_alloc(bytes: number, align: number): number;
-  arena_reset(): void;
-  arena_used(): number;
-  arena_base(): number;
+  arena_init?(baseOffset: number): void;
+  arena_alloc?(bytes: number, align: number): number;
+  arena_reset?(): void;
+  arena_used?(): number;
+  arena_base?(): number;
+  slm_arena_init?(baseOffset: number): void;
+  slm_arena_alloc?(bytes: number, align: number): number;
+  slm_arena_reset?(): void;
+  slm_arena_used?(): number;
+  slm_arena_base?(): number;
 
   // Byte-Level BPE Tokenizer
   bpe_init(maxVocab: number): void;
@@ -268,11 +273,13 @@ export class SlmWasmHandle {
   public arenaInit(baseOffset: number): void {
     this.scratchPtr = 0;
     this.scratchCap = 0;
-    this.exports.arena_init(baseOffset >>> 0);
+    const initFn = this.exports.slm_arena_init ?? this.exports.arena_init;
+    initFn!(baseOffset >>> 0);
   }
 
   public arenaAlloc(bytes: number, align = 16): number {
-    const ptr = this.exports.arena_alloc(Math.max(1, bytes | 0), align | 0);
+    const allocFn = this.exports.slm_arena_alloc ?? this.exports.arena_alloc;
+    const ptr = allocFn!(Math.max(1, bytes | 0), align | 0);
     if (ptr === 0) {
       throw new Error(`SlmWasmHandle.arenaAlloc(${bytes}, ${align}) failed (out of memory).`);
     }
@@ -282,15 +289,18 @@ export class SlmWasmHandle {
   public arenaReset(): void {
     this.scratchPtr = 0;
     this.scratchCap = 0;
-    this.exports.arena_reset();
+    const resetFn = this.exports.slm_arena_reset ?? this.exports.arena_reset;
+    resetFn!();
   }
 
   public arenaUsed(): number {
-    return this.exports.arena_used();
+    const usedFn = this.exports.slm_arena_used ?? this.exports.arena_used;
+    return usedFn!();
   }
 
   public arenaBase(): number {
-    return this.exports.arena_base();
+    const baseFn = this.exports.slm_arena_base ?? this.exports.arena_base;
+    return baseFn!();
   }
 
   /**
@@ -954,9 +964,15 @@ async function resolveWasmBytes(wasmInput?: string | URL | Uint8Array | ArrayBuf
       }
       return new Uint8Array(await res.arrayBuffer());
     }
-  } else {
-    candidateUrls.push(new URL("../build/release.wasm", import.meta.url));
+  } else if (isNode) {
+    candidateUrls.push(new URL(/* @vite-ignore */ "../../dsl/dist/modelscript-core.wasm", import.meta.url));
+    candidateUrls.push(new URL(/* @vite-ignore */ "../../../dsl/dist/modelscript-core.wasm", import.meta.url));
+    candidateUrls.push(new URL(/* @vite-ignore */ "../build/release.wasm", import.meta.url));
     candidateUrls.push(new URL(/* @vite-ignore */ "../../build/release.wasm", import.meta.url));
+  } else {
+    const baseHref = typeof globalThis.location?.href === "string" ? globalThis.location.href : "http://localhost/";
+    candidateUrls.push(new URL("/lsp/server/dist/modelscript-core.wasm", baseHref));
+    candidateUrls.push(new URL("/wasm/modelscript-core.wasm", baseHref));
   }
 
   if (isNode) {
@@ -1022,6 +1038,9 @@ export async function loadSlmWasm(wasmInput?: string | URL | Uint8Array | ArrayB
       },
       seed: () => Date.now(),
     },
+    parser: { logInt: () => {} },
+    engine: { debugLog: () => {} },
+    host: { runHostQuery: () => 0 },
   };
 
   const { instance } = await WebAssembly.instantiate(bytes, imports);
@@ -1029,8 +1048,10 @@ export async function loadSlmWasm(wasmInput?: string | URL | Uint8Array | ArrayB
   if (typeof exports._start === "function") {
     exports._start();
   }
-  if (exports.arena_base() === 0) {
-    exports.arena_init(resolveInitialArenaBase(exports));
+  const baseFn = exports.slm_arena_base ?? exports.arena_base;
+  const initFn = exports.slm_arena_init ?? exports.arena_init;
+  if (baseFn && initFn && baseFn() === 0) {
+    initFn(resolveInitialArenaBase(exports));
   }
   return new SlmWasmHandle(exports);
 }

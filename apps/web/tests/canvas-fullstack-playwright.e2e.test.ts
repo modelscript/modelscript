@@ -284,6 +284,7 @@ const VIRTUAL_LANGUAGE_UI_ID = "virtual:modelscript-language-ui";
 const VIRTUAL_LANGUAGE_UI_RESOLVED = `\0${VIRTUAL_LANGUAGE_UI_ID}`;
 
 function createVirtualHarnessPlugin(): Plugin {
+  const coreWasmPath = path.resolve(REPO_ROOT, "packages/dsl/dist/modelscript-core.wasm");
   const runtimeWasmPath = path.resolve(REPO_ROOT, "packages/runtime/build/release.wasm");
   const entrySource = buildVirtualEntrySource();
 
@@ -355,6 +356,15 @@ export const LANGUAGE_TOOLBAR_BUTTONS = {};
           return;
         }
 
+        if (reqPath === "/lsp/server/dist/modelscript-core.wasm") {
+          const resolved = fs.existsSync(coreWasmPath) ? coreWasmPath : runtimeWasmPath;
+          if (fs.existsSync(resolved)) {
+            res.statusCode = 200;
+            res.setHeader("Content-Type", "application/wasm");
+            fs.createReadStream(resolved).pipe(res);
+            return;
+          }
+        }
         if (reqPath === "/lsp/server/dist/release.wasm" && fs.existsSync(runtimeWasmPath)) {
           res.statusCode = 200;
           res.setHeader("Content-Type", "application/wasm");

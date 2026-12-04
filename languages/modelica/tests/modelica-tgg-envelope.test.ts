@@ -178,7 +178,7 @@ describe("MultiBody Modelica Generator", () => {
     assert.match(mo, /connect\(baseLink\.frame_a, shoulderOffset\.frame_a\) annotation\(Line\(points=/);
     assert.match(mo, /connect\(shoulderJoint\.frame_b, armLink\.frame_a\) annotation\(Line\(points=/);
 
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(wasmPath);
     const tree = parser.parse(mo);
     assert.strictEqual(

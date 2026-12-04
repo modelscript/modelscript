@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/fortran
 
 **Maturity:** Alpha · **Extensions:** `.f`, `.for`, `.f77`, `.f90`, `.f95`, … (7 extensions) · **Docs:** [modelscript.org/languages/fortran](https://modelscript.org/languages/fortran)

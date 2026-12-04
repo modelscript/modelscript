@@ -99,6 +99,7 @@ import {
 export {
   clearNodeOffsetCache,
   currentLintNode,
+  lsp_setCurrentLintNode,
   getEncodingStep,
   globalAstRoot,
   globalEnclosingClassNode,

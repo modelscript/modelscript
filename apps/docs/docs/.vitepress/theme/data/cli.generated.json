@@ -11352,6 +11352,28 @@
         "aliases": [],
         "type": "string",
         "description": "Optional output path for JSON formal proof manifest"
+      },
+      {
+        "name": "target",
+        "aliases": [],
+        "type": "string",
+        "description": "Modelica projection target for `to-modelica`: 'analog' (default) or 'openipsl' (OpenIPSL 3.1.0)",
+        "choices": [
+          "analog",
+          "openipsl"
+        ],
+        "default": "analog"
+      },
+      {
+        "name": "scope",
+        "aliases": [],
+        "type": "string",
+        "description": "Projection scope when `--target=openipsl`: 'full' (default) or 'plant' (SMIB equivalent)",
+        "choices": [
+          "full",
+          "plant"
+        ],
+        "default": "full"
       }
     ],
     "subcommands": []

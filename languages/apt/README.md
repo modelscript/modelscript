@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/apt`
 
 ModelScript **Beta** language package for **APT** (_Automatically Programmed Tools_, MIT Servomechanisms Laboratory 1957–1960s / ISO 4342 CNC part programming language).

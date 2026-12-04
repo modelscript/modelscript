@@ -9,7 +9,8 @@ import { createWasmParser } from "../src-gen/bindings.js";
 import { usgsDemLanguage } from "../src/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const _tables_wasmPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(__dirname, "../dist/parser.wasm");
 
 const SAMPLE_DEM = [
   'TYPE_A "TEST_QUAD" LEVEL=1 PATTERN=1 REF=1 ZONE=13 UNITS=2 ZUNITS=2 DX=30 DY=30 DZ=1 MINZ=100 MAXZ=120 NROWS=1 NCOLS=2',

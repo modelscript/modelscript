@@ -8,6 +8,7 @@ import {
   hasAssetHashManifest,
   idbGet,
   idbPut,
+  isLocalOriginUrl,
   loadAssetHashes,
   MSL_VERSION_KEY,
   openMSLCache,
@@ -215,7 +216,7 @@ export async function fetchStdlibArchive(
     }
   }
 
-  if (!ctx.disableRemoteLookups && typeof fetch === "function") {
+  if (!ctx.disableRemoteLookups && !isLocalOriginUrl(cleanBase) && typeof fetch === "function") {
     for (const cdnUrl of cdnUrls) {
       if (cdnUrl === localUrl) continue;
       if (failClosed && !expectedSha256) {
@@ -913,9 +914,29 @@ export async function loadDependencyFromRegistry(
 
       if (!cached || !cached.indexJson || !cached.files) {
         const baseUrl = ctx.registryUrl?.replace(/\/$/, "") || "http://127.0.0.1:3001";
-        const res = await fetchWithTimeout(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`, 15_000);
+        const fetchWithLocalRetry = async (url: string): Promise<Response> => {
+          const maxAttempts = isLocalOriginUrl(baseUrl) ? 6 : 1;
+          let lastErr: unknown;
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            try {
+              const resp = await fetchWithTimeout(url, 15_000);
+              if (resp.status !== 503 || attempt + 1 >= maxAttempts) {
+                return resp;
+              }
+            } catch (err) {
+              lastErr = err;
+              if (attempt + 1 >= maxAttempts) throw err;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+          throw lastErr instanceof Error ? lastErr : new Error(`Failed to fetch ${url}`);
+        };
+        const res = await fetchWithLocalRetry(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/lsp-bundle`);
 
         if (!res.ok) {
+          if (res.status === 503) {
+            throw new Error(`Registry unavailable (HTTP 503) for ${label}`);
+          }
           // ── Fallback: fetch raw source files and register lazily ──
           // The lsp-bundle may not exist if the publish-worker hasn't run yet.
           // Fall back to the /files endpoint which serves extracted .mo sources.
@@ -923,10 +944,7 @@ export async function loadDependencyFromRegistry(
             `[deps] lsp-bundle not available for ${label} (HTTP ${res.status}), trying /files fallback...`,
           );
 
-          const filesRes = await fetchWithTimeout(
-            `${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/files`,
-            15_000,
-          );
+          const filesRes = await fetchWithLocalRetry(`${baseUrl}/api/v1/libraries/${dep.name}/${dep.version}/files`);
           if (!filesRes.ok) {
             throw new Error(
               `Neither lsp-bundle (HTTP ${res.status}) nor /files (HTTP ${filesRes.status}) available for ${label}`,
@@ -1187,7 +1205,7 @@ export async function loadDependencyFromRegistry(
     }
     loadingLibraryState.delete(normName);
     ctx.connectionState.sendNotification("modelscript/projectTreeChanged", {});
-    ctx.logger.error(`[deps] Failed to load ${label} from registry:`, e);
+    ctx.logger.warn(`[deps] Failed to load ${label} from registry: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
   }
 }

@@ -47,7 +47,7 @@ const CardFooterBar = styled(Box)`
     color: var(--color-fg-default);
   }
   .card-footer-ghost:focus-visible {
-    outline: 2px solid var(--ms-brand, #0e7490);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 

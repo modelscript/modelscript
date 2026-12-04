@@ -232,7 +232,7 @@ const TextInput = styled.input`
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   outline: none;
   &:focus {
-    border-color: var(--color-primary, #38bdf8);
+    border-color: var(--ms-focus-border, #52525b);
   }
 `;
 

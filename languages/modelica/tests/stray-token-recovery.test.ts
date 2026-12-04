@@ -28,9 +28,11 @@ describe("Stray token after a declaration does not cause catastrophic recovery",
   let facade: any;
 
   before(async () => {
+    const tablesPath = path.resolve(__dirname, "../dist/parser.tables.bin");
     const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
-    assert.ok(fs.existsSync(wasmPath), `WASM file must exist at ${wasmPath}`);
-    facade = (await createWasmParser(wasmPath)).facade;
+    const artifactPath = fs.existsSync(tablesPath) ? tablesPath : wasmPath;
+    assert.ok(fs.existsSync(artifactPath), `Parser artifact must exist at ${tablesPath}`);
+    facade = (await createWasmParser(artifactPath)).facade;
   });
 
   const diagnosticsFor = (extra: string) => {
@@ -136,13 +138,18 @@ end ConditionalBranch;
   });
 
   it("confirms paused-head creation (9201) and resume (9202) events during GLR recovery", async () => {
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
-    const wasmBytes = fs.readFileSync(wasmPath);
+    const tablesPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const coreWasmPath = path.resolve(__dirname, "../../../packages/dsl/dist/modelscript-core.wasm");
+    const legacyWasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const useCore = fs.existsSync(tablesPath) && fs.existsSync(coreWasmPath);
+    const wasmBytes = fs.readFileSync(useCore ? coreWasmPath : legacyWasmPath);
     const wasmModule = new WebAssembly.Module(wasmBytes);
     const loggedEvents: [number, number, number, number][] = [];
     const customImports = {
       env: {
         abort: () => {},
+        seed: () => 0.5,
+        trace: () => {},
       },
       parser: { logInt: () => {} },
       engine: {
@@ -153,8 +160,15 @@ end ConditionalBranch;
       host: { runHostQuery: () => 0 },
     };
     const instance = new WebAssembly.Instance(wasmModule, customImports);
+    const exp: any = instance.exports;
+    if (useCore) {
+      const tBytes = new Uint8Array(fs.readFileSync(tablesPath));
+      const ptr = exp.allocTablesBlob(tBytes.byteLength);
+      new Uint8Array(exp.memory.buffer, ptr, tBytes.byteLength).set(tBytes);
+      assert.strictEqual(exp.initTablesFromBlob(ptr, tBytes.byteLength), 0);
+    }
     const { LspFacade } = await import("../src-gen/bindings.js");
-    const customFacade = new LspFacade(instance.exports);
+    const customFacade = new LspFacade(exp);
 
     const code = `model AmbiguousFork
   Real x = (1 + 2, 1 1 3);

@@ -29,7 +29,12 @@ describe("Verilog @modelscript/dsl WASM Grammar", () => {
     assert.ok(result.javascriptWrapper.js.length > 0, "Should generate JS wrapper");
 
     const pkgRoot = new URL("..", import.meta.url).pathname;
-    assert.ok(fs.existsSync(path.join(pkgRoot, "dist", "parser.wasm")), "dist/parser.wasm should exist");
+    const tablesPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    assert.ok(
+      fs.existsSync(tablesPath) || fs.existsSync(wasmPath),
+      "dist/parser.tables.bin or dist/parser.wasm should exist",
+    );
     assert.ok(fs.existsSync(path.join(pkgRoot, "src-gen", "bindings.js")), "src-gen/bindings.js should exist");
     assert.ok(fs.existsSync(path.join(pkgRoot, "src-gen", "bindings.d.ts")), "src-gen/bindings.d.ts should exist");
   });

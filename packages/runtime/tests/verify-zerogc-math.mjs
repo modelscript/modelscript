@@ -7,20 +7,24 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const wasmPath = path.resolve(__dirname, "../../runtime/build/release.wasm");
+const coreWasmPath = path.resolve(__dirname, "../../dsl/dist/modelscript-core.wasm");
+const fallbackWasmPath = path.resolve(__dirname, "../../runtime/build/release.wasm");
+const wasmPath = fs.existsSync(coreWasmPath) ? coreWasmPath : fallbackWasmPath;
 const wasmBuffer = fs.readFileSync(wasmPath);
 
 const imports = {
   env: {
     abort: (msg, file, line, col) => {
       console.error(`WASM ABORT at ${line}:${col}`);
-    }
+    },
+    trace: () => {},
+    seed: () => 0.5,
   },
   JavaScript: { debugLog: () => {}, logNode: () => {} },
   engine: { debugLog: () => {} },
   parser: { logInt: () => {} },
   recovery: {},
-  host: { runHostQuery: () => {} }
+  host: { runHostQuery: () => {} },
 };
 
 const { instance } = await WebAssembly.instantiate(wasmBuffer, imports);
@@ -87,7 +91,9 @@ for (let i = 0; i < 100000; i++) {
 const endIvTime = performance.now();
 const finalPagesIv = memory.buffer.byteLength / 65536;
 
-console.log(`100,000 Interval Evaluations: ${(endIvTime - startIvTime).toFixed(2)} ms (${((endIvTime - startIvTime)/100).toFixed(3)} µs/eval)`);
+console.log(
+  `100,000 Interval Evaluations: ${(endIvTime - startIvTime).toFixed(2)} ms (${((endIvTime - startIvTime) / 100).toFixed(3)} µs/eval)`,
+);
 console.log(`Memory pages: before=${initialPages}, after=${finalPagesIv} (Grown: ${finalPagesIv - initialPages})`);
 if (finalPagesIv !== initialPages) {
   throw new Error("Memory grew during Interval evaluation! Zero-GC invariant violated.");
@@ -95,7 +101,17 @@ if (finalPagesIv !== initialPages) {
 
 // --- Test 2: McCormick Relaxation Accuracy & Zero-GC ---
 console.log("\n--- Test 2: McCormick Relaxation Zero-GC Benchmark ---");
-wasm.dae_evalMcCormick(daePtr, prodExpr, varValsPtr, varBoundsLoPtr, varBoundsHiPtr, outCvPtr, outCcPtr, outLoPtr, outHiPtr);
+wasm.dae_evalMcCormick(
+  daePtr,
+  prodExpr,
+  varValsPtr,
+  varBoundsLoPtr,
+  varBoundsHiPtr,
+  outCvPtr,
+  outCcPtr,
+  outLoPtr,
+  outHiPtr,
+);
 
 f64View = new Float64Array(memory.buffer);
 const mcCv = f64View[outCvPtr / 8];
@@ -113,12 +129,24 @@ if (mcLo > mcCv || mcCc > mcHi) {
 
 const startMcTime = performance.now();
 for (let i = 0; i < 100000; i++) {
-  wasm.dae_evalMcCormick(daePtr, prodExpr, varValsPtr, varBoundsLoPtr, varBoundsHiPtr, outCvPtr, outCcPtr, outLoPtr, outHiPtr);
+  wasm.dae_evalMcCormick(
+    daePtr,
+    prodExpr,
+    varValsPtr,
+    varBoundsLoPtr,
+    varBoundsHiPtr,
+    outCvPtr,
+    outCcPtr,
+    outLoPtr,
+    outHiPtr,
+  );
 }
 const endMcTime = performance.now();
 const finalPagesMc = memory.buffer.byteLength / 65536;
 
-console.log(`100,000 McCormick Evaluations: ${(endMcTime - startMcTime).toFixed(2)} ms (${((endMcTime - startMcTime)/100).toFixed(3)} µs/eval)`);
+console.log(
+  `100,000 McCormick Evaluations: ${(endMcTime - startMcTime).toFixed(2)} ms (${((endMcTime - startMcTime) / 100).toFixed(3)} µs/eval)`,
+);
 console.log(`Memory pages: before=${initialPages}, after=${finalPagesMc} (Grown: ${finalPagesMc - initialPages})`);
 if (finalPagesMc !== initialPages) {
   throw new Error("Memory grew during McCormick evaluation! Zero-GC invariant violated.");
@@ -153,7 +181,9 @@ for (let i = 0; i < 100000; i++) {
 const endAffTime = performance.now();
 const finalPagesAff = memory.buffer.byteLength / 65536;
 
-console.log(`100,000 Affine Evaluations: ${(endAffTime - startAffTime).toFixed(2)} ms (${((endAffTime - startAffTime)/100).toFixed(3)} µs/eval)`);
+console.log(
+  `100,000 Affine Evaluations: ${(endAffTime - startAffTime).toFixed(2)} ms (${((endAffTime - startAffTime) / 100).toFixed(3)} µs/eval)`,
+);
 console.log(`Memory pages: before=${initialPages}, after=${finalPagesAff} (Grown: ${finalPagesAff - initialPages})`);
 if (finalPagesAff !== initialPages) {
   throw new Error("Memory grew during Affine evaluation! Zero-GC invariant violated.");

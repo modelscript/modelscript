@@ -33,7 +33,8 @@ const SearchRow = styled.div`
   padding: 6px 10px;
 
   &:focus-within {
-    border-color: var(--color-accent-cyan, #38bdf8);
+    border-color: var(--ms-focus-border, #a1a1aa);
+    box-shadow: var(--ms-focus-ring);
   }
 
   input {
@@ -99,7 +100,7 @@ const LanguageTileButton = styled.button`
   }
 
   &:focus-visible ${TileCardBox} {
-    outline: 2px solid var(--ms-brand, #0891b2);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 2px;
   }
 `;

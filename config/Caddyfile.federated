@@ -12,6 +12,11 @@
 }
 
 {$PUBLIC_DOMAIN:localhost} {
+    # Enforce TLS 1.3 to enable Go/Caddy X25519MLKEM768 post-quantum hybrid key exchange and block TLS 1.2 downgrade
+    tls {
+        protocols tls1.3
+    }
+
     request_body {
         max_size 250MB
     }

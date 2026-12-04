@@ -132,8 +132,10 @@
       "types": "./dist/src/arena-script-interpreter.d.ts",
       "default": "./dist/src/arena-script-interpreter.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
-    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./dist/parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
+    "./dist/parser.wasm": "./dist/parser.tables.bin",
     "./studies": {
       "types": "./dist/src/extensions/studies.d.ts",
       "default": "./dist/src/extensions/studies.js"

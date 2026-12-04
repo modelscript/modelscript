@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/febio
 
 **Maturity:** Alpha · **Extensions:** `.feb`, `.scn` · **Docs:** [modelscript.org/languages/febio](https://modelscript.org/languages/febio)

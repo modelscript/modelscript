@@ -14,7 +14,7 @@ function main(): void {
     return;
   }
 
-  const selected = targetSlug ? posts.filter((p) => p.slug === targetSlug) : [posts[0]!];
+  const selected = targetSlug ? posts.filter((p) => p.slug === targetSlug || p.urlSlug === targetSlug) : [posts[0]!];
   if (selected.length === 0) {
     console.error(`Post "${targetSlug}" not found. Available slugs: ${posts.map((p) => p.slug).join(", ")}`);
     process.exit(1);

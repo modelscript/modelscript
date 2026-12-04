@@ -5606,6 +5606,18 @@ export function lintFortranSource(source: string, options?: LintFortranOptions):
       }
       return;
     }
+    if (
+      node.type === "Statement" &&
+      node.children.length >= 2 &&
+      node.children[0]?.type === "NUMBER" &&
+      node.children[1]!.startPosition.row > node.children[0].startPosition.row
+    ) {
+      emitNode(
+        FortranErrorCode.INVALID_STATEMENT_SYNTAX,
+        FortranErrorCode.INVALID_STATEMENT_SYNTAX.message(`unrecognized Fortran statement '${node.children[0].text}'`),
+        node.children[0],
+      );
+    }
     for (const c of node.children) {
       visitSyntaxErrors(c);
     }

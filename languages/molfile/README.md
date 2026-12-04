@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/molfile`
 
 MDL Molfile (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Format (1979–1980s) for ModelScript.

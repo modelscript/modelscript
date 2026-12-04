@@ -44,7 +44,8 @@
       "types": "./dist/src/ui/JcampDxPanel.d.ts",
       "default": "./dist/src/ui/JcampDxPanel.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"

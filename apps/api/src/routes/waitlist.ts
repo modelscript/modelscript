@@ -197,7 +197,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
     },
     async ({ req, res, body, send }) => {
       try {
-        const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
+        const clientIp = req.ip || req.socket?.remoteAddress || "127.0.0.1";
 
         const {
           email,
@@ -387,7 +387,7 @@ export function waitlistRouter(database: LibraryDatabase): Router {
           return;
         }
 
-        const clientIp = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "127.0.0.1";
+        const clientIp = req.ip || req.socket?.remoteAddress || "127.0.0.1";
 
         const {
           email,

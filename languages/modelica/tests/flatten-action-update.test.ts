@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 
 describe("Modelica Flatten Action Real-Time Updates", async () => {
   it("reflects document edits in flattened text output", async () => {
-    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { parser } = await createWasmParser(modelicaWasmPath);
 
     const uri = "memfs:/bouncing-ball/BouncingBall.mo";

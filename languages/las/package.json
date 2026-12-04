@@ -20,7 +20,8 @@
       "types": "./dist/src/las-parser.d.ts",
       "default": "./dist/src/las-parser.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./dist/parser.wasm": "./dist/parser.wasm"
   },
   "files": [

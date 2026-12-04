@@ -507,6 +507,12 @@ export function CaePhysicsInspector({
     ...inputStyle,
     fontFamily: "var(--ms-font-sans, system-ui, sans-serif)",
     cursor: "pointer",
+    colorScheme: dark ? "dark" : "light",
+  };
+
+  const optionStyle: React.CSSProperties = {
+    backgroundColor: dark ? "#0f172a" : "#ffffff",
+    color: dark ? "#f8fafc" : "#0f172a",
   };
 
   const sectionCardStyle: React.CSSProperties = {
@@ -718,10 +724,18 @@ export function CaePhysicsInspector({
                 value={cfg.cfd.solverFamily}
                 onChange={(e) => updateCfd({ solverFamily: e.target.value as CaeCfdSolverFamily })}
               >
-                <option value="lbm-d3q19">WebGPU LBM (D3Q19)</option>
-                <option value="lbm-octree">Octree Adaptive LBM (2:1)</option>
-                <option value="fvm-compressible">Compressible FVM (HLLC/Roe)</option>
-                <option value="dg-nodal">High-Order Nodal DG (p=1..3)</option>
+                <option style={optionStyle} value="lbm-d3q19">
+                  WebGPU LBM (D3Q19)
+                </option>
+                <option style={optionStyle} value="lbm-octree">
+                  Octree Adaptive LBM (2:1)
+                </option>
+                <option style={optionStyle} value="fvm-compressible">
+                  Compressible FVM (HLLC/Roe)
+                </option>
+                <option style={optionStyle} value="dg-nodal">
+                  High-Order Nodal DG (p=1..3)
+                </option>
               </select>
             </label>
 
@@ -732,12 +746,24 @@ export function CaePhysicsInspector({
                 value={cfg.cfd.turbulenceModel}
                 onChange={(e) => updateCfd({ turbulenceModel: e.target.value as CaeCfdTurbulenceModel })}
               >
-                <option value="laminar">Laminar</option>
-                <option value="smagorinsky">Smagorinsky LES</option>
-                <option value="dynamic-smagorinsky">Dynamic Smagorinsky</option>
-                <option value="wmles-spalding">WMLES (Spalding)</option>
-                <option value="spalart-allmaras">Spalart-Allmaras</option>
-                <option value="ddes">DDES (Hybrid RANS-LES)</option>
+                <option style={optionStyle} value="laminar">
+                  Laminar
+                </option>
+                <option style={optionStyle} value="smagorinsky">
+                  Smagorinsky LES
+                </option>
+                <option style={optionStyle} value="dynamic-smagorinsky">
+                  Dynamic Smagorinsky
+                </option>
+                <option style={optionStyle} value="wmles-spalding">
+                  WMLES (Spalding)
+                </option>
+                <option style={optionStyle} value="spalart-allmaras">
+                  Spalart-Allmaras
+                </option>
+                <option style={optionStyle} value="ddes">
+                  DDES (Hybrid RANS-LES)
+                </option>
               </select>
             </label>
           </div>
@@ -752,8 +778,12 @@ export function CaePhysicsInspector({
                 value={cfg.cfd.collisionOperator}
                 onChange={(e) => updateCfd({ collisionOperator: e.target.value as CaeCfdCollisionOperator })}
               >
-                <option value="bgk">BGK (Single Relaxation Time)</option>
-                <option value="regularized">Regularized (2nd-order Hermite)</option>
+                <option style={optionStyle} value="bgk">
+                  BGK (Single Relaxation Time)
+                </option>
+                <option style={optionStyle} value="regularized">
+                  Regularized (2nd-order Hermite)
+                </option>
               </select>
             </label>
 
@@ -849,9 +879,15 @@ export function CaePhysicsInspector({
                     value={cfg.cfd.fluxScheme}
                     onChange={(e) => updateCfd({ fluxScheme: e.target.value as CaeCfdFluxScheme })}
                   >
-                    <option value="hllc">HLLC</option>
-                    <option value="roe">Roe</option>
-                    <option value="rusanov">Rusanov</option>
+                    <option style={optionStyle} value="hllc">
+                      HLLC
+                    </option>
+                    <option style={optionStyle} value="roe">
+                      Roe
+                    </option>
+                    <option style={optionStyle} value="rusanov">
+                      Rusanov
+                    </option>
                   </select>
                 </label>
                 <label style={labelStyle}>
@@ -861,9 +897,15 @@ export function CaePhysicsInspector({
                     value={cfg.cfd.limiter}
                     onChange={(e) => updateCfd({ limiter: e.target.value as CaeCfdSlopeLimiter })}
                   >
-                    <option value="minmod">Minmod</option>
-                    <option value="venkatakrishnan">Venkatakrishnan</option>
-                    <option value="none">None</option>
+                    <option style={optionStyle} value="minmod">
+                      Minmod
+                    </option>
+                    <option style={optionStyle} value="venkatakrishnan">
+                      Venkatakrishnan
+                    </option>
+                    <option style={optionStyle} value="none">
+                      None
+                    </option>
                   </select>
                 </label>
               </div>
@@ -997,13 +1039,27 @@ export function CaePhysicsInspector({
                   value={cfdBcKind}
                   onChange={(e) => setCfdBcKind(e.target.value as CaeCfdBcKind)}
                 >
-                  <option value="inlet">Inlet</option>
-                  <option value="outlet">Outlet</option>
-                  <option value="wall">Wall (No-Slip)</option>
-                  <option value="heatflux">Heat Flux</option>
-                  <option value="isothermal">Isothermal</option>
-                  <option value="farfield">Farfield</option>
-                  <option value="symmetry">Symmetry</option>
+                  <option style={optionStyle} value="inlet">
+                    Inlet
+                  </option>
+                  <option style={optionStyle} value="outlet">
+                    Outlet
+                  </option>
+                  <option style={optionStyle} value="wall">
+                    Wall (No-Slip)
+                  </option>
+                  <option style={optionStyle} value="heatflux">
+                    Heat Flux
+                  </option>
+                  <option style={optionStyle} value="isothermal">
+                    Isothermal
+                  </option>
+                  <option style={optionStyle} value="farfield">
+                    Farfield
+                  </option>
+                  <option style={optionStyle} value="symmetry">
+                    Symmetry
+                  </option>
                 </select>
               </label>
               <label style={labelStyle}>
@@ -1054,8 +1110,12 @@ export function CaePhysicsInspector({
                   value={cfg.fea.elementOrder}
                   onChange={(e) => updateFea({ elementOrder: e.target.value as CaeFeaElementOrder })}
                 >
-                  <option value="tet4">Tet4 (Linear)</option>
-                  <option value="tet10">Tet10 Quadratic</option>
+                  <option style={optionStyle} value="tet4">
+                    Tet4 (Linear)
+                  </option>
+                  <option style={optionStyle} value="tet10">
+                    Tet10 Quadratic
+                  </option>
                 </select>
               </label>
               <label style={labelStyle}>
@@ -1065,8 +1125,12 @@ export function CaePhysicsInspector({
                   value={cfg.fea.kinematics}
                   onChange={(e) => updateFea({ kinematics: e.target.value as CaeFeaKinematics })}
                 >
-                  <option value="linear">Linear Small-Strain</option>
-                  <option value="corotational">Corotational Large-Rot</option>
+                  <option style={optionStyle} value="linear">
+                    Linear Small-Strain
+                  </option>
+                  <option style={optionStyle} value="corotational">
+                    Corotational Large-Rot
+                  </option>
                 </select>
               </label>
             </div>
@@ -1079,8 +1143,12 @@ export function CaePhysicsInspector({
                   value={cfg.fea.analysisType}
                   onChange={(e) => updateFea({ analysisType: e.target.value as CaeFeaAnalysisType })}
                 >
-                  <option value="static">Static</option>
-                  <option value="transient-newmark">Transient Newmark-β</option>
+                  <option style={optionStyle} value="static">
+                    Static
+                  </option>
+                  <option style={optionStyle} value="transient-newmark">
+                    Transient Newmark-β
+                  </option>
                 </select>
               </label>
               <label style={labelStyle}>
@@ -1090,9 +1158,15 @@ export function CaePhysicsInspector({
                   value={cfg.fea.preconditioner}
                   onChange={(e) => updateFea({ preconditioner: e.target.value as CaeFeaPreconditioner })}
                 >
-                  <option value="jacobi-pcg">Jacobi PCG</option>
-                  <option value="sa-amg">SA-AMG</option>
-                  <option value="mixed-f32-f64-amg">Mixed f32/f64 AMG</option>
+                  <option style={optionStyle} value="jacobi-pcg">
+                    Jacobi PCG
+                  </option>
+                  <option style={optionStyle} value="sa-amg">
+                    SA-AMG
+                  </option>
+                  <option style={optionStyle} value="mixed-f32-f64-amg">
+                    Mixed f32/f64 AMG
+                  </option>
                 </select>
               </label>
             </div>
@@ -1134,9 +1208,15 @@ export function CaePhysicsInspector({
                   value={cfg.fea.materialModel}
                   onChange={(e) => updateFea({ materialModel: e.target.value as CaeFeaMaterialModel })}
                 >
-                  <option value="isotropic">Isotropic Elastic</option>
-                  <option value="cfrp-laminate">Orthotropic CFRP Laminate</option>
-                  <option value="j2-plasticity">J2 Elastoplasticity</option>
+                  <option style={optionStyle} value="isotropic">
+                    Isotropic Elastic
+                  </option>
+                  <option style={optionStyle} value="cfrp-laminate">
+                    Orthotropic CFRP Laminate
+                  </option>
+                  <option style={optionStyle} value="j2-plasticity">
+                    J2 Elastoplasticity
+                  </option>
                 </select>
               </label>
               <label style={labelStyle}>
@@ -1389,11 +1469,21 @@ export function CaePhysicsInspector({
                   value={feaBcKind}
                   onChange={(e) => setFeaBcKind(e.target.value as CaeFeaBcKind)}
                 >
-                  <option value="fixed_support">Fixed Support</option>
-                  <option value="prescribed_displacement">Prescribed Disp</option>
-                  <option value="force_load">Force Load</option>
-                  <option value="pressure_load">Pressure Load</option>
-                  <option value="thermal_bc">Thermal BC</option>
+                  <option style={optionStyle} value="fixed_support">
+                    Fixed Support
+                  </option>
+                  <option style={optionStyle} value="prescribed_displacement">
+                    Prescribed Disp
+                  </option>
+                  <option style={optionStyle} value="force_load">
+                    Force Load
+                  </option>
+                  <option style={optionStyle} value="pressure_load">
+                    Pressure Load
+                  </option>
+                  <option style={optionStyle} value="thermal_bc">
+                    Thermal BC
+                  </option>
                 </select>
               </label>
               <label style={labelStyle}>
@@ -1426,9 +1516,15 @@ export function CaePhysicsInspector({
                       value={feaBcAxis}
                       onChange={(e) => setFeaBcAxis(e.target.value as "1" | "2" | "3")}
                     >
-                      <option value="1">X (1)</option>
-                      <option value="2">Y (2)</option>
-                      <option value="3">Z (3)</option>
+                      <option style={optionStyle} value="1">
+                        X (1)
+                      </option>
+                      <option style={optionStyle} value="2">
+                        Y (2)
+                      </option>
+                      <option style={optionStyle} value="3">
+                        Z (3)
+                      </option>
                     </select>
                   </label>
                 )}

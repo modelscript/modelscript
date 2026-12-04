@@ -103,14 +103,13 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist/**",
-    "build/*.wasm"
+    "dist/**"
   ],
   "scripts": {
     "asbuild": "node scripts/build-as.js",
     "asbuild:force": "node scripts/build-as.js --force",
     "asbuild:native": "asc assembly/index.ts --target native",
-    "build": "pnpm run asbuild && tsc && node scripts/copy-wasm.js",
+    "build": "tsc && node scripts/copy-wasm.js",
     "clean": "rimraf dist build",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js --timeout=180000",

@@ -37,6 +37,9 @@ export function getFiberWasmParser(): FiberWasmParser {
 export function parseFiberJsonValue(jsonText: string): Record<string, unknown> {
   const parser = getFiberWasmParser();
   const tree = parser.parse(jsonText);
+  if (!tree || tree.rootNode?.hasError) {
+    throw new SyntaxError("Invalid Fiber GeoJSON/OSP JSON syntax.");
+  }
   const { value } = parseJsonFromLinearCst(tree);
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }

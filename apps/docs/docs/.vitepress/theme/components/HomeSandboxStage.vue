@@ -20,18 +20,76 @@ const HomePolyglotSandbox = defineAsyncComponent(() => import("./HomePolyglotSan
 const COMPACT_QUERY = "(max-width: 1199px)";
 
 const { editorUrl } = useWorkbenchUrls();
+const stageRef = ref<HTMLElement | null>(null);
 const isCompact = ref(false);
 const mountLive = ref(false);
 const forcedLive = ref(false);
 
 let media: MediaQueryList | undefined;
+let intersectionObserver: IntersectionObserver | undefined;
+let idleCallbackId: number | undefined;
+let fallbackTimerId: ReturnType<typeof setTimeout> | undefined;
+
+function cancelDeferredMount(): void {
+  if (intersectionObserver) {
+    intersectionObserver.disconnect();
+    intersectionObserver = undefined;
+  }
+  if (idleCallbackId !== undefined && typeof window.cancelIdleCallback === "function") {
+    window.cancelIdleCallback(idleCallbackId);
+    idleCallbackId = undefined;
+  }
+  if (fallbackTimerId !== undefined) {
+    clearTimeout(fallbackTimerId);
+    fallbackTimerId = undefined;
+  }
+}
+
+function scheduleLiveMount(): void {
+  if (mountLive.value || idleCallbackId !== undefined || fallbackTimerId !== undefined) return;
+  const activate = () => {
+    idleCallbackId = undefined;
+    fallbackTimerId = undefined;
+    mountLive.value = true;
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    idleCallbackId = window.requestIdleCallback(activate, { timeout: 400 });
+  } else {
+    fallbackTimerId = setTimeout(activate, 150);
+  }
+}
 
 function sync(): void {
   isCompact.value = Boolean(media?.matches);
-  if (!isCompact.value || forcedLive.value) mountLive.value = true;
+  if (forcedLive.value) {
+    cancelDeferredMount();
+    mountLive.value = true;
+    return;
+  }
+  if (isCompact.value || mountLive.value) return;
+
+  const target = stageRef.value;
+  if (!target || typeof IntersectionObserver !== "function") {
+    scheduleLiveMount();
+    return;
+  }
+  if (!intersectionObserver) {
+    intersectionObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          intersectionObserver?.disconnect();
+          intersectionObserver = undefined;
+          scheduleLiveMount();
+        }
+      },
+      { rootMargin: "200px" },
+    );
+    intersectionObserver.observe(target);
+  }
 }
 
 function loadLiveDemo(): void {
+  cancelDeferredMount();
   forcedLive.value = true;
   mountLive.value = true;
 }
@@ -43,6 +101,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  cancelDeferredMount();
   media?.removeEventListener("change", sync);
 });
 </script>
@@ -50,6 +109,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     id="polyglot-sandbox"
+    ref="stageRef"
     class="sbs"
     :class="{ 'is-live': mountLive, 'is-forced': forcedLive }"
   >
@@ -101,6 +161,23 @@ onBeforeUnmount(() => {
 
     <!-- Live workbench (wide viewports, or when the visitor opts in) -->
     <div class="sbs-live">
+      <HomePolyglotSandbox v-if="mountLive" hero />
+      <div
+        v-else
+        class="sbs-skeleton ms-container"
+        aria-hidden="true"
+        @click="loadLiveDemo"
+        @pointerenter.once="loadLiveDemo"
+      >
+        <div class="sbs-skeleton-bar" />
+        <div class="sbs-skeleton-frame">
+          <div class="sbs-skeleton-toolbar" />
+          <div class="sbs-skeleton-body">
+            <div class="sbs-skeleton-side" />
+            <div class="sbs-skeleton-canvas" />
+          </div>
+        </div>
+      </div>
       <div v-if="!forcedLive" class="ms-container sbs-try-anchor" aria-hidden="true">
         <div class="sbs-try-cta">
           <span class="sbs-try-text">
@@ -125,17 +202,6 @@ onBeforeUnmount(() => {
               stroke-linejoin="round"
             />
           </svg>
-        </div>
-      </div>
-      <HomePolyglotSandbox v-if="mountLive" hero />
-      <div v-else class="sbs-skeleton ms-container" aria-hidden="true">
-        <div class="sbs-skeleton-bar" />
-        <div class="sbs-skeleton-frame">
-          <div class="sbs-skeleton-toolbar" />
-          <div class="sbs-skeleton-body">
-            <div class="sbs-skeleton-side" />
-            <div class="sbs-skeleton-canvas" />
-          </div>
         </div>
       </div>
     </div>
@@ -324,11 +390,18 @@ onBeforeUnmount(() => {
 }
 
 /* ── Handwritten margin note pointing into the live workbench ── */
-.sbs-try-anchor {
+.sbs-live {
   position: relative;
+}
+
+.sbs-try-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
   height: 0;
   pointer-events: none;
-  z-index: 25;
+  z-index: 28;
 }
 
 .sbs-try-cta {

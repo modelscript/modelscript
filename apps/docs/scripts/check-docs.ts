@@ -890,8 +890,9 @@ const blogSlugs = new Set<string>();
 if (fs.existsSync(blogPostsDir)) {
   for (const entry of fs.readdirSync(blogPostsDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
-    const m = /^\d{4}-\d{2}-\d{2}-([^/]+)$/.exec(entry.name);
-    if (m?.[1]) blogSlugs.add(m[1]);
+    if (/^\d{4}-\d{2}-\d{2}-[^/]+$/.test(entry.name)) {
+      blogSlugs.add(entry.name);
+    }
   }
 }
 const publicRoot = path.join(docsRoot, "public");

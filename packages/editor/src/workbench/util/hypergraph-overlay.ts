@@ -49,8 +49,8 @@ export function ensureHypergraphOverlayStyles(): void {
     `.ms-rhg-gutter-low { background-color: rgba(34, 211, 238, 0.2); border: 1px solid rgba(34, 211, 238, 0.72); color: #67e8f9; }`,
     `.ms-rhg-gutter-med { background-color: rgba(251, 191, 36, 0.24); border: 1px solid rgba(251, 191, 36, 0.85); color: #fcd34d; }`,
     `.ms-rhg-gutter-high { background-color: rgba(244, 63, 94, 0.28); border: 1px solid rgba(244, 63, 94, 0.95); color: #fda4af; }`,
-    `.ms-rhg-gutter-active { box-shadow: 0 0 0 1.5px rgba(56, 189, 248, 0.95), 0 0 6px rgba(56, 189, 248, 0.55); }`,
-    `.ms-rhg-line-highlight { background-color: rgba(56, 189, 248, 0.1); border-left: 2px solid rgba(56, 189, 248, 0.85); }`,
+    `.ms-rhg-gutter-active { box-shadow: var(--ms-focus-ring, 0 0 0 1.5px var(--ms-focus-border, #52525b)); }`,
+    `.ms-rhg-line-highlight { background-color: var(--ms-brand-soft, rgba(82, 82, 91, 0.12)); border-left: 2px solid var(--ms-focus-border, #52525b); }`,
   ];
 
   for (let m = 1; m <= 9; m++) {

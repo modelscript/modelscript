@@ -1,0 +1,240 @@
+{
+  "title": "ModelScript — Polyglot Compiler, Formal Proofs & Digital Thread",
+  "subtitle": "Modelica · SysML v2 · PSS/E · C/Fortran · KiCad in WebAssembly",
+  "theme": "dark",
+  "intro": {
+    "durationMs": 4500,
+    "headline": "ModelScript",
+    "subheadline": "Browser-Native Engineering & Formal Verification",
+    "basmalaArabic": "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+    "basmalaEnglish": "In the Name of God, the Most Gracious, the Most Merciful",
+    "narration": "Meet ModelScript — rethinking the engineering digital thread as a web-native polyglot compiler."
+  },
+  "outro": {
+    "durationMs": 3600,
+    "headline": "Try ModelScript Today",
+    "cta": "modelscript.org",
+    "narration": "Try all 174 engineering languages in your browser at modelscript dot org."
+  },
+  "speedRampWaits": {
+    "enabled": true,
+    "minWaitMs": 1400,
+    "rate": 2.2
+  },
+  "audio": {
+    "tts": {
+      "enabled": true,
+      "provider": "edge-tts",
+      "voice": "en-US-AndrewMultilingualNeural",
+      "rate": "+4%"
+    },
+    "clickSfx": true,
+    "clickVolume": 0.48,
+    "transitionSfx": true,
+    "transitionVolume": 0.28,
+    "chimeVolume": 0.3,
+    "ambientPad": true,
+    "musicVolume": 0.14,
+    "musicDuckVolume": 0.045
+  },
+  "inserts": [
+    {
+      "id": "explainer-zonotope",
+      "beforeScene": "verification-tubes",
+      "template": "zonotope",
+      "durationMs": 8200,
+      "headline": "Proofs, Not Just Plots",
+      "subheadline": "Zonotopes, Affine Arithmetic & Abstract Interpretation across Equations and Algorithmic Code",
+      "narration": "Naive interval arithmetic explodes into false alarms. Zonotopes and affine forms track shared noise symbols to prove safety in milliseconds—and abstract interpretation verifies imperative C and Fortran code too."
+    },
+    {
+      "id": "explainer-digital-thread",
+      "beforeScene": "syria-grid-psse",
+      "template": "digital-thread",
+      "durationMs": 7200,
+      "headline": "One Digital Thread via Triple Graph Grammars",
+      "subheadline": "Bidirectional Correspondences Across Domain Languages in One Shared Index",
+      "narration": "Most toolchains break the digital thread with one-shot scripts. ModelScript links languages live using Triple Graph Grammars in one shared index."
+    },
+    {
+      "id": "explainer-ai-mcp",
+      "beforeScene": "__outro__",
+      "template": "ai-mcp",
+      "durationMs": 7200,
+      "headline": "AI Proposes, the Compiler Checks",
+      "subheadline": "191 MCP Tools · AGPL-3.0 Open Source · Air-Gapped Enterprise Appliance",
+      "narration": "With 191 MCP tools, AI agents compile, verify, and simulate before suggesting edits—backed by an open-source core and an air-gapped enterprise appliance."
+    }
+  ],
+  "scenes": {
+    "hero": {
+      "callout": {
+        "title": "Trust AI-Generated Models",
+        "subtitle": "Compile · Lint · Formally Verify · Simulate",
+        "position": "bottom-left"
+      },
+      "caption": "How do we trust a model an AI wrote? Check it like software on every change.",
+      "narration": "How do we trust a model an AI wrote? You compile, lint, formally verify, and simulate it on every change.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "frame-editor": {
+      "callout": {
+        "title": "174 Languages in WebAssembly",
+        "subtitle": "Zero Installs · Client-Side",
+        "position": "bottom-left"
+      },
+      "caption": "All 174 engineering languages run client-side in WebAssembly—right in a browser tab.",
+      "narration": "All 174 engineering languages run client-side in WebAssembly—right in a browser tab.",
+      "zoom": {
+        "scale": 1.04,
+        "focus": "center"
+      }
+    },
+    "close-readme-diagram": {
+      "callout": {
+        "title": "Example 1 · Robotic Arm",
+        "subtitle": "RoboticArmMultiBody.mo Schematic",
+        "position": "bottom-left"
+      },
+      "caption": "Open our 3-DOF robotic packing cell to inspect the MultiBody schematic and PID loops.",
+      "narration": "Open our 3-DOF robotic packing cell to inspect the MultiBody schematic and PID loops.",
+      "zoom": {
+        "scale": 1.07,
+        "focus": "center"
+      }
+    },
+    "fault-inject": {
+      "callout": {
+        "title": "Live Fault Injection",
+        "subtitle": "Tier 1–3 Formal Gate Verification",
+        "position": "bottom-left"
+      },
+      "caption": "Inject a structural fault into the Modelica code—caught live, then restored to 4-Gate Formal Pass.",
+      "narration": "Inject a fault into the Modelica code—the compiler catches it live, and resetting restores all four formal gates.",
+      "zoom": {
+        "scale": 1.1,
+        "focus": "center"
+      }
+    },
+    "simulate": {
+      "callout": {
+        "title": "WASM DAE Simulation",
+        "subtitle": "SUNDIALS / WebAssembly Solver",
+        "position": "bottom-left"
+      },
+      "caption": "Solve the continuous DAE system in WebAssembly.",
+      "narration": "Solve the continuous DAE system directly in WebAssembly.",
+      "zoom": {
+        "scale": 1.08,
+        "focus": "center"
+      }
+    },
+    "view-3d": {
+      "callout": {
+        "title": "3D Multi-Body Kinematics",
+        "subtitle": "Live WebGL Pick-and-Place",
+        "position": "bottom-left"
+      },
+      "caption": "Visualize the live actuated robotic packing cell in WebGL.",
+      "narration": "Visualize the live actuated robotic packing cell in hardware WebGL.",
+      "zoom": {
+        "scale": 1.08,
+        "focus": "center"
+      }
+    },
+    "verification-tubes": {
+      "callout": {
+        "title": "2D Verification Tubes (tcpY)",
+        "subtitle": "5-Run Sweep · Shaded Bands",
+        "position": "bottom-left"
+      },
+      "caption": "Run a parameter sweep, switch to Bands, and select tcpY to reveal shaded verification tubes.",
+      "narration": "Run a parameter sweep, switch to Bands, and select tcpY to reveal shaded verification tubes.",
+      "zoom": {
+        "scale": 1.1,
+        "focus": "center"
+      }
+    },
+    "tubes-3d": {
+      "callout": {
+        "title": "3D Swept Path Tubes",
+        "subtitle": "Workspace Reachability Envelope",
+        "position": "bottom-left"
+      },
+      "caption": "Inspect the 3D swept reachability tubes enclosing every trajectory.",
+      "narration": "Back in 3D, inspect the swept reachability tubes enclosing every robot trajectory.",
+      "zoom": {
+        "scale": 1.08,
+        "focus": "center"
+      }
+    },
+    "syria-grid-psse": {
+      "callout": {
+        "title": "Example 2 · Syrian 400 kV Grid (Synthetic)",
+        "subtitle": "PSS/E Power Flow + 50 Hz Dynamics",
+        "position": "bottom-left"
+      },
+      "caption": "A synthetic 400/230 kV transmission model of Syria's grid solved in WebAssembly.",
+      "narration": "Next, a synthetic reconstruction model of Syria's 400 kilovolt grid, solving PSS/E power flow in WebAssembly.",
+      "zoom": {
+        "scale": 1.06,
+        "focus": "center"
+      }
+    },
+    "syria-grid-sysml": {
+      "callout": {
+        "title": "SysML v2 Grid-Code Spec",
+        "subtitle": "SyriaReconstructionStudy.sysml",
+        "position": "bottom-left"
+      },
+      "caption": "Linked SysML v2 contracts specify voltage, SCR, and harmonic requirements.",
+      "narration": "Linked SysML v2 contracts specify voltage, short-circuit ratio, and harmonic limits in the same workspace.",
+      "zoom": {
+        "scale": 1.08,
+        "focus": "center"
+      }
+    },
+    "syria-grid-report": {
+      "callout": {
+        "title": "Live Markdown Study Report",
+        "subtitle": "SysML v2 + PSS/E Data Binding",
+        "position": "bottom-left"
+      },
+      "caption": "Live Markdown report interpolated directly from SysML v2 parameters and PSS/E results.",
+      "narration": "A live Markdown report binds directly to both the SysML spec and the converged PSS/E solver.",
+      "zoom": {
+        "scale": 1.08,
+        "focus": "center"
+      }
+    },
+    "kicad-pcb": {
+      "callout": {
+        "title": "Example 3 · KiCad PCB Layout",
+        "subtitle": "Retro64_Mainboard.kicad_pcb",
+        "position": "bottom-left"
+      },
+      "caption": "Switch to KiCad PCB to inspect copper traces and design rules in WebAssembly.",
+      "narration": "Finally, switch to KiCad PCB to inspect copper traces and hardware design rules in WebAssembly.",
+      "zoom": {
+        "scale": 1.06,
+        "focus": "center"
+      }
+    },
+    "kicad-3d": {
+      "callout": {
+        "title": "3D PCBA Board Assembly",
+        "subtitle": "Hardware-Accelerated WebGL",
+        "position": "bottom-left"
+      },
+      "caption": "Orbit the full 3D printed circuit board assembly in WebGL.",
+      "narration": "Switch to 3D mode to orbit the full printed circuit board assembly in WebGL.",
+      "zoom": {
+        "scale": 1.08,
+        "focus": "center"
+      }
+    }
+  }
+}

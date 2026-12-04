@@ -218,38 +218,18 @@ export const Owl2KnowledgeGraph: React.FC<Owl2KnowledgeGraphProps> = ({
     return graph.nodes.filter((n) => connected.has(n.id) || graph.edges.length === 0);
   }, [graph.nodes, graph.edges.length, visibleEdges, showInferred]);
 
-  useEffect(() => {
-    const nextPos = computeInitialLayout(visibleNodes, visibleEdges, layout);
-    setPositions(nextPos);
-    setTransform({ x: 0, y: 0, scale: 1 });
-  }, [visibleNodes, visibleEdges, layout]);
-
-  const neighborhood = useMemo(() => {
-    if (!selectedId) return null;
-    const set = new Set<string>([selectedId]);
-    for (const e of visibleEdges) {
-      if (e.source === selectedId) set.add(e.target);
-      if (e.target === selectedId) set.add(e.source);
-    }
-    return set;
-  }, [selectedId, visibleEdges]);
-
-  const selectedNode = useMemo(
-    () => (selectedId ? (visibleNodes.find((n) => n.id === selectedId) ?? null) : null),
-    [selectedId, visibleNodes],
-  );
-
-  const fitToView = () => {
-    if (positions.size === 0 || !svgRef.current) {
+  const fitPositionsToView = (posMap: Map<string, { x: number; y: number }>) => {
+    if (posMap.size === 0 || !svgRef.current) {
       setTransform({ x: 0, y: 0, scale: 1 });
       return;
     }
     const rect = svgRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
     let maxY = -Infinity;
-    for (const p of positions.values()) {
+    for (const p of posMap.values()) {
       minX = Math.min(minX, p.x - 80);
       maxX = Math.max(maxX, p.x + 80);
       minY = Math.min(minY, p.y - 30);
@@ -266,6 +246,34 @@ export const Owl2KnowledgeGraph: React.FC<Owl2KnowledgeGraphProps> = ({
       scale,
     });
   };
+
+  const fitToView = () => fitPositionsToView(positions);
+
+  useEffect(() => {
+    const nextPos = computeInitialLayout(visibleNodes, visibleEdges, layout);
+    setPositions(nextPos);
+    setTransform({ x: 0, y: 0, scale: 1 });
+    if (typeof requestAnimationFrame === "function") {
+      const rafId = requestAnimationFrame(() => fitPositionsToView(nextPos));
+      return () => cancelAnimationFrame(rafId);
+    }
+    return undefined;
+  }, [visibleNodes, visibleEdges, layout]);
+
+  const neighborhood = useMemo(() => {
+    if (!selectedId) return null;
+    const set = new Set<string>([selectedId]);
+    for (const e of visibleEdges) {
+      if (e.source === selectedId) set.add(e.target);
+      if (e.target === selectedId) set.add(e.source);
+    }
+    return set;
+  }, [selectedId, visibleEdges]);
+
+  const selectedNode = useMemo(
+    () => (selectedId ? (visibleNodes.find((n) => n.id === selectedId) ?? null) : null),
+    [selectedId, visibleNodes],
+  );
 
   const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
     e.preventDefault();

@@ -115,6 +115,9 @@ export const ReqifPanel: React.FC<LanguagePanelProps> = ({
           rows={specObjects}
           columns={reqColumns}
           rowKey={(o, idx) => `${o.identifier}-${idx}`}
+          onRowClick={
+            host.onRevealLine ? (o) => o.span && host.onRevealLine?.(o.span.startLine, o.identifier) : undefined
+          }
           searchPlaceholder="Filter ReqIF spec objects…"
           emptyMessage={computed.error ?? "No ReqIF requirements parsed."}
         />

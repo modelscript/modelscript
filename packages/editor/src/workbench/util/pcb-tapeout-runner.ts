@@ -93,6 +93,8 @@ function computeLayoutHeatmap(layout: PCBLayout): Record<string, number> {
   return normalizeHeatmapScores(raw);
 }
 
+let kicadWasmPreloadPromise: Promise<void> | null = null;
+
 /**
  * Runs parsing, auto-layout (when needed), DRC/LVS signoff, Gerber/IPC-2581/ODB++/CPL
  * generation, and procedural 3D PCBA + CameraTour synthesis for `kicad`, `atopile`, or `gerber`.
@@ -129,7 +131,7 @@ export async function runPcbDialectPipeline(
 
   if (dialect === "kicad") {
     const [
-      { parseKiCadBoard, parseKiCadSchematic },
+      { createKiCadWasmParser, parseKiCadBoard, parseKiCadSchematic },
       { kicadBoardToPcbLayout },
       { extractSchematicNetlist },
       { extractHierarchicalNetlist, extractSheetRefs },
@@ -143,6 +145,20 @@ export async function runPcbDialectPipeline(
       import("@modelscript/kicad/parasitics"),
       import("@modelscript/kicad/vr-overlays"),
     ]);
+
+    if (typeof window !== "undefined") {
+      if (!kicadWasmPreloadPromise) {
+        const origin = window.location?.origin && window.location.origin !== "null" ? window.location.origin : "";
+        kicadWasmPreloadPromise = createKiCadWasmParser(`${origin}/lsp/server/dist/modelscript-core.wasm`, {
+          tablesBlob: `${origin}/lsp/server/dist/kicad.tables.bin`,
+        })
+          .then(() => undefined)
+          .catch(() => {
+            kicadWasmPreloadPromise = null;
+          });
+      }
+      await kicadWasmPreloadPromise;
+    }
 
     const trimmed = source.trimStart();
     const isSchematic = trimmed.startsWith("(kicad_sch");

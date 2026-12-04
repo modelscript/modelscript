@@ -7,7 +7,7 @@ import { describe, it } from "node:test";
 import { formatModelicaTree } from "../src/providers/formattingProvider.js";
 
 const require = createRequire(import.meta.url);
-const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 describe("Modelica Structural Formatting", () => {
   it("reorders declarations and consolidates equation sections", async () => {

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/api
 
 Backend REST, GraphQL, SPARQL, Git Smart HTTP, ActivityPub federation, and MCP SSE gateway server for **ModelScript** (`modelscript.net`) and **ModelScript** (`modelscript.org`). Provides endpoints for polyglot package management, simulation, co-simulation orchestration, OMG SysML v2 REST interoperability, Digital Thread governance, Operational Digital Twins, Slurm HPC & CAE compute dispatch, billing, and white-label enterprise authentication.

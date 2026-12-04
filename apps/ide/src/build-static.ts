@@ -74,19 +74,33 @@ if (existsSync(manifestPath)) {
 
     const repoRoot = resolve(__dirname, "..", "..", "..");
     for (const lang of manifest) {
-      if (!lang.wasm) continue;
-      const langDir = resolve(repoRoot, "languages", lang.id);
-      const candidates = [
-        join(MODELSCRIPT_EXT_DIR, "server", "dist", lang.wasm),
-        join(langDir, "dist", "parser.wasm"),
-        join(langDir, "parser.wasm"),
-      ];
-      const found = candidates.find(existsSync);
-      if (found) {
-        cpSync(found, join(serverDistDest, lang.wasm));
-        console.log(`  Copied ${lang.id} WASM parser (${lang.wasm}) to ${serverDistDest}`);
-      } else {
-        console.warn(`  Warning: WASM parser for ${lang.id} not found`);
+      if (lang.tables) {
+        const tablesCandidates = [
+          join(MODELSCRIPT_EXT_DIR, "server", "dist", lang.tables),
+          resolve(repoRoot, "languages", lang.id, "dist", "parser.tables.bin"),
+        ];
+        const foundTables = tablesCandidates.find(existsSync);
+        if (foundTables) {
+          cpSync(foundTables, join(serverDistDest, lang.tables));
+          console.log(`  Copied ${lang.id} tables blob (${lang.tables}) to ${serverDistDest}`);
+        } else {
+          console.warn(`  Warning: tables blob for ${lang.id} (${lang.tables}) not found`);
+        }
+      }
+      if (lang.wasm) {
+        const langDir = resolve(repoRoot, "languages", lang.id);
+        const candidates = [
+          join(MODELSCRIPT_EXT_DIR, "server", "dist", lang.wasm),
+          join(langDir, "dist", "parser.wasm"),
+          join(langDir, "parser.wasm"),
+        ];
+        const found = candidates.find(existsSync);
+        if (found) {
+          cpSync(found, join(serverDistDest, lang.wasm));
+          console.log(`  Copied ${lang.id} WASM parser (${lang.wasm}) to ${serverDistDest}`);
+        } else {
+          console.warn(`  Warning: WASM parser for ${lang.id} not found`);
+        }
       }
     }
   } catch (err) {
@@ -94,17 +108,17 @@ if (existsSync(manifestPath)) {
   }
 }
 
-// Ensure release.wasm (compiler BLT solver) is copied
-const releaseWasmSrc = [
-  join(MODELSCRIPT_EXT_DIR, "server", "dist", "release.wasm"),
-  resolve(__dirname, "..", "..", "..", "packages", "runtime", "build", "release.wasm"),
+// Ensure modelscript-core.wasm (shared parser, compiler, and BLT runtime) is copied
+const coreWasmSrc = [
+  join(MODELSCRIPT_EXT_DIR, "server", "dist", "modelscript-core.wasm"),
+  resolve(__dirname, "..", "..", "..", "packages", "dsl", "dist", "modelscript-core.wasm"),
 ].find(existsSync);
-const releaseWasmDest = join(extDestDir, "server", "dist", "release.wasm");
-if (releaseWasmSrc && existsSync(releaseWasmSrc)) {
-  cpSync(releaseWasmSrc, releaseWasmDest);
-  console.log(`  Copied release.wasm to ${releaseWasmDest}`);
+const coreWasmDest = join(extDestDir, "server", "dist", "modelscript-core.wasm");
+if (coreWasmSrc && existsSync(coreWasmSrc)) {
+  cpSync(coreWasmSrc, coreWasmDest);
+  console.log(`  Copied modelscript-core.wasm to ${coreWasmDest}`);
 } else {
-  console.warn("  Warning: release.wasm not found, BLT solver will be disabled");
+  console.warn("  Warning: modelscript-core.wasm not found, shared WASM runtime will be disabled");
 }
 
 // Ensure sundials.wasm and sundials.js (SUNDIALS CVODE solver) are copied

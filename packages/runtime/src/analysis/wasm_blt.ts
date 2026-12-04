@@ -68,14 +68,25 @@ export async function initBltWasm(urlOverride?: string | URL): Promise<void> {
       const { existsSync } = (getBuiltin ? getBuiltin(fsId) : await import(/* @vite-ignore */ fsId)) as {
         existsSync: (p: string) => boolean;
       };
+      const candidateCore1 = join(import.meta.dirname, "..", "..", "dsl", "dist", "modelscript-core.wasm");
+      const candidateCore2 = join(import.meta.dirname, "..", "..", "..", "dsl", "dist", "modelscript-core.wasm");
+      const candidateCoreCwd = join(process.cwd(), "packages", "dsl", "dist", "modelscript-core.wasm");
       const candidate1 = join(import.meta.dirname, "..", "build", "release.wasm");
       const candidate2 = join(import.meta.dirname, "..", "..", "build", "release.wasm");
-      url = existsSync(candidate1) ? candidate1 : candidate2;
+      url = existsSync(candidateCore1)
+        ? candidateCore1
+        : existsSync(candidateCore2)
+          ? candidateCore2
+          : existsSync(candidateCoreCwd)
+            ? candidateCoreCwd
+            : existsSync(candidate1)
+              ? candidate1
+              : candidate2;
     } else {
       // In browser context, use relative URL from serverDistBase or current module
       const serverDist = (globalThis as { serverDistBase?: string }).serverDistBase;
       if (serverDist) {
-        url = `${serverDist}/release.wasm`;
+        url = `${serverDist}/modelscript-core.wasm`;
       } else {
         const base =
           typeof import.meta !== "undefined" && import.meta.url
@@ -84,9 +95,9 @@ export async function initBltWasm(urlOverride?: string | URL): Promise<void> {
               (typeof document !== "undefined" && document.baseURI) ||
               "http://localhost/";
         try {
-          url = new URL("../build/release.wasm", base);
+          url = new URL("../../dsl/dist/modelscript-core.wasm", base);
         } catch {
-          url = "/release.wasm";
+          url = "/modelscript-core.wasm";
         }
       }
     }
@@ -125,6 +136,9 @@ export async function initBltWasm(urlOverride?: string | URL): Promise<void> {
         );
       },
     },
+    parser: { logInt: () => {} },
+    engine: { debugLog: () => {} },
+    host: { runHostQuery: () => 0 },
   });
   const exports = instance.exports as Record<string, unknown>;
   setCachedWasmExports(instance.exports);

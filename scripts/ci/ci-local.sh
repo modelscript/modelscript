@@ -127,10 +127,10 @@ run_task() {
 if [ "$MODE_LINT" = true ]; then
   echo ""
   log_info "Running repository hygiene doctor (lockfile, cycles, headers, filenames, manifests, types-ratchet)..."
-  npm run lint:repo
-  npm run lint:scripts
-  npm run check:api-types
-  npm run check --workspace=@modelscript/docs
+  pnpm run lint:repo
+  pnpm run lint:scripts
+  pnpm run check:api-types
+  pnpm --filter @modelscript/docs run check
   npx tsc --noEmit
   run_task "lint" "ESLint checking"
   run_task "typecheck" "TypeScript type checking"
@@ -158,14 +158,14 @@ if [ "$MODE_TEST" = true ]; then
   fi
 
   log_info "Consolidating test code coverage..."
-  npm run coverage:consolidate || true
+  pnpm run coverage:consolidate || true
 
   # If full mode is active, run FMI validation
   if [ "$MODE_FULL" = true ]; then
     echo ""
     log_info "Validating FMI Exchange..."
-    npm run validate --workspace=@modelscript/exchange || log_warn "FMI validate had warnings/failures"
-    npm run test:fmusim --workspace=@modelscript/exchange || log_warn "FMI test:fmusim had warnings/failures"
+    pnpm --filter @modelscript/exchange run validate || log_warn "FMI validate had warnings/failures"
+    pnpm --filter @modelscript/exchange run test:fmusim || log_warn "FMI test:fmusim had warnings/failures"
     log_success "FMI Exchange checks finished"
   fi
 fi
@@ -184,7 +184,7 @@ if [ "$MODE_BUILD" = true ]; then
   if [ "$MODE_FULL" = true ]; then
     echo ""
     log_info "Building VS Code extension..."
-    npm run build:extension
+    pnpm run build:extension
     if [ -d "dist/extension" ]; then
       log_info "Packaging VS Code extension (.vsix)..."
       (cd dist/extension && npx --yes @vscode/vsce package --no-dependencies --allow-star-activation)

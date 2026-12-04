@@ -3,6 +3,7 @@
 import { ArrowDownIcon, ArrowUpIcon, TrashIcon } from "@primer/octicons-react";
 import { IconButton } from "@primer/react";
 import React from "react";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 
 export interface IconPrimitiveInspectorProps {
   primitiveIndex: number;
@@ -378,17 +379,16 @@ export const IconPrimitiveInspector: React.FC<IconPrimitiveInspectorProps> = ({
             </div>
             <div>
               <label style={fieldLabelStyle}>Fill Pattern</label>
-              <select
-                style={inputStyle}
+              <PrimerSelectMenu
+                ariaLabel="Fill Pattern"
+                block
                 value={fillPattern.startsWith("FillPattern.") ? fillPattern : `FillPattern.${fillPattern}`}
-                onChange={(e) => onUpdate(primitiveIndex, { fillPattern: e.target.value })}
-              >
-                {FILL_PATTERNS.map((fp) => (
-                  <option key={fp} value={fp}>
-                    {fp.replace("FillPattern.", "")}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => onUpdate(primitiveIndex, { fillPattern: v })}
+                options={FILL_PATTERNS.map((fp) => ({
+                  value: fp,
+                  label: fp.replace("FillPattern.", ""),
+                }))}
+              />
             </div>
           </div>
         </div>
@@ -444,17 +444,16 @@ export const IconPrimitiveInspector: React.FC<IconPrimitiveInspectorProps> = ({
               </div>
               <div>
                 <label style={fieldLabelStyle}>Pattern</label>
-                <select
-                  style={inputStyle}
+                <PrimerSelectMenu
+                  ariaLabel="Line Pattern"
+                  block
                   value={linePattern.startsWith("LinePattern.") ? linePattern : `LinePattern.${linePattern}`}
-                  onChange={(e) => onUpdate(primitiveIndex, { pattern: e.target.value })}
-                >
-                  {LINE_PATTERNS.map((lp) => (
-                    <option key={lp} value={lp}>
-                      {lp.replace("LinePattern.", "")}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(v) => onUpdate(primitiveIndex, { pattern: v })}
+                  options={LINE_PATTERNS.map((lp) => ({
+                    value: lp,
+                    label: lp.replace("LinePattern.", ""),
+                  }))}
+                />
               </div>
             </div>
           </div>
@@ -506,19 +505,21 @@ export const IconPrimitiveInspector: React.FC<IconPrimitiveInspectorProps> = ({
               </div>
               <div>
                 <label style={fieldLabelStyle}>Align</label>
-                <select
-                  style={inputStyle}
+                <PrimerSelectMenu
+                  ariaLabel="Text alignment"
+                  block
                   value={
                     horizontalAlignment.startsWith("TextAlignment.")
                       ? horizontalAlignment
                       : `TextAlignment.${horizontalAlignment}`
                   }
-                  onChange={(e) => onUpdate(primitiveIndex, { horizontalAlignment: e.target.value })}
-                >
-                  <option value="TextAlignment.Left">Left</option>
-                  <option value="TextAlignment.Center">Center</option>
-                  <option value="TextAlignment.Right">Right</option>
-                </select>
+                  onChange={(v) => onUpdate(primitiveIndex, { horizontalAlignment: v })}
+                  options={[
+                    { value: "TextAlignment.Left", label: "Left" },
+                    { value: "TextAlignment.Center", label: "Center" },
+                    { value: "TextAlignment.Right", label: "Right" },
+                  ]}
+                />
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

@@ -22,7 +22,7 @@ import { Profiler } from "../util/timing.js";
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 export interface CompileArgs {
   name: string;
@@ -198,9 +198,9 @@ export const Compile: CommandModule<{}, CompileArgs> = {
         const { createWasmParser: createSysmlParser } = await import("@modelscript/dsl");
         let wasmPath: string;
         try {
-          wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+          wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
         } catch {
-          wasmPath = path.resolve(__dirname, "../../../../languages/sysml2/dist/parser.wasm");
+          wasmPath = path.resolve(__dirname, "../../../../languages/sysml2/dist/parser.tables.bin");
         }
         if (!sysmlParser) {
           const sysmlResult = await createSysmlParser(wasmPath);

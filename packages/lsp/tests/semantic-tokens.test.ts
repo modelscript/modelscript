@@ -21,7 +21,7 @@ test("LSP Semantic Tokens Test Suite", async (t) => {
     connection: { console: { info() {}, log() {}, warn() {}, error() {} } },
   } as any);
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
-  const wasmPath = path.resolve(repoRoot, "languages/modelica/dist/parser.wasm");
+  const wasmPath = path.resolve(repoRoot, "languages/modelica/dist/parser.tables.bin");
   const { parser } = await createWasmParser(wasmPath);
 
   const modelicaSource = `model SimplePendulum "A pendulum"
@@ -287,7 +287,7 @@ end SimplePendulum;`;
   const req = createRequire(import.meta.url);
 
   await t.test("STEP (.step) emits WASM semantic tokens + extras comments (not inside strings)", async () => {
-    const { parser } = await createWasmParser(req.resolve("@modelscript/step/parser.wasm"));
+    const { parser } = await createWasmParser(req.resolve("@modelscript/step/parser.tables.bin"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const code = `ISO-10303-21;
 /* Step block comment */
@@ -309,7 +309,7 @@ END-ISO-10303-21;`;
   });
 
   await t.test("CFD (.cfg CST + .foam OpenFOAM dialect) emits accurate WASM semantic tokens", async () => {
-    const { parser } = await createWasmParser(req.resolve("@modelscript/cfd/parser.wasm"));
+    const { parser } = await createWasmParser(req.resolve("@modelscript/cfd/parser.tables.bin"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const su2 = `% SU2 Config
 SOLVER = INC_RANS
@@ -334,7 +334,7 @@ MARKER_EULER = ( airfoil, symmetry )`;
   });
 
   await t.test("FEA (.inp CST + .bdf Nastran dialect) emits accurate WASM semantic tokens", async () => {
-    const { parser } = await createWasmParser(req.resolve("@modelscript/fea/parser.wasm"));
+    const { parser } = await createWasmParser(req.resolve("@modelscript/fea/parser.tables.bin"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const inp = `** FEA Deck comment
 *NODE, NSET=ALL_NODES
@@ -357,7 +357,7 @@ GRID, 1, , 0.0, 1.0, 2.0`;
   });
 
   await t.test("Fortran (.f90 + EMTDC .f) emits WASM semantic tokens + comment gaps", async () => {
-    const { parser } = await createWasmParser(req.resolve("@modelscript/fortran/parser.wasm"));
+    const { parser } = await createWasmParser(req.resolve("@modelscript/fortran/parser.tables.bin"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const code = `! Modern comment
 SUBROUTINE MY_SUB(X, Y)
@@ -383,8 +383,8 @@ END SUBROUTINE MY_SUB`;
   await t.test(
     "OWL 2 (.ofn WASM CST + .owx XML WASM CST) classifies declarations, comments, and literals",
     async () => {
-      const { parser } = await createWasmParser(req.resolve("@modelscript/owl2/parser.wasm"));
-      const { parser: xmlParser } = await createWasmParser(req.resolve("@modelscript/dsl/xml/parser.wasm"));
+      const { parser } = await createWasmParser(req.resolve("@modelscript/owl2/parser.tables.bin"));
+      const { parser: xmlParser } = await createWasmParser(req.resolve("@modelscript/dsl/xml/parser.tables.bin"));
       const provider = createTestProvider((ext, txt) => (ext === ".owx" ? xmlParser.parse(txt) : parser.parse(txt)));
       const ofn = `# Top comment
 Prefix(:=<http://example.org/onto#>)
@@ -416,7 +416,7 @@ Ontology(<http://example.org/onto>
   await t.test(
     "Modelica type_prefix WASM semantic tokens do not highlight 'parameter'/'constant' inside descriptions",
     async () => {
-      const { parser } = await createWasmParser(req.resolve("@modelscript/modelica/parser.wasm"));
+      const { parser } = await createWasmParser(req.resolve("@modelscript/modelica/parser.tables.bin"));
       const provider = createTestProvider((_ext, txt) => parser.parse(txt));
       const code = `model TestVariability
   constant Real c = 1;
@@ -479,7 +479,7 @@ end TestVariability;`;
   );
 
   await t.test("textDocument/semanticTokens/range matches full tokens across multi-line gap comments", async () => {
-    const { parser } = await createWasmParser(req.resolve("@modelscript/step/parser.wasm"));
+    const { parser } = await createWasmParser(req.resolve("@modelscript/step/parser.tables.bin"));
     const provider = createTestProvider((_ext, txt) => parser.parse(txt));
     const code = [
       "ISO-10303-21;",

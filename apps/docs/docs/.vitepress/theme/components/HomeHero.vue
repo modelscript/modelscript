@@ -3,14 +3,14 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import rootPkg from "../../../../../../package.json";
 import { METRICS } from "../data/metrics";
-import { isHomePolyglotSandboxEnabled } from "../data/feature-flags";
+import { isHomePolyglotSandboxEnabled, isPricingEnabled } from "../data/feature-flags";
 import { useWorkbenchUrls } from "../util/network";
 import MsIcon from "./MsIcon.vue";
 
 const { editorUrl } = useWorkbenchUrls();
 
 /** Launch announcement shown above the headline. */
-const LAUNCH_POST_URL = "/blog/introducing-modelscript-blog";
+const LAUNCH_POST_URL = "/blog/2026-12-04-introducing-modelscript";
 
 /** In-page anchor for the live sandbox rendered directly below the hero. */
 const SANDBOX_ANCHOR = "#polyglot-sandbox";
@@ -52,7 +52,7 @@ function onVisibilityChange(): void {
 
 /**
  * Smooth-scroll to the live sandbox instead of a hard anchor jump. The link has `target="_self"` so the
- * capture-phase VitePress router skips it (its hash scroll is instant); without JS it is a plain anchor.
+ * capture-phase VitePress router skips it (its hash scroll is unanimated); without JS it is a plain anchor.
  */
 function scrollToSandbox(event: MouseEvent): void {
   const target = document.querySelector<HTMLElement>(SANDBOX_ANCHOR);
@@ -147,7 +147,11 @@ onBeforeUnmount(() => {
       <ul class="hero-meta">
         <li>
           <MsIcon name="github" :size="14" :stroke="2" class="hero-meta-icon" />
-          <span>Open source (AGPL-3.0)</span>
+          <span>
+            Open source (AGPL-3.0) &amp;
+            <a v-if="isPricingEnabled" class="hero-meta-link" href="/pricing">Enterprise / Commercial</a>
+            <a v-else class="hero-meta-link" href="mailto:sales@modelscript.org">Enterprise / Commercial</a>
+          </span>
         </li>
         <li>
           <MsIcon name="shield" :size="14" :stroke="2" class="hero-meta-icon" />
@@ -468,6 +472,24 @@ onBeforeUnmount(() => {
 .hero-meta-icon {
   color: var(--vp-c-brand-1);
   opacity: 0.85;
+}
+
+.hero-meta-link {
+  color: var(--vp-c-text-1);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.2s ease;
+}
+
+.hero-meta-link:hover {
+  color: var(--vp-c-brand-1);
+}
+
+.hero-meta-link:focus-visible {
+  outline: none;
+  border-radius: 3px;
+  box-shadow: var(--ms-focus-ring);
 }
 
 @media (max-width: 640px) {

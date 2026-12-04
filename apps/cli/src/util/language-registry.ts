@@ -195,24 +195,22 @@ export const BUILT_IN_LANGUAGES: LanguageManifest[] = [
  * Resolves the WASM parser binary path for a built-in language.
  */
 export function resolveBuiltInWasmPath(id: string): string | undefined {
-  try {
-    return require.resolve(`@modelscript/${id}/parser.wasm`);
-  } catch {
-    // ignore
-  }
-
-  try {
-    return require.resolve(`@modelscript/${id}/dist/parser.wasm`);
-  } catch {
-    // ignore
+  for (const suffix of ["parser.tables.bin", "dist/parser.tables.bin", "parser.wasm", "dist/parser.wasm"]) {
+    try {
+      return require.resolve(`@modelscript/${id}/${suffix}`);
+    } catch {
+      // ignore
+    }
   }
 
   // Monorepo relative fallback
   const __filename = fileURLToPath(import.meta.url);
   const __dirname = path.dirname(__filename);
-  const monorepoPath = path.resolve(__dirname, `../../../../languages/${id}/dist/parser.wasm`);
-  if (fs.existsSync(monorepoPath)) {
-    return monorepoPath;
+  for (const rel of ["parser.tables.bin", "parser.wasm"]) {
+    const monorepoPath = path.resolve(__dirname, `../../../../languages/${id}/dist/${rel}`);
+    if (fs.existsSync(monorepoPath)) {
+      return monorepoPath;
+    }
   }
 
   return undefined;

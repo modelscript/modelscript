@@ -121,9 +121,14 @@ export function runLanguageParserBuild(options) {
     extraWatchFiles = [],
     extraAscFlags = [],
     runtimeProfile: optionRuntimeProfile,
+    standaloneWasm: optionStandaloneWasm,
   } = options;
 
   const forceRebuild = process.argv.includes("--force");
+  const forceStandaloneWasm =
+    Boolean(optionStandaloneWasm) ||
+    process.argv.includes("--standalone-wasm") ||
+    process.env.MS_STANDALONE_WASM === "1";
   const envProfile = (process.env.MS_RUNTIME_PROFILE || "").trim().toLowerCase();
   const runtimeProfile =
     process.argv.includes("--parser-only") || envProfile === "parser"
@@ -132,16 +137,9 @@ export function runLanguageParserBuild(options) {
         ? "parser"
         : "full";
 
-  /**
-   * Resolve WebAssembly optimization profile:
-   * - CI builds default to full optimization ("full": -O3s / wasm-opt -Os) unless overridden by MS_WASM_OPT.
-   * - Local builds default to "fast" (-O1, shrinkLevel 0) to avoid Binaryen's
-   *   quadratic O3/shrink passes in single-threaded JS/WASM binaryen.js.
-   * - Override locally via MS_WASM_OPT=0|none|1|fast|2|3|full or --dev / --release.
-   * @returns {"none" | "fast" | "o2" | "full"}
-   */
   const optProfile = resolveOptProfile(process.argv, process.env);
   const outWasm = path.join(dir, "dist", "parser.wasm");
+  const outTables = path.join(dir, "dist", "parser.tables.bin");
   const bindingsJs = path.join(dir, "src-gen", "bindings.js");
   const bindingsDts = path.join(dir, "src-gen", "bindings.d.ts");
   const distBindingsJs = path.join(dir, "dist", "src-gen", "bindings.js");
@@ -156,8 +154,21 @@ export function runLanguageParserBuild(options) {
     ? dslSrcTemplatesPath
     : path.resolve(dir, "../../packages/dsl/dist/src-gen/runtime-templates.js");
 
+  let hasCustomLanguageHooks = false;
+  if (fs.existsSync(languagePath)) {
+    const langSrc = fs.readFileSync(languagePath, "utf-8");
+    hasCustomLanguageHooks =
+      /^ {2}(?:lints|queries|pipelines|model|scanner|typeSystem|semantics|simplification|cfgNodes|analysis|classes|functions|runtimeFiles|runtimeDir)\s*:/m.test(
+        langSrc,
+      ) || /^ {2}lsp\s*:\s*\{[^}]*\bdefinition\s*:/m.test(langSrc);
+  }
+  const needsStandaloneWasm = forceStandaloneWasm;
+  const targetArtifact = needsStandaloneWasm ? outWasm : outTables;
+
   const cacheDir = path.join(dir, ".cache");
   const cacheWasm = path.join(cacheDir, "parser.wasm");
+  const cacheTables = path.join(cacheDir, "parser.tables.bin");
+  const cacheArtifact = needsStandaloneWasm ? cacheWasm : cacheTables;
   const cacheHashFile = path.join(cacheDir, "parser.hash");
   const cacheBindingsJs = path.join(cacheDir, "bindings.js");
   const cacheBindingsDts = path.join(cacheDir, "bindings.d.ts");
@@ -193,6 +204,7 @@ export function runLanguageParserBuild(options) {
   function computeInputHash() {
     const hash = crypto.createHash("sha256");
     hash.update(langName);
+    hash.update(`mode:${needsStandaloneWasm ? "wasm" : "tables"}`);
     hash.update(`opt:${optProfile}`);
     hash.update(`runtime:${runtimeProfile}`);
     hash.update(JSON.stringify(extraAscFlags));
@@ -212,10 +224,8 @@ export function runLanguageParserBuild(options) {
   function syncBindingsToDist() {
     if (fs.existsSync(bindingsJs)) {
       fs.mkdirSync(path.dirname(distBindingsJs), { recursive: true });
-      if (!fs.existsSync(distBindingsJs)) {
-        fs.copyFileSync(bindingsJs, distBindingsJs);
-      }
-      if (fs.existsSync(bindingsDts) && !fs.existsSync(distBindingsDts)) {
+      fs.copyFileSync(bindingsJs, distBindingsJs);
+      if (fs.existsSync(bindingsDts)) {
         fs.copyFileSync(bindingsDts, distBindingsDts);
       }
     }
@@ -224,8 +234,8 @@ export function runLanguageParserBuild(options) {
   function persistCache(currentHash) {
     try {
       fs.mkdirSync(cacheDir, { recursive: true });
-      if (fs.existsSync(outWasm)) {
-        fs.copyFileSync(outWasm, cacheWasm);
+      if (fs.existsSync(targetArtifact)) {
+        fs.copyFileSync(targetArtifact, cacheArtifact);
       }
       if (fs.existsSync(bindingsJs)) {
         fs.copyFileSync(bindingsJs, cacheBindingsJs);
@@ -243,16 +253,16 @@ export function runLanguageParserBuild(options) {
     if (forceRebuild) return false;
 
     // 1. Content-hash check (survives mtime updates when @modelscript/dsl rebuilds or CI cache restores)
-    if (fs.existsSync(cacheHashFile) && fs.existsSync(cacheWasm)) {
+    if (fs.existsSync(cacheHashFile) && fs.existsSync(cacheArtifact)) {
       const savedHash = fs.readFileSync(cacheHashFile, "utf-8").trim();
-      const cacheStat = fs.statSync(cacheWasm);
+      const cacheStat = fs.statSync(cacheArtifact);
       if (savedHash !== currentHash) {
         return false;
       }
       if (cacheStat.size > 0) {
-        if (!fs.existsSync(outWasm) || fs.statSync(outWasm).size === 0) {
-          fs.mkdirSync(path.dirname(outWasm), { recursive: true });
-          fs.copyFileSync(cacheWasm, outWasm);
+        if (!fs.existsSync(targetArtifact) || fs.statSync(targetArtifact).size === 0) {
+          fs.mkdirSync(path.dirname(targetArtifact), { recursive: true });
+          fs.copyFileSync(cacheArtifact, targetArtifact);
         }
         if (!fs.existsSync(bindingsJs) && fs.existsSync(cacheBindingsJs)) {
           fs.mkdirSync(path.dirname(bindingsJs), { recursive: true });
@@ -278,36 +288,36 @@ export function runLanguageParserBuild(options) {
       ...extraWatchFiles.map((extra) => getMaxMtime(path.join(dir, extra))),
     );
 
-    // If outWasm is missing (e.g. wiped by Nx task runner), restore from .cache if valid
-    if (!fs.existsSync(outWasm) && fs.existsSync(cacheWasm) && fs.existsSync(bindingsJs)) {
-      const cacheStat = fs.statSync(cacheWasm);
+    // If targetArtifact is missing (e.g. wiped by Nx task runner), restore from .cache if valid
+    if (!fs.existsSync(targetArtifact) && fs.existsSync(cacheArtifact) && fs.existsSync(bindingsJs)) {
+      const cacheStat = fs.statSync(cacheArtifact);
       if (cacheStat.size > 0 && cacheStat.mtimeMs > latestInputTime) {
-        fs.mkdirSync(path.dirname(outWasm), { recursive: true });
-        fs.copyFileSync(cacheWasm, outWasm);
+        fs.mkdirSync(path.dirname(targetArtifact), { recursive: true });
+        fs.copyFileSync(cacheArtifact, targetArtifact);
         persistCache(currentHash);
         return true;
       }
     }
 
-    if (!fs.existsSync(outWasm) || !fs.existsSync(bindingsJs)) return false;
-    const wasmStat = fs.statSync(outWasm);
-    if (wasmStat.size === 0) return false;
-    const wasmTime = wasmStat.mtimeMs;
+    if (!fs.existsSync(targetArtifact) || !fs.existsSync(bindingsJs)) return false;
+    const artStat = fs.statSync(targetArtifact);
+    if (artStat.size === 0) return false;
+    const artTime = artStat.mtimeMs;
 
-    if (latestInputTime > wasmTime) return false;
+    if (latestInputTime > artTime) return false;
 
-    // Keep .cache and hash in sync with valid outWasm
+    // Keep .cache and hash in sync with valid targetArtifact
     persistCache(currentHash);
     return true;
   }
 
   if (isParserUpToDate()) {
-    console.log(`[${langName}] WebAssembly parser is up to date, skipping GLR & asc build. (use --force to rebuild)`);
+    console.log(`[${langName}] ${needsStandaloneWasm ? "WebAssembly parser" : "Parser tables"} up to date, skipping build. (use --force to rebuild)`);
     syncBindingsToDist();
     return;
   }
 
-  // Compile parser and WASM via tsx runner script inside .cache/ so project root is not mutated
+  // Compile parser/tables via tsx runner script inside .cache/ so project root is not mutated
   fs.mkdirSync(cacheDir, { recursive: true });
   const langModule =
     languageModule ?? (fs.existsSync(path.join(dir, "src", "language.ts")) ? "./src/language.js" : "./language.js");
@@ -334,31 +344,75 @@ const langDef =
 if (!langDef) {
   throw new Error("Could not find Language export '" + ${JSON.stringify(languageExportName)} + "' in " + languagePath);
 }
-const result = buildParser(langDef, { sourcePath: languagePath, patchStaticTables: true, runtimeProfile: ${JSON.stringify(runtimeProfile)} });
 
-// 1. Write AssemblyScript files to as-gen/ for asc
-const asGenDir = path.join(__dirname, "as-gen");
-fs.mkdirSync(asGenDir, { recursive: true });
-for (const file of result.assemblyScriptFiles) {
-  const filePath = path.join(asGenDir, file.filename);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, file.content);
-}
+const actualNeedsWasm = ${JSON.stringify(forceStandaloneWasm)};
 
-// 2. Write TypeScript/JavaScript bindings to src-gen/ and dist/src-gen/
 const srcGenDir = path.join(__dirname, "src-gen");
 fs.mkdirSync(srcGenDir, { recursive: true });
-fs.writeFileSync(path.join(srcGenDir, "bindings.js"), result.javascriptWrapper.js);
-fs.writeFileSync(path.join(srcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
-
 const distSrcGenDir = path.join(__dirname, "dist", "src-gen");
 fs.mkdirSync(distSrcGenDir, { recursive: true });
-fs.writeFileSync(path.join(distSrcGenDir, "bindings.js"), result.javascriptWrapper.js);
-fs.writeFileSync(path.join(distSrcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
 
-// 3. Compile parser.ts to WebAssembly with asc (+ native wasm-opt when available)
-const parserTs = path.join(asGenDir, "parser.ts");
-const outWasm = path.join(__dirname, "dist", "parser.wasm");
+if (!actualNeedsWasm) {
+  const result = buildParser(langDef, { sourcePath: languagePath, emitTablesBlob: true, tablesOnly: true });
+  if (!result.tablesBlob) {
+    throw new Error("buildParser did not emit tablesBlob for ${langName}");
+  }
+  fs.writeFileSync(path.join(srcGenDir, "bindings.js"), result.javascriptWrapper.js);
+  fs.writeFileSync(path.join(srcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
+  fs.writeFileSync(path.join(distSrcGenDir, "bindings.js"), result.javascriptWrapper.js);
+  fs.writeFileSync(path.join(distSrcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
+
+  const outTables = path.join(__dirname, "dist", "parser.tables.bin");
+  fs.writeFileSync(outTables, result.tablesBlob);
+  for (const stale of [
+    path.join(__dirname, "dist", "parser.wasm"),
+    path.join(__dirname, "parser.wasm"),
+    path.join(__dirname, ".cache", "parser.wasm"),
+  ]) {
+    if (fs.existsSync(stale)) fs.rmSync(stale, { force: true });
+  }
+  const asGenDir = path.join(__dirname, "as-gen");
+  if (result.assemblyScriptFiles && result.assemblyScriptFiles.length > 0) {
+    fs.mkdirSync(asGenDir, { recursive: true });
+    const keepNames = new Set(result.assemblyScriptFiles.map((f) => f.filename));
+    for (const existing of fs.readdirSync(asGenDir)) {
+      if (!keepNames.has(existing)) {
+        fs.rmSync(path.join(asGenDir, existing), { recursive: true, force: true });
+      }
+    }
+    for (const file of result.assemblyScriptFiles) {
+      const filePath = path.join(asGenDir, file.filename);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.writeFileSync(filePath, file.content);
+    }
+  } else if (fs.existsSync(asGenDir)) {
+    fs.rmSync(asGenDir, { recursive: true, force: true });
+  }
+  console.log("[${langName}] Built parser.tables.bin (" + (result.tablesBlob.length / 1024).toFixed(1) + " KB, shared modelscript-core.wasm)");
+} else {
+  const result = buildParser(langDef, { sourcePath: languagePath, patchStaticTables: true, runtimeProfile: ${JSON.stringify(runtimeProfile)} });
+
+  // 1. Write AssemblyScript files to as-gen/ for asc
+  const asGenDir = path.join(__dirname, "as-gen");
+  fs.mkdirSync(asGenDir, { recursive: true });
+  for (const file of result.assemblyScriptFiles) {
+    const filePath = path.join(asGenDir, file.filename);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, file.content);
+  }
+
+  // 2. Write TypeScript/JavaScript bindings to src-gen/ and dist/src-gen/
+  fs.writeFileSync(path.join(srcGenDir, "bindings.js"), result.javascriptWrapper.js);
+  fs.writeFileSync(path.join(srcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
+  fs.writeFileSync(path.join(distSrcGenDir, "bindings.js"), result.javascriptWrapper.js);
+  fs.writeFileSync(path.join(distSrcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
+
+  const staleTables = path.join(__dirname, "dist", "parser.tables.bin");
+  if (fs.existsSync(staleTables)) fs.rmSync(staleTables, { force: true });
+
+  // 3. Compile parser.ts to WebAssembly with asc (+ native wasm-opt when available)
+  const parserTs = path.join(asGenDir, "parser.ts");
+  const outWasm = path.join(__dirname, "dist", "parser.wasm");
 const isWin = process.platform === "win32";
 const optProfile = ${JSON.stringify(optProfile)};
 const ascPath = path.resolve(__dirname, "../../node_modules/.bin", isWin ? "asc.cmd" : "asc");
@@ -464,6 +518,7 @@ if (nativeWasmOpt && wasmOptFlag) {
 if (result.staticTablesBlob && result.staticTablesBlob.length > 0) {
   const rawWasm = fs.readFileSync(outWasm);
   fs.writeFileSync(outWasm, patchWasmStaticTables(rawWasm, result.staticTablesBlob));
+}
 }
 `;
 

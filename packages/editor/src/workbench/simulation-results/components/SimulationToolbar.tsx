@@ -198,48 +198,39 @@ export const SimulationToolbar: React.FC<SimulationToolbarProps> = ({
 
               <ActionList.Divider />
 
-              <div
-                style={{
-                  padding: "6px 12px 8px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                }}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-              >
-                <label
-                  htmlFor="sim-xaxis-select"
-                  style={{ fontSize: 12, fontWeight: 600, color: "var(--fgColor-muted, var(--ms-text-2))" }}
-                >
-                  X-Axis
-                </label>
-                <select
-                  id="sim-xaxis-select"
-                  value={xAxisVar}
-                  onChange={(e) => onXAxisVarChange(e.target.value)}
-                  aria-label="X-axis variable"
-                  title="X-axis variable (choose a state for a phase portrait)"
-                  style={{
-                    height: 26,
-                    fontSize: 12,
-                    padding: "0 6px",
-                    borderRadius: 6,
-                    border: "1px solid var(--borderColor-muted, var(--ms-border))",
-                    background: "var(--bgColor-default, transparent)",
-                    color: "inherit",
-                    maxWidth: 168,
-                  }}
-                >
-                  <option value="time">time (s)</option>
-                  {allVars.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <ActionMenu>
+                <ActionMenu.Anchor>
+                  <ActionList.Item>
+                    X-Axis
+                    <ActionList.TrailingVisual>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          color: "var(--fgColor-muted, var(--ms-text-2))",
+                          maxWidth: 140,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {xAxisVar === "time" ? "time (s)" : xAxisVar}
+                      </span>
+                    </ActionList.TrailingVisual>
+                  </ActionList.Item>
+                </ActionMenu.Anchor>
+                <ActionMenu.Overlay width="medium">
+                  <ActionList selectionVariant="single" style={{ maxHeight: 280, overflowY: "auto" }}>
+                    <ActionList.Item selected={xAxisVar === "time"} onSelect={() => onXAxisVarChange("time")}>
+                      time (s)
+                    </ActionList.Item>
+                    {allVars.map((v) => (
+                      <ActionList.Item key={v} selected={xAxisVar === v} onSelect={() => onXAxisVarChange(v)}>
+                        {v}
+                      </ActionList.Item>
+                    ))}
+                  </ActionList>
+                </ActionMenu.Overlay>
+              </ActionMenu>
             </ActionList>
           </ActionMenu.Overlay>
         </ActionMenu>

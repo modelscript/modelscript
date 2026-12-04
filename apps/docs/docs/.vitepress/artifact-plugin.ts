@@ -104,6 +104,7 @@ export function modelscriptArtifactMarkdownPlugin(md: {
       "poster",
       "caption",
       "figure",
+      "hint",
       "anchor",
       "token",
       "activate",

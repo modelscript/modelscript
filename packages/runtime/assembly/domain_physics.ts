@@ -243,19 +243,19 @@ export function euler2d_edgeFluxSweep(
       store<f64>(resPtr + ujOff + 24, load<f64>(resPtr + ujOff + 24) + diss3);
     }
 
-    heap.free(degPtr);
-    heap.free(lPtr);
-    heap.free(pNumPtr);
-    heap.free(pDenPtr);
-    heap.free(swPtr);
     heap.free(eLamPtr);
+    heap.free(swPtr);
+    heap.free(pDenPtr);
+    heap.free(pNumPtr);
+    heap.free(lPtr);
+    heap.free(degPtr);
   }
 
-  heap.free(uxPtr);
-  heap.free(uyPtr);
-  heap.free(pPtr);
-  heap.free(cPtr);
   if (ownLam) heap.free(effLamPtr);
+  heap.free(cPtr);
+  heap.free(pPtr);
+  heap.free(uyPtr);
+  heap.free(uxPtr);
 }
 
 /**
@@ -481,10 +481,10 @@ export function ulm_stepRecursiveConv(
   memory.copy(iHistKPtr, nextKPtr, nBytes);
   memory.copy(iHistMPtr, nextMPtr, nBytes);
 
-  heap.free(nextKPtr);
-  heap.free(nextMPtr);
-  heap.free(bMDelPtr);
   heap.free(bKDelPtr);
+  heap.free(bMDelPtr);
+  heap.free(nextMPtr);
+  heap.free(nextKPtr);
 
   return (ptr + 1) % bufLen;
 }
@@ -705,12 +705,12 @@ export function swmm_conduitMomentumStep(
     }
   }
 
-  heap.free(cAreasPtr);
-  heap.free(nodeNetQPtr);
-  heap.free(nodeSurfAreaPtr);
-  heap.free(nodeInSumPtr);
-  heap.free(nodeOutSumPtr);
   heap.free(nodeOutScalePtr);
+  heap.free(nodeOutSumPtr);
+  heap.free(nodeInSumPtr);
+  heap.free(nodeSurfAreaPtr);
+  heap.free(nodeNetQPtr);
+  heap.free(cAreasPtr);
 }
 
 // ============================================================================

@@ -24,7 +24,8 @@
       "types": "./dist/src/patcher.d.ts",
       "default": "./dist/src/patcher.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./dist/parser.wasm": "./dist/parser.wasm",
     "./ui": {
       "types": "./dist/src/ui/ScadPanel.d.ts",

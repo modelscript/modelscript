@@ -12,6 +12,7 @@ export const DiagramReadOnlyContext = React.createContext<boolean>(false);
 export interface DiagramCanvasOverlaysProps {
   supportsDiagram: boolean;
   embed?: boolean | undefined;
+  hasParameterRibbon?: boolean | undefined;
   readOnly?: boolean | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   colorMode: "dark" | "light";
@@ -49,6 +50,7 @@ export interface DiagramCanvasOverlaysProps {
 export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
   supportsDiagram,
   embed = false,
+  hasParameterRibbon = false,
   readOnly,
   hideCenterFloatingToolbar,
   colorMode,
@@ -95,7 +97,7 @@ export const DiagramCanvasOverlays: React.FC<DiagramCanvasOverlaysProps> = ({
           className="editor-command-island"
           style={{
             position: "absolute",
-            bottom: 16,
+            bottom: embed && hasParameterRibbon ? 54 : 16,
             left: embed ? 12 : "50%",
             transform: embed ? undefined : "translateX(-50%)",
             zIndex: 25,

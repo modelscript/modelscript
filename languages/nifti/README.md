@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/nifti
 
 **Maturity:** Alpha · **Extensions:** `.nii.json`, `.nii.gz`, `.nii`, `.nrrd`, `.nhdr` · **Docs:** [modelscript.org/languages/nifti](https://modelscript.org/languages/nifti)

@@ -31,7 +31,8 @@ describe("ENDF-6 DSL Language & WASM GLR Parser", () => {
   });
 
   it("produces dist/parser.wasm and src-gen/bindings.{js,d.ts}", () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsJs = path.join(pkgRoot, "src-gen", "bindings.js");
     const bindingsDts = path.join(pkgRoot, "src-gen", "bindings.d.ts");
 
@@ -43,7 +44,8 @@ describe("ENDF-6 DSL Language & WASM GLR Parser", () => {
 
   it("parses an 80-column ENDF-6 tape with the compiled WASM GLR parser", async () => {
     const { createWasmParser } = await import("@modelscript/dsl");
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const { parser } = await createWasmParser(wasmPath);
 
     const sampleTape = generateReferenceEndf6Tape("H-1");

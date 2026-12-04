@@ -87,6 +87,7 @@ export interface BoundaryPickerProps {
         worldPos: [number, number, number];
       }) => void)
     | undefined;
+  dark?: boolean | undefined;
 }
 
 /** Compute triangle area, unit normal, and centroid for a face index. */
@@ -189,7 +190,13 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
   probeFields,
   clippingPlanes,
   onCommitFaceTag,
+  dark,
 }) => {
+  const isDark =
+    dark ??
+    (typeof document !== "undefined" && document.documentElement.getAttribute("data-color-mode")
+      ? document.documentElement.getAttribute("data-color-mode") === "dark"
+      : true);
   const [selectedFaces, setSelectedFaces] = useState<number[]>([]);
   const [multiSelectMode, setMultiSelectMode] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<"fea" | "cfd" | "tag">(defaultDomain);
@@ -377,6 +384,17 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
     padding: "4px 6px",
     fontFamily: "var(--ms-font-mono, monospace)",
     fontVariantNumeric: "tabular-nums",
+  };
+
+  const selectStyle: React.CSSProperties = {
+    ...inputStyle,
+    cursor: "pointer",
+    colorScheme: isDark ? "dark" : "light",
+  };
+
+  const optionStyle: React.CSSProperties = {
+    backgroundColor: isDark ? "var(--ms-bg, #0f172a)" : "var(--ms-bg, #ffffff)",
+    color: isDark ? "var(--ms-text-1, #f8fafc)" : "var(--ms-text-1, #0f172a)",
   };
 
   const tabBtnStyle = (active: boolean): React.CSSProperties => ({
@@ -855,15 +873,29 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                   <select
                     value={cfdKind}
                     onChange={(e) => setCfdKind(e.target.value as CfdBoundaryKind)}
-                    style={{ ...inputStyle, cursor: "pointer" }}
+                    style={selectStyle}
                   >
-                    <option value="fluid_inlet">Fluid Inlet (Velocity / Mass Flow)</option>
-                    <option value="fluid_outlet">Fluid Outlet (Static Pressure)</option>
-                    <option value="wall">Wall (No-Slip / Slip)</option>
-                    <option value="heatflux">Heat Flux Wall (W/m²)</option>
-                    <option value="isothermal">Isothermal Wall (K)</option>
-                    <option value="farfield">Freestream / Farfield</option>
-                    <option value="symmetry">Symmetry Plane</option>
+                    <option style={optionStyle} value="fluid_inlet">
+                      Fluid Inlet (Velocity / Mass Flow)
+                    </option>
+                    <option style={optionStyle} value="fluid_outlet">
+                      Fluid Outlet (Static Pressure)
+                    </option>
+                    <option style={optionStyle} value="wall">
+                      Wall (No-Slip / Slip)
+                    </option>
+                    <option style={optionStyle} value="heatflux">
+                      Heat Flux Wall (W/m²)
+                    </option>
+                    <option style={optionStyle} value="isothermal">
+                      Isothermal Wall (K)
+                    </option>
+                    <option style={optionStyle} value="farfield">
+                      Freestream / Farfield
+                    </option>
+                    <option style={optionStyle} value="symmetry">
+                      Symmetry Plane
+                    </option>
                   </select>
                 </div>
 
@@ -903,10 +935,14 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                     <select
                       value={wallSlip}
                       onChange={(e) => setWallSlip(e.target.value as "no_slip" | "slip")}
-                      style={{ ...inputStyle, cursor: "pointer" }}
+                      style={selectStyle}
                     >
-                      <option value="no_slip">No-Slip Viscous Wall</option>
-                      <option value="slip">Free-Slip / Inviscid Wall</option>
+                      <option style={optionStyle} value="no_slip">
+                        No-Slip Viscous Wall
+                      </option>
+                      <option style={optionStyle} value="slip">
+                        Free-Slip / Inviscid Wall
+                      </option>
                     </select>
                   </div>
                 )}
@@ -1054,16 +1090,22 @@ export const BoundaryPicker: React.FC<BoundaryPickerProps> = ({
                     </div>
                     <div>
                       <label style={{ fontSize: "9px", color: "#94a3b8" }}>Port Type</label>
-                      <select
-                        value={portType}
-                        onChange={(e) => setPortType(e.target.value)}
-                        style={{ ...inputStyle, cursor: "pointer" }}
-                      >
-                        <option value="mechanical_flange">mechanical_flange</option>
-                        <option value="fixed_support">fixed_support</option>
-                        <option value="frame">frame</option>
-                        <option value="fluid">fluid</option>
-                        <option value="thermal">thermal</option>
+                      <select value={portType} onChange={(e) => setPortType(e.target.value)} style={selectStyle}>
+                        <option style={optionStyle} value="mechanical_flange">
+                          mechanical_flange
+                        </option>
+                        <option style={optionStyle} value="fixed_support">
+                          fixed_support
+                        </option>
+                        <option style={optionStyle} value="frame">
+                          frame
+                        </option>
+                        <option style={optionStyle} value="fluid">
+                          fluid
+                        </option>
+                        <option style={optionStyle} value="thermal">
+                          thermal
+                        </option>
                       </select>
                     </div>
                   </div>

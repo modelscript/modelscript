@@ -303,10 +303,10 @@ svg[class*="Spinner"] {
 
 .ms-modal-tile:hover,
 .ms-modal-tile:focus-visible {
-  border-color: var(--ms-brand, #0891b2) !important;
+  border-color: var(--ms-focus-border, #52525b) !important;
   background-color: var(--ms-bg-soft, var(--ms-bg-elv)) !important;
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--ms-brand, #0891b2) 35%, transparent),
+    var(--ms-focus-ring, 0 0 0 3px rgba(82, 82, 91, 0.2)),
     var(--ms-shadow-card, 0 8px 24px -12px rgba(15, 23, 42, 0.16)) !important;
   transform: translateY(-1px);
   outline: none;
@@ -314,8 +314,9 @@ svg[class*="Spinner"] {
 
 /* Code.tsx zonotope & mobile accessory bar */
 .ms-zonotope-constraint-input:focus {
-  border-color: #38bdf8 !important;
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+  outline: none;
+  border-color: var(--ms-focus-border, #a1a1aa) !important;
+  box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(161, 161, 170, 0.24));
 }
 
 .ms-zonotope-mini-btn:hover {
@@ -337,9 +338,10 @@ svg[class*="Spinner"] {
 }
 
 .ms-accessory-key-btn:active {
-  background: var(--color-accent-subtle, rgba(56, 189, 248, 0.18)) !important;
-  border-color: var(--color-accent-primary, #38bdf8) !important;
-  color: var(--color-accent-primary, #38bdf8) !important;
+  background: var(--ms-brand-soft, rgba(82, 82, 91, 0.16)) !important;
+  border-color: var(--ms-focus-border, #52525b) !important;
+  color: var(--ms-text-1, inherit) !important;
+  box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(82, 82, 91, 0.2)) !important;
 }
 
 /* ParameterSliderRibbon.tsx */
@@ -361,7 +363,8 @@ svg[class*="Spinner"] {
 
 .ms-param-value-input:focus {
   outline: none;
-  border-color: #06b6d4 !important;
+  border-color: var(--ms-focus-border, #52525b) !important;
+  box-shadow: var(--ms-focus-ring, 0 0 0 3px rgba(82, 82, 91, 0.2)) !important;
 }
 
 @media (max-width: 768px) and (pointer: coarse) {

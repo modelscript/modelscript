@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { createWasmParser } from "../src-gen/bindings.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const _tables_wasmPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(__dirname, "../dist/parser.wasm");
 
 test("ModelScript WASM Parser parses mini-AssemblyScript + JSONiq FLWOR", async () => {
   const wasmBytes = fs.readFileSync(wasmPath);

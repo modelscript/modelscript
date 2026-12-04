@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/fiber
 
 **Maturity:** Beta · **Extensions:** `.fiber.geojson`, `.osp.json` · **Docs:** [modelscript.org/languages/fiber](https://modelscript.org/languages/fiber)

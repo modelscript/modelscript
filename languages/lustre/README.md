@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/lustre`
 
 Lustre (Synchronous Dataflow Language, Caspi, Pilaud, Halbwachs & Plaice, 1984) compiler, clock calculus analyzer, clocked DAE lowering, cycle-accurate synchronous stepper, Modelica 3.3+ synchronous clock projection, cleanroom temporal operator standard library, and LSP support for ModelScript.

@@ -14,9 +14,11 @@ describe("Resilient Missing-Value Error Recovery & Zero-Drift Offsets", () => {
   let facade: any;
 
   before(async () => {
+    const tablesPath = path.resolve(__dirname, "../dist/parser.tables.bin");
     const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
-    assert.ok(fs.existsSync(wasmPath), `WASM file must exist at ${wasmPath}`);
-    const result = await createWasmParser(wasmPath);
+    const parserArtifactPath = fs.existsSync(tablesPath) ? tablesPath : wasmPath;
+    assert.ok(fs.existsSync(parserArtifactPath), `Parser artifact must exist at ${tablesPath}`);
+    const result = await createWasmParser(parserArtifactPath);
     facade = result.facade;
   });
 

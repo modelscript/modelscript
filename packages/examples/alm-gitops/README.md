@@ -1,5 +1,3 @@
-<!-- Bismillahirrahmanirrahim -->
-
 # EV Battery ALM GitOps Example
 
 Reference ModelScript GitOps workspace demonstrating bidirectional ALM / RM federation across **IBM DOORS Next (OSLC)**, **PTC Codebeamer**, and **Atlassian Jira** using `modelscript.yaml` and GitHub Actions.

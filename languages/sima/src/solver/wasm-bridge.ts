@@ -29,6 +29,36 @@ export class WasmCatenaryBridge {
       return WasmCatenaryBridge.instance;
     }
     try {
+      const g = globalThis as Record<string, unknown>;
+      let shared = g["__msKernelCoreExports"] as CatenaryWasmExports | undefined;
+      if (!shared) {
+        const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
+        const fs = proc.getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
+        const path = proc.getBuiltinModule?.("node:path") as typeof import("node:path") | undefined;
+        const url = proc.getBuiltinModule?.("node:url") as typeof import("node:url") | undefined;
+        if (fs && path && url) {
+          const here = path.dirname(url.fileURLToPath(import.meta.url));
+          const candidates = [
+            path.resolve(here, "../../../../packages/dsl/dist/modelscript-core.wasm"),
+            path.resolve(here, "../../../../../packages/dsl/dist/modelscript-core.wasm"),
+            path.resolve(process.cwd(), "packages/dsl/dist/modelscript-core.wasm"),
+          ];
+          const found = candidates.find((p) => fs.existsSync(p));
+          if (found) {
+            const mod = new WebAssembly.Module(fs.readFileSync(found));
+            const inst = new WebAssembly.Instance(mod, {
+              env: { abort: () => {}, trace: () => {}, seed: () => 0.5 },
+              engine: { debugLog: () => {} },
+            });
+            shared = inst.exports as unknown as CatenaryWasmExports;
+            g["__msKernelCoreExports"] = shared;
+          }
+        }
+      }
+      if (shared && typeof shared.catenary_solve === "function") {
+        WasmCatenaryBridge.instance = new WasmCatenaryBridge({ exports: shared } as unknown as WebAssembly.Instance);
+        return WasmCatenaryBridge.instance;
+      }
       const bytes = getCatenaryWasmBinary();
       const module = new WebAssembly.Module(bytes as unknown as BufferSource);
       const wasmInstance = new WebAssembly.Instance(module, {});

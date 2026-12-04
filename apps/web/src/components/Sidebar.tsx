@@ -307,7 +307,7 @@ const BrandHeader = styled(Link)`
   }
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--ms-brand);
+    box-shadow: 0 0 0 2px var(--ms-focus-border);
   }
 
   /* No transform on hover: scaling a ~34px tile by a few percent is a
@@ -509,7 +509,7 @@ const GuestRailAuthButton = styled.button<{ $active?: boolean | undefined }>`
 
     &:focus-visible {
       outline: none;
-      box-shadow: 0 0 0 2px var(--ms-brand);
+      box-shadow: 0 0 0 2px var(--ms-focus-border);
     }
   }
 `;
@@ -696,7 +696,7 @@ const ThemeToggleSwitch = styled.button<{ $dragging?: boolean | undefined }>`
   outline: none;
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--ms-brand);
+    box-shadow: 0 0 0 2px var(--ms-focus-border);
   }
 
   @media (max-width: 1280px) {
@@ -866,7 +866,7 @@ const SplitPostButtonAction = styled.button`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand);
+    outline: 2px solid var(--ms-focus-border);
     outline-offset: 2px;
     z-index: 2;
   }

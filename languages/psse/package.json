@@ -36,7 +36,8 @@
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./dae": {
       "types": "./dist/src/dae/index.d.ts",
       "default": "./dist/src/dae/index.js"
@@ -66,7 +67,7 @@
   "scripts": {
     "asbuild:native": "asc assembly/dyr-kernel.ts --target native",
     "bench:accc": "tsx tests/run-70k-accc.ts",
-    "build": "pnpm run sync:schemas && node ../../scripts/build/build-language-parser.js && pnpm run build:wasm && tsc",
+    "build": "pnpm run sync:schemas && tsx scripts/emit-sav-codec.ts && node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:wasm": "tsx scripts/build-wasm.js",
     "clean": "rimraf dist build",

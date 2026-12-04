@@ -1,18 +1,26 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
-import { useData, withBase } from "vitepress";
-import { computed } from "vue";
+import { inBrowser, useData, withBase } from "vitepress";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { resolveAuthor } from "../data/blog-authors";
 import { data as allPosts } from "../data/blog-posts.data";
+import MsIcon from "./MsIcon.vue";
 
 const { frontmatter } = useData();
 
 const postRecord = computed(() => {
   const slug = String(frontmatter.value.slug || "");
-  return allPosts.find((p) => p.slug === slug);
+  return allPosts.find((p) => p.slug === slug || p.urlSlug === slug);
 });
 
 const author = computed(() => resolveAuthor(frontmatter.value.author));
+
+const authorInitials = computed(() => {
+  const parts = author.value.name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "MS";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ""}${parts[parts.length - 1]![0] ?? ""}`.toUpperCase();
+});
 
 const formattedDate = computed(() => {
   const raw = frontmatter.value.date;
@@ -29,9 +37,39 @@ const formattedDate = computed(() => {
 const tags = computed<string[]>(() =>
   Array.isArray(frontmatter.value.tags) ? frontmatter.value.tags.map((t: unknown) => String(t)) : [],
 );
+
+const readProgress = ref(0);
+
+function updateProgress(): void {
+  if (!inBrowser) return;
+  const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+  if (scrollable <= 0) {
+    readProgress.value = 0;
+    return;
+  }
+  const pct = Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100));
+  readProgress.value = pct;
+}
+
+onMounted(() => {
+  if (!inBrowser) return;
+  updateProgress();
+  window.addEventListener("scroll", updateProgress, { passive: true });
+  window.addEventListener("resize", updateProgress, { passive: true });
+});
+
+onBeforeUnmount(() => {
+  if (!inBrowser) return;
+  window.removeEventListener("scroll", updateProgress);
+  window.removeEventListener("resize", updateProgress);
+});
 </script>
 
 <template>
+  <div v-if="frontmatter.slug" class="ms-reading-progress-track" aria-hidden="true">
+    <div class="ms-reading-progress-fill" :style="{ width: `${readProgress}%` }" />
+  </div>
+
   <header v-if="frontmatter.slug" class="ms-post-header">
     <a :href="withBase('/blog/')" class="ms-back-link">← All posts</a>
 
@@ -41,26 +79,71 @@ const tags = computed<string[]>(() =>
         <span aria-hidden="true">·</span>
         <span>{{ postRecord.readingTimeMinutes }} min read</span>
       </template>
+      <span v-if="postRecord?.hasInteractiveArtifact" class="ms-interactive-pill">
+        <MsIcon name="play" :size="10" :stroke="2.2" />
+        Interactive Model
+      </span>
     </div>
 
     <h1 class="ms-post-title">{{ frontmatter.title }}</h1>
     <p v-if="frontmatter.description" class="ms-post-subtitle">{{ frontmatter.description }}</p>
 
     <div class="ms-post-byline">
-      <div class="ms-author-block">
-        <span class="ms-author-primary">{{ author.name }}</span>
-        <span class="ms-author-role">{{ author.role }}</span>
+      <div class="ms-author-wrap">
+        <span class="ms-author-avatar" aria-hidden="true">{{ authorInitials }}</span>
+        <div class="ms-author-block">
+          <div class="ms-author-name-row">
+            <span class="ms-author-primary">{{ author.name }}</span>
+            <span v-if="author.handle" class="ms-author-handle">{{ author.handle }}</span>
+          </div>
+          <div class="ms-author-meta-row">
+            <span class="ms-author-role">{{ author.role }}</span>
+            <template v-if="author.msnet || author.twitter || author.linkedin">
+              <span aria-hidden="true">·</span>
+              <span class="ms-author-links">
+                <a v-if="author.msnet" :href="author.msnet" target="_blank" rel="noopener noreferrer">ModelScript.net</a>
+                <a v-if="author.twitter" :href="author.twitter" target="_blank" rel="noopener noreferrer">X</a>
+                <a v-if="author.linkedin" :href="author.linkedin" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+              </span>
+            </template>
+          </div>
+        </div>
       </div>
+
       <div v-if="tags.length > 0" class="ms-post-tags">
-        <span v-for="t in tags" :key="t" class="ms-post-tag">#{{ t }}</span>
+        <a
+          v-for="t in tags"
+          :key="t"
+          :href="withBase(`/blog/?tag=${encodeURIComponent(t)}`)"
+          class="ms-post-tag"
+        >
+          #{{ t }}
+        </a>
       </div>
     </div>
   </header>
 </template>
 
 <style scoped>
+.ms-reading-progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 60;
+  background: transparent;
+  pointer-events: none;
+}
+
+.ms-reading-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--vp-c-brand-1), #818cf8);
+  transition: width 0.08s linear;
+}
+
 .ms-post-header {
-  margin-bottom: 32px;
+  margin-bottom: 34px;
   padding-bottom: 24px;
   border-bottom: 1px solid var(--vp-c-divider);
 }
@@ -81,16 +164,30 @@ const tags = computed<string[]>(() =>
 .ms-post-meta-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   font-family: var(--vp-font-family-mono);
   font-size: 13px;
   color: var(--vp-c-text-3);
-  margin-bottom: 10px;
+  margin-bottom: 12px;
+}
+
+.ms-interactive-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #10b981 14%, transparent);
+  color: #10b981;
+  border: 1px solid color-mix(in srgb, #10b981 28%, transparent);
 }
 
 .ms-post-title {
-  font-size: clamp(1.85rem, 3.6vw, 2.55rem);
-  line-height: 1.16;
+  font-size: clamp(1.9rem, 3.6vw, 2.6rem);
+  line-height: 1.15;
   font-weight: 800;
   letter-spacing: -0.025em;
   margin: 0 0 14px;
@@ -98,10 +195,10 @@ const tags = computed<string[]>(() =>
 }
 
 .ms-post-subtitle {
-  font-size: 1.1rem;
-  line-height: 1.6;
+  font-size: 1.12rem;
+  line-height: 1.62;
   color: var(--vp-c-text-2);
-  margin: 0 0 20px;
+  margin: 0 0 22px;
 }
 
 .ms-post-byline {
@@ -112,10 +209,38 @@ const tags = computed<string[]>(() =>
   flex-wrap: wrap;
 }
 
+.ms-author-wrap {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ms-author-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 30%, transparent);
+  flex-shrink: 0;
+}
+
 .ms-author-block {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.ms-author-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .ms-author-primary {
@@ -124,9 +249,34 @@ const tags = computed<string[]>(() =>
   color: var(--vp-c-text-1);
 }
 
-.ms-author-role {
+.ms-author-handle {
+  font-family: var(--vp-font-family-mono);
+  font-size: 12px;
+  color: var(--vp-c-text-3);
+}
+
+.ms-author-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   font-size: 12.5px;
   color: var(--vp-c-text-3);
+}
+
+.ms-author-links {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.ms-author-links a {
+  color: var(--vp-c-brand-1);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.ms-author-links a:hover {
+  text-decoration: underline;
 }
 
 .ms-post-tags {
@@ -142,5 +292,12 @@ const tags = computed<string[]>(() =>
   border-radius: 999px;
   background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: border-color 0.15s ease;
+}
+
+.ms-post-tag:hover {
+  border-color: var(--vp-c-brand-1);
 }
 </style>

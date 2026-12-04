@@ -18,7 +18,8 @@ describe("@modelscript/bufr WASM GLR Grammar", () => {
 
   it("compiles dist/parser.wasm and parses BUFR descriptors via WASM GLR parser", async () => {
     const pkgRoot = path.resolve(new URL("..", import.meta.url).pathname);
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     assert.equal(fs.existsSync(wasmPath), true, `Expected compiled WASM parser at ${wasmPath}`);
 
     const bindings = await import("../src-gen/bindings.js");

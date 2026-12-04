@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/psse
 
 **Maturity:** Beta · **Extensions:** `.raw`, `.dyr`, `.seq`, `.con`, `.mon`, … (9 extensions) · **Docs:** [modelscript.org/languages/psse](https://modelscript.org/languages/psse)

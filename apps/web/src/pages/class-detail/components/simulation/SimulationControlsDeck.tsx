@@ -66,8 +66,8 @@ const controlBase = `
     border-color: var(--color-text-muted);
   }
   &:focus-visible {
-    border-color: var(--ms-brand, #06b6d4);
-    box-shadow: 0 0 0 3px var(--ms-brand-soft, rgba(6, 182, 212, 0.18));
+    border-color: var(--ms-focus-border, #52525b);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 

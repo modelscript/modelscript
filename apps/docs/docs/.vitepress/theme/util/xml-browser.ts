@@ -26,7 +26,7 @@ export function decodeEntities(s: string): string {
 }
 
 export function parseXmlSync(source: string): XmlDocument {
-  const errors: { start: number; end: number }[] = [];
+  const errors: Array<{ start: number; end: number; message?: string }> = [];
   let root: XmlElement | null = null;
   const stack: XmlElement[] = [];
 
@@ -86,9 +86,35 @@ export function parseXmlSync(source: string): XmlDocument {
     }
 
     if (source.startsWith("</", idx)) {
-      const endTagIdx = source.indexOf(">", idx + 2);
-      if (endTagIdx === -1) {
-        errors.push({ start: idx, end: len });
+      let scan = idx + 2;
+      let endTagIdx = -1;
+      let nestedOpenIdx = -1;
+      while (scan < len) {
+        const ch = source[scan]!;
+        if (ch === ">") {
+          endTagIdx = scan;
+          break;
+        } else if (ch === "<") {
+          nestedOpenIdx = scan;
+          break;
+        }
+        scan++;
+      }
+      if (nestedOpenIdx !== -1 || endTagIdx === -1) {
+        const rawEnd = nestedOpenIdx !== -1 ? nestedOpenIdx : len;
+        let errEnd = rawEnd;
+        while (errEnd > idx + 2 && /\s/.test(source[errEnd - 1]!)) {
+          errEnd--;
+        }
+        errors.push({
+          start: idx,
+          end: Math.max(idx + 2, errEnd),
+          message: "Unclosed XML closing tag missing '>'",
+        });
+        if (nestedOpenIdx !== -1) {
+          idx = nestedOpenIdx;
+          continue;
+        }
         break;
       }
       const closeMatch = /^<\/([A-Za-z_:][A-Za-z0-9_.:-]*)/.exec(source.slice(idx, endTagIdx + 1));
@@ -119,9 +145,47 @@ export function parseXmlSync(source: string): XmlDocument {
     }
 
     if (source[idx] === "<") {
-      const endTagIdx = source.indexOf(">", idx + 1);
-      if (endTagIdx === -1) {
-        errors.push({ start: idx, end: len });
+      let scan = idx + 1;
+      let quote: string | null = null;
+      let endTagIdx = -1;
+      let nestedOpenIdx = -1;
+      while (scan < len) {
+        const ch = source[scan]!;
+        if (quote) {
+          if (ch === quote) {
+            quote = null;
+          }
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === ">") {
+          endTagIdx = scan;
+          break;
+        } else if (ch === "<") {
+          nestedOpenIdx = scan;
+          break;
+        }
+        scan++;
+      }
+
+      if (nestedOpenIdx !== -1 || endTagIdx === -1) {
+        const rawEnd = nestedOpenIdx !== -1 ? nestedOpenIdx : len;
+        let errEnd = rawEnd;
+        while (errEnd > idx + 1 && /\s/.test(source[errEnd - 1]!)) {
+          errEnd--;
+        }
+        const tagNameMatch = /^<([A-Za-z_:][A-Za-z0-9_.:-]*)/.exec(source.slice(idx, errEnd));
+        const msg = tagNameMatch
+          ? `Unclosed start tag '<${tagNameMatch[1]}>' missing '>'`
+          : "Unclosed XML tag missing '>'";
+        errors.push({
+          start: idx,
+          end: Math.max(idx + 1, errEnd),
+          message: msg,
+        });
+        if (nestedOpenIdx !== -1) {
+          idx = nestedOpenIdx;
+          continue;
+        }
         break;
       }
       const tagContent = source.slice(idx, endTagIdx + 1);
@@ -193,6 +257,11 @@ export function parseXmlSync(source: string): XmlDocument {
   while (stack.length > 0) {
     const el = stack.pop()!;
     el.end = len;
+    errors.push({
+      start: el.start,
+      end: el.openEnd,
+      message: `Unclosed XML element '<${el.name}>'`,
+    });
     if (stack.length === 0 && !root) {
       root = el;
     }

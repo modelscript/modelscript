@@ -94,6 +94,41 @@ let cachedSavCodecModule: WebAssembly.Module | undefined;
  * `decodeStream`, and direct `Int32Array`/`Float64Array` column accessors over `wasmMemory.buffer`).
  */
 export function createPsseSavWasmCodec() {
+  const g = globalThis as Record<string, unknown>;
+  let shared = g["__msKernelCoreExports"] as PsseSavSoaWasmExports | undefined;
+  if (!shared) {
+    const proc = process as unknown as { getBuiltinModule?: (id: string) => unknown };
+    const fs = proc.getBuiltinModule?.("node:fs") as typeof import("node:fs") | undefined;
+    const path = proc.getBuiltinModule?.("node:path") as typeof import("node:path") | undefined;
+    const url = proc.getBuiltinModule?.("node:url") as typeof import("node:url") | undefined;
+    if (fs && path && url) {
+      const here = path.dirname(url.fileURLToPath(import.meta.url));
+      const candidates = [
+        path.resolve(here, "../../../../packages/dsl/dist/modelscript-core.wasm"),
+        path.resolve(here, "../../../../../packages/dsl/dist/modelscript-core.wasm"),
+        path.resolve(process.cwd(), "packages/dsl/dist/modelscript-core.wasm"),
+      ];
+      const found = candidates.find((p) => fs.existsSync(p));
+      if (found) {
+        const mod = new WebAssembly.Module(fs.readFileSync(found));
+        const inst = new WebAssembly.Instance(mod, {
+          env: {
+            abort() {
+              throw new Error("modelscript-core.wasm aborted");
+            },
+            trace: () => {},
+            seed: () => 0.5,
+          },
+          engine: { debugLog: () => {} },
+        });
+        shared = inst.exports as unknown as PsseSavSoaWasmExports;
+        g["__msKernelCoreExports"] = shared;
+      }
+    }
+  }
+  if (shared && typeof shared.codec_allocInput === "function") {
+    return createPsseSavSoaWasmView(shared);
+  }
   if (!cachedSavCodecModule) {
     const bytes = getSavCodecWasmBinary();
     const copy = new Uint8Array(bytes.byteLength);

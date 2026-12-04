@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/cfd
 
 **Maturity:** Alpha · **Extensions:** `.cfd`, `.cfg`, `.cfgt`, `.su2`, `.foam` · **Docs:** [modelscript.org/languages/cfd](https://modelscript.org/languages/cfd)

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # modelscript-github-fs
 
 VS Code Web extension (`apps/ide/github-fs`) providing a virtual `vscode.FileSystemProvider` for the `github://` URI scheme — enabling zero-clone, in-browser repository browsing and editing in `@modelscript/ide` over the GitHub REST API.

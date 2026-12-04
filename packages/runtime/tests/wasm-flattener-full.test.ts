@@ -11,19 +11,26 @@ const __dirname = path.dirname(__filename);
 
 async function run() {
   console.log("=== Testing Native In-WASM Semantic Flattener ===");
+  const coreWasmPath = path.resolve(__dirname, "../../dsl/dist/modelscript-core.wasm");
   const runtimeWasmPath = path.resolve(__dirname, "../build/release.wasm");
-  const modelicaWasmPath = path.resolve(__dirname, "../../../languages/modelica/dist/parser.wasm");
-  const wasmPath = fs.existsSync(runtimeWasmPath) ? runtimeWasmPath : modelicaWasmPath;
+  const modelicaWasmPath = path.resolve(__dirname, "../../../languages/modelica/dist/parser.tables.bin");
+  const wasmPath = fs.existsSync(coreWasmPath)
+    ? coreWasmPath
+    : fs.existsSync(runtimeWasmPath)
+      ? runtimeWasmPath
+      : modelicaWasmPath;
   const wasmBuffer = fs.readFileSync(wasmPath);
   const wasmModule = await WebAssembly.compile(wasmBuffer);
 
-  const memory = new WebAssembly.Memory({ initial: 256, maximum: 4096, shared: true });
+  const memory = new WebAssembly.Memory({ initial: 256, maximum: 65536, shared: true });
   const imports: any = {
     env: {
       memory,
       abort: (msg: any, file: any, line: any, col: any) => {
         console.error(`[WASM Abort] ${msg} at ${file}:${line}:${col}`);
       },
+      trace: () => {},
+      seed: () => 0.5,
     },
     JavaScript: { debugLog: () => {}, logNode: () => {} },
     engine: { debugLog: () => {} },

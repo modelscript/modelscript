@@ -24,6 +24,82 @@ export function toCodePoints(str: string): number[] {
   return result;
 }
 
+/**
+ * Structured table representation of a grammar's lexical scanner, consumable by
+ * the `.tables.bin` serializer and the generic `lexer-engine.ts` runtime in `modelscript-core.wasm`.
+ */
+export interface LexerTableData {
+  // Scalars
+  eofTokenId: number;
+  errorTokenId: number;
+  wsSkipMask: number; // bit 0: space+BOM, bit 1: tab, bit 2: LF, bit 3: CR
+  immediateCount: number;
+  hasWordKeywords: boolean;
+  hasReservedKeywords: boolean;
+  // Comments
+  lineCommentCp0: number;
+  lineCommentCp1: number;
+  nestedCommentOpen0: number;
+  nestedCommentOpen1: number;
+  nestedCommentClose0: number;
+  nestedCommentClose1: number;
+  // Layout (INDENT / DEDENT)
+  hasLayout: boolean;
+  layoutIndentId: number;
+  layoutDedentId: number;
+  // Escaped ident & string literal primitive
+  escapedIdentQuote: number;
+  escapedIdentEscape: number;
+  escapedIdentTokenId: number;
+  strLitDelim: number;
+  strLitTokenId: number;
+  strLitEscapes: Int32Array;
+  // Extra tokens
+  extraTokenIds: Uint16Array;
+  // Word continuation extra code points (from `word` regex)
+  wordExtraCps: Int32Array;
+  // Literals (non-deferred string literals)
+  litAsciiStart: Int32Array; // 128 entries (-1 if none)
+  litAsciiCount: Uint16Array; // 128 entries
+  litNonAsciiStart: number; // start index in litFirstCp for char0 >= 128
+  litFirstCp: Int32Array;
+  litCpOffset: Int32Array;
+  litCpLen: Uint16Array;
+  litTokenId: Uint16Array;
+  litFlags: Uint8Array; // bit 0: isImmediate, bit 1: needsWordBoundary, bit 2: hasInnerWs
+  litCodePoints: Int32Array;
+  // Regex DFA
+  hasDfa: boolean;
+  dfaNumClasses: number;
+  dfaNumStates: number;
+  dfaAsciiClass: Uint16Array; // 128 entries
+  dfaClassRangesS: Int32Array;
+  dfaClassRangesE: Int32Array;
+  dfaClassRangesC: Int32Array;
+  dfaTable: Int32Array; // numStates * numClasses, -1 dead
+  dfaAcceptOffsets: Int32Array; // per state, -1 if non-accepting
+  dfaAcceptData: Uint16Array; // [stateFlags, count, sym0, symFlags0, ...]
+  // Word keywords (deferred non-reserved literals)
+  kwLenStart: Int32Array; // indexed by UTF-16 len (0..maxKwLen), -1 if empty
+  kwLenEnd: Int32Array;
+  kwTokenId: Uint16Array;
+  kwFlags: Uint8Array; // reserved for future flags
+  kwCpOffset: Int32Array;
+  kwCpLen: Uint16Array;
+  kwCodePoints: Int32Array;
+  // Reserved keywords
+  rkLenStart: Int32Array;
+  rkLenEnd: Int32Array;
+  rkTokenId: Uint16Array;
+  rkIsGlobal: Uint8Array;
+  rkCpOffset: Int32Array;
+  rkCpLen: Uint16Array;
+  rkCodePoints: Int32Array;
+  // Multi-word keywords
+  mwkData: Int32Array; // flat 6-int records: [firstUtf16Len, firstCpOff, firstCpLen, restCpOff, restCpLen, tokenId]
+  mwkCodePoints: Int32Array;
+}
+
 interface LexerRuleMeta {
   type?: string;
   value?: unknown;
@@ -34,8 +110,19 @@ interface LexerRuleMeta {
   children?: Rule<string>[];
 }
 
-export function generateLexer(grammar: LanguageOptions, normalized: NormalizedGrammar): string {
-  // Extract all token patterns from the grammar rules
+interface ExtractedLexerSpec {
+  stringTokens: Map<string, string>;
+  regexTokens: Map<string, string>;
+  wordRegex: RegExp | null;
+  wordName: string | null;
+  findRegexTokenAccepting: (probe: string) => string | undefined;
+  idToEnumName: Map<number, string>;
+  extraTerminalIds: Set<number>;
+  wsSkipCodePoints: number[];
+  hasWhitespaceExtra: boolean;
+}
+
+function extractLexerSpec(grammar: LanguageOptions, normalized: NormalizedGrammar): ExtractedLexerSpec {
   const stringTokens = new Map<string, string>();
   const regexTokens = new Map<string, string>();
 
@@ -156,18 +243,14 @@ export function generateLexer(grammar: LanguageOptions, normalized: NormalizedGr
     }
 
     if (!wordRegex) {
-      // Hardcode common identifier patterns if it's a complex rule
       wordRegex = new RegExp("^([a-zA-Z_][a-zA-Z0-9_]*)$");
     }
   }
 
-  // Force IDENT into regexTokens if it's missing so the DFA generates it!
   if (wordName && !grammar.rules?.[wordName] && !regexTokens.has(wordName)) {
-    // Inject generic word pattern only if wordName is not already a rule in the grammar
     regexTokens.set(wordName, "/[_a-zA-Z][_a-zA-Z0-9]*/");
   }
 
-  /** Returns the key of the first regex token whose pattern fully accepts `probe`. */
   const findRegexTokenAccepting = (probe: string): string | undefined => {
     for (const [key, val] of regexTokens.entries()) {
       const body = val.startsWith("/") && val.lastIndexOf("/") > 0 ? val.substring(1, val.lastIndexOf("/")) : val;
@@ -179,14 +262,7 @@ export function generateLexer(grammar: LanguageOptions, normalized: NormalizedGr
     }
     return undefined;
   };
-  let lexerGlobals = `// DFA Lexer State Machine\n`;
-  lexerGlobals += `// Extracted ${stringTokens.size} string literals and ${regexTokens.size} regex patterns\n\n`;
 
-  let lexerCode = ``;
-
-  lexerCode += `\nexport let is_extra_token: usize = 0;\n`;
-  lexerCode += `export function initExtras(): void {\n`;
-  lexerCode += `  if (is_extra_token == 0) {\n    let extraCap: u32 = ((MAX_TERMINAL_ID as u32) + 1) > 2048 ? ((MAX_TERMINAL_ID as u32) + 1) : 2048;\n    is_extra_token = atomicChunkAlloc(extraCap);\n    memory.fill(is_extra_token, 0, extraCap);\n  }\n`;
   const idToEnumName = buildSymIntToEnumNameMap(normalized);
   const extraTerminalIds = new Set<number>();
   const extraTokenPatterns: (string | RegExp)[] = [];
@@ -268,6 +344,71 @@ export function generateLexer(grammar: LanguageOptions, normalized: NormalizedGr
       collectExtraTokens(rule, new Set<string>());
     }
   }
+
+  const extraMatchesChar = (ch: string): boolean => {
+    for (const pat of extraTokenPatterns) {
+      if (typeof pat === "string") {
+        if (pat.startsWith("/") && pat.lastIndexOf("/") > 0) {
+          const lastSlash = pat.lastIndexOf("/");
+          try {
+            if (new RegExp("^(?:" + pat.slice(1, lastSlash) + ")$", pat.slice(lastSlash + 1)).test(ch)) return true;
+          } catch {
+            // ignore
+          }
+        } else if (pat === ch) {
+          return true;
+        }
+      } else {
+        try {
+          if (new RegExp("^(?:" + pat.source + ")$", pat.flags).test(ch)) return true;
+        } catch {
+          // ignore
+        }
+      }
+    }
+    return false;
+  };
+
+  const wsSkipCodePoints: number[] = [];
+  if (extraMatchesChar(" ")) wsSkipCodePoints.push(32, 0xfeff);
+  if (extraMatchesChar("\t")) wsSkipCodePoints.push(9);
+  if (extraMatchesChar("\n")) wsSkipCodePoints.push(10);
+  if (extraMatchesChar("\r")) wsSkipCodePoints.push(13);
+  const hasWhitespaceExtra = wsSkipCodePoints.length > 0;
+
+  return {
+    stringTokens,
+    regexTokens,
+    wordRegex,
+    wordName,
+    findRegexTokenAccepting,
+    idToEnumName,
+    extraTerminalIds,
+    wsSkipCodePoints,
+    hasWhitespaceExtra,
+  };
+}
+
+export function generateLexer(grammar: LanguageOptions, normalized: NormalizedGrammar): string {
+  const {
+    stringTokens,
+    regexTokens,
+    wordRegex,
+    wordName,
+    findRegexTokenAccepting,
+    idToEnumName,
+    extraTerminalIds,
+    wsSkipCodePoints,
+    hasWhitespaceExtra,
+  } = extractLexerSpec(grammar, normalized);
+  let lexerGlobals = `// DFA Lexer State Machine\n`;
+  lexerGlobals += `// Extracted ${stringTokens.size} string literals and ${regexTokens.size} regex patterns\n\n`;
+
+  let lexerCode = ``;
+
+  lexerCode += `\nexport let is_extra_token: usize = 0;\n`;
+  lexerCode += `export function initExtras(): void {\n`;
+  lexerCode += `  if (is_extra_token == 0) {\n    let extraCap: u32 = ((MAX_TERMINAL_ID as u32) + 1) > 2048 ? ((MAX_TERMINAL_ID as u32) + 1) : 2048;\n    is_extra_token = atomicChunkAlloc(extraCap);\n    memory.fill(is_extra_token, 0, extraCap);\n  }\n`;
   for (const mappedInt of extraTerminalIds) {
     lexerCode += `  store<u8>(is_extra_token + <u32>${mappedInt}, 1);\n`;
   }
@@ -389,39 +530,6 @@ export function setCurrentScannerState(val: u32): void { currentScannerState = v
   if (grammar.scanner && !scannerRunAfterExtras) {
     lexerCode += emitExternalScannerBlock("pos");
   }
-
-  // Determine which whitespace code points are actually matched by declared `extras`
-  // so line-oriented grammars (e.g. `extras: () => [/[ \t]+/]`) do not have `\n`/`\r` silently eaten.
-  const extraMatchesChar = (ch: string): boolean => {
-    for (const pat of extraTokenPatterns) {
-      if (typeof pat === "string") {
-        if (pat.startsWith("/") && pat.lastIndexOf("/") > 0) {
-          const lastSlash = pat.lastIndexOf("/");
-          try {
-            if (new RegExp("^(?:" + pat.slice(1, lastSlash) + ")$", pat.slice(lastSlash + 1)).test(ch)) return true;
-          } catch {
-            // ignore
-          }
-        } else if (pat === ch) {
-          return true;
-        }
-      } else {
-        try {
-          if (new RegExp("^(?:" + pat.source + ")$", pat.flags).test(ch)) return true;
-        } catch {
-          // ignore
-        }
-      }
-    }
-    return false;
-  };
-
-  const wsSkipCodePoints: number[] = [];
-  if (extraMatchesChar(" ")) wsSkipCodePoints.push(32, 0xfeff);
-  if (extraMatchesChar("\t")) wsSkipCodePoints.push(9);
-  if (extraMatchesChar("\n")) wsSkipCodePoints.push(10);
-  if (extraMatchesChar("\r")) wsSkipCodePoints.push(13);
-  const hasWhitespaceExtra = wsSkipCodePoints.length > 0;
 
   const sp = (
     grammar as LanguageOptions & {
@@ -1408,4 +1516,461 @@ export function peekToken(pos: u32): i32 {
 `;
 
   return lexerGlobals + lexerCode;
+}
+
+/**
+ * Extracts all lexer DFA transitions, string literal branches, keyword tables,
+ * comment/layout delimiters, and extra token sets into compact typed arrays
+ * for binary `.tables.bin` serialization (`lexer-engine.ts`).
+ */
+export function extractLexerTableData(grammar: LanguageOptions, normalized: NormalizedGrammar): LexerTableData {
+  const {
+    stringTokens,
+    regexTokens,
+    wordRegex,
+    wordName,
+    findRegexTokenAccepting,
+    idToEnumName,
+    extraTerminalIds,
+    wsSkipCodePoints,
+    hasWhitespaceExtra,
+  } = extractLexerSpec(grammar, normalized);
+
+  let wsSkipMask = 0;
+  for (const cp of wsSkipCodePoints) {
+    if (cp === 32) wsSkipMask |= 1;
+    else if (cp === 9) wsSkipMask |= 2;
+    else if (cp === 10) wsSkipMask |= 4;
+    else if (cp === 13) wsSkipMask |= 8;
+  }
+
+  const sp = (
+    grammar as LanguageOptions & {
+      primitives?: {
+        nestedComment?: { open: string; close: string };
+        lineComment?: string;
+        escapedIdent?: { quote: string; escape?: string };
+        stringLiteral?: { delim: string; escapes?: Record<string, number> };
+        multiWordKeywords?: string[];
+        layout?: { indent: string; dedent: string };
+      };
+    }
+  ).primitives;
+
+  const lineCps = sp?.lineComment ? toCodePoints(sp.lineComment) : [];
+  const lineCommentCp0 = lineCps[0] ?? 0;
+  const lineCommentCp1 = lineCps[1] ?? 0;
+
+  const nestedOpenCps = sp?.nestedComment ? toCodePoints(sp.nestedComment.open) : [];
+  const nestedCloseCps = sp?.nestedComment ? toCodePoints(sp.nestedComment.close) : [];
+  const nestedCommentOpen0 = nestedOpenCps[0] ?? 0;
+  const nestedCommentOpen1 = nestedOpenCps[1] ?? 0;
+  const nestedCommentClose0 = nestedCloseCps[0] ?? 0;
+  const nestedCommentClose1 = nestedCloseCps[1] ?? 0;
+
+  const layoutIndentId = sp?.layout
+    ? (normalized.symToInt.get(sp.layout.indent) ?? normalized.symToInt.get(`"${sp.layout.indent}"`) ?? 0)
+    : 0;
+  const layoutDedentId = sp?.layout
+    ? (normalized.symToInt.get(sp.layout.dedent) ?? normalized.symToInt.get(`"${sp.layout.dedent}"`) ?? 0)
+    : 0;
+  const hasLayout = Boolean(sp?.layout && layoutIndentId > 0 && layoutDedentId > 0);
+
+  let escapedIdentQuote = 0;
+  let escapedIdentEscape = -1;
+  let escapedIdentTokenId = 0;
+  if (sp?.escapedIdent) {
+    escapedIdentQuote = sp.escapedIdent.quote.codePointAt(0) ?? 0;
+    escapedIdentEscape = sp.escapedIdent.escape ? (sp.escapedIdent.escape.codePointAt(0) ?? -1) : -1;
+    const wordKey = wordName ? [...regexTokens.keys()].find((k) => k === wordName) : undefined;
+    const identKey = wordKey ?? findRegexTokenAccepting("x");
+    escapedIdentTokenId = identKey !== undefined ? (normalized.symToInt.get(identKey) ?? 0) : 0;
+  }
+
+  let strLitDelim = 0;
+  let strLitTokenId = 0;
+  const strLitEscapesArr: number[] = [];
+  if (sp?.stringLiteral) {
+    const sl = sp.stringLiteral;
+    strLitDelim = sl.delim.codePointAt(0) ?? 0;
+    const escapeSet = new Set<number>([92]);
+    if (sl.escapes) {
+      for (const escSeq of Object.keys(sl.escapes)) {
+        if (escSeq.length > 0) escapeSet.add(escSeq.codePointAt(0)!);
+      }
+    }
+    strLitEscapesArr.push(...escapeSet);
+    const strKey = findRegexTokenAccepting(`${sl.delim}a${sl.delim}`);
+    strLitTokenId =
+      (strKey !== undefined ? normalized.symToInt.get(strKey) : undefined) ?? normalized.symToInt.get("string") ?? 0;
+  }
+
+  const wordExtraCps: number[] = [];
+  if (wordRegex) {
+    for (const ch of ["-", "$", "!", "?", "@", "'"]) {
+      if (wordRegex.test("a" + ch)) {
+        wordExtraCps.push(ch.codePointAt(0)!);
+      }
+    }
+  }
+  const isWordCp = (cp: number): boolean =>
+    (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57) || cp === 95;
+
+  const keywordTokens = new Map<string, string>();
+  const stringEntries = Array.from(stringTokens.entries()).sort((a, b) => b[1].length - a[1].length);
+  const literalRecords: Array<{
+    firstCp: number;
+    cps: number[];
+    tokenId: number;
+    flags: number;
+  }> = [];
+
+  for (const [key, val] of stringEntries) {
+    const mappedInt = normalized.symToInt.get(`"${val}"`);
+    if (!mappedInt) continue;
+    const isImmediate = normalized.immediateTerminals.has(`"${val}"`);
+    const isWord = wordRegex ? wordRegex.test(val) : false;
+
+    let isReserved = false;
+    for (const reservedTokens of normalized.reservedKeywords.values()) {
+      if (reservedTokens.has(`"${val}"`) || reservedTokens.has(val)) {
+        isReserved = true;
+        break;
+      }
+    }
+
+    if (grammar.word && isWord && !isReserved && !isImmediate) {
+      keywordTokens.set(val, key);
+      continue;
+    }
+
+    const endsInWord = /[a-zA-Z0-9_]$/.test(val);
+    const cps = toCodePoints(val);
+    if (cps.length === 0) continue;
+
+    let hasInnerWs = false;
+    for (let i = 1; i < cps.length; i++) {
+      if (cps[i] === 32 && hasWhitespaceExtra && i + 1 < cps.length && isWordCp(cps[i - 1]!) && isWordCp(cps[i + 1]!)) {
+        hasInnerWs = true;
+        break;
+      }
+    }
+
+    let flags = 0;
+    if (isImmediate) flags |= 1;
+    if (isWord || endsInWord) flags |= 2;
+    if (hasInnerWs) flags |= 4;
+    literalRecords.push({ firstCp: cps[0]!, cps, tokenId: mappedInt, flags });
+  }
+
+  // Group literals: first ASCII (0..127) sorted by firstCp (preserving length DESC order inside each bucket),
+  // then non-ASCII sorted by firstCp (preserving length DESC inside each bucket).
+  const asciiLitBuckets: Array<typeof literalRecords> = Array.from({ length: 128 }, () => []);
+  const nonAsciiLits: typeof literalRecords = [];
+  for (const rec of literalRecords) {
+    if (rec.firstCp >= 0 && rec.firstCp < 128) {
+      asciiLitBuckets[rec.firstCp]!.push(rec);
+    } else {
+      nonAsciiLits.push(rec);
+    }
+  }
+
+  const litAsciiStart = new Int32Array(128).fill(-1);
+  const litAsciiCount = new Uint16Array(128);
+  const orderedLits: typeof literalRecords = [];
+  for (let cp = 0; cp < 128; cp++) {
+    const bucket = asciiLitBuckets[cp]!;
+    if (bucket.length > 0) {
+      litAsciiStart[cp] = orderedLits.length;
+      litAsciiCount[cp] = bucket.length;
+      orderedLits.push(...bucket);
+    }
+  }
+  const litNonAsciiStart = orderedLits.length;
+  orderedLits.push(...nonAsciiLits);
+
+  const litFirstCp = new Int32Array(orderedLits.length);
+  const litCpOffset = new Int32Array(orderedLits.length);
+  const litCpLen = new Uint16Array(orderedLits.length);
+  const litTokenId = new Uint16Array(orderedLits.length);
+  const litFlags = new Uint8Array(orderedLits.length);
+  const litCodePointsArr: number[] = [];
+  for (let i = 0; i < orderedLits.length; i++) {
+    const r = orderedLits[i]!;
+    litFirstCp[i] = r.firstCp;
+    litCpOffset[i] = litCodePointsArr.length;
+    litCpLen[i] = r.cps.length;
+    litTokenId[i] = r.tokenId;
+    litFlags[i] = r.flags;
+    litCodePointsArr.push(...r.cps);
+  }
+
+  // Immediate symbols map
+  const immediateEnumNames = new Set<string>();
+  const enumNameToSymId = new Map<string, number>();
+  for (const [symId, eName] of idToEnumName.entries()) {
+    enumNameToSymId.set(eName, symId);
+  }
+  for (const immSym of normalized.immediateTerminals) {
+    const immId = normalized.symToInt.get(immSym);
+    if (immId !== undefined) {
+      immediateEnumNames.add(idToEnumName.get(immId) ?? "T_" + immId);
+    }
+  }
+
+  // Regex DFA compilation
+  const regexList: { pattern: string; tokenName: string; flags?: string }[] = [];
+  for (const [key, val] of regexTokens.entries()) {
+    const mappedInt = normalized.symToInt.get(key);
+    if (!mappedInt) continue;
+    const safeName = idToEnumName.get(mappedInt) ?? "T_" + mappedInt;
+    enumNameToSymId.set(safeName, mappedInt);
+    let patternStr = val;
+    let flagsStr = "";
+    if (val.startsWith("/") && val.lastIndexOf("/") > 0) {
+      const lastSlash = val.lastIndexOf("/");
+      patternStr = val.substring(1, lastSlash);
+      flagsStr = val.substring(lastSlash + 1);
+    }
+    regexList.push({ pattern: patternStr, tokenName: safeName, flags: flagsStr });
+  }
+
+  const isWordTokenName = (tokenName: string): boolean => {
+    if (!wordName) return false;
+    const wordSymInt = normalized.symToInt.get(wordName);
+    if (
+      tokenName.toUpperCase() === wordName.toUpperCase() ||
+      tokenName === wordName ||
+      (wordSymInt !== undefined && tokenName === "T_" + wordSymInt)
+    ) {
+      return true;
+    }
+    if (grammar.rules?.[wordName]) {
+      const dummy$ = new Proxy({}, { get: (_t, p: string) => ({ type: "SYMBOL", value: p }) });
+      const wRule = toRule(grammar.rules[wordName]!(dummy$ as never));
+      const checkWordRule = (r: unknown): boolean => {
+        if (!r || typeof r !== "object") return false;
+        const obj = r as LexerRuleMeta & { child?: unknown };
+        if (obj.type === "TOKEN" && obj.value) {
+          const strVal = String(obj.value);
+          const mappedInt = normalized.symToInt.get(strVal);
+          if (mappedInt !== undefined && "T_" + mappedInt === tokenName) return true;
+          if (strVal.toUpperCase() === tokenName.toUpperCase() || strVal === tokenName || obj.name === tokenName) {
+            return true;
+          }
+        }
+        const children = (r as { children?: unknown[] }).children;
+        if (children) {
+          for (const child of children) {
+            if (checkWordRule(child)) return true;
+          }
+        }
+        return false;
+      };
+      if (checkWordRule(wRule)) return true;
+    }
+    return false;
+  };
+
+  let hasDfa = false;
+  let dfaNumClasses = 0;
+  let dfaNumStates = 0;
+  const dfaAsciiClass = new Uint16Array(128);
+  let dfaClassRangesS = new Int32Array(0);
+  let dfaClassRangesE = new Int32Array(0);
+  let dfaClassRangesC = new Int32Array(0);
+  let dfaTable = new Int32Array(0);
+  let dfaAcceptOffsets = new Int32Array(0);
+  let dfaAcceptData = new Uint16Array(0);
+
+  if (regexList.length > 0) {
+    hasDfa = true;
+    const dfa = compileRegexToDFA(regexList);
+    dfaNumClasses = dfa.numClasses;
+    dfaNumStates = dfa.numStates;
+    const ranges = (dfa as unknown as { classRanges: Array<{ s: number; e: number; c: number }> }).classRanges;
+    for (const r of ranges) {
+      const start = Math.max(0, r.s);
+      const end = Math.min(127, r.e);
+      for (let cp = start; cp <= end; cp++) dfaAsciiClass[cp] = r.c;
+    }
+    dfaClassRangesS = Int32Array.from(ranges.map((r) => r.s));
+    dfaClassRangesE = Int32Array.from(ranges.map((r) => r.e));
+    dfaClassRangesC = Int32Array.from(ranges.map((r) => r.c));
+    dfaTable = Int32Array.from(dfa.table);
+    dfaAcceptOffsets = new Int32Array(dfa.numStates).fill(-1);
+    const accDataList: number[] = [];
+
+    for (let s = 0; s < dfa.numStates; s++) {
+      const acc = dfa.accepts[s];
+      if (!acc || acc.length === 0) continue;
+      dfaAcceptOffsets[s] = accDataList.length;
+      const isImmOnly = immediateEnumNames.size > 0 && acc.every((tName) => immediateEnumNames.has(tName));
+      accDataList.push(isImmOnly ? 1 : 0);
+      accDataList.push(acc.length);
+      const fallbackNonImm = acc.find((tName) => !immediateEnumNames.has(tName));
+      const fallbackId = fallbackNonImm ? (enumNameToSymId.get(fallbackNonImm) ?? 0) : 0;
+      accDataList.push(fallbackId);
+      for (let ti = 0; ti < acc.length; ti++) {
+        const tName = acc[ti]!;
+        const symId = enumNameToSymId.get(tName) ?? 0;
+        let symFlags = 0;
+        if (immediateEnumNames.has(tName)) symFlags |= 1;
+        if (ti === 0 && isWordTokenName(tName)) symFlags |= 2;
+        accDataList.push(symId);
+        accDataList.push(symFlags);
+      }
+    }
+    dfaAcceptData = Uint16Array.from(accDataList);
+  }
+
+  // Pack Word Keywords (bucketed by UTF-16 length)
+  const kwEntriesList: Array<{ utf16Len: number; tokenId: number; cps: number[] }> = [];
+  let maxKwLen = 0;
+  for (const [kw] of keywordTokens.entries()) {
+    const tokenId = normalized.symToInt.get(`"${kw}"`);
+    if (tokenId === undefined) continue;
+    const cps = toCodePoints(kw);
+    if (cps.length === 0) continue;
+    if (kw.length > maxKwLen) maxKwLen = kw.length;
+    kwEntriesList.push({ utf16Len: kw.length, tokenId, cps });
+  }
+  kwEntriesList.sort((a, b) => a.utf16Len - b.utf16Len || a.cps[0]! - b.cps[0]!);
+  const kwLenStart = new Int32Array(maxKwLen + 1).fill(-1);
+  const kwLenEnd = new Int32Array(maxKwLen + 1).fill(-1);
+  const kwTokenId = new Uint16Array(kwEntriesList.length);
+  const kwFlags = new Uint8Array(kwEntriesList.length);
+  const kwCpOffset = new Int32Array(kwEntriesList.length);
+  const kwCpLen = new Uint16Array(kwEntriesList.length);
+  const kwCodePointsArr: number[] = [];
+  for (let i = 0; i < kwEntriesList.length; i++) {
+    const k = kwEntriesList[i]!;
+    if (kwLenStart[k.utf16Len] === -1) kwLenStart[k.utf16Len] = i;
+    kwLenEnd[k.utf16Len] = i + 1;
+    kwTokenId[i] = k.tokenId;
+    kwCpOffset[i] = kwCodePointsArr.length;
+    kwCpLen[i] = k.cps.length;
+    kwCodePointsArr.push(...k.cps);
+  }
+
+  // Pack Reserved Keywords (bucketed by UTF-16 length)
+  const reservedMap = new Map<string, { kwTokenInt: number; isGlobal: boolean; rtCps: number[]; len: number }>();
+  for (const [wsName, reservedSet] of normalized.reservedKeywords.entries()) {
+    const isGlobal = wsName === "global" || !normalized.usedReservedWordsets.has(wsName);
+    for (const rt of reservedSet) {
+      const rtVal = rt.startsWith('"') && rt.endsWith('"') ? rt.slice(1, -1) : rt;
+      const kwTokenInt = normalized.symToInt.get(rt) ?? normalized.symToInt.get(`"${rtVal}"`);
+      if (kwTokenInt === undefined) continue;
+      const rtCps = toCodePoints(rtVal);
+      if (rtCps.length === 0) continue;
+      const prev = reservedMap.get(rtVal);
+      if (!prev || (isGlobal && !prev.isGlobal)) {
+        reservedMap.set(rtVal, { kwTokenInt, isGlobal, rtCps, len: rtVal.length });
+      }
+    }
+  }
+  const rkEntries = Array.from(reservedMap.values()).sort((a, b) => a.len - b.len || a.rtCps[0]! - b.rtCps[0]!);
+  let maxRkLen = 0;
+  for (const e of rkEntries) {
+    if (e.len > maxRkLen) maxRkLen = e.len;
+  }
+  const rkLenStart = new Int32Array(maxRkLen + 1).fill(-1);
+  const rkLenEnd = new Int32Array(maxRkLen + 1).fill(-1);
+  const rkTokenId = new Uint16Array(rkEntries.length);
+  const rkIsGlobal = new Uint8Array(rkEntries.length);
+  const rkCpOffset = new Int32Array(rkEntries.length);
+  const rkCpLen = new Uint16Array(rkEntries.length);
+  const rkCodePointsArr: number[] = [];
+  for (let i = 0; i < rkEntries.length; i++) {
+    const r = rkEntries[i]!;
+    if (rkLenStart[r.len] === -1) rkLenStart[r.len] = i;
+    rkLenEnd[r.len] = i + 1;
+    rkTokenId[i] = r.kwTokenInt;
+    rkIsGlobal[i] = r.isGlobal ? 1 : 0;
+    rkCpOffset[i] = rkCodePointsArr.length;
+    rkCpLen[i] = r.rtCps.length;
+    rkCodePointsArr.push(...r.rtCps);
+  }
+
+  // Pack Multi-Word Keywords
+  const mwkDataArr: number[] = [];
+  const mwkCpArr: number[] = [];
+  if (sp?.multiWordKeywords && sp.multiWordKeywords.length > 0) {
+    for (const mwk of sp.multiWordKeywords) {
+      const words = mwk.split(/\s+/);
+      if (words.length < 2) continue;
+      const firstWord = words[0]!;
+      const restWords = words.slice(1).join(" ");
+      const tokenInt = normalized.symToInt.get(`"${mwk}"`) ?? normalized.symToInt.get(mwk);
+      if (!tokenInt) continue;
+      const firstCps = toCodePoints(firstWord);
+      const restCps = toCodePoints(restWords);
+      const firstCpOff = mwkCpArr.length;
+      mwkCpArr.push(...firstCps);
+      const restCpOff = mwkCpArr.length;
+      mwkCpArr.push(...restCps);
+      mwkDataArr.push(firstWord.length, firstCpOff, firstCps.length, restCpOff, restCps.length, tokenInt);
+    }
+  }
+
+  return {
+    eofTokenId: 1023,
+    errorTokenId: 0,
+    wsSkipMask,
+    immediateCount: normalized.immediateTerminals.size,
+    hasWordKeywords: kwEntriesList.length > 0,
+    hasReservedKeywords: rkEntries.length > 0,
+    lineCommentCp0,
+    lineCommentCp1,
+    nestedCommentOpen0,
+    nestedCommentOpen1,
+    nestedCommentClose0,
+    nestedCommentClose1,
+    hasLayout,
+    layoutIndentId,
+    layoutDedentId,
+    escapedIdentQuote,
+    escapedIdentEscape,
+    escapedIdentTokenId,
+    strLitDelim,
+    strLitTokenId,
+    strLitEscapes: Int32Array.from(strLitEscapesArr),
+    extraTokenIds: Uint16Array.from(extraTerminalIds),
+    wordExtraCps: Int32Array.from(wordExtraCps),
+    litAsciiStart,
+    litAsciiCount,
+    litNonAsciiStart,
+    litFirstCp,
+    litCpOffset,
+    litCpLen,
+    litTokenId,
+    litFlags,
+    litCodePoints: Int32Array.from(litCodePointsArr),
+    hasDfa,
+    dfaNumClasses,
+    dfaNumStates,
+    dfaAsciiClass,
+    dfaClassRangesS,
+    dfaClassRangesE,
+    dfaClassRangesC,
+    dfaTable,
+    dfaAcceptOffsets,
+    dfaAcceptData,
+    kwLenStart,
+    kwLenEnd,
+    kwTokenId,
+    kwFlags,
+    kwCpOffset,
+    kwCpLen,
+    kwCodePoints: Int32Array.from(kwCodePointsArr),
+    rkLenStart,
+    rkLenEnd,
+    rkTokenId,
+    rkIsGlobal,
+    rkCpOffset,
+    rkCpLen,
+    rkCodePoints: Int32Array.from(rkCodePointsArr),
+    mwkData: Int32Array.from(mwkDataArr),
+    mwkCodePoints: Int32Array.from(mwkCpArr),
+  };
 }

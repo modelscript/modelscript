@@ -82,13 +82,14 @@ import { compileMcpConfig } from "../rewriting/compile_mcp.js";
 import { compileTGGRules } from "../rewriting/compile_tgg.js";
 import { generateEGraphEngine } from "../rewriting/egraph.js";
 import { generateAliasAnalysis } from "../shared/alias.js";
-import { generateCodeGraphBridge } from "../shared/graph.js";
+import { generateCodeGraphBridge, generateLanguageHooksModule } from "../shared/graph.js";
 import { transpileClass, transpileHelperFunction } from "../transpiler/transpiler.js";
 import { generateOctagonDomain } from "../typesys/octagon.js";
 import { generateReasoner } from "../typesys/reasoner.js";
 import { generateSAT } from "../typesys/sat.js";
 import { generateTypeSystem } from "../typesys/typesys.js";
 import { generateLexer, toCodePoints } from "./lexer.js";
+import type { CollectedParserTable, CollectedParserTables } from "./tables-blob.js";
 
 /**
  * The consolidated result of a successful grammar analysis and parsing phase.
@@ -154,6 +155,8 @@ export interface GeneratedFile {
 export interface GenerateParserTablesOptions {
   patchStaticTables?: boolean | undefined;
   staticTablesOut?: { blob?: Uint8Array | undefined } | undefined;
+  collectedTablesOut?: { data?: CollectedParserTables | undefined } | undefined;
+  tablesOnly?: boolean | undefined;
   runtimeProfile?: "full" | "parser" | undefined;
 }
 
@@ -168,6 +171,8 @@ export function generateParserTables(
   (originalGrammar as LanguageOptions & { fieldToInt?: Map<string, number> }).fieldToInt = grammar.fieldToInt;
   const LEX_FN = preprocessorHook ? preprocessorHook : "lex";
   const isParserOnly = options?.runtimeProfile === "parser";
+  const tablesOnly = Boolean(options?.tablesOnly);
+  const collectedTables = options?.collectedTablesOut ? new Map<string, CollectedParserTable>() : null;
   const STATIC_TABLES_PLACEHOLDER = "/* __STATIC_TABLES_BASE__ */\n";
   const needsDaeInParser =
     !isParserOnly || Boolean(originalGrammar.simplification?.rules && originalGrammar.simplification.rules.length > 0);
@@ -478,6 +483,15 @@ export function generateParserTables(
   };
 
   const generateStaticArray = (arr: ArrayLike<number>, name: string) => {
+    if (collectedTables) {
+      const copy = new Int32Array(arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i];
+        copy[i] = (item === undefined ? 1 : item) | 0;
+      }
+      collectedTables.set(name, { width: 4, data: copy });
+      if (tablesOnly) return "";
+    }
     if (arr.length === 0) return `export const ${name}: usize = memory.data<i32>([0, 0]) + 4;\n`;
     if (arr.length <= MAX_STATIC_DATA_WORDS) {
       const words: number[] = [arr.length];
@@ -500,6 +514,14 @@ export function generateParserTables(
   };
 
   const generateStaticU16Array = (arr: ArrayLike<number>, name: string) => {
+    if (collectedTables) {
+      const copy = new Uint16Array(arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        copy[i] = arr[i] === undefined ? 0 : arr[i]! & 0xffff;
+      }
+      collectedTables.set(name, { width: 2, data: copy });
+      if (tablesOnly) return "";
+    }
     if (arr.length === 0) return `export const ${name}: usize = memory.data<i32>([0, 0]) + 4;\n`;
     const wordCount = (arr.length + 1) >>> 1;
     if (wordCount <= MAX_STATIC_DATA_WORDS) {
@@ -523,6 +545,14 @@ export function generateParserTables(
   };
 
   const generateStaticByteArray = (arr: ArrayLike<number>, name: string) => {
+    if (collectedTables) {
+      const copy = new Uint8Array(arr.length);
+      for (let i = 0; i < arr.length; i++) {
+        copy[i] = arr[i] === undefined ? 0 : arr[i]! & 0xff;
+      }
+      collectedTables.set(name, { width: 1, data: copy });
+      if (tablesOnly) return "";
+    }
     if (arr.length === 0) return `export const ${name}: usize = memory.data<i32>([0, 0]) + 4;\n`;
     const wordCount = (arr.length + 3) >>> 2;
     if (wordCount <= MAX_STATIC_DATA_WORDS) {
@@ -1618,14 +1648,41 @@ export function generateParserTables(
   code += generateStaticArray(openBracketChars.length > 0 ? openBracketChars : [0], "open_bracket_chars");
   code += generateStaticArray(closeBracketChars.length > 0 ? closeBracketChars : [0], "close_bracket_chars");
 
-  code += generateLexer(originalGrammar, grammar);
+  if (options?.collectedTablesOut && collectedTables) {
+    const hasTokenFn = (str: string) => symToInt.has(`"${str}"`);
+    const bracketMask =
+      (hasTokenFn("{") ? 1 : 0) |
+      (hasTokenFn("}") ? 2 : 0) |
+      (hasTokenFn("[") ? 4 : 0) |
+      (hasTokenFn("]") ? 8 : 0) |
+      (hasTokenFn("(") ? 16 : 0) |
+      (hasTokenFn(")") ? 32 : 0);
+    const normLangName = (originalGrammar.name || "").trim().toLowerCase();
+    const languageHookId = normLangName === "modelica" ? 1 : normLangName === "sysml2" ? 2 : 0;
+    options.collectedTablesOut.data = {
+      scalars: {
+        maxTerminalId,
+        maxSymbolId,
+        startSymbolId: startSymId,
+        maxFieldCursorDepth,
+        numStates: table.actionTable.size,
+        numProductions: grammar.productions.length,
+        eofTokenId: eofSymId,
+        bracketMask,
+        languageHookId,
+      },
+      tables: collectedTables,
+    };
+  }
 
-  code += `\nexport const MAX_TERMINAL_ID = ${maxTerminalId};\nexport const MAX_SYMBOL_ID = ${maxSymbolId};\nexport const MAX_FIELD_CURSOR_DEPTH: i32 = ${maxFieldCursorDepth};\n`;
-  code += `\nexport function invokeLexer(pos: u32): i32 { return ${LEX_FN}(pos); }\n`;
-
-  // Section 9: Compiled CST Linter Dispatch Generation (`executeLints`)
-  let lintSwitchStr = "";
-  if (originalGrammar.lints) {
+  const buildCompiledLintsSection = (lintModulePath: string): { imports: string; code: string; hasLints: boolean } => {
+    if (!originalGrammar.lints) {
+      return {
+        imports: "",
+        hasLints: false,
+        code: `\nexport const HAS_COMPILED_LINTS: bool = false;\nexport function executeLints(type: u16, node: u32, nodeStart: u32, nodeEnd: u32): void {}\n`,
+      };
+    }
     const validLintFns: string[] = [];
     let nextLintId = 2000;
     const nodeLints = new Map<string, string[]>();
@@ -1645,8 +1702,10 @@ export function generateParserTables(
         nodeLints.get(nodeName)!.push(`${fnName}(node, ${lintId}, nodeStart, nodeEnd);`);
       }
     }
+    let imports = "";
+    let lintSwitchStr = "";
     if (validLintFns.length > 0) {
-      code += `import { ${validLintFns.join(", ")} } from "./graph";\n`;
+      imports = `import { ${validLintFns.join(", ")} } from "${lintModulePath}";\n`;
       lintSwitchStr += `\nexport const HAS_COMPILED_LINTS: bool = true;\n`;
     } else {
       lintSwitchStr += `\nexport const HAS_COMPILED_LINTS: bool = false;\n`;
@@ -1665,10 +1724,47 @@ export function generateParserTables(
       lintSwitchStr += `      break;\n`;
     }
     lintSwitchStr += "    default:\n      break;\n  }\n}\n";
-  } else {
-    lintSwitchStr += `\nexport const HAS_COMPILED_LINTS: bool = false;\nexport function executeLints(type: u16, node: u32, nodeStart: u32, nodeEnd: u32): void {}\n`;
+    return { imports, code: lintSwitchStr, hasLints: validLintFns.length > 0 };
+  };
+
+  if (tablesOnly) {
+    const hasCustomHooks = Boolean(
+      originalGrammar.lints ||
+      originalGrammar.queries ||
+      originalGrammar.pipelines ||
+      originalGrammar.model ||
+      originalGrammar.lsp?.definition,
+    );
+    if (!hasCustomHooks) {
+      return [];
+    }
+    const hooksMod = generateLanguageHooksModule(originalGrammar);
+    const compiledLints = buildCompiledLintsSection("./hooks");
+    const dispatchCode = `// SPDX-License-Identifier: AGPL-3.0-or-later
+/* eslint-disable */
+${"// @ts-" + "nocheck"}
+import { SyntaxType } from "./types";
+${compiledLints.imports}export { lsp_invokeDefinition, runCustomQuery } from "./hooks";
+${compiledLints.code}
+`;
+    return [
+      { filename: "types.ts", content: typesContent },
+      { filename: "hooks.ts", content: hooksMod.code },
+      { filename: "hooks-dispatch.ts", content: dispatchCode },
+    ];
   }
-  code += lintSwitchStr;
+
+  code += generateLexer(originalGrammar, grammar);
+
+  code += `\nexport const MAX_TERMINAL_ID = ${maxTerminalId};\nexport const MAX_SYMBOL_ID = ${maxSymbolId};\nexport const MAX_FIELD_CURSOR_DEPTH: i32 = ${maxFieldCursorDepth};\n`;
+  code += `\nexport function invokeLexer(pos: u32): i32 { return ${LEX_FN}(pos); }\n`;
+  code += `\nexport function setParserScalars(_maxTerminal: i32, _maxSymbol: i32, _startSymbol: i32, _maxFieldDepth: i32): void {}\n`;
+  code += `export function setLspTablePtr(_sectionId: u32, _ptr: usize): void {}\n`;
+  code += `export function setActiveLanguageHooks(_langId: u32): void {}\n`;
+
+  // Section 9: Compiled CST Linter Dispatch Generation (`executeLints`)
+  const compiledLints = buildCompiledLintsSection("./graph");
+  code += compiledLints.imports + compiledLints.code;
 
   // Section 10: Runtime Module Re-exports & Subsystem Wiring
   const extractExports = (codeStr: string, moduleName: string) => {

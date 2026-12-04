@@ -533,14 +533,21 @@ export async function validateStepDocumentImpl(
         (src, line, col) => computeTokenEndCharacterImpl(src, line, col),
       ),
     );
-    // Also run the pre-flight B-Rep & framing linter (T1001–T1014), skipping T1007
+    // Also run the pre-flight B-Rep & framing linter (T1001–T1014), skipping T1005
     // which is already reported with exact reference spans by validateStepReferencesAndSchema.
+    const lines = splitLinesPreserve(text);
     for (const d of lintStepContent(text)) {
-      if (d.code === "T1007") continue;
+      if (d.code === "T1005") continue;
       const startLine = Math.max(0, d.line - 1);
       const startChar = Math.max(0, d.column - 1);
       const endLine = Math.max(startLine, (d.endLine ?? d.line) - 1);
-      const endChar = Math.max(startChar + 1, (d.endColumn ?? d.column + 1) - 1);
+      let endChar =
+        d.endColumn !== undefined
+          ? Math.max(startLine === endLine ? startChar + 1 : 0, d.endColumn - 1)
+          : Math.max(startChar + 1, (lines[endLine] ?? "").trimEnd().length);
+      if (endLine === startLine && endChar <= startChar) {
+        endChar = Math.max(startChar + 1, (lines[startLine] ?? "").trimEnd().length);
+      }
       stepDiagnostics.push({
         severity:
           d.severity === "error"

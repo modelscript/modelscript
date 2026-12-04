@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { AmplOptimizationResults, type AmplGeomInfo } from "@modelscript/ampl/ui/AmplOptimizationResults";
+import type {
+  AmplGeomInfo,
+  AmplOptimizationResults as AmplOptimizationResultsComponent,
+} from "@modelscript/ampl/ui/AmplOptimizationResults";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import type {
   ModalityPerturbationBudgets,
@@ -12,15 +15,12 @@ import type { EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";
 import { useEditorFeatureFlag } from "../../../host";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 import { CosimPanel, type HistorianSession } from "../../CosimPanel";
 import { SimulationProgressCard } from "../../simulation-results/components/SimulationProgressCard";
 import type { SimulationResultsProps } from "../../simulation-results/types";
-import { SimulationResults } from "../../SimulationResults";
 import type { EditorXRayTokenHeat } from "../../util/hypergraph-overlay";
 import { executeLspAction, type EditorRelationalHypergraphRecord } from "../../util/lsp-bridge";
-import { AmplConstraints2D } from "../ampl-viz/AmplConstraints2D";
-import { AmplFitnessLandscape } from "../ampl-viz/AmplFitnessLandscape";
-import { AmplParetoFront } from "../ampl-viz/AmplParetoFront";
 import { EditorCalibrationPanel } from "../EditorCalibrationPanel";
 import { EditorDigitalThreadPanel } from "../EditorDigitalThreadPanel";
 import { EditorProjectionParityPanel } from "../EditorProjectionParityPanel";
@@ -29,6 +29,21 @@ import { InspectorErrorBoundary, InspectorLoadingSkeleton } from "../InspectorEr
 import type { TrainingStudioContextInfo } from "../ModelScriptLifecycleStudioSections";
 import type { ComputeDialPreset } from "../ModelScriptTrainingStudioPanel";
 import { EditorView } from "../types";
+const SimulationResults = React.lazy(() =>
+  import("../../SimulationResults").then((m) => ({ default: m.SimulationResults })),
+);
+const AmplOptimizationResults = React.lazy(() =>
+  import("@modelscript/ampl/ui/AmplOptimizationResults").then((m) => ({ default: m.AmplOptimizationResults })),
+);
+const AmplConstraints2D = React.lazy(() =>
+  import("../ampl-viz/AmplConstraints2D").then((m) => ({ default: m.AmplConstraints2D })),
+);
+const AmplFitnessLandscape = React.lazy(() =>
+  import("../ampl-viz/AmplFitnessLandscape").then((m) => ({ default: m.AmplFitnessLandscape })),
+);
+const AmplParetoFront = React.lazy(() =>
+  import("../ampl-viz/AmplParetoFront").then((m) => ({ default: m.AmplParetoFront })),
+);
 const PolyglotDomainPanel = React.lazy(() =>
   import("../PolyglotDomainPanel").then((m) => ({ default: m.PolyglotDomainPanel })),
 );
@@ -103,7 +118,7 @@ export interface VisualizerInspectorSectionProps {
   nestedModels: Array<{ name: string; kind?: string }>;
   selectedModelIndex: number;
   colorMode: "dark" | "light";
-  amplSolveResult?: React.ComponentProps<typeof AmplOptimizationResults>["result"];
+  amplSolveResult?: React.ComponentProps<typeof AmplOptimizationResultsComponent>["result"];
   simulationStatus: {
     status: "pending" | "processing" | "completed" | "failed" | "running" | "error" | "idle";
     error?: string | null | undefined;
@@ -316,21 +331,23 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
         )}
         {dialect.toLowerCase() === "ampl" ? (
           <div style={{ flex: 1, minHeight: 0, overflowY: "auto", display: "flex", flexDirection: "column" }}>
-            <AmplOptimizationResults
-              result={amplSolveResult ?? null}
-              status={simulationStatus}
-              documentUri={documentUri}
-              documentText={editorValue}
-              projectFiles={projectFiles}
-              activeFileName={activeFileName}
-              onSolve={() => onSimulate?.()}
-              onBackToInspector={() => setShowResultsView(false)}
-              inspectGeometry={inspectAmplGeometry}
-              Constraints2DComponent={AmplConstraints2D}
-              Constraints3DComponent={AmplConstraints3D}
-              FitnessLandscapeComponent={AmplFitnessLandscape}
-              ParetoFrontComponent={AmplParetoFront}
-            />
+            <Suspense fallback={null}>
+              <AmplOptimizationResults
+                result={amplSolveResult ?? null}
+                status={simulationStatus}
+                documentUri={documentUri}
+                documentText={editorValue}
+                projectFiles={projectFiles}
+                activeFileName={activeFileName}
+                onSolve={() => onSimulate?.()}
+                onBackToInspector={() => setShowResultsView(false)}
+                inspectGeometry={inspectAmplGeometry}
+                Constraints2DComponent={AmplConstraints2D}
+                Constraints3DComponent={AmplConstraints3D}
+                FitnessLandscapeComponent={AmplFitnessLandscape}
+                ParetoFrontComponent={AmplParetoFront}
+              />
+            </Suspense>
           </div>
         ) : localSimulationData || simulationStatus?.status === "failed" ? (
           <InspectorErrorBoundary panelName="Simulation Results" resetKey={`${dialect}:${documentUri ?? ""}`}>
@@ -397,65 +414,57 @@ export const VisualizerInspectorSection: React.FC<VisualizerInspectorSectionProp
                       </div>
                     )}
                     {onChangePcbTargetNets && pcbAvailableNets.length > 0 && (
-                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
+                      <div style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "11px" }}>
                         <span style={{ opacity: 0.75 }}>Probe Net:</span>
-                        <select
+                        <PrimerSelectMenu
+                          ariaLabel="Probe Net"
                           value={pcbTargetNets[0] ?? ""}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            onChangePcbTargetNets(v ? [v] : []);
-                          }}
-                          style={{
-                            padding: "2px 6px",
-                            borderRadius: "6px",
-                            fontSize: "11px",
-                            border: "1px solid var(--borderColor-default, rgba(128,128,128,0.3))",
-                            backgroundColor: colorMode === "dark" ? "#0d1117" : "#ffffff",
-                            color: "inherit",
-                            maxWidth: "240px",
-                          }}
-                        >
-                          <option value="">Auto (Top Nets)</option>
-                          {pcbAvailableNets.map((n) => (
-                            <option key={n.net} value={n.net}>
-                              {n.net} [{n.role === "power" ? "PWR" : "SIG"} · {n.totalLengthMm.toFixed(1)}mm · Z0≈
-                              {n.nominalZ0Ohm.toFixed(0)}Ω]
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          options={[
+                            { value: "", label: "Auto (Top Nets)" },
+                            ...pcbAvailableNets.map((n) => ({
+                              value: n.net,
+                              label: `${n.net} [${n.role === "power" ? "PWR" : "SIG"} · ${n.totalLengthMm.toFixed(1)}mm · Z0≈${n.nominalZ0Ohm.toFixed(0)}Ω]`,
+                            })),
+                          ]}
+                          onChange={(v) => onChangePcbTargetNets(v ? [v] : [])}
+                          style={{ maxWidth: "240px", height: 24, fontSize: "11px" }}
+                        />
+                      </div>
                     )}
                   </div>
                 )}
               <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                <SimulationResults
-                  localData={localSimulationData}
-                  complianceReport={pscadComplianceReport}
-                  pscadExports={(pscadExports ?? undefined) as unknown as SimulationResultsProps["pscadExports"]}
-                  sweepResults={sweepResults}
-                  ensembleResult={ensembleResult}
-                  syncedTime={syncedTime}
-                  onSelectTime={onSelectTime}
-                  onApplyWorstParams={onApplyWorstParams}
-                  simulationVariables={simulationVariables}
-                  simulationStatus={simulationStatus}
-                  selectedVariables={selectedSimulationVariables}
-                  onVariablesLoaded={handleVariablesLoaded}
-                  error={simulationStatus?.status === "failed" ? simulationStatus.error : null}
-                  colorMode={colorMode === "dark" ? "dark" : "light"}
-                  compact={Boolean(embed || hideCenterFloatingToolbar)}
-                  dialect={dialect}
-                  xAxisLabel={
-                    dialect === "kicad" &&
-                    pcbAnalysisMode === "ac" &&
-                    !activeFileName?.toLowerCase().endsWith(".kicad_sch") &&
-                    !editorValue.trimStart().startsWith("(kicad_sch")
-                      ? "Frequency (Hz)"
-                      : undefined
-                  }
-                  modelName={selectedTreeClassName ?? activeFileName ?? documentUri}
-                  onRetry={onSimulate}
-                />
+                <Suspense fallback={null}>
+                  <SimulationResults
+                    key={`${dialect}\0${documentUri}`}
+                    localData={localSimulationData}
+                    complianceReport={pscadComplianceReport}
+                    pscadExports={(pscadExports ?? undefined) as unknown as SimulationResultsProps["pscadExports"]}
+                    sweepResults={sweepResults}
+                    ensembleResult={ensembleResult}
+                    syncedTime={syncedTime}
+                    onSelectTime={onSelectTime}
+                    onApplyWorstParams={onApplyWorstParams}
+                    simulationVariables={simulationVariables}
+                    simulationStatus={simulationStatus}
+                    selectedVariables={selectedSimulationVariables}
+                    onVariablesLoaded={handleVariablesLoaded}
+                    error={simulationStatus?.status === "failed" ? simulationStatus.error : null}
+                    colorMode={colorMode === "dark" ? "dark" : "light"}
+                    compact={Boolean(embed || hideCenterFloatingToolbar)}
+                    dialect={dialect}
+                    xAxisLabel={
+                      dialect === "kicad" &&
+                      pcbAnalysisMode === "ac" &&
+                      !activeFileName?.toLowerCase().endsWith(".kicad_sch") &&
+                      !editorValue.trimStart().startsWith("(kicad_sch")
+                        ? "Frequency (Hz)"
+                        : undefined
+                    }
+                    modelName={selectedTreeClassName ?? activeFileName ?? documentUri}
+                    onRetry={onSimulate}
+                  />
+                </Suspense>
               </div>
             </div>
           </InspectorErrorBoundary>

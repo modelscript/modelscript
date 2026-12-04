@@ -22,7 +22,8 @@ describe("IUCr CIF DSL Grammar & WASM GLR Parser", () => {
   });
 
   it("compiles dist/parser.wasm and src-gen/bindings and parses canonical Silicon CIF", async () => {
-    const wasmPath = path.join(pkgDir, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgDir, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgDir, "dist", "parser.wasm");
     const bindingsPath = path.join(pkgDir, "src-gen", "bindings.js");
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm should exist");
     assert.ok(fs.existsSync(bindingsPath), "src-gen/bindings.js should exist");

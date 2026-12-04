@@ -302,7 +302,12 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
     border: `1px solid ${borderCol}`,
     background: controlBg,
     color: "var(--ms-text-1, inherit)",
+    colorScheme: isDark ? "dark" : "light",
     fontSize: 12,
+  };
+  const optionStyle: React.CSSProperties = {
+    backgroundColor: isDark ? "#161b22" : "#ffffff",
+    color: isDark ? "#e6edf3" : "#1f2328",
   };
 
   const tabButtonStyle = (tab: StudioTab): React.CSSProperties => ({
@@ -424,7 +429,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 style={controlStyle}
               >
                 {Object.values(BUILTIN_PDK_MANIFESTS).map((m) => (
-                  <option key={m.id} value={m.id}>
+                  <option key={m.id} value={m.id} style={optionStyle}>
                     {m.name}
                   </option>
                 ))}
@@ -440,7 +445,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 style={controlStyle}
               >
                 {activeManifest.tracks.map((t) => (
-                  <option key={t.id} value={t.id}>
+                  <option key={t.id} value={t.id} style={optionStyle}>
                     {t.label}
                   </option>
                 ))}
@@ -452,7 +457,7 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 style={controlStyle}
               >
                 {activeTrack.corners.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <option key={c.id} value={c.id} style={optionStyle}>
                     {c.process.toUpperCase()} ({c.voltageV}V, {c.tempC}°C)
                   </option>
                 ))}
@@ -591,11 +596,21 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 onChange={(e) => setDieStyle(e.target.value as GdsiiDieStyle)}
                 style={controlStyle}
               >
-                <option value="optical-microscope">Optical Microscope</option>
-                <option value="vintage-nmos">Vintage 1975 NMOS</option>
-                <option value="iridescent">Iridescent Grating</option>
-                <option value="darkfield">Darkfield</option>
-                <option value="sem">SEM Topographic</option>
+                <option value="optical-microscope" style={optionStyle}>
+                  Optical Microscope
+                </option>
+                <option value="vintage-nmos" style={optionStyle}>
+                  Vintage 1975 NMOS
+                </option>
+                <option value="iridescent" style={optionStyle}>
+                  Iridescent Grating
+                </option>
+                <option value="darkfield" style={optionStyle}>
+                  Darkfield
+                </option>
+                <option value="sem" style={optionStyle}>
+                  SEM Topographic
+                </option>
               </select>
               <select
                 aria-label="Technology Metal Stack Profile"
@@ -607,9 +622,15 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 }}
                 style={controlStyle}
               >
-                <option value="modern">Tech: Modern (M1–M4)</option>
-                <option value="classic">Tech: Classic (Low M4)</option>
-                <option value="vintage-nmos">Tech: Vintage 1975 NMOS</option>
+                <option value="modern" style={optionStyle}>
+                  Tech: Modern (M1–M4)
+                </option>
+                <option value="classic" style={optionStyle}>
+                  Tech: Classic (Low M4)
+                </option>
+                <option value="vintage-nmos" style={optionStyle}>
+                  Tech: Vintage 1975 NMOS
+                </option>
               </select>
               <select
                 aria-label="Standard Cell Placer Mode"
@@ -617,9 +638,15 @@ export const EdaTapeoutPanel: React.FC<EdaTapeoutPanelProps> = ({
                 onChange={(e) => setPlacerMode(e.target.value as "auto" | "force" | "electrostatic")}
                 style={controlStyle}
               >
-                <option value="auto">Placer: Auto (&gt;200 ePlace)</option>
-                <option value="force">Placer: Force-Directed</option>
-                <option value="electrostatic">Placer: Electrostatic Poisson</option>
+                <option value="auto" style={optionStyle}>
+                  Placer: Auto (&gt;200 ePlace)
+                </option>
+                <option value="force" style={optionStyle}>
+                  Placer: Force-Directed
+                </option>
+                <option value="electrostatic" style={optionStyle}>
+                  Placer: Electrostatic Poisson
+                </option>
               </select>
               <button
                 type="button"

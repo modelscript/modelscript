@@ -574,7 +574,7 @@ async function tryGetModelicaParser() {
   if (cachedModelicaParser !== undefined) return cachedModelicaParser;
   try {
     const { createWasmParser } = await import("@modelscript/modelica/parser");
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     if (!fs.existsSync(wasmPath)) {
       cachedModelicaParser = null;
       return null;
@@ -593,7 +593,7 @@ async function tryGetSysmlParser() {
   if (cachedSysmlParser !== undefined) return cachedSysmlParser;
   try {
     const { createWasmParser } = await import("@modelscript/dsl");
-    const wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     if (!fs.existsSync(wasmPath)) {
       cachedSysmlParser = null;
       return null;

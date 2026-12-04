@@ -91,7 +91,7 @@ const StripTab = styled.button<{ $active: boolean }>`
     background: ${(p) => (p.$active ? "var(--ms-brand-soft, rgba(14, 116, 144, 0.12))" : "var(--color-neutral-muted)")};
   }
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0e7490);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
   .strip-label {
@@ -192,7 +192,7 @@ export const FloatingToolBtn = styled.button<{ $active?: boolean; $success?: boo
     color: ${(p) => (p.$active ? "#ffffff" : "var(--color-fg-default)")};
   }
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0e7490);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 `;

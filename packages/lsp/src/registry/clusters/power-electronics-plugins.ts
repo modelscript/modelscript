@@ -668,6 +668,7 @@ export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManag
             ? lintKiCadSchematic(doc)
             : doc.diagnostics;
       return diags.map((d) => ({
+        code: d.code,
         message: `[${d.code}] ${d.message}`,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         startOffset: d.span?.startOffset ?? 0,
@@ -692,6 +693,7 @@ export function registerPowerElectronicsPlugins(workspaceManager: WorkspaceManag
     validate: (text: string) => {
       const diags = lintAtopile(parseAtopile(text));
       return diags.map((d) => ({
+        code: d.code,
         message: `[${d.code}] ${d.message}`,
         severity: d.severity === "error" ? 1 : d.severity === "warning" ? 2 : 3,
         startOffset: d.span?.startOffset ?? 0,

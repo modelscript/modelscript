@@ -74,7 +74,14 @@ export function parseGdsiiAscii(source: string): GdsiiLibrary {
 
   const lines = source.split(/\r?\n/);
   let currentStruct: GdsiiStructure | null = null;
-  let currentEl: (Partial<GdsiiElement> & { kind?: GdsiiElement["kind"]; _xyBuf?: GdsiiPoint[] }) | null = null;
+  let currentEl:
+    | (Partial<GdsiiElement> & {
+        kind?: GdsiiElement["kind"];
+        _xyBuf?: GdsiiPoint[];
+        layerLine?: number;
+        datatypeLine?: number;
+      })
+    | null = null;
   let inXyContinuation = false;
   let offset = 0;
 
@@ -264,6 +271,7 @@ export function parseGdsiiAscii(source: string): GdsiiLibrary {
         const nums = parseNumberTokens(rest);
         if (currentEl && nums.length > 0 && "layer" in currentEl) {
           (currentEl as GdsiiBoundaryElement | GdsiiPathElement | GdsiiTextElement).layer = nums[0]!;
+          currentEl.layerLine = lineNum;
         }
         break;
       }
@@ -271,6 +279,7 @@ export function parseGdsiiAscii(source: string): GdsiiLibrary {
         const nums = parseNumberTokens(rest);
         if (currentEl && nums.length > 0 && (currentEl.kind === "boundary" || currentEl.kind === "path")) {
           currentEl.datatype = nums[0]!;
+          currentEl.datatypeLine = lineNum;
         }
         break;
       }

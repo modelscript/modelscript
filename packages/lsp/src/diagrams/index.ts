@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { DiagramBackendHost } from "@modelscript/diagram/protocol";
-import { createOpenDriveDiagramBackend } from "@modelscript/opendrive";
-import { createPscadDiagramBackend as createPscadDiagramBackendCore } from "@modelscript/pscad";
-import { createPsseDiagramBackend as createPsseDiagramBackendCore } from "@modelscript/psse";
-import { createSimulinkDiagramBackend as createSimulinkDiagramBackendCore } from "@modelscript/simulink";
-import { createSpiceDiagramBackend as createSpiceDiagramBackendCore } from "@modelscript/spice";
-import { createSspDiagramBackend } from "@modelscript/ssp";
+import type { DiagramBackend, DiagramBackendHost } from "@modelscript/diagram/protocol";
 import {
   computePscadComponentDropEdits,
   computeSimulinkComponentDropEdits,
   computeSpiceComponentDropEdits,
   createDropBatchState,
   mergeCoincidentInsertEdits,
+  registerPscadDropBuilder,
+  registerSimulinkDropBuilder,
+  registerSpiceDropBuilder,
   resolveCrossLanguageComponentDrop,
 } from "../cross-language-drop.js";
 
@@ -29,20 +26,74 @@ function withCrossLanguageDrop(backends: DiagramBackendHost): DiagramBackendHost
   return backends.crossLanguageDrop ? backends : { ...backends, crossLanguageDrop: lspCrossLanguageDrop };
 }
 
-export { createOpenDriveDiagramBackend, createSspDiagramBackend };
-
-export function createPscadDiagramBackend(backends: DiagramBackendHost) {
-  return createPscadDiagramBackendCore(withCrossLanguageDrop(backends));
+function createLazyDiagramBackend(loader: () => Promise<DiagramBackend>): DiagramBackend {
+  let cached: Promise<DiagramBackend> | null = null;
+  const load = (): Promise<DiagramBackend> => {
+    if (!cached) cached = loader();
+    return cached;
+  };
+  return {
+    async getData(params) {
+      return (await load()).getData(params);
+    },
+    async getComponentProperties(params) {
+      return (await load()).getComponentProperties(params);
+    },
+    async applyEdits(params) {
+      return (await load()).applyEdits(params);
+    },
+    async getPalette(params) {
+      const b = await load();
+      return b.getPalette ? b.getPalette(params) : null;
+    },
+    async drillDown(params) {
+      const b = await load();
+      return b.drillDown ? b.drillDown(params) : null;
+    },
+  };
 }
 
-export function createPsseDiagramBackend(backends: DiagramBackendHost) {
-  return createPsseDiagramBackendCore(withCrossLanguageDrop(backends));
+export function createOpenDriveDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
+  return createLazyDiagramBackend(async () => {
+    const { createOpenDriveDiagramBackend: create } = await import("@modelscript/opendrive");
+    return create(backends);
+  });
 }
 
-export function createSimulinkDiagramBackend(backends: DiagramBackendHost) {
-  return createSimulinkDiagramBackendCore(withCrossLanguageDrop(backends));
+export function createSspDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
+  return createLazyDiagramBackend(async () => {
+    const { createSspDiagramBackend: create } = await import("@modelscript/ssp");
+    return create(backends);
+  });
 }
 
-export function createSpiceDiagramBackend(backends: DiagramBackendHost) {
-  return createSpiceDiagramBackendCore(withCrossLanguageDrop(backends));
+export function createPscadDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
+  return createLazyDiagramBackend(async () => {
+    const mod = await import("@modelscript/pscad");
+    registerPscadDropBuilder(mod.buildPscadComponentDropEdits);
+    return mod.createPscadDiagramBackend(withCrossLanguageDrop(backends));
+  });
+}
+
+export function createPsseDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
+  return createLazyDiagramBackend(async () => {
+    const { createPsseDiagramBackend: create } = await import("@modelscript/psse");
+    return create(withCrossLanguageDrop(backends));
+  });
+}
+
+export function createSimulinkDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
+  return createLazyDiagramBackend(async () => {
+    const mod = await import("@modelscript/simulink");
+    registerSimulinkDropBuilder(mod.buildSimulinkComponentDropEdits);
+    return mod.createSimulinkDiagramBackend(withCrossLanguageDrop(backends));
+  });
+}
+
+export function createSpiceDiagramBackend(backends: DiagramBackendHost): DiagramBackend {
+  return createLazyDiagramBackend(async () => {
+    const mod = await import("@modelscript/spice");
+    registerSpiceDropBuilder(mod.buildSpiceComponentDropEdits);
+    return mod.createSpiceDiagramBackend(withCrossLanguageDrop(backends));
+  });
 }

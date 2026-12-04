@@ -41,6 +41,11 @@ let cachedWasmBundle: Owl2WasmBundle | null = null;
 function resolveOwl2WasmPath(): string {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(currentDir, "../../dist/parser.tables.bin"),
+    path.resolve(currentDir, "../../../dist/parser.tables.bin"),
+    path.resolve(currentDir, "../../parser.tables.bin"),
+    path.resolve(currentDir, "../dist/parser.tables.bin"),
+    path.resolve(currentDir, "../parser.tables.bin"),
     path.resolve(currentDir, "../../dist/parser.wasm"),
     path.resolve(currentDir, "../../../dist/parser.wasm"),
     path.resolve(currentDir, "../../parser.wasm"),
@@ -49,7 +54,7 @@ function resolveOwl2WasmPath(): string {
   ];
   const found = candidates.find((p) => fs.existsSync(p));
   if (!found) {
-    throw new Error(`Unable to locate OWL 2 parser.wasm in: ${candidates.join(", ")}`);
+    throw new Error(`Unable to locate OWL 2 parser tables/wasm in: ${candidates.join(", ")}`);
   }
   return found;
 }

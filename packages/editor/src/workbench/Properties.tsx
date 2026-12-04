@@ -31,6 +31,7 @@ import DOMPurify from "dompurify";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Spinner from "../internal/Spinner";
 import { ComponentIcon } from "./ComponentList";
+import { PrimerSelectMenu } from "./components/PrimerSelectMenu";
 import { formatChoiceLabel, isFormula, tryEvaluateFormula } from "./util/formula";
 import type { Translations } from "./util/i18n";
 import type { ComponentProperties, PropertyData } from "./util/lsp-bridge";
@@ -917,11 +918,17 @@ function SchemaFieldRow({
               onChange={() => {}}
             />
           ) : field.kind === "choice" && Array.isArray(field.choices) ? (
-            <select
+            <PrimerSelectMenu
+              ariaLabel={field.label || field.key}
               value={localVal}
               disabled={!isEnabled}
-              onChange={(e) => {
-                const next = e.target.value;
+              options={field.choices.map((c) => {
+                const val = typeof c === "string" ? c : String(c.value ?? "");
+                const rawLbl = typeof c === "string" ? c : c.label;
+                const lbl = formatChoiceLabel(rawLbl, val);
+                return { value: val, label: lbl };
+              })}
+              onChange={(next) => {
                 lastCommittedRef.current = next;
                 setLocalVal(next);
                 onParameterChange?.(field.key, next);
@@ -930,25 +937,8 @@ function SchemaFieldRow({
                 width: 130,
                 height: 26,
                 fontSize: 12,
-                borderRadius: "var(--ms-radius-sm, 6px)",
-                border: "1px solid var(--color-border-default, var(--ms-border))",
-                background: "var(--color-canvas-subtle, var(--ms-bg-soft))",
-                color: "var(--color-fg-default)",
-                padding: "2px 6px",
-                fontFamily: "inherit",
               }}
-            >
-              {field.choices.map((c) => {
-                const val = typeof c === "string" ? c : String(c.value ?? "");
-                const rawLbl = typeof c === "string" ? c : c.label;
-                const lbl = formatChoiceLabel(rawLbl, val);
-                return (
-                  <option key={val} value={val} title={val}>
-                    {lbl}
-                  </option>
-                );
-              })}
-            </select>
+            />
           ) : field.kind === "color" ? (
             (() => {
               const raw = String(localVal || "").trim();

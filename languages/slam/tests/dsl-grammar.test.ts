@@ -42,7 +42,11 @@ describe("@modelscript/slam — DSL Grammar & WASM Parser", () => {
   });
 
   it("produces built dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts", () => {
-    assert.ok(fs.existsSync(path.join(PKG_ROOT, "dist", "parser.wasm")), "Expected dist/parser.wasm");
+    assert.ok(
+      fs.existsSync(path.join(PKG_ROOT, "dist", "parser.tables.bin")) ||
+        fs.existsSync(path.join(PKG_ROOT, "dist", "parser.wasm")),
+      "Expected dist/parser.wasm",
+    );
     assert.ok(fs.existsSync(path.join(PKG_ROOT, "src-gen", "bindings.js")), "Expected src-gen/bindings.js");
     assert.ok(fs.existsSync(path.join(PKG_ROOT, "src-gen", "bindings.d.ts")), "Expected src-gen/bindings.d.ts");
   });

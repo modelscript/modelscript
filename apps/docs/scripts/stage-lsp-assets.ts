@@ -78,6 +78,7 @@ const repoRoot = path.resolve(docsRoot, "../..");
 const args = new Set(process.argv.slice(2));
 const stageToDist = args.has("--dist");
 const cleanPublic = args.has("--clean-public");
+const includeOfflineStdlibs = args.has("--offline-stdlibs");
 const publicLspDir = path.join(docsRoot, "docs", "public", "lsp");
 const publicExamplesDir = path.join(docsRoot, "docs", "public", "data", "examples");
 const publicSlmDatasetsDir = path.join(docsRoot, "docs", "public", "assets", "slm-datasets");
@@ -143,18 +144,42 @@ copyIfChanged(
   path.join(repoRoot, "node_modules/sql.js/dist/sql-wasm-browser.wasm"),
   path.join(outDir, "sql-wasm-browser.wasm"),
 );
+copyIfChanged(
+  path.join(repoRoot, "packages/dsl/dist/modelscript-core.wasm"),
+  path.join(outDir, "modelscript-core.wasm"),
+);
 copyIfChanged(path.join(repoRoot, "packages/lsp/dist/msl-icons.json.gz"), path.join(outDir, "msl-icons.json.gz"));
-copyIfChanged(path.join(repoRoot, "packages/dsl/src/xml/parser.wasm"), path.join(outDir, "xml.wasm"));
-copyIfChanged(
-  path.join(repoRoot, "scripts/ModelicaStandardLibrary_v4.1.0.zip"),
-  path.join(outDir, "ModelicaStandardLibrary_v4.1.0.zip"),
-);
-copyIfChanged(path.join(repoRoot, "scripts/OpenIPSL_v3.1.0.zip"), path.join(outDir, "OpenIPSL_v3.1.0.zip"));
-copyIfChanged(
-  path.join(repoRoot, "scripts/SysML-v2-Release-2026-03.zip"),
-  path.join(outDir, "SysML-v2-Release-2026-03.zip"),
-);
-copyIfChanged(path.join(repoRoot, "scripts/SPICE-Standard-1.0.0.zip"), path.join(outDir, "SPICE-Standard-1.0.0.zip"));
+const sharedXmlTables = path.join(repoRoot, "packages/dsl/dist/xml/parser.tables.bin");
+const sharedXmlWasm = path.join(repoRoot, "packages/dsl/dist/xml/parser.wasm");
+if (fs.existsSync(sharedXmlTables)) {
+  copyIfChanged(sharedXmlTables, path.join(outDir, "xml.tables.bin"));
+} else {
+  copyIfChanged(sharedXmlWasm, path.join(outDir, "xml.wasm"));
+}
+if (includeOfflineStdlibs) {
+  copyIfChanged(
+    path.join(repoRoot, "scripts/ModelicaStandardLibrary_v4.1.0.zip"),
+    path.join(outDir, "ModelicaStandardLibrary_v4.1.0.zip"),
+  );
+  copyIfChanged(path.join(repoRoot, "scripts/OpenIPSL_v3.1.0.zip"), path.join(outDir, "OpenIPSL_v3.1.0.zip"));
+  copyIfChanged(
+    path.join(repoRoot, "scripts/SysML-v2-Release-2026-03.zip"),
+    path.join(outDir, "SysML-v2-Release-2026-03.zip"),
+  );
+  copyIfChanged(path.join(repoRoot, "scripts/SPICE-Standard-1.0.0.zip"), path.join(outDir, "SPICE-Standard-1.0.0.zip"));
+} else {
+  for (const zipName of [
+    "ModelicaStandardLibrary_v4.1.0.zip",
+    "OpenIPSL_v3.1.0.zip",
+    "SysML-v2-Release-2026-03.zip",
+    "SPICE-Standard-1.0.0.zip",
+  ]) {
+    const destZip = path.join(outDir, zipName);
+    if (fs.existsSync(destZip)) {
+      fs.unlinkSync(destZip);
+    }
+  }
+}
 
 // Stage ESM LSP server + chunks so worker `{ type: "module" }` loads on first try
 const lspEsmRoot = path.join(repoRoot, "packages/lsp/dist/esm");
@@ -181,24 +206,42 @@ copyIfChanged(path.join(repoRoot, "packages/simulate/src/wasm/sundials.js"), pat
 copyIfChanged(path.join(repoRoot, "packages/simulate/src/wasm/sundials.wasm"), path.join(lspWasmDir, "sundials.wasm"));
 
 const languagesRoot = path.join(repoRoot, "languages");
-const manifest: { id: string; extensions: string[]; wasm: string }[] = [];
+const manifest: { id: string; extensions: string[]; wasm: string; tables?: string }[] = [];
 
 if (fs.existsSync(languagesRoot)) {
   for (const entry of fs.readdirSync(languagesRoot, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const lang = entry.name;
+    const distTables = path.join(languagesRoot, lang, "dist", "parser.tables.bin");
     const distWasm = path.join(languagesRoot, lang, "dist", "parser.wasm");
     const rootWasm = path.join(languagesRoot, lang, "parser.wasm");
-    const wasmSrc = fs.existsSync(distWasm) ? distWasm : fs.existsSync(rootWasm) ? rootWasm : null;
-    if (wasmSrc) {
-      const wasmFileName = `${lang}.wasm`;
-      copyIfChanged(wasmSrc, path.join(outDir, wasmFileName));
+    let staged = false;
+
+    if (fs.existsSync(distTables)) {
+      const tablesFileName = `${lang}.tables.bin`;
+      copyIfChanged(distTables, path.join(outDir, tablesFileName));
       manifest.push({
         id: lang,
         extensions: LANGUAGE_EXTENSIONS_MAP[lang] ?? [`.${lang}`],
-        wasm: wasmFileName,
+        wasm: "modelscript-core.wasm",
+        tables: tablesFileName,
       });
+      staged = true;
+    } else {
+      const wasmSrc = fs.existsSync(distWasm) ? distWasm : fs.existsSync(rootWasm) ? rootWasm : null;
+      if (wasmSrc) {
+        const wasmFileName = `${lang}.wasm`;
+        copyIfChanged(wasmSrc, path.join(outDir, wasmFileName));
+        manifest.push({
+          id: lang,
+          extensions: LANGUAGE_EXTENSIONS_MAP[lang] ?? [`.${lang}`],
+          wasm: wasmFileName,
+        });
+        staged = true;
+      }
+    }
 
+    if (staged) {
       const distBindings = path.join(languagesRoot, lang, "dist", "src-gen", "bindings.js");
       const srcGenBindings = path.join(languagesRoot, lang, "src-gen", "bindings.js");
       const bindingsSrc = fs.existsSync(distBindings)

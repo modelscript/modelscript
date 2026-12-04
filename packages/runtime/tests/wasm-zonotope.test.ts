@@ -9,13 +9,17 @@ import { getZonotopeExtremeSupportPoint } from "../src/analysis/wasm_zonotope_re
 
 describe("WebAssembly Linear-Memory Continuous Zonotope Formal Kernel", () => {
   async function loadWasm() {
-    const wasmPath = path.resolve(import.meta.dirname, "../build/release.wasm");
-    const bytes = await fs.readFile(wasmPath);
+    const coreWasmPath = path.resolve(import.meta.dirname, "../../dsl/dist/modelscript-core.wasm");
+    const fallbackWasmPath = path.resolve(import.meta.dirname, "../build/release.wasm");
+    const bytes = await fs.readFile(coreWasmPath).catch(() => fs.readFile(fallbackWasmPath));
     const module = await WebAssembly.compile(bytes);
     const instance = await WebAssembly.instantiate(module, {
       env: {
         abort: () => {},
+        trace: () => {},
+        seed: () => 0.5,
       },
+      engine: { debugLog: () => {} },
     });
     return instance.exports as Record<string, any>;
   }

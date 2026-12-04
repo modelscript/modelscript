@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/plcopen
 
 **Maturity:** Alpha · **Extensions:** `.xml`, `.plcopen`, `.plcopen.xml`, `.st` · **Docs:** [modelscript.org/languages/plcopen](https://modelscript.org/languages/plcopen)

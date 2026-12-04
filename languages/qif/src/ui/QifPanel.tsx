@@ -65,15 +65,15 @@ export const QifPanel: React.FC<LanguagePanelProps> = ({
     try {
       const dLike = computed.doc as unknown as QifDocumentLike;
       if (activeTab === "spc" && spcSummary) {
-        return renderQifSpcChartSvg(spcSummary as unknown as QifSpcSummaryLike);
+        return renderQifSpcChartSvg(spcSummary as unknown as QifSpcSummaryLike, { theme: colorMode });
       }
       return activeTab === "iso3d"
-        ? renderQif3dIsometricSvg(dLike)
-        : renderQifMbdHeatmapSvg(dLike, spcSummary as unknown as QifSpcSummaryLike | undefined);
+        ? renderQif3dIsometricSvg(dLike, { theme: colorMode })
+        : renderQifMbdHeatmapSvg(dLike, spcSummary as unknown as QifSpcSummaryLike | undefined, { theme: colorMode });
     } catch {
       return "";
     }
-  }, [computed.doc, activeTab, spcSummary]);
+  }, [computed.doc, activeTab, spcSummary, colorMode]);
 
   const chars = computed.doc?.characteristics ?? [];
   const actualsByCharId = useMemo(() => {
@@ -196,6 +196,7 @@ export const QifPanel: React.FC<LanguagePanelProps> = ({
       {(activeTab === "heatmap" || activeTab === "iso3d" || activeTab === "spc") && (
         <PanelSvgStage
           svg={svg}
+          canvasTheme={colorMode}
           onRevealLine={host.onRevealLine}
           emptyMessage={computed.error ?? "Load a QIF (.qif / .qif.xml) inspection document."}
         />

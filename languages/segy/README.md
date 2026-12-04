@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/segy`
 
 SEG-Y Rev 0 / Rev 1 (Society of Exploration Geophysicists Seismic Data Format, 1975 / 2002) compiler, binary/textual codec, seismic signal processing solver, DAE lowering engine, cleanroom standard library, and LSP services for ModelScript.

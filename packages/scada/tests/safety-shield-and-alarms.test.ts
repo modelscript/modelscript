@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { describe, it } from "node:test";
 import {
   collapseAlarmFlood,
@@ -8,8 +9,10 @@ import {
   ElectricSafetyShield,
   Isa182AlarmEngine,
   recomputeApproximateGridFlows,
+  verifyTokenOfflineAtGateway,
   type ElectricTopologyModel,
   type SupervisoryCommand,
+  type SupervisoryCommandToken,
 } from "../src/index.js";
 
 function buildRingGrid(): ElectricTopologyModel {
@@ -269,6 +272,83 @@ describe("Feature 2: Formal Supervisory Safety Shield & Fail-Closed SBO Driver",
     const ackExpired = await driver.executeSboCommand(safeCmd, verdict.token, shield.publicKeyPem, 9000);
     assert.equal(ackExpired.accepted, false);
     assert.equal(driver.health().blockedUnauthorizedWrites, 2);
+  });
+
+  it("mints PQC ML-DSA-65 SupervisoryCommandToken, verifies offline at gateway, and rejects tampered/mismatched tokens", async () => {
+    const grid = buildRingGrid();
+    const shield = new ElectricSafetyShield({
+      signatureAlgorithm: "ml-dsa-65",
+      tokenTtlMs: 5000,
+    });
+    const driver = new Dnp3MasterDriver();
+    await driver.connect();
+
+    const safeCmd: SupervisoryCommand = {
+      commandId: "CMD-PQC-1",
+      kind: "SETPOINT_P_MW",
+      targetDeviceId: "BESS_2",
+      value: 12,
+      operatorId: "op_alice",
+      requestedAtMs: 1000,
+      source: "HMI",
+    };
+
+    const verdict = shield.verifyCommand(safeCmd, grid, undefined, 1000);
+    assert.equal(verdict.allowed, true);
+    assert.ok(verdict.token);
+    assert.equal(verdict.token.signatureAlgorithm, "ml-dsa-65");
+    assert.ok(verdict.token.signatureHex.length > 256);
+
+    // Direct offline gateway verification & driver SBO execution succeed
+    const directCheck = verifyTokenOfflineAtGateway(safeCmd, verdict.token, shield.publicKeyPem, 2000);
+    assert.equal(directCheck.valid, true);
+    const ackOk = await driver.executeSboCommand(safeCmd, verdict.token, shield.publicKeyPem, 2000);
+    assert.equal(ackOk.accepted, true);
+
+    // Tampered signature rejected
+    const tamperedSigToken: SupervisoryCommandToken = {
+      ...verdict.token,
+      signatureHex: "00".repeat(verdict.token.signatureHex.length / 2),
+    };
+    const ackTamperedSig = await driver.executeSboCommand(safeCmd, tamperedSigToken, shield.publicKeyPem, 2000);
+    assert.equal(ackTamperedSig.accepted, false);
+    assert.ok(ackTamperedSig.reason.includes("ML-DSA-65"));
+
+    // Algorithm mismatch rejected (Ed25519 key or mismatched token.signatureAlgorithm)
+    const edKeyPem = crypto.generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "pem" }).toString();
+    const wrongKeyCheck = verifyTokenOfflineAtGateway(safeCmd, verdict.token, edKeyPem, 2000);
+    assert.equal(wrongKeyCheck.valid, false);
+    assert.ok(wrongKeyCheck.reason.includes("does not match"));
+
+    const mismatchAlgToken: SupervisoryCommandToken = { ...verdict.token, signatureAlgorithm: "ed25519" };
+    const mismatchAlgCheck = verifyTokenOfflineAtGateway(safeCmd, mismatchAlgToken, shield.publicKeyPem, 2000);
+    assert.equal(mismatchAlgCheck.valid, false);
+    assert.ok(mismatchAlgCheck.reason.includes("does not match"));
+
+    // Constructor with explicit ML-DSA-65 PEM pair auto-detects signatureAlgorithm
+    const kp = (
+      crypto.generateKeyPairSync as unknown as (t: string) => {
+        publicKey: crypto.KeyObject;
+        privateKey: crypto.KeyObject;
+      }
+    )("ml-dsa-65");
+    const explicitShield = new ElectricSafetyShield({
+      privateKeyPem: kp.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+      publicKeyPem: kp.publicKey.export({ type: "spki", format: "pem" }).toString(),
+      tokenTtlMs: 5000,
+    });
+    const explicitVerdict = explicitShield.verifyCommand(safeCmd, grid, undefined, 1000);
+    assert.equal(explicitVerdict.allowed, true);
+    assert.equal(explicitVerdict.token?.signatureAlgorithm, "ml-dsa-65");
+    if (explicitVerdict.token) {
+      const explicitCheck = verifyTokenOfflineAtGateway(
+        safeCmd,
+        explicitVerdict.token,
+        explicitShield.publicKeyPem,
+        2000,
+      );
+      assert.equal(explicitCheck.valid, true);
+    }
   });
 });
 

@@ -99,7 +99,20 @@ function resolveLspBasePath(explicit?: string): string {
   return `${rawBase}/lsp`;
 }
 
-function buildDocsHost(isDark: boolean, lspBasePath: string): EditorHostAdapter {
+function resolveDocsRegistryUrl(explicit?: string): string {
+  if (explicit) return explicit.replace(/\/$/, "");
+  if (typeof window !== "undefined") {
+    const { hostname, origin } = window.location;
+    if (hostname === "modelscript.org" || hostname === "www.modelscript.org" || hostname === "docs.modelscript.org") {
+      return "https://modelscript.net";
+    }
+    return origin.replace(/\/$/, "");
+  }
+  return "https://modelscript.net";
+}
+
+function buildDocsHost(isDark: boolean, lspBasePath: string, registryUrl?: string): EditorHostAdapter {
+  const resolvedRegistryUrl = resolveDocsRegistryUrl(registryUrl);
   return {
     theme: isDark ? "dark" : "light",
     isFeatureEnabled: (flag) => {
@@ -125,14 +138,16 @@ function buildDocsHost(isDark: boolean, lspBasePath: string): EditorHostAdapter 
     },
     modelingPreferences: {
       fontSize: 13,
-      wordWrap: "on",
+      wordWrap: "off",
       minimap: false,
       lineNumbers: "on",
       autoSimulate: false,
     },
     lspBasePath,
-    disableRemoteLookups: true,
-    enableLocalStdlibs: true,
+    registryUrl: resolvedRegistryUrl,
+    disableRemoteLookups: false,
+    enableLocalStdlibs: false,
+    maxCachedLanguages: 4,
     notify: () => {},
   };
 }
@@ -401,12 +416,14 @@ export interface SharedLspDiagnostic {
 
 export { importFmuArchive, uint8ArrayToBase64 };
 
-export async function ensureSharedDocsLsp(initialLang = "modelica", lspBasePath?: string) {
+export async function ensureSharedDocsLsp(initialLang = "modelica", lspBasePath?: string, registryUrl?: string) {
   const { setActiveEditorLspHostConfig } = await import("@modelscript/editor");
   setActiveEditorLspHostConfig({
     lspBasePath: resolveLspBasePath(lspBasePath),
-    disableRemoteLookups: true,
-    enableLocalStdlibs: true,
+    registryUrl: resolveDocsRegistryUrl(registryUrl),
+    disableRemoteLookups: false,
+    enableLocalStdlibs: false,
+    maxCachedLanguages: 4,
   });
   return startLsp(initialLang);
 }

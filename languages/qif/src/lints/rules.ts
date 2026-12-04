@@ -117,6 +117,13 @@ export const QifErrorCode = {
     message: (charName: string) =>
       `Characteristic '${charName}' specifies zero tolerance zone without Maximum Material Condition modifier.`,
   },
+  NEGATIVE_TOLERANCE_ZONE: {
+    code: "M8113",
+    rule: "qif-negative-tolerance-zone",
+    severity: "error" as const,
+    message: (charName: string, zone: number) =>
+      `Characteristic '${charName}' specifies negative tolerance zone '${zone}'. Tolerance zone must be strictly positive.`,
+  },
   CIRCULAR_DATUM_REFERENCE: {
     code: "M8111",
     rule: "qif-circular-datum-reference",
@@ -478,9 +485,17 @@ export function lintQifDocument(doc: QifDocument): QifDiagnostic[] {
   };
 
   for (const c of doc.characteristics) {
-    // M8110: Zero tolerance zone without MMC modifier
-    if (
-      c.toleranceZone <= 0 &&
+    // M8113: Negative tolerance zone error; M8110: Zero tolerance zone without MMC modifier
+    if (c.toleranceZone < 0) {
+      diagnostics.push({
+        code: QifErrorCode.NEGATIVE_TOLERANCE_ZONE.code,
+        rule: QifErrorCode.NEGATIVE_TOLERANCE_ZONE.rule,
+        severity: QifErrorCode.NEGATIVE_TOLERANCE_ZONE.severity,
+        message: QifErrorCode.NEGATIVE_TOLERANCE_ZONE.message(c.name, c.toleranceZone),
+        range: c.toleranceRange ?? c.range,
+      });
+    } else if (
+      c.toleranceZone === 0 &&
       c.materialCondition !== "MMC" &&
       c.upperTolerance === undefined &&
       c.lowerTolerance === undefined

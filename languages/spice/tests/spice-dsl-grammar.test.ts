@@ -41,7 +41,12 @@ describe("SPICE Netlist @modelscript/dsl Parser Architecture Convergence Pilot",
   });
 
   it("parses the landing-page SallenKeyActiveFilter.cir netlist with zero WASM syntax errors", async () => {
-    const wasmPath = require.resolve("../dist/parser.wasm");
+    let wasmPath: string;
+    try {
+      wasmPath = require.resolve("../dist/parser.tables.bin");
+    } catch {
+      wasmPath = require.resolve("../dist/parser.wasm");
+    }
     const { parser, facade } = await createWasmParser(wasmPath);
     const src = `* Second-Order RC Low-Pass Filter with Clamping Diode
 V1 in 0 SIN(0 5.0 1k)

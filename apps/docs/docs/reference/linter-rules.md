@@ -1,6 +1,6 @@
 ---
 title: Linter Rules Reference
-description: Every diagnostic rule ModelScript ships — 2646 rules across 174 languages, with codes, severities and message templates generated from the source.
+description: Every diagnostic rule ModelScript ships — 2647 rules across 174 languages, with codes, severities and message templates generated from the source.
 outline: [2, 2]
 pageClass: lint-reference
 ---
@@ -9,7 +9,7 @@ pageClass: lint-reference
 
 # Linter Rules Reference
 
-ModelScript ships **2646 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **2647 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -40,7 +40,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [OWL2](#owl2)                             | `@modelscript/owl2`         |    24 | `msx lint`              |
 | [SPARQL 1.1](#sparql)                     | `@modelscript/sparql`       |     5 | Language server / API   |
 | [STEP (ISO 10303)](#step)                 | `@modelscript/step`         |    14 | `msx lint`              |
-| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`          |    12 | `msx qif validate`      |
+| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`          |    13 | `msx qif validate`      |
 | [OpenSCAD](#scad)                         | `@modelscript/scad`         |    13 | `msx lint`              |
 | [CFD (SU2 / OpenFOAM)](#cfd)              | `@modelscript/cfd`          |    12 | `msx lint`              |
 | [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`          |    12 | `msx lint`              |
@@ -914,7 +914,7 @@ B-Rep CAD assemblies & AP242 PMI. **14 rules** · `@modelscript/step` · Source:
 
 ## QIF (ISO 23952) {#qif}
 
-ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability. **12 rules** · `@modelscript/qif` · Source: `languages/qif/src/lints/rules.ts` · [Language guide](../languages/qif.md)
+ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability. **13 rules** · `@modelscript/qif` · Source: `languages/qif/src/lints/rules.ts` · [Language guide](../languages/qif.md)
 
 | Code                                | Rule                                 | Severity                                | Message                                                                                                                                                                                                                                                |
 | :---------------------------------- | :----------------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -930,6 +930,7 @@ ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability. **12 rules** · `@modelsc
 | <span id="qif-m8110"></span>`M8110` | `qif-zero-tolerance-zone`            | <Badge type="warning" text="warning" /> | Characteristic '<code>&lt;charName&gt;</code>' specifies zero tolerance zone without Maximum Material Condition modifier.                                                                                                                              |
 | <span id="qif-m8111"></span>`M8111` | `qif-circular-datum-reference`       | <Badge type="danger" text="error" />    | Datum '<code>&lt;datumLabel&gt;</code>' definition references itself in DatumReferenceFrame.                                                                                                                                                           |
 | <span id="qif-m8112"></span>`M8112` | `qif-spc-subgroup-size-insufficient` | <Badge type="warning" text="warning" /> | SPC capability study on '<code>&lt;charName&gt;</code>' specifies subgroup size n &lt; 2 (found <code>&lt;n&gt;</code>).                                                                                                                               |
+| <span id="qif-m8113"></span>`M8113` | `qif-negative-tolerance-zone`        | <Badge type="danger" text="error" />    | Characteristic '<code>&lt;charName&gt;</code>' specifies negative tolerance zone '<code>&lt;zone&gt;</code>'. Tolerance zone must be strictly positive.                                                                                                |
 
 ## OpenSCAD {#scad}
 

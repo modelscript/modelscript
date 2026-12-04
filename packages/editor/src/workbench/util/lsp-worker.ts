@@ -473,8 +473,15 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
               const hostCfg = getActiveEditorLspHostConfig();
               const disableRemoteLookups = Boolean(hostCfg?.disableRemoteLookups);
               const useLocalStdlibs = hostCfg?.enableLocalStdlibs ?? !disableRemoteLookups;
+              const registryUrl =
+                hostCfg?.registryUrl !== undefined
+                  ? hostCfg.registryUrl
+                  : disableRemoteLookups
+                    ? ""
+                    : origin.replace(/\/$/, "");
               const norm = (initialLanguageId || "modelica").toLowerCase();
-              const projectDependencies = !useLocalStdlibs
+              const wantStdlibs = useLocalStdlibs || (!disableRemoteLookups && Boolean(registryUrl));
+              const projectDependencies = !wantStdlibs
                 ? []
                 : norm === "sysml" || norm === "sysml2"
                   ? [{ name: "SysML", version: "2026.3.0" }]
@@ -483,10 +490,11 @@ export async function startLsp(initialLanguageId?: string): Promise<LspConnectio
                     : [];
               return {
                 extensionUri: /^https?:\/\//i.test(basePath) ? basePath : origin.replace(/\/$/, "") + basePath,
-                registryUrl: disableRemoteLookups ? "" : origin.replace(/\/$/, ""),
+                registryUrl,
                 useLocalMsl: useLocalStdlibs,
                 lazyLoadParsers: true,
                 disableRemoteLookups,
+                maxCachedLanguages: hostCfg?.maxCachedLanguages,
                 initialLanguageId: initialLanguageId ?? "modelica",
                 projectDependencies,
               };

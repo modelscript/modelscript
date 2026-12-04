@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # ASME BPVC Section VIII Division 1 Reference Standard Pack
 
 Reference standard-pack workspace demonstrating how ModelScript delivers engineering code compliance via SysML v2 + declarative lookup tables without hardcoding standard rules into unrelated models:

@@ -155,9 +155,9 @@ export const PrDiff: CommandModule<{}, PrDiffArgs> = {
     if (isSysml) {
       let sysmlWasmPath: string;
       try {
-        sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+        sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
       } catch {
-        sysmlWasmPath = path.resolve(import.meta.dirname, "../../../../languages/sysml2/dist/parser.wasm");
+        sysmlWasmPath = path.resolve(import.meta.dirname, "../../../../languages/sysml2/dist/parser.tables.bin");
       }
       const { createWasmParser } = await import("@modelscript/dsl/bindings");
       const res = await createWasmParser(sysmlWasmPath);

@@ -109,7 +109,10 @@ test("OpenSCAD UnifiedWorkspace: CST-first indexing emits exact spans and fieldR
   const { createWasmParser } = await import("../src-gen/bindings.js");
 
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const wasmBytes = fs.readFileSync(path.join(__dirname, "../dist/parser.wasm"));
+  const _tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+  const wasmBytes = fs.readFileSync(
+    fs.existsSync(_tablesPath) ? _tablesPath : path.join(__dirname, "../dist/parser.wasm"),
+  );
   const { parser } = await createWasmParser(wasmBytes);
 
   const ws = new UnifiedWorkspace(scadLanguage);

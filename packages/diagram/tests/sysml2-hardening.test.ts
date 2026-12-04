@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { prepareDiagramRenderModel } from "../src/canvas-render-normalize.js";
 import { buildPolyglotDiagram } from "../src/polyglot-diagram-builder.js";
 import { evaluateModelScriptPortCompatibility } from "../src/port-compatibility.js";
 
@@ -154,5 +155,91 @@ describe("SysML v2 Diagram Hardening (Ports, Conjugation & Views)", () => {
     assert.ok(verEdge, "RequirementVerificationUsage edge should connect verification case to requirement");
     assert.strictEqual(verEdge.source, "n_vcase");
     assert.strictEqual(verEdge.target, "n_req1");
+  });
+
+  it("preserves autoLayout when ancestor group is excluded and places children below parent compartments without overlap", () => {
+    const fakeIndex = {
+      symbols: new Map([
+        ["pkg", { id: "pkg", ruleName: "Package", name: "ElectricPowertrain", parentId: null, metadata: {} }],
+        ["ev", { id: "ev", ruleName: "PartDefinition", name: "ElectricVehicle", parentId: "pkg", metadata: {} }],
+        ["pack", { id: "pack", ruleName: "PartUsage", name: "pack", parentId: "ev", metadata: {} }],
+        ["inv", { id: "inv", ruleName: "PartUsage", name: "inverter", parentId: "ev", metadata: {} }],
+        ["attr1", { id: "attr1", ruleName: "AttributeUsage", name: "cellTempK", parentId: "ev", metadata: {} }],
+        ["attr2", { id: "attr2", ruleName: "AttributeUsage", name: "soc", parentId: "ev", metadata: {} }],
+        [
+          "vcase",
+          {
+            id: "vcase",
+            ruleName: "VerificationCaseDefinition",
+            name: "PowertrainQualificationTest",
+            parentId: "pkg",
+            metadata: {},
+          },
+        ],
+      ]),
+      childrenOf: new Map([
+        ["pkg", ["ev", "vcase"]],
+        ["ev", ["pack", "inv", "attr1", "attr2"]],
+      ]),
+    };
+
+    const gfxConfig: any = {
+      Package: { role: "group", node: { shape: "rect", size: { width: 200, height: 100 } } },
+      PartDefinition: { role: "node", node: { shape: "rect", size: { width: 180, height: 80 } } },
+      PartUsage: { role: "node", node: { shape: "rect", size: { width: 140, height: 60 } } },
+      VerificationCaseDefinition: { role: "node", node: { shape: "rect", size: { width: 200, height: 80 } } },
+      AttributeUsage: { role: "node", node: { shape: "rect", size: { width: 120, height: 40 } } },
+    };
+
+    const data = buildPolyglotDiagram(fakeIndex as any, gfxConfig, "file:///ev.sysml", undefined, "IBD", {
+      customProjections: {
+        IBD: {
+          label: "IBD",
+          excludeRules: ["Package"],
+          groupRules: ["PartDefinition"],
+        },
+      },
+      structuralKinds: new Set(["Package", "PartDefinition", "PartUsage", "VerificationCaseDefinition"]),
+      standaloneKinds: new Set(["PartUsage", "PartDefinition", "VerificationCaseDefinition"]),
+    });
+
+    const evBefore = data.nodes.find((n) => n.id === "n_ev");
+    const vcaseBefore = data.nodes.find((n) => n.id === "n_vcase");
+    const packBefore = data.nodes.find((n) => n.id === "n_pack");
+    assert.ok(evBefore && vcaseBefore && packBefore);
+    assert.strictEqual(
+      evBefore.autoLayout,
+      true,
+      "top-level container with excluded Package ancestor should autoLayout",
+    );
+    assert.strictEqual(vcaseBefore.autoLayout, true, "sibling block with excluded Package ancestor should autoLayout");
+    assert.strictEqual(packBefore.parent, "n_ev");
+    const preExpandHeight = evBefore.height ?? 0;
+
+    const normalized = prepareDiagramRenderModel({} as any, data as any, true);
+    const ev = normalized.nodes.find((n) => n.id === "n_ev")!;
+    const vcase = normalized.nodes.find((n) => n.id === "n_vcase")!;
+    const pack = normalized.nodes.find((n) => n.id === "n_pack")!;
+    const inv = normalized.nodes.find((n) => n.id === "n_inv")!;
+
+    const boxesOverlap = (
+      a: { x: number; y: number; width: number; height: number },
+      b: { x: number; y: number; width: number; height: number },
+    ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+
+    assert.strictEqual(
+      boxesOverlap(ev, vcase),
+      false,
+      "ElectricVehicle and PowertrainQualificationTest must not overlap",
+    );
+    assert.strictEqual(boxesOverlap(pack, inv), false, "Child parts pack and inverter must not overlap");
+    assert.ok(
+      pack.y >= ev.y + preExpandHeight,
+      `Child pack.y (${pack.y}) must clear parent compartment height (${ev.y} + ${preExpandHeight})`,
+    );
+    assert.ok(
+      inv.y >= ev.y + preExpandHeight,
+      `Child inverter.y (${inv.y}) must clear parent compartment height (${ev.y} + ${preExpandHeight})`,
+    );
   });
 });

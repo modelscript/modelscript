@@ -4,7 +4,6 @@ import { parseXmlSync } from "@modelscript/dsl/xml";
 import { runModelicaFastStaticLints } from "@modelscript/modelica";
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import { QueryEngine, type SymbolIndex, type WorkspaceCstTree } from "@modelscript/runtime";
-import { runSysML2FastStaticLints } from "@modelscript/sysml2";
 import { Connection, Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { LSPBridge, PositionIndex } from "../../lsp-bridge.js";
@@ -592,18 +591,86 @@ export async function validateActionLintDocumentImpl(
   }
 }
 
+function resolveFastStaticRange(
+  fd: {
+    range?:
+      | {
+          startIndex?: number | undefined;
+          endIndex?: number | undefined;
+          startPosition?: { row: number; column: number } | undefined;
+          endPosition?: { row: number; column: number } | undefined;
+        }
+      | null
+      | undefined;
+    startOffset?: number | undefined;
+    endOffset?: number | undefined;
+    line?: number | undefined;
+    column?: number | undefined;
+    endLine?: number | undefined;
+    endColumn?: number | undefined;
+  },
+  text: string,
+  getDoc: () => TextDocument,
+): Range {
+  if (fd.range) {
+    const r = fd.range;
+    const hasNonZeroPos = Boolean(r.startPosition && (r.startPosition.row > 0 || r.startPosition.column > 0));
+    if (typeof r.startIndex === "number" && (r.startIndex > 0 || (r.endIndex ?? 0) > 0 || !hasNonZeroPos)) {
+      const doc = getDoc();
+      const s = Math.max(0, Math.min(text.length, r.startIndex));
+      const e = Math.max(
+        s,
+        Math.min(text.length, typeof r.endIndex === "number" ? Math.max(s + 1, r.endIndex) : s + 1),
+      );
+      return Range.create(doc.positionAt(s), doc.positionAt(e));
+    }
+    if (r.startPosition) {
+      const sLine = Math.max(0, r.startPosition.row);
+      const sCol = Math.max(0, r.startPosition.column);
+      const eLine = Math.max(sLine, r.endPosition?.row ?? sLine);
+      const eCol = Math.max(sLine === eLine ? sCol + 1 : 0, r.endPosition?.column ?? sCol + 1);
+      return Range.create(sLine, sCol, eLine, eCol);
+    }
+  }
+  if (typeof fd.startOffset === "number") {
+    const doc = getDoc();
+    const s = Math.max(0, Math.min(text.length, fd.startOffset));
+    const e = Math.max(
+      s,
+      Math.min(text.length, typeof fd.endOffset === "number" ? Math.max(s + 1, fd.endOffset) : s + 1),
+    );
+    return Range.create(doc.positionAt(s), doc.positionAt(e));
+  }
+  if (typeof fd.line === "number") {
+    const startLine = Math.max(0, fd.line - 1);
+    const startChar = Math.max(0, (fd.column ?? 1) - 1);
+    const endLine = Math.max(startLine, (fd.endLine ?? fd.line) - 1);
+    const endChar = Math.max(startLine === endLine ? startChar + 1 : 0, (fd.endColumn ?? (fd.column ?? 1) + 1) - 1);
+    return Range.create(startLine, startChar, endLine, endChar);
+  }
+  return Range.create(0, 0, 0, 1);
+}
+
 /**
  * Runs zero-allocation fast static lints for Modelica and SysML v2 documents so
  * immediate diagnostics are published on keystroke before the async semantic pipeline completes.
  */
-export function collectFastStaticDiagnostics(
+export async function collectFastStaticDiagnostics(
   isModelica: boolean,
   langId: string,
   uri: string,
   text: string,
   cstRoot?: unknown,
-): Diagnostic[] {
+  textDocument?: TextDocument,
+): Promise<Diagnostic[]> {
   const fastStaticDiags: Diagnostic[] = [];
+  let cachedDoc: TextDocument | undefined = textDocument;
+  const getDoc = (): TextDocument => {
+    if (!cachedDoc) {
+      cachedDoc = TextDocument.create(uri, langId, 0, text);
+    }
+    return cachedDoc;
+  };
   const mapSev = (s: string): DiagnosticSeverity =>
     s === "error"
       ? DiagnosticSeverity.Error
@@ -616,17 +683,18 @@ export function collectFastStaticDiagnostics(
     for (const fd of runModelicaFastStaticLints(text, cstRoot as Parameters<typeof runModelicaFastStaticLints>[1])) {
       fastStaticDiags.push({
         severity: mapSev(fd.severity),
-        range: Range.create(0, 0, 0, 1),
+        range: resolveFastStaticRange(fd, text, getDoc),
         code: `M${fd.code}`,
         source: "modelscript-fast-static",
         message: fd.message,
       });
     }
   } else if (langId === "sysml2" || langId === "sysml" || /\.(sysml|kerml)($|\?|#)/i.test(uri)) {
+    const { runSysML2FastStaticLints } = await import("@modelscript/sysml2");
     for (const fd of runSysML2FastStaticLints(text)) {
       fastStaticDiags.push({
         severity: mapSev(fd.severity),
-        range: Range.create(0, 0, 0, 1),
+        range: resolveFastStaticRange(fd, text, getDoc),
         code: `S${fd.code}`,
         source: "modelscript-fast-static",
         message: fd.message,

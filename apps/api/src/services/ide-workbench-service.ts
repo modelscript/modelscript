@@ -798,6 +798,8 @@ export function resolveUserLanguageWasmPath(
     return { ok: false, status: 400, message: "Invalid language directory" };
   }
   const candidates = [
+    join(langDir, "parser.tables.bin"),
+    join(langDir, "dist", "parser.tables.bin"),
     join(langDir, "parser.wasm"),
     join(langDir, "dist", "parser.wasm"),
     join(langDir, `${langId}.wasm`),
@@ -1068,6 +1070,8 @@ export function resolveIdeServerDistFallbackAsset(
     }
     contentType = "application/wasm";
     candidates = [
+      resolve(repoRoot, "languages", langId, "dist", "parser.tables.bin"),
+      resolve(repoRoot, "languages", langId, "parser.tables.bin"),
       resolve(repoRoot, "languages", langId, "dist", "parser.wasm"),
       resolve(repoRoot, "languages", langId, "parser.wasm"),
     ];

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/dnp3
 
 **Maturity:** Alpha · **Extensions:** `.dnp3`, `.xml`, `.json` · **Docs:** [modelscript.org/languages/dnp3](https://modelscript.org/languages/dnp3)

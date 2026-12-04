@@ -93,6 +93,8 @@ export function getSysmlParser(): SysmlWasmParser | null {
   try {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
     const candidatePaths = [
+      path.resolve(currentDir, "../dist/parser.tables.bin"),
+      path.resolve(currentDir, "../../dist/parser.tables.bin"),
       path.resolve(currentDir, "../dist/parser.wasm"),
       path.resolve(currentDir, "../parser.wasm"),
       path.resolve(currentDir, "../.cache/parser.wasm"),

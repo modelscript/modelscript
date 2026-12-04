@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/ee` — ModelScript Enterprise Edition
 
 `@modelscript/ee` contains the proprietary enterprise control-plane, air-gapped compliance appliance, and commercial licensing modules for ModelScript, licensed under `LicenseRef-ModelScript-Enterprise` (see [LICENSE](./LICENSE)).

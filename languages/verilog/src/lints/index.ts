@@ -39,7 +39,23 @@ function getWidthOfTarget(expr: VerilogExpr, mod: VerilogModule): number | undef
     if (net || port) return 1;
     return undefined;
   }
-  if (expr.kind === "index") return 1;
+  if (expr.kind === "index") {
+    if (expr.target.kind === "identifier") {
+      const net = mod.nets.get(expr.target.name);
+      if (net?.arraySize) {
+        if (net.range) return Math.abs(net.range.msb - net.range.lsb) + 1;
+        if (net.kind === "integer") return 32;
+        return 1;
+      }
+      const port = mod.ports.get(expr.target.name) as
+        { range?: { msb: number; lsb: number }; arraySize?: unknown } | undefined;
+      if (port?.arraySize) {
+        if (port.range) return Math.abs(port.range.msb - port.range.lsb) + 1;
+        return 1;
+      }
+    }
+    return 1;
+  }
   if (expr.kind === "slice") {
     if (
       expr.msb.kind === "number" &&
@@ -76,7 +92,7 @@ function inferExprWidth(expr: VerilogExpr, mod: VerilogModule): number | undefin
     case "identifier":
       return getWidthOfTarget(expr, mod);
     case "index":
-      return 1;
+      return getWidthOfTarget(expr, mod);
     case "slice":
       return getWidthOfTarget(expr, mod);
     case "unary": {

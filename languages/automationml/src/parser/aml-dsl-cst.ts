@@ -28,7 +28,7 @@ import type {
 
 function getAmlDslParser(): ReturnType<typeof createWasmParserSync>["parser"] {
   return getOrLoadLanguageWasmParser("automationml-dsl", import.meta.url, (wasmPath) =>
-    createWasmParserSync(wasmPath.replace(/parser\.wasm$/, "aml-dsl-parser.wasm")),
+    createWasmParserSync(wasmPath.replace(/parser\.(?:wasm|tables\.bin)$/, "aml-dsl-parser.tables.bin")),
   );
 }
 

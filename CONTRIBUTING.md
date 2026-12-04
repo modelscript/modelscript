@@ -215,7 +215,7 @@ Every workspace package under `apps/`, `packages/`, `languages/`, and `ee/` is v
 - **One-Way Open-Core Boundary:** Open-core libraries (`packages/*`, `languages/*`) must never import from `@modelscript/ee` or `ee/*` (enforced via ESLint `no-restricted-imports`).
 - **Manifest Metadata:** Publishable open-core packages must declare `"license": "AGPL-3.0-or-later"`, a non-empty `"files"` whitelist, `"exports"` (or `"bin"` / `"main"`), and a `"modelscript"` maturity descriptor (`"tier": "beta" | "alpha" | "pre-alpha"`). The private `@modelscript/ee` workspace declares `"license": "LicenseRef-ModelScript-Enterprise"` and `"private": true`.
 - **No Private Dependencies:** Publishable packages must never depend on `"private": true` workspace packages in `"dependencies"`.
-- **Dockerfile & README Parity:** Every workspace `package.json` must have a matching `COPY` entry in the root [`Dockerfile`](./Dockerfile), a non-empty workspace `README.md` with the standard 2-line UTF-8 header, and a link in the root [`README.md`](./README.md).
+- **Dockerfile & README Parity:** Every workspace `package.json` must have a matching `COPY` entry in the root [`Dockerfile`](./Dockerfile), a non-empty workspace `README.md`, and a link in the root [`README.md`](./README.md).
 - **Type-Safety Ratchet:** Explicit `any` and `@ts-expect-error` counts in `src/` are governed by `pnpm run lint:types-ratchet` ([`config/type-safety-baseline.json`](./config/type-safety-baseline.json)) and must never increase.
 
 ---

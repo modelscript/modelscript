@@ -965,10 +965,14 @@ async function getModelicaContext(needsMsl = false): Promise<import("./context.j
       const { createWasmParser } = await import("../src-gen/bindings.js");
       const { Context } = await import("./context.js");
       const { initBltWasm } = await import("@modelscript/runtime");
-      const localWasmPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "parser.wasm");
-      const wasmPath = fs.existsSync(localWasmPath)
-        ? localWasmPath
-        : path.join(findRepoRoot(), "languages", "modelica", "dist", "parser.wasm");
+      const metaDir = path.dirname(fileURLToPath(import.meta.url));
+      const candidates = [
+        path.resolve(metaDir, "parser.tables.bin"),
+        path.join(findRepoRoot(), "languages", "modelica", "dist", "parser.tables.bin"),
+        path.resolve(metaDir, "parser.wasm"),
+        path.join(findRepoRoot(), "languages", "modelica", "dist", "parser.wasm"),
+      ];
+      const wasmPath = candidates.find((p) => fs.existsSync(p)) ?? candidates[1]!;
       const { parser } = await createWasmParser(wasmPath);
       Context.registerParser(".mo", parser as never);
       await initBltWasm();

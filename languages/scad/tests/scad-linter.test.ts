@@ -10,7 +10,8 @@ import { ScadEvaluator } from "../src/evaluator.js";
 import { lintScadCst } from "../src/linter.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const _tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(_tablesPath) ? _tablesPath : path.join(__dirname, "../dist/parser.wasm");
 
 describe("@modelscript/scad: lintScadCst semantic linter & narrow ranges", async () => {
   const wasmBytes = fs.readFileSync(wasmPath);

@@ -183,7 +183,8 @@ const industriesByLang = computed(() => {
   color: var(--vp-c-text-2);
 }
 .le-search:focus-within {
-  border-color: var(--vp-c-brand-1);
+  border-color: var(--ms-focus-border);
+  box-shadow: var(--ms-focus-ring);
 }
 .le-search input {
   flex: 1;

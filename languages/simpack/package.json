@@ -38,7 +38,8 @@
       "types": "./dist/src/projections/index.d.ts",
       "default": "./dist/src/projections/index.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"
@@ -56,7 +57,7 @@
   ],
   "scripts": {
     "asbuild:native": "asc assembly/kinematics.ts --target native",
-    "build": "node ../../scripts/build/build-language-parser.js && pnpm run build:wasm && node scripts/build-stdlib.js && tsc",
+    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:stdlib": "node scripts/build-stdlib.js --force",
     "build:wasm": "node scripts/build-wasm.js",

@@ -3691,7 +3691,7 @@ export interface ApiPaths {
       };
       responses: {
         200: {
-          token: string;
+          token?: string | undefined;
           user: {
             id: number;
             username: string;
@@ -4089,7 +4089,7 @@ export interface ApiPaths {
       };
       responses: {
         200: {
-          token: string;
+          token?: string | undefined;
           requires2FA: boolean;
         };
         400: unknown;
@@ -4138,6 +4138,8 @@ export interface ApiPaths {
       body: {
         oldPassword?: string | undefined;
         newPassword?: string | undefined;
+        totpCode?: string | undefined;
+        code?: string | undefined;
       };
       responses: {
         200: {
@@ -16579,6 +16581,7 @@ export interface ApiPaths {
   "/api/v1/setup/complete": {
     post: {
       body: {
+        setupToken?: string | undefined;
         profileTier?: string | undefined;
         admin?:
           | {
@@ -24216,6 +24219,18 @@ export interface ApiPaths {
       };
     };
   };
+  "/lsp/server/dist/{filename}": {
+    get: {
+      params: {
+        filename: string;
+      };
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
   "/metrics": {
     get: {
       responses: {
@@ -24764,6 +24779,18 @@ export interface ApiPaths {
   };
   "/sitemaps/posts.xml": {
     get: {
+      responses: {
+        200: unknown;
+        400: ApiSchemas["ApiError"];
+        401: ApiSchemas["ApiError"];
+      };
+    };
+  };
+  "/static/devextensions/server/dist/{filename}": {
+    get: {
+      params: {
+        filename: string;
+      };
       responses: {
         200: unknown;
         400: ApiSchemas["ApiError"];

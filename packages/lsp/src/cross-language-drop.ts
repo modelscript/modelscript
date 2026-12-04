@@ -7,11 +7,27 @@ import {
   parseIconCoordinateSystemFromSource,
   type IconCoordSys,
 } from "@modelscript/modelica/diagram";
-import { buildPscadComponentDropEdits } from "@modelscript/pscad";
+import type { buildPscadComponentDropEdits as BuildPscadDropEditsFn } from "@modelscript/pscad";
 import type { SymbolEntry, SymbolIndex } from "@modelscript/runtime";
-import { buildSimulinkComponentDropEdits } from "@modelscript/simulink";
-import { buildSpiceComponentDropEdits } from "@modelscript/spice";
+import type { buildSimulinkComponentDropEdits as BuildSimulinkDropEditsFn } from "@modelscript/simulink";
+import type { buildSpiceComponentDropEdits as BuildSpiceDropEditsFn } from "@modelscript/spice";
 import { TextEdit } from "vscode-languageserver";
+
+let registeredPscadDropBuilder: typeof BuildPscadDropEditsFn | null = null;
+let registeredSimulinkDropBuilder: typeof BuildSimulinkDropEditsFn | null = null;
+let registeredSpiceDropBuilder: typeof BuildSpiceDropEditsFn | null = null;
+
+export function registerPscadDropBuilder(fn: typeof BuildPscadDropEditsFn): void {
+  registeredPscadDropBuilder = fn;
+}
+
+export function registerSimulinkDropBuilder(fn: typeof BuildSimulinkDropEditsFn): void {
+  registeredSimulinkDropBuilder = fn;
+}
+
+export function registerSpiceDropBuilder(fn: typeof BuildSpiceDropEditsFn): void {
+  registeredSpiceDropBuilder = fn;
+}
 
 /**
  * Resolved metadata and code generation instructions when dropping a catalog,
@@ -828,8 +844,11 @@ export interface PscadForeignDropOptions {
  * Returns `null` when the drop targets a native PSCAD master or local user component.
  */
 export function computePscadComponentDropEdits(opts: PscadForeignDropOptions): TextEdit[] | null {
+  if (!registeredPscadDropBuilder) {
+    throw new Error("PSCAD drop builder not initialized; load @modelscript/pscad diagram backend first.");
+  }
   const info = resolveForeignDropInfo(opts.unifiedIndex, opts.rawClassName);
-  return buildPscadComponentDropEdits({
+  return registeredPscadDropBuilder({
     docText: opts.docText,
     info,
     x: opts.x,
@@ -863,8 +882,11 @@ export interface SimulinkDropOptions {
  * `SubSystem` `@twin` black-box stub preserving the foreign symbol's ports and parameters.
  */
 export function computeSimulinkComponentDropEdits(opts: SimulinkDropOptions): TextEdit[] {
+  if (!registeredSimulinkDropBuilder) {
+    throw new Error("Simulink drop builder not initialized; load @modelscript/simulink diagram backend first.");
+  }
   const info = resolveForeignDropInfo(opts.unifiedIndex, opts.rawClassName);
-  return buildSimulinkComponentDropEdits({
+  return registeredSimulinkDropBuilder({
     docText: opts.docText,
     info,
     x: opts.x,
@@ -891,8 +913,11 @@ export interface SpiceDropOptions {
  * inserted cleanly prior to `.END`, ensuring pin counts and passives pass SPICE linting.
  */
 export function computeSpiceComponentDropEdits(opts: SpiceDropOptions): TextEdit[] {
+  if (!registeredSpiceDropBuilder) {
+    throw new Error("SPICE drop builder not initialized; load @modelscript/spice diagram backend first.");
+  }
   const info = resolveForeignDropInfo(opts.unifiedIndex, opts.rawClassName);
-  return buildSpiceComponentDropEdits({
+  return registeredSpiceDropBuilder({
     docText: opts.docText,
     info,
     instanceName: opts.instanceName,

@@ -97,7 +97,9 @@ test("OWL2 UnifiedWorkspace: CST-first indexing emits exact spans and fieldRange
   const { createWasmParser } = await import("../src-gen/bindings.js");
 
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const wasmBytes = fs.readFileSync(path.join(__dirname, "../dist/parser.wasm"));
+  const tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+  const wasmPath = fs.existsSync(tablesPath) ? tablesPath : path.join(__dirname, "../dist/parser.wasm");
+  const wasmBytes = fs.readFileSync(wasmPath);
   const { parser } = await createWasmParser(wasmBytes);
 
   const tree = parser.parse(droneOntology);

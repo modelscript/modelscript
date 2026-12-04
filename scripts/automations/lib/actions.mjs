@@ -78,14 +78,87 @@ function computeArcControlPoint(startX, startY, endX, endY, arcOverride) {
 export class Choreographer {
   /**
    * @param {import("playwright").Page} page
-   * @param {{ defaultSteps?: number, log?: (msg: string) => void }} [options]
+   * @param {{ defaultSteps?: number, log?: (msg: string) => void, clock?: () => number }} [options]
    */
   constructor(page, options = {}) {
     this.page = page;
     this.defaultSteps = options.defaultSteps ?? DEFAULT_MOUSE_STEPS;
     this.log = options.log ?? ((msg) => console.log(`  [scene] ${msg}`));
+    this._createdAt = Date.now();
+    this.clock = options.clock ?? (() => Date.now() - this._createdAt);
+    /** @type {Array<Record<string, unknown>>} */
+    this.events = [];
     this.x = 960;
     this.y = 540;
+  }
+
+  /**
+   * Records a timestamped capture event for timeline assembly.
+   *
+   * @param {Record<string, unknown>} event
+   */
+  recordEvent(event) {
+    const tMs = typeof event.tMs === "number" ? event.tMs : Math.round(this.clock());
+    const entry = { ...event, tMs };
+    this.events.push(entry);
+    return entry;
+  }
+
+  /**
+   * Marks a named editorial scene beat in the timeline.
+   *
+   * @param {string} id
+   * @param {{
+   *   label?: string,
+   *   narration?: string,
+   *   callout?: { title?: string, subtitle?: string, position?: string } | string,
+   *   zoom?: { scale?: number, focus?: string | { x: number, y: number } },
+   * }} [meta]
+   */
+  scene(id, meta = {}) {
+    const label = meta.label ?? id;
+    this.recordEvent({
+      type: "scene",
+      id,
+      label,
+      narration: meta.narration,
+      callout: meta.callout,
+      zoom: meta.zoom,
+    });
+    this.log(`Scene [${id}]: ${label}`);
+  }
+
+  /**
+   * Wraps an asynchronous loading/waiting span so assembly can trim or speed-ramp it.
+   *
+   * @template T
+   * @param {string} label
+   * @param {() => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  async waitSpan(label, fn) {
+    const startMs = Math.round(this.clock());
+    try {
+      return await fn();
+    } finally {
+      const endMs = Math.round(this.clock());
+      this.events.push({
+        type: "wait",
+        label,
+        startMs,
+        endMs,
+        tMs: startMs,
+      });
+    }
+  }
+
+  /**
+   * Returns a shallow copy of all recorded choreography events.
+   *
+   * @returns {Array<Record<string, unknown>>}
+   */
+  getEvents() {
+    return [...this.events];
   }
 
   /**
@@ -210,10 +283,21 @@ export class Choreographer {
    * }} [options]
    */
   async clickLocator(locator, options = {}) {
-    const { x, y } = await this.moveToLocator(locator, options);
+    const { x, y, box } = await this.moveToLocator(locator, options);
     if (options.hoverPauseMs !== 0) {
       await this.pause(options.hoverPauseMs ?? 220);
     }
+    this.recordEvent({
+      type: "click",
+      x: Math.round(x),
+      y: Math.round(y),
+      box: {
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      },
+    });
     await this.page.mouse.down();
     await this.pause(110);
     await this.page.mouse.up();
@@ -238,6 +322,7 @@ export class Choreographer {
     const steps = Math.max(1, options.steps ?? this.defaultSteps);
     await this.moveTo(startX, startY, { steps });
     await this.pause(options.holdMs ?? 150);
+    const dragStartMs = Math.round(this.clock());
     await this.page.mouse.down();
     await this.pause(90);
 
@@ -278,6 +363,17 @@ export class Choreographer {
 
     await this.pause(110);
     await this.page.mouse.up();
+    const dragEndMs = Math.round(this.clock());
+    this.events.push({
+      type: "drag",
+      startMs: dragStartMs,
+      endMs: dragEndMs,
+      tMs: dragStartMs,
+      startX: Math.round(startX),
+      startY: Math.round(startY),
+      endX: Math.round(endX),
+      endY: Math.round(endY),
+    });
     this.x = endX;
     this.y = endY;
   }
@@ -326,7 +422,15 @@ export class Choreographer {
       (el, offset) => Math.max(0, Math.round(el.getBoundingClientRect().top + window.scrollY - offset)),
       topOffset,
     );
+    const startMs = Math.round(this.clock());
     await this.smoothScrollTo(targetY, options.durationMs ?? 1100);
+    const endMs = Math.round(this.clock());
+    this.events.push({
+      type: "scroll",
+      startMs,
+      endMs,
+      tMs: startMs,
+    });
   }
 
   /**

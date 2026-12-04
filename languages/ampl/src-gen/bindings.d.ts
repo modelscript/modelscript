@@ -1372,8 +1372,8 @@ export declare class LspWorkspaceManager {
   }[];
 }
 /**
- * Asynchronously loads a ModelScript language WebAssembly parser module from a URL,
- * local file path, or in-memory byte buffer and wraps it in a high-performance LspFacade and TreeSitterParser.
+ * Instantiates a WASM GLR parser asynchronously from either a standalone per-language `parser.wasm`
+ * OR a shared `modelscript-core.wasm` + per-language `.tables.bin` ("MSTB") blob.
  */
 export declare function createWasmParser(
   wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
@@ -1382,14 +1382,15 @@ export declare function createWasmParser(
     fieldNames?: Record<string, number> | undefined;
     lintMessages?: Record<string, any> | undefined;
     lintSeverities?: Record<string, number> | undefined;
+    tablesBlob?: string | Uint8Array | ArrayBuffer | undefined;
   },
 ): Promise<{
   facade: LspFacade;
   parser: TreeSitterParser;
 }>;
 /**
- * Synchronously instantiates a WebAssembly parser from a file path, Uint8Array buffer, or ArrayBuffer.
- * Useful for synchronous compiler pipelines and CLI transformations.
+ * Synchronously instantiates a WebAssembly parser from a standalone `parser.wasm`,
+ * a `.tables.bin` ("MSTB") path/buffer, or `modelscript-core.wasm` + `{ tablesBlob }`.
  */
 export declare function createWasmParserSync(
   wasmUrlOrBytes: string | Uint8Array | ArrayBuffer,
@@ -1398,6 +1399,7 @@ export declare function createWasmParserSync(
     fieldNames?: Record<string, number> | undefined;
     lintMessages?: Record<string, any> | undefined;
     lintSeverities?: Record<string, number> | undefined;
+    tablesBlob?: string | Uint8Array | ArrayBuffer | undefined;
   },
 ): {
   facade: LspFacade;
@@ -1460,14 +1462,19 @@ export declare const semanticLegend: { tokenTypes: string[]; tokenModifiers: str
 
 export declare enum SyntaxKind {
   ERROR = 0,
-  Document = 6,
-  DeckToken = 7,
-  START = 8,
-  _START = 8,
-  DeckNumber = 11,
-  DeckString = 12,
-  DeckIdentifier = 13,
-  DeckPunct = 14,
+  Document = 101,
+  DeckToken = 102,
+  AmplKeyword = 103,
+  AmplType = 104,
+  AmplBuiltin = 105,
+  START = 106,
+  _START = 106,
+  AmplComment = 109,
+  DeckNumber = 113,
+  DeckString = 114,
+  DeckIdentifier = 115,
+  DeckRange = 116,
+  DeckPunct = 117,
   EOF = 1023,
 }
 
@@ -1487,6 +1494,22 @@ export interface DeckTokenNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckToken;
 }
 export declare function isDeckToken(node: SyntaxNode | null | undefined): node is DeckTokenNode;
+export interface AmplKeywordNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AmplKeyword;
+}
+export declare function isAmplKeyword(node: SyntaxNode | null | undefined): node is AmplKeywordNode;
+export interface AmplTypeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AmplType;
+}
+export declare function isAmplType(node: SyntaxNode | null | undefined): node is AmplTypeNode;
+export interface AmplBuiltinNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AmplBuiltin;
+}
+export declare function isAmplBuiltin(node: SyntaxNode | null | undefined): node is AmplBuiltinNode;
+export interface AmplCommentNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.AmplComment;
+}
+export declare function isAmplComment(node: SyntaxNode | null | undefined): node is AmplCommentNode;
 export interface DeckNumberNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckNumber;
 }
@@ -1499,6 +1522,10 @@ export interface DeckIdentifierNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckIdentifier;
 }
 export declare function isDeckIdentifier(node: SyntaxNode | null | undefined): node is DeckIdentifierNode;
+export interface DeckRangeNode extends SyntaxNode {
+  readonly typeId: SyntaxKind.DeckRange;
+}
+export declare function isDeckRange(node: SyntaxNode | null | undefined): node is DeckRangeNode;
 export interface DeckPunctNode extends SyntaxNode {
   readonly typeId: SyntaxKind.DeckPunct;
 }
@@ -1516,6 +1543,26 @@ export declare namespace Cst {
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckTokenNode;
   };
+  export const AmplKeyword: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AmplKeywordNode;
+  };
+  export const AmplType: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AmplTypeNode;
+  };
+  export const AmplBuiltin: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AmplBuiltinNode;
+  };
+  export const AmplComment: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is AmplCommentNode;
+  };
   export const DeckNumber: {
     readonly typeId: number;
     readonly type: string;
@@ -1530,6 +1577,11 @@ export declare namespace Cst {
     readonly typeId: number;
     readonly type: string;
     is(node: SyntaxNode | null | undefined): node is DeckIdentifierNode;
+  };
+  export const DeckRange: {
+    readonly typeId: number;
+    readonly type: string;
+    is(node: SyntaxNode | null | undefined): node is DeckRangeNode;
   };
   export const DeckPunct: {
     readonly typeId: number;

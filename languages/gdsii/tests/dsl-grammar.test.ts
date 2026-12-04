@@ -34,7 +34,8 @@ describe("GDSII @modelscript/dsl Grammar & WASM Parser", () => {
   });
 
   it("builds dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts", () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsJs = path.join(pkgRoot, "src-gen", "bindings.js");
     const bindingsDts = path.join(pkgRoot, "src-gen", "bindings.d.ts");
 
@@ -45,7 +46,8 @@ describe("GDSII @modelscript/dsl Grammar & WASM Parser", () => {
   });
 
   it("parses the landing-page GDSII snippet and comments with zero syntax errors", async () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const { createWasmParserSync } = await import("../src-gen/bindings.js");
     const { parser } = createWasmParserSync(wasmPath);
 

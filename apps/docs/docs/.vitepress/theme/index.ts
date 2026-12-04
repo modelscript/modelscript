@@ -42,6 +42,10 @@ export default {
       "LanguageExample",
       defineAsyncComponent(() => import("./components/LanguageExample.vue")),
     );
+    app.component(
+      "BlogLiveEditor",
+      defineAsyncComponent(() => import("./components/BlogLiveEditor.vue")),
+    );
     if (__FEATURE_FLAG_BENCHMARKS__) {
       app.component(
         "LanguageBenchmarks",

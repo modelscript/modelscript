@@ -135,7 +135,7 @@ function openSearch(): void {
 }
 .nf-btn:focus-visible,
 .nf-card:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
+  outline: 2px solid var(--ms-focus-border);
   outline-offset: 2px;
 }
 .nf-btn-primary {

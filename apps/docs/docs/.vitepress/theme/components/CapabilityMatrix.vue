@@ -5,6 +5,7 @@ import { INDUSTRIES } from "../data/industries";
 import { PLATFORM_GROUPS } from "../data/languages";
 import languagesData from "../data/languages.generated.json";
 import MsIcon from "./MsIcon.vue";
+import MsSelect from "./MsSelect.vue";
 
 interface LanguageManifest {
   slug: string;
@@ -144,18 +145,18 @@ const filteredLanguages = computed(() => {
           >
             {{ opt.label }}
           </button>
-          <select
+          <MsSelect
             v-if="industryOptions.length"
             v-model="selectedIndustryFilter"
-            class="industry-select"
-            :class="{ active: selectedFilter.startsWith('industry:') }"
+            :options="[
+              { value: '', label: 'Filter by Industry (12)…' },
+              ...industryOptions.map((ind) => ({ value: ind.id, label: ind.label })),
+            ]"
+            size="sm"
+            :active="selectedFilter.startsWith('industry:')"
             aria-label="Filter by industry"
-          >
-            <option value="">Filter by Industry (12)…</option>
-            <option v-for="ind in industryOptions" :key="ind.id" :value="ind.id">
-              {{ ind.label }}
-            </option>
-          </select>
+            style="width: auto; min-width: 175px"
+          />
         </div>
 
         <!-- Maturity Tier Toggles -->
@@ -446,7 +447,8 @@ const filteredLanguages = computed(() => {
 .industry-select:hover,
 .industry-select:focus {
   color: var(--vp-c-text-1);
-  border-color: var(--vp-c-brand-1);
+  border-color: var(--ms-focus-border);
+  box-shadow: var(--ms-focus-ring);
 }
 
 .industry-select.active {

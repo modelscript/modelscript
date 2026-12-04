@@ -2,6 +2,20 @@
 
 import crypto from "node:crypto";
 import fs from "node:fs";
+import {
+  detectPrivateKeyAlgorithm,
+  detectPublicKeyAlgorithm,
+  generateHybridSigningKeyPair,
+  generateSigningKeyPair,
+  isQuantumSafeAlgorithm,
+  signBytes,
+  signHybridBytes,
+  verifyBytes,
+  type HybridSigningAlgorithm,
+  type HybridSigningKeyPairPem,
+  type SigningAlgorithm,
+  type SingleSigningAlgorithm,
+} from "../crypto/pqc-signing.js";
 
 export type EnterpriseTier = "appliance" | "commercial-sdk" | "cloud-enterprise";
 
@@ -31,8 +45,10 @@ export const ALL_ENTERPRISE_FEATURES: readonly EnterpriseFeature[] = [
 ] as const;
 
 export interface EnterpriseLicenseClaims {
-  /** License token format version */
-  v: 1;
+  /** License token format version (1 = Ed25519 legacy, 2 = crypto-agile / PQC / hybrid) */
+  v: 1 | 2;
+  /** Signing algorithm identifier for v2 tokens */
+  alg?: SigningAlgorithm | undefined;
   /** Unique license identifier */
   jti: string;
   /** Customer organization slug or ID */
@@ -55,6 +71,8 @@ export interface LicenseVerificationResult {
   valid: boolean;
   mode: "licensed" | "dev-evaluation" | "unlicensed" | "expired" | "invalid";
   claims?: EnterpriseLicenseClaims | undefined;
+  algorithm?: SigningAlgorithm | undefined;
+  quantumSafe?: boolean | undefined;
   reason?: string | undefined;
 }
 
@@ -107,26 +125,36 @@ export const DEFAULT_ENTERPRISE_PUBLIC_KEY_PEM = PRODUCTION_ENTERPRISE_PUBLIC_KE
 export const REVOKED_LICENSE_JTIS: ReadonlySet<string> = new Set(["lic_c78c809d5618433c"]);
 
 /**
- * Generates a fresh random Ed25519 keypair in PEM format for signing enterprise license tokens.
+ * Generates a fresh random keypair in PEM format for signing enterprise license tokens.
+ * Defaults to Ed25519 for backward compatibility; pass `"ml-dsa-65"` or `"ml-dsa-87"` for post-quantum keys.
  */
-export function generateLicenseKeyPair(): Ed25519KeyPairPem {
-  const { publicKey, privateKey } = crypto.generateKeyPairSync("ed25519");
-  return {
-    publicKeyPem: publicKey.export({ format: "pem", type: "spki" }).toString(),
-    privateKeyPem: privateKey.export({ format: "pem", type: "pkcs8" }).toString(),
-  };
+export function generateLicenseKeyPair(algorithm: SingleSigningAlgorithm = "ed25519"): Ed25519KeyPairPem {
+  const { publicKeyPem, privateKeyPem } = generateSigningKeyPair(algorithm);
+  return { publicKeyPem, privateKeyPem };
 }
 
 /**
- * Signs an EnterpriseLicenseClaims payload using an Ed25519 private key,
- * producing an offline-verifiable `msx_lic_<payloadB64Url>.<sigB64Url>` token.
+ * Generates a paired Ed25519 + ML-DSA hybrid keypair for post-quantum enterprise license signing.
+ */
+export function generateHybridLicenseKeyPair(
+  algorithm: HybridSigningAlgorithm = "ed25519+ml-dsa-65",
+): HybridSigningKeyPairPem {
+  return generateHybridSigningKeyPair(algorithm);
+}
+
+/**
+ * Signs an EnterpriseLicenseClaims payload using Ed25519, ML-DSA, or a hybrid Ed25519+ML-DSA pair,
+ * producing an offline-verifiable `msx_lic_<payloadB64Url>.<sigB64Url>[.<pqcSigB64Url>]` token.
  */
 export function signEnterpriseLicense(
-  claims: Omit<EnterpriseLicenseClaims, "v" | "jti" | "iat"> & {
+  claims: Omit<EnterpriseLicenseClaims, "v" | "alg" | "jti" | "iat"> & {
     jti?: string | undefined;
     iat?: number | undefined;
   },
   privateKeyPem?: string,
+  options?: {
+    pqcPrivateKeyPem?: string | undefined;
+  },
 ): string {
   const isTestEnv = process.env["NODE_ENV"] === "test";
   const resolvedPrivateKey = privateKeyPem || process.env["MSX_LICENSE_PRIVATE_KEY"];
@@ -134,10 +162,10 @@ export function signEnterpriseLicense(
     throw new Error("Explicit privateKeyPem or MSX_LICENSE_PRIVATE_KEY is required when NODE_ENV is not 'test'.");
   }
   const signingKeyPem = resolvedPrivateKey || DEFAULT_KEYPAIR.privateKeyPem;
+  const pqcPrivateKeyPem = options?.pqcPrivateKeyPem || process.env["MSX_LICENSE_PQC_PRIVATE_KEY"];
 
   const nowSec = Math.floor(Date.now() / 1000);
-  const fullClaims: EnterpriseLicenseClaims = {
-    v: 1,
+  const baseClaims = {
     jti: claims.jti ?? `lic_${crypto.randomBytes(8).toString("hex")}`,
     sub: claims.sub,
     org: claims.org,
@@ -148,6 +176,45 @@ export function signEnterpriseLicense(
     exp: claims.exp,
   };
 
+  if (pqcPrivateKeyPem) {
+    const classicalAlg = detectPrivateKeyAlgorithm(signingKeyPem);
+    if (classicalAlg !== "ed25519") {
+      throw new Error(`Hybrid license signing requires an Ed25519 classical key, got '${classicalAlg}'.`);
+    }
+    const pqcAlg = detectPrivateKeyAlgorithm(pqcPrivateKeyPem);
+    if (pqcAlg !== "ml-dsa-65" && pqcAlg !== "ml-dsa-87") {
+      throw new Error(`Hybrid license signing requires an ml-dsa-65 or ml-dsa-87 PQC key, got '${pqcAlg}'.`);
+    }
+    const hybridAlg: HybridSigningAlgorithm = pqcAlg === "ml-dsa-87" ? "ed25519+ml-dsa-87" : "ed25519+ml-dsa-65";
+    const fullClaims: EnterpriseLicenseClaims = {
+      v: 2,
+      alg: hybridAlg,
+      ...baseClaims,
+    };
+    const payloadB64 = Buffer.from(JSON.stringify(fullClaims), "utf-8").toString("base64url");
+    const { classicalSignature, pqcSignature } = signHybridBytes(Buffer.from(payloadB64, "utf-8"), {
+      classicalPrivateKeyPem: signingKeyPem,
+      pqcPrivateKeyPem,
+    });
+    return `msx_lic_${payloadB64}.${classicalSignature.toString("base64url")}.${pqcSignature.toString("base64url")}`;
+  }
+
+  const detectedAlg = detectPrivateKeyAlgorithm(signingKeyPem);
+  if (detectedAlg === "ml-dsa-44" || detectedAlg === "ml-dsa-65" || detectedAlg === "ml-dsa-87") {
+    const fullClaims: EnterpriseLicenseClaims = {
+      v: 2,
+      alg: detectedAlg,
+      ...baseClaims,
+    };
+    const payloadB64 = Buffer.from(JSON.stringify(fullClaims), "utf-8").toString("base64url");
+    const sigBytes = signBytes(Buffer.from(payloadB64, "utf-8"), signingKeyPem);
+    return `msx_lic_${payloadB64}.${sigBytes.toString("base64url")}`;
+  }
+
+  const fullClaims: EnterpriseLicenseClaims = {
+    v: 1,
+    ...baseClaims,
+  };
   const payloadBytes = Buffer.from(JSON.stringify(fullClaims), "utf-8");
   const payloadB64 = payloadBytes.toString("base64url");
   const signatureBytes = crypto.sign(null, Buffer.from(payloadB64, "utf-8"), signingKeyPem);
@@ -157,13 +224,15 @@ export function signEnterpriseLicense(
 }
 
 /**
- * Verifies an offline `msx_lic_<payload>.<sig>` token against an Ed25519 public key.
+ * Verifies an offline `msx_lic_<payload>.<sig>[.<pqcSig>]` token against Ed25519 and/or ML-DSA public keys.
  * Zero network calls are performed, making this suitable for NERC CIP / FERC CEII air-gapped deployments.
  */
 export function verifyEnterpriseLicense(
   token: string,
   options?: {
     publicKeyPem?: string | undefined;
+    pqcPublicKeyPem?: string | undefined;
+    requireQuantumSafe?: boolean | undefined;
     nowSeconds?: number | undefined;
     lastKnownTimestampSeconds?: number | undefined;
   },
@@ -178,8 +247,14 @@ export function verifyEnterpriseLicense(
   }
 
   const body = trimmed.slice("msx_lic_".length);
-  const dotIdx = body.indexOf(".");
-  if (dotIdx <= 0 || dotIdx === body.length - 1 || body.indexOf(".", dotIdx + 1) !== -1) {
+  const parts = body.split(".");
+  const [payloadB64, sigOrClassicalB64, pqcSigB64] = parts;
+  if (
+    (parts.length !== 2 && parts.length !== 3) ||
+    !payloadB64 ||
+    !sigOrClassicalB64 ||
+    (parts.length === 3 && !pqcSigB64)
+  ) {
     return {
       valid: false,
       mode: "invalid",
@@ -188,9 +263,8 @@ export function verifyEnterpriseLicense(
   }
 
   const explicitKey = options?.publicKeyPem || process.env["MSX_LICENSE_PUBLIC_KEY"];
+  const explicitPqcKey = options?.pqcPublicKeyPem || process.env["MSX_LICENSE_PQC_PUBLIC_KEY"];
 
-  const payloadB64 = body.slice(0, dotIdx);
-  const sigB64 = body.slice(dotIdx + 1);
   const candidatePublicKeys = explicitKey
     ? [explicitKey]
     : process.env["NODE_ENV"] === "test"
@@ -198,22 +272,12 @@ export function verifyEnterpriseLicense(
       : [PRODUCTION_ENTERPRISE_PUBLIC_KEY_PEM];
 
   try {
-    const signatureBytes = Buffer.from(sigB64, "base64url");
     const payloadBuffer = Buffer.from(payloadB64, "utf-8");
-    const isSigValid = candidatePublicKeys.some((pubKey) => crypto.verify(null, payloadBuffer, pubKey, signatureBytes));
-    if (!isSigValid) {
-      return {
-        valid: false,
-        mode: "invalid",
-        reason: "Cryptographic Ed25519 signature verification failed.",
-      };
-    }
-
     const decodedJson = Buffer.from(payloadB64, "base64url").toString("utf-8");
     const parsed = JSON.parse(decodedJson) as Partial<EnterpriseLicenseClaims>;
 
     if (
-      parsed.v !== 1 ||
+      (parsed.v !== 1 && parsed.v !== 2) ||
       typeof parsed.sub !== "string" ||
       typeof parsed.org !== "string" ||
       typeof parsed.tier !== "string" ||
@@ -229,8 +293,101 @@ export function verifyEnterpriseLicense(
       };
     }
 
+    let effectiveAlg: SigningAlgorithm;
+
+    if (parts.length === 2) {
+      const sigBytes = Buffer.from(sigOrClassicalB64, "base64url");
+      let matchedAlg: SingleSigningAlgorithm | null = null;
+      for (const pubKey of candidatePublicKeys) {
+        if (verifyBytes(payloadBuffer, pubKey, sigBytes)) {
+          const detected = detectPublicKeyAlgorithm(pubKey);
+          if (detected !== "unknown") {
+            matchedAlg = detected;
+            break;
+          }
+        }
+      }
+      if (!matchedAlg) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason:
+            parsed.v === 1
+              ? "Cryptographic Ed25519 signature verification failed."
+              : "Cryptographic signature verification failed.",
+        };
+      }
+      if (parsed.v === 1) {
+        if (matchedAlg !== "ed25519" || (parsed.alg !== undefined && parsed.alg !== "ed25519")) {
+          return {
+            valid: false,
+            mode: "invalid",
+            reason: "License v1 tokens require an Ed25519 key and algorithm.",
+          };
+        }
+      } else if (parsed.alg !== undefined && parsed.alg !== matchedAlg) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason: `License algorithm mismatch: payload declares '${parsed.alg}' but verified with '${matchedAlg}'.`,
+        };
+      }
+      effectiveAlg = parsed.alg ?? matchedAlg;
+    } else {
+      if (parsed.v !== 2 || (parsed.alg !== "ed25519+ml-dsa-65" && parsed.alg !== "ed25519+ml-dsa-87")) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason: "Hybrid license tokens must declare v=2 and a valid hybrid algorithm.",
+        };
+      }
+      if (!explicitPqcKey) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason:
+            "Hybrid license verification requires a PQC public key (pqcPublicKeyPem or MSX_LICENSE_PQC_PUBLIC_KEY).",
+        };
+      }
+      const expectedPqcAlg: SingleSigningAlgorithm = parsed.alg === "ed25519+ml-dsa-87" ? "ml-dsa-87" : "ml-dsa-65";
+      const detectedPqcAlg = detectPublicKeyAlgorithm(explicitPqcKey);
+      if (detectedPqcAlg !== expectedPqcAlg) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason: `Hybrid PQC key algorithm mismatch: expected '${expectedPqcAlg}', got '${detectedPqcAlg}'.`,
+        };
+      }
+
+      const classicalSigBytes = Buffer.from(sigOrClassicalB64, "base64url");
+      const pqcSigBytes = Buffer.from(pqcSigB64 ?? "", "base64url");
+
+      const classicalOk = candidatePublicKeys.some(
+        (pubKey) =>
+          detectPublicKeyAlgorithm(pubKey) === "ed25519" && verifyBytes(payloadBuffer, pubKey, classicalSigBytes),
+      );
+      if (!classicalOk) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason: "Hybrid license classical Ed25519 signature verification failed.",
+        };
+      }
+      const pqcOk = verifyBytes(payloadBuffer, explicitPqcKey, pqcSigBytes);
+      if (!pqcOk) {
+        return {
+          valid: false,
+          mode: "invalid",
+          reason: `Hybrid license post-quantum ${expectedPqcAlg} signature verification failed.`,
+        };
+      }
+      effectiveAlg = parsed.alg;
+    }
+
+    const quantumSafe = isQuantumSafeAlgorithm(effectiveAlg);
     const claims: EnterpriseLicenseClaims = {
-      v: 1,
+      v: parsed.v,
+      ...(parsed.alg !== undefined ? { alg: parsed.alg } : {}),
       jti: typeof parsed.jti === "string" ? parsed.jti : "lic_unknown",
       sub: parsed.sub,
       org: parsed.org,
@@ -241,11 +398,24 @@ export function verifyEnterpriseLicense(
       exp: parsed.exp,
     };
 
+    if (options?.requireQuantumSafe && !quantumSafe) {
+      return {
+        valid: false,
+        mode: "invalid",
+        claims,
+        algorithm: effectiveAlg,
+        quantumSafe: false,
+        reason: "Post-quantum signature algorithm is required.",
+      };
+    }
+
     if (REVOKED_LICENSE_JTIS.has(claims.jti)) {
       return {
         valid: false,
         mode: "invalid",
         claims,
+        algorithm: effectiveAlg,
+        quantumSafe,
         reason: `Enterprise license '${claims.jti}' has been revoked.`,
       };
     }
@@ -258,6 +428,8 @@ export function verifyEnterpriseLicense(
         valid: false,
         mode: "invalid",
         claims,
+        algorithm: effectiveAlg,
+        quantumSafe,
         reason: `System clock tampering detected: current time (${new Date(nowSec * 1000).toISOString()}) is earlier than license issuance time (${new Date(claims.iat * 1000).toISOString()}).`,
       };
     }
@@ -267,6 +439,8 @@ export function verifyEnterpriseLicense(
         valid: false,
         mode: "invalid",
         claims,
+        algorithm: effectiveAlg,
+        quantumSafe,
         reason: `System clock rollback detected: current time (${new Date(nowSec * 1000).toISOString()}) is earlier than recorded system operations (${new Date(options.lastKnownTimestampSeconds * 1000).toISOString()}).`,
       };
     }
@@ -276,6 +450,8 @@ export function verifyEnterpriseLicense(
         valid: false,
         mode: "expired",
         claims,
+        algorithm: effectiveAlg,
+        quantumSafe,
         reason: `Enterprise license expired at ${new Date(claims.exp * 1000).toISOString()}.`,
       };
     }
@@ -284,6 +460,8 @@ export function verifyEnterpriseLicense(
       valid: true,
       mode: "licensed",
       claims,
+      algorithm: effectiveAlg,
+      quantumSafe,
     };
   } catch (err) {
     return {

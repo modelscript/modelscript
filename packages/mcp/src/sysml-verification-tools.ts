@@ -39,11 +39,11 @@ async function getSysmlWasmBundle(): Promise<DslWasmParserBundle> {
   const req = createRequire(import.meta.url);
   let wasmPath: string;
   try {
-    wasmPath = req.resolve("@modelscript/sysml2/parser.wasm");
+    wasmPath = req.resolve("@modelscript/sysml2/parser.tables.bin");
   } catch {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
-    const fallbackPath = path.resolve(currentDir, "../../languages/sysml2/dist/parser.wasm");
-    const candidates = [fallbackPath, path.resolve(currentDir, "../../../languages/sysml2/dist/parser.wasm")];
+    const fallbackPath = path.resolve(currentDir, "../../languages/sysml2/dist/parser.tables.bin");
+    const candidates = [fallbackPath, path.resolve(currentDir, "../../../languages/sysml2/dist/parser.tables.bin")];
     wasmPath = candidates.find((p) => fs.existsSync(p)) ?? fallbackPath;
   }
   cachedSysmlWasmBundle = await createWasmParser(wasmPath);

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/gensys
 
 **Maturity:** Beta · **Extensions:** `.calc`, `.run`, `.sub`, `.geom`, `.trax`, `.wheel` · **Docs:** [modelscript.org/languages/gensys](https://modelscript.org/languages/gensys)

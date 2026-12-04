@@ -275,11 +275,9 @@ export function compileTGGRules(
   // Evaluate and infer languages for all rules
   const evaluatedRules = allRules.map((rule, rIdx) => {
     const evaluatedSource = (typeof rule.source === "function" ? rule.source($proxy, vProxy) : rule.source) as
-      | { nodeType?: string; bindings?: Record<string, unknown> }
-      | undefined;
+      { nodeType?: string; bindings?: Record<string, unknown> } | undefined;
     const evaluatedTarget = (typeof rule.target === "function" ? rule.target($proxy, vProxy) : rule.target) as
-      | { nodeType?: string; bindings?: Record<string, unknown> }
-      | undefined;
+      { nodeType?: string; bindings?: Record<string, unknown> } | undefined;
     const constraints: TGGConstraint[] = typeof rule.where === "function" ? rule.where(vProxy) : rule.where || [];
     const { sourceLang, targetLang } = inferRuleLanguages(rule, evaluatedSource, evaluatedTarget, constraints);
     const sourceNodeType = evaluatedSource?.nodeType || "UnknownNode";
@@ -1750,4 +1748,595 @@ export function planTGGRules(
   } = {},
 ): CompiledTGGPlan {
   return compileTGGRules(config, options).plan!;
+}
+
+/**
+ * Compact binary TGG bytecode artifact consumed by `tgg_bytecode_vm.ts` inside `modelscript-core.wasm`.
+ */
+export interface CompiledTGGBytecode {
+  ruleCount: number;
+  bytes: Uint8Array;
+}
+
+const TGG_OP_GUARD_SRC_U32 = 1;
+const TGG_OP_GUARD_SRC_F64 = 2;
+const TGG_OP_GUARD_TGT_U32 = 3;
+const TGG_OP_GUARD_TGT_F64 = 4;
+const TGG_OP_NAC_SRC_CHILD = 5;
+const TGG_OP_COPY_BIND_U32 = 6;
+const TGG_OP_COPY_BIND_F64 = 7;
+const TGG_OP_SET_SRC_CONST_U32 = 8;
+const TGG_OP_SET_SRC_CONST_F64 = 9;
+const TGG_OP_SET_TGT_CONST_U32 = 10;
+const TGG_OP_SET_TGT_CONST_F64 = 11;
+const TGG_OP_EQ_U32 = 12;
+const TGG_OP_EQ_F64 = 13;
+const TGG_OP_DEFAULT_TGT_U32 = 14;
+const TGG_OP_DEFAULT_TGT_F64 = 15;
+const TGG_OP_TYPE_MAP_ENTRY = 16;
+const TGG_OP_FORMAT_URI = 17;
+const TGG_OP_MAP_LIST = 18;
+const TGG_OP_COMPUTE = 19;
+const TGG_OP_PATH_HOP = 20;
+const TGG_OP_PATH_FINISH = 21;
+const TGG_OP_FOREACH_CHILD = 22;
+const TGG_OP_FOREACH_EQ = 23;
+const TGG_OP_INVERTIBLE_AFFINE = 24;
+const TGG_OP_INVERTIBLE_OFFSET = 25;
+const TGG_OP_INVERTIBLE_PREFIX = 26;
+const TGG_OP_COMPLEMENT_FIELD = 27;
+
+/**
+ * Serializes a compiled TGG transformation plan into a 4/8-byte aligned bytecode image
+ * executable directly by `tgg_bytecode_vm.ts` without per-language AssemblyScript codegen.
+ */
+export function serializeTGGPlanToBytecode(plan: CompiledTGGPlan): CompiledTGGBytecode {
+  const rules = plan.rules;
+  const ruleCount = rules.length;
+  const typeMaps = plan.typeMaps || {};
+
+  // Build UTF-8 string pool for URI prefixes ([len:u32, utf8..., zero pad to 4B])
+  const stringPoolChunks: Uint8Array[] = [];
+  const stringPoolOffsets = new Map<string, number>();
+  let stringPoolLen = 0;
+  const internPoolStr = (s: string): number => {
+    if (!s) return 0xffffffff;
+    const existing = stringPoolOffsets.get(s);
+    if (existing !== undefined) return existing;
+    const utf8 = new TextEncoder().encode(s);
+    const alignedPayload = (utf8.length + 3) & ~3;
+    const entry = new Uint8Array(4 + alignedPayload);
+    new DataView(entry.buffer).setUint32(0, utf8.length, true);
+    entry.set(utf8, 4);
+    const off = stringPoolLen;
+    stringPoolOffsets.set(s, off);
+    stringPoolChunks.push(entry);
+    stringPoolLen += entry.length;
+    return off;
+  };
+
+  interface EncodedOp {
+    op: number;
+    a: number;
+    b: number;
+    c: number;
+    f64Val?: number;
+    u32Val?: number;
+  }
+
+  const ruleNameToIdx = new Map<string, number>();
+  for (let i = 0; i < rules.length; i++) {
+    ruleNameToIdx.set(rules[i]!.ruleName, i);
+  }
+
+  // Sort rule indices by descending priority for dispatch
+  const priorityOrder = rules
+    .map((r, idx) => ({ idx, priority: r.rule.priority ?? 0 }))
+    .sort((a, b) => b.priority - a.priority)
+    .map((x) => x.idx);
+
+  const ops: EncodedOp[] = [];
+  const ruleRecords: Array<{
+    ruleId: number;
+    srcHash16: number;
+    tgtHash16: number;
+    ctxSrcHash16: number;
+    ctxTgtHash16: number;
+    srcLangHash16: number;
+    tgtLangHash16: number;
+    strategyCode: number;
+    physMin: number;
+    physMax: number;
+    recSrcPropHash: number;
+    recTgtPropHash: number;
+    flags: number;
+    opByteOffset: number;
+    opCount: number;
+  }> = [];
+
+  // Reused helper for affine extraction of simple single-variable expressions `a*x + b`
+  const extractAffine = (exprStr: string): { scale: number; offset: number } => {
+    let s = String(exprStr || "").trim();
+    const eqIdx = s.indexOf("==");
+    if (eqIdx !== -1) s = s.slice(eqIdx + 2).trim();
+    else {
+      const aIdx = s.indexOf("=");
+      if (aIdx !== -1) s = s.slice(aIdx + 1).trim();
+    }
+    const clean = s.replace(/v\(["']?[a-zA-Z_]\w*["']?\)|__var_[a-zA-Z_]\w*|[a-zA-Z_]\w*/g, "X");
+    const evalExpr = (expr: string, xVal: number): number => {
+      let pos = 0;
+      const skipWs = () => {
+        while (pos < expr.length && /\s/.test(expr[pos]!)) pos++;
+      };
+      const parseAddSub = (): number => {
+        let left = parseMulDiv();
+        while (true) {
+          skipWs();
+          const ch = expr[pos];
+          if (ch === "+") {
+            pos++;
+            left += parseMulDiv();
+          } else if (ch === "-") {
+            pos++;
+            left -= parseMulDiv();
+          } else {
+            break;
+          }
+        }
+        return left;
+      };
+      const parseMulDiv = (): number => {
+        let left = parseUnary();
+        while (true) {
+          skipWs();
+          const ch = expr[pos];
+          if (ch === "*") {
+            pos++;
+            left *= parseUnary();
+          } else if (ch === "/") {
+            pos++;
+            left /= parseUnary();
+          } else {
+            break;
+          }
+        }
+        return left;
+      };
+      const parseUnary = (): number => {
+        skipWs();
+        const ch = expr[pos];
+        if (ch === "+") {
+          pos++;
+          return parseUnary();
+        }
+        if (ch === "-") {
+          pos++;
+          return -parseUnary();
+        }
+        return parsePrimary();
+      };
+      const parsePrimary = (): number => {
+        skipWs();
+        const ch = expr[pos];
+        if (ch === "(") {
+          pos++;
+          const val = parseAddSub();
+          skipWs();
+          if (expr[pos] !== ")") return Number.NaN;
+          pos++;
+          return val;
+        }
+        if (ch === "X") {
+          pos++;
+          return xVal;
+        }
+        const match = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(expr.slice(pos));
+        if (!match) return Number.NaN;
+        pos += match[0].length;
+        return Number(match[0]);
+      };
+      const result = parseAddSub();
+      skipWs();
+      return pos === expr.length ? result : Number.NaN;
+    };
+    const y0 = evalExpr(clean, 0);
+    const y1 = evalExpr(clean, 1);
+    const y2 = evalExpr(clean, 2);
+    if (Number.isFinite(y0) && Number.isFinite(y1) && Number.isFinite(y2)) {
+      const slope1 = y1 - y0;
+      const slope2 = y2 - y1;
+      if (Math.abs(slope1 - slope2) <= 1e-9 * (1 + Math.abs(slope1))) {
+        return { scale: slope1, offset: y0 };
+      }
+    }
+    return { scale: 1, offset: 0 };
+  };
+
+  for (let idx = 0; idx < rules.length; idx++) {
+    const rp = rules[idx]!;
+    const srcB = rp.sourceBindings || {};
+    const tgtB = rp.targetBindings || {};
+    const constraints = rp.constraints || [];
+
+    const numericVars = new Set<string>();
+    const numericProps = new Set<string>();
+    for (const [k, v] of Object.entries(srcB)) {
+      if (typeof v === "number") numericProps.add(k);
+    }
+    for (const [k, v] of Object.entries(tgtB)) {
+      if (typeof v === "number") numericProps.add(k);
+    }
+    for (const c of constraints) {
+      if (c.kind === "reconcile" || c.kind === "reconcilePhysics" || c.kind === "invertible" || c.kind === "compute") {
+        for (const arg of c.args) {
+          if (typeof arg === "string" && arg.startsWith("__var_")) {
+            numericVars.add(arg);
+            numericProps.add(stripVarPrefix(arg));
+          }
+        }
+      }
+    }
+    for (const [k, v] of Object.entries(srcB)) {
+      if (typeof v === "string" && numericVars.has(v)) numericProps.add(k);
+    }
+    for (const [k, v] of Object.entries(tgtB)) {
+      if (typeof v === "string" && numericVars.has(v)) numericProps.add(k);
+    }
+
+    const opStartIdx = ops.length;
+
+    // 1. Source literal guards
+    for (const [srcProp, srcVal] of Object.entries(srcB)) {
+      const h = getDJB2Hash(srcProp) >>> 0;
+      if (typeof srcVal === "string" && !srcVal.startsWith("__var_")) {
+        ops.push({ op: TGG_OP_GUARD_SRC_U32, a: h, b: getDJB2Hash(srcVal) >>> 0, c: 0 });
+      } else if (typeof srcVal === "number") {
+        ops.push({ op: TGG_OP_GUARD_SRC_F64, a: h, b: 0, c: 0, f64Val: srcVal });
+      } else if (typeof srcVal === "boolean") {
+        ops.push({ op: TGG_OP_GUARD_SRC_U32, a: h, b: srcVal ? 1 : 0, c: 0 });
+      }
+    }
+
+    // 2. Target literal guards
+    for (const [tgtProp, tgtVal] of Object.entries(tgtB)) {
+      const h = getDJB2Hash(tgtProp) >>> 0;
+      if (typeof tgtVal === "string" && !tgtVal.startsWith("__var_")) {
+        ops.push({ op: TGG_OP_GUARD_TGT_U32, a: h, b: getDJB2Hash(tgtVal) >>> 0, c: 0 });
+      } else if (typeof tgtVal === "number") {
+        ops.push({ op: TGG_OP_GUARD_TGT_F64, a: h, b: 0, c: 0, f64Val: tgtVal });
+      } else if (typeof tgtVal === "boolean") {
+        ops.push({ op: TGG_OP_GUARD_TGT_U32, a: h, b: tgtVal ? 1 : 0, c: 0 });
+      }
+    }
+
+    // 3. NAC constraints (`not`)
+    for (const c of constraints) {
+      if (c.kind === "not") {
+        const [forbiddenPattern] = c.args;
+        const evalPat =
+          typeof forbiddenPattern === "function"
+            ? (forbiddenPattern as (a: unknown, b: unknown) => { nodeType?: string })({}, (s: string) => `__var_${s}`)
+            : (forbiddenPattern as { nodeType?: string } | undefined);
+        const fType = evalPat?.nodeType || String(forbiddenPattern);
+        ops.push({ op: TGG_OP_NAC_SRC_CHILD, a: getDJB2Hash(fType) & 0xffff, b: 0, c: 0 });
+      }
+    }
+
+    // 4. Direct shared bindings + literal constants
+    for (const [tgtProp, tgtVal] of Object.entries(tgtB)) {
+      const tgtH = getDJB2Hash(tgtProp) >>> 0;
+      if (typeof tgtVal === "string" && tgtVal.startsWith("__var_")) {
+        const matchedSrc = Object.keys(srcB).find((k) => srcB[k] === tgtVal);
+        if (matchedSrc) {
+          const srcH = getDJB2Hash(matchedSrc) >>> 0;
+          const isNum = numericProps.has(tgtProp) || numericProps.has(matchedSrc);
+          ops.push({ op: isNum ? TGG_OP_COPY_BIND_F64 : TGG_OP_COPY_BIND_U32, a: srcH, b: tgtH, c: 0 });
+        }
+      } else if (typeof tgtVal === "boolean") {
+        ops.push({ op: TGG_OP_SET_TGT_CONST_U32, a: tgtH, b: tgtVal ? 1 : 0, c: 0 });
+      } else if (typeof tgtVal === "number") {
+        ops.push({ op: TGG_OP_SET_TGT_CONST_F64, a: tgtH, b: 0, c: 0, f64Val: tgtVal });
+      } else if (typeof tgtVal === "string") {
+        ops.push({ op: TGG_OP_SET_TGT_CONST_U32, a: tgtH, b: getDJB2Hash(tgtVal) >>> 0, c: 0 });
+      }
+    }
+    for (const [srcProp, srcVal] of Object.entries(srcB)) {
+      const srcH = getDJB2Hash(srcProp) >>> 0;
+      if (typeof srcVal === "boolean") {
+        ops.push({ op: TGG_OP_SET_SRC_CONST_U32, a: srcH, b: srcVal ? 1 : 0, c: 0 });
+      } else if (typeof srcVal === "number") {
+        ops.push({ op: TGG_OP_SET_SRC_CONST_F64, a: srcH, b: 0, c: 0, f64Val: srcVal });
+      } else if (typeof srcVal === "string" && !srcVal.startsWith("__var_")) {
+        ops.push({ op: TGG_OP_SET_SRC_CONST_U32, a: srcH, b: getDJB2Hash(srcVal) >>> 0, c: 0 });
+      }
+    }
+
+    // 5. Declarative constraints
+    for (const c of constraints) {
+      if (c.kind === "eq") {
+        const [a, b] = c.args;
+        const aName = stripVarPrefix(a);
+        const bName = stripVarPrefix(b);
+        const srcProp = Object.keys(srcB).find((k) => srcB[k] === a || k === aName || srcB[k] === b || k === bName);
+        const tgtProp = Object.keys(tgtB).find((k) => tgtB[k] === b || k === bName || tgtB[k] === a || k === aName);
+        if (srcProp && tgtProp) {
+          const isNum = numericProps.has(srcProp) || numericProps.has(tgtProp);
+          ops.push({
+            op: isNum ? TGG_OP_EQ_F64 : TGG_OP_EQ_U32,
+            a: getDJB2Hash(srcProp) >>> 0,
+            b: getDJB2Hash(tgtProp) >>> 0,
+            c: 0,
+          });
+        }
+      } else if (c.kind === "defaultVal") {
+        const [targetVar, defVal] = c.args;
+        const tgtProp = findBoundProperty(tgtB, targetVar, stripVarPrefix(targetVar));
+        const tgtH = getDJB2Hash(tgtProp) >>> 0;
+        if (typeof defVal === "boolean") {
+          ops.push({ op: TGG_OP_DEFAULT_TGT_U32, a: tgtH, b: defVal ? 1 : 0, c: 0 });
+        } else if (typeof defVal === "number") {
+          ops.push({ op: TGG_OP_DEFAULT_TGT_F64, a: tgtH, b: 0, c: 0, f64Val: defVal });
+        } else if (typeof defVal === "string") {
+          ops.push({ op: TGG_OP_DEFAULT_TGT_U32, a: tgtH, b: getDJB2Hash(defVal) >>> 0, c: 0 });
+        }
+      } else if (c.kind === "typeMap") {
+        const [sourceVar, targetVar, mapKey] = c.args;
+        const srcProp = findBoundProperty(srcB, sourceVar, "type");
+        const tgtProp = findBoundProperty(tgtB, targetVar, "type");
+        const srcH = getDJB2Hash(srcProp) >>> 0;
+        const tgtH = getDJB2Hash(tgtProp) >>> 0;
+        const mapObj: Record<string, string> | undefined =
+          typeof mapKey === "string"
+            ? typeMaps[mapKey]
+            : typeof mapKey === "object" && mapKey !== null
+              ? (mapKey as Record<string, string>)
+              : undefined;
+        if (mapObj) {
+          for (const [k, v] of Object.entries(mapObj)) {
+            ops.push({
+              op: TGG_OP_TYPE_MAP_ENTRY,
+              a: srcH,
+              b: tgtH,
+              c: getDJB2Hash(k) >>> 0,
+              u32Val: getDJB2Hash(String(v)) >>> 0,
+            });
+          }
+        }
+      } else if (c.kind === "formatUri") {
+        const [idVar, prefix, targetVar] = c.args;
+        const srcProp = findBoundProperty(srcB, idVar, "id");
+        const tgtProp = findBoundProperty(tgtB, targetVar, "iri");
+        const prefixStr = prefix ? String(prefix) : "";
+        ops.push({
+          op: TGG_OP_FORMAT_URI,
+          a: getDJB2Hash(srcProp) >>> 0,
+          b: getDJB2Hash(tgtProp) >>> 0,
+          c: internPoolStr(prefixStr),
+          u32Val: prefixStr ? getDJB2Hash(prefixStr) >>> 0 : 0,
+        });
+      } else if (c.kind === "mapList") {
+        const [sourceListVar, targetListVar, mapper] = c.args;
+        const srcProp = findBoundProperty(srcB, sourceListVar, "items");
+        const tgtProp = findBoundProperty(tgtB, targetListVar, "items");
+        const mapperIdx = typeof mapper === "string" ? (ruleNameToIdx.get(mapper) ?? 0xffffffff) : 0xffffffff;
+        ops.push({
+          op: TGG_OP_MAP_LIST,
+          a: getDJB2Hash(srcProp) >>> 0,
+          b: getDJB2Hash(tgtProp) >>> 0,
+          c: mapperIdx,
+        });
+      } else if (c.kind === "compute") {
+        const [targetVar, queryName, sourceVar] = c.args;
+        const srcProp = findBoundProperty(srcB, sourceVar, "value");
+        const tgtProp = findBoundProperty(tgtB, targetVar, "value");
+        ops.push({
+          op: TGG_OP_COMPUTE,
+          a: getDJB2Hash(srcProp) >>> 0,
+          b: getDJB2Hash(tgtProp) >>> 0,
+          c: getDJB2Hash(String(queryName || "compute")) >>> 0,
+        });
+      } else if (c.kind === "path") {
+        const [sourceVar, pathString, targetVar] = c.args;
+        const srcProp = findBoundProperty(srcB, sourceVar, "source");
+        const tgtProp = findBoundProperty(tgtB, targetVar, "target");
+        const segments = String(pathString || "")
+          .split(/[./]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        for (const seg of segments) {
+          ops.push({ op: TGG_OP_PATH_HOP, a: getDJB2Hash(seg) >>> 0, b: 0, c: 0 });
+        }
+        const lastSegHash = segments.length > 0 ? getDJB2Hash(segments[segments.length - 1]!) >>> 0 : 0;
+        ops.push({
+          op: TGG_OP_PATH_FINISH,
+          a: getDJB2Hash(srcProp) >>> 0,
+          b: getDJB2Hash(tgtProp) >>> 0,
+          c: lastSegHash,
+        });
+      } else if (c.kind === "forEach") {
+        const [collectionVar, , bodyConstraints] = c.args;
+        const srcProp = findBoundProperty(srcB, collectionVar, "children");
+        const tgtProp = findBoundProperty(tgtB, collectionVar, srcProp);
+        const eqPairs: Array<[number, number]> = [];
+        if (Array.isArray(bodyConstraints)) {
+          for (const bc of bodyConstraints) {
+            if (bc && bc.kind === "eq" && Array.isArray(bc.args)) {
+              eqPairs.push([
+                getDJB2Hash(stripVarPrefix(bc.args[0]) || "value") >>> 0,
+                getDJB2Hash(stripVarPrefix(bc.args[1]) || "value") >>> 0,
+              ]);
+            }
+          }
+        }
+        ops.push({
+          op: TGG_OP_FOREACH_CHILD,
+          a: getDJB2Hash(srcProp) >>> 0,
+          b: getDJB2Hash(tgtProp) >>> 0,
+          c: eqPairs.length,
+        });
+        for (const [pa, pb] of eqPairs) {
+          ops.push({ op: TGG_OP_FOREACH_EQ, a: pa, b: pb, c: 0 });
+        }
+      } else if (c.kind === "exprMap") {
+        const [srcExpr, tgtExpr] = c.args;
+        const srcProp = findBoundProperty(srcB, srcExpr, stripVarPrefix(srcExpr));
+        const tgtProp = findBoundProperty(tgtB, tgtExpr, stripVarPrefix(tgtExpr));
+        ops.push({ op: TGG_OP_EQ_U32, a: getDJB2Hash(srcProp) >>> 0, b: getDJB2Hash(tgtProp) >>> 0, c: 0 });
+      } else if (c.kind === "physicalPort") {
+        const [acrossVar, flowVar] = c.args;
+        ops.push({
+          op: TGG_OP_EQ_U32,
+          a: getDJB2Hash(findBoundProperty(srcB, acrossVar, stripVarPrefix(acrossVar))) >>> 0,
+          b: getDJB2Hash(findBoundProperty(tgtB, acrossVar, stripVarPrefix(acrossVar))) >>> 0,
+          c: 0,
+        });
+        ops.push({
+          op: TGG_OP_EQ_U32,
+          a: getDJB2Hash(findBoundProperty(srcB, flowVar, stripVarPrefix(flowVar))) >>> 0,
+          b: getDJB2Hash(findBoundProperty(tgtB, flowVar, stripVarPrefix(flowVar))) >>> 0,
+          c: 0,
+        });
+      } else if (c.kind === "complement") {
+        const [fields] = c.args as [string[]?];
+        for (const f of fields || []) {
+          ops.push({ op: TGG_OP_COMPLEMENT_FIELD, a: getDJB2Hash(f) >>> 0, b: 0, c: 0 });
+        }
+      } else if (c.kind === "invertible") {
+        const [fwd] = c.args;
+        const tgtDefaultProp = Object.keys(tgtB)[0] || "value";
+        const inv = invertExpression(String(fwd || ""), tgtDefaultProp);
+        const srcProp = findBoundProperty(srcB, inv.sourceVar || Object.keys(srcB)[0], "value");
+        const tgtProp = findBoundProperty(tgtB, inv.targetVar || tgtDefaultProp, "value");
+        const srcH = getDJB2Hash(srcProp) >>> 0;
+        const tgtH = getDJB2Hash(tgtProp) >>> 0;
+        if (inv.kind === "prefix") {
+          const prefixMatch = String(fwd || "")
+            .trim()
+            .match(/^"([^"]+)"/);
+          const prefixStr = prefixMatch ? prefixMatch[1]! : "";
+          ops.push({
+            op: TGG_OP_INVERTIBLE_PREFIX,
+            a: srcH,
+            b: tgtH,
+            c: internPoolStr(prefixStr),
+            u32Val: prefixStr ? getDJB2Hash(prefixStr) >>> 0 : 0,
+          });
+        } else {
+          const { scale, offset } = extractAffine(String(fwd || ""));
+          ops.push({ op: TGG_OP_INVERTIBLE_AFFINE, a: srcH, b: tgtH, c: 1, f64Val: scale });
+          ops.push({ op: TGG_OP_INVERTIBLE_OFFSET, a: srcH, b: tgtH, c: 1, f64Val: offset });
+        }
+      }
+    }
+
+    const recPhys = constraints.find((c) => c.kind === "reconcilePhysics");
+    const recScalar = constraints.find((c) => c.kind === "reconcile");
+    const activeRecArgs = recPhys?.args || recScalar?.args;
+    const defSrc = Object.keys(srcB)[0] || "value";
+    const defTgt = Object.keys(tgtB)[0] || "value";
+    const recSrcHash = getDJB2Hash(activeRecArgs ? findBoundProperty(srcB, activeRecArgs[0], defSrc) : defSrc) >>> 0;
+    const recTgtHash = getDJB2Hash(activeRecArgs ? findBoundProperty(tgtB, activeRecArgs[1], defTgt) : defTgt) >>> 0;
+    const physBounds = (recPhys?.args?.[2] as { min?: number; max?: number } | undefined) || { min: 0, max: 1000 };
+    const rawStrat = typeof recScalar?.args?.[2] === "string" ? recScalar.args[2] : undefined;
+    const strategyCode =
+      rawStrat === "source-wins"
+        ? 1
+        : rawStrat === "target-wins"
+          ? 2
+          : rawStrat === "prefer-narrower-range" || rawStrat === "narrower-range"
+            ? 3
+            : rawStrat === "physics-simplex"
+              ? 4
+              : 0;
+    let rFlags = 0;
+    if (recPhys) rFlags |= 1;
+    if (recScalar) rFlags |= 2;
+
+    ruleRecords.push({
+      ruleId: idx,
+      srcHash16: rp.sourceTypeId & 0xffff,
+      tgtHash16: rp.targetTypeId & 0xffff,
+      ctxSrcHash16: rp.contextSourceType ? getDJB2Hash(rp.contextSourceType) & 0xffff : 0,
+      ctxTgtHash16: rp.contextTargetType ? getDJB2Hash(rp.contextTargetType) & 0xffff : 0,
+      srcLangHash16: rp.sourceLang ? getDJB2Hash(rp.sourceLang) & 0xffff : 0,
+      tgtLangHash16: rp.targetLang ? getDJB2Hash(rp.targetLang) & 0xffff : 0,
+      strategyCode,
+      physMin: physBounds.min ?? 0,
+      physMax: physBounds.max ?? 1000,
+      recSrcPropHash: recSrcHash,
+      recTgtPropHash: recTgtHash,
+      flags: rFlags,
+      opByteOffset: opStartIdx * 24,
+      opCount: ops.length - opStartIdx,
+    });
+  }
+
+  // Binary layout (8-byte aligned throughout):
+  // [24B Header] [priorityOrder: ruleCount*4 rounded to 8B] [ruleRecords: ruleCount*72] [ops: ops.length*24] [stringPool]
+  const HEADER_BYTES = 24;
+  const prioBytes = (ruleCount * 4 + 7) & ~7;
+  const rulesOffset = HEADER_BYTES + prioBytes;
+  const RULE_REC_BYTES = 72;
+  const opStreamOffset = rulesOffset + ruleCount * RULE_REC_BYTES;
+  const OP_BYTES = 24;
+  const strPoolOffset = opStreamOffset + ops.length * OP_BYTES;
+  const totalBytes = strPoolOffset + stringPoolLen;
+
+  const out = new Uint8Array(totalBytes);
+  const dv = new DataView(out.buffer);
+  // Header
+  dv.setUint32(0, 0x4247544d, true); // "MTGB"
+  dv.setUint32(4, 1, true); // version
+  dv.setUint32(8, ruleCount, true);
+  dv.setUint32(12, opStreamOffset, true);
+  dv.setUint32(16, strPoolOffset, true);
+  dv.setUint32(20, rulesOffset, true);
+
+  for (let i = 0; i < priorityOrder.length; i++) {
+    dv.setUint32(HEADER_BYTES + i * 4, priorityOrder[i]!, true);
+  }
+
+  for (let i = 0; i < ruleRecords.length; i++) {
+    const r = ruleRecords[i]!;
+    const base = rulesOffset + i * RULE_REC_BYTES;
+    dv.setUint32(base + 0, r.ruleId, true);
+    dv.setUint32(base + 4, r.srcHash16, true);
+    dv.setUint32(base + 8, r.tgtHash16, true);
+    dv.setUint32(base + 12, r.ctxSrcHash16, true);
+    dv.setUint32(base + 16, r.ctxTgtHash16, true);
+    dv.setUint32(base + 20, r.srcLangHash16, true);
+    dv.setUint32(base + 24, r.tgtLangHash16, true);
+    dv.setUint32(base + 28, r.strategyCode, true);
+    dv.setFloat64(base + 32, r.physMin, true);
+    dv.setFloat64(base + 40, r.physMax, true);
+    dv.setUint32(base + 48, r.recSrcPropHash, true);
+    dv.setUint32(base + 52, r.recTgtPropHash, true);
+    dv.setUint32(base + 56, r.flags, true);
+    dv.setUint32(base + 60, r.opByteOffset, true);
+    dv.setUint32(base + 64, r.opCount, true);
+    dv.setUint32(base + 68, 0, true);
+  }
+
+  for (let i = 0; i < ops.length; i++) {
+    const o = ops[i]!;
+    const base = opStreamOffset + i * OP_BYTES;
+    dv.setUint32(base + 0, o.op, true);
+    dv.setUint32(base + 4, o.a >>> 0, true);
+    dv.setUint32(base + 8, o.b >>> 0, true);
+    dv.setUint32(base + 12, o.c >>> 0, true);
+    if (o.f64Val !== undefined) {
+      dv.setFloat64(base + 16, o.f64Val, true);
+    } else if (o.u32Val !== undefined) {
+      dv.setUint32(base + 16, o.u32Val >>> 0, true);
+    }
+  }
+
+  let sPos = strPoolOffset;
+  for (const ch of stringPoolChunks) {
+    out.set(ch, sPos);
+    sPos += ch.length;
+  }
+
+  return { ruleCount, bytes: out };
 }

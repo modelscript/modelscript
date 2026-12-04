@@ -380,7 +380,7 @@ describe("LanguageWorkspaceIndex — Linear-Memory Extraction & Parity", () => {
 
   it("matches SysML2 WASM GLR parser SymbolEntries when sysml2 parser.wasm is built", async () => {
     const repoRoot = path.resolve(__dirname, "../../..");
-    const sysmlWasm = path.join(repoRoot, "languages", "sysml2", "dist", "parser.wasm");
+    const sysmlWasm = path.join(repoRoot, "languages", "sysml2", "dist", "parser.tables.bin");
     if (!fs.existsSync(sysmlWasm)) return;
 
     const sysmlFactorySpec = ["..", "..", "..", "languages", "sysml2", "src", "factory.js"].join("/");

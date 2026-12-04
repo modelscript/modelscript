@@ -53,7 +53,8 @@
       "types": "./dist/src/grammar/index.d.ts",
       "default": "./dist/src/grammar/index.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./spice-solver.wasm": "./dist/spice-solver.wasm",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
@@ -70,7 +71,7 @@
     "assets/**"
   ],
   "scripts": {
-    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && node scripts/build-solver-wasm.js && tsc",
+    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:solver": "node scripts/build-solver-wasm.js --force",
     "build:stdlib": "node scripts/build-stdlib.js --force",

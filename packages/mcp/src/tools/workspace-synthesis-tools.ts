@@ -2115,10 +2115,10 @@ export function registerWorkspaceSynthesisTools(server: McpServer, ctx: ServerCo
           const req = createRequire(import.meta.url);
           let wasmPath: string;
           try {
-            wasmPath = req.resolve("@modelscript/sysml2/parser.wasm");
+            wasmPath = req.resolve("@modelscript/sysml2/parser.tables.bin");
           } catch {
             const currentDir = path.dirname(fileURLToPath(import.meta.url));
-            wasmPath = path.resolve(currentDir, "../../../languages/sysml2/dist/parser.wasm");
+            wasmPath = path.resolve(currentDir, "../../../languages/sysml2/dist/parser.tables.bin");
           }
           bundle = await createDslWasmParser(wasmPath);
           cachedSysmlWasmBundle = bundle;

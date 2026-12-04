@@ -135,11 +135,11 @@ export const SearchFieldWrapper = styled.div`
 
   &:focus-within {
     background: color-mix(in srgb, var(--color-bg-primary) 92%, var(--color-search-bg));
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
     box-shadow: var(--ms-focus-ring);
 
     > svg {
-      color: var(--ms-brand);
+      color: var(--color-text-primary);
     }
 
     .search-kbd-hint {
@@ -235,7 +235,7 @@ export const ToolbarSelectWrapper = styled.div<{ $active?: boolean | undefined }
   }
 
   &:focus-within {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
     box-shadow: var(--ms-focus-ring);
   }
 

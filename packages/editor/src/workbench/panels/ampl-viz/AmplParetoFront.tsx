@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 import { executeLspAction } from "../../util/lsp-bridge";
 import type { AmplGeomInfo } from "./AmplConstraints2D";
 
@@ -90,66 +91,42 @@ export const AmplParetoFront: React.FC<{
         {hasMultiObj ? (
           <>
             <span style={{ color: textMuted }}>Bi-Objective Mode:</span>
-            <select
+            <PrimerSelectMenu
+              ariaLabel="First objective"
               value={obj1Name}
-              onChange={(e) => setObj1Name(e.target.value)}
-              style={{
-                padding: "4px 8px",
-                borderRadius: 6,
-                border: `1px solid ${borderCol}`,
-                backgroundColor: "var(--color-bg-primary)",
-                color: textPrimary,
-              }}
-            >
-              {geometry.objectives.map((o) => (
-                <option key={o.name} value={o.name}>
-                  {o.direction} {o.name}
-                </option>
-              ))}
-            </select>
+              onChange={setObj1Name}
+              options={geometry.objectives.map((o) => ({
+                value: o.name,
+                label: `${o.direction} ${o.name}`,
+              }))}
+            />
             <span style={{ color: textMuted }}>vs</span>
-            <select
+            <PrimerSelectMenu
+              ariaLabel="Second objective"
               value={obj2Name}
-              onChange={(e) => setObj2Name(e.target.value)}
-              style={{
-                padding: "4px 8px",
-                borderRadius: 6,
-                border: `1px solid ${borderCol}`,
-                backgroundColor: "var(--color-bg-primary)",
-                color: textPrimary,
-              }}
-            >
-              {geometry.objectives.map((o) => (
-                <option key={o.name} value={o.name}>
-                  {o.direction} {o.name}
-                </option>
-              ))}
-            </select>
+              onChange={setObj2Name}
+              options={geometry.objectives.map((o) => ({
+                value: o.name,
+                label: `${o.direction} ${o.name}`,
+              }))}
+            />
           </>
         ) : (
           <>
             <span style={{ color: textMuted }}>Trade-off (ε-Constraint):</span>
             <span style={{ fontWeight: 600 }}>{geometry.objectives[0]?.name ?? "Objective"}</span>
             <span style={{ color: textMuted }}>vs Resource</span>
-            <select
+            <PrimerSelectMenu
+              ariaLabel="Trade-off constraint"
               value={constraintName}
-              onChange={(e) => setConstraintName(e.target.value)}
-              style={{
-                padding: "4px 8px",
-                borderRadius: 6,
-                border: `1px solid ${borderCol}`,
-                backgroundColor: "var(--color-bg-primary)",
-                color: textPrimary,
-              }}
-            >
-              {geometry.constraints
+              onChange={setConstraintName}
+              options={geometry.constraints
                 .filter((c) => c.ub !== null || c.lb !== null)
-                .map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
+                .map((c) => ({
+                  value: c.name,
+                  label: c.name,
+                }))}
+            />
           </>
         )}
 
@@ -166,7 +143,7 @@ export const AmplParetoFront: React.FC<{
               padding: "4px 6px",
               borderRadius: 6,
               border: `1px solid ${borderCol}`,
-              backgroundColor: "var(--color-bg-primary)",
+              backgroundColor: "var(--ms-bg, var(--bgColor-default))",
               color: textPrimary,
             }}
           />
@@ -241,10 +218,11 @@ export const AmplParetoFront: React.FC<{
                 <Tooltip
                   cursor={{ strokeDasharray: "3 3" }}
                   contentStyle={{
-                    backgroundColor: "#0f172a",
-                    border: "1px solid #334155",
+                    backgroundColor: "var(--ms-bg-elv, var(--bgColor-default))",
+                    border: `1px solid ${borderCol}`,
                     borderRadius: 6,
                     fontSize: 12,
+                    color: textPrimary,
                   }}
                 />
                 {dominatedPts.length > 0 && (

@@ -32,6 +32,7 @@ import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 
 import { createPortal } from "react-dom";
 import { useDropzone } from "react-dropzone";
 import { useEditorToast as useToast } from "../host";
+import { PrimerSelectMenu } from "./components/PrimerSelectMenu";
 import { useFocusTrap } from "./hooks/useFocusTrap";
 import { startPlacement } from "./placement";
 import { publishCstWorkerForeignSymbols } from "./util/cst-edit-client";
@@ -1011,6 +1012,10 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
 
   return createPortal(
     <div
+      className="ms-editor-portal"
+      data-color-mode={isDark ? "dark" : "light"}
+      data-dark-theme="dark"
+      data-light-theme="light"
       data-testid="add-library-modal"
       onClick={(e) => {
         if (e.target === e.currentTarget) onDismiss();
@@ -1884,29 +1889,22 @@ const AddLibraryModal: React.FC<AddLibraryModalProps> = ({
                           </div>
 
                           {/* Compact SemVer Selector */}
-                          <select
-                            aria-label={`Version for ${pkg.name}`}
+                          <PrimerSelectMenu
+                            ariaLabel={`Version for ${pkg.name}`}
                             value={chosenVer}
-                            onChange={(e) => setSelectedVersions((prev) => ({ ...prev, [pkg.name]: e.target.value }))}
+                            options={availableVersions.map((v) => ({
+                              value: v,
+                              label: `v${v}`,
+                            }))}
+                            onChange={(v) => setSelectedVersions((prev) => ({ ...prev, [pkg.name]: v }))}
                             style={{
                               height: 28,
-                              padding: "0 8px",
                               borderRadius: 6,
-                              border: `1px solid ${palette.border}`,
-                              backgroundColor: palette.subtleBg,
-                              color: palette.fg,
                               fontSize: 11.5,
                               fontFamily: "var(--ms-font-mono, monospace)",
-                              cursor: "pointer",
                               flexShrink: 0,
                             }}
-                          >
-                            {availableVersions.map((v) => (
-                              <option key={v} value={v}>
-                                v{v}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </div>
 
                         <div style={{ fontSize: 12.5, color: palette.muted, lineHeight: 1.45 }}>

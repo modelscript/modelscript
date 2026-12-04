@@ -18,7 +18,7 @@ import { initGSS, ParseHead, t_activeHeads, activeHeadsCount, nextHeadsCount } f
 import { allocNode, getNodeType, getNodeFlags, getNodePadding, getNodeByteLength, getNodeFirstChild, getNodeNextSibling, setFirstChild, setNextSibling, setNodeFlags, setNodePadding, setNodeByteLength, FLAG_HAS_ERROR, atomicChunkAlloc, resetGeneration, S, clearAstMarks, setParseWatermark } from "../arena";
 import { UnmanagedUint32Array, UnmanagedInt32Array, createChunkedUint32Array } from "../core/array";
 import { lexPos, lexLen, srcLexPos, currentScannerState, inputLength, lex } from "../parser";
-import { TOKEN_EOF, TOKEN_UNKNOWN, NODE_TYPE_ERROR, MAX_CHILD_NODES, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, t_globalChildNodes, t_globalChildren, t_globalReduceCollected, MODE_LR, currentParserMode, reportGlobalError, debugLog, expected_tokens, resetExpectedTokensPool, globalIsCatastrophic, commitDiagnostics, lastBestCost, lastIterCount, isSuspended, globalLoopIterations, globalSearchIterations, initGlobalCursor, errorCount, MAX_TERMINAL_ID, START_SYMBOL_ID, configEnableMultiFile , configEnableIslandMode } from "./engine";
+import { TOKEN_EOF, TOKEN_UNKNOWN, NODE_TYPE_ERROR, MAX_CHILD_NODES, t_lrStateStack, t_lrNodeStack, t_lrScannerStack, t_lrBalanceStack, t_globalChildNodes, t_globalChildren, t_globalReduceCollected, MODE_LR, currentParserMode, reportGlobalError, debugLog, expected_tokens, resetExpectedTokensPool, resetCursorPool, globalIsCatastrophic, commitDiagnostics, lastBestCost, lastIterCount, isSuspended, globalLoopIterations, globalSearchIterations, initGlobalCursor, errorCount, MAX_TERMINAL_ID, START_SYMBOL_ID, configEnableMultiFile , configEnableIslandMode } from "./engine";
 import { globalAstRoot, setLastParsedAstRoot } from "./lsp";
 import { initQueryArena, resetQueryArena, clearDiagnostics } from "../graph";
 import { diag_count_reduce, diag_count_clone, diag_count_append, diag_count_shift, g_counter_lex_calls, g_counter_expected_tokens_calls, g_counter_action_memo_hits, g_counter_action_memo_misses, g_counter_peak_active_heads, resetDebugCounters, resetFrontierLexMemo, invokeLexer, g_expectedMemoState, g_expectedFrontierPos, g_expectedFrontierVersion, furthestDyingPos, bestDyingHead, bestAcceptingHead, setBestDyingHead, setBestAcceptingHead, acceptedNode, bestAcceptedCost, bestAcceptedRealBytes, bestAcceptedCount, bestAcceptedPad, bestAcceptedPrec } from "./loop/loop-actions";
@@ -140,6 +140,7 @@ export function parse(oldTree: u32, editStart: u32, editOldEnd: u32, editNewEnd:
     resetQueryArena();
     clearDiagnostics();
     resetExpectedTokensPool();
+    resetCursorPool();
     diag_count_reduce = 0;
     diag_count_clone = 0;
     diag_count_append = 0;

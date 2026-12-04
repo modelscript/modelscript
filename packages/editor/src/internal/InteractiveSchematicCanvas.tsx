@@ -1318,6 +1318,7 @@ export const InteractiveSchematicCanvas: React.FC<InteractiveSchematicCanvasProp
     border: `1px solid ${palette.border}`,
     background: palette.bg,
     color: palette.text,
+    colorScheme: isDark ? "dark" : "light",
     fontSize: 11,
     height: 25,
   };
@@ -1662,7 +1663,11 @@ export const InteractiveSchematicCanvas: React.FC<InteractiveSchematicCanvasProp
               style={{ ...inputStyle, maxWidth: 190 }}
             >
               {symbolCatalog.map((entry) => (
-                <option key={entry.libId} value={entry.libId}>
+                <option
+                  key={entry.libId}
+                  value={entry.libId}
+                  style={{ backgroundColor: palette.bg, color: palette.text }}
+                >
                   {entry.name} ({entry.libId})
                 </option>
               ))}
@@ -1688,7 +1693,7 @@ export const InteractiveSchematicCanvas: React.FC<InteractiveSchematicCanvasProp
               style={inputStyle}
             >
               {POWER_NET_OPTIONS.map((net) => (
-                <option key={net} value={net}>
+                <option key={net} value={net} style={{ backgroundColor: palette.bg, color: palette.text }}>
                   {net}
                 </option>
               ))}

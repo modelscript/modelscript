@@ -102,7 +102,7 @@ export async function ensureModelicaRuntime(): Promise<ModelicaWasmRuntime> {
     cachedRuntimePromise = (async () => {
       await initBltWasm();
       const require = createRequire(import.meta.url);
-      const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+      const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
       const created = await createWasmParser(wasmPath);
       const parser = created.parser as unknown as Parser;
       Context.registerParser(".mo", parser);

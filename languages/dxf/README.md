@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/dxf`
 
 **AutoCAD DXF (Drawing Exchange Format, 1982)** compiler, linter, CAD/geometry lowering engine, SVG/STEP projector, cleanroom standard library, and LSP integration for ModelScript (**Beta** tier).

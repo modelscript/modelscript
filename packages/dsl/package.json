@@ -190,7 +190,10 @@
       "types": "./dist/xml/index.d.ts",
       "default": "./dist/xml/index.js"
     },
-    "./xml/parser.wasm": "./dist/xml/parser.wasm",
+    "./xml/parser.wasm": "./dist/xml/parser.tables.bin",
+    "./xml/parser.tables.bin": "./dist/xml/parser.tables.bin",
+    "./modelscript-core.wasm": "./dist/modelscript-core.wasm",
+    "./core-runtime.wasm": "./dist/modelscript-core.wasm",
     "./xml/*": {
       "types": "./dist/xml/*.d.ts",
       "default": "./dist/xml/*.js"

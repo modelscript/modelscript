@@ -81,24 +81,43 @@ export function parseSshPublicKey(keyStr: string): ParsedSshPublicKey {
   };
 }
 
-export function generateEd25519KeyPair(comment: string = "modelscript"): {
+export type SigningKeyAlgorithm = "ed25519" | "ml-dsa-65" | "ml-dsa-87";
+
+export function generateEd25519KeyPair(
+  comment: string = "modelscript",
+  algorithm: SigningKeyAlgorithm = "ed25519",
+): {
   privateKeyPem: string;
   publicKeyOpenSsh: string;
   fingerprintSha256: string;
+  publicKeySpkiPem: string;
+  algorithm: SigningKeyAlgorithm;
 } {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync("ed25519");
+  const { privateKey, publicKey } =
+    algorithm === "ed25519" ? crypto.generateKeyPairSync("ed25519") : crypto.generateKeyPairSync(algorithm);
   const privateKeyPem = privateKey.export({ format: "pem", type: "pkcs8" }) as string;
+  const publicKeySpkiPem = publicKey.export({ format: "pem", type: "spki" }) as string;
   const pubDer = publicKey.export({ format: "der", type: "spki" }) as Buffer;
-  const rawPubkey = pubDer.subarray(pubDer.length - 32);
 
-  const wireBytes = Buffer.concat([writeSshWireString("ssh-ed25519"), writeSshWireString(rawPubkey)]);
-  const publicKeyOpenSsh = `ssh-ed25519 ${wireBytes.toString("base64")} ${comment}`;
+  let wireBytes: Buffer;
+  let publicKeyOpenSsh: string;
+  if (algorithm === "ed25519") {
+    const rawPubkey = pubDer.subarray(pubDer.length - 32);
+    wireBytes = Buffer.concat([writeSshWireString("ssh-ed25519"), writeSshWireString(rawPubkey)]);
+    publicKeyOpenSsh = `ssh-ed25519 ${wireBytes.toString("base64")} ${comment}`;
+  } else {
+    const sshAlgo = `ssh-${algorithm}`;
+    wireBytes = Buffer.concat([writeSshWireString(sshAlgo), writeSshWireString(pubDer)]);
+    publicKeyOpenSsh = `${sshAlgo} ${wireBytes.toString("base64")} ${comment}`;
+  }
   const fingerprintSha256 = computeSshFingerprint(wireBytes);
 
   return {
     privateKeyPem,
     publicKeyOpenSsh,
     fingerprintSha256,
+    publicKeySpkiPem,
+    algorithm,
   };
 }
 

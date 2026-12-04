@@ -91,7 +91,7 @@ const FilePathBadge = styled.button`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-accent-cyan, #06b6d4);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 `;

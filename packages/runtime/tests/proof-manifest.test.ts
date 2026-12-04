@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { describe, it } from "node:test";
-import { ProofManifestGenerator, type ProofManifestItem } from "../src/formal/proof_manifest.js";
+import {
+  ProofManifestGenerator,
+  type DigitalThreadProofManifest,
+  type ProofManifestItem,
+} from "../src/formal/proof_manifest.js";
 
 describe("Cryptographically Verifiable Digital Thread Proof Manifest Suite", () => {
   it("should generate and cryptographically verify a multi-domain proof manifest", () => {
@@ -121,6 +126,62 @@ describe("Cryptographically Verifiable Digital Thread Proof Manifest Suite", () 
     const vTampered = ProofManifestGenerator.verifyManifest(tampered);
     assert.strictEqual(vTampered.isValid, false);
     assert(vTampered.reason?.includes("Ed25519"));
+  });
+
+  it("should generate, verify, and detect tampering or algorithm mismatch for ML-DSA-65 and ML-DSA-87 manifests", () => {
+    const items: ProofManifestItem[] = [
+      {
+        domain: "formal_proof",
+        identifier: "Theorem::PostQuantumSafetyShield",
+        sha256: ProofManifestGenerator.hashContent("ML_DSA_PROOF_WITNESS"),
+        verificationStatus: "CERTIFIED_SAFE",
+        engine: "ic3",
+        rigor: "rigorous",
+      },
+    ];
+
+    const ed25519Key = crypto
+      .generateKeyPairSync("ed25519")
+      .publicKey.export({ type: "spki", format: "pem" })
+      .toString();
+
+    for (const alg of ["ml-dsa-65", "ml-dsa-87"] as const) {
+      const manifest = ProofManifestGenerator.generateManifest(items, `commit-${alg}`, { algorithm: alg });
+      assert.strictEqual(manifest.signatureAlgorithm, alg);
+      assert.ok(manifest.publicKey);
+      assert.ok(manifest.signatureToken.length > 64);
+
+      const verified = ProofManifestGenerator.verifyManifest(manifest);
+      assert.strictEqual(verified.isValid, true, `${alg} manifest must verify`);
+
+      // Tamper with signature token
+      const tamperedSig = JSON.parse(JSON.stringify(manifest)) as DigitalThreadProofManifest;
+      tamperedSig.signatureToken = "00".repeat(manifest.signatureToken.length / 2);
+      const vTamperedSig = ProofManifestGenerator.verifyManifest(tamperedSig);
+      assert.strictEqual(vTamperedSig.isValid, false);
+      assert.ok(vTamperedSig.reason?.includes(alg.toUpperCase()));
+
+      // Tamper with gitCommitSha / compliance payload
+      const tamperedRoot = JSON.parse(JSON.stringify(manifest)) as DigitalThreadProofManifest;
+      tamperedRoot.items[0] = { ...items[0], verificationStatus: "FALSIFIED" };
+      const vTamperedRoot = ProofManifestGenerator.verifyManifest(tamperedRoot);
+      assert.strictEqual(vTamperedRoot.isValid, false);
+      assert.ok(vTamperedRoot.reason?.includes("Composite root hash mismatch"));
+
+      // Algorithm mismatch: declared algorithm disagrees with embedded public key type
+      const mismatchAlg = JSON.parse(JSON.stringify(manifest)) as DigitalThreadProofManifest;
+      mismatchAlg.signatureAlgorithm = alg === "ml-dsa-65" ? "ml-dsa-87" : "ml-dsa-65";
+      const vMismatchAlg = ProofManifestGenerator.verifyManifest(mismatchAlg);
+      assert.strictEqual(vMismatchAlg.isValid, false);
+      assert.ok(vMismatchAlg.reason?.includes("algorithm mismatch"));
+
+      // Algorithm confusion: swap publicKey to an Ed25519 key while claiming ML-DSA
+      const mismatchKey = JSON.parse(JSON.stringify(manifest)) as DigitalThreadProofManifest;
+      mismatchKey.publicKey = ed25519Key;
+      const vMismatchKey = ProofManifestGenerator.verifyManifest(mismatchKey);
+      assert.strictEqual(vMismatchKey.isValid, false);
+      assert.ok(vMismatchKey.reason?.includes("algorithm mismatch"));
+    }
   });
 
   it("should fall back to pure-JS SHA-256 when node:crypto is unavailable (browser mode) with exact parity", () => {

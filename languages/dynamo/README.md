@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/dynamo`
 
 ModelScript Beta-tier language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).

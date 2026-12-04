@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 /**
- * CLI entry point for ModelScript Playwright video recording automations.
+ * CLI entry point for ModelScript Playwright + Multi-Track Product Video Pipeline.
  *
- * Uses a 60fps CDP `Page.startScreencast` -> `ffmpeg` pipeline by default for
- * smooth 1920x1080 recordings, automatically falling back to Playwright's
- * built-in `recordVideo` when `ffmpeg` is unavailable.
+ * Stages:
+ *   - capture:  Runs Playwright scenario -> `media/raw/capture.mp4` + `capture-events.json`
+ *   - assemble: Builds `timeline.json`, `captions.srt`, `media/audio/*`, and `project.kdenlive`
+ *   - render:   Renders `out/final.mp4` using Remotion
+ *   - all:      Runs capture -> assemble -> render (default)
  *
  * Usage:
- *   node scripts/automations/run.mjs [scenario-id] [options]
- *
- * Examples:
- *   node scripts/automations/run.mjs --list
- *   node scripts/automations/run.mjs landing-robotic-arm
- *   node scripts/automations/run.mjs landing-robotic-arm --url=http://localhost:4180/ --theme=dark --fps=60
+ *   node scripts/automations/run.mjs [video-id] [options]
  */
 
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Choreographer, DEFAULT_MOUSE_STEPS } from "./lib/actions.mjs";
@@ -24,15 +22,18 @@ import {
   REPO_ROOT,
   createRecordingContext,
   hasHardwareGpu,
-  isUrlReachable,
   launchRecordingBrowser,
   startDocsStaticServer,
   transcodeToMp4,
 } from "./lib/browser.mjs";
+import { exportKdenliveProject } from "./lib/exporters/kdenlive.mjs";
 import { hasFfmpeg, startCdpRecorder } from "./lib/recorder.mjs";
-import { loadScenarios } from "./lib/registry.mjs";
+import { loadScenarios, scaffoldVideoProject } from "./lib/registry.mjs";
+import { renderWithRemotion, startMediaServer } from "./lib/renderer/remotion-render.mjs";
+import { assembleProject } from "./lib/timeline.mjs";
 
 const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "reports", "automations");
+const REMOTION_ENTRY = path.resolve(import.meta.dirname, "remotion", "index.ts");
 
 /**
  * Parses CLI flags and positional arguments.
@@ -54,6 +55,16 @@ function parseArgs(argv) {
   let format = "mp4";
   /** @type {"cdp" | "playwright"} */
   let recorder = "cdp";
+  /** @type {"capture" | "assemble" | "render" | "all"} */
+  let stage = "all";
+  /** @type {string | undefined} */
+  let newVideoId;
+  /** @type {string | undefined} */
+  let inputVideo;
+  let noKdenlive = false;
+  let noRemotion = false;
+  let noTts = false;
+  let studio = false;
   let fps = 60;
   /** @type {boolean | undefined} */
   let softwareGl;
@@ -62,7 +73,9 @@ function parseArgs(argv) {
   let help = false;
 
   for (const arg of argv) {
-    if (arg === "--list" || arg === "-l") {
+    if (arg === "--") {
+      continue;
+    } else if (arg === "--list" || arg === "-l") {
       list = true;
     } else if (arg === "--headed") {
       headed = true;
@@ -73,10 +86,28 @@ function parseArgs(argv) {
       softwareGl = true;
     } else if (arg === "--no-auto-serve") {
       autoServe = false;
+    } else if (arg === "--no-kdenlive") {
+      noKdenlive = true;
+    } else if (arg === "--no-remotion") {
+      noRemotion = true;
+    } else if (arg === "--no-tts") {
+      noTts = true;
+    } else if (arg === "--studio") {
+      studio = true;
     } else if (arg === "--help" || arg === "-h") {
       help = true;
     } else if (arg.startsWith("--url=")) {
       url = arg.slice("--url=".length);
+    } else if (arg.startsWith("--new=")) {
+      newVideoId = arg.slice("--new=".length);
+    } else if (arg.startsWith("--input-video=")) {
+      inputVideo = path.resolve(arg.slice("--input-video=".length));
+    } else if (arg.startsWith("--stage=")) {
+      const value = arg.slice("--stage=".length);
+      if (value !== "capture" && value !== "assemble" && value !== "render" && value !== "all") {
+        throw new Error(`Invalid --stage="${value}". Expected "capture", "assemble", "render", or "all".`);
+      }
+      stage = value;
     } else if (arg.startsWith("--theme=")) {
       const value = arg.slice("--theme=".length);
       if (value !== "light" && value !== "dark") {
@@ -126,6 +157,13 @@ function parseArgs(argv) {
     mp4,
     format,
     recorder,
+    stage,
+    newVideoId,
+    inputVideo,
+    noKdenlive,
+    noRemotion,
+    noTts,
+    studio,
     fps,
     softwareGl,
     autoServe,
@@ -135,81 +173,71 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`ModelScript Playwright Automation Runner (1920x1080 video recording)
+  console.log(`ModelScript Multi-Track Product Video Runner (Playwright + Kdenlive + Remotion)
 
 Usage:
-  node scripts/automations/run.mjs [scenario-id] [options]
+  node scripts/automations/run.mjs [video-id] [options]
 
 Options:
-  --list, -l                  List all discovered automation scenarios
-  --url=<url>                 Target URL (defaults to scenario default or local built docs preview)
-  --theme=light|dark          Color scheme and VitePress appearance (default: scenario default or light)
-  --format=mp4|webm           Output container format for CDP recorder (default: mp4)
-  --fps=<n>                   Target frame rate for CDP recorder (default: 60)
-  --recorder=cdp|playwright   Video capture engine (default: cdp with ffmpeg, fallback to playwright)
-  --out-dir=<path>            Output directory for recordings (default: reports/automations)
-  --steps=<n>                 Default mouse movement steps (default: ${DEFAULT_MOUSE_STEPS})
-  --headed                    Launch visible Chromium window while recording
-  --software-gl               Force SwiftShader software WebGL instead of hardware GPU
-  --mp4                       Shorthand for --format=mp4 (or transcode in playwright recorder mode)
-  --no-auto-serve             Disable automatic static server fallback for apps/docs dist
-  --help, -h                  Show this help message
+  --list, -l                         List all discovered video projects & scenarios
+  --new=<video-id>                   Scaffold a new per-video project folder under scripts/automations/videos/<id>/
+  --stage=capture|assemble|render|all
+                                     Pipeline stage(s) to execute (default: all)
+  --input-video=<path>               Use an existing .mp4 for assemble/render without re-recording
+  --no-kdenlive                      Skip generating project.kdenlive during assemble
+  --no-remotion                      Skip Remotion rendering during render/all
+  --no-tts                           Skip neural edge-tts voiceover synthesis during assemble
+  --studio                           Launch Remotion Studio for the assembled project
+  --url=<url>                        Target URL for capture (defaults to scenario default or local docs dist)
+  --theme=light|dark                 Color scheme and VitePress appearance (default: scenario default or light)
+  --format=mp4|webm                  Output container format for CDP recorder (default: mp4)
+  --fps=<n>                          Target frame rate (default: 60)
+  --recorder=cdp|playwright          Video capture engine (default: cdp with ffmpeg, fallback to playwright)
+  --out-dir=<path>                   Root directory for generated project bundles (default: reports/automations)
+  --steps=<n>                        Default mouse movement steps (default: ${DEFAULT_MOUSE_STEPS})
+  --headed                           Launch visible Chromium window while capturing
+  --software-gl                      Force SwiftShader software WebGL instead of hardware GPU
+  --mp4                              Shorthand for --format=mp4
+  --no-auto-serve                    Disable automatic static server fallback for apps/docs dist
+  --help, -h                         Show this help message
 `);
 }
 
-function formatTimestamp() {
-  return new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-}
-
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help) {
-    printHelp();
-    return;
-  }
-
-  const scenarios = await loadScenarios();
-  if (args.list) {
-    console.log("Available automation scenarios:\n");
-    for (const scenario of scenarios.values()) {
-      console.log(`  ${scenario.id.padEnd(24)} ${scenario.name}`);
-      if (scenario.description) {
-        console.log(`  ${"".padEnd(24)} ${scenario.description}`);
-      }
-    }
-    return;
-  }
-
-  const targetId = args.scenarioId ?? "landing-robotic-arm";
-  const scenario = scenarios.get(targetId);
-  if (!scenario) {
-    const available = [...scenarios.keys()].join(", ") || "(none)";
-    throw new Error(`Unknown scenario "${targetId}". Available scenarios: ${available}`);
-  }
-
+/**
+ * Runs the Playwright capture stage and writes `media/raw/capture.mp4` + `capture-events.json`.
+ *
+ * @param {{
+ *   scenario: import("./lib/registry.mjs").AutomationScenario,
+ *   projectOutDir: string,
+ *   args: ReturnType<typeof parseArgs>,
+ * }} opts
+ */
+async function runCaptureStage({ scenario, projectOutDir, args }) {
   let targetUrl = args.url ?? scenario.defaultUrl ?? "http://localhost:4180/";
   /** @type {{ url: string, close: () => Promise<void> } | null} */
   let staticServer = null;
 
   if (!args.url && args.autoServe) {
-    const reachable = await isUrlReachable(targetUrl);
-    if (!reachable) {
-      console.log(`[automations] ${targetUrl} is not running — starting local static server for built docs...`);
-      staticServer = await startDocsStaticServer();
-      targetUrl = staticServer.url;
-      console.log(`[automations] Serving docs at ${targetUrl}`);
-    }
+    console.log("[automations] Starting isolated local static server for built docs...");
+    staticServer = await startDocsStaticServer();
+    targetUrl = staticServer.url;
+    console.log(`[automations] Serving docs at ${targetUrl}`);
   }
 
   const useCdpRecorder = args.recorder === "cdp" && hasFfmpeg();
   const theme = args.theme ?? scenario.defaultTheme ?? "light";
   const glMode = (args.softwareGl ?? !hasHardwareGpu()) ? "SwiftShader (CPU)" : "Hardware GPU";
-  const stamp = formatTimestamp();
-  fs.mkdirSync(args.outDir, { recursive: true });
 
-  console.log(`[automations] Running "${scenario.id}" (${scenario.name})`);
+  const rawDir = path.join(projectOutDir, "media", "raw");
+  fs.mkdirSync(rawDir, { recursive: true });
+  const cdpExt = args.format === "webm" ? "webm" : "mp4";
+  const cdpOutputPath = path.join(rawDir, `capture.${cdpExt}`);
+  const canonicalMp4Path = path.join(rawDir, "capture.mp4");
+  const tmpVideoDir = path.join(projectOutDir, `.tmp-${scenario.id}-${Date.now()}`);
+
+  console.log(`[automations] Capturing "${scenario.id}" (${scenario.name})`);
   console.log(
-    `[automations] URL: ${targetUrl} | ${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}@${useCdpRecorder ? `${args.fps}fps (CDP+ffmpeg)` : "25fps (Playwright)"} | WebGL: ${glMode} | Theme: ${theme} | Steps: ${args.steps}`,
+    `[automations] URL: ${targetUrl} | ${DEFAULT_VIEWPORT.width}x${DEFAULT_VIEWPORT.height}@${useCdpRecorder ? `${args.fps}fps (CDP+ffmpeg)` : "25fps (Playwright)"} | WebGL: ${glMode} | Theme: ${theme}`,
   );
 
   const browser = await launchRecordingBrowser({
@@ -217,11 +245,12 @@ async function main() {
     softwareGl: args.softwareGl,
   });
 
-  const tmpVideoDir = path.join(args.outDir, `.tmp-${scenario.id}-${Date.now()}`);
-  const cdpOutputPath = path.join(args.outDir, `${scenario.id}-${stamp}.${args.format}`);
   /** @type {string | null} */
-  let finalOutputPath = null;
+  let finalRawPath = null;
   let cdpFrames = 0;
+  let durationMs = 0;
+  /** @type {Array<Record<string, unknown>>} */
+  let recordedEvents = [];
 
   try {
     const context = await createRecordingContext(browser, {
@@ -232,10 +261,6 @@ async function main() {
     });
     const page = await context.newPage();
     const video = page.video();
-    const actor = new Choreographer(page, {
-      defaultSteps: args.steps,
-      log: (msg) => console.log(`  [${scenario.id}] ${msg}`),
-    });
 
     const cdpRecorder = useCdpRecorder
       ? await startCdpRecorder(page, {
@@ -245,6 +270,13 @@ async function main() {
           fps: args.fps,
         })
       : null;
+
+    const fallbackStartMs = Date.now();
+    const actor = new Choreographer(page, {
+      defaultSteps: args.steps,
+      clock: cdpRecorder ? () => cdpRecorder.nowMs() : () => Date.now() - fallbackStartMs,
+      log: (msg) => console.log(`  [${scenario.id}] ${msg}`),
+    });
 
     try {
       await scenario.run({
@@ -257,10 +289,12 @@ async function main() {
         log: actor.log,
       });
     } finally {
+      recordedEvents = actor.getEvents();
       if (cdpRecorder) {
         const res = await cdpRecorder.stop();
-        finalOutputPath = res.outputPath;
+        finalRawPath = res.outputPath;
         cdpFrames = res.framesReceived;
+        durationMs = res.durationMs;
       }
     }
 
@@ -268,9 +302,10 @@ async function main() {
     if (!useCdpRecorder && video) {
       const rawVideoPath = await video.path();
       if (rawVideoPath && fs.existsSync(rawVideoPath)) {
-        finalOutputPath = path.join(args.outDir, `${scenario.id}-${stamp}.webm`);
-        fs.renameSync(rawVideoPath, finalOutputPath);
+        const webmDest = path.join(rawDir, "capture.webm");
+        fs.renameSync(rawVideoPath, webmDest);
         fs.rmSync(tmpVideoDir, { recursive: true, force: true });
+        finalRawPath = webmDest;
       }
     }
   } finally {
@@ -280,24 +315,167 @@ async function main() {
     }
   }
 
-  if (!finalOutputPath || !fs.existsSync(finalOutputPath)) {
+  if (!finalRawPath || !fs.existsSync(finalRawPath)) {
     throw new Error("Video recording did not produce an output file.");
   }
 
-  const sizeMb = (fs.statSync(finalOutputPath).size / (1024 * 1024)).toFixed(2);
-  const frameNote = useCdpRecorder ? `, ${cdpFrames} compositor frames captured` : "";
-  console.log(
-    `[automations] Saved 1920x1080 recording: ${path.relative(REPO_ROOT, finalOutputPath)} (${sizeMb} MB${frameNote})`,
+  if (!finalRawPath.toLowerCase().endsWith(".mp4")) {
+    const transcoded = await transcodeToMp4(finalRawPath);
+    if (transcoded && fs.existsSync(transcoded)) {
+      if (path.resolve(transcoded) !== path.resolve(canonicalMp4Path)) {
+        fs.renameSync(transcoded, canonicalMp4Path);
+      }
+      finalRawPath = canonicalMp4Path;
+    }
+  }
+
+  const eventsPath = path.join(projectOutDir, "capture-events.json");
+  fs.writeFileSync(
+    eventsPath,
+    `${JSON.stringify(
+      {
+        version: 1,
+        scenarioId: scenario.id,
+        fps: args.fps,
+        width: DEFAULT_VIEWPORT.width,
+        height: DEFAULT_VIEWPORT.height,
+        durationMs,
+        events: recordedEvents,
+      },
+      null,
+      2,
+    )}\n`,
+    "utf8",
   );
 
-  if (!useCdpRecorder && args.mp4) {
-    const mp4Path = await transcodeToMp4(finalOutputPath);
-    if (mp4Path) {
-      const mp4SizeMb = (fs.statSync(mp4Path).size / (1024 * 1024)).toFixed(2);
-      console.log(`[automations] Transcoded MP4: ${path.relative(REPO_ROOT, mp4Path)} (${mp4SizeMb} MB)`);
-    } else {
-      console.warn("[automations] ffmpeg transcode skipped or failed; .webm recording is preserved.");
+  const sizeMb = (fs.statSync(finalRawPath).size / (1024 * 1024)).toFixed(2);
+  const frameNote = useCdpRecorder ? `, ${cdpFrames} compositor frames` : "";
+  console.log(`[automations] Saved raw capture: ${path.relative(REPO_ROOT, finalRawPath)} (${sizeMb} MB${frameNote})`);
+  console.log(
+    `[automations] Saved capture events: ${path.relative(REPO_ROOT, eventsPath)} (${recordedEvents.length} events)`,
+  );
+
+  return { rawPath: finalRawPath, eventsPath };
+}
+
+/**
+ * Launches Remotion Studio pointing at the assembled project's `timeline.json`.
+ *
+ * @param {Record<string, unknown>} timeline
+ * @param {string} projectOutDir
+ */
+async function launchRemotionStudio(timeline, projectOutDir) {
+  const mediaServer = await startMediaServer(projectOutDir);
+  const propsPath = path.join(projectOutDir, ".remotion-studio-props.json");
+  fs.writeFileSync(propsPath, JSON.stringify({ timeline, mediaBaseUrl: mediaServer.url }, null, 2), "utf8");
+
+  console.log(`[automations] Media server listening at ${mediaServer.url}`);
+  console.log(`[automations] Starting Remotion Studio for ${path.relative(REPO_ROOT, projectOutDir)}...`);
+
+  await new Promise((resolve, reject) => {
+    const child = spawn("pnpm", ["exec", "remotion", "studio", REMOTION_ENTRY, `--props=${propsPath}`], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    });
+    child.once("error", reject);
+    child.once("close", () => resolve());
+  }).finally(async () => {
+    await mediaServer.close();
+  });
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.help) {
+    printHelp();
+    return;
+  }
+
+  if (args.newVideoId) {
+    const createdDir = scaffoldVideoProject(args.newVideoId);
+    console.log(`[automations] Scaffolded video project: ${path.relative(REPO_ROOT, createdDir)}`);
+    console.log(`  - ${path.relative(REPO_ROOT, path.join(createdDir, "scenario.mjs"))}`);
+    console.log(`  - ${path.relative(REPO_ROOT, path.join(createdDir, "storyboard.json"))}`);
+    console.log(`  - ${path.relative(REPO_ROOT, path.join(createdDir, "assets"))}`);
+    return;
+  }
+
+  const scenarios = await loadScenarios();
+  if (args.list) {
+    console.log("Available automation video projects & scenarios:\n");
+    for (const scenario of scenarios.values()) {
+      const kind = scenario.projectDir ? "project" : "legacy";
+      console.log(`  ${scenario.id.padEnd(24)} [${kind}] ${scenario.name}`);
+      if (scenario.description) {
+        console.log(`  ${"".padEnd(24)} ${scenario.description}`);
+      }
     }
+    return;
+  }
+
+  const targetId = args.scenarioId ?? "launch-video";
+  const scenario = scenarios.get(targetId);
+  if (!scenario) {
+    const available = [...scenarios.keys()].join(", ") || "(none)";
+    throw new Error(`Unknown scenario "${targetId}". Available scenarios: ${available}`);
+  }
+
+  const projectOutDir = path.join(args.outDir, scenario.id);
+  fs.mkdirSync(projectOutDir, { recursive: true });
+
+  const shouldCapture = args.stage === "capture" || (args.stage === "all" && !args.inputVideo);
+  const shouldAssemble = args.stage === "assemble" || args.stage === "all";
+  const shouldRender = args.stage === "render" || args.stage === "all";
+
+  if (shouldCapture) {
+    await runCaptureStage({ scenario, projectOutDir, args });
+  }
+
+  const timelinePath = path.join(projectOutDir, "timeline.json");
+  /** @type {Record<string, unknown> | null} */
+  let timeline = null;
+
+  if (shouldAssemble || (shouldRender && (!fs.existsSync(timelinePath) || Boolean(args.inputVideo)))) {
+    console.log(`[automations] Assembling multi-track project in ${path.relative(REPO_ROOT, projectOutDir)}...`);
+    const assembled = await assembleProject({
+      scenario,
+      projectOutDir,
+      inputVideoPath: args.inputVideo,
+      fps: args.fps,
+      noTts: args.noTts,
+    });
+    timeline = assembled.timeline;
+    console.log(`[automations] Wrote timeline: ${path.relative(REPO_ROOT, assembled.timelinePath)}`);
+    console.log(`[automations] Wrote captions: ${path.relative(REPO_ROOT, assembled.captionsPath)}`);
+
+    if (!args.noKdenlive) {
+      const kdenlivePath = exportKdenliveProject(timeline, projectOutDir);
+      console.log(`[automations] Wrote Kdenlive project: ${path.relative(REPO_ROOT, kdenlivePath)}`);
+    }
+  } else if (fs.existsSync(timelinePath)) {
+    timeline = JSON.parse(fs.readFileSync(timelinePath, "utf8"));
+  }
+
+  if (args.studio) {
+    if (!timeline) {
+      throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
+    }
+    await launchRemotionStudio(timeline, projectOutDir);
+    return;
+  }
+
+  if (shouldRender && !args.noRemotion) {
+    if (!timeline) {
+      throw new Error(`No timeline.json found at ${timelinePath}. Run --stage=assemble first.`);
+    }
+    console.log(`[automations] Rendering final MP4 with Remotion...`);
+    const finalPath = await renderWithRemotion({
+      timeline,
+      projectOutDir,
+      onProgress: (pct) => console.log(`  [${scenario.id}] Remotion render: ${pct}%`),
+    });
+    const sizeMb = (fs.statSync(finalPath).size / (1024 * 1024)).toFixed(2);
+    console.log(`[automations] Rendered final product video: ${path.relative(REPO_ROOT, finalPath)} (${sizeMb} MB)`);
   }
 }
 

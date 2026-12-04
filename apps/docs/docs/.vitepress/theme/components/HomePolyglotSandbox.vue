@@ -3,6 +3,7 @@
 import { inBrowser, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { METRICS } from "../data/metrics";
+import MsSelect from "./MsSelect.vue";
 import languageExamplesUrl from "../data/language-examples.generated.json?url";
 import languagesData from "../data/languages.generated.json";
 import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
@@ -810,6 +811,8 @@ const tabsScrollIndicator = ref({
 });
 const showThreadConflicts = ref(false);
 const verifierDrawerOpen = ref(false);
+const verifierUserCollapsed = ref(false);
+const isExpanded = ref(false);
 const verifierTab = ref<"human" | "agent" | "chat">("human");
 const lastVerifyLatencyMs = ref<number | null>(null);
 const fastVerifyLatencyMs = ref<number | null>(null);
@@ -1274,8 +1277,31 @@ const showDiagnosticsPanel = computed(
     activeView.value !== "slm" &&
     (isMobileViewport.value
       ? verifierDrawerOpen.value || Boolean(workerError.value)
-      : verifierDrawerOpen.value || Boolean(workerError.value) || totalIssueCount.value > 0),
+      : verifierDrawerOpen.value ||
+        Boolean(workerError.value) ||
+        (totalIssueCount.value > 0 && !verifierUserCollapsed.value)),
 );
+
+function toggleExpanded(): void {
+  isExpanded.value = !isExpanded.value;
+}
+
+function toggleVerifierDrawer(): void {
+  if (verifierTab.value === "chat") {
+    verifierTab.value = "human";
+    verifierUserCollapsed.value = false;
+    verifierDrawerOpen.value = true;
+    return;
+  }
+  const nextOpen = !showDiagnosticsPanel.value;
+  verifierDrawerOpen.value = nextOpen;
+  verifierUserCollapsed.value = !nextOpen;
+}
+
+function collapseVerifierDrawer(): void {
+  verifierDrawerOpen.value = false;
+  verifierUserCollapsed.value = true;
+}
 
 const agentVerifierPayload = computed(() => {
   const tab = activeTab.value;
@@ -1363,6 +1389,7 @@ function openAgentChatDrawer(): void {
   if (activeView.value === "rlvr" || activeView.value === "slm") {
     activeView.value = fallbackViewForActiveLang();
   }
+  verifierUserCollapsed.value = false;
   verifierDrawerOpen.value = true;
   verifierTab.value = "chat";
   void refreshLocalTrainedModels(undefined, true);
@@ -1649,7 +1676,11 @@ function handleCodeChange(nextCode: string): void {
   tab.code = nextCode;
   hasSimulatedCurrentModel.value = false;
   clearStaleSyntaxStageFromVerifyResult();
-  if (tab.code !== tab.expectedFaultedCode) {
+  if (nextCode === tab.originalCode) {
+    tab.activeFaultIds = [];
+    tab.expectedFaultedCode = tab.originalCode;
+    faultBanner.value = null;
+  } else if (tab.code !== tab.expectedFaultedCode) {
     faultBanner.value = null;
   }
   const match = detectPolyglotLanguage(nextCode, tab.fileName);
@@ -1756,6 +1787,14 @@ function selectView(view: WorkbenchView): void {
 }
 
 function selectTab(tab: SandboxTab): void {
+  if (activeTabId.value !== tab.id) {
+    agentFixTrace.value = null;
+    showThreadConflicts.value = false;
+    faultMenuOpen.value = false;
+    if (tab.fileName !== generatedMoFileName.value && tab.fileName !== generatedSourceFileName.value) {
+      resetParityState();
+    }
+  }
   activeTabId.value = tab.id;
   if (tab.langSlug === "markdown" || tab.fileName.toLowerCase().endsWith(".md")) {
     eagerEditor.value = true;
@@ -1961,8 +2000,31 @@ function onDocumentKeydown(ev: KeyboardEvent): void {
   if (faultMenuOpen.value) {
     ev.preventDefault();
     closeFaultMenu();
+    return;
+  }
+  if (isExpanded.value) {
+    ev.preventDefault();
+    isExpanded.value = false;
   }
 }
+
+watch(totalIssueCount, (nextCount, prevCount) => {
+  if (nextCount > 0 && (prevCount ?? 0) === 0) {
+    verifierUserCollapsed.value = false;
+  }
+});
+
+watch(isExpanded, (expanded) => {
+  if (typeof document !== "undefined") {
+    document.body.style.overflow = expanded ? "hidden" : "";
+  }
+  void nextTick(() => {
+    updateTabsScrollIndicator();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("resize"));
+    }
+  });
+});
 
 watch(langFilter, () => {
   highlightedLangIndex.value = 0;
@@ -2013,6 +2075,9 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  if (typeof document !== "undefined") {
+    document.body.style.overflow = "";
+  }
   document.removeEventListener("mousedown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeydown);
   if (typeof window !== "undefined") {
@@ -2053,6 +2118,35 @@ watch(
   },
 );
 
+function partitionCompanionFiles(
+  companionFiles: CompanionFileEntry[] | undefined,
+  fallbackSlug: string,
+  startTabIdx: number,
+  excludeFileNames?: Set<string>,
+): { sidecars: Record<string, string>; companionTabs: SandboxTab[] } {
+  const sidecars: Record<string, string> = {};
+  const companionTabs: SandboxTab[] = [];
+  if (Array.isArray(companionFiles)) {
+    for (let i = 0; i < companionFiles.length; i++) {
+      const cf = companionFiles[i]!;
+      if (isReadmeFilename(cf.filename)) {
+        sidecars[cf.filename] = cf.code;
+      } else if (!excludeFileNames?.has(cf.filename)) {
+        companionTabs.push(
+          createTabForLang(
+            cf.langSlug || fallbackSlug,
+            startTabIdx + companionTabs.length,
+            cf.code,
+            cf.filename,
+            false,
+          ),
+        );
+      }
+    }
+  }
+  return { sidecars, companionTabs };
+}
+
 async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingCode: boolean): Promise<void> {
   const meta = allLanguages.value.find((l) => l.slug === newSlug);
   if (!meta) return;
@@ -2075,7 +2169,17 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
       tab.originalCode = tab.code;
       tab.expectedFaultedCode = tab.code;
       tab.activeFaultIds = [];
-      sidecarFiles.value = extractReadmeSidecars(ex?.companionFiles);
+      const existingNames = new Set(tabs.value.filter((t) => t.id !== tab.id).map((t) => t.fileName));
+      const { sidecars, companionTabs } = partitionCompanionFiles(
+        ex?.companionFiles,
+        meta.slug,
+        tabs.value.length + 1,
+        existingNames,
+      );
+      sidecarFiles.value = sidecars;
+      if (companionTabs.length > 0) {
+        tabs.value = [...tabs.value, ...companionTabs];
+      }
     } else {
       const stem = tab.fileName.includes(".") ? tab.fileName.slice(0, tab.fileName.lastIndexOf(".")) : tab.fileName;
       tab.fileName = `${stem}${ext}`;
@@ -2085,7 +2189,11 @@ async function switchTabLanguage(tab: SandboxTab, newSlug: string, keepExistingC
     verifyResult.value = null;
     detectedHint.value = null;
     faultBanner.value = null;
+    faultMenuOpen.value = false;
+    agentFixTrace.value = null;
+    showThreadConflicts.value = false;
     hasSimulatedCurrentModel.value = false;
+    resetParityState();
     activeView.value = fallbackViewForActiveLang();
   } finally {
     if (seq === languageSwitchSeq) {
@@ -2116,20 +2224,7 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     if (seq !== languageSwitchSeq) return;
     const freshTab = createTabForLang(meta.slug, 1);
     const ex = examplesBySlug.value.get(meta.slug);
-    const nextSidecars: Record<string, string> = {};
-    const companionTabs: SandboxTab[] = [];
-    if (Array.isArray(ex?.companionFiles)) {
-      for (let i = 0; i < ex.companionFiles.length; i++) {
-        const cf = ex.companionFiles[i]!;
-        if (isReadmeFilename(cf.filename)) {
-          nextSidecars[cf.filename] = cf.code;
-        } else {
-          companionTabs.push(
-            createTabForLang(cf.langSlug || meta.slug, companionTabs.length + 2, cf.code, cf.filename, false),
-          );
-        }
-      }
-    }
+    const { sidecars: nextSidecars, companionTabs } = partitionCompanionFiles(ex?.companionFiles, meta.slug, 2);
     // Replace existing file tabs before switching to the new language example (+ companion stdlib/digital-thread tabs)
     suppressNextTabVerify = true;
     sidecarFiles.value = nextSidecars;
@@ -2143,6 +2238,8 @@ async function performLanguageSwitch(newSlug: string): Promise<void> {
     detectedHint.value = null;
     faultBanner.value = null;
     faultMenuOpen.value = false;
+    agentFixTrace.value = null;
+    showThreadConflicts.value = false;
     hasSimulatedCurrentModel.value = false;
     resetParityState();
     activeView.value = fallbackViewForActiveLang();
@@ -2287,6 +2384,8 @@ async function applyTabFaults(tab: SandboxTab, nextFaultIds: string[]): Promise<
   if (nextFaultIds.length === 0) {
     tab.expectedFaultedCode = tab.originalCode;
     tab.code = tab.originalCode;
+    diagnosticsByFile.value = { ...diagnosticsByFile.value, [tab.fileName]: [] };
+    clearStaleSyntaxStageFromVerifyResult();
     faultBanner.value = null;
     verifierDrawerOpen.value = false;
     hasSimulatedCurrentModel.value = false;
@@ -2300,6 +2399,7 @@ async function applyTabFaults(tab: SandboxTab, nextFaultIds: string[]): Promise<
   tab.expectedFaultedCode = localRes.code;
   tab.code = localRes.code;
   faultBanner.value = localRes.label;
+  verifierUserCollapsed.value = false;
   verifierDrawerOpen.value = true;
   hasSimulatedCurrentModel.value = false;
   activeView.value = "code";
@@ -2375,6 +2475,7 @@ async function runAgentClosedLoopFix(): Promise<void> {
   if (!tab || isAgentFixing.value) return;
   isAgentFixing.value = true;
   closeFaultMenu();
+  verifierUserCollapsed.value = false;
   verifierDrawerOpen.value = true;
   const issueCodes = activeDiagnostics.value
     .map((d) => d.code)
@@ -2760,19 +2861,26 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
       </div>
 
       <div
+        v-if="props.embedded && isExpanded"
+        class="sb-expand-backdrop"
+        aria-hidden="true"
+        @click="isExpanded = false"
+      />
+
+      <div
         class="sandbox-card"
-        :class="{ 'is-dragging': isDragActive, 'sandbox-card--hero': props.hero }"
+        :class="{ 'is-dragging': isDragActive, 'sandbox-card--hero': props.hero, 'is-expanded': props.embedded && isExpanded }"
         @dragover.prevent="isDragActive = true"
         @dragleave.prevent="isDragActive = false"
         @drop.prevent="onDropFiles"
       >
         <div class="sb-toolbar">
           <div class="sb-toolbar-left">
-            <span class="sb-brand-mark" aria-hidden="true" title="ModelScript">
+            <span v-if="!props.embedded || isExpanded" class="sb-brand-mark" aria-hidden="true" title="ModelScript">
               <img :src="withBase('/ms-logo.png')" alt="" class="sb-brand-logo-light" width="18" height="18" />
               <img :src="withBase('/ms-logo-light.png')" alt="" class="sb-brand-logo-dark" width="18" height="18" />
             </span>
-            <span class="sb-brand-divider" aria-hidden="true" />
+            <span v-if="!props.embedded || isExpanded" class="sb-brand-divider" aria-hidden="true" />
             <button
               type="button"
               class="sb-sidebar-toggle"
@@ -2872,6 +2980,52 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                 />
               </div>
             </div>
+            <button
+              v-if="props.embedded"
+              type="button"
+              class="sb-expand-btn"
+              :class="{ active: isExpanded }"
+              :aria-pressed="isExpanded"
+              :aria-label="isExpanded ? 'Exit expanded editor' : 'Expand editor'"
+              :title="isExpanded ? 'Exit expanded view (Esc)' : 'Expand editor to full width'"
+              data-testid="sandbox-expand-toggle"
+              @click="toggleExpanded"
+            >
+              <svg
+                v-if="!isExpanded"
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="10 2.5 13.5 2.5 13.5 6" />
+                <polyline points="6 13.5 2.5 13.5 2.5 10" />
+                <line x1="13.5" y1="2.5" x2="9.2" y2="6.8" />
+                <line x1="2.5" y1="13.5" x2="6.8" y2="9.2" />
+              </svg>
+              <svg
+                v-else
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <polyline points="6 2.5 6 6 2.5 6" />
+                <polyline points="10 13.5 10 10 13.5 10" />
+                <line x1="2.5" y1="2.5" x2="6" y2="6" />
+                <line x1="13.5" y1="13.5" x2="10" y2="10" />
+              </svg>
+            </button>
           </div>
 
           <div class="sb-controls">
@@ -2972,7 +3126,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             </div>
 
             <div
-              v-if="activeView !== 'rlvr' && activeView !== 'slm'"
+              v-if="(!props.embedded || isExpanded) && activeView !== 'rlvr' && activeView !== 'slm'"
               class="sb-verifier-split"
               :class="{
                 'is-open': showDiagnosticsPanel && verifierTab !== 'chat',
@@ -2996,7 +3150,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                       ? 'Live Tier 1–2 syntax/lint ran on edit; Full Tier 1–3 verification is out of date — click the refresh icon to re-run.'
                       : 'Inspect live WASM Verifier diagnostics & timing breakdown (Live Tier 1–2 vs Full Tier 1–3)'
                 "
-                @click="verifierDrawerOpen = verifierTab === 'chat' ? true : !verifierDrawerOpen; if (verifierTab === 'chat') verifierTab = 'human'"
+                @click="toggleVerifierDrawer"
               >
                 <span class="sb-verifier-dot" aria-hidden="true" />
                 <span v-if="showProgressBar">{{ verifyingMode === 'full' ? 'Verifying…' : 'Checking…' }}</span>
@@ -3096,7 +3250,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               <span v-if="latestLocalModelBadge" class="sb-chat-ver-badge">{{ latestLocalModelBadge }}</span>
             </button>
 
-            <div ref="langDropdownRef" class="sb-primer-dropdown">
+            <div v-if="!props.embedded || isExpanded" ref="langDropdownRef" class="sb-primer-dropdown">
               <button
                 type="button"
                 class="sb-primer-trigger"
@@ -3357,7 +3511,7 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
               :hide-project-files-in-sidebar="true"
               :default-tree-width="220"
               :floating-embed-panels="isFloatingCanvasMode"
-              :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel ? 308 : 0"
+              :floating-right-inset="isFloatingCanvasMode && showDiagnosticsPanel && (!props.embedded || isExpanded) ? 308 : 0"
               :simulate-trigger-count="simulateTriggerCount"
               :reveal-range="parityRevealRange"
               height="var(--sb-stage-height, clamp(560px, 70vh, 720px))"
@@ -3426,7 +3580,12 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             </div>
           </div>
 
-          <div v-if="showDiagnosticsPanel" class="sb-results-pane" data-testid="sandbox-verifier-pane">
+          <div
+            v-if="showDiagnosticsPanel"
+            class="sb-results-pane"
+            :class="{ 'is-bottom-docked': props.embedded && !isExpanded }"
+            data-testid="sandbox-verifier-pane"
+          >
             <div class="sb-pane-meta">
               <div class="sb-results-heading">
                 <span class="sb-results-title">Verifier</span>
@@ -3497,24 +3656,48 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
                   </button>
                 </div>
               </div>
-              <button
-                v-if="activeFaultCount > 0"
-                type="button"
-                class="sb-fix-btn sb-agent-fix-btn"
-                :disabled="isAgentFixing || verifying"
-                @click="runAgentClosedLoopFix"
-              >
-                {{ isAgentFixing ? "Fixing…" : "Fix with Agent" }}
-              </button>
-              <button
-                v-else-if="verifyResult?.polyglotDigitalThread?.suggestedEdits?.length"
-                type="button"
-                class="sb-fix-btn"
-                :disabled="verifying"
-                @click="applySuggestedQuickFix"
-              >
-                Apply QuickFix ({{ verifyResult.polyglotDigitalThread.suggestedEdits.length }})
-              </button>
+              <div class="sb-pane-meta-actions">
+                <button
+                  v-if="activeFaultCount > 0"
+                  type="button"
+                  class="sb-fix-btn sb-agent-fix-btn"
+                  :disabled="isAgentFixing || verifying"
+                  @click="runAgentClosedLoopFix"
+                >
+                  {{ isAgentFixing ? "Fixing…" : "Fix with Agent" }}
+                </button>
+                <button
+                  v-else-if="verifyResult?.polyglotDigitalThread?.suggestedEdits?.length"
+                  type="button"
+                  class="sb-fix-btn"
+                  :disabled="verifying"
+                  @click="applySuggestedQuickFix"
+                >
+                  Apply QuickFix ({{ verifyResult.polyglotDigitalThread.suggestedEdits.length }})
+                </button>
+                <button
+                  v-if="props.embedded && !isExpanded"
+                  type="button"
+                  class="sb-pane-close-btn"
+                  aria-label="Collapse Verifier drawer"
+                  title="Collapse Verifier drawer"
+                  @click="collapseVerifierDrawer"
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 6l4 4 4-4" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             <div class="sb-results-scroll">
@@ -3524,17 +3707,15 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 
               <div v-if="isSandboxAgentChatEnabled && verifierTab === 'chat'" class="sb-chat-wrap" data-testid="agent-chat-pane">
                 <div class="sb-chat-model-bar">
-                  <select
+                  <MsSelect
                     v-if="localTrainedModels.length > 0"
                     v-model="selectedLocalModelId"
-                    class="sb-chat-select"
+                    :options="localTrainedModels.map((m) => ({ value: m.modelId, label: formatLocalModelOptionLabel(m) }))"
+                    size="sm"
                     aria-label="Select trained local model version"
                     data-testid="agent-chat-model-select"
-                  >
-                    <option v-for="m in localTrainedModels" :key="m.modelId" :value="m.modelId">
-                      {{ formatLocalModelOptionLabel(m) }}
-                    </option>
-                  </select>
+                    style="flex: 1; min-width: 0"
+                  />
                   <button
                     v-if="selectedLocalModel"
                     type="button"
@@ -3823,6 +4004,110 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
           </div>
         </div>
 
+        <div
+          v-if="props.embedded && !isExpanded && activeView !== 'rlvr' && activeView !== 'slm'"
+          class="sb-embedded-statusbar"
+          data-testid="sandbox-embedded-statusbar"
+        >
+          <div class="sb-embedded-statusbar-left">
+            <div
+              class="sb-verifier-split"
+              :class="{
+                'is-open': showDiagnosticsPanel && verifierTab !== 'chat',
+                'has-issues': totalIssueCount > 0,
+                'has-errors': maxIssueSeverity === 'error',
+                'has-warnings': maxIssueSeverity === 'warning',
+                'has-info': maxIssueSeverity === 'info',
+                'is-clean': totalIssueCount === 0 && Boolean(verifyResult),
+                'needs-rerun': fullVerifySource === 'cold' || fullVerifyStale,
+              }"
+            >
+              <button
+                type="button"
+                class="sb-verifier-main"
+                :aria-pressed="showDiagnosticsPanel && verifierTab !== 'chat'"
+                data-testid="sandbox-verifier-toggle"
+                :title="
+                  fullVerifySource === 'cold'
+                    ? 'Live Tier 1–2 syntax/lint runs on every edit; Cold includes initial WASM worker boot. Click the refresh icon to re-run full verification warm.'
+                    : fullVerifyStale
+                      ? 'Live Tier 1–2 syntax/lint ran on edit; Full Tier 1–3 verification is out of date — click the refresh icon to re-run.'
+                      : 'Inspect live WASM Verifier diagnostics & timing breakdown (Live Tier 1–2 vs Full Tier 1–3)'
+                "
+                @click="toggleVerifierDrawer"
+              >
+                <span class="sb-verifier-dot" aria-hidden="true" />
+                <span v-if="showProgressBar">{{ verifyingMode === 'full' ? 'Verifying…' : 'Checking…' }}</span>
+                <template v-else-if="totalIssueCount > 0 || fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null">
+                  <span v-if="totalIssueCount > 0" class="sb-verifier-issue-count">
+                    {{ totalIssueCount }} issue{{ totalIssueCount === 1 ? "" : "s" }}
+                  </span>
+                  <span
+                    v-if="totalIssueCount > 0 && (fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null)"
+                    class="sb-verifier-sep"
+                    aria-hidden="true"
+                  >·</span>
+                  <span v-if="fastVerifyLatencyMs !== null || fullVerifyLatencyMs !== null" class="sb-verifier-times">
+                    <template v-if="fullVerifyLatencyMs !== null && !fullVerifyStale">
+                      <span>Live {{ fastVerifyLatencyMs ?? '—' }}ms</span>
+                      <span class="sb-verifier-sep" aria-hidden="true">·</span>
+                      <span :class="{ 'is-cold': fullVerifySource === 'cold' }">
+                        {{ fullVerifySource === 'cold' ? 'Cold' : 'Full' }} {{ fullVerifyLatencyMs }}ms
+                      </span>
+                    </template>
+                    <template v-else-if="fastVerifyLatencyMs !== null">
+                      <span>Live {{ fastVerifyLatencyMs }}ms</span>
+                      <span v-if="fullVerifyStale" class="sb-verifier-stale">· Full</span>
+                    </template>
+                    <template v-else>Verified · {{ lastVerifyLatencyMs }}ms</template>
+                  </span>
+                </template>
+                <span v-else>Verifier</span>
+              </button>
+
+              <button
+                type="button"
+                class="sb-verifier-rerun"
+                data-testid="sandbox-verifier-rerun"
+                :disabled="verifying"
+                aria-label="Re-run full formal verification"
+                :title="
+                  fullVerifySource === 'cold'
+                    ? 'Cold start included WASM worker boot — click to re-run full verification warm'
+                    : fullVerifyStale
+                      ? 'Edited since last full check — click to re-run full formal verification'
+                      : 'Click to re-run full formal verification (Tier 1–3)'
+                "
+                @click="runVerifyAll('full', 'manual')"
+              >
+                <svg
+                  class="sb-verifier-rerun-icon"
+                  :class="{ 'is-spinning': verifying && verifyingMode === 'full' }"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                  <path d="M21 3v6h-6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="sb-embedded-statusbar-right">
+            <span class="sb-embedded-lang-badge">
+              <LanguageFileIcon :lang="activeLangMeta.slug" :ext="activeLangMeta.ext" :size="14" />
+              <span>{{ activeLangMeta.name }}</span>
+              <span v-if="activeTab" class="sb-embedded-file-ext">· {{ activeTab.fileName }}</span>
+            </span>
+          </div>
+        </div>
+
         <div v-if="parityPanelOpen" class="sb-parity-panel" data-testid="sandbox-parity-panel">
           <div class="sb-parity-head">
             <div class="sb-parity-title-group">
@@ -3897,16 +4182,20 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
             <div class="sb-parity-grid">
               <div class="sb-parity-chart-card">
                 <div class="sb-parity-chart-head">
-                  <select
+                  <MsSelect
                     v-if="parityResult.overlay.series.length > 0"
-                    v-model.number="paritySelectedSignalIdx"
-                    class="sb-parity-select"
+                    :model-value="String(paritySelectedSignalIdx)"
+                    :options="
+                      parityResult.overlay.series.map((s, idx) => ({
+                        value: String(idx),
+                        label: `${s.label} (${s.unit || 'pu'})`,
+                      }))
+                    "
+                    size="sm"
                     aria-label="Select signal to plot"
-                  >
-                    <option v-for="(s, idx) in parityResult.overlay.series" :key="s.nativeSignal" :value="idx">
-                      {{ s.label }} ({{ s.unit || "pu" }})
-                    </option>
-                  </select>
+                    style="width: auto; min-width: 165px"
+                    @update:model-value="(v) => (paritySelectedSignalIdx = Number(v))"
+                  />
                   <label class="sb-parity-residual-toggle">
                     <input v-model="parityShowResidual" type="checkbox" />
                     <span>Show Residual</span>
@@ -4164,19 +4453,32 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 .sandbox-section--embedded .sandbox-card {
   max-width: 100%;
 }
-.sandbox-section--embedded .sb-toolbar {
-  flex-wrap: wrap;
-  gap: 8px;
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-toolbar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 10px;
 }
-.sandbox-section--embedded .sb-toolbar-left {
-  flex: 1 1 100%;
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-toolbar-left {
+  flex: 0 0 auto;
+  width: 100%;
   min-width: 0;
 }
-.sandbox-section--embedded .sb-controls {
-  flex: 1 1 100%;
-  flex-wrap: wrap;
-  flex-shrink: 1;
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-controls {
+  flex: 0 0 auto;
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 6px;
   min-width: 0;
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-view-switch {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-view-switch::-webkit-scrollbar {
+  display: none;
 }
 .sandbox-section--embedded .sb-editor-pane {
   min-width: 0;
@@ -4289,11 +4591,62 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
 }
 .sandbox-card {
   position: relative;
+  container-type: inline-size;
+  container-name: sb-card;
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
   background: var(--vp-c-bg);
   overflow: visible;
   transition: border-color 0.15s ease;
+}
+.sb-expand-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 199;
+  background: rgba(2, 6, 23, 0.68);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.sandbox-card.is-expanded {
+  position: fixed;
+  inset: 24px;
+  z-index: 200;
+  max-width: none;
+  height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+.sandbox-card.is-expanded .sb-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  --sb-stage-height: 100%;
+}
+.sb-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sb-control-h);
+  height: var(--sb-control-h);
+  margin-left: auto;
+  box-sizing: border-box;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: var(--sb-control-r);
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.sb-expand-btn:hover {
+  background: var(--vp-c-bg-soft);
+  border-color: color-mix(in srgb, var(--vp-c-text-3) 35%, var(--vp-c-divider));
+  color: var(--vp-c-text-1);
+}
+.sb-expand-btn.active {
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
 }
 .sandbox-card--hero {
   box-shadow: 0 18px 48px -20px rgba(15, 23, 42, 0.18);
@@ -5721,7 +6074,9 @@ function faultCategoryLabel(category: FaultDefinition["category"]): string {
   outline: none;
 }
 .sb-file-search:focus {
-  border-color: var(--vp-c-brand-1);
+  outline: none;
+  border-color: var(--ms-focus-border);
+  box-shadow: var(--ms-focus-ring);
 }
 .sb-file-modal-body {
   flex: 1 1 auto;
@@ -6650,5 +7005,221 @@ html.dark .sandbox-section .sandbox-card--hero {
 .sb-parity-cell-badge.is-fail {
   background: rgba(245, 158, 11, 0.16);
   color: #f59e0b;
+}
+
+/* ── Embedded 3-column docs bottom-docked Verifier & compact statusbar ── */
+.sb-toolbar {
+  z-index: 25;
+}
+.sb-pane-meta-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.sb-pane-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-2);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.sb-pane-close-btn:hover {
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-body {
+  --sb-stage-height: clamp(420px, 58vh, 560px);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(340px, 1fr) auto;
+  min-height: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-body.is-floating-canvas {
+  display: grid;
+  position: static;
+  height: auto;
+  overflow: visible;
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-body.is-floating-canvas .sb-editor-pane {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: var(--sb-stage-height);
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-body.is-floating-canvas .sb-results-pane {
+  position: static;
+  top: auto;
+  right: auto;
+  bottom: auto;
+  width: 100%;
+  border-radius: 0;
+  border: none;
+  background: var(--vp-c-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-editor-pane {
+  border-right: none;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.sandbox-section--embedded .sandbox-card:not(.is-expanded) .sb-body.has-diagnostics .sb-editor-pane {
+  border-bottom: 1px solid var(--vp-c-divider);
+}
+
+@container sb-card (max-width: 900px) {
+  .sb-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(340px, 1fr) auto;
+  }
+  .sb-body.is-floating-canvas {
+    display: grid;
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
+  .sb-body.is-floating-canvas .sb-editor-pane {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: var(--sb-stage-height);
+  }
+  .sb-body.is-floating-canvas .sb-results-pane {
+    position: static;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    width: 100%;
+    border-radius: 0;
+    border: none;
+    background: var(--vp-c-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+  }
+  .sb-editor-pane {
+    border-right: none;
+  }
+  .sb-body.has-diagnostics .sb-editor-pane {
+    border-bottom: 1px solid var(--vp-c-divider);
+  }
+  .sb-results-pane {
+    max-height: 240px;
+  }
+}
+
+.sb-results-pane.is-bottom-docked {
+  max-height: 220px;
+  padding: 8px 12px;
+  gap: 6px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  background: var(--vp-c-bg);
+}
+.sb-results-pane.is-bottom-docked .sb-pane-meta {
+  padding: 0 0 6px;
+  gap: 6px;
+}
+.sb-results-pane.is-bottom-docked .sb-results-scroll {
+  gap: 6px;
+}
+.sb-results-pane.is-bottom-docked .sb-verify-banner {
+  padding: 5px 9px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.sb-results-pane.is-bottom-docked .sb-timing-breakdown {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 5px 9px;
+  font-size: 11px;
+}
+.sb-results-pane.is-bottom-docked .sb-timing-block {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.sb-results-pane.is-bottom-docked .sb-timing-note {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.sb-results-pane.is-bottom-docked .sb-diag-item {
+  padding: 6px 9px;
+  gap: 3px;
+}
+.sb-results-pane.is-bottom-docked .sb-gate-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 8px;
+}
+
+.sb-embedded-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--vp-c-divider);
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+  background: var(--vp-c-bg-alt);
+}
+.sb-embedded-statusbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sb-embedded-statusbar .sb-verifier-split {
+  height: 26px;
+  border-radius: 6px;
+}
+.sb-embedded-statusbar .sb-verifier-main {
+  padding: 0 8px;
+  font-size: 11px;
+}
+.sb-embedded-statusbar .sb-verifier-rerun {
+  width: 24px;
+}
+.sb-embedded-statusbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sb-embedded-lang-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.sb-embedded-file-ext {
+  color: var(--vp-c-text-3);
+  font-family: var(--vp-font-family-mono);
+  font-size: 10.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 </style>

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/cad-viewer`
 
 3D CAD, CAE (FEA/CFD), WebXR, and Zonotope viewport components for ModelScript.

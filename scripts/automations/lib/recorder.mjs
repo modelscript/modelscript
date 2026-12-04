@@ -9,6 +9,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 
 /**
  * Checks whether `ffmpeg` is available on PATH.
@@ -18,6 +19,62 @@ import path from "node:path";
 export function hasFfmpeg() {
   const result = spawnSync("ffmpeg", ["-version"], { stdio: "ignore" });
   return result.status === 0;
+}
+
+/**
+ * Parses an ffprobe rational frame rate string (e.g. `"60/1"` or `"60000/1001"`).
+ *
+ * @param {string | undefined} rawRate
+ * @returns {number}
+ */
+function parseFps(rawRate) {
+  if (!rawRate) return 60;
+  const parts = String(rawRate).split("/");
+  if (parts.length === 2) {
+    const num = Number.parseFloat(parts[0]);
+    const den = Number.parseFloat(parts[1]);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) {
+      return Math.round((num / den) * 1000) / 1000;
+    }
+  }
+  const val = Number.parseFloat(String(rawRate));
+  return Number.isFinite(val) && val > 0 ? val : 60;
+}
+
+/**
+ * Probes a media file using `ffprobe` to extract exact duration, dimensions,
+ * frame rate, and whether an audio stream is present.
+ *
+ * @param {string} filePath
+ * @returns {Promise<{ durationMs: number, width: number, height: number, fps: number, hasAudio: boolean }>}
+ */
+export async function probeMedia(filePath) {
+  const res = spawnSync(
+    "ffprobe",
+    ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", filePath],
+    { encoding: "utf8" },
+  );
+  if (res.status !== 0) {
+    throw new Error(`ffprobe failed for ${filePath}: ${res.stderr?.trim() || `exit code ${res.status}`}`);
+  }
+  const info = JSON.parse(res.stdout || "{}");
+  const streams = Array.isArray(info.streams) ? info.streams : [];
+  const videoStream = streams.find((s) => s.codec_type === "video");
+  const audioStream = streams.find((s) => s.codec_type === "audio");
+
+  const durationSec = Number.parseFloat(info.format?.duration ?? videoStream?.duration ?? "0");
+  const durationMs = Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec * 1000) : 0;
+  const width = typeof videoStream?.width === "number" ? videoStream.width : 1920;
+  const height = typeof videoStream?.height === "number" ? videoStream.height : 1080;
+  const fps = parseFps(videoStream?.avg_frame_rate !== "0/0" ? videoStream?.avg_frame_rate : videoStream?.r_frame_rate);
+
+  return {
+    durationMs,
+    width,
+    height,
+    fps,
+    hasAudio: Boolean(audioStream),
+  };
 }
 
 /**
@@ -35,20 +92,39 @@ export function hasFfmpeg() {
  *   fps?: number,
  *   quality?: number,
  * }} options
- * @returns {Promise<{ stop: () => Promise<{ outputPath: string, framesReceived: number }> }>}
+ * @returns {Promise<{
+ *   stop: () => Promise<{ outputPath: string, framesReceived: number, durationMs: number }>,
+ *   nowMs: () => number,
+ *   getStartTimeMs: () => number | null,
+ * }>}
  */
 export async function startCdpRecorder(page, options) {
   const width = options.width ?? 1920;
   const height = options.height ?? 1080;
   const fps = options.fps ?? 60;
-  const quality = options.quality ?? 92;
+  const quality = options.quality ?? 85;
   const outputPath = options.outputPath;
   const isMp4 = outputPath.toLowerCase().endsWith(".mp4");
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
   const codecArgs = isMp4
-    ? ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
+    ? [
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "15",
+        "-g",
+        "15",
+        "-keyint_min",
+        "15",
+        "-pix_fmt",
+        "yuv420p",
+        "-movflags",
+        "+faststart",
+      ]
     : ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "24", "-deadline", "realtime", "-cpu-used", "5", "-row-mt", "1"];
 
   const ffmpeg = spawn(
@@ -57,6 +133,8 @@ export async function startCdpRecorder(page, options) {
       "-y",
       "-loglevel",
       "error",
+      "-thread_queue_size",
+      "512",
       "-use_wallclock_as_timestamps",
       "1",
       "-f",
@@ -94,18 +172,25 @@ export async function startCdpRecorder(page, options) {
   const cdp = await page.context().newCDPSession(page);
   let stopped = false;
   let framesReceived = 0;
+  /** @type {number | null} */
+  let firstFrameAtMs = null;
+  let lastLiveFrameAtMs = 0;
   /** @type {Buffer | null} */
   let lastFrameBuffer = null;
 
-  // Keep a lightweight heartbeat during static pauses so ffmpeg's wallclock
-  // pipeline never stalls waiting for a new compositor damage rect.
+  const nowMs = () => (firstFrameAtMs === null ? 0 : Math.max(0, Math.round(performance.now() - firstFrameAtMs)));
+  const getStartTimeMs = () => firstFrameAtMs;
+
+  // Keep a lightweight heartbeat only during static pauses (>120ms since last live frame)
+  // so ffmpeg's wallclock pipeline never stalls without colliding with live 60fps motion.
   const heartbeat = setInterval(
     () => {
-      if (stopped || !lastFrameBuffer || !ffmpeg.stdin.writable) return;
+      if (stopped || !lastFrameBuffer || !ffmpeg.stdin.writable || firstFrameAtMs === null) return;
+      if (performance.now() - lastLiveFrameAtMs <= 120) return;
       if (ffmpeg.stdin.writableNeedDrain) return;
       ffmpeg.stdin.write(lastFrameBuffer);
     },
-    Math.max(16, Math.round(1000 / Math.min(fps, 30))),
+    Math.max(33, Math.round(1000 / Math.min(fps, 30))),
   );
 
   cdp.on("Page.screencastFrame", async (frame) => {
@@ -115,7 +200,11 @@ export async function startCdpRecorder(page, options) {
 
     const buf = Buffer.from(frame.data, "base64");
     lastFrameBuffer = buf;
+    lastLiveFrameAtMs = performance.now();
     framesReceived++;
+    if (firstFrameAtMs === null) {
+      firstFrameAtMs = lastLiveFrameAtMs;
+    }
     if (!ffmpeg.stdin.writableNeedDrain) {
       ffmpeg.stdin.write(buf);
     }
@@ -130,8 +219,19 @@ export async function startCdpRecorder(page, options) {
   });
 
   return {
+    nowMs,
+    getStartTimeMs,
     async stop() {
-      if (stopped) return { outputPath, framesReceived };
+      if (stopped) {
+        let durationMs = nowMs();
+        try {
+          durationMs = (await probeMedia(outputPath)).durationMs || durationMs;
+        } catch {
+          // Fallback to wall-clock duration if ffprobe fails.
+        }
+        return { outputPath, framesReceived, durationMs };
+      }
+      const fallbackDurationMs = nowMs();
       stopped = true;
       clearInterval(heartbeat);
 
@@ -145,7 +245,14 @@ export async function startCdpRecorder(page, options) {
       ffmpeg.stdin.end();
       await ffmpegClosed;
 
-      return { outputPath, framesReceived };
+      let durationMs = fallbackDurationMs;
+      try {
+        durationMs = (await probeMedia(outputPath)).durationMs || fallbackDurationMs;
+      } catch {
+        // Fallback to wall-clock duration if ffprobe fails.
+      }
+
+      return { outputPath, framesReceived, durationMs };
     },
   };
 }

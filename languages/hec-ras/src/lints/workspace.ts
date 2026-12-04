@@ -40,11 +40,9 @@ export function lintHecRasWorkspace(workspace: WorkspaceDocumentInput, rootUri?:
     const lower = uri.toLowerCase();
     if (lower.endsWith(".prj")) {
       const tree = parser.parse(text);
-      for (const { tokens } of groupCstLeavesByLine(tree?.rootNode)) {
-        const joined = tokens
-          .map((t) => t.text)
-          .join("")
-          .trim();
+      const rawLines = text.split(/\r?\n/);
+      for (const { row, tokens } of groupCstLeavesByLine(tree?.rootNode)) {
+        const joined = (rawLines[row] ?? tokens.map((t) => t.text).join(" ")).trim();
         const m = joined.match(/^(?:Geom|Flow|Unsteady)\s+File\s*=\s*([^\r\n]+)/i);
         const ext = m?.[1]?.trim();
         if (!ext) continue;

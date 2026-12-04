@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/endf6
 
 **Maturity:** Beta · **Extensions:** `.endf`, `.endf6`, `.enf`, `.pendf`, `.gendf`, `.tape` · **Docs:** [modelscript.org/languages/endf6](https://modelscript.org/languages/endf6)

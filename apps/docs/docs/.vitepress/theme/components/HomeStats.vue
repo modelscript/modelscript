@@ -1,7 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed } from "vue";
-import { isPricingEnabled } from "../data/feature-flags";
 import type { IconName } from "../data/icons";
 import { METRICS } from "../data/metrics";
 import MsIcon from "./MsIcon.vue";
@@ -127,17 +126,6 @@ const stats = computed<StatItem[]>(() => [
             </div>
           </div>
         </a>
-      </div>
-
-      <!-- Elevated Licensing Bar -->
-      <div class="stats-licensing">
-        <span class="licensing-badge">Open Core · AGPL-3.0</span>
-        <span class="licensing-text">
-          Free and open source under AGPL-3.0 — with
-          <a v-if="isPricingEnabled" href="/pricing">Commercial OEM SDK &amp; Enterprise Appliance Licenses</a>
-          <a v-else href="mailto:sales@modelscript.org">Commercial OEM SDK &amp; Enterprise Appliance Licenses</a>
-          available.
-        </span>
       </div>
     </div>
   </section>
@@ -402,46 +390,6 @@ const stats = computed<StatItem[]>(() => [
 
 .bento-meta-right {
   white-space: nowrap;
-}
-
-/* Licensing Sub-bar */
-.stats-licensing {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 16px;
-  padding: 10px 16px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--vp-c-bg-soft) 50%, transparent);
-  border: 1px solid var(--vp-c-divider);
-  font-size: 12px;
-  color: var(--vp-c-text-2);
-  text-align: center;
-}
-
-.licensing-badge {
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--vp-c-brand-1);
-  background: var(--vp-c-brand-soft);
-  border: 1px solid color-mix(in srgb, var(--vp-c-brand-1) 35%, transparent);
-}
-
-.licensing-text a {
-  color: var(--vp-c-text-1);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.licensing-text a:hover {
-  color: var(--vp-c-brand-1);
 }
 
 /* Responsive Breakpoints */

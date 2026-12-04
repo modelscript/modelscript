@@ -18,7 +18,8 @@ describe("NASA CDF WASM GLR Grammar & Language Spec", () => {
   });
 
   it("compiles dist/parser.wasm and src-gen/bindings.js", () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsPath = path.join(pkgRoot, "src-gen", "bindings.js");
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm should exist");
     assert.ok(fs.statSync(wasmPath).size > 100, "dist/parser.wasm should be non-empty");
@@ -27,7 +28,8 @@ describe("NASA CDF WASM GLR Grammar & Language Spec", () => {
 
   it("parses a valid .skt skeleton table with the compiled WASM GLR parser", async () => {
     const bindingsUrl = new URL("../src-gen/bindings.js", import.meta.url).href;
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindings = (await import(bindingsUrl)) as {
       createWasmParser?: (p: string) => Promise<{ parser: { parse: (s: string) => unknown } }>;
       default?: (p: string) => Promise<unknown>;

@@ -25,6 +25,7 @@ export function generateJavaScriptWrapper(
       | undefined;
   },
   normalized: NormalizedGrammar,
+  options?: { defaultArtifact?: "parser.wasm" | "parser.tables.bin" | undefined },
 ): {
   js: string;
   dts: string;
@@ -125,9 +126,11 @@ export function generateJavaScriptWrapper(
   }
   const extrasPatternStr = extrasPatterns.length > 0 ? extrasPatterns.join("|") : "\\s";
 
+  const defaultArtifact = options?.defaultArtifact ?? "parser.wasm";
   // Replace the placeholders in the bundled JavaScript
   const js = bindingsTemplateJsCode
     .replace(/__LANG_NAME__/g, langName)
+    .replace(/__DEFAULT_PARSER_ARTIFACT__/g, defaultArtifact)
     .replace(/"__SYNTAX_NAMES_LITERAL__"/g, syntaxNamesStr)
     .replace(/__SYNTAX_NAMES_LITERAL__/g, syntaxNamesStr)
     .replace(/"__LINT_MESSAGES_LITERAL__"/g, lintMessagesStr)

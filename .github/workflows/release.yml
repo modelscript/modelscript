@@ -101,6 +101,7 @@ jobs:
         run: |
           npm run lint:manifests
           npm run audit:export-compliance
+          npm run audit:pqc-compliance
           pnpm --filter @modelscript/docs run check
           npm run lint:all
 

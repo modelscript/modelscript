@@ -173,7 +173,8 @@
       "types": "./dist/src/stdlib/kicad-std-lib.d.ts",
       "default": "./dist/src/stdlib/kicad-std-lib.js"
     },
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"

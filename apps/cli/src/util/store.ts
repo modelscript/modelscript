@@ -20,15 +20,18 @@ export interface LinkResult {
  * Default location: ~/.modelscript/store/v1 (override via MODELSCRIPT_STORE_DIR).
  */
 export class GlobalPackageStore {
-  readonly #storeRoot: string;
+  readonly #customStoreRoot: string | undefined;
 
   constructor(customStoreRoot?: string) {
-    this.#storeRoot =
-      customStoreRoot || process.env["MODELSCRIPT_STORE_DIR"] || path.join(os.homedir(), ".modelscript", "store", "v1");
+    this.#customStoreRoot = customStoreRoot;
   }
 
   get storeRoot(): string {
-    return this.#storeRoot;
+    return (
+      this.#customStoreRoot ||
+      process.env["MODELSCRIPT_STORE_DIR"] ||
+      path.join(os.homedir(), ".modelscript", "store", "v1")
+    );
   }
 
   /**
@@ -49,7 +52,7 @@ export class GlobalPackageStore {
       .replace(/^sha256:/, "")
       .slice(0, 12);
     const versionDir = `${version}-${cleanHash}`;
-    return path.join(this.#storeRoot, "packages", safePkg, versionDir);
+    return path.join(this.storeRoot, "packages", safePkg, versionDir);
   }
 
   /**
@@ -72,7 +75,7 @@ export class GlobalPackageStore {
       return targetDir;
     }
 
-    const tmpParent = path.join(this.#storeRoot, ".tmp");
+    const tmpParent = path.join(this.storeRoot, ".tmp");
     fs.mkdirSync(tmpParent, { recursive: true });
     const tmpDir = path.join(tmpParent, `ext-${Date.now()}-${crypto.randomBytes(6).toString("hex")}`);
 
@@ -242,7 +245,7 @@ export class GlobalPackageStore {
    */
   getArchiveStorePath(contentHash: string): string {
     const cleanHash = contentHash.toLowerCase().replace(/^sha256:/, "");
-    return path.join(this.#storeRoot, "archives", `${cleanHash}.zip`);
+    return path.join(this.storeRoot, "archives", `${cleanHash}.zip`);
   }
 
   /**
@@ -277,7 +280,7 @@ export class GlobalPackageStore {
    */
   listCachedVersions(packageName: string): string[] {
     const safePkg = this.sanitizePackageName(packageName);
-    const pkgRoot = path.join(this.#storeRoot, "packages", safePkg);
+    const pkgRoot = path.join(this.storeRoot, "packages", safePkg);
     if (!fs.existsSync(pkgRoot)) return [];
     const versions: string[] = [];
     try {
@@ -309,7 +312,7 @@ export class GlobalPackageStore {
    */
   getCachedPackageDir(packageName: string, version: string): string | null {
     const safePkg = this.sanitizePackageName(packageName);
-    const pkgRoot = path.join(this.#storeRoot, "packages", safePkg);
+    const pkgRoot = path.join(this.storeRoot, "packages", safePkg);
     if (!fs.existsSync(pkgRoot)) return null;
     try {
       const entries = fs.readdirSync(pkgRoot, { withFileTypes: true });

@@ -46,9 +46,9 @@ async function ensureModelicaRuntime(): Promise<void> {
       const require = createRequire(import.meta.url);
       let wasmPath: string;
       try {
-        wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+        wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
       } catch {
-        wasmPath = require.resolve("@modelscript/modelica/dist/parser.wasm");
+        wasmPath = require.resolve("@modelscript/modelica/dist/parser.tables.bin");
       }
       const { createWasmParser } = await import("@modelscript/modelica/parser");
       const { parser } = await createWasmParser(wasmPath);

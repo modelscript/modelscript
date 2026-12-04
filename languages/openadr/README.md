@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/openadr
 
 **Maturity:** Alpha · **Extensions:** `.oadr`, `.oadr.xml`, `.oadr.json`, `.xml`, `.json` · **Docs:** [modelscript.org/languages/openadr](https://modelscript.org/languages/openadr)

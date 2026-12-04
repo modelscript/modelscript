@@ -192,7 +192,7 @@ function renderOwl2TaxonomySvg(model: Owl2WorkbenchModel, showInferred: boolean,
   }
 
   const edgeAsserted = isDark ? "#38bdf8" : "#0284c7";
-  const edgeInferred = isDark ? "#f59e0b" : "var(--ms-status-warn-fg, #d97706)";
+  const edgeInferred = isDark ? "#f59e0b" : "#d97706";
   const nodeFillNormal = isDark ? "#1e293b" : "#ffffff";
   const nodeFillUnsat = isDark ? "#3b1219" : "#fef2f2";
   const nodeTextColor = isDark ? "#e2e8f0" : "#0f172a";
@@ -231,7 +231,7 @@ function renderOwl2TaxonomySvg(model: Owl2WorkbenchModel, showInferred: boolean,
     .map(([iri, pos]) => {
       const name = pos.cls.label;
       const label = name.length > 18 ? `${name.slice(0, 17)}…` : name;
-      const stroke = pos.cls.unsatisfiable ? "var(--ms-status-fail-fg, #e11d48)" : "#0891b2";
+      const stroke = pos.cls.unsatisfiable ? (isDark ? "#fb7185" : "#e11d48") : "#0891b2";
       const fill = pos.cls.unsatisfiable ? nodeFillUnsat : nodeFillNormal;
       const badge = pos.cls.unsatisfiable ? "⊥ " : "";
       return `<g data-line="${pos.cls.line}" data-id="${iri}" style="cursor:pointer;">

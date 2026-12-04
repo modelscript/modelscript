@@ -21,7 +21,7 @@ const __dirname = dirname(__filename);
 const repoRoot = resolve(__dirname, "../../..");
 
 test("changing variable from x to x1 triggers lint diagnostic", async () => {
-  const wasmPath = resolve(repoRoot, "languages/modelica/dist/parser.wasm");
+  const wasmPath = resolve(repoRoot, "languages/modelica/dist/parser.tables.bin");
   const wasmBytes = readFileSync(wasmPath);
   const { parser, facade } = await createWasmParser(wasmBytes, {
     syntaxNames: modelicaSyntaxNames,

@@ -66,6 +66,11 @@ let cachedWasmBundle: StepWasmBundle | null = null;
 function resolveStepWasmPath(): string {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    path.resolve(here, "../../dist/parser.tables.bin"),
+    path.resolve(here, "../../../dist/parser.tables.bin"),
+    path.resolve(here, "../../parser.tables.bin"),
+    path.resolve(here, "../dist/parser.tables.bin"),
+    path.resolve(here, "../parser.tables.bin"),
     path.resolve(here, "../../dist/parser.wasm"),
     path.resolve(here, "../../../dist/parser.wasm"),
     path.resolve(here, "../../parser.wasm"),
@@ -74,7 +79,7 @@ function resolveStepWasmPath(): string {
   ];
   const found = candidates.find((p) => fs.existsSync(p));
   if (!found) {
-    throw new Error(`Unable to locate STEP parser.wasm in: ${candidates.join(", ")}`);
+    throw new Error(`Unable to locate STEP parser tables/wasm in: ${candidates.join(", ")}`);
   }
   return found;
 }

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/gcode
 
 RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript (**Beta** tier).

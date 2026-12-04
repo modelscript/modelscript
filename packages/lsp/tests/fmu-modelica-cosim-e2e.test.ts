@@ -17,7 +17,7 @@ const require = createRequire(import.meta.url);
 async function runTests() {
   console.log("=== Testing End-to-End Modelica + Imported FMU Simulation ===");
 
-  const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser } = await createWasmParser(wasmPath);
   Context.registerParser(".mo", parser);
   await initBltWasm();

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { buildDiagramFromDSL, buildPolyglotDiagram } from "@modelscript/diagram/builder";
 import { parseLayout, SidecarLayoutStorage } from "@modelscript/diagram/layout-storage";
 import type {
   ComponentPropertyData,
@@ -17,9 +16,9 @@ import type {
   PlacementItem,
   PropertyFieldConfig,
 } from "@modelscript/diagram/protocol";
-import { compileDiagramConfigToPolyglot, CstUnparser, type SyntaxNode } from "@modelscript/dsl";
-import { buildFortranDiagramFromCst, maskFortranFixedCommentsAndPreprocessor } from "@modelscript/fortran";
-import { buildScadDiagramFromCst, parseScadSource } from "@modelscript/scad";
+import { CstUnparser, type SyntaxNode } from "@modelscript/dsl";
+import type { buildFortranDiagramFromCst as BuildFortranFn } from "@modelscript/fortran";
+import type { buildScadDiagramFromCst as BuildScadFn } from "@modelscript/scad";
 import type { TextEdit } from "vscode-languageserver";
 import { resolveGenericComponentDrop } from "../cross-language-drop.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
@@ -119,6 +118,10 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
     let diagramData: MutableDiagramDataLike | null = null;
 
     if (symbolIndex && config) {
+      const [{ compileDiagramConfigToPolyglot }, { buildPolyglotDiagram }] = await Promise.all([
+        import("@modelscript/dsl"),
+        import("@modelscript/diagram/builder"),
+      ]);
       const { graphicsConfig, options } = compileDiagramConfigToPolyglot(
         config as Parameters<typeof compileDiagramConfigToPolyglot>[0],
       );
@@ -136,6 +139,7 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
 
       if (!docText && rawData.nodes.length === 0) return null;
 
+      const { buildDiagramFromDSL } = await import("@modelscript/diagram/builder");
       diagramData = buildDiagramFromDSL(
         rawData as Parameters<typeof buildDiagramFromDSL>[0],
         config as Parameters<typeof buildDiagramFromDSL>[1],
@@ -352,17 +356,18 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
 
       // Dedicated OpenSCAD (.scad) CSG Constructive Solid Geometry Tree & Parametric Diagram Builder
       if (isScad) {
+        const { buildScadDiagramFromCst, getScadParser, parseScadSource } = await import("@modelscript/scad");
         try {
           const cachedOrProvided = this.deps.getParser?.("scad") ?? plugin?.parser;
-          const scadParser = cachedOrProvided ?? (await (await import("@modelscript/scad")).getScadParser());
+          const scadParser = cachedOrProvided ?? (await getScadParser());
           const tree = scadParser?.parse?.(docText);
           if (tree?.rootNode) {
             buildScadDiagramFromCst(
               tree.rootNode,
               makeStyledNode,
               makeStyledEdge,
-              nodes as Parameters<typeof buildScadDiagramFromCst>[3],
-              edges as Parameters<typeof buildScadDiagramFromCst>[4],
+              nodes as Parameters<typeof BuildScadFn>[3],
+              edges as Parameters<typeof BuildScadFn>[4],
             );
           }
         } catch {
@@ -372,11 +377,11 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
           try {
             const fallbackRoot = parseScadSource(docText);
             buildScadDiagramFromCst(
-              fallbackRoot as unknown as Parameters<typeof buildScadDiagramFromCst>[0],
+              fallbackRoot as unknown as Parameters<typeof BuildScadFn>[0],
               makeStyledNode,
               makeStyledEdge,
-              nodes as Parameters<typeof buildScadDiagramFromCst>[3],
-              edges as Parameters<typeof buildScadDiagramFromCst>[4],
+              nodes as Parameters<typeof BuildScadFn>[3],
+              edges as Parameters<typeof BuildScadFn>[4],
             );
           } catch {
             // Allow downstream fallbacks if any
@@ -388,17 +393,19 @@ export class GenericDSLDiagramBackend implements DiagramBackend {
       const isFortran = /\.(f|for|f77|f90|f95|f03|f08)($|\?|#)/i.test(params.uri) || plugin?.id === "fortran";
       if (nodes.length === 0 && isFortran) {
         try {
+          const { buildFortranDiagramFromCst, getFortranParser, maskFortranFixedCommentsAndPreprocessor } =
+            await import("@modelscript/fortran");
           const maskedFortran = maskFortranFixedCommentsAndPreprocessor(docText);
           const cachedOrProvided = this.deps.getParser?.("fortran") ?? plugin?.parser;
-          const fortranParser = cachedOrProvided ?? (await (await import("@modelscript/fortran")).getFortranParser());
+          const fortranParser = cachedOrProvided ?? (await getFortranParser());
           const tree = fortranParser?.parse?.(maskedFortran);
           if (tree?.rootNode) {
             buildFortranDiagramFromCst(
               tree.rootNode,
               makeStyledNode,
               makeStyledEdge,
-              nodes as Parameters<typeof buildFortranDiagramFromCst>[3],
-              edges as Parameters<typeof buildFortranDiagramFromCst>[4],
+              nodes as Parameters<typeof BuildFortranFn>[3],
+              edges as Parameters<typeof BuildFortranFn>[4],
             );
           }
         } catch {

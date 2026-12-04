@@ -32,7 +32,7 @@ const ThumbnailWrapper = styled.div<{ $isFullScreen?: boolean | undefined }>`
   outline: none;
 
   &:focus-visible {
-    box-shadow: 0 0 0 2px var(--color-accent-fg, #38bdf8) inset;
+    box-shadow: 0 0 0 2px var(--ms-focus-border, #a1a1aa) inset;
   }
 `;
 

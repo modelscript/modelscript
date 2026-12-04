@@ -32,7 +32,7 @@ import { resolveWorkspacePath } from "./tools/shared.js";
 import type { ServerContext } from "./types.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 const ParamSchema = z.object({
   name: z.string(),

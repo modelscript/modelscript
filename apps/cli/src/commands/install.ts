@@ -180,15 +180,20 @@ export function verifyDownloadedPackageSignature(options: VerifyDownloadedPackag
 
   const trimmedSig = signature.trim();
   const candidateSignatures: Buffer[] = [];
+  const isMlDsa = Boolean(keyObj.asymmetricKeyType?.startsWith("ml-dsa-"));
   try {
     const b64 = Buffer.from(trimmedSig, "base64");
-    if (b64.length === 64) {
+    if (isMlDsa ? b64.length >= 64 : b64.length === 64) {
       candidateSignatures.push(b64);
     }
   } catch {
     // ignore
   }
-  if (/^[0-9a-fA-F]{128}$/.test(trimmedSig)) {
+  if (isMlDsa) {
+    if (/^[0-9a-fA-F]+$/.test(trimmedSig) && trimmedSig.length >= 128 && trimmedSig.length % 2 === 0) {
+      candidateSignatures.push(Buffer.from(trimmedSig, "hex"));
+    }
+  } else if (/^[0-9a-fA-F]{128}$/.test(trimmedSig)) {
     const hex = Buffer.from(trimmedSig, "hex");
     if (hex.length === 64) {
       candidateSignatures.push(hex);
@@ -196,7 +201,12 @@ export function verifyDownloadedPackageSignature(options: VerifyDownloadedPackag
   }
 
   if (candidateSignatures.length === 0) {
-    return { valid: false, error: "Invalid Ed25519 signature encoding (expected 64-byte base64 or hex)" };
+    return {
+      valid: false,
+      error: isMlDsa
+        ? "Invalid ML-DSA signature encoding (expected base64 or hex)"
+        : "Invalid Ed25519 signature encoding (expected 64-byte base64 or hex)",
+    };
   }
 
   const cleanHex = contentHash.toLowerCase().replace(/^sha256:/, "");

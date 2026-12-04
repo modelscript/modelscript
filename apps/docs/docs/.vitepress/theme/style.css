@@ -41,6 +41,7 @@ body {
 
   --vp-c-divider: var(--ms-divider);
   --vp-c-border: var(--ms-border);
+  --vp-local-search-highlight-border: var(--ms-focus-border);
 
   /* Semantic tier tokens — shared across Format Strip, Language Explorer,
      Language Header, Capability Matrix, and Industry Pages. */
@@ -62,6 +63,7 @@ body {
   --vp-c-bg-soft: var(--ms-bg-soft);
   --vp-c-divider: var(--ms-divider);
   --vp-c-border: var(--ms-border);
+  --vp-local-search-highlight-border: var(--ms-focus-border);
   --vp-c-gutter: #050810;
 
   /* Text-level brand stays luminous on dark; buttons use --ms-brand. */
@@ -436,8 +438,18 @@ body {
 
 .VPFeature:hover {
   transform: translateY(-3px);
-  border-color: var(--vp-c-brand-1) !important;
+  border-color: var(--ms-border-strong) !important;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.08);
+}
+
+.VPLocalSearchBox .search-bar:focus-within {
+  border-color: var(--ms-focus-border) !important;
+  box-shadow: var(--ms-focus-ring);
+}
+
+.VPLocalSearchBox .search-actions button:focus-visible,
+.VPLocalSearchBox .search-input:focus-visible {
+  outline: none;
 }
 
 /* Compact centered hero above the full-width Verification Playground */
@@ -670,7 +682,11 @@ a:hover .sx-glow {
    Higher specificity ensures dark/light theme overrides win even after docs-editor-mount.css loads. */
 html .ms-unified-mount,
 html .ms-unified-mount [data-color-mode],
-html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme] {
+html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme],
+html .ms-editor-portal,
+html .ms-editor-portal [data-color-mode],
+html #__primerPortalRoot__,
+html #__primerPortalRoot__ [data-color-mode] {
   /* Legacy app-level (--color-bg-* / --color-text-*) aliases used by embedded editor panels & loader */
   --color-bg-primary: var(--vp-c-bg);
   --color-bg-elevated: var(--vp-c-bg-elv, var(--vp-c-bg));
@@ -727,7 +743,7 @@ html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme] {
   --borderColor-muted: var(--vp-c-divider);
   --borderColor-accent-emphasis: var(--ms-brand);
   --borderColor-accent-muted: color-mix(in srgb, var(--ms-brand) 30%, transparent);
-  --focus-outlineColor: var(--ms-brand);
+  --focus-outlineColor: var(--ms-focus-border);
 
   --button-primary-bgColor-rest: var(--ms-brand);
   --button-primary-bgColor-hover: var(--ms-brand-hover);
@@ -785,7 +801,26 @@ html .ms-unified-mount [data-color-mode][data-light-theme][data-dark-theme] {
   --underlineNav-borderColor-active: var(--ms-brand);
 }
 
-/* Blog interactive artifact figure breakout */
+/* Blog editorial reading refinements & interactive artifact figure breakout */
+.VPDoc:has(.ms-post-header) .vp-doc {
+  font-size: 16.5px;
+  line-height: 1.75;
+}
+
+.VPDoc:has(.ms-post-header) .vp-doc h2 {
+  margin-top: 44px;
+  padding-top: 22px;
+}
+
+.VPDoc:has(.ms-post-header) .vp-doc p,
+.VPDoc:has(.ms-post-header) .vp-doc li {
+  line-height: 1.75;
+}
+
+.VPDoc:has(.ms-post-header) .vp-doc .ms-mermaid-block {
+  margin: 28px 0;
+}
+
 .vp-doc .ms-artifact-figure {
   width: min(920px, calc(100vw - 48px));
   max-width: 100%;

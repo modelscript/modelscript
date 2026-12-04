@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/sdl
 
 **Maturity:** Beta · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)

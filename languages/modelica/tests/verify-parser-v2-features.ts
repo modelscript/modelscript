@@ -9,12 +9,14 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function run() {
+  const tablesPath = path.resolve(__dirname, "../dist/parser.tables.bin");
   const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
-  if (!fs.existsSync(wasmPath)) {
-    throw new Error(`parser.wasm not found at: ${wasmPath}`);
+  const parserArtifactPath = fs.existsSync(tablesPath) ? tablesPath : wasmPath;
+  if (!fs.existsSync(parserArtifactPath)) {
+    throw new Error(`parser.tables.bin / parser.wasm not found at: ${tablesPath}`);
   }
 
-  const { parser, facade } = await createWasmParser(wasmPath);
+  const { parser, facade } = await createWasmParser(parserArtifactPath);
   console.log("=================================================");
   console.log("Verifying ModelScript GLR Parser v2 Enhancements");
   console.log("=================================================\n");

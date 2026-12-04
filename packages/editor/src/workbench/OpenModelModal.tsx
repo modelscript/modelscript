@@ -11,6 +11,7 @@ import DOMPurify from "dompurify";
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { sanitizeSvgMarkup } from "../internal/svg-sanitize";
+import { PrimerSelectMenu } from "./components/PrimerSelectMenu";
 import { detectLanguageFromFilename, getLanguageExtension } from "./constants";
 import { useFocusTrap } from "./hooks/useFocusTrap";
 import {
@@ -787,6 +788,10 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
 
   return createPortal(
     <div
+      className="ms-editor-portal"
+      data-color-mode={isDark ? "dark" : "light"}
+      data-dark-theme="dark"
+      data-light-theme="light"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -971,29 +976,24 @@ export const OpenModelModal: React.FC<OpenModelModalProps> = ({
                   )}
                 </div>
 
-                <select
-                  aria-label="Filter by package"
+                <PrimerSelectMenu
+                  ariaLabel="Filter by package"
                   value={packageFilter}
-                  onChange={(e) => setPackageFilter(e.target.value)}
+                  options={[
+                    { value: "all", label: `All Packages (${availablePackages.length})` },
+                    ...availablePackages.map((pkg) => ({
+                      value: pkg,
+                      label: pkg,
+                    })),
+                  ]}
+                  onChange={(v) => setPackageFilter(v)}
                   style={{
                     height: 36,
-                    padding: "0 12px",
                     borderRadius: 9,
-                    border: `1px solid ${borderCol}`,
-                    backgroundColor: isDark ? "#0f172a" : "#f8fafc",
-                    color: textPrimary,
                     fontSize: 12.5,
                     fontWeight: 500,
-                    cursor: "pointer",
                   }}
-                >
-                  <option value="all">All Packages ({availablePackages.length})</option>
-                  {availablePackages.map((pkg) => (
-                    <option key={pkg} value={pkg}>
-                      {pkg}
-                    </option>
-                  ))}
-                </select>
+                />
 
                 {onOpenLibraryHub && (
                   <button

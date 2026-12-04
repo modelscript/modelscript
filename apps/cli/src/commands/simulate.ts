@@ -31,7 +31,7 @@ import { parseStartValueArgs } from "./fmu.js";
 import { simulateCloud } from "./simulate-cloud.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 /** CLI arguments and flags for the `msx simulate` command. */
 export interface SimulateArgs {

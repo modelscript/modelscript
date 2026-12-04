@@ -6,6 +6,8 @@ import React, { useState } from "react";
 import { createRepo } from "../../../api/social";
 import { saveRepositoryFile } from "../../../api/vcs";
 import { useAuth } from "../../../AuthContext";
+import { useCapabilities } from "../../../CapabilitiesContext";
+import { useInstanceBranding } from "../../../InstanceBrandingContext";
 
 export interface CreateNetworkRepoModalProps {
   isOpen: boolean;
@@ -25,6 +27,9 @@ export const CreateNetworkRepoModal: React.FC<CreateNetworkRepoModalProps> = ({
   onSuccess,
 }) => {
   const { user } = useAuth();
+  const { edition } = useCapabilities();
+  const branding = useInstanceBranding();
+  const brandName = branding.instanceName || "ModelScript Network";
   const defaultSlug =
     currentTitle
       .toLowerCase()
@@ -227,9 +232,15 @@ export const CreateNetworkRepoModal: React.FC<CreateNetworkRepoModalProps> = ({
         >
           <GlobeIcon size={14} />
           <div>
-            <div style={{ fontSize: "12px", fontWeight: 600 }}>Public Repository</div>
+            <div style={{ fontSize: "12px", fontWeight: 600 }}>
+              {edition === "ee" ? "Workspace Repository" : "Public Repository"}
+            </div>
             <div style={{ fontSize: "11px", color: "var(--color-fg-muted)", marginTop: 2 }}>
-              All repositories on ModelScript Network are public with no expectation of privacy.
+              {edition === "fe"
+                ? `All repositories on ${brandName} are public with no expectation of privacy.`
+                : edition === "ee"
+                  ? `Repositories on ${brandName} are governed by your organization's workspace permissions and enterprise policies.`
+                  : `Public repositories on ${brandName} are visible and may federate according to instance settings.`}
             </div>
           </div>
         </div>

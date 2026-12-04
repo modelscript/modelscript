@@ -20,7 +20,14 @@ import {
 } from "./queries.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const defaultWasmPath = path.join(__dirname, "../dist/parser.wasm");
+const defaultWasmPath =
+  [
+    path.join(__dirname, "../dist/parser.tables.bin"),
+    path.join(__dirname, "../parser.tables.bin"),
+    path.join(__dirname, "../../dist/parser.tables.bin"),
+    path.join(__dirname, "../dist/parser.wasm"),
+    path.join(__dirname, "../../dist/parser.wasm"),
+  ].find((p) => fs.existsSync(p)) ?? path.join(__dirname, "../dist/parser.tables.bin");
 
 type DynamicJsRunner = (...args: unknown[]) => unknown;
 const createDynamicFunction = Object.getPrototypeOf(function () {}).constructor as (
@@ -39,7 +46,12 @@ export class ModelScriptCompiler {
 
   async init(wasmPath = defaultWasmPath): Promise<void> {
     if (this.parser) return;
-    const wasmBytes = fs.readFileSync(wasmPath);
+    const resolved = fs.existsSync(wasmPath)
+      ? wasmPath
+      : fs.existsSync(wasmPath.replace(/\.wasm$/, ".tables.bin"))
+        ? wasmPath.replace(/\.wasm$/, ".tables.bin")
+        : wasmPath;
+    const wasmBytes = fs.readFileSync(resolved);
     const { parser } = await createWasmParser(wasmBytes);
     this.parser = parser;
   }
@@ -87,8 +99,7 @@ export class ModelScriptCompiler {
   async executeWasm(source: string, entryFn = "main", args: number[] = []): Promise<number> {
     const wasmBytes = await this.compileToWasm(source);
     const res = (await WebAssembly.instantiate(wasmBytes)) as
-      | WebAssembly.WebAssemblyInstantiatedSource
-      | WebAssembly.Instance;
+      WebAssembly.WebAssemblyInstantiatedSource | WebAssembly.Instance;
     const exports = "instance" in res ? res.instance.exports : res.exports;
     const fn = exports[entryFn];
     if (typeof fn !== "function") {

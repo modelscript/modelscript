@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 
 async function testFlattenUpdate() {
-  const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser } = await createWasmParser(modelicaWasmPath);
 
   const uri = "memfs:/bouncing-ball/BouncingBall.mo";

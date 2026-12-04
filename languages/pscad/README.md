@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/pscad
 
 **Maturity:** Beta · **Extensions:** `.pscx`, `.pslx`, `.pswx`, `.psmx`, `.psout` · **Docs:** [modelscript.org/languages/pscad](https://modelscript.org/languages/pscad)

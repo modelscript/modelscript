@@ -716,6 +716,7 @@ jobs:
           npm run lint:filenames
           npm run lint:manifests
           npm run audit:export-compliance
+          npm run audit:pqc-compliance
           npm run lint:types-ratchet
           npm run check:api-types
           npm run verify:dist

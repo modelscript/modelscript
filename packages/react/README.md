@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/react
 
 ModelScript React SDK & Engineering UI Widgets (`@modelscript/react`) — drop-in React 18/19 components, host-aware context provider (`ModelScriptProvider`), sandboxed WebWorker execution runner, in-browser C99-to-WebAssembly compiler hook (`useCWasmCompiler`), Simulink pre-flight linter hook (`useSimulinkLinter`), and interactive black-box FMU/binary testbenches.

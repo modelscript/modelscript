@@ -59,7 +59,10 @@ module VoltageDivider:
   });
 
   it("ships a compiled native WebAssembly GLR parser (dist/parser.wasm)", () => {
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const _tables_wasmPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(__dirname, "../dist/parser.wasm");
     assert(fs.existsSync(wasmPath), "Expected dist/parser.wasm to exist");
     assert(fs.statSync(wasmPath).size > 0);
   });

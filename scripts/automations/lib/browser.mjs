@@ -178,6 +178,7 @@ const MIME_TYPES = {
   ".txt": "text/plain; charset=utf-8",
   ".xml": "application/xml; charset=utf-8",
   ".pdf": "application/pdf",
+  ".zip": "application/zip",
 };
 
 /**
@@ -210,10 +211,15 @@ export async function startDocsStaticServer(options = {}) {
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       const htmlCandidate = `${filePath}.html`;
       const indexCandidate = path.join(filePath, "index.html");
+      const stdlibCandidate = pathname.startsWith("/lsp/server/dist/")
+        ? path.join(REPO_ROOT, "scripts", path.basename(pathname))
+        : "";
       if (fs.existsSync(htmlCandidate) && fs.statSync(htmlCandidate).isFile()) {
         filePath = htmlCandidate;
       } else if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
         filePath = indexCandidate;
+      } else if (stdlibCandidate && fs.existsSync(stdlibCandidate) && fs.statSync(stdlibCandidate).isFile()) {
+        filePath = stdlibCandidate;
       } else {
         res.writeHead(404);
         res.end("Not Found");

@@ -8,7 +8,6 @@ import {
   parseSysmlRequirements,
   Variability,
 } from "@modelscript/runtime";
-import { ArenaSimulator, simulateArenaAsync } from "@modelscript/simulate";
 import type { LspContext } from "../../lsp-context.js";
 import { getArenaOutputStringIds, getArenaParameterInfo } from "../../utils/arena-utils.js";
 import { computeVerticalClimbReachability } from "./drone-reachability.js";
@@ -224,6 +223,7 @@ export async function computeModelReachability(
     const outputStringIds = getArenaOutputStringIds(arena, { isSecondaryName: isSecondaryOutputName });
     const baseOverrides = params.parameterOverrides ? new Map(Object.entries(params.parameterOverrides)) : undefined;
 
+    const { ArenaSimulator, simulateArenaAsync } = await import("@modelscript/simulate");
     const t0 = Date.now();
     const nomResult = await simulateArenaAsync(arena, {
       startTime,

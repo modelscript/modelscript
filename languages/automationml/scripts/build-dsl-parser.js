@@ -11,7 +11,8 @@ const __dirname = path.dirname(__filename);
 const pkgDir = path.resolve(__dirname, "..");
 
 const grammarPath = path.join(pkgDir, "src", "parser", "aml-dsl-grammar.ts");
-const outWasm = path.join(pkgDir, "dist", "aml-dsl-parser.wasm");
+const outTables = path.join(pkgDir, "dist", "aml-dsl-parser.tables.bin");
+const staleWasm = path.join(pkgDir, "dist", "aml-dsl-parser.wasm");
 const srcGenDir = path.join(pkgDir, "src-gen", "aml-dsl");
 const distSrcGenDir = path.join(pkgDir, "dist", "src-gen", "aml-dsl");
 const cacheDir = path.join(pkgDir, ".cache");
@@ -37,15 +38,13 @@ function syncBindingsToDist() {
 const currentHash = computeInputHash();
 if (
   !forceRebuild &&
-  fs.existsSync(outWasm) &&
+  fs.existsSync(outTables) &&
   fs.existsSync(path.join(srcGenDir, "bindings.js")) &&
   fs.existsSync(path.join(srcGenDir, "bindings.d.ts")) &&
   fs.existsSync(hashFile) &&
   fs.readFileSync(hashFile, "utf8").trim() === currentHash
 ) {
-  console.log(
-    "[automationml-dsl] WebAssembly parser is up to date, skipping GLR & asc build. (use --force to rebuild)",
-  );
+  console.log("[automationml-dsl] Parser tables blob is up to date, skipping GLR rebuild. (use --force to rebuild)");
   syncBindingsToDist();
   process.exit(0);
 }
@@ -53,7 +52,6 @@ if (
 fs.mkdirSync(cacheDir, { recursive: true });
 const runnerPath = path.join(cacheDir, "build-aml-dsl-parser.ts");
 const runnerContent = `// SPDX-License-Identifier: AGPL-3.0-or-later
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { buildParser } from "@modelscript/dsl";
@@ -61,15 +59,21 @@ import { automationMLDslGrammar } from "../src/parser/aml-dsl-grammar.js";
 
 const pkgDir = ${JSON.stringify(pkgDir)};
 const grammarPath = ${JSON.stringify(grammarPath)};
-const result = buildParser(automationMLDslGrammar, { sourcePath: grammarPath });
+const result = buildParser(automationMLDslGrammar, {
+  sourcePath: grammarPath,
+  emitTablesBlob: true,
+  tablesOnly: true,
+});
 
-const asGenDir = path.join(pkgDir, ".cache", "as-gen-aml-dsl");
-fs.mkdirSync(asGenDir, { recursive: true });
-for (const file of result.assemblyScriptFiles) {
-  const filePath = path.join(asGenDir, file.filename);
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, file.content);
+if (!result.tablesBlob) {
+  throw new Error("buildParser did not produce tablesBlob for automationml-dsl");
 }
+
+const outTables = ${JSON.stringify(outTables)};
+fs.mkdirSync(path.dirname(outTables), { recursive: true });
+fs.writeFileSync(outTables, result.tablesBlob);
+fs.rmSync(${JSON.stringify(staleWasm)}, { force: true });
+fs.rmSync(path.join(pkgDir, ".cache", "as-gen-aml-dsl"), { recursive: true, force: true });
 
 const srcGenDir = ${JSON.stringify(srcGenDir)};
 fs.mkdirSync(srcGenDir, { recursive: true });
@@ -80,18 +84,6 @@ const distSrcGenDir = ${JSON.stringify(distSrcGenDir)};
 fs.mkdirSync(distSrcGenDir, { recursive: true });
 fs.writeFileSync(path.join(distSrcGenDir, "bindings.js"), result.javascriptWrapper.js);
 fs.writeFileSync(path.join(distSrcGenDir, "bindings.d.ts"), result.javascriptWrapper.dts);
-
-const outWasm = ${JSON.stringify(outWasm)};
-fs.mkdirSync(path.dirname(outWasm), { recursive: true });
-const parserTs = path.join(asGenDir, "parser.ts");
-const isWin = process.platform === "win32";
-const ascPath = path.resolve(pkgDir, "../../node_modules/.bin", isWin ? "asc.cmd" : "asc");
-const ascExec = fs.existsSync(ascPath) ? ascPath : isWin ? "npx.cmd" : "npx";
-const ascArgs = fs.existsSync(ascPath)
-  ? [parserTs, "-o", outWasm, "--exportRuntime", "--enable", "threads", "--enable", "simd", "--optimize", "--runtime", "stub"]
-  : ["asc", parserTs, "-o", outWasm, "--exportRuntime", "--enable", "threads", "--enable", "simd", "--optimize", "--runtime", "stub"];
-
-execFileSync(ascExec, ascArgs, { stdio: "inherit", shell: isWin, cwd: pkgDir });
 `;
 
 fs.writeFileSync(runnerPath, runnerContent);

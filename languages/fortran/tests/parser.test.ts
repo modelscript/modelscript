@@ -9,11 +9,12 @@ import { createWasmParser } from "../src-gen/bindings.js";
 import { lowerFortranToDae } from "../src/dae/lowering.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(tablesPath) ? tablesPath : path.join(__dirname, "../dist/parser.wasm");
 
 describe("@modelscript/fortran WASM GLR Parser & DAE Lowering Suite", () => {
   test("WASM parser parses subroutines, loops, conditionals, and expressions", async () => {
-    assert.ok(fs.existsSync(wasmPath), "parser.wasm should exist");
+    assert.ok(fs.existsSync(wasmPath), "parser.tables.bin or parser.wasm should exist");
     const wasmBytes = fs.readFileSync(wasmPath);
     const { parser } = await createWasmParser(wasmBytes);
 

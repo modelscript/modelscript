@@ -2,9 +2,8 @@
 
 import type { ActionExecutionContext, LanguageAction } from "@modelscript/dsl";
 import type { LspContext } from "../lsp-context.js";
-import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
-import { compileStepFromSources } from "./cadStepCompiler.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/lazy-clusters.js";
 
 const STOP_TOKENS = new Set(["to", "from", "case", "deck", "model", "network", "flowsheet", "system"]);
 
@@ -393,6 +392,7 @@ export function registerActionRouter(context: LspContext): void {
       };
 
       if (plugin.id === "scad") {
+        const { compileStepFromSources } = await import("./cadStepCompiler.js");
         (executionContext as unknown as Record<string, unknown>)["compileStepFromSources"] = compileStepFromSources;
       }
 

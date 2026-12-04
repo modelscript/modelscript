@@ -16,7 +16,7 @@ import {
 } from "../src/agent/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sysmlWasm = path.resolve(__dirname, "../../../languages/sysml2/dist/parser.wasm");
+const sysmlWasm = path.resolve(__dirname, "../../../languages/sysml2/dist/parser.tables.bin");
 
 describe("Closed-Loop Compiler Agent: 4-Stage Verification Gates", () => {
   let parser: any;

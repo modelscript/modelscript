@@ -12,7 +12,6 @@
  */
 
 import type { IClientOptions, MqttClient as MqttJsClient } from "mqtt";
-import mqtt from "mqtt";
 
 /** Default maximum number of cached variable entries retained in `valueCache`. */
 export const MAX_VALUE_CACHE_ENTRIES = 1000;
@@ -71,8 +70,11 @@ export class EditorMqttClient {
   /** Maximum number of entries retained in `valueCache`. */
   private readonly maxCacheEntries: number;
 
-  /** Custom or default MQTT connect function. */
-  private readonly connectFn: (brokerUrl: string, opts: IClientOptions) => MqttJsClient;
+  /** Custom MQTT connect function when injected (e.g. unit tests). */
+  private readonly customConnectFn?: ((brokerUrl: string, opts: IClientOptions) => MqttJsClient) | undefined;
+
+  /** Generation counter to cancel in-flight dynamic imports on disconnect. */
+  private connectGen = 0;
 
   /** Latest values per topic key (`{participantId}/{variableName}`). */
   private readonly valueCache = new Map<string, number>();
@@ -91,30 +93,53 @@ export class EditorMqttClient {
     this.maxCacheEntries = Number.isFinite(requestedMax)
       ? Math.max(1, Math.floor(requestedMax))
       : MAX_VALUE_CACHE_ENTRIES;
-    this.connectFn = options.connectFn ?? ((url, opts) => mqtt.connect(url, opts));
+    this.customConnectFn = options.connectFn;
   }
 
   /** Connect to the MQTT broker via WebSocket. */
   connect(brokerWsUrl?: string): void {
-    if (this.client) return;
+    if (this.client || this.state === "connecting") return;
 
-    if (!brokerWsUrl) {
-      const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
-      const protocol = isHttps ? "wss:" : "ws:";
-      const host = typeof window !== "undefined" ? window.location.host : "localhost";
-      brokerWsUrl = isHttps
-        ? `${protocol}//${host}/mqtt`
-        : `ws://${typeof window !== "undefined" ? window.location.hostname : "localhost"}:9001`;
-    }
+    const targetUrl =
+      brokerWsUrl ??
+      (() => {
+        const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
+        const protocol = isHttps ? "wss:" : "ws:";
+        const host = typeof window !== "undefined" ? window.location.host : "localhost";
+        return isHttps
+          ? `${protocol}//${host}/mqtt`
+          : `ws://${typeof window !== "undefined" ? window.location.hostname : "localhost"}:9001`;
+      })();
 
-    this.setState("connecting");
-
-    const client = this.connectFn(brokerWsUrl, {
+    const clientOpts: IClientOptions = {
       clientId: `editor-${Math.random().toString(36).slice(2, 8)}`,
       clean: true,
       connectTimeout: 10_000,
       reconnectPeriod: 5_000,
-    });
+    };
+
+    const gen = ++this.connectGen;
+    this.setState("connecting");
+
+    if (this.customConnectFn) {
+      this.attachClient(this.customConnectFn(targetUrl, clientOpts));
+      return;
+    }
+
+    void import("mqtt")
+      .then((mod) => {
+        if (this.connectGen !== gen || this.client) return;
+        const connectFn = mod.default?.connect ?? mod.connect;
+        this.attachClient(connectFn(targetUrl, clientOpts));
+      })
+      .catch(() => {
+        if (this.connectGen === gen) {
+          this.setState("error");
+        }
+      });
+  }
+
+  private attachClient(client: MqttJsClient): void {
     this.client = client;
 
     const onConnect = () => {
@@ -147,6 +172,7 @@ export class EditorMqttClient {
 
   /** Disconnect from the broker, detach listeners, and clear cached telemetry state. */
   disconnect(): void {
+    this.connectGen++;
     const client = this.client;
     this.client = null;
     if (client) {

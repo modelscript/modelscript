@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/pdk-sky130`
 
 Thin, zero-bloat workspace manifest and streaming provider helper for the open-source **SkyWater SKY130A** Process Design Kit (`Apache-2.0`).

@@ -49,7 +49,7 @@ let cachedSparqlParserPromise: Promise<{ parse(text: string): { rootNode: Generi
 
 function getSparqlParser(): Promise<{ parse(text: string): { rootNode: GenericSyntaxNode } }> {
   if (!cachedSparqlParserPromise) {
-    const wasmPath = require.resolve("@modelscript/sparql/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/sparql/parser.tables.bin");
     cachedSparqlParserPromise = createWasmParser(wasmPath).then(
       ({ parser }) => parser as unknown as { parse(text: string): { rootNode: GenericSyntaxNode } },
     );

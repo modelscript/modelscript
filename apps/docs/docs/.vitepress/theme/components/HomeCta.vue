@@ -129,8 +129,9 @@ const { editorUrl, studioUrl } = useWorkbenchUrls();
 
 .cta-links a:hover,
 .cta-links a:focus-visible {
-  color: var(--vp-c-brand-1);
-  border-bottom-color: currentColor;
+  outline: 2px solid var(--ms-focus-border);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 
 .cta-star-icon {

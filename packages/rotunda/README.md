@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/rotunda`
 
 WebXR Engineering Rotunda, 3D spatial diagram editor, drafting podium, and component showcase for ModelScript.

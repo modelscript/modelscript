@@ -1217,18 +1217,30 @@ param:  demand  wind_avail :=
   </THE-HEADER>
   <CORE-CONTENT>
     <REQ-IF-CONTENT>
+      <SPEC-TYPES>
+        <SPEC-OBJECT-TYPE IDENTIFIER="TYPE-SAFETY-REQ" LONG-NAME="ISO 26262 Safety Requirement">
+          <SPEC-ATTRIBUTES>
+            <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="ATTR-TEXT" LONG-NAME="Text" />
+            <ATTRIBUTE-DEFINITION-STRING IDENTIFIER="ATTR-ASIL" LONG-NAME="ASIL" />
+          </SPEC-ATTRIBUTES>
+        </SPEC-OBJECT-TYPE>
+        <SPEC-RELATION-TYPE IDENTIFIER="TYPE-TRACE-REL" LONG-NAME="Safety Traceability" />
+      </SPEC-TYPES>
       <SPEC-OBJECTS>
-        <SPEC-OBJECT IDENTIFIER="REQ-SYS-001" LONG-NAME="Stopping Distance Limit">
+        <SPEC-OBJECT IDENTIFIER="REQ-SYS-001" LONG-NAME="Stopping Distance Limit" ASIL="ASIL-D">
+          <TYPE><SPEC-OBJECT-TYPE-REF>TYPE-SAFETY-REQ</SPEC-OBJECT-TYPE-REF></TYPE>
           <VALUES>
             <ATTRIBUTE-VALUE-STRING THE-VALUE="Vehicle shall decelerate at >= 9.5 m/s2 from 100 km/h on dry asphalt." />
           </VALUES>
         </SPEC-OBJECT>
-        <SPEC-OBJECT IDENTIFIER="REQ-SW-002" LONG-NAME="Brake Command Latency">
+        <SPEC-OBJECT IDENTIFIER="REQ-SW-002" LONG-NAME="Brake Command Latency" ASIL="ASIL-D">
+          <TYPE><SPEC-OBJECT-TYPE-REF>TYPE-SAFETY-REQ</SPEC-OBJECT-TYPE-REF></TYPE>
           <VALUES>
             <ATTRIBUTE-VALUE-STRING THE-VALUE="End-to-end pedal sensor to caliper force loop shall execute within 5.0 ms." />
           </VALUES>
         </SPEC-OBJECT>
-        <SPEC-OBJECT IDENTIFIER="REQ-HW-003" LONG-NAME="Dual-Channel Power Redundancy">
+        <SPEC-OBJECT IDENTIFIER="REQ-HW-003" LONG-NAME="Dual-Channel Power Redundancy" ASIL="ASIL-D">
+          <TYPE><SPEC-OBJECT-TYPE-REF>TYPE-SAFETY-REQ</SPEC-OBJECT-TYPE-REF></TYPE>
           <VALUES>
             <ATTRIBUTE-VALUE-STRING THE-VALUE="Independent 48V buses shall supply front and rear electro-mechanical calipers." />
           </VALUES>
@@ -1236,10 +1248,12 @@ param:  demand  wind_avail :=
       </SPEC-OBJECTS>
       <SPEC-RELATIONS>
         <SPEC-RELATION IDENTIFIER="REL-01">
+          <TYPE><SPEC-RELATION-TYPE-REF>TYPE-TRACE-REL</SPEC-RELATION-TYPE-REF></TYPE>
           <SOURCE><SPEC-OBJECT-REF>REQ-SW-002</SPEC-OBJECT-REF></SOURCE>
           <TARGET><SPEC-OBJECT-REF>REQ-SYS-001</SPEC-OBJECT-REF></TARGET>
         </SPEC-RELATION>
         <SPEC-RELATION IDENTIFIER="REL-02">
+          <TYPE><SPEC-RELATION-TYPE-REF>TYPE-TRACE-REL</SPEC-RELATION-TYPE-REF></TYPE>
           <SOURCE><SPEC-OBJECT-REF>REQ-HW-003</SPEC-OBJECT-REF></SOURCE>
           <TARGET><SPEC-OBJECT-REF>REQ-SYS-001</SPEC-OBJECT-REF></TARGET>
         </SPEC-RELATION>
@@ -1522,8 +1536,8 @@ double pi_current_step(PiController *ctrl, double i_ref, double i_meas, double d
   },
 
   fortran: {
-    filename: "TwoBodyRk4Integrator.f90",
-    title: "Fortran 90 Orbital Mechanics & Thermal DAE Subroutine",
+    filename: "ThermalNodeStep.f90",
+    title: "Fortran 90 Thermal Node DAE Subroutine",
     description:
       "Legacy scientific Fortran subroutine lowered directly into ModelScript's linear-memory DAE arena for coupled co-simulation.",
     viewLabel: "Fortran Subroutine & State Lowering Flow",
@@ -3225,12 +3239,13 @@ Solve`,
     viewLabel: "OLGA Multiphase Flowline & Riser Schematic",
     code: `! OLGA Deepwater Subsea Tieback & Riser Flow Assurance Case
 CASE TITLE = "Deepwater Subsea Tieback & Catenary Riser"
-OPTIONS DTSTART = 0.05, TEND = 3600.0
+INTEGRATION DTSTART = 0.05, TEND = 3600.0
 FLOWPATH NAME = "SEABED_FLOWLINE"
 PIPE LABEL = "SEABED_PIPE", LENGTH = 6500.0, DIAMETER = 0.3048, ELEVATION = -1120.0, ROUGHNESS = 4.5E-5
 PIPE LABEL = "CATENARY_RISER", LENGTH = 1700.0, DIAMETER = 0.3048, ELEVATION = 1075.0, ROUGHNESS = 4.5E-5
-SOURCE LABEL = "WELLHEAD_A", FLOWPATH = "SEABED_FLOWLINE", MASSFLOW = 42.5, TEMPERATURE = 358.15, WATERCUT = 0.22
-VALVE LABEL = "TOPSIDE_CHOKE", FLOWPATH = "SEABED_FLOWLINE", OPENING = 0.68, CD = 0.84
+SOURCE NAME = "WELLHEAD_A", FLOWPATH = "SEABED_FLOWLINE", TOTALMASSRATE = 42.5, TEMPERATURE = 358.15, WATERCUT = 0.22
+VALVE NAME = "TOPSIDE_CHOKE", FLOWPATH = "SEABED_FLOWLINE", OPENING = 0.68, CD = 0.84
+CONTROLLER NAME = "SLUG_CTRL", TYPE = PID, FLOWPATH = "SEABED_FLOWLINE", VALVE = "TOPSIDE_CHOKE", SETPOINT = 35.0E5, KP = 0.5, KI = 0.05
 NODE NAME = "WELLHEAD_IN", TYPE = TERMINAL, FLOWPATH = "SEABED_FLOWLINE", BOUNDARYPOSITION = 0.0, MASSRATE = 42.5, PRESSURE = 165.0E5, TEMPERATURE = 358.15
 NODE NAME = "SEPARATOR_IN", TYPE = PRESSURE, FLOWPATH = "SEABED_FLOWLINE", BOUNDARYPOSITION = 1.0, PRESSURE = 35.0E5, TEMPERATURE = 308.15`,
   },
@@ -3366,10 +3381,10 @@ Task SparWindTurbine15MW {
   },
 
   spice: {
-    filename: "SallenKeyActiveFilter.cir",
-    title: "SPICE Second-Order Low-Pass Filter & Clamping Stage",
+    filename: "RcClampingLowPassFilter.cir",
+    title: "SPICE Passive Two-Stage RC Low-Pass Filter & Clamping Diode",
     description:
-      "Analog circuit netlist combining an AC sinusoidal source, two-stage RC filter network, PN junction clamping diode, and transient directive.",
+      "Passive analog circuit netlist combining a sinusoidal voltage source, two-stage RC low-pass filter network, PN junction clamping diode, and transient directive.",
     viewLabel: "SPICE Analog Circuit Schematic",
     code: `* Second-Order RC Low-Pass Filter with Clamping Diode
 V1 in 0 SIN(0 5.0 1k)
@@ -6015,10 +6030,10 @@ ENDSYSTEM WatchdogSys;`,
   },
 
   gdsii: {
-    filename: "CmosInverterCell.gds",
-    title: "Calma GDSII IC Mask Layout Geometry",
+    filename: "UnitRectCell.gds",
+    title: "Calma GDSII Unit Rectangle Mask Cell (UNIT_RECT)",
     description:
-      "Semiconductor lithography mask structure defining metal/diffusion boundary polygons in nanometer database units.",
+      "Semiconductor lithography mask cell (STRNAME UNIT_RECT) defining a 500 x 250 nm boundary polygon on layer 5 in nanometer database units.",
     viewLabel: "GDSII Mask Layer & Polygon Stack",
     code: `HEADER 600
 BGNLIB
@@ -7889,7 +7904,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       const { createWasmParser } = await import("@modelscript/dsl/bindings");
       const { FIELD_NAMES, SYNTAX_NAMES } = await import("@modelscript/sysml2/parser");
       const { buildSysML2DiagramData, createSysML2WorkspaceIndex } = await import("@modelscript/sysml2/factory");
-      const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+      const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
       const { parser } = await createWasmParser(sysmlWasmPath, { SYNTAX_NAMES, FIELD_NAMES } as unknown as Parameters<
         typeof createWasmParser
       >[1]);
@@ -7960,7 +7975,7 @@ async function renderExampleSvgs(slug: string, code: string): Promise<{ svgDark:
       const { createWasmParser } = await import("@modelscript/dsl/bindings");
       const { FIELD_NAMES, SYNTAX_NAMES } = await import("@modelscript/owl2/parser");
       const { buildOWL2DiagramData, lowerCstToAxioms, Owl2TableauReasoner } = await import("@modelscript/owl2");
-      const owl2WasmPath = require.resolve("@modelscript/owl2/parser.wasm");
+      const owl2WasmPath = require.resolve("@modelscript/owl2/parser.tables.bin");
       const { parser } = await createWasmParser(owl2WasmPath, { SYNTAX_NAMES, FIELD_NAMES } as unknown as Parameters<
         typeof createWasmParser
       >[1]);

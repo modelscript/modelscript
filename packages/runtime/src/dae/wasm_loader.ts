@@ -85,6 +85,9 @@ export function getDefaultWasmExports(): WasmRuntimeExports | null {
 
       const dir = typeof import.meta.dirname === "string" ? import.meta.dirname : "";
       const candidates = [
+        dir ? pathModule.join(dir, "..", "..", "dsl", "dist", "modelscript-core.wasm") : null,
+        dir ? pathModule.join(dir, "..", "..", "..", "dsl", "dist", "modelscript-core.wasm") : null,
+        pathModule.join(process.cwd(), "packages", "dsl", "dist", "modelscript-core.wasm"),
         dir ? pathModule.join(dir, "..", "build", "release.wasm") : null,
         dir ? pathModule.join(dir, "..", "..", "build", "release.wasm") : null,
         pathModule.join(process.cwd(), "packages", "runtime", "build", "release.wasm"),
@@ -110,6 +113,9 @@ export function getDefaultWasmExports(): WasmRuntimeExports | null {
               );
             },
           },
+          parser: { logInt: () => {} },
+          engine: { debugLog: () => {} },
+          host: { runHostQuery: () => 0 },
         });
         cachedWasmExports = inst.exports as unknown as WasmRuntimeExports;
         if (typeof globalThis !== "undefined") {

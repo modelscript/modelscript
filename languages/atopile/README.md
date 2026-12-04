@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/atopile
 
 **Maturity:** Beta · **Extensions:** `.ato` · **Docs:** [modelscript.org/languages/atopile](https://modelscript.org/languages/atopile)

@@ -45,10 +45,7 @@ export function lintSpiceWorkspace(workspace: WorkspaceDocumentInput, rootUri?: 
     const rawLines = text.split(/\r?\n/);
     const includeRows = new Map<number, string>();
     for (const { row, tokens } of groupCstLeavesByLine(tree?.rootNode)) {
-      const joined = tokens
-        .map((t) => t.text)
-        .join("")
-        .trim();
+      const joined = (rawLines[row] ?? tokens.map((t) => t.text).join(" ")).trim();
       const m = joined.match(/^\.(?:include|inc|lib)\s+(?:"([^"]+)"|'([^']+)'|(\S+))/i);
       if (m) {
         includeRows.set(row, m[1] ?? m[2] ?? m[3] ?? "");

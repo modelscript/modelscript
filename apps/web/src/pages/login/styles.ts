@@ -82,7 +82,8 @@ export const Input = styled.input`
   }
 
   &:focus {
-    border-color: var(--ms-brand);
+    outline: none;
+    border-color: var(--ms-focus-border);
     box-shadow: var(--ms-focus-ring);
   }
 `;
@@ -291,7 +292,7 @@ export const PasswordToggleButton = styled.button`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--color-accent-cyan, #06b6d4);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 1px;
   }
 `;

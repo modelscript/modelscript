@@ -113,6 +113,7 @@ export declare function host_runHostQuery(queryId: u32, arg1: u32, arg2: u32, ar
 import {
   currentLintNode,
   currentLintNodeStart,
+  setCurrentLintContext,
   QueryNode,
   EdgeNode,
   FqnSymbol,
@@ -158,6 +159,7 @@ import {
 export {
   currentLintNode,
   currentLintNodeStart,
+  setCurrentLintContext,
   QueryNode,
   EdgeNode,
   FqnSymbol,

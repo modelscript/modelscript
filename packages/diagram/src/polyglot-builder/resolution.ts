@@ -42,9 +42,12 @@ export function resolveParentGroupEmbedding(
       const ancestorSym = index.symbols.get(ancestorId);
       if (!ancestorSym) break;
       if (groupKinds.has(ancestorSym.ruleName)) {
-        node.parent = symbolIdToNodeId.get(ancestorId);
-        node.autoLayout = false;
-        break;
+        const parentNodeId = symbolIdToNodeId.get(ancestorId);
+        if (parentNodeId) {
+          node.parent = parentNodeId;
+          node.autoLayout = false;
+          break;
+        }
       }
       ancestorId = ancestorSym.parentId;
     }

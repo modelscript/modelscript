@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/embed
 
 ModelScript Embed Client SDK (`@modelscript/embed`) — zero-boilerplate `<modelscript-viewer>` Web Component, bidirectional `postMessage` iframe RPC controller (`ModelScriptEmbed`), URL-safe DEFLATE permalink codec (`#m=...`), context pooling, and SSR/static DOM rehydration for embedding interactive diagrams, 3D CAD assemblies, and live simulations into documentation sites, blogs, and enterprise portals.

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/webgpu-slm`
 
 AssemblyScript WASM and WebGPU Small Language Model (SLM) runtime, browser-native QLoRA/GRPO trainer, GGUF/Ollama exporter, OPFS checkpointing, and `wllama` adapter for ModelScript.

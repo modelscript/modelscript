@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ArenaScriptInterpreter } from "@modelscript/modelica/arena-script-interpreter";
+import type { ArenaScriptInterpreter as ArenaScriptInterpreterType } from "@modelscript/modelica/arena-script-interpreter";
 import type { DAEBuilder } from "@modelscript/runtime";
-import { ArenaSimulator } from "@modelscript/simulate";
 import type { LspContext } from "../../lsp-context.js";
 import { hasModelicaClassDefPrefix } from "../../utils/lexical-utils.js";
 import { flattenTargetClassOrPolyglot } from "./target-resolution.js";
 import { pruneSessionMap, type SessionEntry } from "./types.js";
 
-const notebookSessions = new Map<string, SessionEntry<ArenaScriptInterpreter>>();
+const notebookSessions = new Map<string, SessionEntry<ArenaScriptInterpreterType>>();
 
 /**
  * Registers `.mos` script execution, interactive notebook cell evaluation,
@@ -25,7 +24,7 @@ export function registerScriptAndWasmHandlers(context: LspContext): void {
     }
 
     type ScriptTreeLike = {
-      rootNode?: Parameters<ArenaScriptInterpreter["execute"]>[0];
+      rootNode?: Parameters<ArenaScriptInterpreterType["execute"]>[0];
       delete?: () => void;
     };
     const tree = context.state.sharedContext.parse(".mos", text) as ScriptTreeLike | null | undefined;
@@ -40,6 +39,7 @@ export function registerScriptAndWasmHandlers(context: LspContext): void {
         return { output: "", error: "Script execution engine not initialized." };
       }
 
+      const { ArenaScriptInterpreter } = await import("@modelscript/modelica/arena-script-interpreter");
       const interpreter = new ArenaScriptInterpreter(qe);
       const result = interpreter.execute(tree.rootNode);
       return result;
@@ -50,7 +50,7 @@ export function registerScriptAndWasmHandlers(context: LspContext): void {
 
   context.connection.onRequest("modelscript/runNotebookCell", async (params: { sessionId: string; code: string }) => {
     type NotebookTreeLike = {
-      rootNode?: Parameters<ArenaScriptInterpreter["execute"]>[0];
+      rootNode?: Parameters<ArenaScriptInterpreterType["execute"]>[0];
       delete?: () => void;
     };
     type NotebookParserLike = { parse(code: string): NotebookTreeLike | null | undefined };
@@ -99,6 +99,7 @@ export function registerScriptAndWasmHandlers(context: LspContext): void {
     pruneSessionMap(notebookSessions, now);
     let sessionEntry = notebookSessions.get(params.sessionId);
     if (!sessionEntry) {
+      const { ArenaScriptInterpreter } = await import("@modelscript/modelica/arena-script-interpreter");
       sessionEntry = { value: new ArenaScriptInterpreter(qe), lastAccessMs: now };
     } else {
       sessionEntry.lastAccessMs = now;
@@ -206,6 +207,7 @@ export function registerScriptAndWasmHandlers(context: LspContext): void {
     }
 
     if (!targetClass) throw new Error("Could not determine model name.");
+    const { ArenaSimulator } = await import("@modelscript/simulate");
     const simulator = new ArenaSimulator(arena);
     simulator.prepare();
     const stateVars = new Set<string>();

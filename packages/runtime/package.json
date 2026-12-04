@@ -299,8 +299,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist/**",
-    "!dist/**/*.tsbuildinfo",
-    "build/release.wasm"
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "asbuild": "node scripts/build-as.js",
@@ -309,7 +308,7 @@
     "asbuild:native": "asc assembly/index.ts --target native",
     "asbuild:release": "asc assembly/index.ts --target release",
     "benchmark:scale": "tsx tests/benchmark-dae-scale.ts",
-    "build": "pnpm run asbuild && tsc",
+    "build": "tsc",
     "clean": "rimraf dist build",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js --timeout=180000",

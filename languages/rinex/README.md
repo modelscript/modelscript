@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/rinex
 
 **Maturity:** Beta · **Extensions:** `.obs`, `.nav`, `.rnx`, `.24o`, `.24n`, `.25o`, `.25n`, `.o`, `.n` · **Docs:** [modelscript.org/languages/rinex](https://modelscript.org/languages/rinex)

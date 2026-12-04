@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/plot3d`
 
 NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Beta** tier).

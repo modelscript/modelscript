@@ -1008,7 +1008,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
       .asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "dist", "diagram.js"))
       .with({ query: `v=${Date.now()}` });
     const runtimeWasmUri = webview.asWebviewUri(
-      vscode.Uri.joinPath(this.context.extensionUri, "server", "dist", "release.wasm"),
+      vscode.Uri.joinPath(this.context.extensionUri, "server", "dist", "modelscript-core.wasm"),
     );
     const nonce = getNonce();
 

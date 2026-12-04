@@ -40,7 +40,10 @@ describe("SCALE @modelscript/dsl Native WASM GLR Parser", () => {
   });
 
   it("instantiates dist/parser.wasm and parses CSAS6 & ORIGEN decks into linear CST", async () => {
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const _tables_wasmPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(__dirname, "../dist/parser.wasm");
     const wasmBytes = fs.readFileSync(wasmPath);
     const { parser } = await createWasmParser(wasmBytes);
     assert.ok(parser);

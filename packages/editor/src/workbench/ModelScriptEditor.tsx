@@ -2,9 +2,19 @@
 
 import type { ComponentPropertyData } from "@modelscript/diagram";
 import type { DiagramData } from "@modelscript/diagram/protocol";
-import { decodeDataUrl } from "@modelscript/dsl/utils";
 import { parseXmlSync } from "@modelscript/dsl/xml";
 import { detectPolyglotLanguage } from "@modelscript/lsp/utils/polyglot-detector.js";
+import {
+  CodeIcon,
+  PlayIcon,
+  PulseIcon,
+  StackIcon,
+  SyncIcon,
+  TableIcon,
+  WorkflowIcon,
+  type Icon,
+} from "@primer/octicons-react";
+import { SegmentedControl } from "@primer/react";
 import type { editor } from "monaco-editor";
 import { type DataUrl } from "parse-data-url";
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,6 +29,7 @@ import {
 } from "./constants";
 import type { DiagramEditorHandle } from "./Diagram";
 import "./modelscript-editor.css";
+import { decodeDataUrl } from "./util/data-url";
 import {
   extractModelicaDroppableClass,
   isBinaryFmuFile,
@@ -64,6 +75,7 @@ import {
   useEditorToolbarActions,
   useEditorZonotopeState,
 } from "./hooks";
+import { LiveSimulationContext } from "./LiveSimulationContext";
 import { COLLAPSED_DIAGNOSTICS_HEIGHT, EditorDiagnosticsPanel } from "./panels/EditorDiagnosticsPanel";
 import {
   detectDefaultTourSteps,
@@ -82,8 +94,7 @@ import { EditorView as View } from "./panels/types";
 import { DiagramReadOnlyContext } from "./panels/visualizer/DiagramCanvasOverlays";
 import { ZonotopeGeneratorRibbon } from "./panels/ZonotopeGeneratorRibbon";
 import ParameterSliderRibbon, { type ParameterRibbonItem } from "./ParameterSliderRibbon";
-import { LiveSimulationContext } from "./SimulationParameters";
-import { PreviousSimulationResultContext } from "./SimulationResults";
+import { PreviousSimulationResultContext } from "./SimulationResultContext";
 import { formatMonacoMarkers, type EditorToolHost } from "./util/editor-tool-bridge";
 
 const EditorAiPanel = React.lazy(() => import("./panels/EditorAiPanel").then((m) => ({ default: m.EditorAiPanel })));
@@ -2750,6 +2761,21 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     };
   }, [props.embed, props.initialCode]);
 
+  // Clear diagram selection, drill-down, and cached diagram data when switching dialect or document
+  const prevDiagramScopeKeyRef = useRef(`${dialect}\0${documentUri}`);
+  useEffect(() => {
+    const scopeKey = `${dialect}\0${documentUri}`;
+    if (prevDiagramScopeKeyRef.current === scopeKey) return;
+    prevDiagramScopeKeyRef.current = scopeKey;
+    lastDiagramTargetKeyRef.current = "";
+    lastDiagramRequestSigRef.current = "";
+    setSelectedComponent(null);
+    setSelectedComponentProperties(null);
+    setIsPropertiesLoading(false);
+    setDrillDownPath([]);
+    setDiagramData(null);
+  }, [dialect, documentUri]);
+
   // Fetch diagram data via LSP when selected component, diagram type, or file changes
   const isDiagramPaneVisible =
     (view === View.DIAGRAM || isSplit(view)) && !showCadView && !showResultsView && !showAnalysisView;
@@ -3040,6 +3066,44 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     colorMode === "dark"
       ? "0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 16px 40px -8px rgba(0, 0, 0, 0.56)"
       : "0 1px 0 rgba(255, 255, 255, 0.8) inset, 0 10px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.05)";
+  const showParameterRibbonVisible =
+    Boolean(props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView;
+  const showEmbedCodeToolbar = Boolean(props.embed && !props.hideCenterFloatingToolbar && view === View.CODE);
+  const embedLangInfo = getLanguageInfo(dialect);
+  const embedSupports3d = Boolean(embedLangInfo.supports3d || cadComponents.length > 0 || vtkBuffer);
+  const embedCodeTabs: Array<{
+    id: "diagram" | "simulation" | "3d" | "inspector" | "code";
+    label: string;
+    icon: Icon;
+  }> = [
+    ...(embedLangInfo.supportsDiagram
+      ? [{ id: "diagram" as const, label: translations.diagram, icon: WorkflowIcon }]
+      : []),
+    ...(embedLangInfo.supportsSimulation
+      ? [{ id: "simulation" as const, label: translations.simulation, icon: PulseIcon }]
+      : []),
+    ...(embedSupports3d
+      ? [
+          {
+            id: "3d" as const,
+            label: cadComponents.length > 0 || vtkBuffer ? `3D (${cadComponents.length || 1})` : "3D",
+            icon: StackIcon,
+          },
+        ]
+      : []),
+    {
+      id: "inspector" as const,
+      label:
+        embedLangInfo.id === "owl2"
+          ? "Reasoner & Axioms"
+          : embedLangInfo.id === "sysml2"
+            ? "Requirements"
+            : "Inspector",
+      icon: TableIcon,
+    },
+    { id: "code" as const, label: "Code", icon: CodeIcon },
+  ];
+  const isEmbedSimulating = simulationStatus?.status === "pending" || simulationStatus?.status === "processing";
 
   return (
     <LiveSimulationContext.Provider value={liveSimulationContextValue}>
@@ -3456,6 +3520,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                       onOpenCloudModal={() => setIsCloudModalOpen(true)}
                       onFlatten={handleFlatten}
                       embed={Boolean(props.embed)}
+                      hasParameterRibbon={showParameterRibbonVisible}
                       hideCenterFloatingToolbar={props.hideCenterFloatingToolbar}
                       showAnalysisView={showAnalysisView}
                       setShowAnalysisView={setShowAnalysisView}
@@ -3695,7 +3760,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                           position:
                             (isFloatingWorkspace && view === View.CODE) || isFullScreenSplitCanvas
                               ? "absolute"
-                              : undefined,
+                              : showEmbedCodeToolbar
+                                ? "relative"
+                                : undefined,
                           zIndex: isFullScreenSplitCanvas ? 20 : undefined,
                           top:
                             (isFloatingWorkspace && view === View.CODE) ||
@@ -3754,9 +3821,103 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                           boxShadow: isFloatingWorkspace ? floatingCardShadow : undefined,
                           overflow: "hidden",
                           backgroundColor: "var(--ms-bg, var(--color-canvas-default, #ffffff))",
+                          paddingTop: showEmbedCodeToolbar ? 52 : undefined,
                         }
                   }
                 >
+                  {showEmbedCodeToolbar && (
+                    <div
+                      data-testid="embed-code-floating-toolbar"
+                      style={{
+                        position: "absolute",
+                        top: 12,
+                        left: 12,
+                        maxWidth: isNarrow ? "calc(100% - 176px)" : "calc(100% - 24px)",
+                        zIndex: 100,
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 6,
+                        overflowX: "auto",
+                        scrollbarWidth: "none",
+                        boxSizing: "border-box",
+                        padding: isNarrow ? "4px 6px" : "6px 10px",
+                        borderRadius: 12,
+                        backgroundColor: "var(--ms-surface-glass)",
+                        backdropFilter: "blur(12px)",
+                        boxShadow:
+                          colorMode === "dark"
+                            ? "0 4px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--borderColor-muted, var(--ms-divider))"
+                            : "0 4px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px var(--borderColor-muted, var(--ms-divider))",
+                      }}
+                    >
+                      <SegmentedControl
+                        aria-label="Center Pane View"
+                        size="small"
+                        variant="default"
+                        onChange={(i) => {
+                          const targetTab = embedCodeTabs[i];
+                          if (!targetTab || targetTab.id === "code") return;
+                          if (targetTab.id === "diagram") {
+                            setShowResultsView(false);
+                            setShowCadView(false);
+                            setShowAnalysisView(false);
+                            setView(View.DIAGRAM);
+                          } else if (targetTab.id === "simulation") {
+                            setShowResultsView(true);
+                            setShowCadView(false);
+                            setShowAnalysisView(false);
+                            setView(View.DIAGRAM);
+                          } else if (targetTab.id === "3d") {
+                            setShowResultsView(false);
+                            setShowCadView(true);
+                            setShowAnalysisView(false);
+                            setView(View.DIAGRAM);
+                          } else if (targetTab.id === "inspector") {
+                            setShowResultsView(false);
+                            setShowCadView(false);
+                            setShowAnalysisView(true);
+                            setView(View.DIAGRAM);
+                          }
+                        }}
+                      >
+                        {embedCodeTabs.map((tab) => (
+                          <SegmentedControl.Button key={tab.id} selected={tab.id === "code"} leadingVisual={tab.icon}>
+                            {tab.label}
+                          </SegmentedControl.Button>
+                        ))}
+                      </SegmentedControl>
+                      {embedLangInfo.supportsSimulation && (
+                        <button
+                          type="button"
+                          data-testid="embed-code-toolbar-simulate-btn"
+                          onClick={handleSimulate}
+                          disabled={isEmbedSimulating}
+                          title="Run simulation"
+                          aria-label={isEmbedSimulating ? "Simulating…" : "Run simulation"}
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 4,
+                            height: 26,
+                            padding: "0 9px",
+                            borderRadius: 999,
+                            border: "none",
+                            background: "var(--ms-brand, #0891b2)",
+                            color: "#ffffff",
+                            fontSize: 11,
+                            fontWeight: 600,
+                            cursor: isEmbedSimulating ? "wait" : "pointer",
+                            opacity: isEmbedSimulating ? 0.65 : 1,
+                            whiteSpace: "nowrap",
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isEmbedSimulating ? <SyncIcon className="spin" size={11} /> : <PlayIcon size={11} />}
+                          <span>{isEmbedSimulating ? "Running…" : "Run"}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {props.isVrMode && vrQuickEditOpen && (
                     <div
                       style={{
@@ -4157,7 +4318,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
             </Suspense>
           )}
 
-          {Boolean(props.showParameterRibbon) && ribbonParams.length > 0 && view !== View.CODE && !showAnalysisView && (
+          {showParameterRibbonVisible && (
             <ParameterSliderRibbon
               parameters={ribbonParams as ParameterRibbonItem[]}
               overrides={parameterOverrides}

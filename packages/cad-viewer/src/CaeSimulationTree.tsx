@@ -1030,13 +1030,29 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   padding: "3px 6px",
                   borderRadius: 6,
                   background: dark ? "#0f172a" : "#ffffff",
-                  color: textPrimary,
+                  color: dark ? "#f8fafc" : "#0f172a",
                   border: `1px solid ${border}`,
+                  colorScheme: dark ? "dark" : "light",
                 }}
               >
-                <option value="coarse">Coarse (Fast Tet4)</option>
-                <option value="moderate">Moderate (Balanced Tet4)</option>
-                <option value="fine">Fine (High-Resolution Tet4)</option>
+                {(
+                  [
+                    ["coarse", "Coarse (Fast Tet4)"],
+                    ["moderate", "Moderate (Balanced Tet4)"],
+                    ["fine", "Fine (High-Resolution Tet4)"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <option
+                    key={val}
+                    value={val}
+                    style={{
+                      backgroundColor: dark ? "#0f172a" : "#ffffff",
+                      color: dark ? "#f8fafc" : "#0f172a",
+                    }}
+                  >
+                    {label}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
@@ -1068,15 +1084,31 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   padding: "3px 6px",
                   borderRadius: 6,
                   background: dark ? "#0f172a" : "#ffffff",
-                  color: textPrimary,
+                  color: dark ? "#f8fafc" : "#0f172a",
                   border: `1px solid ${border}`,
+                  colorScheme: dark ? "dark" : "light",
                 }}
               >
-                <option value="Al6061_T6">Aluminum 6061-T6 (68.9 GPa)</option>
-                <option value="Ti6Al4V">Titanium Ti-6Al-4V (113.8 GPa)</option>
-                <option value="Steel316L">Stainless Steel 316L (193 GPa)</option>
-                <option value="ABS_Plastic">ABS Plastic (2.3 GPa)</option>
-                <option value="IdealGas">Ideal Gas (Air, γ=1.4)</option>
+                {(
+                  [
+                    ["Al6061_T6", "Aluminum 6061-T6 (68.9 GPa)"],
+                    ["Ti6Al4V", "Titanium Ti-6Al-4V (113.8 GPa)"],
+                    ["Steel316L", "Stainless Steel 316L (193 GPa)"],
+                    ["ABS_Plastic", "ABS Plastic (2.3 GPa)"],
+                    ["IdealGas", "Ideal Gas (Air, γ=1.4)"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <option
+                    key={val}
+                    value={val}
+                    style={{
+                      backgroundColor: dark ? "#0f172a" : "#ffffff",
+                      color: dark ? "#f8fafc" : "#0f172a",
+                    }}
+                  >
+                    {label}
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
@@ -1105,13 +1137,29 @@ export const CaeSimulationTree: React.FC<CaeSimulationTreeProps> = ({
                   padding: "3px 6px",
                   borderRadius: 6,
                   background: dark ? "#0f172a" : "#ffffff",
-                  color: textPrimary,
+                  color: dark ? "#f8fafc" : "#0f172a",
                   border: `1px solid ${border}`,
+                  colorScheme: dark ? "dark" : "light",
                 }}
               >
-                <option value="fixed">Fixed Support (*BOUNDARY / EULER)</option>
-                <option value="force">Force Load (*CLOAD)</option>
-                <option value="heatflux">Heat Flux (*DFLUX / HEATFLUX)</option>
+                {(
+                  [
+                    ["fixed", "Fixed Support (*BOUNDARY / EULER)"],
+                    ["force", "Force Load (*CLOAD)"],
+                    ["heatflux", "Heat Flux (*DFLUX / HEATFLUX)"],
+                  ] as const
+                ).map(([val, label]) => (
+                  <option
+                    key={val}
+                    value={val}
+                    style={{
+                      backgroundColor: dark ? "#0f172a" : "#ffffff",
+                      color: dark ? "#f8fafc" : "#0f172a",
+                    }}
+                  >
+                    {label}
+                  </option>
+                ))}
               </select>
               <input
                 type="text"
@@ -1318,6 +1366,7 @@ export const ScalarColorbarLegend: React.FC<{
   unit,
   minLabel,
   maxLabel,
+  dark = false,
   colormap = "turbo",
   onChangeColormap,
   logScale = false,
@@ -1403,12 +1452,28 @@ export const ScalarColorbarLegend: React.FC<{
                 borderRadius: 4,
                 padding: "2px 4px",
                 cursor: "pointer",
+                colorScheme: dark ? "dark" : "light",
               }}
             >
-              <option value="turbo">Turbo</option>
-              <option value="viridis">Viridis</option>
-              <option value="plasma">Plasma</option>
-              <option value="coolwarm">Coolwarm</option>
+              {(
+                [
+                  ["turbo", "Turbo"],
+                  ["viridis", "Viridis"],
+                  ["plasma", "Plasma"],
+                  ["coolwarm", "Coolwarm"],
+                ] as const
+              ).map(([val, label]) => (
+                <option
+                  key={val}
+                  value={val}
+                  style={{
+                    backgroundColor: dark ? "var(--ms-bg, #0f172a)" : "var(--ms-bg, #ffffff)",
+                    color: dark ? "var(--ms-text-1, #f8fafc)" : "var(--ms-text-1, #0f172a)",
+                  }}
+                >
+                  {label}
+                </option>
+              ))}
             </select>
           )}
           {onToggleLogScale && (

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/dsl
 
 ModelScript Grammar Workbench, native WebAssembly GLR parser compiler, linear-memory CST accessors, declarative static analysis & linter engine, Triple Graph Grammar (TGG) bidirectional transformation compiler, Critical Pair Analysis (CPA), E-graph equality saturation, and surgical CST unparser.

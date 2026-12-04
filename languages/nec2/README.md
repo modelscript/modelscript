@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/nec2`
 
 LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Beta** tier).

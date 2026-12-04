@@ -235,7 +235,7 @@ describe("44-Language Package Adapters & Polyglot Javadoc Generation", () => {
 
     // Verify scoped source inspection for a nested SysML definition
     const inspectedPart = inspectClassSource(stdlibDir, "SysML", "2026.3.0", "Parts.Part", "sysml_partdef");
-    expect(inspectedPart.sourceFile).toBe("SysML.sysml");
+    expect(inspectedPart.sourceFile).toBe("omg/Systems Library/Parts.sysml");
     expect(inspectedPart.sourceCode).toContain("part def Part");
     expect(inspectedPart.sourceCode).not.toContain("package ScalarValues");
     expect(inspectedPart.sysmlConfig?.systemName).toBe("Parts.Part");

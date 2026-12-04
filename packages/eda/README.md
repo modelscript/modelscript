@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/eda`
 
 Unified Digital EDA intermediate representation, logic synthesis, placement and routing, static timing analysis, formal verification, physical signoff, waveform simulation, and diagram generation for Verilog, VHDL, and EDIF.

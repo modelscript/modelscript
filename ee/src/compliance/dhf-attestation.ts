@@ -3,6 +3,18 @@
 import express, { type Request, type Response, type Router } from "express";
 import rateLimit from "express-rate-limit";
 import crypto from "node:crypto";
+import {
+  detectPrivateKeyAlgorithm,
+  detectPublicKeyAlgorithm,
+  isQuantumSafeAlgorithm,
+  signBytes,
+  signHybridBytes,
+  verifyBytes,
+  type HybridSigningAlgorithm,
+  type PqcHashAlgorithm,
+  type SigningAlgorithm,
+  type SingleSigningAlgorithm,
+} from "../crypto/pqc-signing.js";
 import { requireAdminOrAuditor, requireEnterpriseFeature } from "../license/middleware.js";
 import { DEFAULT_ENTERPRISE_PUBLIC_KEY_PEM, resolveActiveEnterpriseLicense } from "../license/verifier.js";
 
@@ -30,13 +42,17 @@ export type RegulatoryStandard =
   | "ASME-BPVC-VIII";
 
 export interface ComplianceAttestationPayload {
-  /** Attestation schema version */
-  v: 1;
+  /** Attestation schema version (1 = Ed25519 legacy, 2 = crypto-agile / PQC / hybrid) */
+  v: 1 | 2;
+  /** Signing algorithm identifier for v2 attestations */
+  alg?: SigningAlgorithm | undefined;
+  /** Digest algorithm used for attestation chaining (defaults to sha256; sha384/sha512 for CNSA 2.0) */
+  hashAlgorithm?: PqcHashAlgorithm | undefined;
   /** Unique attestation ID */
   attestationId: string;
   /** Sequence number in an attestation chain (1-indexed) */
   sequenceNumber?: number | undefined;
-  /** SHA-256 digest of the immediately preceding attestation payload in the chain */
+  /** Digest of the immediately preceding attestation payload in the chain */
   previousAttestationHash?: string | undefined;
   /** Customer organization name from Enterprise license */
   organization: string;
@@ -56,7 +72,8 @@ export interface SignedComplianceAttestation {
   payload: ComplianceAttestationPayload;
   payloadBase64Url: string;
   signatureBase64Url: string;
-  algorithm: "Ed25519";
+  pqcSignatureBase64Url?: string | undefined;
+  algorithm: "Ed25519" | SigningAlgorithm;
   bundleToken: string;
 }
 
@@ -86,9 +103,13 @@ function getDefaultAttestationPublicKeyPem(): string {
 }
 
 /**
- * Computes a deterministic SHA-256 hex digest of a canonical compliance attestation payload.
+ * Computes a deterministic cryptographic hex digest of a canonical compliance attestation payload.
+ * Uses the payload's declared `hashAlgorithm` (or explicit override), defaulting to `sha256`.
  */
-export function computeAttestationDigest(target: ComplianceAttestationPayload | string): string {
+export function computeAttestationDigest(
+  target: ComplianceAttestationPayload | string,
+  hashAlgorithm?: PqcHashAlgorithm,
+): string {
   let payload: ComplianceAttestationPayload;
   if (typeof target === "string") {
     const trimmed = target.trim();
@@ -116,12 +137,13 @@ export function computeAttestationDigest(target: ComplianceAttestationPayload | 
     auditLedgerHeadHash: payload.auditLedgerHeadHash ?? null,
     issuedAt: payload.issuedAt,
   });
-  return crypto.createHash("sha256").update(canonical, "utf-8").digest("hex");
+  const effectiveHash = hashAlgorithm ?? payload.hashAlgorithm ?? "sha256";
+  return crypto.createHash(effectiveHash).update(canonical, "utf-8").digest("hex");
 }
 
 /**
  * Cryptographically signs a regulatory compliance attestation dossier (FDA 21 CFR Part 11 DHF,
- * NERC CIP, FERC CEII, IEEE 2800, EN 14363) using Ed25519.
+ * NERC CIP, FERC CEII, IEEE 2800, EN 14363) using Ed25519, ML-DSA, or hybrid Ed25519+ML-DSA.
  */
 export function signComplianceAttestation(
   input: {
@@ -134,6 +156,10 @@ export function signComplianceAttestation(
     sequenceNumber?: number | undefined;
   },
   privateKeyPem?: string,
+  options?: {
+    pqcPrivateKeyPem?: string | undefined;
+    hashAlgorithm?: PqcHashAlgorithm | undefined;
+  },
 ): SignedComplianceAttestation {
   const isTestEnv = process.env["NODE_ENV"] === "test";
   const resolvedPrivateKey =
@@ -142,9 +168,13 @@ export function signComplianceAttestation(
     throw new Error("Explicit privateKeyPem or MSX_ATTESTATION_PRIVATE_KEY is required when NODE_ENV is not 'test'.");
   }
   const signingKeyPem = resolvedPrivateKey || getDefaultAttestationPrivateKeyPem();
+  const pqcPrivateKeyPem =
+    options?.pqcPrivateKeyPem ||
+    process.env["MSX_ATTESTATION_PQC_PRIVATE_KEY"] ||
+    process.env["MSX_LICENSE_PQC_PRIVATE_KEY"];
+  const hashAlgorithm = options?.hashAlgorithm;
 
-  const payload: ComplianceAttestationPayload = {
-    v: 1,
+  const baseFields = {
     attestationId: `att_${crypto.randomBytes(8).toString("hex")}`,
     sequenceNumber: input.sequenceNumber,
     previousAttestationHash: input.previousAttestationHash,
@@ -156,6 +186,72 @@ export function signComplianceAttestation(
     issuedAt: new Date().toISOString(),
   };
 
+  if (pqcPrivateKeyPem) {
+    const classicalAlg = detectPrivateKeyAlgorithm(signingKeyPem);
+    if (classicalAlg !== "ed25519") {
+      throw new Error(`Hybrid attestation signing requires an Ed25519 classical key, got '${classicalAlg}'.`);
+    }
+    const pqcAlg = detectPrivateKeyAlgorithm(pqcPrivateKeyPem);
+    if (pqcAlg !== "ml-dsa-65" && pqcAlg !== "ml-dsa-87") {
+      throw new Error(`Hybrid attestation signing requires an ml-dsa-65 or ml-dsa-87 PQC key, got '${pqcAlg}'.`);
+    }
+    const hybridAlg: HybridSigningAlgorithm = pqcAlg === "ml-dsa-87" ? "ed25519+ml-dsa-87" : "ed25519+ml-dsa-65";
+    const payload: ComplianceAttestationPayload = {
+      v: 2,
+      alg: hybridAlg,
+      ...(hashAlgorithm ? { hashAlgorithm } : {}),
+      ...baseFields,
+    };
+    const payloadBase64Url = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+    const { classicalSignature, pqcSignature } = signHybridBytes(Buffer.from(payloadBase64Url, "utf-8"), {
+      classicalPrivateKeyPem: signingKeyPem,
+      pqcPrivateKeyPem,
+    });
+    const signatureBase64Url = classicalSignature.toString("base64url");
+    const pqcSignatureBase64Url = pqcSignature.toString("base64url");
+    return {
+      payload,
+      payloadBase64Url,
+      signatureBase64Url,
+      pqcSignatureBase64Url,
+      algorithm: hybridAlg,
+      bundleToken: `msx_att_${payloadBase64Url}.${signatureBase64Url}.${pqcSignatureBase64Url}`,
+    };
+  }
+
+  const detectedAlg = detectPrivateKeyAlgorithm(signingKeyPem);
+  if (detectedAlg === "ml-dsa-44" || detectedAlg === "ml-dsa-65" || detectedAlg === "ml-dsa-87") {
+    const payload: ComplianceAttestationPayload = {
+      v: 2,
+      alg: detectedAlg,
+      ...(hashAlgorithm ? { hashAlgorithm } : {}),
+      ...baseFields,
+    };
+    const payloadBase64Url = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
+    const sigBytes = signBytes(Buffer.from(payloadBase64Url, "utf-8"), signingKeyPem);
+    const signatureBase64Url = sigBytes.toString("base64url");
+    return {
+      payload,
+      payloadBase64Url,
+      signatureBase64Url,
+      algorithm: detectedAlg,
+      bundleToken: `msx_att_${payloadBase64Url}.${signatureBase64Url}`,
+    };
+  }
+
+  const useV2 = hashAlgorithm !== undefined && hashAlgorithm !== "sha256";
+  const payload: ComplianceAttestationPayload = useV2
+    ? {
+        v: 2,
+        alg: "ed25519",
+        hashAlgorithm,
+        ...baseFields,
+      }
+    : {
+        v: 1,
+        ...baseFields,
+      };
+
   const payloadBase64Url = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
   const sigBytes = crypto.sign(null, Buffer.from(payloadBase64Url, "utf-8"), signingKeyPem);
   const signatureBase64Url = sigBytes.toString("base64url");
@@ -164,25 +260,41 @@ export function signComplianceAttestation(
     payload,
     payloadBase64Url,
     signatureBase64Url,
-    algorithm: "Ed25519",
+    algorithm: useV2 ? "ed25519" : "Ed25519",
     bundleToken: `msx_att_${payloadBase64Url}.${signatureBase64Url}`,
   };
 }
 
 /**
- * Verifies a `msx_att_<payload>.<sig>` signed regulatory compliance attestation token.
+ * Verifies a `msx_att_<payload>.<sig>[.<pqcSig>]` signed regulatory compliance attestation token.
  */
 export function verifyComplianceAttestation(
   bundleToken: string,
   publicKeyPem?: string,
-): { valid: boolean; payload?: ComplianceAttestationPayload | undefined; reason?: string | undefined } {
+  options?: {
+    pqcPublicKeyPem?: string | undefined;
+    requireQuantumSafe?: boolean | undefined;
+  },
+): {
+  valid: boolean;
+  payload?: ComplianceAttestationPayload | undefined;
+  algorithm?: SigningAlgorithm | undefined;
+  quantumSafe?: boolean | undefined;
+  reason?: string | undefined;
+} {
   const trimmed = bundleToken.trim();
   if (!trimmed.startsWith("msx_att_")) {
     return { valid: false, reason: "Attestation token must start with 'msx_att_'." };
   }
   const body = trimmed.slice("msx_att_".length);
-  const dotIdx = body.indexOf(".");
-  if (dotIdx <= 0 || dotIdx === body.length - 1) {
+  const parts = body.split(".");
+  const [payloadB64, sigOrClassicalB64, pqcSigB64] = parts;
+  if (
+    (parts.length !== 2 && parts.length !== 3) ||
+    !payloadB64 ||
+    !sigOrClassicalB64 ||
+    (parts.length === 3 && !pqcSigB64)
+  ) {
     return { valid: false, reason: "Malformed attestation token." };
   }
 
@@ -190,15 +302,18 @@ export function verifyComplianceAttestation(
   const isTestEnv = process.env["NODE_ENV"] === "test";
   const explicitPublicKey =
     publicKeyPem || process.env["MSX_ATTESTATION_PUBLIC_KEY"] || process.env["MSX_LICENSE_PUBLIC_KEY"];
-  if (!explicitPublicKey && isProd) {
+  const explicitPqcPublicKey =
+    options?.pqcPublicKeyPem ||
+    process.env["MSX_ATTESTATION_PQC_PUBLIC_KEY"] ||
+    process.env["MSX_LICENSE_PQC_PUBLIC_KEY"];
+
+  if (!explicitPublicKey && !explicitPqcPublicKey && isProd) {
     return {
       valid: false,
       reason: "Explicit publicKeyPem or MSX_ATTESTATION_PUBLIC_KEY is required when NODE_ENV=production.",
     };
   }
 
-  const payloadB64 = body.slice(0, dotIdx);
-  const sigB64 = body.slice(dotIdx + 1);
   const candidateKeys = explicitPublicKey
     ? [explicitPublicKey]
     : isTestEnv
@@ -206,14 +321,96 @@ export function verifyComplianceAttestation(
       : [DEFAULT_ENTERPRISE_PUBLIC_KEY_PEM];
 
   try {
-    const sigBytes = Buffer.from(sigB64, "base64url");
     const payloadBuf = Buffer.from(payloadB64, "utf-8");
-    const isValid = candidateKeys.some((keyPem) => crypto.verify(null, payloadBuf, keyPem, sigBytes));
-    if (!isValid) {
-      return { valid: false, reason: "Ed25519 attestation signature verification failed." };
-    }
     const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf-8")) as ComplianceAttestationPayload;
-    return { valid: true, payload };
+
+    let effectiveAlg: SigningAlgorithm;
+
+    if (parts.length === 2) {
+      const sigBytes = Buffer.from(sigOrClassicalB64, "base64url");
+      let matchedAlg: SingleSigningAlgorithm | null = null;
+      for (const keyPem of candidateKeys) {
+        if (verifyBytes(payloadBuf, keyPem, sigBytes)) {
+          const detected = detectPublicKeyAlgorithm(keyPem);
+          if (detected !== "unknown") {
+            matchedAlg = detected;
+            break;
+          }
+        }
+      }
+      if (!matchedAlg) {
+        return { valid: false, reason: "Attestation signature verification failed." };
+      }
+      if (payload.v === 1) {
+        if (matchedAlg !== "ed25519" || (payload.alg !== undefined && payload.alg !== "ed25519")) {
+          return { valid: false, reason: "Attestation v1 tokens require an Ed25519 key and algorithm." };
+        }
+      } else if (payload.v === 2) {
+        if (payload.alg !== undefined && payload.alg !== matchedAlg) {
+          return {
+            valid: false,
+            reason: `Attestation algorithm mismatch: payload declares '${payload.alg}' but verified with '${matchedAlg}'.`,
+          };
+        }
+      } else {
+        return { valid: false, reason: `Unsupported attestation schema version '${String(payload.v)}'.` };
+      }
+      effectiveAlg = payload.alg ?? matchedAlg;
+    } else {
+      if (payload.v !== 2 || (payload.alg !== "ed25519+ml-dsa-65" && payload.alg !== "ed25519+ml-dsa-87")) {
+        return {
+          valid: false,
+          reason: "Hybrid attestation tokens must declare v=2 and a valid hybrid algorithm.",
+        };
+      }
+      if (!explicitPqcPublicKey) {
+        return {
+          valid: false,
+          reason:
+            "Hybrid attestation verification requires a PQC public key (pqcPublicKeyPem or MSX_ATTESTATION_PQC_PUBLIC_KEY).",
+        };
+      }
+      const expectedPqcAlg: SingleSigningAlgorithm = payload.alg === "ed25519+ml-dsa-87" ? "ml-dsa-87" : "ml-dsa-65";
+      const detectedPqcAlg = detectPublicKeyAlgorithm(explicitPqcPublicKey);
+      if (detectedPqcAlg !== expectedPqcAlg) {
+        return {
+          valid: false,
+          reason: `Hybrid attestation PQC key mismatch: expected '${expectedPqcAlg}', got '${detectedPqcAlg}'.`,
+        };
+      }
+
+      const classicalSigBytes = Buffer.from(sigOrClassicalB64, "base64url");
+      const pqcSigBytes = Buffer.from(pqcSigB64 ?? "", "base64url");
+
+      const classicalOk = candidateKeys.some(
+        (keyPem) =>
+          detectPublicKeyAlgorithm(keyPem) === "ed25519" && verifyBytes(payloadBuf, keyPem, classicalSigBytes),
+      );
+      if (!classicalOk) {
+        return { valid: false, reason: "Hybrid attestation classical Ed25519 signature verification failed." };
+      }
+      const pqcOk = verifyBytes(payloadBuf, explicitPqcPublicKey, pqcSigBytes);
+      if (!pqcOk) {
+        return {
+          valid: false,
+          reason: `Hybrid attestation post-quantum ${expectedPqcAlg} signature verification failed.`,
+        };
+      }
+      effectiveAlg = payload.alg;
+    }
+
+    const quantumSafe = isQuantumSafeAlgorithm(effectiveAlg);
+    if (options?.requireQuantumSafe && !quantumSafe) {
+      return {
+        valid: false,
+        payload,
+        algorithm: effectiveAlg,
+        quantumSafe: false,
+        reason: "Post-quantum attestation signature algorithm is required.",
+      };
+    }
+
+    return { valid: true, payload, algorithm: effectiveAlg, quantumSafe };
   } catch (err) {
     return {
       valid: false,
@@ -225,11 +422,15 @@ export function verifyComplianceAttestation(
 /**
  * Cryptographically verifies an ordered chain of compliance attestation tokens.
  * Verifies that signatures are authentic, timestamps are monotonic, and each link
- * contains a valid SHA-256 Merkle reference to its preceding attestation.
+ * contains a valid cryptographic Merkle reference to its preceding attestation.
  */
 export function verifyComplianceAttestationChain(
   tokens: string[],
   publicKeyPem?: string,
+  options?: {
+    pqcPublicKeyPem?: string | undefined;
+    requireQuantumSafe?: boolean | undefined;
+  },
 ): AttestationChainVerificationResult {
   if (!Array.isArray(tokens) || tokens.length === 0) {
     return { valid: false, chainLength: 0, reason: "Attestation chain must contain at least one token." };
@@ -247,7 +448,7 @@ export function verifyComplianceAttestationChain(
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
     if (!token) continue;
-    const verified = verifyComplianceAttestation(token, publicKeyPem);
+    const verified = verifyComplianceAttestation(token, publicKeyPem, options);
     if (!verified.valid || !verified.payload) {
       return {
         valid: false,

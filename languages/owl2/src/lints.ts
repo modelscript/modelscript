@@ -235,6 +235,33 @@ function isSyntacticallyValidFullIri(rawFullIri: string): boolean {
 }
 
 /**
+ * Clamps a whole-document `rootNode` span to a single header line (`Ontology(...)` or
+ * the first non-empty line) so fallback diagnostics never highlight the entire file.
+ */
+function clampRootSpan(
+  startOffset: number,
+  endOffset: number,
+  sourceText?: string,
+): { startOffset: number; endOffset: number } {
+  if (!sourceText || sourceText.length === 0) {
+    return { startOffset, endOffset: Math.min(endOffset, startOffset + 1) };
+  }
+  let targetStart = sourceText.indexOf("Ontology(");
+  if (targetStart < 0) {
+    const firstNonWs = sourceText.search(/\S/);
+    targetStart = firstNonWs >= 0 ? firstNonWs : 0;
+  }
+  const lineStart = sourceText.lastIndexOf("\n", Math.max(0, targetStart - 1)) + 1;
+  const lineEndIdx = sourceText.indexOf("\n", targetStart);
+  const lineEnd = lineEndIdx >= 0 ? lineEndIdx : sourceText.length;
+  const trimmedStart = Math.max(lineStart, targetStart);
+  return {
+    startOffset: trimmedStart,
+    endOffset: Math.max(trimmedStart + 1, lineEnd),
+  };
+}
+
+/**
  * Runs the comprehensive OWL 2 static & semantic linter over a parsed OWL 2 CST.
  * Covers syntax/prefix checks (O1xxx), declarations (O2xxx), typing/punning/datatypes (O3xxx),
  * OWL 2 DL global structural restrictions (O4xxx), reasoner consistency/satisfiability (O5xxx),
@@ -249,7 +276,9 @@ export function lintOwl2Document(
   const emittedKeys = new Set<string>();
 
   const emit = (def: Owl2ErrorCodeDef, node: GenericSyntaxNode, args: string[], iri?: string): void => {
-    const { startOffset, endOffset } = getNodeSpan(node, sourceText);
+    const rawSpan = getNodeSpan(node, sourceText);
+    const { startOffset, endOffset } =
+      node === rootNode ? clampRootSpan(rawSpan.startOffset, rawSpan.endOffset, sourceText) : rawSpan;
     const message = def.message(...args);
     const dedupKey = `${def.code}:${startOffset}:${endOffset}:${message}`;
     if (emittedKeys.has(dedupKey)) return;
@@ -1402,6 +1431,45 @@ export function lintOwl2Document(
       }
     }
 
+    const findNodeForIri = (iri: string | undefined): GenericSyntaxNode | undefined => {
+      if (!iri) return undefined;
+      return (
+        firstAxiomNodeByIri.get(iri) ??
+        declaredClasses.get(iri) ??
+        declaredIndividuals.get(iri) ??
+        declaredObjectProps.get(iri) ??
+        declaredDataProps.get(iri)
+      );
+    };
+
+    const resolveConflictNode = (
+      explanation: string,
+      conflicts: readonly Record<string, unknown>[] = [],
+    ): GenericSyntaxNode => {
+      for (const conflict of conflicts) {
+        const candidates = [
+          conflict["subjectIri"],
+          conflict["individualIri"],
+          conflict["classIri"],
+          conflict["subClassIri"],
+          conflict["propertyIri"],
+          Array.isArray(conflict["classIris"]) ? conflict["classIris"][0] : undefined,
+        ];
+        for (const cand of candidates) {
+          if (typeof cand === "string") {
+            const matched = findNodeForIri(cand);
+            if (matched) return matched;
+          }
+        }
+      }
+      const iriMatch = explanation.match(/:[A-Za-z_][\w-]*/);
+      if (iriMatch) {
+        const matched = findNodeForIri(iriMatch[0]);
+        if (matched) return matched;
+      }
+      return rootNode;
+    };
+
     const consistency = reasoner.checkConsistency();
     if (!consistency.isConsistent) {
       const conflicts = consistency.conflictingAxioms ?? [];
@@ -1411,21 +1479,21 @@ export function lintOwl2Document(
         if (c.type === "NegativeObjectPropertyAssertion") {
           emit(
             Owl2ErrorCode.NEGATIVE_ASSERTION_CLASH,
-            rootNode,
+            findNodeForIri(c.subjectIri) ?? findNodeForIri(c.propertyIri) ?? rootNode,
             [c.propertyIri, c.subjectIri, c.objectIri],
             c.subjectIri,
           );
         } else if (c.type === "NegativeDataPropertyAssertion") {
           emit(
             Owl2ErrorCode.NEGATIVE_ASSERTION_CLASH,
-            rootNode,
+            findNodeForIri(c.subjectIri) ?? findNodeForIri(c.propertyIri) ?? rootNode,
             [c.propertyIri, c.subjectIri, `"${c.value}"`],
             c.subjectIri,
           );
         } else if (c.type === "FunctionalDataProperty") {
           emit(
             Owl2ErrorCode.FUNCTIONAL_PROPERTY_CLASH,
-            rootNode,
+            findNodeForIri(c.propertyIri) ?? rootNode,
             [c.propertyIri, "multiple distinct data values asserted for the same subject"],
             c.propertyIri,
           );
@@ -1440,7 +1508,7 @@ export function lintOwl2Document(
           if (ax.type === "FunctionalObjectProperty" || ax.type === "InverseFunctionalObjectProperty") {
             emit(
               Owl2ErrorCode.FUNCTIONAL_PROPERTY_CLASH,
-              rootNode,
+              findNodeForIri(ax.propertyIri) ?? rootNode,
               [
                 ax.propertyIri,
                 `${ax.type}(${ax.propertyIri}) unifies individuals that are declared DifferentIndividuals`,
@@ -1452,7 +1520,11 @@ export function lintOwl2Document(
       }
 
       const explanation = consistency.explanation ?? "Logical contradiction detected in ontology axioms.";
-      emit(Owl2ErrorCode.ONTOLOGY_INCONSISTENT, rootNode, [explanation]);
+      emit(
+        Owl2ErrorCode.ONTOLOGY_INCONSISTENT,
+        resolveConflictNode(explanation, conflicts as unknown as readonly Record<string, unknown>[]),
+        [explanation],
+      );
     } else if (
       axioms.some(
         (a) =>
@@ -1468,7 +1540,7 @@ export function lintOwl2Document(
       const tRes = tableau.checkConsistency();
       if (!tRes.consistent) {
         const explanation = tRes.clashes[0] ?? "Logical contradiction detected by SROIQ(D) tableau reasoner.";
-        emit(Owl2ErrorCode.ONTOLOGY_INCONSISTENT, rootNode, [explanation]);
+        emit(Owl2ErrorCode.ONTOLOGY_INCONSISTENT, resolveConflictNode(explanation), [explanation]);
       } else {
         for (const unsat of tRes.unsatisfiableClasses) {
           if (unsat === "owl:Nothing" || unsat.startsWith("__aux_") || unsatisfiableClasses.has(unsat)) continue;

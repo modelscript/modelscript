@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/iucr-cif
 
 **Maturity:** Beta · **Extensions:** `.cif`, `.mcif`, `.star` · **Docs:** [modelscript.org/languages/iucr-cif](https://modelscript.org/languages/iucr-cif)

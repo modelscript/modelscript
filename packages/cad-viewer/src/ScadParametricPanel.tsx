@@ -184,10 +184,12 @@ export const ScadParametricPanel: React.FC<ScadParametricPanelProps> = ({
     return Array.from(map.entries());
   }, [parameters]);
 
-  const surfaceBg = "var(--ms-surface-glass, var(--ms-bg, rgba(15, 23, 42, 0.88)))";
-  const borderCol = "var(--ms-border, rgba(148, 163, 184, 0.22))";
-  const textFg = "var(--ms-text-1, #f8fafc)";
-  const mutedFg = "var(--ms-text-2, #94a3b8)";
+  const surfaceBg = dark
+    ? "var(--ms-surface-glass, var(--ms-bg, rgba(15, 23, 42, 0.88)))"
+    : "var(--ms-surface-glass, var(--ms-bg, rgba(255, 255, 255, 0.94)))";
+  const borderCol = dark ? "var(--ms-border, rgba(148, 163, 184, 0.22))" : "var(--ms-border, rgba(15, 23, 42, 0.14))";
+  const textFg = dark ? "var(--ms-text-1, #f8fafc)" : "var(--ms-text-1, #0f172a)";
+  const mutedFg = dark ? "var(--ms-text-2, #94a3b8)" : "var(--ms-text-2, #475569)";
   const inputBg = dark ? "rgba(15, 23, 42, 0.72)" : "rgba(248, 250, 252, 0.9)";
 
   return (
@@ -329,7 +331,7 @@ export const ScadParametricPanel: React.FC<ScadParametricPanelProps> = ({
                           const next = Number(e.target.value);
                           if (Number.isFinite(next)) scheduleChange(param.name, next);
                         }}
-                        style={{ width: "100%", accentColor: "#0ea5e9", cursor: "pointer" }}
+                        style={{ width: "100%", accentColor: "var(--ms-brand)", cursor: "pointer" }}
                       />
                     )}
                     {param.description && <div style={{ fontSize: 10, color: mutedFg }}>{param.description}</div>}

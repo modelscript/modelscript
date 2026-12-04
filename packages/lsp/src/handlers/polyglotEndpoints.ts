@@ -3,7 +3,6 @@
 import { compileDslToWasm, CstUnparser, type SyntaxNode } from "@modelscript/dsl";
 import { createWasmParser } from "@modelscript/dsl/bindings";
 import { PolyglotNode, PolyglotTransformer, WasmPolyglotKernelBridge } from "@modelscript/runtime";
-import { GenericModelicaBridge } from "@modelscript/sysml2";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -23,8 +22,8 @@ import {
   type TextDocuments,
 } from "vscode-languageserver";
 import type { TextDocument } from "vscode-languageserver-textdocument";
-import { ensureLazyLanguagePluginLoaded } from "../registry/core-plugins.js";
 import { globalLanguageRegistry, type LanguagePlugin } from "../registry/LanguageRegistry.js";
+import { ensureLazyLanguagePluginLoaded } from "../registry/lazy-clusters.js";
 import type { WorkspaceManager } from "../services/workspace-manager.js";
 import { applyStackedFaults } from "../utils/fault-catalog.js";
 import {
@@ -235,7 +234,7 @@ function getScadParser(): PolyglotParserLike | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/scad/parser");
-    const wasmPath = require.resolve("@modelscript/scad/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/scad/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     scadParserInstance = res.parser as PolyglotParserLike;
     return scadParserInstance;
@@ -250,10 +249,18 @@ function getOwlParser(): PolyglotParserLike | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/owl2/parser");
-    const wasmPath = require.resolve("@modelscript/owl2/parser.wasm");
-    const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
-    owlParserInstance = res.parser as PolyglotParserLike;
-    return owlParserInstance;
+    try {
+      const corePath = require.resolve("@modelscript/dsl/modelscript-core.wasm");
+      const tablesPath = require.resolve("@modelscript/owl2/parser.tables.bin");
+      const res = createWasmParserSync(corePath, { tablesBlob: tablesPath, syntaxNames: SYNTAX_NAMES });
+      owlParserInstance = res.parser as PolyglotParserLike;
+      return owlParserInstance;
+    } catch {
+      const wasmPath = require.resolve("@modelscript/owl2/parser.tables.bin");
+      const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
+      owlParserInstance = res.parser as PolyglotParserLike;
+      return owlParserInstance;
+    }
   } catch {
     return null;
   }
@@ -265,7 +272,7 @@ function getModelicaParser(): PolyglotParserLike | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/modelica/parser");
-    const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     moParserInstance = res.parser as PolyglotParserLike;
     return moParserInstance;
@@ -280,7 +287,7 @@ function getSysmlParser(): PolyglotParserLike | null {
   try {
     const { createWasmParserSync } = require("@modelscript/dsl");
     const { SYNTAX_NAMES } = require("@modelscript/sysml2/parser");
-    const wasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+    const wasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
     const res = createWasmParserSync(wasmPath, { syntaxNames: SYNTAX_NAMES });
     sysmlParserInstance = res.parser as PolyglotParserLike;
     return sysmlParserInstance;
@@ -655,6 +662,7 @@ export function registerPolyglotEndpoints(
         const baseName = stripFileExtension(fileName);
 
         if (ext === ".mo") {
+          const { GenericModelicaBridge } = await import("@modelscript/sysml2");
           const sysmlDef = GenericModelicaBridge.parseModelicaToSysML2(text);
           node = {
             name: sysmlDef.name || baseName,
@@ -696,6 +704,7 @@ export function registerPolyglotEndpoints(
             equations: sysmlDef.constraints,
           };
         } else if (ext === ".sysml" || ext === ".sysml2") {
+          const { GenericModelicaBridge } = await import("@modelscript/sysml2");
           const sysmlDef = GenericModelicaBridge.parseSysML2(text);
           node = {
             name: sysmlDef.name || baseName,

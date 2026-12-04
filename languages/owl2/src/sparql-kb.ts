@@ -411,14 +411,30 @@ export async function loadSparqlWasmParser(): Promise<SparqlParserLike> {
     const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
     if (isNode) {
       const { createRequire } = await import("node:module");
+      const fsMod = await import("node:fs");
+      const pathMod = await import("node:path");
       const req = createRequire(import.meta.url);
-      const wasmPath = req.resolve("@modelscript/sparql/parser.wasm");
+      const sparqlEntry = req.resolve("@modelscript/sparql");
+      const sparqlDir = pathMod.dirname(sparqlEntry);
+      const candidates = [
+        pathMod.join(sparqlDir, "parser.tables.bin"),
+        pathMod.resolve(sparqlDir, "../parser.tables.bin"),
+        pathMod.join(sparqlDir, "parser.wasm"),
+        pathMod.resolve(sparqlDir, "../parser.wasm"),
+      ];
+      const wasmPath = candidates.find((c) => fsMod.existsSync(c)) ?? candidates[1]!;
       const { parser } = await createWasmParser(wasmPath);
       return parser as unknown as SparqlParserLike;
     }
 
-    // Browser environment: try Editor/Vite served WASM endpoints
-    const candidateUrls = ["/lsp/server/dist/sparql.wasm", "/lsp/wasm/sparql.wasm", "/wasm/sparql.wasm"];
+    // Browser environment: try Editor/Vite served tables/WASM endpoints
+    const candidateUrls = [
+      "/wasm/sparql.tables.bin",
+      "/lsp/server/dist/sparql.tables.bin",
+      "/lsp/server/dist/sparql.wasm",
+      "/lsp/wasm/sparql.wasm",
+      "/wasm/sparql.wasm",
+    ];
     let lastErr: unknown;
     for (const url of candidateUrls) {
       try {
@@ -426,9 +442,12 @@ export async function loadSparqlWasmParser(): Promise<SparqlParserLike> {
         if (!res.ok) continue;
         const buf = await res.arrayBuffer();
         const header = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
-        // Skip SPA HTML fallbacks (e.g., <!doctype html>) by verifying WASM magic bytes (\0asm)
-        if (header.length < 4 || header[0] !== 0x00 || header[1] !== 0x61 || header[2] !== 0x73 || header[3] !== 0x6d) {
-          lastErr = new Error(`Non-WASM response from ${url}`);
+        const isWasm =
+          header.length >= 4 && header[0] === 0x00 && header[1] === 0x61 && header[2] === 0x73 && header[3] === 0x6d;
+        const isMstb =
+          header.length >= 4 && header[0] === 0x4d && header[1] === 0x53 && header[2] === 0x54 && header[3] === 0x42;
+        if (!isWasm && !isMstb) {
+          lastErr = new Error(`Non-WASM/MSTB response from ${url}`);
           continue;
         }
         const { parser } = await createWasmParser(buf);

@@ -326,15 +326,15 @@ export class WasmSimulationStepper {
           const req = createRequire(import.meta.url);
           let wasmPath: string | undefined;
           try {
-            wasmPath = req.resolve("@modelscript/modelica/parser.wasm");
+            wasmPath = req.resolve("@modelscript/modelica/parser.tables.bin");
           } catch {
             try {
-              wasmPath = req.resolve("@modelscript/modelica/dist/parser.wasm");
+              wasmPath = req.resolve("@modelscript/modelica/dist/parser.tables.bin");
             } catch {
               const nodeFs = lazyNodeFs ?? (await import("node:fs"));
               lazyNodeFs = nodeFs;
               const nodePath = await import("node:path");
-              const candidate = nodePath.resolve(process.cwd(), "languages/modelica/dist/parser.wasm");
+              const candidate = nodePath.resolve(process.cwd(), "languages/modelica/dist/parser.tables.bin");
               if (nodeFs.existsSync(candidate)) wasmPath = candidate;
             }
           }

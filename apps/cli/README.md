@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/cli
 
 Unified command-line interface (`modelscript`, alias `msx`) for ModelScript. Provides **146 commands and subcommands** across compilation, DAE flattening, numerical simulation, optimal control, nonlinear bifurcation continuation, formal verification, enterprise digital thread coexistence, 3D CAD/CAE extraction, package management, and domain-specific engineering solvers across all **106 supported languages and simulation formats**.

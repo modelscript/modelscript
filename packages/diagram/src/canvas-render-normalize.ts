@@ -24,6 +24,43 @@ const antvLayoutModule = antvLayout as unknown as {
 const DagreLayout: DagreLayoutConstructor =
   antvLayoutModule.DagreLayout || (class {} as unknown as DagreLayoutConstructor);
 
+/**
+ * Keeps header band path and horizontal section separators aligned with a node's width.
+ */
+function syncNodeWidthAttrs(
+  attrs: Record<string, Record<string, unknown>>,
+  finalWidth: number,
+  shape?: string | undefined,
+): void {
+  if (finalWidth <= 12) return;
+  const hb = attrs["headerBody"];
+  if (hb && typeof hb === "object" && typeof hb["d"] === "string" && hb["d"].length > 0) {
+    const hMatch = hb["d"].match(/L\s+[\d.]+\s+([\d.]+)\s+L\s+0\s+[\d.]+\s+Z$/);
+    if (hMatch) {
+      const hh = Number(hMatch[1]);
+      if (Number.isFinite(hh) && hh > 0) {
+        attrs["headerBody"] = {
+          ...hb,
+          d: `M 0 6 A 6 6 0 0 1 6 0 L ${finalWidth - 6} 0 A 6 6 0 0 1 ${finalWidth} 6 L ${finalWidth} ${hh} L 0 ${hh} Z`,
+        };
+      }
+    }
+  }
+  if (attrs["headerSep"] && typeof attrs["headerSep"] === "object" && shape !== "ellipse") {
+    attrs["headerSep"] = { ...attrs["headerSep"], x2: finalWidth };
+  }
+  for (const [sepKey, sepVal] of Object.entries(attrs)) {
+    if (
+      (sepKey.startsWith("sep_") || sepKey === "separator") &&
+      sepVal &&
+      typeof sepVal === "object" &&
+      shape !== "ellipse"
+    ) {
+      attrs[sepKey] = { ...sepVal, x2: finalWidth };
+    }
+  }
+}
+
 function isDarkSurfaceColor(color: unknown): boolean {
   if (typeof color !== "string") return false;
   const c = color.trim().toLowerCase();
@@ -164,35 +201,7 @@ export function prepareDiagramRenderModel(
         attrsCopy["label"] = { ...(attrsCopy["label"] || {}), text: rawNodeLabel };
       }
       // Keep header band path and horizontal section separators aligned with the final node width
-      const finalWidth = nodeData.width;
-      if (finalWidth > 12) {
-        const hb = attrsCopy["headerBody"];
-        if (hb && typeof hb === "object" && typeof hb["d"] === "string" && hb["d"].length > 0) {
-          const hMatch = hb["d"].match(/L\s+[\d.]+\s+([\d.]+)\s+L\s+0\s+[\d.]+\s+Z$/);
-          if (hMatch) {
-            const hh = Number(hMatch[1]);
-            if (Number.isFinite(hh) && hh > 0) {
-              attrsCopy["headerBody"] = {
-                ...hb,
-                d: `M 0 6 A 6 6 0 0 1 6 0 L ${finalWidth - 6} 0 A 6 6 0 0 1 ${finalWidth} 6 L ${finalWidth} ${hh} L 0 ${hh} Z`,
-              };
-            }
-          }
-        }
-        if (attrsCopy["headerSep"] && typeof attrsCopy["headerSep"] === "object" && node.shape !== "ellipse") {
-          attrsCopy["headerSep"] = { ...attrsCopy["headerSep"], x2: finalWidth };
-        }
-        for (const [sepKey, sepVal] of Object.entries(attrsCopy)) {
-          if (
-            (sepKey.startsWith("sep_") || sepKey === "separator") &&
-            sepVal &&
-            typeof sepVal === "object" &&
-            node.shape !== "ellipse"
-          ) {
-            attrsCopy[sepKey] = { ...sepVal, x2: finalWidth };
-          }
-        }
-      }
+      syncNodeWidthAttrs(attrsCopy, nodeData.width, node.shape);
       if (!isDark) {
         const bodyFill = attrsCopy["body"]?.["fill"];
         if (bodyFill === "#1e1e1e" || bodyFill === "#1e293b" || bodyFill === "#0f172a") {
@@ -752,7 +761,10 @@ export function prepareDiagramRenderModel(
         continue;
       }
 
-      const PAD = { top: 48, left: 24, right: 24, bottom: 24 };
+      const parentSections = parentNode.data?.["sections"];
+      const hasParentCompartments = Array.isArray(parentSections) && parentSections.length > 0;
+      const topPad = hasParentCompartments ? Math.max(48, (parentNode.height || 48) + 16) : 48;
+      const PAD = { top: topPad, left: 24, right: 24, bottom: 24 };
       const childIds = new Set(autoChildren.map((c) => c.id));
 
       const subDagre = new DagreLayout({
@@ -834,8 +846,15 @@ export function prepareDiagramRenderModel(
       if (parentNode.data?.["hasExplicitPosition"] !== true) {
         const tabAttr = parentNode.attrs?.["tab"] as { width?: number | undefined } | undefined;
         const minParentWidth = tabAttr?.width ? Math.round(tabAttr.width + 30) : 220;
-        parentNode.width = Math.max(maxRight, minParentWidth);
-        parentNode.height = Math.max(maxBottom, 80);
+        parentNode.width = Math.max(maxRight, minParentWidth, parentNode.width || 0);
+        parentNode.height = Math.max(maxBottom, 80, parentNode.height || 0);
+        if (parentNode.attrs) {
+          syncNodeWidthAttrs(
+            parentNode.attrs as Record<string, Record<string, unknown>>,
+            parentNode.width,
+            parentNode.shape,
+          );
+        }
       }
     }
 

@@ -69,6 +69,7 @@ interface ParserEntryRecord {
 
 export class ParserService {
   private static readonly MAX_LOADED_PARSERS_BROWSER = 12;
+  private maxCachedLanguages = ParserService.MAX_LOADED_PARSERS_BROWSER;
   private parserEntries = new Map<string, ParserEntryRecord>();
   private parserLru: string[] = [];
   private syntaxTables = new Map<string, SyntaxTableEntry>();
@@ -88,6 +89,14 @@ export class ParserService {
   /** Wires the validation service for post-load document revalidation and bridge lookups. */
   public setValidationService(validationService: ValidationServiceRefLike | null): void {
     this.validationServiceRef = validationService;
+  }
+
+  /** Overrides the LRU parser cache limit in browser/docs mode and evicts excess entries. */
+  public setMaxCachedLanguages(limit: number): void {
+    if (Number.isFinite(limit) && limit >= 1) {
+      this.maxCachedLanguages = Math.floor(limit);
+      this.evictUnusedParsersIfNeeded();
+    }
   }
 
   /** Registers a callback to invalidate diagram caches when standard libraries finish loading. */
@@ -120,7 +129,7 @@ export class ParserService {
     if (!this.lazyLoadParsers) return;
     const isNode = typeof process !== "undefined" && Boolean(process.versions?.node);
     if (isNode) return;
-    const maxLoaded = ParserService.MAX_LOADED_PARSERS_BROWSER;
+    const maxLoaded = this.maxCachedLanguages;
     if (this.parserLru.length <= maxLoaded) return;
 
     const activeLangs = new Set<string>();

@@ -2,7 +2,6 @@
 
 import type { Tree } from "@modelscript/dsl/utils";
 import { getSymbolDomain, LanguageDomainId, type QueryDB } from "@modelscript/runtime";
-import { formatSysML2Value, SysML2ModelEvaluator } from "@modelscript/sysml2";
 import { Connection, Hover, Range, TextDocuments } from "vscode-languageserver";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { resolveFeatureFlags, type LspContext } from "../lsp-context.js";
@@ -459,7 +458,7 @@ export function registerHoverProvider(
 ) {
   const validationService = rawValidationService as unknown as HoverValidationServiceLike;
   const documentLSPBridges = validationService.documentLSPBridges;
-  connection.onHover((params): Hover | null => {
+  connection.onHover(async (params): Promise<Hover | null> => {
     const document = documents.get(params.textDocument.uri);
     if (!document) return null;
 
@@ -809,6 +808,7 @@ export function registerHoverProvider(
         (plugin?.id === "sysml2" ? (plugin.queryEngine as HoverQueryEngineLike | undefined) : undefined);
       if (sysmlQe && typeof sysmlQe.toQueryDB === "function") {
         try {
+          const { formatSysML2Value, SysML2ModelEvaluator } = await import("@modelscript/sysml2");
           const qdb = sysmlQe.toQueryDB();
           const evaluator = new SysML2ModelEvaluator(qdb);
           let targetSym: import("@modelscript/runtime").SymbolEntry | undefined;

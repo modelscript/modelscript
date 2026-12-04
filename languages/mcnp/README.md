@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/mcnp`
 
 ModelScript **Beta**-tier language frontend, CSG geometry engine, cleanroom Monte Carlo neutron transport solver, DAE lowering pipeline, and LSP services for **MCNP** (Los Alamos Monte Carlo N-Particle Transport Deck).

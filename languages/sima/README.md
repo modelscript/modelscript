@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/sima
 
 **Maturity:** Alpha · **Extensions:** `.inp`, `.sima`, `.sys`, `.hyd` · **Docs:** [modelscript.org/languages/sima](https://modelscript.org/languages/sima)

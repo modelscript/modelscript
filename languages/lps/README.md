@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/lps
 
 **Maturity:** Beta · **Extensions:** `.lps`, `.tgx`, `.tlx`, `.tgn`, `.tln`, … (7 extensions) · **Docs:** [modelscript.org/languages/lps](https://modelscript.org/languages/lps)

@@ -290,8 +290,8 @@ export const StyledInput = styled.input`
   transition: border-color 0.15s ease;
 
   &:focus {
-    border-color: var(--color-accent-cyan, #06b6d4);
-    box-shadow: 0 0 0 2px rgba(6, 182, 212, 0.18);
+    border-color: var(--ms-focus-border, #52525b);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 
@@ -308,7 +308,7 @@ export const StyledSelect = styled.select`
   cursor: pointer;
 
   &:focus {
-    border-color: var(--color-accent-cyan, #06b6d4);
+    border-color: var(--ms-focus-border, #52525b);
   }
 `;
 

@@ -21,7 +21,8 @@ describe("GRIB1 DSL Grammar & WASM GLR Parser", () => {
   });
 
   it("emits dist/parser.wasm and src-gen/bindings.js and parses GRIB1 descriptors with zero syntax errors", async () => {
-    const wasmPath = path.join(pkgRoot, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(pkgRoot, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(pkgRoot, "dist", "parser.wasm");
     const bindingsPath = path.join(pkgRoot, "src-gen", "bindings.js");
     assert.ok(fs.existsSync(wasmPath), "dist/parser.wasm should exist");
     assert.ok(fs.existsSync(bindingsPath), "src-gen/bindings.js should exist");

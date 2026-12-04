@@ -147,7 +147,10 @@ End`;
 
   it("emits semantic tokens directly from the compiled WASM GLR parser for LINDO ProductionMix.lp", () => {
     const testDir = path.dirname(fileURLToPath(import.meta.url));
-    const wasmPath = path.resolve(testDir, "..", "dist", "parser.wasm");
+    const _tables_wasmPath = path.resolve(testDir, "..", "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(testDir, "..", "dist", "parser.wasm");
     const wasmBytes = fs.readFileSync(wasmPath);
     const { facade, parser } = createWasmParserSync(wasmBytes);
 

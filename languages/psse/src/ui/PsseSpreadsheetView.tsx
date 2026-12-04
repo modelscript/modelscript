@@ -561,12 +561,32 @@ export const PsseSpreadsheetView: React.FC<PsseSpreadsheetViewProps> = ({
                         const val = Number(e.target.value);
                         commitPatch(`bus_${b.i}`, { ide: val });
                       }}
-                      style={{ ...cellInputStyle, width: 76 }}
+                      style={{ ...cellInputStyle, width: 76, colorScheme: isDark ? "dark" : "light" }}
                     >
-                      <option value={1}>1 (PQ)</option>
-                      <option value={2}>2 (PV)</option>
-                      <option value={3}>3 (Slack)</option>
-                      <option value={4}>4 (Isol)</option>
+                      <option
+                        value={1}
+                        style={{ background: isDark ? "#121214" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+                      >
+                        1 (PQ)
+                      </option>
+                      <option
+                        value={2}
+                        style={{ background: isDark ? "#121214" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+                      >
+                        2 (PV)
+                      </option>
+                      <option
+                        value={3}
+                        style={{ background: isDark ? "#121214" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+                      >
+                        3 (Slack)
+                      </option>
+                      <option
+                        value={4}
+                        style={{ background: isDark ? "#121214" : "#ffffff", color: isDark ? "#e6edf3" : "#1f2328" }}
+                      >
+                        4 (Isol)
+                      </option>
                     </select>
                   </td>
                   <td style={{ padding: "4px 6px" }}>

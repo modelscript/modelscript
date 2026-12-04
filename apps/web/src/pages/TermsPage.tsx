@@ -3,6 +3,7 @@
 import { LawIcon } from "@primer/octicons-react";
 import { Link } from "react-router-dom";
 import styledImport from "styled-components";
+import { useCapabilities } from "../CapabilitiesContext";
 import { useInstanceBranding } from "../InstanceBrandingContext";
 import { usePageTitle } from "../util/title";
 import {
@@ -57,8 +58,11 @@ const TERMS_TOC: TocItem[] = [
 export default function TermsPage() {
   usePageTitle("Terms of Service & Server Rules");
   const branding = useInstanceBranding();
+  const { edition, airgapEnforced } = useCapabilities();
   const brandName = branding.instanceName || "ModelScript Network";
-  const contactEmail = branding.contactEmail || "admin@modelscript.net";
+  const contactEmail =
+    branding.contactEmail || (edition === "fe" ? "contact@modelscript.org" : "admin@modelscript.net");
+  const isAirgapped = airgapEnforced || branding.federationMode === "disabled";
 
   const activeRules =
     branding.rules && branding.rules.length > 0
@@ -66,12 +70,18 @@ export default function TermsPage() {
       : DEFAULT_INSTANCE_RULES.map((r, idx) => ({ id: idx + 1, text: r.text, hint: r.hint }));
 
   const isCustomRules = Boolean(branding.rules && branding.rules.length > 0);
+  const subtitle =
+    edition === "fe"
+      ? `Terms of Service, licensing, public-data notice, and server rules for ${brandName}.`
+      : edition === "ee"
+        ? `Terms of Service, enterprise licensing, and organizational usage rules for ${brandName}.`
+        : `Terms of Service, open-source licensing, federation notice, and server rules for ${brandName}.`;
 
   return (
     <LegalLayout
       activeDoc="terms"
       title="Terms of Service & Server Rules"
-      subtitle={`Terms of Service, licensing, no-privacy notice, and server rules for ${brandName}.`}
+      subtitle={subtitle}
       icon={<LawIcon size={32} />}
       toc={TERMS_TOC}
       customMarkdown={branding.customTermsMarkdown}
@@ -84,11 +94,35 @@ export default function TermsPage() {
           <InlineCode>AGPL-3.0-or-later</InlineCode> (with optional Open CASCADE CAD binaries under{" "}
           <InlineCode>LGPL-2.1</InlineCode>), while Enterprise Edition modules (<InlineCode>ee/</InlineCode>) are
           governed by <InlineCode>LicenseRef-ModelScript-Enterprise</InlineCode>; nothing here restricts rights granted
-          under applicable open-source licenses. By using <strong>{brandName}</strong>, you acknowledge there is{" "}
-          <strong>no expectation of privacy</strong> for anything you submit, publish, or run on this instance (see our{" "}
-          <Link to="/privacy">Privacy Policy</Link>), and grant the instance operator a worldwide, royalty-free license
-          to host, process, display, federate, index, and use your submissions to operate and improve ModelScript,
-          including training AI or surrogate models.
+          under applicable open-source licenses.{" "}
+          {edition === "fe" ? (
+            <>
+              By using <strong>{brandName}</strong>, you acknowledge there is <strong>no expectation of privacy</strong>{" "}
+              for anything you submit, publish, or run on this public flagship instance (see our{" "}
+              <Link to="/privacy">Privacy Policy</Link>), and grant the instance operator a worldwide, royalty-free
+              license to host, process, display, federate, index, and use your submissions to operate and improve
+              ModelScript, including training AI or surrogate models.
+            </>
+          ) : edition === "ee" ? (
+            <>
+              <strong>{brandName}</strong> is an organization-controlled Enterprise deployment governed by{" "}
+              <InlineCode>LicenseRef-ModelScript-Enterprise</InlineCode> and the operator&rsquo;s internal policies or
+              commercial agreement (see our <Link to="/privacy">Privacy Policy</Link>). Submissions, models, and
+              simulation artifacts remain within the operator&rsquo;s infrastructure
+              {isAirgapped ? " (air-gapped / zero-egress mode)" : ""} and are not shared with ModelScript upstream or
+              used for external AI or surrogate model training.
+            </>
+          ) : (
+            <>
+              <strong>{brandName}</strong> is an independently operated instance running ModelScript open-core software.
+              Public content you publish on this instance may be hosted, processed, displayed, indexed, and federated
+              according to the instance&rsquo;s federation policy (<InlineCode>{branding.federationMode}</InlineCode>),
+              and is governed by the instance operator&rsquo;s <Link to="/privacy">Privacy Policy</Link> and server
+              rules below. Mohamad Omar Nachawati and ModelScript do not operate this instance or claim rights over your
+              submissions; do not submit confidential or sensitive information unless explicitly authorized by the
+              instance operator.
+            </>
+          )}
         </p>
         <p>
           <strong>
@@ -96,9 +130,11 @@ export default function TermsPage() {
             WITHOUT WARRANTY OF ANY KIND.
           </strong>{" "}
           Numerical simulations and verification outputs are approximations and must not be relied upon as the sole
-          basis for safety-critical decisions. To the fullest extent permitted by law, the instance operator, Mohamad
-          Omar Nachawati, and ModelScript contributors are not liable for any indirect, incidental, consequential, or
-          punitive damages. Contact: <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.
+          basis for safety-critical decisions. To the fullest extent permitted by law
+          {edition === "ee" ? " (except as otherwise provided in an applicable enterprise agreement)" : ""}, the
+          instance operator, Mohamad Omar Nachawati, and ModelScript contributors are not liable for any indirect,
+          incidental, consequential, or punitive damages. Contact: <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+          .
         </p>
       </LegalSection>
 

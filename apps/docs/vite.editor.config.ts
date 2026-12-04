@@ -61,13 +61,21 @@ function createBrowserNodeBuiltinsShimPlugin() {
     },
     load(id: string) {
       if (id === occtWasmVirtualId) {
-        return 'export default "/lsp/server/dist/opencascade.wasm.wasm";\n';
+        // opencascade.wasm.wasm (63 MB) is intentionally excluded from docs assets;
+        // return an inert empty stub instead of an HTTP 404 URL while leaving
+        // occt-import-js.wasm (7.3 MB, staged by stage-lsp-assets.ts) intact.
+        return 'export default "";\n';
       }
       return null;
     },
     resolveDynamicImport(specifier: string | unknown) {
-      if (typeof specifier === "string" && NODE_BUILTIN_SPECIFIERS.has(specifier)) {
-        return shimPath;
+      if (typeof specifier === "string") {
+        if (NODE_BUILTIN_SPECIFIERS.has(specifier)) {
+          return shimPath;
+        }
+        if (specifier.endsWith("opencascade.wasm.wasm")) {
+          return occtWasmVirtualId;
+        }
       }
       return null;
     },
@@ -82,9 +90,23 @@ const DISABLED_MODULE_STUBS = {
   rotundaSpatialAuthoring: "\0docs-stub:rotunda-spatial-authoring",
   rotundaTypes: "\0docs-stub:rotunda-types",
   rotundaComponent: "\0docs-stub:rotunda-component",
+  mqtt: "\0docs-stub:mqtt",
+  pcbRetro64Examples: "\0docs-stub:pcb-retro64-examples",
 } as const;
 
 function resolveDisabledStubId(source: string): string | null {
+  if (
+    source.endsWith("/pcb-retro64-examples") ||
+    source.endsWith("/pcb-retro64-examples.js") ||
+    source.endsWith("/pcb-retro64-examples.ts") ||
+    source === "./pcb-retro64-examples" ||
+    source === "./pcb-retro64-examples.js"
+  ) {
+    return DISABLED_MODULE_STUBS.pcbRetro64Examples;
+  }
+  if (source === "mqtt" || source.startsWith("mqtt/")) {
+    return DISABLED_MODULE_STUBS.mqtt;
+  }
   if (source === "@mlc-ai/web-llm" || source.startsWith("@mlc-ai/web-llm/")) {
     return DISABLED_MODULE_STUBS.webLlm;
   }
@@ -145,16 +167,116 @@ export default { Wllama };
         case DISABLED_MODULE_STUBS.rotundaCatalog:
           return `
 export const DOMAIN_FILTERS = [
-  { id: "all", label: "All", accent: "#3b82f6", svgInner: "" },
+  {
+    id: "all",
+    label: "All",
+    accent: "#3b82f6",
+    svgInner:
+      '<rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/><rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.4"/>',
+  },
+  {
+    id: "electrical",
+    label: "Electrical",
+    accent: "#2563eb",
+    svgInner:
+      '<path d="M9.2 1.5L3.8 8.6h3.8L6.8 14.5l5.4-7.1H8.4L9.2 1.5z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  },
+  {
+    id: "mechanics",
+    label: "Mechanics",
+    accent: "#0891b2",
+    svgInner:
+      '<circle cx="8" cy="8" r="3" stroke="currentColor" stroke-width="1.4"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  },
+  {
+    id: "fluids-thermal",
+    label: "Fluids & Thermal",
+    accent: "#0284c7",
+    svgInner:
+      '<path d="M8 2C8 2 3.5 6.8 3.5 10a4.5 4.5 0 009 0C12.5 6.8 8 2 8 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>',
+  },
+  {
+    id: "control",
+    label: "Control Blocks",
+    accent: "#6366f1",
+    svgInner:
+      '<rect x="2.5" y="3" width="11" height="10" rx="1.8" stroke="currentColor" stroke-width="1.4"/><path d="M4.8 10.5c1.2-3.5 2.4-4.2 6.4-4.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>',
+  },
+  {
+    id: "power-grids",
+    label: "Power Grids",
+    accent: "#d97706",
+    svgInner:
+      '<circle cx="6" cy="8" r="3.5" stroke="currentColor" stroke-width="1.4"/><circle cx="10" cy="8" r="3.5" stroke="currentColor" stroke-width="1.4"/>',
+  },
+  {
+    id: "robotics-cad",
+    label: "Robotics & CAD",
+    accent: "#10b981",
+    svgInner:
+      '<path d="M8 2L13.5 5.2v5.6L8 14 2.5 10.8V5.2L8 2z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M2.5 5.2L8 8.4l5.5-3.2M8 8.4V14" stroke="currentColor" stroke-width="1.3"/>',
+  },
+  {
+    id: "systems",
+    label: "Systems",
+    accent: "#8b5cf6",
+    svgInner:
+      '<rect x="2" y="2.5" width="5" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="9" y="9.5" width="5" height="4" rx="1" stroke="currentColor" stroke-width="1.3"/><path d="M7 4.5h3.5v5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>',
+  },
 ];
 export const GALLERY_COMPONENTS = [];
 export const CURATED_PACKAGES = [];
 export const CURATED_STDLIB_PACKAGES = CURATED_PACKAGES;
-export function inferDomainForFqn() {
+export function inferDomainForFqn(fqn = "") {
+  const s = String(fqn).toLowerCase();
+  if (/(power|grid|ieee|psse|pscad|bus|generator|transformer|substation|transmission|feeder)/.test(s)) {
+    return "power-grids";
+  }
+  if (/(electrical|analog|digital|circuit|spice|kicad|pcb|resistor|capacitor|inductor|diode|transistor|voltage|current|opamp)/.test(s)) {
+    return "electrical";
+  }
+  if (/(fluid|thermal|heat|pipe|valve|pump|hvac|cooling|thermodynamic|convection|conduction|media)/.test(s)) {
+    return "fluids-thermal";
+  }
+  if (/(robot|urdf|mjcf|mujoco|cad|step|scad|joint|link|arm|kinematic|actuator|manipulator)/.test(s)) {
+    return "robotics-cad";
+  }
+  if (/(mechanic|rotational|translational|multibody|spring|damper|inertia|mass|torque|force|gear|bearing)/.test(s)) {
+    return "mechanics";
+  }
+  if (/(control|block|pid|transfer|state|feedback|filter|integrator|gain|sum|lim|sensor|signal|clock)/.test(s)) {
+    return "control";
+  }
   return "systems";
 }
-export function buildGenericSchematicSvg() {
-  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 56"></svg>';
+function escapeSvgText(v) {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+export function buildGenericSchematicSvg(name = "", kind = "", domain = "systems") {
+  const domainMeta = DOMAIN_FILTERS.find((d) => d.id === domain) || DOMAIN_FILTERS[DOMAIN_FILTERS.length - 1];
+  const accent = domainMeta ? domainMeta.accent : "#8b5cf6";
+  const rawLabel = String(name || kind || "Block").split(".").pop() || "Block";
+  const label = rawLabel.length > 10 ? rawLabel.slice(0, 9) + "…" : rawLabel;
+  const sub = kind ? String(kind).slice(0, 11) : domainMeta ? domainMeta.label : "Component";
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 56" width="80" height="56">' +
+    '<line x1="2" y1="28" x2="12" y2="28" stroke="' + accent + '" stroke-width="1.6" stroke-linecap="round"/>' +
+    '<line x1="68" y1="28" x2="78" y2="28" stroke="' + accent + '" stroke-width="1.6" stroke-linecap="round"/>' +
+    '<circle cx="12" cy="28" r="2.2" fill="' + accent + '"/>' +
+    '<circle cx="68" cy="28" r="2.2" fill="' + accent + '"/>' +
+    '<rect x="12" y="8" width="56" height="40" rx="5" fill="none" stroke="' + accent + '" stroke-width="1.6"/>' +
+    '<text x="40" y="27" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="9.5" font-weight="600" fill="currentColor">' +
+    escapeSvgText(label) +
+    "</text>" +
+    '<text x="40" y="39" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="7" fill="currentColor" opacity="0.65">' +
+    escapeSvgText(sub) +
+    "</text>" +
+    "</svg>"
+  );
 }
 `;
         case DISABLED_MODULE_STUBS.rotundaSpatial:
@@ -181,6 +303,52 @@ export function EngineeringRotunda() {
   return null;
 }
 export default EngineeringRotunda;
+`;
+        case DISABLED_MODULE_STUBS.mqtt:
+          return `
+export function connect() {
+  throw new Error("mqtt is disabled in docs-editor");
+}
+export default { connect };
+`;
+        case DISABLED_MODULE_STUBS.pcbRetro64Examples:
+          return `
+export const RETRO64_KICAD_PCB = \`(kicad_pcb
+  (version 20241229)
+  (generator "pcbnew")
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (net 0 "") (net 1 "GND") (net 2 "VCC")
+  (gr_rect (start 0 0) (end 40 25) (layer "Edge.Cuts"))
+  (footprint "Resistor_SMD:R_0603" (layer "F.Cu") (at 12 12)
+    (property "Reference" "R1")
+    (property "Value" "1k")
+    (pad "1" smd roundrect (at -0.8 0) (size 0.9 0.9) (layers "F.Cu" "F.Mask") (net 2 "VCC"))
+    (pad "2" smd roundrect (at 0.8 0) (size 0.9 0.9) (layers "F.Cu" "F.Mask") (net 1 "GND"))
+  )
+)\`;
+
+export const RETRO64_ATOPILE_CODE = \`# Minimal starter board for docs preview
+module Board:
+    signal gnd
+    signal vcc
+    r1 = new Resistor
+    r1.resistance = 1kohm +/- 5%
+    vcc ~ r1.p1
+    r1.p2 ~ gnd
+\`;
+
+export const RETRO64_GERBER_CODE = \`%FSLAX46Y46*%
+%MOMM*%
+%ADD10C,0.2500*%
+G04 Minimal starter Gerber preview*
+D10*
+X0Y0D02*
+X25000000Y0D01*
+X25000000Y15000000D01*
+X0Y15000000D01*
+X0Y0D01*
+M02*
+\`;
 `;
         default:
           return null;
@@ -283,11 +451,7 @@ function modelscriptLanguageUiPlugin() {
                 ? `() => import(${importSpec})`
                 : `() => import(${importSpec}).then((m) => ({ default: m[${JSON.stringify(panel.exportName)}] }))`;
 
-            if (
-              panel.targets.includes("editor") ||
-              (panel.targets as readonly string[]).includes("modelscript") ||
-              (panel.targets as readonly string[]).includes("modelscript")
-            ) {
+            if (panel.targets.includes("editor") || (panel.targets as readonly string[]).includes("modelscript")) {
               for (const key of [panel.languageId, `${panel.languageId}:${panel.id}`]) {
                 if (!seenModelScriptKeys.has(key)) {
                   seenModelScriptKeys.add(key);

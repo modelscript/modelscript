@@ -71,7 +71,7 @@ const ActionTile = styled.div`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--ms-brand, #0891b2);
+    outline: 2px solid var(--ms-focus-border, #52525b);
     outline-offset: 2px;
   }
 `;
@@ -100,7 +100,7 @@ const ProviderSelectWrapper = styled.div`
   transition: border-color 0.15s ease;
 
   &:focus-within {
-    border-color: var(--ms-brand, #0891b2);
+    border-color: var(--ms-focus-border, #52525b);
     color: var(--color-text-primary);
   }
 `;
@@ -139,8 +139,8 @@ const RepoPathInputWrapper = styled.div`
     box-shadow 0.15s ease;
 
   &:focus-within {
-    border-color: var(--ms-brand, #0891b2);
-    box-shadow: 0 0 0 1px var(--ms-brand, #0891b2);
+    border-color: var(--ms-focus-border, #52525b);
+    box-shadow: var(--ms-focus-ring);
   }
 `;
 
@@ -176,7 +176,7 @@ const BranchInputWrapper = styled.div`
   transition: border-color 0.15s ease;
 
   &:focus-within {
-    border-color: var(--ms-brand, #0891b2);
+    border-color: var(--ms-focus-border, #52525b);
   }
 
   input {
@@ -238,7 +238,8 @@ const RepoSearchRow = styled.div`
   padding: 6px 10px;
 
   &:focus-within {
-    border-color: var(--color-accent-cyan, #38bdf8);
+    border-color: var(--ms-focus-border, #a1a1aa);
+    box-shadow: var(--ms-focus-ring);
   }
 
   input {

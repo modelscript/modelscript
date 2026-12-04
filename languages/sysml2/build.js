@@ -21,7 +21,7 @@ const metaPath = path.join(import.meta.dirname, "stdlib", ".meta.json");
 const omgDir = path.join(import.meta.dirname, "stdlib", "omg");
 const snapshotScript = path.join(import.meta.dirname, "scripts", "generate-kerml-snapshot.ts");
 const snapshotTs = path.join(import.meta.dirname, "src-gen", "kerml-snapshot.ts");
-const outWasm = path.join(import.meta.dirname, "dist", "parser.wasm");
+const outWasm = path.join(import.meta.dirname, "dist", "parser.tables.bin");
 const forceRebuild = process.argv.includes("--force");
 
 function getLatestMtimeMs(targetPath) {

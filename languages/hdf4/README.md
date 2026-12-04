@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/hdf4
 
 **Maturity:** Beta · **Extensions:** `.hdf`, `.h4`, `.hdf4`, `.eos` · **Docs:** [modelscript.org/languages/hdf4](https://modelscript.org/languages/hdf4)

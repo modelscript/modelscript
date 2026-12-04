@@ -133,7 +133,7 @@ export const CadSelectionRibbon: React.FC<CadSelectionRibbonProps> = ({
               borderRadius: 999,
               background: "rgba(6, 182, 212, 0.14)",
               color: dark ? "#22d3ee" : "#0e7490",
-              border: "1px solid rgba(6, 182, 212, 0.3)",
+              border: "1px solid var(--ms-border)",
               fontWeight: 600,
               whiteSpace: "nowrap",
             }}
@@ -232,7 +232,7 @@ export const CadSelectionRibbon: React.FC<CadSelectionRibbonProps> = ({
               height: 24,
               padding: "0 7px",
               borderRadius: 6,
-              border: `1px solid ${dimsExpanded ? "rgba(6, 182, 212, 0.5)" : "transparent"}`,
+              border: `1px solid ${dimsExpanded ? "var(--ms-focus-border)" : "transparent"}`,
               background: dimsExpanded ? "rgba(6, 182, 212, 0.16)" : "transparent",
               color: dimsExpanded ? "var(--ms-brand, #0891b2)" : textFg,
               fontSize: 11,

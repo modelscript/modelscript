@@ -40,7 +40,10 @@ describe("@modelscript/melcor — DSL Grammar & WASM GLR Parser", () => {
   });
 
   it("instantiates dist/parser.wasm and parses MELCOR source into linear CST without errors", async () => {
-    const wasmPath = path.resolve(__dirname, "../dist/parser.wasm");
+    const _tables_wasmPath = path.resolve(__dirname, "../dist/parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath)
+      ? _tables_wasmPath
+      : path.resolve(__dirname, "../dist/parser.wasm");
     const wasmBytes = fs.readFileSync(wasmPath);
     const { parser } = await createWasmParser(wasmBytes);
 

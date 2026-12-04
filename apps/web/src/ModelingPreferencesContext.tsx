@@ -37,14 +37,14 @@ export interface ModelingPreferences {
 export const DEFAULT_MODELING_PREFERENCES: ModelingPreferences = {
   fontSize: 14,
   tabSize: 2,
-  wordWrap: "on",
+  wordWrap: "off",
   lineNumbers: "on",
   minimapEnabled: true,
   bracketPairColorization: true,
 
   editorFontSize: 14,
   editorTabSize: 2,
-  editorWordWrap: "on",
+  editorWordWrap: "off",
   editorLineNumbers: "on",
   editorMinimap: true,
 

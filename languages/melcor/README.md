@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/melcor
 
 **MELCOR** (Sandia National Laboratories Nuclear Severe Accident Analysis Deck, 1982) language frontend, WebAssembly GLR parser, static linter, linear-memory DAE lowering, severe-accident thermal-hydraulic/core-heatup/oxidation solver, cleanroom standard library, and Modelica/RELAP5 projections for ModelScript.

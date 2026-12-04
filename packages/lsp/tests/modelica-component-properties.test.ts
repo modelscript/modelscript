@@ -16,7 +16,7 @@ const __dirname = dirname(__filename);
 const repoRoot = resolve(__dirname, "../../..");
 
 test("buildComponentProperties extracts parameters and strips HTML envelopes from MSL components", async () => {
-  const wasmPath = resolve(repoRoot, "languages/modelica/dist/parser.wasm");
+  const wasmPath = resolve(repoRoot, "languages/modelica/dist/parser.tables.bin");
   const wasmBytes = readFileSync(wasmPath);
   const { parser } = await createWasmParser(wasmBytes, {
     syntaxNames: modelicaSyntaxNames,

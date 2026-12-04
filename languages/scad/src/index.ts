@@ -104,11 +104,20 @@ export async function getScadParser(wasmUrlOrBytes?: Uint8Array | ArrayBuffer | 
       typeof import.meta?.url === "string" &&
       import.meta.url.startsWith("file:")
     ) {
-      const wasmPath = findFile(["../parser.wasm", "../dist/parser.wasm", "../../dist/parser.wasm", "parser.wasm"]);
+      const wasmPath = findFile([
+        "../parser.tables.bin",
+        "../dist/parser.tables.bin",
+        "../../dist/parser.tables.bin",
+        "parser.tables.bin",
+        "../parser.wasm",
+        "../dist/parser.wasm",
+        "../../dist/parser.wasm",
+        "parser.wasm",
+      ]);
       wasmInput = fs.readFileSync(wasmPath);
     } else {
       const serverBase = (globalThis as { serverDistBase?: string | undefined }).serverDistBase;
-      wasmInput = serverBase ? `${serverBase.replace(/\/$/, "")}/scad.wasm` : "scad.wasm";
+      wasmInput = serverBase ? `${serverBase.replace(/\/$/, "")}/scad.tables.bin` : "scad.tables.bin";
     }
   }
 

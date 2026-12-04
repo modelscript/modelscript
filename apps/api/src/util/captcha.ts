@@ -1,5 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+function extractHostname(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return "";
+  if (trimmed.includes("://")) {
+    try {
+      return new URL(trimmed).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  }
+  try {
+    return new URL(`https://${trimmed}`).hostname.toLowerCase();
+  } catch {
+    return trimmed.split(":")[0] || "";
+  }
+}
+
+function getAllowedCaptchaHostnames(): Set<string> {
+  const hostnames = new Set<string>();
+  const addHostname = (raw?: string) => {
+    if (!raw) return;
+    const host = extractHostname(raw);
+    if (host) hostnames.add(host);
+  };
+
+  addHostname(process.env["PUBLIC_DOMAIN"]);
+  addHostname(process.env["DOCS_DOMAIN"]);
+  addHostname(process.env["PUBLIC_URL"]);
+
+  for (const origin of (process.env["CORS_ALLOWED_ORIGINS"] || "").split(",")) {
+    addHostname(origin);
+  }
+  for (const host of (process.env["TURNSTILE_ALLOWED_HOSTNAMES"] || "").split(",")) {
+    addHostname(host);
+  }
+  return hostnames;
+}
+
 /**
  * Cloudflare Turnstile / Bot mitigation verification helper.
  */
@@ -59,13 +97,35 @@ export async function verifyCaptchaToken(
       },
     });
 
-    const data = (await response.json()) as { success: boolean; "error-codes"?: string[] | undefined };
+    if (!response.ok) {
+      return {
+        success: false,
+        error: `Captcha service error: HTTP ${response.status}`,
+      };
+    }
+
+    const data = (await response.json()) as {
+      success: boolean;
+      hostname?: string | undefined;
+      "error-codes"?: string[] | undefined;
+    };
 
     if (!data.success) {
       return {
         success: false,
         error: `Captcha verification failed: ${(data["error-codes"] || []).join(", ") || "invalid token"}`,
       };
+    }
+
+    const allowedHostnames = getAllowedCaptchaHostnames();
+    if (allowedHostnames.size > 0) {
+      const verifiedHost = (data.hostname || "").trim().toLowerCase();
+      if (!verifiedHost || !allowedHostnames.has(verifiedHost)) {
+        return {
+          success: false,
+          error: "Captcha verification failed: hostname mismatch",
+        };
+      }
     }
 
     return { success: true };

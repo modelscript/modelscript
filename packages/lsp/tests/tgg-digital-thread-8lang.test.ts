@@ -84,7 +84,7 @@ async function create8LangHarness() {
 
   registerBuiltinLanguagePlugins({ workspaceManager, parserService, connection });
 
-  const moWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const moWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser: moParser, facade: moFacade } = await createWasmParser(moWasmPath, {
     syntaxNames: modelicaSyntaxNames,
     fieldNames: modelicaFieldNames,
@@ -95,7 +95,7 @@ async function create8LangHarness() {
   workspaceManager.unifiedWorkspace.registerLanguageExtension(".mo", "modelica");
   (parserService as unknown as { ensureSharedContext(): void }).ensureSharedContext();
 
-  const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+  const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
   const { parser: sysmlParser, facade: sysmlFacade } = await createWasmParser(sysmlWasmPath, {
     syntaxNames: sysml2SyntaxNames,
     fieldNames: sysml2FieldNames,

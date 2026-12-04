@@ -10,7 +10,8 @@ import { createWasmParser } from "../src-gen/bindings.js";
 import { aptIndexing, aptLanguage } from "../src/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const _tables_wasmPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(__dirname, "../dist/parser.wasm");
 
 test("APT DSL Language: metadata, file extensions, and beta maturity", () => {
   assert.equal(aptLanguage.name, "apt");

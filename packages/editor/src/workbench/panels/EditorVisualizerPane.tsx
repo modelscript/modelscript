@@ -36,6 +36,7 @@ import { Breadcrumbs, UnderlineNav } from "@primer/react";
 import type { editor } from "monaco-editor";
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditorCapabilities as useCapabilities, useEditorFeatureFlag, useEditorHost } from "../../host";
+import { PrimerSelectMenu } from "../components/PrimerSelectMenu";
 import { getLanguageInfo } from "../constants";
 import type { HistorianSession } from "../CosimPanel";
 import DiagramEditor, { type DiagramDataProp, type DiagramEditorHandle } from "../Diagram";
@@ -227,6 +228,7 @@ export interface EditorVisualizerPaneProps {
   onOpenCloudModal?: (() => void) | undefined;
   onFlatten?: (() => void) | undefined;
   embed?: boolean | undefined;
+  hasParameterRibbon?: boolean | undefined;
   hideCenterFloatingToolbar?: boolean | undefined;
   showAnalysisView?: boolean | undefined;
   setShowAnalysisView?: ((v: boolean) => void) | undefined;
@@ -404,12 +406,13 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
   handleVariablesLoaded,
   treeVisible,
   setTreeVisible,
-  setView: _setView,
+  setView,
   onAutoLayout,
   onSimulate,
   onOpenCloudModal,
   onFlatten: _onFlatten,
   embed = false,
+  hasParameterRibbon = false,
   hideCenterFloatingToolbar = false,
   showAnalysisView: controlledShowAnalysisView,
   setShowAnalysisView: controlledSetShowAnalysisView,
@@ -1795,7 +1798,8 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
       {/* Floating View Switcher & Actions (Only in standalone embedded mode without top workbench navbar) */}
       {!hideCenterFloatingToolbar &&
         !isModelScriptEditorRoute &&
-        (!isNarrow ||
+        (embed ||
+          !isNarrow ||
           showVrRotunda ||
           (!showResultsView && !showCadView && !showAnalysisView) ||
           cadComponents.length > 0 ||
@@ -1819,6 +1823,9 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
             setTreeVisible={setTreeVisible}
             translations={translations}
             centerViewTabs={centerViewTabs}
+            onSelectCode={embed && isNarrow && setView ? () => setView(EditorView.CODE) : undefined}
+            onSimulate={embed ? onSimulate : undefined}
+            isSimulating={simulationStatus?.status === "pending" || simulationStatus?.status === "processing"}
             showVrRotunda={showVrRotunda}
             setShowVrRotunda={setShowVrRotunda}
             toggleVrRotunda={toggleVrRotunda}
@@ -2182,29 +2189,22 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
                     }}
                   >
                     k-Hop
-                    <select
-                      value={psseDiagramOptions?.kHops ?? 2}
-                      onChange={(e) =>
+                    <PrimerSelectMenu
+                      ariaLabel="k-Hop"
+                      value={String(psseDiagramOptions?.kHops ?? 2)}
+                      onChange={(v) =>
                         onPsseDiagramOptionsChange((prev) => ({
                           ...prev,
-                          kHops: Number(e.target.value),
+                          kHops: Number(v),
                         }))
                       }
-                      style={{
-                        height: 22,
-                        padding: "0 4px",
-                        borderRadius: 6,
-                        border: "1px solid var(--ms-border, rgba(15, 23, 42, 0.14))",
-                        backgroundColor: "transparent",
-                        color: "var(--ms-text-1, var(--color-fg-default))",
-                        fontSize: 11,
-                      }}
-                    >
-                      <option value={1}>1</option>
-                      <option value={2}>2</option>
-                      <option value={3}>3</option>
-                      <option value={4}>4</option>
-                    </select>
+                      options={[
+                        { value: "1", label: "1" },
+                        { value: "2", label: "2" },
+                        { value: "3", label: "3" },
+                        { value: "4", label: "4" },
+                      ]}
+                    />
                   </label>
                 </div>
               )}
@@ -2434,6 +2434,7 @@ export const EditorVisualizerPane: React.FC<EditorVisualizerPaneProps> = ({
               <DiagramCanvasOverlays
                 supportsDiagram={Boolean(activeLangInfo.supportsDiagram)}
                 embed={embed}
+                hasParameterRibbon={hasParameterRibbon}
                 hideCenterFloatingToolbar={hideCenterFloatingToolbar}
                 colorMode={colorMode}
                 showPalette={showPalette}

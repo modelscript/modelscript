@@ -42,7 +42,7 @@ let syncWasmParserInstance: { facade: LspFacade; parser: TreeSitterParser } | nu
 export function ensureSyncModelicaParser(): { facade: LspFacade; parser: TreeSitterParser } {
   if (!syncWasmParserInstance) {
     const require = createRequire(import.meta.url);
-    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     syncWasmParserInstance = createWasmParserSync(modelicaWasmPath);
     Context.registerParser(
       ".mo",

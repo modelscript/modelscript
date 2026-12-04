@@ -46,7 +46,8 @@
     },
     "./psout.wasm": "./dist/psout.wasm",
     "./dist/psout.wasm": "./dist/psout.wasm",
-    "./parser.wasm": "./dist/parser.wasm",
+    "./parser.tables.bin": "./dist/parser.tables.bin",
+    "./parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"
@@ -85,7 +86,7 @@
   "scripts": {
     "asbuild:native": "asc assembly/psout.ts --target native",
     "bench:pmr": "tsx tests/run-pmr-benchmark.ts",
-    "build": "node ../../scripts/build/build-language-parser.js && pnpm run build:wasm && tsc",
+    "build": "node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
     "build:wasm": "node scripts/build-wasm.js",
     "clean": "rimraf dist build",

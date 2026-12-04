@@ -2,17 +2,17 @@
 
 import { type CadDynamicProperty, type ModelicaTelemetryParams, type SpoolKinematicsSpec } from "@modelscript/cad";
 import { type CadComponent } from "@modelscript/cad-viewer";
-import { AnimationController } from "@modelscript/cad-viewer/animation-controller";
-import { resolveSpoolRulesForEditor } from "../util/step-pairing";
+import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 
-export function attachScadKinematicController(
+export async function attachScadKinematicController(
   scadCode: string,
   components: CadComponent[],
   ctrlRef: { current: AnimationController | null },
   setAnimationMode: (mode: "stopped" | "playing" | "paused" | "live") => void,
   structuredSpools?: readonly SpoolKinematicsSpec[],
   telemetry?: ModelicaTelemetryParams,
-): CadComponent[] {
+): Promise<CadComponent[]> {
+  const { resolveSpoolRulesForEditor } = await import("../util/step-pairing");
   const spoolRules = resolveSpoolRulesForEditor(scadCode, structuredSpools, telemetry);
 
   if (spoolRules.length === 0 || components.length === 0) {
@@ -43,6 +43,7 @@ export function attachScadKinematicController(
 
   let ctrl = ctrlRef.current;
   if (!ctrl) {
+    const { AnimationController } = await import("@modelscript/cad-viewer/animation-controller");
     ctrl = new AnimationController();
     ctrl.onStateChange((s) => setAnimationMode(s.mode));
     ctrlRef.current = ctrl;

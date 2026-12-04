@@ -8,6 +8,7 @@
 import { withBase } from "vitepress";
 import { computed, ref } from "vue";
 import lintData from "../data/lint-rules.generated.json";
+import MsSelect from "./MsSelect.vue";
 
 interface Rule {
   code: string;
@@ -78,10 +79,17 @@ function href(code: string): string {
           placeholder="Filter by code, rule or message"
           :aria-label="`Filter ${lang.name} rules`"
         />
-        <select :id="`lr-sev-${lang.slug}`" v-model="severity" class="lr-select" aria-label="Filter by severity">
-          <option value="all">All severities</option>
-          <option v-for="s in severities" :key="s" :value="s">{{ s }}</option>
-        </select>
+        <MsSelect
+          :id="`lr-sev-${lang.slug}`"
+          v-model="severity"
+          :options="[
+            { value: 'all', label: 'All severities' },
+            ...severities.map((s) => ({ value: s, label: s })),
+          ]"
+          size="sm"
+          aria-label="Filter by severity"
+          style="width: auto; min-width: 145px"
+        />
       </div>
     </div>
 
@@ -189,7 +197,7 @@ function href(code: string): string {
 }
 .lr-input:focus-visible,
 .lr-select:focus-visible {
-  outline: 2px solid var(--vp-c-brand-1);
+  outline: 2px solid var(--ms-focus-border);
   outline-offset: 1px;
 }
 .lr-code {

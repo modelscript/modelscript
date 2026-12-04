@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/scada`
 
 Dual-Mode Electric Verified Cognitive SCADA core for ModelScript (both brownfield **Cognitive SCADA Sidecar** via OPC UA / Sparkplug B and standalone **Native Electric SCADA**).

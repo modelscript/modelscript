@@ -13,7 +13,17 @@ import { transpileClass, transpileQuery as transpileQueryExternal } from "../tra
  * @param grammar Language DSL options object containing query definitions.
  * @returns AssemblyScript source code string for the graph query bridge.
  */
-export function generateCodeGraphBridge(grammar: LanguageOptions): string {
+interface CollectedCustomGraphSections {
+  switchCode: string;
+  customQueries: string;
+  outlineQueryWrapper: string;
+  hasCustomHooks: boolean;
+}
+
+function collectCustomGraphSections(
+  grammar: LanguageOptions,
+  lintSetterMode: "direct" | "setter",
+): CollectedCustomGraphSections {
   const grammarExt = grammar as LanguageOptions & {
     sourceText?: string;
     sourcePath?: string;
@@ -28,6 +38,7 @@ export function generateCodeGraphBridge(grammar: LanguageOptions): string {
     grammar.queries ||
     grammar.pipelines ||
     grammar.lints ||
+    grammar.model ||
     (grammar.lsp && grammar.lsp.definition)
   );
   const ast = hasQueries
@@ -359,7 +370,11 @@ export function generateCodeGraphBridge(grammar: LanguageOptions): string {
         if (firstParam && firstParam !== "node") {
           asQueryStr = `let ${firstParam} = node;\n` + asQueryStr;
         }
-        asQueryStr = `export function lint_${lintName}(node: u32, lintId: u32, nodeStart: u32, nodeEnd: u32): void {\n  currentLintNode = node;\n  currentLintNodeStart = nodeStart;\n${asQueryStr}\n  currentLintNode = 0;\n  currentLintNodeStart = 0;\n}`;
+        if (lintSetterMode === "setter") {
+          asQueryStr = `export function lint_${lintName}(node: u32, lintId: u32, nodeStart: u32, nodeEnd: u32): void {\n  lsp_setCurrentLintNode(node);\n  setCurrentLintContext(node, nodeStart);\n  currentLintNode = node;\n  currentLintNodeStart = nodeStart;\n${asQueryStr}\n  lsp_setCurrentLintNode(0);\n  setCurrentLintContext(0, 0);\n  currentLintNode = 0;\n  currentLintNodeStart = 0;\n}`;
+        } else {
+          asQueryStr = `export function lint_${lintName}(node: u32, lintId: u32, nodeStart: u32, nodeEnd: u32): void {\n  currentLintNode = node;\n  currentLintNodeStart = nodeStart;\n${asQueryStr}\n  currentLintNode = 0;\n  currentLintNodeStart = 0;\n}`;
+        }
       }
       customQueries += asQueryStr + "\n\n";
     }
@@ -417,6 +432,23 @@ export function generateCodeGraphBridge(grammar: LanguageOptions): string {
     }
   }
 
+  return {
+    switchCode,
+    customQueries,
+    outlineQueryWrapper,
+    hasCustomHooks: hasQueries,
+  };
+}
+
+/**
+ * Generates the CodeGraph AssemblyScript bridge, transpiling TypeScript user query functions
+ * into zero-GC incremental arena queries with automatic cursor management and AST field lookups.
+ *
+ * @param grammar Language DSL options object containing query definitions.
+ * @returns AssemblyScript source code string for the graph query bridge.
+ */
+export function generateCodeGraphBridge(grammar: LanguageOptions): string {
+  const { switchCode, customQueries, outlineQueryWrapper } = collectCustomGraphSections(grammar, "direct");
   let code = graphCode;
 
   code = code.replace(/__GRAPH_SWITCH_CODE__/g, () => switchCode);
@@ -425,4 +457,83 @@ export function generateCodeGraphBridge(grammar: LanguageOptions): string {
   code = code.replace(/__MODEL_ACCESSORS__/g, () => "");
 
   return code;
+}
+
+/**
+ * Generates a standalone AssemblyScript hook module (`hooks.ts`) for a language whose parser
+ * tables are loaded dynamically from `.tables.bin` into shared `modelscript-core.wasm`.
+ */
+export function generateLanguageHooksModule(grammar: LanguageOptions): CollectedCustomGraphSections & { code: string } {
+  const sections = collectCustomGraphSections(grammar, "setter");
+  const { switchCode, customQueries, outlineQueryWrapper } = sections;
+
+  const header = `// SPDX-License-Identifier: AGPL-3.0-or-later
+/* eslint-disable */
+${"// @ts-" + "nocheck"}
+import {
+  getNodeType, getNodeFirstChild, getNodeNextSibling, getNodeByteLength, getNodePadding,
+  ast_createNode, ast_appendChild, ast_insertSibling,
+  ast_setLiteralString, ast_setLiteralFloat, ast_setLiteralInt,
+  ast_getTextSpan, ast_hashSpan, ast_hashByte,
+  cloneNode, replaceNode, setFirstChild, setNextSibling,
+  ast_createTensor, ast_setTensorShape, ast_getTensorShape,
+  ast_setTensorFloat, ast_getTensorFloat,
+  ast_setTensorFloat32, ast_getTensorFloat32,
+  ast_setTensorFloat16Raw, ast_getTensorFloat16Raw,
+  ast_setTensorInt, ast_getTensorInt,
+  ast_setTensorUint32, ast_getTensorUint32,
+  ast_setTensorInt64, ast_getTensorInt64,
+  ast_setTensorUint64, ast_getTensorUint64,
+  ast_setTensorInt16, ast_getTensorInt16,
+  ast_setTensorUint16, ast_getTensorUint16,
+  ast_setTensorInt8, ast_getTensorInt8,
+  ast_removeNode, ast_getChildCount, nodeList,
+  ast_setTensorBool, ast_getTensorBool,
+  ast_bindChildNode, ast_resolveChildNode,
+  ast_bindChildHash, ast_resolveChildByHash,
+  ast_setNodeFlag, ast_clearNodeFlag, ast_hasNodeFlag,
+  getInputBuffer, atomicChunkAlloc
+} from "../runtime/src/wasm/arena";
+import { UnmanagedUint32Array, ChunkedUint32Array, createChunkedUint32Array, ChunkedInt32Array } from "../runtime/src/wasm/core/array";
+import {
+  globalAstRoot, globalEnclosingClassRoot, globalEnclosingClassNode,
+  lsp_findNodeOffset, getEncodingStep, lsp_getNodeLeadingPad,
+  lsp_allocDiagnostic, lsp_allocDiagnosticAt, lsp_allocDiagnosticPrefix, lsp_setCurrentLintNode
+} from "../runtime/src/wasm/parser/lsp";
+import {
+  getChildByFieldId, getChildrenByFieldId, getAncestors, getDescendants,
+  getPathTokens, getSemanticChildren, debugLog, lintRunGeneration,
+  FieldCursor, AncestorCursor, DescendantCursor, SemanticCursor
+} from "../runtime/src/wasm/parser/engine";
+import { FieldId, SyntaxType, NodeFlag, Property } from "./types";
+import { UnmanagedSet64, UnmanagedMap64, createSet64, createMap64, UnmanagedMap64To64, createMap64To64 } from "../runtime/src/wasm/core/hashmap";
+import {
+  DaeBuilder, dae_createBuilder, ExprKind, EqKind, BinOp, VarAttrKind,
+  EQ_STRIDE, EQ_KIND, EQ_LHS, EQ_RHS, EXPR_STRIDE, EXPR_KIND, EXPR_DATA1,
+  FLAG_VAR_FLOW, FLAG_EQ_STREAM_CONNECT, Variability, Causality
+} from "../runtime/src/wasm/dae";
+import { GenericScopeStack } from "../runtime/src/wasm/scope_stack";
+import { ArenaStringPool } from "../runtime/src/wasm/core/string_pool";
+import {
+  OctagonAPI, SatAPI,
+  FLAG_MOD_FINAL, FLAG_MOD_EACH, FLAG_MOD_REDECLARE, FLAG_MOD_REPLACEABLE,
+  ModificationEnvironment, EnvAPI, ConnectorAPI, SsaAPI, ArenaTopologyGraph,
+  graph, runQuery, globalRevision, incrementGlobalRevision,
+  setCurrentLintContext, exportSymbol, resolveFqnSymbol, registerScopedImport
+} from "../runtime/src/wasm/graph";
+
+let currentLintNode: u32 = 0;
+let currentLintNodeStart: u32 = 0;
+`;
+
+  const customQueryDispatcher = switchCode.trim()
+    ? `\nexport function runCustomQuery(queryType: u32, arg1: u32, arg2: u32 = 0, arg3: u32 = 0, arg4: u32 = 0): u32 {\n  let result: u32 = 0;\n  if (false) {}\n${switchCode}\n  return result;\n}\n`
+    : `\nexport function runCustomQuery(_queryType: u32, _arg1: u32, _arg2: u32 = 0, _arg3: u32 = 0, _arg4: u32 = 0): u32 { return 0; }\n`;
+
+  const rewrittenOutline = outlineQueryWrapper.trim() ? `\n${outlineQueryWrapper}\n` : "";
+
+  return {
+    ...sections,
+    code: `${header}\n${customQueries}\n${customQueryDispatcher}${rewrittenOutline}`,
+  };
 }

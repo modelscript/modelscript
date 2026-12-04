@@ -141,36 +141,40 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
   }
 
   // Per-structure element checks
+  type GdsiiElementWithFieldLines = {
+    layerLine?: number | undefined;
+    datatypeLine?: number | undefined;
+  };
+  const checkLayerOrDatatype = (
+    structName: string,
+    field: "LAYER" | "DATATYPE",
+    value: number,
+    layer: number,
+    line: number | undefined,
+  ): void => {
+    if (value < 0 || value > 65535 || !Number.isInteger(value)) {
+      diagnostics.push({
+        code: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.code,
+        id: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.id,
+        rule: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.rule,
+        severity: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.severity,
+        message: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.message(field, value, structName),
+        structureName: structName,
+        layer,
+        line,
+      });
+    }
+  };
+
   for (const struct of library.structures) {
     const layerShapes = new Map<number, Array<{ bbox: GdsiiBBox; width: number; line?: number | undefined }>>();
 
     for (const el of struct.elements) {
+      const fieldLines = el as GdsiiElementWithFieldLines;
       if (el.kind === "boundary") {
         // GDS3001: layer/datatype bounds
-        if (el.layer < 0 || el.layer > 65535 || !Number.isInteger(el.layer)) {
-          diagnostics.push({
-            code: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.code,
-            id: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.id,
-            rule: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.rule,
-            severity: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.severity,
-            message: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.message("LAYER", el.layer, struct.name),
-            structureName: struct.name,
-            layer: el.layer,
-            line: el.line,
-          });
-        }
-        if (el.datatype < 0 || el.datatype > 65535 || !Number.isInteger(el.datatype)) {
-          diagnostics.push({
-            code: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.code,
-            id: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.id,
-            rule: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.rule,
-            severity: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.severity,
-            message: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.message("DATATYPE", el.datatype, struct.name),
-            structureName: struct.name,
-            layer: el.layer,
-            line: el.line,
-          });
-        }
+        checkLayerOrDatatype(struct.name, "LAYER", el.layer, el.layer, fieldLines.layerLine ?? el.line);
+        checkLayerOrDatatype(struct.name, "DATATYPE", el.datatype, el.layer, fieldLines.datatypeLine ?? el.line);
 
         // GDS2001: unclosed polygon
         if (!isPolygonClosed(el.xy)) {
@@ -226,30 +230,8 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
           }
         }
       } else if (el.kind === "path") {
-        if (el.layer < 0 || el.layer > 65535 || !Number.isInteger(el.layer)) {
-          diagnostics.push({
-            code: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.code,
-            id: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.id,
-            rule: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.rule,
-            severity: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.severity,
-            message: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.message("LAYER", el.layer, struct.name),
-            structureName: struct.name,
-            layer: el.layer,
-            line: el.line,
-          });
-        }
-        if (el.datatype < 0 || el.datatype > 65535 || !Number.isInteger(el.datatype)) {
-          diagnostics.push({
-            code: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.code,
-            id: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.id,
-            rule: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.rule,
-            severity: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.severity,
-            message: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.message("DATATYPE", el.datatype, struct.name),
-            structureName: struct.name,
-            layer: el.layer,
-            line: el.line,
-          });
-        }
+        checkLayerOrDatatype(struct.name, "LAYER", el.layer, el.layer, fieldLines.layerLine ?? el.line);
+        checkLayerOrDatatype(struct.name, "DATATYPE", el.datatype, el.layer, fieldLines.datatypeLine ?? el.line);
         if (el.xy.length < 2) {
           diagnostics.push({
             code: GdsiiErrorCode.INVALID_PATH_GEOMETRY.code,
@@ -294,18 +276,7 @@ export function lintGdsii(library: GdsiiLibrary, options?: GdsiiLintOptions): Gd
           }
         }
       } else if (el.kind === "text") {
-        if (el.layer < 0 || el.layer > 65535 || !Number.isInteger(el.layer)) {
-          diagnostics.push({
-            code: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.code,
-            id: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.id,
-            rule: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.rule,
-            severity: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.severity,
-            message: GdsiiErrorCode.INVALID_LAYER_OR_DATATYPE.message("LAYER", el.layer, struct.name),
-            structureName: struct.name,
-            layer: el.layer,
-            line: el.line,
-          });
-        }
+        checkLayerOrDatatype(struct.name, "LAYER", el.layer, el.layer, fieldLines.layerLine ?? el.line);
       } else if (el.kind === "sref" || el.kind === "aref") {
         // GDS2002: unresolved reference
         if (!structNames.has(el.sname)) {

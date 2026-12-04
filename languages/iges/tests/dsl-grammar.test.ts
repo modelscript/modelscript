@@ -39,7 +39,8 @@ describe("@modelscript/iges — DSL Grammar & Native WASM GLR Parser", () => {
   });
 
   it("builds dist/parser.wasm and src-gen/bindings.js and parses an IGES document in WASM", async () => {
-    const wasmPath = path.join(PKG_ROOT, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(PKG_ROOT, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(PKG_ROOT, "dist", "parser.wasm");
     const bindingsPath = path.join(PKG_ROOT, "src-gen", "bindings.js");
     assert.ok(fs.existsSync(wasmPath), "Expected compiled dist/parser.wasm");
     assert.ok(fs.existsSync(bindingsPath), "Expected generated src-gen/bindings.js");

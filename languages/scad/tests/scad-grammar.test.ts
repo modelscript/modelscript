@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { createWasmParser } from "../src-gen/bindings.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const _tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(_tablesPath) ? _tablesPath : path.join(__dirname, "../dist/parser.wasm");
 
 async function main() {
   const wasmBytes = fs.readFileSync(wasmPath);

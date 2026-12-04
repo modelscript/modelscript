@@ -3,7 +3,7 @@ import { EmtSolver } from "@modelscript/simulate/solvers";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, it } from "node:test";
+import { beforeEach, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runPscadSimulationPipeline } from "../src/language.js";
 import { clearPscadSources, registerPscadSource } from "../src/model/workspace-registry.js";
@@ -45,8 +45,10 @@ describe("PSCAD simulation honesty", () => {
   });
 
   const all = findFiles(corpus);
-  clearPscadSources();
-  for (const f of all) registerPscadSource(f, readFileSync(f, "utf8"));
+  beforeEach(() => {
+    clearPscadSources();
+    for (const f of all) registerPscadSource(f, readFileSync(f, "utf8"));
+  });
   const files = all.filter((f) => f.endsWith(".pscx"));
   for (const file of files) {
     const name = path.basename(file);

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  CoSimSession,
-  FeaCoSimParticipant,
-  LbmCoSimParticipant,
-  Orchestrator,
-  WasmOpenFoamProvider,
+import type {
+  FeaCoSimParticipant as FeaCoSimParticipantType,
+  LbmCoSimParticipant as LbmCoSimParticipantType,
+  Orchestrator as OrchestratorType,
+  WasmOpenFoamProvider as WasmOpenFoamProviderType,
 } from "@modelscript/exchange/cosim";
 import type { DAEBuilder } from "@modelscript/runtime";
-import { StepMesher, Tet4Mesher } from "@modelscript/simulate";
+import type { Tet4Mesher as Tet4MesherType } from "@modelscript/simulate";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import type { LspContext } from "../../lsp-context.js";
 import type { CstNodeLike } from "../../utils/ast-utils.js";
@@ -21,7 +20,8 @@ async function resolveAndMeshCadForFea(
   context: LspContext,
   params: SimulateRequestParams,
   doc: TextDocument | undefined,
-): Promise<ReturnType<typeof Tet4Mesher.createBoxMesh>> {
+): Promise<ReturnType<typeof Tet4MesherType.createBoxMesh>> {
+  const { StepMesher, Tet4Mesher } = await import("@modelscript/simulate");
   // Detect CAD annotation in source document if available
   let cadUri = params.cadUri;
   if (!cadUri && doc) {
@@ -50,7 +50,7 @@ async function resolveAndMeshCadForFea(
     }
   }
 
-  let mesh: ReturnType<typeof Tet4Mesher.createBoxMesh> | undefined;
+  let mesh: ReturnType<typeof Tet4MesherType.createBoxMesh> | undefined;
   if (cadUri) {
     context.connection.console.info(`[simulate] Resolved CAD geometry reference: ${cadUri}`);
     try {
@@ -212,7 +212,7 @@ export async function runProcessCosimulation(
   arena: DAEBuilder,
   target: ResolvedTargetClass,
   explicitPhysics: "FEA" | "CFD" | null,
-  activeCosimSessions: Map<string, Orchestrator>,
+  activeCosimSessions: Map<string, OrchestratorType>,
 ): Promise<SimulateResponse> {
   const lowerClassName = target.className.toLowerCase();
   const isFeaProcess =
@@ -239,6 +239,9 @@ export async function runProcessCosimulation(
   const cosimStopTime = params.stopTime ?? exp.stopTime ?? 0.2;
   const cosimStepSize = params.interval ?? exp.interval ?? 0.005;
 
+  const { CoSimSession, FeaCoSimParticipant, LbmCoSimParticipant, Orchestrator, WasmOpenFoamProvider } =
+    await import("@modelscript/exchange/cosim");
+
   const session = new CoSimSession("vscode-cosim", {
     startTime: cosimStartTime,
     stopTime: cosimStopTime,
@@ -248,9 +251,9 @@ export async function runProcessCosimulation(
   const modelica = new ModelScriptParticipant("1d-solver", target.className, arena);
   session.addParticipant(modelica);
 
-  let feaParticipant: FeaCoSimParticipant | null = null;
-  let lbmParticipant: LbmCoSimParticipant | null = null;
-  let cfdParticipant: WasmOpenFoamProvider | null = null;
+  let feaParticipant: FeaCoSimParticipantType | null = null;
+  let lbmParticipant: LbmCoSimParticipantType | null = null;
+  let cfdParticipant: WasmOpenFoamProviderType | null = null;
 
   if (isFeaProcess) {
     context.connection.console.info(`[simulate] Initializing 3D FEA Structural Participant (Tet10 Quadratic)...`);
@@ -262,7 +265,7 @@ export async function runProcessCosimulation(
       loadTags: ["motor_mount", "motor1_mount", "motor2_mount", "motor3_mount", "motor4_mount", "tip_load"],
       loadAxis: "y",
       corotational: true,
-    } as ConstructorParameters<typeof FeaCoSimParticipant>[4]);
+    } as ConstructorParameters<typeof FeaCoSimParticipantType>[4]);
     session.addParticipant(feaParticipant);
 
     // Find all force/thrust variables in Modelica arena (supporting multi-mount drones)

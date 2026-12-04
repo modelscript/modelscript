@@ -742,7 +742,7 @@ export function validateStep(
   const refSchemaDiags = validateStepReferencesAndSchema(text, positionAt);
   const lines = text.split(/\r?\n/);
   const lintDiags: StepLspDiagnostic[] = lintStepContent(text)
-    .filter((d) => d.code !== "T1007")
+    .filter((d) => d.code !== "T1005")
     .map((d) => {
       const startLine = Math.max(0, d.line - 1);
       const startChar = Math.max(0, d.column - 1);

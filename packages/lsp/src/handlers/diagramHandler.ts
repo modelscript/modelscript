@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { evaluateModelScriptPortCompatibility, type DiagramPortSignature } from "@modelscript/diagram";
+import type { DiagramPortSignature } from "@modelscript/diagram";
 import {
   DiagramApplyEditsParams,
   DiagramDrillDownParams,
@@ -10,18 +10,17 @@ import {
   type DiagramValidateConnectionParams,
   type DiagramValidateConnectionResult,
 } from "@modelscript/diagram/protocol";
-import { cellsToDiagramData, renderPolyglotDiagramToSvg } from "@modelscript/diagram/svg";
+import type {
+  cellsToDiagramData as CellsToDiagramDataFn,
+  renderPolyglotDiagramToSvg as RenderPolyglotDiagramToSvgFn,
+} from "@modelscript/diagram/svg";
 import type { SymbolIndex } from "@modelscript/runtime";
 import { LspContext } from "../lsp-context.js";
 import { globalLanguageRegistry } from "../registry/LanguageRegistry.js";
 import { getCompositeName } from "../utils/hierarchy-utils.js";
 import { handleApplyCadEdit, type ApplyCadEditParams, type ApplyCadEditResult } from "./cadEditHandler.js";
 import { renderCadComponentsToIsoSvg } from "./cadPreviewSvg.js";
-import {
-  compileStepFromSources,
-  type CompileStepFromSourcesParams,
-  type CompileStepFromSourcesResult,
-} from "./cadStepCompiler.js";
+import type { CompileStepFromSourcesParams, CompileStepFromSourcesResult } from "./cadStepCompiler.js";
 import { dispatchLanguageRequest } from "./languageProtocolRouter.js";
 
 function simpleHash(str: string): number {
@@ -457,9 +456,10 @@ export function registerDiagramHandlers(context: LspContext) {
             documentText: item.documentText,
           });
 
+          const { cellsToDiagramData, renderPolyglotDiagramToSvg } = await import("@modelscript/diagram/svg");
           const normalizedData =
             rawData && !Array.isArray(rawData.nodes) && Array.isArray(rawData.cells)
-              ? cellsToDiagramData({ cells: rawData.cells as Parameters<typeof cellsToDiagramData>[0]["cells"] })
+              ? cellsToDiagramData({ cells: rawData.cells as Parameters<typeof CellsToDiagramDataFn>[0]["cells"] })
               : rawData;
 
           const realNodes = Array.isArray(normalizedData?.nodes)
@@ -480,7 +480,7 @@ export function registerDiagramHandlers(context: LspContext) {
           const edgeCount = Array.isArray(normalizedData?.edges) ? normalizedData.edges.length : 0;
           const scopePrefix = `${simpleHash(cacheKey)}`;
           const rawSvg = renderPolyglotDiagramToSvg(
-            normalizedData as Parameters<typeof renderPolyglotDiagramToSvg>[0],
+            normalizedData as Parameters<typeof RenderPolyglotDiagramToSvgFn>[0],
             {
               theme: isDark ? "dark" : "light",
               padding: 26,
@@ -803,6 +803,7 @@ export function registerDiagramHandlers(context: LspContext) {
           params.languageId ??
           (uriLower.endsWith(".sysml") ? "sysml2" : uriLower.endsWith(".mo") ? "modelica" : undefined);
 
+        const { evaluateModelScriptPortCompatibility } = await import("@modelscript/diagram");
         const compat = evaluateModelScriptPortCompatibility(
           {
             nodeId: params.sourceNode,
@@ -864,6 +865,7 @@ export function registerDiagramHandlers(context: LspContext) {
   context.connection.onRequest(
     "modelscript/compileStepFromSources",
     async (params: CompileStepFromSourcesParams): Promise<CompileStepFromSourcesResult> => {
+      const { compileStepFromSources } = await import("./cadStepCompiler.js");
       return compileStepFromSources(params);
     },
   );
@@ -972,10 +974,11 @@ export function registerDiagramHandlers(context: LspContext) {
         cells?: unknown[];
       } | null;
 
+      const { cellsToDiagramData } = await import("@modelscript/diagram/svg");
       const normalizeDiagram = (rawData: DiagramDataLike): DiagramDataLike =>
         rawData && !Array.isArray(rawData.nodes) && Array.isArray(rawData.cells)
           ? (cellsToDiagramData({
-              cells: rawData.cells as Parameters<typeof cellsToDiagramData>[0]["cells"],
+              cells: rawData.cells as Parameters<typeof CellsToDiagramDataFn>[0]["cells"],
             }) as DiagramDataLike)
           : rawData;
 

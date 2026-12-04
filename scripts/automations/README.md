@@ -1,88 +1,94 @@
-# `scripts/automations` — Playwright Video Recording Automations
+# `scripts/automations` — Multi-Track Product Video Pipeline
 
-Extensible Node.js + Playwright harness for recording 1920×1080 product demo videos of the ModelScript landing page, embedded verification editor, and future workflows.
+Extensible Playwright + Kdenlive + Remotion pipeline for capturing 1920×1080 60fps UI workflows and assembling them into both **editable multi-track Kdenlive projects** (`.kdenlive`) and **automated final product videos** (`out/final.mp4`).
 
 ## Architecture
 
+Each video has a small, Git-tracked recipe folder under `scripts/automations/videos/<video-id>/` and compiles into a self-contained, gitignored project bundle under `reports/automations/<video-id>/`.
+
 ```text
 scripts/automations/
-├── run.mjs                        # CLI runner (auto-discovers scenarios, manages 1920x1080 video & static preview fallback)
+├── run.mjs                        # CLI: --stage=capture|assemble|render|all, --new, --studio
 ├── lib/
-│   ├── browser.mjs                # Hardware-GPU WebGL Chromium launcher (with SwiftShader fallback), 1920x1080 context, static docs server
-│   ├── recorder.mjs               # Smooth 60fps CDP Page.startScreencast -> ffmpeg 1920x1080 recorder
-│   ├── cursor-overlay.mjs         # addInitScript injecting a 32px SVG cursor with drop shadow, rAF cubic-bezier smoothing, and click radial glow pulse
-│   ├── actions.mjs                # Choreographer helper (moveTo, clickLocator, drag, smoothScrollTo) with paced 30-step cubic-bezier trajectories
-│   └── registry.mjs               # Auto-discovery loader for scenarios/*.mjs
-└── scenarios/
-    └── landing-robotic-arm.mjs    # Landing page -> embedded verification editor -> simulate -> plot -> 3D robotic arm
+│   ├── browser.mjs                # Hardware-GPU WebGL Chromium launcher, 1920x1080 context, static docs server
+│   ├── recorder.mjs               # 60fps CDP Page.startScreencast -> ffmpeg recorder + ffprobe + t0 clock
+│   ├── cursor-overlay.mjs         # 32px SVG cursor with rAF cubic-bezier smoothing & click glow pulse
+│   ├── actions.mjs                # Choreographer (moveTo, clickLocator, drag, scene, waitSpan, event log)
+│   ├── registry.mjs               # Auto-discovers videos/<id>/scenario.mjs & legacy scenarios/*.mjs
+│   ├── sfx.mjs                    # Pure-Node 48kHz PCM WAV UI SFX (click, whoosh, chime) & ambient pad
+│   ├── tts.mjs                    # Neural voiceover synthesis via edge-tts + ffmpeg loudness normalization
+│   ├── timeline.mjs               # Canonical multi-track IR builder (timeline.json + captions.srt)
+│   ├── exporters/
+│   │   └── kdenlive.mjs           # Kdenlive 24.12 (MLT XML) multi-track project exporter
+│   └── renderer/
+│       └── remotion-render.mjs    # Range-capable HTTP server + @remotion/bundler/@remotion/renderer
+├── remotion/
+│   ├── index.ts                   # Remotion root registration
+│   ├── Root.tsx                   # ProductVideo composition + dynamic calculateMetadata
+│   ├── ProductVideo.tsx           # Multi-track React renderer (intro/outro, zoom camera, callouts, captions, audio)
+│   └── types.ts                   # TypeScript schema for timeline.json
+└── videos/
+    └── launch-video/
+        ├── scenario.mjs           # Playwright choreography with scene() & waitSpan() cues
+        ├── storyboard.json        # Intro/outro cards, narration, callouts, captions, zoom targets, audio config
+        └── assets/                # Optional per-video music.*, vo-<scene-id>.wav, sfx-click.wav
+```
+
+Generated project bundle layout (`reports/automations/<video-id>/`):
+
+```text
+reports/automations/<video-id>/
+├── media/
+│   ├── raw/capture.mp4            # 60fps raw UI capture
+│   └── audio/                     # Synthesized/cached TTS voiceovers, SFX (click/whoosh/chime), ambient pad
+├── capture-events.json            # Exact frame-synced scene, click, drag, and wait timestamps
+├── timeline.json                  # Canonical multi-track IR shared by Kdenlive and Remotion
+├── captions.srt                   # SubRip captions generated from storyboard & scenes
+├── project.kdenlive               # Open directly in Kdenlive 24.12 (V1-V3, A1-A3, guides, kdenlivetitle)
+└── out/final.mp4                  # Automated Remotion render (1920x1080 @ 60fps H.264 + AAC)
 ```
 
 ## Usage
 
 ```bash
-# List all registered automation scenarios
+# List all discovered video projects & scenarios
 pnpm run automate -- --list
 
-# Record the default landing page robotic arm demo (1920x1080 WebM)
-# Automatically serves apps/docs/docs/.vitepress/dist if localhost:4180 is not running
-pnpm run automate -- landing-robotic-arm
+# Full 3-stage run: capture -> assemble -> render
+pnpm run automate -- launch-video
 
-# Record against a live URL, in dark mode, and also transcode to MP4
-node scripts/automations/run.mjs landing-robotic-arm \
-  --url=https://modelscript.org/ \
-  --theme=dark \
-  --mp4
+# Scaffold a new per-video project folder
+pnpm run automate -- --new=my-feature-demo
 
-# Watch the browser live while recording
-node scripts/automations/run.mjs landing-robotic-arm --headed
+# Fast iteration: re-assemble Kdenlive + timeline from an existing raw MP4 without re-recording
+pnpm run automate -- launch-video --stage=assemble --input-video=reports/automations/launch-video/media/raw/capture.mp4
+
+# Open the assembled project in Kdenlive for manual polish
+kdenlive reports/automations/launch-video/project.kdenlive
+
+# Render final MP4 from an assembled timeline via Remotion
+pnpm run automate -- launch-video --stage=render
+
+# Preview / scrub interactively in Remotion Studio
+pnpm run automate -- launch-video --studio
 ```
-
-Recordings are written to `reports/automations/` (gitignored) as `<scenario-id>-<timestamp>.webm` (and `.mp4` when `--mp4` is passed).
 
 ### CLI Options
 
-| Flag                  | Default                       | Description                                                    |
-| --------------------- | ----------------------------- | -------------------------------------------------------------- |
-| `--list`, `-l`        | —                             | List all auto-discovered scenarios in `scenarios/`             |
-| `--url=<url>`         | Scenario default / auto-serve | Target URL to record                                           |
-| `--theme=light\|dark` | `light`                       | Sets browser `colorScheme` and VitePress appearance            |
-| `--out-dir=<path>`    | `reports/automations`         | Directory for saved video recordings                           |
-| `--steps=<n>`         | `30`                          | Default Playwright mouse movement `steps`                      |
-| `--headed`            | `false`                       | Show the Chromium window during recording                      |
-| `--mp4`               | `false`                       | Transcode `.webm` to H.264 `.mp4` via `ffmpeg`                 |
-| `--no-auto-serve`     | `false`                       | Disable automatic local static server fallback for `apps/docs` |
-
-## Adding a New Automation
-
-Drop a new `.mjs` file into `scripts/automations/scenarios/` exporting a default scenario object. The registry discovers it automatically — no wiring required.
-
-```js
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
-/** @type {import("../lib/registry.mjs").AutomationScenario} */
-export default {
-  id: "my-new-demo",
-  name: "My New Demo",
-  description: "Walks through a specific ModelScript workflow.",
-  defaultUrl: "http://localhost:4180/",
-  defaultTheme: "light",
-  // Optional per-scenario cursor styling overrides:
-  // cursor: { size: 32, glowColor: "56, 189, 248" },
-
-  async run({ page, actor, url, log }) {
-    log("Opening page...");
-    await page.goto(url, { waitUntil: "domcontentloaded" });
-    await actor.primeCursor(960, 220);
-
-    const button = page.getByRole("button", { name: "Example" });
-    await actor.clickLocator(button); // uses steps: 30 + radial glow pulse
-    await actor.pause(1500);
-  },
-};
-```
-
-Then run:
-
-```bash
-pnpm run automate -- my-new-demo
-```
+| Flag                                     | Default                       | Description                                                                                      |
+| :--------------------------------------- | :---------------------------- | :----------------------------------------------------------------------------------------------- |
+| `--list`, `-l`                           | —                             | List all discovered video projects and scenarios                                                 |
+| `--new=<video-id>`                       | —                             | Scaffold `scripts/automations/videos/<video-id>/` (`scenario.mjs`, `storyboard.json`, `assets/`) |
+| `--stage=capture\|assemble\|render\|all` | `all`                         | Run a single stage or the full pipeline                                                          |
+| `--input-video=<path>`                   | —                             | Use an existing `.mp4` for `assemble`/`render` without running Playwright                        |
+| `--no-kdenlive`                          | `false`                       | Skip generating `project.kdenlive` during `assemble`                                             |
+| `--no-remotion`                          | `false`                       | Skip rendering `out/final.mp4` during `render`/`all`                                             |
+| `--no-tts`                               | `false`                       | Skip neural `edge-tts` voiceover synthesis during `assemble`                                     |
+| `--studio`                               | `false`                       | Launch Remotion Studio with the assembled `timeline.json`                                        |
+| `--url=<url>`                            | Scenario default / auto-serve | Target URL to record                                                                             |
+| `--theme=light\|dark`                    | `light`                       | Sets browser `colorScheme` and VitePress appearance                                              |
+| `--fps=<n>`                              | `60`                          | Target frame rate                                                                                |
+| `--out-dir=<path>`                       | `reports/automations`         | Root directory for generated project bundles                                                     |
+| `--steps=<n>`                            | `30`                          | Default Playwright mouse movement `steps`                                                        |
+| `--headed`                               | `false`                       | Show the Chromium window during capture                                                          |
+| `--no-auto-serve`                        | `false`                       | Disable automatic local static server fallback for `apps/docs`                                   |

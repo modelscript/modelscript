@@ -51,7 +51,8 @@ describe("@modelscript/lsdyna — Declarative @modelscript/dsl WASM Grammar", ()
   });
 
   it("has compiled dist/parser.wasm and src-gen/bindings.{js,d.ts} artifacts", () => {
-    const wasmPath = path.join(PKG_DIR, "dist", "parser.wasm");
+    const _tables_wasmPath = path.join(PKG_DIR, "dist", "parser.tables.bin");
+    const wasmPath = fs.existsSync(_tables_wasmPath) ? _tables_wasmPath : path.join(PKG_DIR, "dist", "parser.wasm");
     const bindingsJs = path.join(PKG_DIR, "src-gen", "bindings.js");
     const bindingsDts = path.join(PKG_DIR, "src-gen", "bindings.d.ts");
 

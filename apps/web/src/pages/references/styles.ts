@@ -69,7 +69,7 @@ export const MonoSearchWrapper = styled.div`
 
   &:focus-within {
     border-style: solid;
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
     box-shadow: var(--ms-focus-ring);
     > svg {
       color: var(--ms-brand);
@@ -598,7 +598,7 @@ export const NewCollectionForm = styled.form`
     border: 1px solid var(--color-search-border);
     outline: none;
     &:focus {
-      border-color: var(--ms-brand);
+      border-color: var(--ms-focus-border);
       box-shadow: var(--ms-focus-ring);
     }
   }
@@ -642,7 +642,7 @@ const fieldBase = css`
     border-color: var(--color-border-strong);
   }
   &:focus {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
     box-shadow: var(--ms-focus-ring);
   }
   &::placeholder {

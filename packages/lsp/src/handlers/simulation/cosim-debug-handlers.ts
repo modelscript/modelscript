@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Orchestrator } from "@modelscript/exchange/cosim";
-import { generateMultiModelWrapper } from "@modelscript/exchange/fmu";
 import { Causality, type DAEBuilder } from "@modelscript/runtime";
-import { ArenaSimulator, initializeArenaEnvironment, simulateArenaAsync } from "@modelscript/simulate";
 import type { LspContext } from "../../lsp-context.js";
 import { buildFmuRegistryForArena } from "./fmu-registry-builder.js";
 import { flattenTargetClassOrPolyglot } from "./target-resolution.js";
@@ -42,7 +40,10 @@ export function registerCosimAndDebugHandlers(
         }
         const { arena } = flat;
 
-        const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
+        const [{ fmuRegistry, fmuLoader }, { ArenaSimulator, initializeArenaEnvironment }] = await Promise.all([
+          buildFmuRegistryForArena(context, arena),
+          import("@modelscript/simulate"),
+        ]);
         const sim = new ArenaSimulator(arena);
         if (fmuRegistry) sim.fmuRegistry = fmuRegistry;
         if (fmuLoader) sim.fmuLoader = fmuLoader;
@@ -174,6 +175,7 @@ export function registerCosimAndDebugHandlers(
           };
         });
 
+        const { generateMultiModelWrapper } = await import("@modelscript/exchange/fmu");
         const source = generateMultiModelWrapper(
           params.wrapperName || "CosimWrapper",
           fmus,
@@ -294,7 +296,10 @@ export function registerCosimAndDebugHandlers(
           },
         };
 
-        const { fmuRegistry, fmuLoader } = await buildFmuRegistryForArena(context, arena);
+        const [{ fmuRegistry, fmuLoader }, { simulateArenaAsync }] = await Promise.all([
+          buildFmuRegistryForArena(context, arena),
+          import("@modelscript/simulate"),
+        ]);
         const result = await simulateArenaAsync(arena, {
           startTime,
           stopTime,

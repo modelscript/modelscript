@@ -50,7 +50,7 @@ flowchart LR
 | :--------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------- |
 | **Artifact Storage**         | Proprietary binary blobs in centralized SQL/PLM vaults      | Plain-text, human-readable source files versioned in Git                                                                            |
 | **Cross-Domain Links**       | Manual, untyped hyperlinks that silently go stale           | Typed `@satisfies` / `@verifies` bindings & bidirectional Triple Graph Grammars (TGG)                                               |
-| **Static Analysis**          | Checked manually during design reviews                      | **2,635 static lint rules** across **173 formats** evaluated on every keystroke and CI push |
+| **Static Analysis**          | Checked manually during design reviews                      | **2,636 static lint rules** across **173 formats** evaluated on every keystroke and CI push |
 | **Requirement Verification** | Post-hoc spreadsheet sign-offs                              | Automated $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and Taylor-model reachability proofs                                             |
 | **Code Review & Diffs**      | Opaque binary attachments or screenshot exports             | Structural AST/DAE diffs and visual schematic PR diffs (`msx pr-diff`)                                                              |
 | **AI Copilot Integration**   | Unverified text generation prone to physical hallucinations | Closed-loop MCP server (`@modelscript/mcp`) grounded in DAE solvers and formal counterexamples                                      |
@@ -578,7 +578,7 @@ sequenceDiagram
     participant Verify as 22 Theory Oracles & Solvers
 
     Agent->>MCP: 1. modelica_lint / sysml2_verify_formal
-    MCP->>Core: Parse CST & evaluate 2,635 static lint rules
+    MCP->>Core: Parse CST & evaluate 2,636 static lint rules
     Core-->>Agent: Structured diagnostics (line, col, rule, fix)
     Agent->>MCP: 2. modelscript_closed_loop_synthesize
     MCP->>Verify: Flatten DAE -> Integrate -> Check STL robustness
@@ -733,7 +733,7 @@ flowchart LR
 
 | Stage                      | Command                                        | Output Format                             | Purpose                                                                                                                         |
 | :------------------------- | :--------------------------------------------- | :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
-| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,635 static syntax, type, unit, and structural rules across 173 documented formats. |
+| **Static Analysis**        | `msx lint ./models ./requirements`             | `json`, `text`                            | Enforces 2,636 static syntax, type, unit, and structural rules across 173 documented formats. |
 | **Cross-Domain Alignment** | `msx polyglot verify .`                        | Terminal / Exit Code                      | Verifies `@satisfies` / `@verifies` bindings and cross-language port compatibility.                                             |
 | **Visual PR Review**       | `msx pr-diff --base origin/main`               | `pr-comment`, `visual-svg`, `visual-html` | Generates color-coded schematic diffs (added = green, modified = amber, deleted = red).                                         |
 | **Formal Verification**    | `msx verify <Class> <file> --format sarif`     | `sarif`, `junit`, `ctrf`, `html`, `dhf`   | Runs $\text{CDCL}(\mathcal{T})$ SMT, IC3/PDR, and flowpipe proofs; integrates with GitHub Security tab.                         |
@@ -7880,6 +7880,8 @@ Options:
   - `--ref-out <string>`: Reference commercial PSS/E .out or CSV trajectory file for ground-truth verification
   - `--formal <boolean>`: Enable deep formal verification lints (SMT PRC-024, NLSAT collapse, SOS CCT, proof manifest) (default: false)
   - `--manifest <string>`: Optional output path for JSON formal proof manifest
+  - `--target <string>`: Modelica projection target for `to-modelica`: 'analog' (default) or 'openipsl' (OpenIPSL 3.1.0) (default: "analog")
+  - `--scope <string>`: Projection scope when `--target=openipsl`: 'full' (default) or 'plant' (SMIB equivalent) (default: "full")
 
 | Action        | Description                                                                                |
 | :------------ | :----------------------------------------------------------------------------------------- |
@@ -9818,7 +9820,7 @@ ModelScript supports 173 modeling, simulation, and engineering formats across 5 
 | OpenUSD | `alpha` | `.usd / .usda / .usdz` | Universal Scene Description 3D stages & UsdPhysics digital twins | ✓ | ✓ | ✓ | — | ✓ |
 | CSV | `pre-alpha` | `.csv` | Time-series & sensor logs | ✓ | ✓ | — | — | ✓ |
 | C | `alpha` | `.c` | Numerical & embedded C integration | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Fortran | `alpha` | `.f90` | Legacy scientific subroutines | ✓ | ✓ | ✓ | — | — |
+| Fortran | `alpha` | `.f90` | Legacy scientific subroutines | ✓ | ✓ | ✓ | ✓ | — |
 | JSBSim | `pre-alpha` | `.xml` | 6-DOF flight dynamics | ✓ | ✓ | ✓ | ✓ | ✓ |
 | NASA ROCETS | `pre-alpha` | `.roc` | Liquid rocket engine transients | ✓ | ✓ | ✓ | ✓ | ✓ |
 | CCSDS | `pre-alpha` | `.xtce` | Astrodynamics & spacecraft telemetry | ✓ | ✓ | ✓ | ✓ | ✓ |
@@ -11743,7 +11745,7 @@ CANONICAL URL: https://modelscript.org/languages/qif
 
 ## Pre-Flight Diagnostics
 
-### Diagnostics for QIF (ISO 23952) (12 rules)
+### Diagnostics for QIF (ISO 23952) (13 rules)
 | Code | Severity | Identifier | Summary |
 | :--- | :--- | :--- | :--- |
 | `M8101` | error | `qif-unresolved-qpid` | Unresolved <refKind> reference '<refId>' in '<contextName>'. |
@@ -11758,6 +11760,7 @@ CANONICAL URL: https://modelscript.org/languages/qif
 | `M8110` | warning | `qif-zero-tolerance-zone` | Characteristic '<charName>' specifies zero tolerance zone without Maximum Material Condition modifier. |
 | `M8111` | error | `qif-circular-datum-reference` | Datum '<datumLabel>' definition references itself in DatumReferenceFrame. |
 | `M8112` | warning | `qif-spc-subgroup-size-insufficient` | SPC capability study on '<charName>' specifies subgroup size n < 2 (found <n>). |
+| `M8113` | error | `qif-negative-tolerance-zone` | Characteristic '<charName>' specifies negative tolerance zone '<zone>'. Tolerance zone must be strictly positive. |
 
 ---
 
@@ -30048,7 +30051,7 @@ CANONICAL URL: https://modelscript.org/reference/linter-rules
 
 # Linter Rules Reference
 
-ModelScript ships **2646 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
+ModelScript ships **2647 diagnostic rules** across **174 languages**. This page is generated from each language's rule catalog (for example `languages/modelica/src/errors.ts`), so codes, severities and message templates match what the tools report. Text in `<angle brackets>` is filled in from your model.
 
 ## Running the linters
 
@@ -30079,7 +30082,7 @@ The **CLI** column below shows which command reports each language's rules.
 | [OWL2](#owl2)                             | `@modelscript/owl2`         |    24 | `msx lint`              |
 | [SPARQL 1.1](#sparql)                     | `@modelscript/sparql`       |     5 | Language server / API   |
 | [STEP (ISO 10303)](#step)                 | `@modelscript/step`         |    14 | `msx lint`              |
-| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`          |    12 | `msx qif validate`      |
+| [QIF (ISO 23952)](#qif)                   | `@modelscript/qif`          |    13 | `msx qif validate`      |
 | [OpenSCAD](#scad)                         | `@modelscript/scad`         |    13 | `msx lint`              |
 | [CFD (SU2 / OpenFOAM)](#cfd)              | `@modelscript/cfd`          |    12 | `msx lint`              |
 | [FEA (CalculiX / Abaqus / NASTRAN)](#fea) | `@modelscript/fea`          |    12 | `msx lint`              |
@@ -30953,7 +30956,7 @@ B-Rep CAD assemblies & AP242 PMI. **14 rules** · `@modelscript/step` · Source:
 
 ## QIF (ISO 23952) {#qif}
 
-ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability. **12 rules** · `@modelscript/qif` · Source: `languages/qif/src/lints/rules.ts` · [Language guide](../languages/qif.md)
+ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability. **13 rules** · `@modelscript/qif` · Source: `languages/qif/src/lints/rules.ts` · [Language guide](../languages/qif.md)
 
 | Code                                | Rule                                 | Severity                                | Message                                                                                                                                                                                                                                                |
 | :---------------------------------- | :----------------------------------- | :-------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30969,6 +30972,7 @@ ASME Y14.5 / ISO 1101 GD&T metrology & SPC capability. **12 rules** · `@modelsc
 | <span id="qif-m8110"></span>`M8110` | `qif-zero-tolerance-zone`            | [warning] | Characteristic '<code>&lt;charName&gt;</code>' specifies zero tolerance zone without Maximum Material Condition modifier.                                                                                                                              |
 | <span id="qif-m8111"></span>`M8111` | `qif-circular-datum-reference`       | [error]    | Datum '<code>&lt;datumLabel&gt;</code>' definition references itself in DatumReferenceFrame.                                                                                                                                                           |
 | <span id="qif-m8112"></span>`M8112` | `qif-spc-subgroup-size-insufficient` | [warning] | SPC capability study on '<code>&lt;charName&gt;</code>' specifies subgroup size n &lt; 2 (found <code>&lt;n&gt;</code>).                                                                                                                               |
+| <span id="qif-m8113"></span>`M8113` | `qif-negative-tolerance-zone`        | [error]    | Characteristic '<code>&lt;charName&gt;</code>' specifies negative tolerance zone '<code>&lt;zone&gt;</code>'. Tolerance zone must be strictly positive.                                                                                                |
 
 ## OpenSCAD {#scad}
 
@@ -34852,7 +34856,7 @@ The official ModelScript extension (`modelscript.modelscript`, source in `apps/i
 
 A single unified Language Server Protocol instance provides incremental language intelligence across all 173 documented engineering formats (`.mo`, `.sysml`, `.kerml`, `.msx`, `.mod`, `.pscx`, `.pswx`, `.raw`, `.dyr`, `.dsl`, `.dgs`, `.epc`, `.dyd`, `.dss`, `.ocpp`, `.oadr`, `.opt`, `.ran`, `.fbr`, `.inp`, `.ras`, `.tough`, `.nam`, `.lgm`, `.gtfs`, `.scad`, `.stp`, `.step`, `.usda`, `.owl`, `.ssp`, `.ssd`, `.ssv`, `.csv`, `.su2`, `.cfg`, `.gbr`, `.qif`, `.oscal.json`, `.aml`, `.osim`, `.rtplan`, `.cellml`, `.mlxtran`, `.3mf`, `.igtl`, and more):
 
-- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 2,635 static diagnostic rules.
+- **Real-Time Diagnostics**: Incremental GLR parsing + Salsa `lint__*` queries + cross-file unit/type checking across 2,636 static diagnostic rules.
 - **Navigation & Refactoring**: Go-to-Definition, Find All References (across `.sysml` $\leftrightarrow$ `.mo` $\leftrightarrow$ `.msx` boundaries), Workspace Symbol Search, Rename Symbol, and Document Outline.
 - **Code Lenses & Inlay Hints**: Inline equation/variable balance badges (`[Balanced: 14 vars / 14 eqs]`), inferred SI unit inlay hints, and one-click `▶ Simulate`, `⚡ Verify`, and `📐 Render Diagram` CodeLenses above every `model`, `part def`, and `verification def`.
 
@@ -35544,6 +35548,6 @@ CANONICAL URL: https://modelscript.org/trademark
 
 **Effective Date:** November 30, 2026
 
-**ModelScript™** and **ModelScript Network™** (along with official logos and `modelscript.org` / `modelscript.net`) are trademarks of Mohamad Omar Nachawati. Open-source copyright licenses do not grant trademark rights. You may refer to ModelScript truthfully to describe compatibility or discuss the project, but you may not use our marks or logos in any way that implies official status, affiliation, or endorsement; modified forks and independent services must remove official logos and use a distinct name.
+**ModelScript™** and **ModelScript Network™** (along with official logos and `modelscript.org` / `modelscript.net`) are trademarks of Mohamad Omar Nachawati. Open-source copyright licenses do not grant trademark rights. You may refer to ModelScript truthfully to describe compatibility or discuss the project, but you may not use our marks or logos in any way that implies official status, affiliation, or endorsement; modified forks and independent services must remove official logos and use a distinct name. Independent federated nodes and corporate/enterprise self-hosted deployments may truthfully state they are "Powered by ModelScript" or compatible with ModelScript federation, provided they use their own distinct instance name and branding so users do not confuse them with the official `modelscript.net` flagship.
 
 All third-party product names, file formats, and trademarks referenced in ModelScript, the `msx` CLI, documentation, and `@modelscript/*` packages belong to their respective owners and are used strictly for nominative fair use to indicate compatibility and interoperability. ModelScript is an independent project and is not affiliated with, endorsed by, or sponsored by any third-party trademark owner. Contact: `contact@modelscript.org`.

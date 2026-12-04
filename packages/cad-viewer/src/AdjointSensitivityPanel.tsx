@@ -51,6 +51,7 @@ export interface AdjointSensitivityPanelProps {
   onApplyCadParameterStep: (paramName: string, delta: number) => void;
   onToggleSensitivityOverlay: (enabled: boolean) => void;
   onClose?: (() => void) | undefined;
+  dark?: boolean | undefined;
 }
 
 const OBJECTIVE_LABELS: Record<AdjointObjective, string> = {
@@ -85,6 +86,7 @@ export const AdjointSensitivityPanel: React.FC<AdjointSensitivityPanelProps> = (
   onApplyCadParameterStep,
   onToggleSensitivityOverlay,
   onClose,
+  dark = true,
 }) => {
   const [mode, setMode] = useState<AdjointMode>(initialConfig?.mode ?? "discrete-adjoint");
   const [objective, setObjective] = useState<AdjointObjective>(initialConfig?.objective ?? "minimize-drag-power");
@@ -285,17 +287,25 @@ export const AdjointSensitivityPanel: React.FC<AdjointSensitivityPanelProps> = (
             onChange={(e) => setObjective(e.target.value as AdjointObjective)}
             style={{
               width: "100%",
-              background: "#0f172a",
-              color: "#f8fafc",
-              border: "1px solid rgba(148, 163, 184, 0.3)",
+              background: dark ? "#0f172a" : "#ffffff",
+              color: dark ? "#f8fafc" : "#0f172a",
+              border: dark ? "1px solid rgba(148, 163, 184, 0.3)" : "1px solid rgba(15, 23, 42, 0.18)",
               borderRadius: "6px",
               padding: "5px 8px",
               fontSize: "11px",
               outline: "none",
+              colorScheme: dark ? "dark" : "light",
             }}
           >
             {(Object.keys(OBJECTIVE_LABELS) as AdjointObjective[]).map((key) => (
-              <option key={key} value={key}>
+              <option
+                key={key}
+                value={key}
+                style={{
+                  backgroundColor: dark ? "#0f172a" : "#ffffff",
+                  color: dark ? "#f8fafc" : "#0f172a",
+                }}
+              >
                 {OBJECTIVE_LABELS[key]}
               </option>
             ))}

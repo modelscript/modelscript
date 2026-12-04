@@ -317,9 +317,9 @@ export const HDL_EDA_AND_SYNCHRONOUS_FAULTS: Record<string, readonly FaultDefini
     {
       id: "unclosed-polygon-xy",
       title: "Unclosed GDSII BOUNDARY polygon",
-      description: "BOUNDARY XY vertex list start and end coordinates do not match (GDS-POLY)",
+      description: "BOUNDARY XY vertex list start and end coordinates do not match (GDS2001)",
       category: "topology",
-      code: "GDS-POLY",
+      code: "GDS2001",
       anchor: {
         fallbackRegex: /^ENDSTR\b/m,
         position: "before",
@@ -329,9 +329,9 @@ export const HDL_EDA_AND_SYNCHRONOUS_FAULTS: Record<string, readonly FaultDefini
     {
       id: "invalid-layer-number",
       title: "Negative GDSII layer index",
-      description: "GDSII LAYER index -99 is outside valid 0..65535 stream range (GDS-LAYER)",
+      description: "GDSII LAYER index -99 is outside valid 0..65535 stream range (GDS3001)",
       category: "physics",
-      code: "GDS-LAYER",
+      code: "GDS3001",
       anchor: {
         fallbackRegex: /^ENDSTR\b/m,
         position: "before",
@@ -341,9 +341,9 @@ export const HDL_EDA_AND_SYNCHRONOUS_FAULTS: Record<string, readonly FaultDefini
     {
       id: "dangling-sref",
       title: "SREF references missing structure",
-      description: "Structure reference targets undeclared cell MISSING_SUBCELL (M2003)",
+      description: "Structure reference targets undeclared cell MISSING_SUBCELL (GDS2002)",
       category: "semantic",
-      code: "M2003",
+      code: "GDS2002",
       anchor: {
         fallbackRegex: /^ENDSTR\b/m,
         position: "before",
@@ -353,9 +353,9 @@ export const HDL_EDA_AND_SYNCHRONOUS_FAULTS: Record<string, readonly FaultDefini
     {
       id: "missing-endel",
       title: "Unclosed GDSII structure missing ENDEL/ENDSTR",
-      description: "BOUNDARY element omits XY coordinates, ENDEL, and ENDSTR (M1001)",
+      description: "BOUNDARY element omits XY coordinates, ENDEL, and ENDSTR (GDS1001)",
       category: "syntax",
-      code: "M1001",
+      code: "GDS1001",
       anchor: {
         fallbackRegex: /^ENDLIB\b/m,
         position: "before",

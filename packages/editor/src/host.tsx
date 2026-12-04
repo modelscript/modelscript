@@ -296,6 +296,10 @@ export interface EditorHostAdapter {
   disableRemoteLookups?: boolean | undefined;
   /** Enable loading locally staged standard library archives (MSL, SysML, SPICE) even when remote lookups are disabled. */
   enableLocalStdlibs?: boolean | undefined;
+  /** Explicit package registry base URL for streaming standard libraries and index.msidx. */
+  registryUrl?: string | undefined;
+  /** Optional cap on simultaneously cached language parsers inside the LSP worker (docs/embedded mode). */
+  maxCachedLanguages?: number | undefined;
   /** Optional single-language lock ID (restricts UI/templates to one language). */
   singleLanguageId?: string | undefined;
   /** Optional shortlink creator for Share modal. */
@@ -422,6 +426,8 @@ export interface EditorLspHostConfig {
   lspBasePath?: string | undefined;
   disableRemoteLookups?: boolean | undefined;
   enableLocalStdlibs?: boolean | undefined;
+  registryUrl?: string | undefined;
+  maxCachedLanguages?: number | undefined;
 }
 
 export function setActiveEditorLspHostConfig(config: EditorLspHostConfig | null): void {
@@ -451,11 +457,13 @@ export const EditorHostProvider: React.FC<{
       lspBasePath: host.lspBasePath,
       disableRemoteLookups: host.disableRemoteLookups,
       enableLocalStdlibs: host.enableLocalStdlibs,
+      registryUrl: host.registryUrl,
+      maxCachedLanguages: host.maxCachedLanguages,
     });
     return () => {
       setActiveEditorLspHostConfig(null);
     };
-  }, [host.lspBasePath, host.disableRemoteLookups, host.enableLocalStdlibs]);
+  }, [host.lspBasePath, host.disableRemoteLookups, host.enableLocalStdlibs, host.registryUrl, host.maxCachedLanguages]);
 
   useEffect(() => {
     if (!host.lspTransport) return;

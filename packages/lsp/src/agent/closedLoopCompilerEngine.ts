@@ -1143,15 +1143,15 @@ export async function getWasmParserForLanguage(
       const req = createRequire(import.meta.url);
       let wasmPath: string | undefined;
       try {
-        wasmPath = req.resolve("@modelscript/sysml2/parser.wasm");
+        wasmPath = req.resolve("@modelscript/sysml2/parser.tables.bin");
       } catch {
         try {
-          wasmPath = req.resolve("@modelscript/sysml2/dist/parser.wasm");
+          wasmPath = req.resolve("@modelscript/sysml2/dist/parser.tables.bin");
         } catch {
           const path = await import("node:path");
           const fs = await import("node:fs");
           const cwd = typeof process !== "undefined" && typeof process.cwd === "function" ? process.cwd() : "/";
-          const candidate = path.resolve(cwd, "languages/sysml2/dist/parser.wasm");
+          const candidate = path.resolve(cwd, "languages/sysml2/dist/parser.tables.bin");
           if (fs.existsSync(candidate)) wasmPath = candidate;
         }
       }
@@ -1171,15 +1171,15 @@ export async function getWasmParserForLanguage(
       const req = createRequire(import.meta.url);
       let wasmPath: string | undefined;
       try {
-        wasmPath = req.resolve("@modelscript/modelica/parser.wasm");
+        wasmPath = req.resolve("@modelscript/modelica/parser.tables.bin");
       } catch {
         try {
-          wasmPath = req.resolve("@modelscript/modelica/dist/parser.wasm");
+          wasmPath = req.resolve("@modelscript/modelica/dist/parser.tables.bin");
         } catch {
           const path = await import("node:path");
           const fs = await import("node:fs");
           const cwd = typeof process !== "undefined" && typeof process.cwd === "function" ? process.cwd() : "/";
-          const candidate = path.resolve(cwd, "languages/modelica/dist/parser.wasm");
+          const candidate = path.resolve(cwd, "languages/modelica/dist/parser.tables.bin");
           if (fs.existsSync(candidate)) wasmPath = candidate;
         }
       }

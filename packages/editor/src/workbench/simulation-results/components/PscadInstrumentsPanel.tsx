@@ -14,6 +14,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { PrimerSelectMenu } from "../../components/PrimerSelectMenu";
 
 export interface PscadInstrumentsPanelProps {
   data: Record<string, number | string>[];
@@ -173,21 +174,15 @@ export const PscadInstrumentsPanel: React.FC<PscadInstrumentsPanelProps> = ({
           <strong style={{ fontSize: 13 }}>PSCAD Instruments (PhasorMeter · FFT · PolyMeter)</strong>
           <label style={{ fontSize: 11, color: mutedColor, display: "inline-flex", alignItems: "center", gap: 4 }}>
             f₀:
-            <select
-              value={freqHz}
-              onChange={(e) => setFreqHz(Number(e.target.value))}
-              style={{
-                fontSize: 11,
-                padding: "2px 6px",
-                borderRadius: 4,
-                border: `1px solid ${borderColor}`,
-                background: cardBg,
-                color: "inherit",
-              }}
-            >
-              <option value={60}>60 Hz</option>
-              <option value={50}>50 Hz</option>
-            </select>
+            <PrimerSelectMenu
+              ariaLabel="Nominal frequency"
+              value={String(freqHz)}
+              onChange={(v) => setFreqHz(Number(v))}
+              options={[
+                { value: "60", label: "60 Hz" },
+                { value: "50", label: "50 Hz" },
+              ]}
+            />
           </label>
         </div>
         {onClose && (
@@ -215,24 +210,15 @@ export const PscadInstrumentsPanel: React.FC<PscadInstrumentsPanelProps> = ({
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
             <span style={{ fontSize: 12, fontWeight: 600 }}>PhasorMeter (Polar DFT)</span>
             {threePhaseGroups.length > 0 && (
-              <select
+              <PrimerSelectMenu
+                ariaLabel="Three-phase group"
                 value={activeGroup?.base ?? ""}
-                onChange={(e) => setSelectedGroup(e.target.value)}
-                style={{
-                  fontSize: 11,
-                  padding: "2px 6px",
-                  borderRadius: 4,
-                  border: `1px solid ${borderColor}`,
-                  background: "transparent",
-                  color: "inherit",
-                }}
-              >
-                {threePhaseGroups.map((g) => (
-                  <option key={g.base} value={g.base}>
-                    {g.base} (abc)
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedGroup}
+                options={threePhaseGroups.map((g) => ({
+                  value: g.base,
+                  label: `${g.base} (abc)`,
+                }))}
+              />
             )}
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
@@ -284,25 +270,13 @@ export const PscadInstrumentsPanel: React.FC<PscadInstrumentsPanelProps> = ({
             <span style={{ fontSize: 12, fontWeight: 600 }}>
               Harmonic Spectrum {harmonicResult ? `(THD: ${harmonicResult.thdPercent.toFixed(2)}%)` : ""}
             </span>
-            <select
+            <PrimerSelectMenu
+              ariaLabel="Harmonic spectrum signal"
               value={activeHarmonicVar}
-              onChange={(e) => setSelectedHarmonicVar(e.target.value)}
-              style={{
-                fontSize: 11,
-                padding: "2px 6px",
-                borderRadius: 4,
-                border: `1px solid ${borderColor}`,
-                background: "transparent",
-                color: "inherit",
-                maxWidth: 150,
-              }}
-            >
-              {variables.map((v) => (
-                <option key={v} value={v}>
-                  {v}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedHarmonicVar}
+              options={variables.map((v) => ({ value: v, label: v }))}
+              style={{ maxWidth: 150 }}
+            />
           </div>
           <div
             style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 10, color: mutedColor }}
@@ -468,20 +442,15 @@ export const PscadInstrumentsPanel: React.FC<PscadInstrumentsPanelProps> = ({
           >
             <span style={{ fontSize: 12, fontWeight: 600 }}>Triggered Oscilloscope ({activeHarmonicVar})</span>
             <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11 }}>
-              <select
+              <PrimerSelectMenu
+                ariaLabel="Trigger edge"
                 value={trigEdge}
-                onChange={(e) => setTrigEdge(e.target.value as "rising" | "falling")}
-                style={{
-                  padding: "2px 6px",
-                  borderRadius: 4,
-                  border: `1px solid ${borderColor}`,
-                  background: "transparent",
-                  color: "inherit",
-                }}
-              >
-                <option value="rising">Rising</option>
-                <option value="falling">Falling</option>
-              </select>
+                onChange={(v) => setTrigEdge(v as "rising" | "falling")}
+                options={[
+                  { value: "rising", label: "Rising" },
+                  { value: "falling", label: "Falling" },
+                ]}
+              />
               <label style={{ display: "inline-flex", alignItems: "center", gap: 4, color: mutedColor }}>
                 Level:
                 <input

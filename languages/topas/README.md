@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/topas
 
 **Maturity:** Alpha · **Extensions:** `.topas`, `.mac` · **Docs:** [modelscript.org/languages/topas](https://modelscript.org/languages/topas)

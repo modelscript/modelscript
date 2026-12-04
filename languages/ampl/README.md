@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/ampl
 
 **Maturity:** Beta · **Extensions:** `.mod`, `.dat`, `.run`, `.ampl`, `.mps` · **Docs:** [modelscript.org/languages/ampl](https://modelscript.org/languages/ampl)

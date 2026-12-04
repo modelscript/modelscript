@@ -47,16 +47,16 @@ async function main(): Promise<void> {
 
   const { posts } = discoverPosts({ includeDrafts: true });
   for (const post of posts) {
-    if (!post.slug) continue;
+    if (!post.urlSlug) continue;
     // Only skip auto-generation if the post points to a different custom OG image
-    if (post.ogImageExplicit && post.ogImageExplicit !== `/blog/og/${post.slug}.png`) continue;
+    if (post.ogImageExplicit && post.ogImageExplicit !== `/blog/og/${post.urlSlug}.png`) continue;
 
-    writeCard(post.slug, {
+    writeCard(post.urlSlug, {
       title: post.title || post.slug,
       subtitle: post.description || "ModelScript & ModelScript Network Engineering",
       eyebrow: `BLOG · ${post.date}`,
       footerMeta: `${post.readingTimeMinutes} min read`,
-      routeLabel: `/blog/${post.slug}`,
+      routeLabel: `/blog/${post.urlSlug}`,
       accent: "#38bdf8",
       accentSecondary: "#818cf8",
       tags: post.tags.slice(0, 4).map((t) => `#${t}`),

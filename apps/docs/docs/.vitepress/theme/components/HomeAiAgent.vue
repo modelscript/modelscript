@@ -11,6 +11,7 @@ import {
   type LiveToolCallResult,
 } from "../util/mcp-wasm-runner";
 import MsIcon from "./MsIcon.vue";
+import MsSelect from "./MsSelect.vue";
 
 interface AgentScenario {
   id: string;
@@ -799,16 +800,19 @@ onBeforeUnmount(() => {
                 <span class="live-dot" />
                 Live: {{ currentDurationMs }}ms
               </span>
-              <select
+              <MsSelect
                 v-model="selectedProvider"
-                class="model-provider-select"
+                :options="[
+                  { value: 'wasm', label: 'In-Browser WASM Kernel' },
+                  { value: 'webgpu', label: 'Local WebGPU (Qwen3-1.7B)' },
+                  { value: 'ollama', label: 'Local Workstation (Ollama 11434)' },
+                  { value: 'hosted-mcp', label: 'Hosted Cloud (ModelScript / MCP)' },
+                ]"
+                size="sm"
                 title="Inference & MCP Provider Tier"
-              >
-                <option value="wasm">In-Browser WASM Kernel</option>
-                <option value="webgpu">Local WebGPU (Qwen3-1.7B)</option>
-                <option value="ollama">Local Workstation (Ollama 11434)</option>
-                <option value="hosted-mcp">Hosted Cloud (ModelScript / MCP)</option>
-              </select>
+                aria-label="Inference & MCP Provider Tier"
+                style="width: auto; min-width: 195px"
+              />
 
               <!-- Explicit Segmented Mode Control: Playback vs Live Mode -->
               <div class="mode-segmented" role="group" aria-label="Chat interaction mode">
@@ -1906,8 +1910,8 @@ onBeforeUnmount(() => {
 
 .input-wrapper:focus-within,
 .input-wrapper.prefilled-highlight {
-  border-color: #0284c7;
-  box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.16);
+  border-color: var(--ms-focus-border);
+  box-shadow: var(--ms-focus-ring);
 }
 
 #input {
@@ -2333,8 +2337,8 @@ onBeforeUnmount(() => {
 :root.dark .input-wrapper.prefilled-highlight,
 .dark .input-wrapper:focus-within,
 .dark .input-wrapper.prefilled-highlight {
-  border-color: #38bdf8;
-  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+  border-color: var(--ms-focus-border);
+  box-shadow: var(--ms-focus-ring);
 }
 
 :root.dark #input,

@@ -127,9 +127,11 @@ const GPU_NANO_RECIPE: SlmTrainingRecipeV1 = {
 };
 
 async function main(): Promise<void> {
-  const wasmUrl = new URL("../build/release.wasm", import.meta.url);
+  const coreWasmUrl = new URL("../../dsl/dist/modelscript-core.wasm", import.meta.url);
+  const fallbackWasmUrl = new URL("../build/release.wasm", import.meta.url);
+  const wasmUrl = fs.existsSync(fileURLToPath(coreWasmUrl)) ? coreWasmUrl : fallbackWasmUrl;
   if (!fs.existsSync(fileURLToPath(wasmUrl))) {
-    console.log("[SKIP] GpuResidentNanoTrainer test skipped (release.wasm not built).");
+    console.log("[SKIP] GpuResidentNanoTrainer test skipped (modelscript-core.wasm/release.wasm not built).");
     return;
   }
 

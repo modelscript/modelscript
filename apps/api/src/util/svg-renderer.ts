@@ -16,7 +16,7 @@ async function ensureParser(): Promise<void> {
   parserPromise = (async () => {
     const { createRequire } = await import("node:module");
     const require = createRequire(import.meta.url);
-    const modelicaWasmPath = require.resolve("@modelscript/modelica/dist/parser.wasm");
+    const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
     const { createWasmParser } = await import("@modelscript/modelica/parser");
     const { parser } = await createWasmParser(modelicaWasmPath);
 

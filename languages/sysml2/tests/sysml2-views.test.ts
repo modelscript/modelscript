@@ -233,7 +233,7 @@ describe("SysML v2 9-View Complete Visual Parity & Swimlanes", () => {
     const { createWasmParser } = await import("@modelscript/dsl");
     const path = await import("node:path");
     const { fileURLToPath } = await import("node:url");
-    const sysmlWasm = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist/parser.wasm");
+    const sysmlWasm = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../dist/parser.tables.bin");
     const { parser } = await createWasmParser(sysmlWasm);
 
     const code = `

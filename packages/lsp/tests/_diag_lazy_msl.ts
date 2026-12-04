@@ -83,7 +83,7 @@ async function main() {
     { modelicaDiagramOps },
   );
   registerBuiltinLanguagePlugins({ workspaceManager, parserService, connection });
-  const moWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const moWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser: moParser, facade: moFacade } = await createWasmParser(moWasmPath, {
     syntaxNames: modelicaSyntaxNames,
     fieldNames: modelicaFieldNames,

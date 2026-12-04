@@ -10,7 +10,8 @@ import { lintStepContent, parseStepReferences, scanStepEd3Sections } from "../sr
 import { formatStepDocument, validateStepReferencesAndSchema } from "../src/lsp-providers.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const wasmPath = path.join(__dirname, "../dist/parser.wasm");
+const tablesPath = path.join(__dirname, "../dist/parser.tables.bin");
+const wasmPath = fs.existsSync(tablesPath) ? tablesPath : path.join(__dirname, "../dist/parser.wasm");
 
 describe("STEP ISO 10303-21 Edition 3 (ANCHOR;, REFERENCE;, SIGNATURE;, binary hex literals)", () => {
   const validEd3Step = `ISO-10303-21;

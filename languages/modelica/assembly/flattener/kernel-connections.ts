@@ -535,6 +535,13 @@ export function kc_addConnection(self: ModelicaFlattener, p1VarId: u32, p2VarId:
     let idx = self.connectionCount++;
     ConnectionPairView.at(self.connectionPairs, idx).set(p1VarId, p2VarId, isFlow, isBoundary);
 
+    if (isFlow) {
+      if (p1VarId < self.dae.varCount) self.dae.setVarFlag(p1VarId, FLAG_VAR_FLOW);
+      if (p2VarId < self.dae.varCount) self.dae.setVarFlag(p2VarId, FLAG_VAR_FLOW);
+    }
+
+    self.ensureUfCapacity(p1VarId);
+    self.ensureUfCapacity(p2VarId);
     self.disjointSet.incrementCardinality(p1VarId);
     self.disjointSet.incrementCardinality(p2VarId);
 

@@ -334,7 +334,7 @@ export class OidcService {
 
     this.jwksCache.clear();
     for (const key of jwks.keys) {
-      if (key.kty === "RSA" || key.kty === "EC") {
+      if (key.kty === "RSA" || key.kty === "EC" || key.kty === "OKP" || key.kty === "AKP") {
         try {
           const keyObj = crypto.createPublicKey({ key, format: "jwk" });
           const pem = keyObj.export({ type: "spki", format: "pem" }) as string;

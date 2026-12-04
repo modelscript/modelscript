@@ -138,6 +138,8 @@ export function registerRequirementBinderParsers(parsers: {
 function loadWasmLanguageParserNodeSync(langDirName: "sysml2" | "modelica"): TreeSitterParser | null {
   try {
     const candidateRels = [
+      `../../../../languages/${langDirName}/dist/parser.tables.bin`,
+      `../../../../languages/${langDirName}/parser.tables.bin`,
       `../../../../languages/${langDirName}/dist/parser.wasm`,
       `../../../../languages/${langDirName}/.cache/parser.wasm`,
       `../../../../languages/${langDirName}/parser.wasm`,
@@ -156,9 +158,13 @@ function loadWasmLanguageParserNodeSync(langDirName: "sysml2" | "modelica"): Tre
           { createRequire?: (url: string) => { resolve: (id: string) => string } } | undefined;
         if (modMod && typeof modMod.createRequire === "function") {
           try {
-            wasmPath = modMod.createRequire(import.meta.url).resolve(`@modelscript/${langDirName}/parser.wasm`);
+            wasmPath = modMod.createRequire(import.meta.url).resolve(`@modelscript/${langDirName}/parser.tables.bin`);
           } catch {
-            // Fall through to monorepo-relative path probing
+            try {
+              wasmPath = modMod.createRequire(import.meta.url).resolve(`@modelscript/${langDirName}/parser.wasm`);
+            } catch {
+              // Fall through to monorepo-relative path probing
+            }
           }
         }
         const fsMod = getBuiltin("node:fs") as

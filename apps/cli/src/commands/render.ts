@@ -14,7 +14,7 @@ import type { CommandModule } from "yargs";
 import { NodeFileSystem } from "../util/filesystem.js";
 
 const require = createRequire(import.meta.url);
-const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
 
 interface RenderArgs {
   name: string;
@@ -158,7 +158,7 @@ export const Render: CommandModule<{}, RenderArgs> = {
       const { FIELD_NAMES, SYNTAX_NAMES } = await import("@modelscript/owl2/parser");
       const { buildOWL2DiagramData, lowerCstToAxioms } = await import("@modelscript/owl2");
       const { TableauReasoner } = await import("@modelscript/runtime");
-      const owl2WasmPath = require.resolve("@modelscript/owl2/parser.wasm");
+      const owl2WasmPath = require.resolve("@modelscript/owl2/parser.tables.bin");
       const { parser } = await createDslParser(owl2WasmPath, { SYNTAX_NAMES, FIELD_NAMES } as unknown as Parameters<
         typeof createDslParser
       >[1]);
@@ -199,7 +199,7 @@ export const Render: CommandModule<{}, RenderArgs> = {
       const { createWasmParser: createDslParser } = await import("@modelscript/dsl/bindings");
       const { FIELD_NAMES, SYNTAX_NAMES } = await import("@modelscript/sysml2/parser");
       const { buildSysML2DiagramData, createSysML2WorkspaceIndex } = await import("@modelscript/sysml2/factory");
-      const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+      const sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
       const { parser } = await createDslParser(sysmlWasmPath, { SYNTAX_NAMES, FIELD_NAMES } as unknown as Parameters<
         typeof createDslParser
       >[1]);

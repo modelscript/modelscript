@@ -21,7 +21,7 @@ const __dirname = dirname(__filename);
 const repoRoot = resolve(__dirname, "../../..");
 
 test("surfaces undefined variable reference in equations before flattening", async () => {
-  const wasmPath = resolve(repoRoot, "languages/modelica/dist/parser.wasm");
+  const wasmPath = resolve(repoRoot, "languages/modelica/dist/parser.tables.bin");
   const wasmBytes = readFileSync(wasmPath);
   const { parser, facade } = await createWasmParser(wasmBytes, {
     syntaxNames: modelicaSyntaxNames,

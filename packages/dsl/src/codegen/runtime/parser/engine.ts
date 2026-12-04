@@ -270,8 +270,14 @@ export let type_field_data: StaticTable = changetype<StaticTable>(0);
 /** Flag byte per node type (`1` if the node type represents a repeatable list). */
 export let type_is_list: StaticByteTable = changetype<StaticByteTable>(0);
 
+export let tablesLoadedFromBlob: bool = false;
+export function markTablesLoadedFromBlob(): void {
+  tablesLoadedFromBlob = true;
+}
+
 /** Binds all module-level `StaticTable` / `StaticU16Table` / `StaticByteTable` views to the grammar's baked memory pointers. */
 export function initStaticTables(): void {
+  if (tablesLoadedFromBlob) return;
   action_offsets = changetype<StaticTable>(_action_offsets);
   action_data = changetype<StaticU16Table>(_action_data);
   action_entry_offsets = changetype<StaticTable>(_action_entry_offsets);
@@ -314,6 +320,56 @@ export function initStaticTables(): void {
   type_fields = changetype<StaticTable>(_type_fields);
   type_field_data = changetype<StaticTable>(_type_field_data);
   type_is_list = changetype<StaticByteTable>(_type_is_list);
+}
+
+/** Binds an individual parser table section pointer decoded from an `"MSTB"` blob. */
+export function bindParserTable(sectionId: u32, ptr: usize): void {
+  t_stateExpectedCacheCap = 0;
+  switch (sectionId) {
+    case 1: action_offsets = changetype<StaticTable>(ptr); break;
+    case 2: action_data = changetype<StaticU16Table>(ptr); break;
+    case 3: action_entry_offsets = changetype<StaticTable>(ptr); break;
+    case 4: action_entry_data = changetype<StaticTable>(ptr); break;
+    case 5: action_disp_base = changetype<StaticTable>(ptr); break;
+    case 6: action_disp_check = changetype<StaticU16Table>(ptr); break;
+    case 7: action_disp_val = changetype<StaticU16Table>(ptr); break;
+    case 8: action_multi_offsets = changetype<StaticTable>(ptr); break;
+    case 9: pure_reduce_la_row = changetype<StaticU16Table>(ptr); break;
+    case 10: pure_reduce_la_bits = changetype<StaticByteTable>(ptr); break;
+    case 11: token_bracket_deltas = changetype<StaticTable>(ptr); break;
+    case 12: open_bracket_chars = changetype<StaticTable>(ptr); break;
+    case 13: close_bracket_chars = changetype<StaticTable>(ptr); break;
+    case 14: goto_offsets = changetype<StaticTable>(ptr); break;
+    case 15: goto_data = changetype<StaticTable>(ptr); break;
+    case 16: goto_disp_base = changetype<StaticTable>(ptr); break;
+    case 17: goto_disp_check = changetype<StaticU16Table>(ptr); break;
+    case 18: goto_disp_val = changetype<StaticU16Table>(ptr); break;
+    case 19: mrd_data = changetype<StaticByteTable>(ptr); break;
+    case 20: token_insert_costs = changetype<StaticByteTable>(ptr); break;
+    case 21: type_is_structural = changetype<StaticByteTable>(ptr); break;
+    case 22: token_delete_costs = changetype<StaticU16Table>(ptr); break;
+    case 23: token_is_word = changetype<StaticByteTable>(ptr); break;
+    case 24: reachability_matrix = changetype<StaticByteTable>(ptr); break;
+    case 25: precomputed_repairs_row = changetype<StaticU16Table>(ptr); break;
+    case 26: precomputed_repairs = changetype<StaticU16Table>(ptr); break;
+    case 27: precomputed_nt_repairs_row = changetype<StaticU16Table>(ptr); break;
+    case 28: precomputed_nt_repairs = changetype<StaticU16Table>(ptr); break;
+    case 29: token_string_offsets = changetype<StaticTable>(ptr); break;
+    case 30: token_string_bytes = changetype<StaticTable>(ptr); break;
+    case 31: prod_lengths = changetype<StaticByteTable>(ptr); break;
+    case 32: prod_right_offsets = changetype<StaticTable>(ptr); break;
+    case 33: prod_right_symbols = changetype<StaticU16Table>(ptr); break;
+    case 34: prod_lhs = changetype<StaticU16Table>(ptr); break;
+    case 35: prod_is_invisible = changetype<StaticByteTable>(ptr); break;
+    case 36: prod_is_list = changetype<StaticByteTable>(ptr); break;
+    case 37: prod_dynamic_prec = changetype<StaticTable>(ptr); break;
+    case 38: prod_aliases = changetype<StaticTable>(ptr); break;
+    case 39: alias_data = changetype<StaticTable>(ptr); break;
+    case 40: type_fields = changetype<StaticTable>(ptr); break;
+    case 41: type_field_data = changetype<StaticTable>(ptr); break;
+    case 42: type_is_list = changetype<StaticByteTable>(ptr); break;
+    default: break;
+  }
 }
 
 /**

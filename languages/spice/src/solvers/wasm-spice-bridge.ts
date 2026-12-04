@@ -129,6 +129,39 @@ export function getSpiceWasmExports(): SpiceSolverWasmExports | null {
   if (cachedInstance !== undefined) return cachedInstance;
 
   try {
+    const g = globalThis as Record<string, unknown>;
+    let shared = g["__msKernelCoreExports"] as Record<string, unknown> | undefined;
+    if (!shared) {
+      const here = path.dirname(fileURLToPath(import.meta.url));
+      const coreCandidates = [
+        path.resolve(here, "../../../../packages/dsl/dist/modelscript-core.wasm"),
+        path.resolve(here, "../../../../../packages/dsl/dist/modelscript-core.wasm"),
+        path.resolve(process.cwd(), "packages/dsl/dist/modelscript-core.wasm"),
+      ];
+      const coreFound = coreCandidates.find((p) => fs.existsSync(p));
+      if (coreFound) {
+        const mod = new WebAssembly.Module(fs.readFileSync(coreFound));
+        const inst = new WebAssembly.Instance(mod, {
+          env: { abort: () => {}, trace: () => {}, seed: () => 0.5 },
+          engine: { debugLog: () => {} },
+        });
+        shared = inst.exports as unknown as Record<string, unknown>;
+        g["__msKernelCoreExports"] = shared;
+      }
+    }
+    if (shared && typeof shared["spice_alloc"] === "function" && typeof shared["solve_op_wasm"] === "function") {
+      cachedInstance = {
+        memory: shared["memory"],
+        alloc: shared["spice_alloc"],
+        free: shared["spice_free"],
+        solve_op_wasm: shared["solve_op_wasm"],
+        solve_ac_wasm: shared["solve_ac_wasm"],
+        solve_tran_wasm: shared["solve_tran_wasm"],
+        rlvr_eval_spice_batch: shared["rlvr_eval_spice_batch"],
+      } as unknown as SpiceSolverWasmExports;
+      return cachedInstance;
+    }
+
     const bytes = tryLoadWasmBytesFromDisk() ?? getSpiceSolverWasmBinary();
     if (!bytes || bytes.byteLength === 0) {
       cachedInstance = null;

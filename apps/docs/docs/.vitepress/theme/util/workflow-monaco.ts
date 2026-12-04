@@ -126,8 +126,9 @@ async function loadMonaco(): Promise<typeof import("monaco-editor")> {
   }
   if (!monacoModulePromise) {
     monacoModulePromise = (async () => {
-      const modelicaWasmUrl = new URL("../../../../../../languages/modelica/dist/parser.wasm", import.meta.url).href;
-      const sysml2WasmUrl = new URL("../../../../../../languages/sysml2/dist/parser.wasm", import.meta.url).href;
+      const modelicaWasmUrl = new URL("../../../../../../languages/modelica/dist/parser.tables.bin", import.meta.url)
+        .href;
+      const sysml2WasmUrl = new URL("../../../../../../languages/sysml2/dist/parser.tables.bin", import.meta.url).href;
 
       const [workerMod, monaco] = await Promise.all([
         import("monaco-editor/editor/editor.worker?worker").catch(() => null),
@@ -1180,7 +1181,7 @@ export async function mountWorkflowMonacoPane(options: MountWorkflowMonacoOption
     fontFamily: "var(--vp-font-family-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)",
     padding: { top: 12, bottom: 12 },
     stickyScroll: { enabled: false },
-    wordWrap: "on",
+    wordWrap: "off",
     wrappingStrategy: "advanced",
     scrollbar: {
       verticalScrollbarSize: 6,

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # `@modelscript/vhdl`
 
 VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Beta** tier).

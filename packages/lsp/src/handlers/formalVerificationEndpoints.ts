@@ -12,19 +12,7 @@ import {
   type HypergraphTokenOverride,
   type RelationalHypergraphRecord,
 } from "@modelscript/runtime";
-import { simulateArena, UnifiedVerifier } from "@modelscript/simulate";
-import {
-  BoundaryTestSynthesizer,
-  ContractAlgebra,
-  DecisionTableVerifier,
-  EventTraceExplorer,
-  extractSysML2ContractHierarchy,
-  LoopInvariantAnalyzer,
-  SysML2DaeLowerer,
-  type AssumeGuaranteeContract,
-  type WhileLoopInfo,
-} from "@modelscript/sysml2";
-import { ClosedLoopCompilerEngine, runSelfHealingPipeline } from "../agent/index.js";
+import type { AssumeGuaranteeContract, WhileLoopInfo } from "@modelscript/sysml2";
 import { LspContext, resolveFeatureFlags } from "../lsp-context.js";
 import { getRequirements } from "../requirements.js";
 import { lowerPolyglotToDae } from "../services/polyglot-sim-dispatcher.js";
@@ -126,6 +114,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
           // Yield again during heavy computation
           await new Promise((resolve) => setTimeout(resolve, 5));
 
+          const { simulateArena, UnifiedVerifier } = await import("@modelscript/simulate");
           const verifyReport = await UnifiedVerifier.verify(
             { uri: params.uri, arena },
             { flowpipes: true, flowpipeHorizon: tSpan[1], flowpipeDt: dt },
@@ -312,6 +301,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         if (barrierArena) {
           const arena = barrierArena;
           try {
+            const { UnifiedVerifier } = await import("@modelscript/simulate");
             const verifyReport = await UnifiedVerifier.verify({ uri: params.uri, arena }, { barriers: true });
             const barrierStage = verifyReport.stages["barriers"];
             const barrierDetails = barrierStage?.details as
@@ -374,6 +364,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       targetGates?: (1 | 2 | 3 | 4)[] | undefined;
     }) => {
       try {
+        const { ClosedLoopCompilerEngine } = await import("../agent/index.js");
         const engine = new ClosedLoopCompilerEngine(
           context as unknown as ConstructorParameters<typeof ClosedLoopCompilerEngine>[0],
         );
@@ -399,6 +390,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       targetGates?: (1 | 2 | 3 | 4)[] | undefined;
     }) => {
       try {
+        const { runSelfHealingPipeline } = await import("../agent/index.js");
         const parser = context.parserService?.getParser(params.language ?? "sysml2");
         const result = await runSelfHealingPipeline({
           prompt: params.prompt,
@@ -432,6 +424,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
           if (!text) text = doc.getText();
         }
 
+        const { EventTraceExplorer } = await import("@modelscript/sysml2");
         const res = EventTraceExplorer.exploreText(text, {
           scope: params.scope ?? 2,
           maxTraces: params.maxTraces ?? 100,
@@ -466,6 +459,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         | undefined;
     }) => {
       try {
+        const { ContractAlgebra } = await import("@modelscript/sysml2");
         if (params.systemContract && params.componentContracts) {
           const compResult = ContractAlgebra.verifySystemComposition(params.systemContract, params.componentContracts);
           return {
@@ -505,6 +499,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       initialBounds?: Record<string, { lower: number; upper: number }> | undefined;
     }) => {
       try {
+        const { LoopInvariantAnalyzer } = await import("@modelscript/sysml2");
         const boundsMap = params.initialBounds ? new Map(Object.entries(params.initialBounds)) : undefined;
 
         const proof = LoopInvariantAnalyzer.proveInductiveInvariant(params.loop, boundsMap);
@@ -533,6 +528,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       domainBounds?: Record<string, [number, number]> | undefined;
     }) => {
       try {
+        const { DecisionTableVerifier } = await import("@modelscript/sysml2");
         const boundsMap = params.domainBounds ? new Map(Object.entries(params.domainBounds)) : undefined;
 
         if (params.branches && params.branches.length > 0) {
@@ -596,7 +592,9 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
   context.connection.onRequest(
     "modelscript/generateBoundaryTests",
     async (params: {
-      decomposition?: Parameters<typeof BoundaryTestSynthesizer.synthesizeTestSuite>[0] | undefined;
+      decomposition?:
+        | Parameters<(typeof import("@modelscript/sysml2"))["BoundaryTestSynthesizer"]["synthesizeTestSuite"]>[0]
+        | undefined;
       branches?: Parameters<typeof RegionDecomposer.decomposeBranches>[0] | undefined;
       domainBounds?: Record<string, [number, number]> | undefined;
       suiteName?: string | undefined;
@@ -604,6 +602,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       modelName?: string | undefined;
     }) => {
       try {
+        const { BoundaryTestSynthesizer } = await import("@modelscript/sysml2");
         let decomp = params.decomposition;
         if (!decomp && params.branches) {
           const boundsMap = params.domainBounds ? new Map(Object.entries(params.domainBounds)) : undefined;
@@ -660,6 +659,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
         }
 
         // 1. Lower action to linear DAE memory
+        const { BoundaryTestSynthesizer, SysML2DaeLowerer } = await import("@modelscript/sysml2");
         const lowered = await SysML2DaeLowerer.lowerAction(text);
 
         // 2. Synthesize decomposition & test suite
@@ -801,6 +801,7 @@ export function registerFormalVerificationEndpoints(context: LspContext): void {
       componentContracts?: AssumeGuaranteeContract[] | undefined;
     }) => {
       try {
+        const { ContractAlgebra, extractSysML2ContractHierarchy } = await import("@modelscript/sysml2");
         if (!params.systemContract) {
           let docText = params.sourceText;
           if (!docText && params.uri) {

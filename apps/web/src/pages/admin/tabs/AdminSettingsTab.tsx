@@ -20,6 +20,7 @@ import {
   updateAdminInstanceRule,
   type AdminInstanceRule,
 } from "../../../api";
+import { useCapabilities } from "../../../CapabilitiesContext";
 import BrandMark from "../../../components/BrandLogo";
 import { notifyInstanceBrandingUpdated } from "../../../InstanceBrandingContext";
 import {
@@ -63,6 +64,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   onRevokeInvite,
   loading,
 }) => {
+  const { edition } = useCapabilities();
   const [instanceName, setInstanceName] = useState(settings?.instanceName || "ModelScript Network");
   const [instanceBadge, setInstanceBadge] = useState(settings?.instanceBadge ?? "");
   const [instanceTagline, setInstanceTagline] = useState(
@@ -1381,7 +1383,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               Customize <a href="/terms">/terms</a>, <a href="/privacy">/privacy</a>, and{" "}
               <a href="/cookies">/cookies</a>. Supports dynamic variables: <code>{"{{instanceName}}"}</code>,{" "}
               <code>{"{{contactEmail}}"}</code>, <code>{"{{domain}}"}</code>, <code>{"{{jurisdiction}}"}</code>,{" "}
-              <code>{"{{effectiveDate}}"}</code>, <code>{"{{registrationMode}}"}</code>,{" "}
+              <code>{"{{effectiveDate}}"}</code>, <code>{"{{edition}}"}</code>, <code>{"{{registrationMode}}"}</code>,{" "}
               <code>{"{{federationMode}}"}</code>, <code>{"{{ingressMode}}"}</code>, and{" "}
               <code>{"{{remoteRetentionDays}}"}</code>.
             </span>
@@ -1428,7 +1430,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                 <ActionButton
                   $variant="secondary"
                   type="button"
-                  onClick={() => setCustomTermsMarkdown(getDefaultTermsTemplate())}
+                  onClick={() => setCustomTermsMarkdown(getDefaultTermsTemplate(edition))}
                   style={{ padding: "3px 8px", fontSize: "11px" }}
                   data-testid="populate-default-terms-btn"
                 >
@@ -1461,7 +1463,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                 <ActionButton
                   $variant="secondary"
                   type="button"
-                  onClick={() => setCustomPrivacyMarkdown(getDefaultPrivacyTemplate())}
+                  onClick={() => setCustomPrivacyMarkdown(getDefaultPrivacyTemplate(edition))}
                   style={{ padding: "3px 8px", fontSize: "11px" }}
                   data-testid="populate-default-privacy-btn"
                 >
@@ -1494,7 +1496,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                 <ActionButton
                   $variant="secondary"
                   type="button"
-                  onClick={() => setCustomCookiesMarkdown(getDefaultCookiesTemplate())}
+                  onClick={() => setCustomCookiesMarkdown(getDefaultCookiesTemplate(edition))}
                   style={{ padding: "3px 8px", fontSize: "11px" }}
                   data-testid="populate-default-cookies-btn"
                 >
@@ -1541,10 +1543,10 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
             <LegalMarkdownRenderer
               markdown={interpolateLegalMarkdown(
                 legalPreviewDoc === "terms"
-                  ? customTermsMarkdown || getDefaultTermsTemplate()
+                  ? customTermsMarkdown || getDefaultTermsTemplate(edition)
                   : legalPreviewDoc === "privacy"
-                    ? customPrivacyMarkdown || getDefaultPrivacyTemplate()
-                    : customCookiesMarkdown || getDefaultCookiesTemplate(),
+                    ? customPrivacyMarkdown || getDefaultPrivacyTemplate(edition)
+                    : customCookiesMarkdown || getDefaultCookiesTemplate(edition),
                 {
                   instanceName,
                   contactEmail,
@@ -1557,6 +1559,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                   remoteContentRetentionDays: settings?.remoteContentRetentionDays ?? 90,
                   remoteMediaCacheRetentionDays: settings?.remoteMediaCacheRetentionDays ?? 30,
                 },
+                edition,
               )}
             />
           </Box>

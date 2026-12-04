@@ -166,6 +166,8 @@ export interface SafetyCheckStageResult {
   details?: Record<string, unknown> | undefined;
 }
 
+export type SupervisorySignatureAlgorithm = "ed25519" | "ml-dsa-44" | "ml-dsa-65" | "ml-dsa-87";
+
 export interface SupervisoryCommandToken {
   tokenId: string;
   commandId: string;
@@ -179,7 +181,7 @@ export interface SupervisoryCommandToken {
   coSignerOperatorId?: string | undefined;
   issuedAtMs: number;
   expiresAtMs: number;
-  signatureAlgorithm: "ed25519";
+  signatureAlgorithm: SupervisorySignatureAlgorithm;
   signatureHex: string;
   publicKeyPem: string;
 }

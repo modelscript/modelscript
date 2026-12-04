@@ -156,7 +156,7 @@ test("End-to-end PSS/E-in-Modelica Editor workflow: drag-drop (empty & existing 
 
   registerBuiltinLanguagePlugins({ workspaceManager, parserService, connection });
 
-  const wasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+  const wasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
   const { parser, facade } = await createWasmParser(wasmPath, {
     syntaxNames: modelicaSyntaxNames,
     fieldNames: modelicaFieldNames,

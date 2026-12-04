@@ -163,16 +163,16 @@ export function ensureDiagramStyles(): void {
 
     @keyframes diagram-anchor-pulse {
       0% {
-        box-shadow: 0 0 0 0 rgba(6, 182, 212, 0.7);
-        filter: drop-shadow(0 0 8px rgba(6, 182, 212, 0.8));
+        box-shadow: 0 0 0 0 var(--ms-focus-ring);
+        filter: drop-shadow(0 0 8px var(--ms-brand));
       }
       70% {
-        box-shadow: 0 0 0 16px rgba(6, 182, 212, 0);
-        filter: drop-shadow(0 0 16px rgba(6, 182, 212, 0.4));
+        box-shadow: 0 0 0 16px transparent;
+        filter: drop-shadow(0 0 16px var(--ms-focus-ring));
       }
       100% {
-        box-shadow: 0 0 0 0 rgba(6, 182, 212, 0);
-        filter: drop-shadow(0 0 4px rgba(6, 182, 212, 0.6));
+        box-shadow: 0 0 0 0 transparent;
+        filter: drop-shadow(0 0 4px var(--ms-brand));
       }
     }
 
@@ -567,7 +567,7 @@ export function ensureDiagramStyles(): void {
     /* Visible focus ring for keyboard navigation */
     .ms-graph:focus-visible,
     #container:focus-visible {
-      outline: 2px solid var(--ms-accent, #38bdf8);
+      outline: 2px solid var(--ms-brand);
       outline-offset: -2px;
     }
 

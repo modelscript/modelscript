@@ -62,13 +62,33 @@ import { createRequire } from "node:module";
 let moParser: any = null;
 let sysmlParser: any = null;
 
+function resolveArtifact(req: NodeRequire | null, specs: string[]): string | null {
+  if (!req?.resolve) return null;
+  for (const spec of specs) {
+    try {
+      return req.resolve(spec);
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
 try {
   if (typeof import.meta !== "undefined" && import.meta.url) {
     const req = typeof createRequire === "function" ? createRequire(import.meta.url) : null;
-    const modelicaWasm = req?.resolve ? req.resolve("@modelscript/modelica/parser.wasm") : null;
-    const sysmlWasm = req?.resolve ? req.resolve("@modelscript/sysml2/parser.wasm") : null;
-    if (modelicaWasm && sysmlWasm) {
+    const modelicaWasm = resolveArtifact(req, [
+      "@modelscript/modelica/parser.tables.bin",
+      "@modelscript/modelica/parser.wasm",
+    ]);
+    const sysmlWasm = resolveArtifact(req, [
+      "@modelscript/sysml2/parser.tables.bin",
+      "@modelscript/sysml2/parser.wasm",
+    ]);
+    if (modelicaWasm) {
       moParser = createWasmParserSync(modelicaWasm, { syntaxNames: moSyntax })?.parser;
+    }
+    if (sysmlWasm) {
       sysmlParser = createWasmParserSync(sysmlWasm, { syntaxNames: sysmlSyntax })?.parser;
     }
   }

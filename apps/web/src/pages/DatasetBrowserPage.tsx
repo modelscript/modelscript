@@ -236,7 +236,7 @@ const Input = styled.input`
   font-size: 12px;
   outline: none;
   &:focus {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
   }
 `;
 
@@ -249,7 +249,7 @@ const Select = styled.select`
   font-size: 12px;
   outline: none;
   &:focus {
-    border-color: var(--ms-brand);
+    border-color: var(--ms-focus-border);
   }
 `;
 

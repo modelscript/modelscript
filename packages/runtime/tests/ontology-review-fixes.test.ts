@@ -200,4 +200,42 @@ describe("Ontology, Reasoner & Triple Store Review Fixes", () => {
     );
     void hashIri64;
   });
+
+  it("clears materialized SameIndividual unifications when retracting conflicting functional assertion", () => {
+    const reasoner = new WasmOntologyReasoner();
+    reasoner.loadOntology([
+      { type: "FunctionalObjectProperty", propertyIri: ":poweredByBus" },
+      { type: "DifferentIndividuals", individualIris: [":Bus_28V_A", ":Bus_28V_B"] },
+      {
+        type: "ObjectPropertyAssertion",
+        propertyIri: ":poweredByBus",
+        subjectIri: ":FCC_Primary",
+        objectIri: ":Bus_28V_A",
+      },
+    ]);
+    reasoner.classify();
+    assert.equal(reasoner.checkConsistency().isConsistent, true, "Initial ontology should be consistent");
+
+    const conflictingAssertion = {
+      type: "ObjectPropertyAssertion" as const,
+      propertyIri: ":poweredByBus",
+      subjectIri: ":FCC_Primary",
+      objectIri: ":Bus_28V_B",
+    };
+    reasoner.applyDelta({ assertions: [conflictingAssertion], retractions: [] });
+    reasoner.classify();
+    assert.equal(
+      reasoner.checkConsistency().isConsistent,
+      false,
+      "Functional property clash should make ontology inconsistent",
+    );
+
+    reasoner.applyDelta({ assertions: [], retractions: [conflictingAssertion] });
+    reasoner.classify();
+    assert.equal(
+      reasoner.checkConsistency().isConsistent,
+      true,
+      "Retracting conflicting assertion should clear stale SameIndividual unification and restore consistency",
+    );
+  });
 });

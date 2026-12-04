@@ -126,7 +126,9 @@ function createMockReadbackWebGpuDevice(simulatedLoss = 1.375): {
 }
 
 async function testGpuQloraVramEngine(): Promise<void> {
-  const wasmUrl = new URL("../build/release.wasm", import.meta.url);
+  const coreWasmUrl = new URL("../../dsl/dist/modelscript-core.wasm", import.meta.url);
+  const fallbackWasmUrl = new URL("../build/release.wasm", import.meta.url);
+  const wasmUrl = fs.existsSync(fileURLToPath(coreWasmUrl)) ? coreWasmUrl : fallbackWasmUrl;
   const wasmPath = fileURLToPath(wasmUrl);
   if (!fs.existsSync(wasmPath)) {
     console.log(`[SKIP] GPU QLoRA VRAM tests skipped (${wasmPath} not built yet).`);

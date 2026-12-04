@@ -2031,7 +2031,7 @@ export const PrivacyTab: React.FC<PrivacyTabProps> = ({ subView = "privacy", onN
               Full Legal Documentation
             </Text>
             <DetailSubtitle style={{ fontSize: "13px" }}>
-              Read our full terms and transparent data retention policy in the repository's PRIVACY.md.
+              Review this instance&rsquo;s full Privacy Policy and data handling disclosures.
             </DetailSubtitle>
           </Box>
           <a

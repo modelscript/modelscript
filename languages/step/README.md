@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/step
 
 **Maturity:** Beta · **Extensions:** `.step`, `.stp`, `.p21` · **Docs:** [modelscript.org/languages/step](https://modelscript.org/languages/step)

@@ -110,7 +110,7 @@ export const Diff: CommandModule<{}, DiffArgs> = {
     let newDb: QueryEngine;
 
     if (isModelica) {
-      const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.wasm");
+      const modelicaWasmPath = require.resolve("@modelscript/modelica/parser.tables.bin");
       const res = await createWasmParser(modelicaWasmPath);
       const parser = res.parser;
 
@@ -141,9 +141,9 @@ export const Diff: CommandModule<{}, DiffArgs> = {
     } else if (isSysml) {
       let sysmlWasmPath: string;
       try {
-        sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.wasm");
+        sysmlWasmPath = require.resolve("@modelscript/sysml2/parser.tables.bin");
       } catch {
-        sysmlWasmPath = path.resolve(import.meta.dirname, "../../../../languages/sysml2/dist/parser.wasm");
+        sysmlWasmPath = path.resolve(import.meta.dirname, "../../../../languages/sysml2/dist/parser.tables.bin");
       }
       const { createWasmParser: createSysmlParser } = await import("@modelscript/dsl/bindings");
       const res = await createSysmlParser(sysmlWasmPath);

@@ -1,6 +1,3 @@
-<div align="center"><b>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</b></div>
-<div align="center">In the name of Allah, the Compassionate, the Merciful</div>
-
 # @modelscript/genbank
 
 **Maturity:** Alpha · **Extensions:** `.gb`, `.gbk`, `.fasta`, `.fa` · **Docs:** [modelscript.org/languages/genbank](https://modelscript.org/languages/genbank)

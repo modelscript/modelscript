@@ -281,7 +281,9 @@ export function emitPscadComponentNodes(opts: {
           x: cmp.position.x + (lx * cos - ly * sin),
           y: cmp.position.y + (lx * sin + ly * cos),
         };
-        portAnchorMap.set(portId, { cell: cmp.id, port: portId, world: worldPos });
+        if (!portAnchorMap.has(portId)) {
+          portAnchorMap.set(portId, { cell: cmp.id, port: portId, world: worldPos });
+        }
 
         const isSignalPort =
           p.kind === "signal" || p.name === "in" || p.name === "out" || p.name === "in1" || p.name === "in2";
