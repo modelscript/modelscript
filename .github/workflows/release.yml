@@ -205,7 +205,7 @@ jobs:
 
       - name: Create or Update GitHub Release
         if: inputs.dry_run != true
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: v${{ steps.version.outputs.version }}
           name: v${{ steps.version.outputs.version }}
@@ -542,7 +542,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Scan ghcr.io/modelscript/${{ matrix.image }}:${{ needs.verify-and-version.outputs.version }}
-        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ghcr.io/modelscript/${{ matrix.image }}:${{ needs.verify-and-version.outputs.version }}
           format: table
@@ -596,7 +596,7 @@ jobs:
           ref: v${{ needs.verify-and-version.outputs.version }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
 
@@ -714,7 +714,7 @@ jobs:
           cat SHA256SUMS.txt
 
       - name: Attach Full Offline VSIXs, HPC Binaries & SBOM to GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: v${{ needs.verify-and-version.outputs.version }}
           files: |

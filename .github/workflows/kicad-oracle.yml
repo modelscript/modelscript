@@ -52,7 +52,7 @@ jobs:
 
       - name: Upload KiCad Oracle Parity Report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: kicad-oracle-parity-report
           path: kicad-oracle-artifacts/kicad-oracle-report.json
