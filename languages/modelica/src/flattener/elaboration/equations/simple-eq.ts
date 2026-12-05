@@ -35,6 +35,7 @@ import {
   matrixPower,
 } from "../../expressions/index.js";
 import { getElementDiagRange } from "../../support/range-utils.js";
+import { getNamedArrayShape } from "../../support/state.js";
 import { formatPlusOperatorSpacing, sharedAnnotationEvaluator } from "./cst-helpers.js";
 import type {
   DiffusionAnnotationVal,
@@ -471,11 +472,30 @@ export function lowerSimpleEquation(
             const unexpandedLhs = flattener.lowerExpr(expressions[0], dae, prefix, substitutions, false, true);
             lhsElems.push(unexpandedLhs >= 0 ? unexpandedLhs : lhsExprId);
           }
+          let modifiedLhsTuple = false;
+          if (!dae.extensionMetadata?.["isOldFrontend"] && flattener.options?.omcCompatibility) {
+            for (let i = 0; i < lhsElems.length; i++) {
+              const eId = lhsElems[i]!;
+              if (dae.getExprKind(eId) === ExprKind.Name) {
+                const nm = dae.interner.resolve(dae.getExprData1(eId));
+                if (nm) {
+                  const shape = getNamedArrayShape(dae, nm);
+                  if (shape && shape.length > 0 && shape.some((d) => d === 0)) {
+                    lhsElems[i] = dae.addExpression(ExprKind.Name, dae.interner.intern("_"));
+                    modifiedLhsTuple = true;
+                  }
+                }
+              }
+            }
+          }
           if (lhsElems.length < outCount) {
             const wildId = dae.addExpression(ExprKind.Name, dae.interner.intern("_"));
             while (lhsElems.length < outCount) {
               lhsElems.push(wildId);
             }
+            modifiedLhsTuple = true;
+          }
+          if (modifiedLhsTuple) {
             lhsExprId = dae.addTupleExpr(lhsElems);
           }
         }

@@ -211,7 +211,7 @@ export function buildOAuthAuthorizeUrl(
 
 const PKCE_TTL_MS = 10 * 60 * 1000;
 const MAX_PKCE_ENTRIES = 5000;
-const pkceVerifiers = new Map<string, { verifier: string; expiresAt: number }>();
+const pkceVerifiers = new Map<string, { verifier: string; expiresAt: number; replicatedToRedis?: boolean }>();
 
 /**
  * Generates a PKCE S256 verifier/challenge pair and stores the verifier keyed by a random ID.
@@ -234,8 +234,52 @@ export function issuePkceChallenge(): { pkceId: string; codeChallenge: string; c
   const pkceId = crypto.randomBytes(16).toString("base64url");
   const codeVerifier = crypto.randomBytes(32).toString("base64url");
   const codeChallenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
-  pkceVerifiers.set(pkceId, { verifier: codeVerifier, expiresAt: now + PKCE_TTL_MS });
+  const entry: { verifier: string; expiresAt: number; replicatedToRedis?: boolean } = {
+    verifier: codeVerifier,
+    expiresAt: now + PKCE_TTL_MS,
+  };
+  pkceVerifiers.set(pkceId, entry);
+  const client = getSharedRedisClient();
+  if (client) {
+    void client
+      .sendCommand([
+        "SET",
+        `auth:pkce:${pkceId}`,
+        JSON.stringify({ verifier: entry.verifier, expiresAt: entry.expiresAt }),
+        "PX",
+        String(PKCE_TTL_MS),
+      ])
+      .then(() => {
+        entry.replicatedToRedis = true;
+      })
+      .catch(() => {
+        // Fallback to local process Map if Redis is unavailable
+      });
+  }
   return { pkceId, codeChallenge, codeVerifier };
+}
+
+export async function issuePkceChallengeAsync(
+  redisClient?: MinimalRedisClient,
+): Promise<{ pkceId: string; codeChallenge: string; codeVerifier: string }> {
+  const challenge = issuePkceChallenge();
+  const entry = pkceVerifiers.get(challenge.pkceId);
+  const client = redisClient ?? getSharedRedisClient();
+  if (client && entry) {
+    try {
+      await client.sendCommand([
+        "SET",
+        `auth:pkce:${challenge.pkceId}`,
+        JSON.stringify({ verifier: entry.verifier, expiresAt: entry.expiresAt }),
+        "PX",
+        String(PKCE_TTL_MS),
+      ]);
+      entry.replicatedToRedis = true;
+    } catch {
+      // Graceful fallback to local process Map if Redis is unavailable
+    }
+  }
+  return challenge;
 }
 
 export function consumePkceVerifier(pkceId: string | undefined): string | undefined {
@@ -246,6 +290,42 @@ export function consumePkceVerifier(pkceId: string | undefined): string | undefi
     return undefined;
   }
   return entry.verifier;
+}
+
+export async function consumePkceVerifierAsync(
+  pkceId: string | undefined,
+  redisClient?: MinimalRedisClient,
+): Promise<string | undefined> {
+  if (!pkceId) return undefined;
+  const localEntry = pkceVerifiers.get(pkceId);
+  pkceVerifiers.delete(pkceId);
+  const client = redisClient ?? getSharedRedisClient();
+  if (client) {
+    try {
+      const raw = await client.sendCommand(["EVAL", OAUTH_EXCHANGE_CONSUME_LUA, "1", `auth:pkce:${pkceId}`]);
+      if (typeof raw === "string" && raw.length > 0) {
+        const parsed = JSON.parse(raw) as { verifier?: unknown; expiresAt?: unknown };
+        if (
+          parsed &&
+          typeof parsed.verifier === "string" &&
+          typeof parsed.expiresAt === "number" &&
+          parsed.expiresAt > Date.now()
+        ) {
+          return parsed.verifier;
+        }
+        return undefined;
+      }
+      if (localEntry?.replicatedToRedis) {
+        return undefined;
+      }
+    } catch {
+      // Fall back to local entry if Redis is unreachable
+    }
+  }
+  if (!localEntry || localEntry.expiresAt <= Date.now()) {
+    return undefined;
+  }
+  return localEntry.verifier;
 }
 
 export function extractSessionCookieToken(req: Request): string {

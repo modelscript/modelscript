@@ -26,15 +26,15 @@ ModelScript provides an end-to-end digital hardware design, formal verification,
 
 Rather than bundling gigabytes of foundry Liberty, LEF, and GDSII files into Git or npm, ModelScript splits each PDK into a lightweight manifest and cell-mapping package that lazily streams required cell byte ranges (`.mslef`, `.mslib`, `.msgds`) via HTTP `Range` requests (honoring `MSX_PDK_MIRROR_URL`):
 
-| Package                       | Path                      | Foundry / Process                   |
-| :---------------------------- | :------------------------ | :---------------------------------- |
-| `@modelscript/pdk-sky130`     | `packages/pdk-sky130`     | SkyWater SKY130A (130 nm CMOS)      |
-| `@modelscript/pdk-gf180mcu`   | `packages/pdk-gf180mcu`   | GlobalFoundries GF180MCU D (180 nm) |
-| `@modelscript/pdk-ihp-sg13g2` | `packages/pdk-ihp-sg13g2` | IHP SG13G2 BiCMOS (130 nm)          |
+| Subpath / Package             | Path           | Foundry / Process                   |
+| :---------------------------- | :------------- | :---------------------------------- |
+| `@modelscript/pdk/sky130`     | `packages/pdk` | SkyWater SKY130A (130 nm CMOS)      |
+| `@modelscript/pdk/gf180mcu`   | `packages/pdk` | GlobalFoundries GF180MCU D (180 nm) |
+| `@modelscript/pdk/ihp-sg13g2` | `packages/pdk` | IHP SG13G2 BiCMOS (130 nm)          |
 
 ```ts
 import { runRtlToGdsiiTapeoutWithPdk } from "@modelscript/eda/pdk";
-import { createSky130PdkProvider } from "@modelscript/pdk-sky130";
+import { createSky130PdkProvider } from "@modelscript/pdk/sky130";
 
 const provider = createSky130PdkProvider();
 const result = await runRtlToGdsiiTapeoutWithPdk(verilogSource, provider, {

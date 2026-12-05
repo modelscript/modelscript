@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { STLFormula } from "@modelscript/runtime";
+import { STLFormula } from "@modelscript/formal";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { RequirementFalsifier } from "../src/falsification-engine.js";

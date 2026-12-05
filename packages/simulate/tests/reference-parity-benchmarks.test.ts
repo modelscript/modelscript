@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { dinicMaxFlow, featherstonePlanarRnea, fft, lintMacromodelPassivity } from "@modelscript/runtime";
+import { lintMacromodelPassivity } from "@modelscript/formal";
+import { dinicMaxFlow, fft } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
@@ -20,6 +21,7 @@ import {
   WebGPUSimpFilterRunner,
   welchPsd,
 } from "../src/index.js";
+import { featherstonePlanarRnea } from "../src/solvers/multibody_featherstone.js";
 
 describe("Reference-Parity Verification, WebGPU Host Runners, IDE Viz Adapters & LSP Diagnostics", () => {
   it("satisfies Parseval's Theorem on FFT and -3 dB cutoff on 4th-order Butterworth (SciPy parity)", () => {

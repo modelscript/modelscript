@@ -12,7 +12,6 @@
  * (`gold`, `nearMiss`, `hack`, `feedback-disconnect-mutant`).
  */
 
-import { solvePowerFlow } from "@modelscript/psse";
 import {
   type LanguageAntiHackCheck,
   type LanguageRlvrAdapter,
@@ -23,7 +22,8 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { solvePowerFlow } from "@modelscript/psse";
 import { lowerPowerFactoryToDae } from "../dae/powerfactory-to-dae.js";
 import { parseDsl } from "../dsl/dsl-parser.js";
 import { transpileDslToModelica } from "../dsl/dsl-transpiler.js";

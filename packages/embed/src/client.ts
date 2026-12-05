@@ -12,6 +12,7 @@ import type {
 } from "./protocol.js";
 
 export const DEFAULT_EMBED_ORIGIN = "https://modelscript.net";
+export const DEFAULT_IFRAME_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-downloads";
 export const DEFAULT_READY_TIMEOUT_MS = 15000;
 export const DEFAULT_SIMULATE_TIMEOUT_MS = 30000;
 export const MIN_AUTO_RESIZE_HEIGHT = 200;
@@ -126,7 +127,6 @@ export class ModelScriptEmbed {
       ...(options.isMultiFile !== undefined ? { isMultiFile: options.isMultiFile } : {}),
       ...(options.artifactId ? { artifactId: options.artifactId } : {}),
       ...(options.snippetId ? { snippetId: options.snippetId } : {}),
-      ...(options.embedToken ? { embedToken: options.embedToken } : {}),
     };
 
     let browserOrigin = "";
@@ -165,6 +165,15 @@ export class ModelScriptEmbed {
       this.targetOrigin = parsed.origin;
     }
 
+    const appendEmbedTokenToHash = (rawHash: string, tokenVal: string | undefined): string => {
+      const cleaned = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
+      const parts = cleaned ? cleaned.split("&").filter((p) => p && !p.startsWith("embed_token=")) : [];
+      if (tokenVal) {
+        parts.push(`embed_token=${encodeURIComponent(tokenVal)}`);
+      }
+      return parts.length > 0 ? `#${parts.join("&")}` : "";
+    };
+
     let iframeSrc = "";
     const trimmedSrc = options.src?.trim();
     if (trimmedSrc) {
@@ -175,18 +184,23 @@ export class ModelScriptEmbed {
         const [beforeHash, hashSuffix] = trimmedSrc.split("#");
         const [pathOnly, rawQs] = (beforeHash ?? "").split("?");
         const sp = new URLSearchParams(rawQs ?? "");
+        const srcQueryToken = sp.get("embed_token") ?? undefined;
+        sp.delete("embed_token");
         if (options.theme && !sp.has("theme")) sp.set("theme", options.theme);
         if (options.controls && !sp.has("controls")) sp.set("controls", options.controls);
         if (options.readOnly && !sp.has("readOnly")) sp.set("readOnly", "1");
         if (options.autoResize && !sp.has("autoResize")) sp.set("autoResize", "1");
         const qsStr = sp.toString();
-        iframeSrc = `${pathOnly}${qsStr ? `?${qsStr}` : ""}${hashSuffix !== undefined ? `#${hashSuffix}` : ""}`;
+        const nextHash = appendEmbedTokenToHash(hashSuffix ?? "", options.embedToken ?? srcQueryToken);
+        iframeSrc = `${pathOnly}${qsStr ? `?${qsStr}` : ""}${nextHash}`;
         this.targetOrigin = "";
       } else {
         const parsedSrc = browserOrigin ? new URL(trimmedSrc, browserOrigin) : new URL(trimmedSrc);
         if (parsedSrc.protocol !== "http:" && parsedSrc.protocol !== "https:") {
           throw new Error(`Invalid embed src protocol: ${parsedSrc.protocol}`);
         }
+        const srcQueryToken = parsedSrc.searchParams.get("embed_token") ?? undefined;
+        parsedSrc.searchParams.delete("embed_token");
         if (options.theme && !parsedSrc.searchParams.has("theme")) parsedSrc.searchParams.set("theme", options.theme);
         if (options.controls && !parsedSrc.searchParams.has("controls")) {
           parsedSrc.searchParams.set("controls", options.controls);
@@ -198,6 +212,10 @@ export class ModelScriptEmbed {
         if (browserOrigin && !parsedSrc.searchParams.has("parentOrigin")) {
           parsedSrc.searchParams.set("parentOrigin", browserOrigin);
         }
+        const resolvedToken = options.embedToken ?? srcQueryToken;
+        if (resolvedToken || parsedSrc.hash.includes("embed_token=")) {
+          parsedSrc.hash = appendEmbedTokenToHash(parsedSrc.hash, resolvedToken);
+        }
         this.targetOrigin = parsedSrc.origin;
         iframeSrc = parsedSrc.toString();
       }
@@ -205,7 +223,6 @@ export class ModelScriptEmbed {
       const queryParams = new URLSearchParams();
       if (options.snippetId) queryParams.set("modelscript", options.snippetId);
       if (options.artifactId) queryParams.set("fromArtifact", String(options.artifactId));
-      if (options.embedToken) queryParams.set("embed_token", options.embedToken);
       if (options.theme) queryParams.set("theme", options.theme);
       if (options.controls) queryParams.set("controls", options.controls);
       if (options.readOnly) queryParams.set("readOnly", "1");
@@ -214,7 +231,10 @@ export class ModelScriptEmbed {
       const qs = queryParams.toString();
 
       const token = options.snippetId && !options.code ? "" : compressEmbedPayload(payload);
-      const hashPart = token ? `#m=${token}` : "";
+      const hashSegments: string[] = [];
+      if (token) hashSegments.push(`m=${token}`);
+      if (options.embedToken) hashSegments.push(`embed_token=${encodeURIComponent(options.embedToken)}`);
+      const hashPart = hashSegments.length > 0 ? `#${hashSegments.join("&")}` : "";
       iframeSrc = `${origin}/embed/editor${qs ? `?${qs}` : ""}${hashPart}`;
     }
 
@@ -225,10 +245,8 @@ export class ModelScriptEmbed {
     this.iframe.style.height = options.height ?? "100%";
     this.iframe.style.border = "none";
     this.iframe.setAttribute("loading", "lazy");
-    this.iframe.setAttribute("allow", "clipboard-read; clipboard-write; xr-spatial-tracking; fullscreen");
-    if (options.sandbox !== undefined) {
-      this.iframe.setAttribute("sandbox", options.sandbox);
-    }
+    this.iframe.setAttribute("allow", "clipboard-write; xr-spatial-tracking; fullscreen");
+    this.iframe.setAttribute("sandbox", options.sandbox ?? DEFAULT_IFRAME_SANDBOX);
 
     this.messageHandler = (ev: MessageEvent) => {
       if (this.isDestroyed || !ev.data || typeof ev.data !== "object") return;

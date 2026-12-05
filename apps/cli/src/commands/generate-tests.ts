@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { RegionDecomposer } from "@modelscript/runtime";
+import { RegionDecomposer } from "@modelscript/formal";
 import { BoundaryTestSynthesizer, extractActivityGraphFromText, parseGuardConstraints } from "@modelscript/sysml2";
 import fs from "node:fs";
 import type { CommandModule } from "yargs";

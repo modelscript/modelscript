@@ -2319,6 +2319,9 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
               }
             }
           }
+          if (!shouldScalarizeOrExpand) {
+            return dae.addCallExpr(redFn, [arrArg]);
+          }
           if (dae.hasArrayElements(vName)) {
             const elemIndices = dae.getArrayElementIndices(vName);
             const isEnumOrBoolArray =

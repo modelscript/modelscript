@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { DesignRules, Point2D } from "@modelscript/cad/ecad";
+import type { DesignRules, Point2D } from "@modelscript/eda/ecad";
 import type { BoardViaAnalysisEntry, KiCadBoard, KiCadStackupLayer, Via3dGeometry } from "@modelscript/kicad";
 import fs from "node:fs";
 import path from "node:path";
@@ -366,7 +366,7 @@ export const KiCadToIpc2581Command: CommandModule<{}, KiCadConvertArgs> = {
     }) as unknown as Argv<KiCadConvertArgs>,
   handler: async (args) => {
     const { parseKiCadBoard, kicadBoardToPcbLayout } = await import("@modelscript/kicad");
-    const { compileToIPC2581 } = await import("@modelscript/cad/ecad");
+    const { compileToIPC2581 } = await import("@modelscript/eda/ecad");
     const { filePath, content } = readRequiredFile(args.file);
     const layout = kicadBoardToPcbLayout(parseKiCadBoard(content));
     const xml = compileToIPC2581(layout, { assemblyName: path.basename(filePath, path.extname(filePath)) });
@@ -393,7 +393,7 @@ export const KiCadFromIpc2581Command: CommandModule<{}, KiCadConvertArgs> = {
       }) as unknown as Argv<KiCadConvertArgs>,
   handler: async (args) => {
     const { exportToKiCadPcb } = await import("@modelscript/kicad");
-    const { parseIPC2581 } = await import("@modelscript/cad/ecad");
+    const { parseIPC2581 } = await import("@modelscript/eda/ecad");
     const { content } = readRequiredFile(args.file);
     const parsed = parseIPC2581(content);
     const pcbText = exportToKiCadPcb(parsed.layout);
@@ -492,7 +492,7 @@ export const KiCadDrcCommand: CommandModule<{}, KiCadDrcArgs> = {
       resolveKiCadDruPairwiseClearance,
       checkKiCadDiffPairSkew,
     } = await import("@modelscript/kicad");
-    const { DEFAULT_DESIGN_RULES, pairwiseNetKey, parseIPC2581, runDRC } = await import("@modelscript/cad/ecad");
+    const { DEFAULT_DESIGN_RULES, pairwiseNetKey, parseIPC2581, runDRC } = await import("@modelscript/eda/ecad");
     const { filePath, content } = readRequiredFile(args.file);
     const isXml = content.trimStart().startsWith("<");
     const parsedBoard = isXml ? null : parseKiCadBoard(content);
@@ -776,7 +776,7 @@ export const KiCadToIdxCommand: CommandModule<{}, KiCadConvertArgs> = {
     }) as unknown as Argv<KiCadConvertArgs>,
   handler: async (args) => {
     const { parseKiCadBoard, kicadBoardToPcbLayout } = await import("@modelscript/kicad");
-    const { exportToIdx } = await import("@modelscript/cad/ecad");
+    const { exportToIdx } = await import("@modelscript/eda/ecad");
     const { filePath, content } = readRequiredFile(args.file);
     const layout = kicadBoardToPcbLayout(parseKiCadBoard(content));
     const xml = exportToIdx(layout, { designName: path.basename(filePath, path.extname(filePath)) });
@@ -801,7 +801,7 @@ export const KiCadToSpecctraCommand: CommandModule<{}, KiCadConvertArgs> = {
     }) as unknown as Argv<KiCadConvertArgs>,
   handler: async (args) => {
     const { parseKiCadBoard, kicadBoardToPcbLayout } = await import("@modelscript/kicad");
-    const { exportToSpecctraDsn } = await import("@modelscript/cad/ecad");
+    const { exportToSpecctraDsn } = await import("@modelscript/eda/ecad");
     const { filePath, content } = readRequiredFile(args.file);
     const layout = kicadBoardToPcbLayout(parseKiCadBoard(content));
     const dsn = exportToSpecctraDsn(layout, { designName: path.basename(filePath, path.extname(filePath)) });
@@ -932,7 +932,7 @@ export const KiCadGerberCommand: CommandModule<{}, KiCadGerberArgs> = {
       }) as unknown as Argv<KiCadGerberArgs>,
   handler: async (args) => {
     const { parseKiCadBoard, kicadBoardToPcbLayout } = await import("@modelscript/kicad");
-    const { generateManufacturingFiles } = await import("@modelscript/cad/ecad");
+    const { generateManufacturingFiles } = await import("@modelscript/eda/ecad");
     const { content } = readRequiredFile(args.file);
     const layout = kicadBoardToPcbLayout(parseKiCadBoard(content));
     const files = generateManufacturingFiles(layout);
@@ -2038,7 +2038,7 @@ export const KiCadPanelizeCommand: CommandModule<{}, KiCadPanelizeArgs> = {
       }) as unknown as Argv<KiCadPanelizeArgs>,
   handler: async (args) => {
     const [{ generateManufacturingFiles, panelizePcbLayout }, { kicadBoardToPcbLayout }, { parseKiCadBoard }] =
-      await Promise.all([import("@modelscript/cad/ecad"), import("@modelscript/kicad"), import("@modelscript/kicad")]);
+      await Promise.all([import("@modelscript/eda/ecad"), import("@modelscript/kicad"), import("@modelscript/kicad")]);
     const { content } = readRequiredFile(args.file);
     const board = parseKiCadBoard(content);
     const baseLayout = kicadBoardToPcbLayout(board);

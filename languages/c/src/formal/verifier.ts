@@ -14,8 +14,6 @@
 
 import {
   AiCegarRefiner,
-  checkIntegerOverflow,
-  checkShiftUB,
   clonePtrValue,
   CongruenceDomain,
   CongruenceEnv,
@@ -26,12 +24,10 @@ import {
   FloatErrorValue,
   FunctionSummaryRegistry,
   GenericCFG,
-  INTEGER_TYPE_SPECS,
   isDefiniteNullPtr,
   joinPtrValues,
   MemoryStoreDomain,
   MemoryStoreState,
-  NumericalInterval,
   ptrNull,
   ptrTo,
   ptrUninit,
@@ -44,15 +40,21 @@ import {
   type AiCegarRefinerOptions,
   type AiCfgAlarmSpec,
   type DerefCheckReport,
-  type ExprNode,
   type FloatPrecision,
   type FunctionSummary,
-  type NonlinearConstraint,
   type PointerLoopCounterexampleStep,
   type PointerLoopSpec,
   type RTECheckResult,
   type VerificationSummary,
   type WitnessRefiner,
+} from "@modelscript/formal";
+import {
+  checkIntegerOverflow,
+  checkShiftUB,
+  INTEGER_TYPE_SPECS,
+  NumericalInterval,
+  type ExprNode,
+  type NonlinearConstraint,
 } from "@modelscript/runtime";
 import { parseCScript, type CExpr, type CStmt } from "../ast.js";
 import { preprocessCSegment } from "../preprocessor.js";

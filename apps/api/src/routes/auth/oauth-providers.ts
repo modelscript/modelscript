@@ -7,7 +7,7 @@ import type { LibraryDatabase } from "../../database.js";
 import { JWT_SECRET, SESSION_JWT_AUDIENCE, SESSION_JWT_ISSUER } from "../../middleware/auth-middleware.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
-import { issuePkceChallenge, resolvePublicBaseUrl } from "./auth-helpers.js";
+import { issuePkceChallengeAsync, resolvePublicBaseUrl } from "./auth-helpers.js";
 
 const FEDIVERSE_DOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
 
@@ -153,7 +153,7 @@ export function handleFediverseLogin(
         };
       }
 
-      const { pkceId, codeChallenge } = issuePkceChallenge();
+      const { pkceId, codeChallenge } = await issuePkceChallengeAsync();
       const signedState = jwt.sign(
         {
           action: "login",

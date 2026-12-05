@@ -5,13 +5,13 @@ description: "Synchronous dataflow, clock calculus & formal observers"
 
 # Lustre (`.lus`)
 
-**Package:** `@modelscript/lustre` · **Maturity:** `Alpha` · **Extensions:** `.lus`
+**Package:** `@modelscript/lustre` · **Maturity:** `Pre-Alpha` · **Extensions:** `.lus`
 
 Lustre (Synchronous Dataflow Language, Caspi, Pilaud, Halbwachs & Plaice, 1984) compiler, clock calculus analyzer, clocked DAE lowering, cycle-accurate synchronous stepper, Modelica 3.3+ synchronous clock projection, cleanroom temporal operator standard library, and LSP support for ModelScript.
 
 ## Maturity Tier
 
-**Alpha** (`modelscript.tier = "alpha"`, `fileExtensions: [".lus", ".ec"]`).
+**Pre-Alpha** (`modelscript.tier = "pre-alpha"`, `fileExtensions: [".lus", ".ec"]`).
 
 ## Features
 

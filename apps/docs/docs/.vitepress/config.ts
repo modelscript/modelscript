@@ -517,17 +517,19 @@ export default defineConfig({
       ? cleanRoute.replace(/^blog\//, "") || (blogDateStr ? `${blogDateStr}-${blogSlug}` : blogSlug)
       : "";
 
-    const url = isBlogIndex
-      ? "https://modelscript.org/blog/"
-      : cleanRoute
-        ? `https://modelscript.org/${cleanRoute}`
-        : "https://modelscript.org/";
-    const desc = (typeof fm.description === "string" && fm.description.trim()) || description || SITE_DESCRIPTION;
+    const isDirIndex = /(^|\/)index\.md$/.test(pageData.relativePath);
+    const url = cleanRoute
+      ? `https://modelscript.org/${cleanRoute}${isDirIndex ? "/" : ""}`
+      : "https://modelscript.org/";
+    const desc = expandMetricTokens(
+      (typeof fm.description === "string" && fm.description.trim()) || description || SITE_DESCRIPTION,
+    );
     const rawSocial = fm.social && typeof fm.social === "object" ? (fm.social as Record<string, unknown>) : {};
-    const twitterDesc =
+    const twitterDesc = expandMetricTokens(
       (typeof rawSocial.twitter === "string" && rawSocial.twitter.trim()) ||
-      (typeof fm.summaryShort === "string" && fm.summaryShort.trim()) ||
-      desc;
+        (typeof fm.summaryShort === "string" && fm.summaryShort.trim()) ||
+        desc,
+    );
 
     const slug = cleanRoute ? cleanRoute.replace(/\//g, "-") : "index";
     const publicDir = path.resolve(__dirname, "../public");

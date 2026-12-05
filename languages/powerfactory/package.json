@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/powerfactory",
   "version": "0.1.0",
+  "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
@@ -76,6 +77,7 @@
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/psse": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*",

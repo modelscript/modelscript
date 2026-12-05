@@ -234,9 +234,22 @@ export function lowerParenOrArrayCSTExpression(
       }
     }
     if (exprNodes.length === 1) {
-      return lowerExpr(exprNodes[0], dae, prefix, substitutions, imports, db, flattener);
+      return lowerExpr(
+        exprNodes[0],
+        dae,
+        prefix,
+        substitutions,
+        imports,
+        db,
+        flattener,
+        ctx.tupleContext,
+        ctx.noArrayExpand,
+        ctx.isAssignmentLhs,
+      );
     } else if (exprNodes.length > 1) {
-      const tupleElemIds = exprNodes.map((e) => lowerExpr(e, dae, prefix, substitutions, imports, db, flattener, true));
+      const tupleElemIds = exprNodes.map((e) =>
+        lowerExpr(e, dae, prefix, substitutions, imports, db, flattener, true, ctx.noArrayExpand, ctx.isAssignmentLhs),
+      );
       return dae.addTupleExpr(tupleElemIds);
     }
   }

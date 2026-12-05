@@ -13,7 +13,8 @@
  *      matching domain `rlhf_campaigns`, and evaluates `living_recipe_triggers`.
  */
 
-import { compileRelationalHypergraph, type FormalCertificateSummary, type TenantScope } from "@modelscript/runtime";
+import { compileRelationalHypergraph } from "@modelscript/ml";
+import { type FormalCertificateSummary, type TenantScope } from "@modelscript/runtime";
 import crypto from "node:crypto";
 import type { LibraryDatabase } from "../database.js";
 import { evaluateFormalGatesForCandidate } from "../routes/rlhf-arena.js";

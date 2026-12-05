@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/relap5",
   "version": "0.1.0",
+  "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
@@ -52,7 +53,7 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm"
+    "./dist/parser.wasm": "./dist/parser.tables.bin"
   },
   "files": [
     "src-gen/**",
@@ -75,6 +76,7 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

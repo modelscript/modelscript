@@ -13,11 +13,11 @@
 import {
   FunctionSummaryRegistry,
   InterproceduralFixpointSolver,
-  NumericalInterval,
   type FunctionSummary,
   type InterproceduralRoutineNode,
   type RTECheckResult,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval } from "@modelscript/runtime";
 import { parseFortranModule, type FortranUnitAst } from "../ast.js";
 import { preprocessFortranSegment } from "../preprocessor.js";
 import { verifyFortranSource, type FortranVerificationOptions, type FortranVerificationReport } from "./verifier.js";

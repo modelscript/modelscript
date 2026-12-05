@@ -17,6 +17,46 @@
  */
 
 /**
+ * Waits for a 3D WebGL canvas inside `sandboxCard`, clicking `Retry` if GPU context init transiently fails.
+ *
+ * @param {import("playwright").Locator} sandboxCard
+ * @param {import("playwright").Locator} canvasLocator
+ * @param {number} [timeoutMs=60000]
+ */
+async function waitFor3dCanvas(sandboxCard, canvasLocator, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  const retryBtn = sandboxCard.getByRole("button", { name: /^Retry$/i }).first();
+  while (Date.now() < deadline) {
+    if (await canvasLocator.isVisible().catch(() => false)) {
+      return;
+    }
+    if (await retryBtn.isVisible().catch(() => false)) {
+      await retryBtn.click().catch(() => {});
+    }
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for 3D WebGL canvas`);
+}
+
+/**
+ * Shows or hides the injected automation cursor layer so idle holds look clean.
+ *
+ * @param {import("playwright").Page} page
+ * @param {boolean} visible
+ */
+async function setCursorVisible(page, visible) {
+  await page
+    .evaluate((show) => {
+      const layer = document.getElementById("ms-automation-cursor-layer");
+      if (layer) {
+        layer.style.transition = "opacity 160ms ease";
+        layer.style.opacity = show ? "1" : "0";
+      }
+    }, visible)
+    .catch(() => {});
+}
+
+/**
  * Switches the sandbox language via the toolbar language dropdown.
  *
  * @param {import("playwright").Page} page
@@ -81,12 +121,6 @@ export default {
   defaultTheme: "dark",
 
   async run({ page, actor, url, log }) {
-    actor.scene("hero", {
-      label: "Hero Landing Page",
-      narration:
-        "How do we trust a model an AI wrote? You compile, lint, formally verify, and simulate it on every change.",
-    });
-
     log("Loading ModelScript landing page in dark mode...");
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60_000 });
     await page
@@ -101,148 +135,283 @@ export default {
       })
       .catch(() => {});
 
-    await actor.primeCursor(960, 240);
-    await actor.pause(1500);
-
     const sandboxCard = page.locator(".sandbox-card--hero").first();
-    await sandboxCard.waitFor({ state: "visible", timeout: 60_000 });
-    await page.waitForSelector(".sb-toolbar", { timeout: 60_000 });
+    const readmeBubbleClose = sandboxCard.locator('[data-testid="readme-bubble-close"]').first();
+
+    // Warm up embedded WASM playground & diagram behind a cutSpan so Hero/Editor open with zero loading bars or README overlap
+    await actor.cutSpan("page-warmup", async () => {
+      await sandboxCard.waitFor({ state: "visible", timeout: 60_000 });
+      await page.waitForSelector(".sb-toolbar", { timeout: 60_000 });
+      await page
+        .waitForFunction(
+          () => {
+            const card = document.querySelector(".sandbox-card--hero");
+            if (!card) return false;
+            const text = card.textContent ?? "";
+            if (/Loading Modelica|Loading ModelScript|Rendering diagram/i.test(text)) return false;
+            const pill = card.querySelector('[data-testid="sandbox-verifier-toggle"]');
+            const pillTxt = pill?.textContent ?? "";
+            return pillTxt.includes("Live") && !pillTxt.includes("41 issue") && !pillTxt.includes("Verifying");
+          },
+          { timeout: 35_000 },
+        )
+        .catch(() => {});
+      await actor.pause(400);
+      if (await readmeBubbleClose.isVisible().catch(() => false)) {
+        await readmeBubbleClose.click().catch(() => {});
+      }
+      await actor.pause(300);
+      if (await readmeBubbleClose.isVisible().catch(() => false)) {
+        await readmeBubbleClose.click().catch(() => {});
+      }
+      // Inject clean report table & metric badge typography polish + hide decorative hero arrow callouts
+      await page
+        .evaluate(() => {
+          if (!document.getElementById("ms-studio-report-polish")) {
+            const style = document.createElement("style");
+            style.id = "ms-studio-report-polish";
+            style.textContent = `
+              [data-testid="markdown-report-panel"] table {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 14px 0 20px;
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                border-radius: 10px;
+                overflow: hidden;
+                background: rgba(15, 23, 42, 0.45);
+              }
+              [data-testid="markdown-report-panel"] th {
+                background: rgba(30, 41, 59, 0.78);
+                color: #e2e8f0;
+                font-weight: 700;
+                text-align: left;
+                padding: 10px 14px;
+                border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+              }
+              [data-testid="markdown-report-panel"] td {
+                padding: 9px 14px;
+                border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+              }
+              [data-testid="markdown-report-panel"] tr:nth-child(even) td {
+                background: rgba(30, 41, 59, 0.24);
+              }
+            `;
+            document.head.appendChild(style);
+          }
+          const nodes = Array.from(document.querySelectorAll("div, span, p, svg"));
+          for (const node of nodes) {
+            const txt = (node.textContent ?? "").trim();
+            if (/^(Try me live\s*right here!|Zero-install\s*Editor & Studio!)$/i.test(txt)) {
+              const target =
+                node.parentElement && (node.parentElement.textContent ?? "").trim().length < 80
+                  ? node.parentElement
+                  : node;
+              if (target && "style" in target) {
+                target.style.display = "none";
+              }
+            }
+          }
+          window.scrollTo(0, 0);
+        })
+        .catch(() => {});
+      await setCursorVisible(page, false);
+      await actor.pause(450);
+    });
+
+    actor.scene("hero", {
+      label: "Hero Landing Page",
+      narration:
+        "How do we trust a model an AI wrote? You compile, lint, formally verify, and simulate it on every change.",
+    });
+    await setCursorVisible(page, false);
+    await actor.pause(5200);
 
     actor.scene("frame-editor", {
       label: "Embedded Verification Workbench",
-      narration: "All 174 engineering languages run client-side in WebAssembly—right in a browser tab.",
+      narration: "Every engineering language runs client-side in WebAssembly—right inside a browser tab.",
     });
-    await actor.smoothScrollToLocator(sandboxCard, { topOffset: 72, durationMs: 1200 });
-    await actor.pause(400);
+    await setCursorVisible(page, true);
+    await actor.primeCursor(960, 240);
+    await actor.smoothScrollToLocator(sandboxCard, { topOffset: 108, durationMs: 1100 });
+    await actor.pause(1800);
 
-    // Close README bubble immediately so the schematic is unobstructed
+    // Early showcase: Package Registry + Add Component search & catalog browsing
+    actor.scene("package-registry", {
+      label: "Content-Addressable Package Registry",
+      narration:
+        "Pull verified Modelica libraries, SPICE parts, and grid components straight from the Ed25519 package registry inside the editor.",
+    });
+    const addCompBtn = sandboxCard.getByRole("button", { name: /Add Component/i }).first();
+    const addCompReady = await addCompBtn
+      .waitFor({ state: "visible", timeout: 8000 })
+      .then(() => true)
+      .catch(() => false);
+    if (addCompReady) {
+      log("Opening Add Component registry modal...");
+      await actor.clickLocator(addCompBtn, { hoverPauseMs: 120, afterPauseMs: 400 });
+      const modalSearch = page.locator('[role="dialog"] input[type="text"]').first();
+      if (
+        await modalSearch
+          .waitFor({ state: "visible", timeout: 8000 })
+          .then(() => true)
+          .catch(() => false)
+      ) {
+        await modalSearch.fill("Motor");
+        await actor.pause(750);
+        await modalSearch.fill("");
+        await actor.pause(400);
+        // Smoothly scroll the catalog grid to show many registry components
+        await page
+          .evaluate(() => {
+            const dlg = document.querySelector('[role="dialog"]');
+            if (!dlg) return;
+            const scrollers = Array.from(dlg.querySelectorAll("div")).filter(
+              (el) => el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 160,
+            );
+            scrollers[0]?.scrollBy({ top: 360, behavior: "smooth" });
+          })
+          .catch(() => {});
+        await actor.pause(900);
+        await page
+          .evaluate(() => {
+            const dlg = document.querySelector('[role="dialog"]');
+            if (!dlg) return;
+            const scrollers = Array.from(dlg.querySelectorAll("div")).filter(
+              (el) => el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 160,
+            );
+            scrollers[0]?.scrollBy({ top: 440, behavior: "smooth" });
+          })
+          .catch(() => {});
+        await actor.pause(1200);
+      }
+      const closeCompBtn = page.locator('button[aria-label="Close Add Component"]').first();
+      if (await closeCompBtn.isVisible().catch(() => false)) {
+        await actor.clickLocator(closeCompBtn, { hoverPauseMs: 100, afterPauseMs: 250 });
+      } else {
+        await page.keyboard.press("Escape").catch(() => {});
+      }
+    } else {
+      await actor.pause(3200);
+    }
+
+    // Ensure README is closed and reveal clean MultiBody schematic
     actor.scene("close-readme-diagram", {
       label: "Robotic Arm Schematic",
       narration: "Open our 3-DOF robotic packing cell to inspect the MultiBody schematic and PID loops.",
     });
-    const readmeBubbleClose = sandboxCard.locator('[data-testid="readme-bubble-close"]').first();
-    await readmeBubbleClose.waitFor({ state: "visible", timeout: 4000 }).catch(() => {});
-    if (await readmeBubbleClose.isVisible().catch(() => false)) {
-      log("Closing README bubble immediately to reveal diagram...");
-      await actor.clickLocator(readmeBubbleClose, { hoverPauseMs: 140, afterPauseMs: 300 });
-    }
-
     const viewTablist = sandboxCard.locator('[role="tablist"][aria-label="Workbench view"]');
     const diagramTab = viewTablist.getByRole("tab", { name: /^Diagram$/i });
     const codeTab = viewTablist.getByRole("tab", { name: /^Code$/i });
     const simulationTab = viewTablist.getByRole("tab", { name: /^Simulation$/i });
     const threeDTab = viewTablist.getByRole("tab", { name: /^3D$/i });
 
-    await simulationTab.waitFor({ state: "visible", timeout: 60_000 });
-    await threeDTab.waitFor({ state: "visible", timeout: 60_000 });
-
-    // Wait for MSL 4.1.0 + WASM verifier to settle, then ensure README bubble is dismissed
-    await actor.waitSpan("msl-init", async () => {
+    await actor.cutSpan("diagram-ready", async () => {
+      if (await readmeBubbleClose.isVisible().catch(() => false)) {
+        log("Closing README bubble immediately to reveal diagram...");
+        await readmeBubbleClose.click().catch(() => {});
+        await actor.pause(200);
+      }
+      await simulationTab.waitFor({ state: "visible", timeout: 60_000 });
+      await threeDTab.waitFor({ state: "visible", timeout: 60_000 });
+      if (
+        (await diagramTab.isVisible().catch(() => false)) &&
+        (await diagramTab.getAttribute("aria-selected")) !== "true"
+      ) {
+        await diagramTab.click().catch(() => {});
+      }
       await page
         .waitForFunction(
           () => {
             const card = document.querySelector(".sandbox-card--hero");
             if (!card) return false;
-            const pill = card.querySelector('[data-testid="sandbox-verifier-toggle"]');
-            const txt = pill?.textContent ?? "";
-            return txt.includes("Live") && !txt.includes("41 issue") && !txt.includes("Verifying");
+            return !/Loading Modelica|Rendering diagram/i.test(card.textContent ?? "");
           },
-          { timeout: 30_000 },
+          { timeout: 20_000 },
         )
         .catch(() => {});
+      await actor.pause(300);
     });
-
-    if (await readmeBubbleClose.isVisible().catch(() => false)) {
-      await actor.clickLocator(readmeBubbleClose, { hoverPauseMs: 120, afterPauseMs: 250 });
-    }
-
-    if (
-      (await diagramTab.isVisible().catch(() => false)) &&
-      (await diagramTab.getAttribute("aria-selected")) !== "true"
-    ) {
-      await actor.clickLocator(diagramTab, { hoverPauseMs: 120, afterPauseMs: 350 });
-    }
 
     const cardBox = await sandboxCard.boundingBox();
     if (cardBox) {
-      await actor.moveTo(cardBox.x + cardBox.width * 0.56, cardBox.y + cardBox.height * 0.52, { durationMs: 800 });
-      await actor.pause(700);
+      await actor.moveTo(cardBox.x + cardBox.width * 0.56, cardBox.y + cardBox.height * 0.52, { durationMs: 1100 });
+      await actor.pause(3400);
+    } else {
+      await actor.pause(3800);
     }
 
-    // Switch to Code & demonstrate live Fault Injection + Formal Verification Pass
+    // Switch to Code & demonstrate live Fault Injection -> click diagnostic to scroll to fault line -> Fix with Agent
     actor.scene("fault-inject", {
-      label: "Live Fault Injection & Formal Proofs",
+      label: "Live Fault Injection & Quick Fix",
       narration:
-        "Inject a structural fault into the Modelica code—the compiler catches it instantly, and clearing it restores all four formal gates.",
+        "Inject a structural fault—click the diagnostic to jump straight to the offending equation, then repair all four formal gates automatically.",
     });
-    await actor.clickLocator(codeTab, { hoverPauseMs: 160, afterPauseMs: 500 });
+    await setCursorVisible(page, true);
+    await actor.clickLocator(codeTab, { hoverPauseMs: 120, afterPauseMs: 350 });
 
     const faultTrigger = sandboxCard.locator("button.sb-fault-trigger").first();
+    const faultMenu = sandboxCard.locator('[role="menu"][aria-label="Inject stackable faults"]').first();
     if (await faultTrigger.isVisible({ timeout: 5000 }).catch(() => false)) {
       log("Opening Inject fault menu...");
-      await actor.clickLocator(faultTrigger, { hoverPauseMs: 160, afterPauseMs: 400 });
+      await actor.clickLocator(faultTrigger, { hoverPauseMs: 120, afterPauseMs: 280 });
 
-      const firstFaultOption = sandboxCard
-        .locator('[role="menu"][aria-label="Inject stackable faults"] button[role="menuitemcheckbox"].sb-fault-option')
-        .first();
+      const firstFaultOption = faultMenu.locator('button[role="menuitemcheckbox"].sb-fault-option').first();
       if (await firstFaultOption.isVisible().catch(() => false)) {
         log("Injecting fault into RoboticArmMultiBody.mo...");
-        await actor.clickLocator(firstFaultOption, { hoverPauseMs: 180, afterPauseMs: 450 });
-        // Close fault menu so the injected code diagnostic & Verifier failure are unobstructed
-        if (
-          await sandboxCard
-            .locator('[role="menu"][aria-label="Inject stackable faults"]')
-            .isVisible()
-            .catch(() => false)
-        ) {
-          await actor.clickLocator(faultTrigger, { hoverPauseMs: 120, afterPauseMs: 250 });
+        await actor.clickLocator(firstFaultOption, { hoverPauseMs: 140, afterPauseMs: 220 });
+        await page.keyboard.press("Escape").catch(() => {});
+        await actor.pause(150);
+        if (await faultMenu.isVisible().catch(() => false)) {
+          await actor.clickLocator(faultTrigger, { hoverPauseMs: 80, afterPauseMs: 180 });
         }
-        await actor.pause(1800);
 
-        // Reset clean so all 4 formal gates pass again
-        await actor.clickLocator(faultTrigger, { hoverPauseMs: 150, afterPauseMs: 350 });
-        const resetBtn = sandboxCard.locator("button.sb-fault-reset-btn").first();
+        // Click the M7101/M7803 diagnostic item so Monaco scrolls right to the injected equation line
+        const diagItem = sandboxCard.locator(".sb-diag-item").first();
         if (
-          await resetBtn
-            .waitFor({ state: "visible", timeout: 4000 })
+          await diagItem
+            .waitFor({ state: "visible", timeout: 6000 })
             .then(() => true)
             .catch(() => false)
         ) {
-          log("Resetting fault clean to restore 4-Gate Formal Pass...");
-          await actor.clickLocator(resetBtn, { hoverPauseMs: 160, afterPauseMs: 500 });
+          log("Clicking diagnostic to scroll editor directly to fault line...");
+          await actor.clickLocator(diagItem, { hoverPauseMs: 140, afterPauseMs: 300 });
         }
-        // Close fault popover if still open
+        await actor.pause(1600);
+
+        // Repair genuinely via closed-loop Fix with Agent (skipping inline disable-lint suppression)
+        const agentFixBtn = sandboxCard.locator("button.sb-agent-fix-btn").first();
         if (
-          await sandboxCard
-            .locator('[role="menu"][aria-label="Inject stackable faults"]')
-            .isVisible()
+          await agentFixBtn
+            .waitFor({ state: "visible", timeout: 5000 })
+            .then(() => true)
             .catch(() => false)
         ) {
-          await actor.clickLocator(faultTrigger, { hoverPauseMs: 120, afterPauseMs: 300 });
+          log("Clicking Fix with Agent to patch injected fault from CST span...");
+          await actor.clickLocator(agentFixBtn, { hoverPauseMs: 160, afterPauseMs: 400 });
         }
+        await sandboxCard
+          .locator('[data-testid="verifier-clean-gates"]')
+          .first()
+          .waitFor({ state: "visible", timeout: 12_000 })
+          .catch(() => {});
       }
     }
 
-    // Wait briefly for clean verification, then collapse verifier drawer
-    await actor.pause(1100);
+    // Hold briefly showing all 4 gates green (PASS) after agent repair, then collapse verifier drawer
+    await actor.pause(1400);
     const collapseVerifierBtn = sandboxCard.locator('[aria-label="Collapse Verifier drawer"]').first();
     if (await collapseVerifierBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
-      await actor.clickLocator(collapseVerifierBtn, { hoverPauseMs: 140, afterPauseMs: 300 });
+      await actor.clickLocator(collapseVerifierBtn, { hoverPauseMs: 100, afterPauseMs: 220 });
     }
 
-    // Run Simulation & inspect single trajectory
-    actor.scene("simulate", {
-      label: "DAE Simulation",
-      narration: "Switch to Simulation to solve the continuous DAE system directly in WebAssembly.",
-    });
-    await actor.clickLocator(simulationTab, { hoverPauseMs: 180, afterPauseMs: 500 });
-
-    const runSimButton = sandboxCard.getByRole("button", { name: /^Run Simulation$/i }).first();
-    if (await runSimButton.isVisible({ timeout: 1800 }).catch(() => false)) {
-      await actor.clickLocator(runSimButton, { hoverPauseMs: 160, afterPauseMs: 400 });
-    }
-
-    await actor.waitSpan("sim-plot-render", async () => {
+    // Transition to Simulation inside cutSpan so `simulate` opens directly on the solved DAE plot
+    await actor.cutSpan("sim-plot-render", async () => {
+      await simulationTab.click().catch(() => {});
+      await actor.pause(250);
+      const runSimButton = sandboxCard.getByRole("button", { name: /^Run Simulation$/i }).first();
+      if (await runSimButton.isVisible({ timeout: 1800 }).catch(() => false)) {
+        await runSimButton.click().catch(() => {});
+      }
       await page
         .waitForFunction(
           () => {
@@ -258,65 +427,88 @@ export default {
           { timeout: 60_000 },
         )
         .catch(() => {});
+      await setCursorVisible(page, false);
+      await actor.pause(550);
     });
-    await actor.pause(1100);
+
+    // Run Simulation & inspect single trajectory (cursor hidden cleanly)
+    actor.scene("simulate", {
+      label: "DAE Simulation",
+      narration: "Solve the continuous DAE system directly in WebAssembly.",
+    });
+    await actor.pause(3200);
+
+    // Transition to 3D inside cutSpan with full Three.js mesh warmup so Frame 1 shows the robot
+    const canvas3d = sandboxCard.locator("canvas:not(.ms-canvas2d-layer)").locator("visible=true").first();
+    await actor.cutSpan("3d-init", async () => {
+      await threeDTab.click().catch(() => {});
+      await waitFor3dCanvas(sandboxCard, canvas3d, 45_000);
+      await setCursorVisible(page, true);
+      await actor.pause(1550);
+    });
 
     // Show 3D animation
     actor.scene("view-3d", {
       label: "3D Multi-Body Animation",
       narration: "Visualize the live actuated robotic packing cell in hardware WebGL.",
     });
-    await actor.clickLocator(threeDTab, { hoverPauseMs: 180, afterPauseMs: 500 });
-    const canvas3d = sandboxCard.locator("canvas:not(.ms-canvas2d-layer)").locator("visible=true").first();
-    await canvas3d.waitFor({ state: "visible", timeout: 45_000 });
-    await actor.pause(1200);
+    await actor.pause(1000);
 
     const canvasBox = await canvas3d.boundingBox();
     if (canvasBox) {
       const cx = canvasBox.x + canvasBox.width * 0.52;
       const cy = canvasBox.y + canvasBox.height * 0.52;
       await actor.drag(cx - 95, cy, cx + 115, cy - 28, { durationMs: 1000 });
-      await actor.pause(900);
+      await actor.pause(1400);
+    } else {
+      await actor.pause(1800);
     }
 
-    // Return to Simulation -> Parameter Sweep + Select tcpY + Bands to display verification tubes in 2D plot!
+    // Return to Simulation -> Verify Mode (Zonotope Formal Reachability) + Bands + tcpY!
     actor.scene("verification-tubes", {
-      label: "2D Verification Tubes (tcpY)",
-      narration: "Run a multi-parameter sweep, switch to Bands, and select tcpY to reveal shaded verification tubes.",
+      label: "Formal Verification Tubes (tcpY)",
+      narration: "Switch to Verify mode for formal zonotope reachability, enable Bands, and isolate tcpY.",
     });
-    await actor.clickLocator(simulationTab, { hoverPauseMs: 180, afterPauseMs: 600 });
+    const verifyModeBtn = sandboxCard.locator('button[title="Formal set-based reachability verification"]').first();
+    const verifyVisible = await actor.cutSpan("sim-return-init", async () => {
+      await simulationTab.click().catch(() => {});
+      const ok = await verifyModeBtn
+        .waitFor({ state: "visible", timeout: 25_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (ok) await actor.pause(250);
+      return ok;
+    });
+    if (verifyVisible) {
+      log("Switching simulation mode to Verify (Formal Zonotope Reachability)...");
+      await actor.clickLocator(verifyModeBtn, { hoverPauseMs: 90, afterPauseMs: 220 });
 
-    const toggleSweepBtn = sandboxCard.locator('button[aria-label="Toggle Sweep"]').first();
-    const sweepVisible = await toggleSweepBtn
-      .waitFor({ state: "visible", timeout: 25_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (sweepVisible) {
-      log("Adding H_base to parameter sweep...");
-      await actor.clickLocator(toggleSweepBtn, { hoverPauseMs: 180, afterPauseMs: 550 });
-
-      const runSweepBtn = sandboxCard
-        .getByRole("button", { name: /^Run (Sweep|Ensemble|Monte Carlo|Simulation)/i })
-        .first();
-      const runSweepVisible = await runSweepBtn
+      const verifySetBtn = sandboxCard.getByRole("button", { name: /^Verify Set$/i }).first();
+      const verifySetReady = await verifySetBtn
         .waitFor({ state: "visible", timeout: 8000 })
         .then(() => true)
         .catch(() => false);
-      if (runSweepVisible) {
-        await actor.waitSpan("sweep-run", async () => {
-          log("Running 5-case parameter sweep...");
-          await actor.clickLocator(runSweepBtn, { hoverPauseMs: 180, afterPauseMs: 450 });
+      if (verifySetReady) {
+        log("Running Formal Zonotope Verification (Verify Set)...");
+        await actor.clickLocator(verifySetBtn, { hoverPauseMs: 90, afterPauseMs: 160 });
+        await actor.cutSpan("verify-run", async () => {
           await page
             .waitForFunction(
               () => {
                 const card = document.querySelector(".sandbox-card--hero");
                 if (!card) return true;
                 const btns = Array.from(card.querySelectorAll("button"));
-                return !btns.some((b) => /Sweeping|Simulating|Sampling|Verifying/i.test(b.textContent ?? ""));
+                return !btns.some((b) => /Verifying|Sweeping|Simulating|Sampling/i.test(b.textContent ?? ""));
               },
               { timeout: 45_000 },
             )
             .catch(() => {});
+          await sandboxCard
+            .locator('[data-testid="ensemble-toolbar-controls"]')
+            .first()
+            .waitFor({ state: "visible", timeout: 15_000 })
+            .catch(() => {});
+          await actor.pause(350);
         });
       }
     }
@@ -331,7 +523,7 @@ export default {
       const bandsBtn = ensembleControls.getByRole("button", { name: /^Bands$/i }).first();
       if (await bandsBtn.isVisible().catch(() => false)) {
         log("Switching chart mode to Bands...");
-        await actor.clickLocator(bandsBtn, { hoverPauseMs: 150, afterPauseMs: 450 });
+        await actor.clickLocator(bandsBtn, { hoverPauseMs: 80, afterPauseMs: 180 });
       }
     }
 
@@ -354,7 +546,7 @@ export default {
         const tcpYCheckbox = tcpYRow.locator('input[type="checkbox"]').first();
         if (!(await tcpYCheckbox.isChecked().catch(() => false))) {
           log("Selecting tcpY in Plot variables to show verification tube...");
-          await actor.clickLocator(tcpYCheckbox, { hoverPauseMs: 150, afterPauseMs: 450 });
+          await actor.clickLocator(tcpYCheckbox, { hoverPauseMs: 80, afterPauseMs: 180 });
         }
       }
       // Hide other active signals (e.g. yawJoint.w) so tcpY [0.8m..1.4m] band scales cleanly
@@ -370,7 +562,7 @@ export default {
             .textContent()
             .catch(() => "");
           if (itemText && itemText.trim() !== "tcpY") {
-            await actor.clickLocator(cb, { hoverPauseMs: 100, afterPauseMs: 250 });
+            await actor.clickLocator(cb, { hoverPauseMs: 70, afterPauseMs: 140 });
             clicked = true;
             break;
           }
@@ -378,34 +570,40 @@ export default {
         if (!clicked) break;
       }
     }
-    await actor.pause(2400);
+    await actor.pause(1500);
 
-    // Return to 3D and orbit Path Tubes
+    // Transition to 3D Path Tubes inside cutSpan with full Three.js warmup so Frame 1 shows Path Tubes + Ghosts
+    await actor.cutSpan("3d-tubes-init", async () => {
+      await threeDTab.click().catch(() => {});
+      await waitFor3dCanvas(sandboxCard, canvas3d, 45_000);
+      const pathTubesBtn = sandboxCard.getByRole("button", { name: /Path Tubes/i }).first();
+      const pathTubesVisible = await pathTubesBtn
+        .waitFor({ state: "visible", timeout: 15_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (pathTubesVisible) {
+        const isPressed = (await pathTubesBtn.getAttribute("aria-pressed")) === "true";
+        if (!isPressed) {
+          log("Enabling 3D Path Tubes overlay...");
+          await pathTubesBtn.click().catch(() => {});
+        }
+      }
+      await actor.pause(1750);
+    });
+
+    // Orbit 3D Path Tubes
     actor.scene("tubes-3d", {
       label: "3D Swept Path Tubes",
       narration: "Back in 3D, inspect the swept reachability tubes enclosing every robot trajectory.",
     });
-    await actor.clickLocator(threeDTab, { hoverPauseMs: 180, afterPauseMs: 600 });
-    await canvas3d.waitFor({ state: "visible", timeout: 45_000 });
-    await actor.pause(800);
-
-    const pathTubesBtn = sandboxCard.getByRole("button", { name: /Path Tubes/i }).first();
-    const pathTubesVisible = await pathTubesBtn
-      .waitFor({ state: "visible", timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-    if (pathTubesVisible) {
-      const isPressed = (await pathTubesBtn.getAttribute("aria-pressed")) === "true";
-      if (!isPressed) {
-        log("Enabling 3D Path Tubes overlay...");
-        await actor.clickLocator(pathTubesBtn, { hoverPauseMs: 180, afterPauseMs: 500 });
-      }
-    }
+    await actor.pause(1400);
     if (canvasBox) {
       const cx = canvasBox.x + canvasBox.width * 0.52;
       const cy = canvasBox.y + canvasBox.height * 0.52;
-      await actor.drag(cx - 110, cy + 10, cx + 130, cy - 32, { durationMs: 1100 });
-      await actor.pause(1200);
+      await actor.drag(cx - 110, cy + 10, cx + 130, cy - 32, { durationMs: 1200 });
+      await actor.pause(2200);
+    } else {
+      await actor.pause(2400);
     }
 
     // Example 2: Polyglot Digital Thread — Synthetic Syrian 400/230 kV Grid (PSS/E + SysML v2 + Live Markdown Report)
@@ -414,78 +612,150 @@ export default {
       narration:
         "Next, a synthetic reconstruction model of Syria's 400 kilovolt grid, pairing PSS/E power flow with 50 hertz dynamics.",
     });
-    await switchSandboxLanguage(page, sandboxCard, actor, "PSCAD", /PSCAD/i);
-
-    const psseTab = sandboxCard.locator(".sb-tab", { hasText: "SyriaGrid400kV.raw" }).first();
-    if (await psseTab.isVisible({ timeout: 8000 }).catch(() => false)) {
-      log("Opening SyriaGrid400kV.raw...");
-      await actor.clickLocator(psseTab, { hoverPauseMs: 160, afterPauseMs: 1400 });
-    }
-    // Dismiss delayed README bubble if it appeared after switching to PSCAD
-    if (await readmeBubbleClose.isVisible().catch(() => false)) {
-      await actor.clickLocator(readmeBubbleClose, { hoverPauseMs: 120, afterPauseMs: 250 });
-    }
-    // Collapse verifier drawer if it opened on language switch
-    if (await collapseVerifierBtn.isVisible().catch(() => false)) {
-      await actor.clickLocator(collapseVerifierBtn, { hoverPauseMs: 120, afterPauseMs: 300 });
-    }
-    if (await simulationTab.isVisible().catch(() => false)) {
-      await actor.clickLocator(simulationTab, { hoverPauseMs: 160, afterPauseMs: 1400 });
-    }
-    await actor.pause(1200);
+    await actor.cutSpan("psse-init", async () => {
+      await switchSandboxLanguage(page, sandboxCard, actor, "PSCAD", /PSCAD/i);
+      const psseTab = sandboxCard.locator(".sb-tab", { hasText: "SyriaGrid400kV.raw" }).first();
+      if (await psseTab.isVisible({ timeout: 8000 }).catch(() => false)) {
+        log("Opening SyriaGrid400kV.raw...");
+        await psseTab.click().catch(() => {});
+        await actor.pause(400);
+      }
+      if (await readmeBubbleClose.isVisible().catch(() => false)) {
+        await readmeBubbleClose.click().catch(() => {});
+        await actor.pause(200);
+      }
+      if (await collapseVerifierBtn.isVisible().catch(() => false)) {
+        await collapseVerifierBtn.click().catch(() => {});
+        await actor.pause(200);
+      }
+      if (await simulationTab.isVisible().catch(() => false)) {
+        await simulationTab.click().catch(() => {});
+      }
+      // Wait for PSS/E solver & chart surface to settle cleanly before cutting back in
+      const simChartReady = await page
+        .waitForFunction(
+          () => {
+            const card = document.querySelector(".sandbox-card--hero");
+            if (!card) return false;
+            if ((card.textContent ?? "").includes("Preparing simulation")) return false;
+            const charts = card.querySelectorAll(".recharts-surface, svg.recharts-surface, canvas");
+            for (const el of charts) {
+              const rect = el.getBoundingClientRect();
+              if (rect.width >= 260 && rect.height >= 160) return true;
+            }
+            return false;
+          },
+          { timeout: 15_000 },
+        )
+        .then(() => true)
+        .catch(() => false);
+      if (!simChartReady && (await diagramTab.isVisible().catch(() => false))) {
+        await diagramTab.click().catch(() => {});
+      }
+      await setCursorVisible(page, false);
+      await actor.pause(550);
+    });
+    await actor.pause(5600);
 
     actor.scene("syria-grid-sysml", {
-      label: "SysML v2 Grid Requirements",
+      label: "SysML v2 Spec, Diagram & Inspector",
       narration:
-        "Linked SysML v2 contracts specify voltage, short-circuit ratio, and harmonic limits in the same workspace.",
+        "Linked SysML v2 contracts unify source requirements, architecture diagrams, and inspector matrices in one workspace.",
     });
     const sysmlTab = sandboxCard.locator(".sb-tab", { hasText: "SyriaReconstructionStudy.sysml" }).first();
+    const inspectorTab = viewTablist.getByRole("tab", { name: /^Inspector$/i }).first();
     if (await sysmlTab.isVisible({ timeout: 8000 }).catch(() => false)) {
-      log("Opening SyriaReconstructionStudy.sysml...");
-      await actor.clickLocator(sysmlTab, { hoverPauseMs: 160, afterPauseMs: 1800 });
+      log("Opening SyriaReconstructionStudy.sysml (Code -> Diagram -> Inspector)...");
+      await actor.cutSpan("sysml-open", async () => {
+        await sysmlTab.click().catch(() => {});
+        await actor.pause(350);
+        if (await readmeBubbleClose.isVisible().catch(() => false)) {
+          await readmeBubbleClose.click().catch(() => {});
+          await actor.pause(150);
+        }
+        if (await codeTab.isVisible().catch(() => false)) {
+          await codeTab.click().catch(() => {});
+        }
+        await sandboxCard
+          .locator(".monaco-editor .view-line")
+          .first()
+          .waitFor({ state: "visible", timeout: 8000 })
+          .catch(() => {});
+        await setCursorVisible(page, true);
+        await actor.pause(450);
+      });
+      await actor.pause(1850);
+      if (await diagramTab.isVisible().catch(() => false)) {
+        await actor.clickLocator(diagramTab, { hoverPauseMs: 100, afterPauseMs: 300 });
+        await actor.pause(1900);
+      }
+      if (await inspectorTab.isVisible().catch(() => false)) {
+        await actor.clickLocator(inspectorTab, { hoverPauseMs: 100, afterPauseMs: 300 });
+        await actor.pause(1900);
+      }
     }
 
     actor.scene("syria-grid-report", {
       label: "Live Markdown Study Report",
       narration:
-        "A live Markdown report binds directly to both the SysML spec and the converged PSS/E power-flow solver.",
+        "A live Markdown report binds directly to both the SysML spec, the embedded schematic diagram, and converged PSS/E telemetry.",
     });
     const reportTab = sandboxCard.locator(".sb-tab", { hasText: "ReconstructionReport.md" }).first();
     if (await reportTab.isVisible({ timeout: 8000 }).catch(() => false)) {
       log("Opening ReconstructionReport.md...");
-      await actor.clickLocator(reportTab, { hoverPauseMs: 160, afterPauseMs: 900 });
-      const previewTab = viewTablist.getByRole("tab", { name: /^Preview$/i }).first();
-      if (
-        (await previewTab.isVisible().catch(() => false)) &&
-        (await previewTab.getAttribute("aria-selected")) !== "true"
-      ) {
-        await actor.clickLocator(previewTab, { hoverPauseMs: 140, afterPauseMs: 700 });
-      }
-      // Wait for live solver interpolation ({{psse.*}} placeholders resolved) before scrolling
-      await page
-        .waitForFunction(
-          () => {
-            const card = document.querySelector(".sandbox-card--hero");
-            if (!card) return true;
-            return !card.textContent?.includes("{{psse.converged}}");
-          },
-          { timeout: 10_000 },
-        )
-        .catch(() => {});
-      await actor.pause(1100);
-      // Scroll gently inside the rendered markdown report container without moving the outer window
+      await actor.cutSpan("report-resolve", async () => {
+        // Leave Inspector mode first so switching to Markdown doesn't trigger the Inspector error boundary
+        if (await codeTab.isVisible().catch(() => false)) {
+          await codeTab.click().catch(() => {});
+          await actor.pause(150);
+        }
+        await reportTab.click().catch(() => {});
+        await actor.pause(200);
+        const previewTab = viewTablist.getByRole("tab", { name: /^Preview$/i }).first();
+        if (
+          (await previewTab.isVisible().catch(() => false)) &&
+          (await previewTab.getAttribute("aria-selected")) !== "true"
+        ) {
+          await previewTab.click().catch(() => {});
+        }
+        const retryViewBtn = sandboxCard.getByRole("button", { name: /^Retry$/i }).first();
+        if (await retryViewBtn.isVisible().catch(() => false)) {
+          await retryViewBtn.click().catch(() => {});
+        }
+        await sandboxCard
+          .locator('[data-testid="markdown-report-panel"]')
+          .first()
+          .waitFor({ state: "visible", timeout: 10_000 })
+          .catch(() => {});
+        await page
+          .waitForFunction(
+            () => {
+              const card = document.querySelector(".sandbox-card--hero");
+              if (!card) return true;
+              return !card.textContent?.includes("{{psse.converged}}");
+            },
+            { timeout: 12_000 },
+          )
+          .catch(() => {});
+        await setCursorVisible(page, false);
+        await actor.pause(450);
+      });
+      await actor.pause(1200);
+      // Scroll smoothly inside MarkdownReportPanel down to show the embedded SyriaGrid400kV diagram & Requirements Matrix
       await page
         .evaluate(() => {
-          const card = document.querySelector(".sandbox-card--hero");
-          if (!card) return;
-          const candidates = Array.from(card.querySelectorAll("div, section, article"));
-          const scrollable = candidates.find((el) => el.scrollHeight > el.clientHeight + 80 && el.clientHeight > 220);
-          if (scrollable) {
-            scrollable.scrollBy({ top: 340, behavior: "smooth" });
-          }
+          const panel = document.querySelector('[data-testid="markdown-report-panel"]');
+          panel?.scrollBy({ top: 580, behavior: "smooth" });
         })
         .catch(() => {});
-      await actor.pause(1500);
+      await actor.pause(2200);
+      await page
+        .evaluate(() => {
+          const panel = document.querySelector('[data-testid="markdown-report-panel"]');
+          panel?.scrollBy({ top: 560, behavior: "smooth" });
+        })
+        .catch(() => {});
+      await actor.pause(1600);
     }
 
     // Example 3: KiCad PCB & 3D Board View
@@ -494,49 +764,68 @@ export default {
       narration:
         "Finally, switch to KiCad PCB to inspect copper traces and hardware design rules directly in WebAssembly.",
     });
-    await switchSandboxLanguage(page, sandboxCard, actor, "KiCad", /KiCad/i);
-    if (await collapseVerifierBtn.isVisible({ timeout: 800 }).catch(() => false)) {
-      await actor.clickLocator(collapseVerifierBtn, { hoverPauseMs: 120, afterPauseMs: 250 });
-    }
-    const kicadCodeTab = viewTablist.getByRole("tab", { name: /^Code$/i }).first();
-    if (await kicadCodeTab.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await actor.clickLocator(kicadCodeTab, { hoverPauseMs: 150, afterPauseMs: 600 });
-    }
-    // Wait for KiCad parse/3D preparation to settle
-    await page
-      .waitForFunction(
-        () => {
-          const card = document.querySelector(".sandbox-card--hero");
-          if (!card) return true;
-          const pill = card.querySelector('[data-testid="sandbox-verifier-toggle"]');
-          const txt = pill?.textContent ?? "";
-          return txt.includes("Live") && !txt.includes("Checking") && !txt.includes("Verifying");
-        },
-        { timeout: 30_000 },
-      )
-      .catch(() => {});
-    await actor.pause(1200);
+    await actor.cutSpan("kicad-init", async () => {
+      await switchSandboxLanguage(page, sandboxCard, actor, "KiCad", /KiCad/i);
+      const kicadCodeTab = viewTablist.getByRole("tab", { name: /^Code$/i }).first();
+      if (await kicadCodeTab.isVisible().catch(() => false)) {
+        await kicadCodeTab.click().catch(() => {});
+      }
+      // Keep the DRC / Verifier drawer open so copper design rule gates are visible beside the KiCad layout
+      if (!(await collapseVerifierBtn.isVisible().catch(() => false))) {
+        const verifierToggle = sandboxCard.locator('[data-testid="sandbox-verifier-toggle"]').first();
+        if (await verifierToggle.isVisible().catch(() => false)) {
+          await verifierToggle.click().catch(() => {});
+        }
+      }
+      await page
+        .waitForFunction(
+          () => {
+            const card = document.querySelector(".sandbox-card--hero");
+            if (!card) return true;
+            const pill = card.querySelector('[data-testid="sandbox-verifier-toggle"]');
+            const txt = pill?.textContent ?? "";
+            return txt.includes("Live") && !txt.includes("Checking") && !txt.includes("Verifying");
+          },
+          { timeout: 30_000 },
+        )
+        .catch(() => {});
+      await setCursorVisible(page, false);
+      await actor.pause(450);
+    });
+    await actor.pause(4800);
 
     actor.scene("kicad-3d", {
       label: "KiCad 3D Board Assembly",
       narration: "Switch to 3D mode to orbit the full printed circuit board assembly in WebGL.",
     });
     const kicad3dTab = viewTablist.getByRole("tab", { name: /^3D/i }).first();
-    await kicad3dTab.waitFor({ state: "visible", timeout: 20_000 });
-    await actor.clickLocator(kicad3dTab, { hoverPauseMs: 180, afterPauseMs: 800 });
     const pcbCanvas3d = sandboxCard.locator("canvas:not(.ms-canvas2d-layer)").locator("visible=true").first();
-    await pcbCanvas3d.waitFor({ state: "visible", timeout: 60_000 });
-    await actor.pause(1300);
+    await actor.cutSpan("kicad-3d-init", async () => {
+      // Ensure Verifier drawer is collapsed so KiCad 3D PCB fills the entire widescreen viewport
+      const verifierToggleBtn = sandboxCard.locator('[data-testid="sandbox-verifier-toggle"]').first();
+      if (await collapseVerifierBtn.isVisible().catch(() => false)) {
+        await collapseVerifierBtn.click().catch(() => {});
+      } else if ((await verifierToggleBtn.getAttribute("aria-pressed").catch(() => "false")) === "true") {
+        await verifierToggleBtn.click().catch(() => {});
+      }
+      await actor.pause(200);
+      await kicad3dTab.waitFor({ state: "visible", timeout: 20_000 });
+      await kicad3dTab.click().catch(() => {});
+      await waitFor3dCanvas(sandboxCard, pcbCanvas3d, 60_000);
+      await setCursorVisible(page, true);
+      await actor.pause(900);
+    });
+    await actor.pause(600);
 
     const pcbBox = await pcbCanvas3d.boundingBox();
     if (pcbBox) {
       log("Orbiting KiCad 3D PCB assembly...");
       const px = pcbBox.x + pcbBox.width * 0.52;
       const py = pcbBox.y + pcbBox.height * 0.52;
-      await actor.drag(px - 110, py + 15, px + 135, py - 40, { durationMs: 1150 });
-      await actor.pause(1200);
-      await actor.drag(px + 115, py - 30, px - 80, py + 35, { durationMs: 1150 });
-      await actor.pause(1800);
+      await actor.drag(px - 110, py + 15, px + 135, py - 40, { durationMs: 1200 });
+      await actor.pause(2200);
+    } else {
+      await actor.pause(3400);
     }
 
     log("Recording complete.");

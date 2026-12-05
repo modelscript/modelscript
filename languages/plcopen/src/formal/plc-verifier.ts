@@ -21,16 +21,11 @@
 
 import {
   CFGEdgeKind,
-  checkIntegerOverflow,
   FixpointSolver,
-  Float64OctagonDBM,
   GenericCFG,
-  INTEGER_TYPE_SPECS,
-  IntervalEnvironment,
   KnownBitsDomain,
   KnownBitsEnv,
   KnownBitsValue,
-  NumericalInterval,
   ReducedProductDomain,
   ReducedProductState,
   TypestateDomain,
@@ -38,10 +33,17 @@ import {
   type CegarRefinementReport,
   type CFGEdge,
   type CFGInstruction,
-  type IntegerBitWidthSpec,
   type RTECheckResult,
   type TypestateProtocol,
   type TypestateTransition,
+} from "@modelscript/formal";
+import {
+  checkIntegerOverflow,
+  Float64OctagonDBM,
+  INTEGER_TYPE_SPECS,
+  IntervalEnvironment,
+  NumericalInterval,
+  type IntegerBitWidthSpec,
 } from "@modelscript/runtime";
 import { parsePlcopen, parseStructuredTextStatements } from "../parser/index.js";
 import type { PlcBinaryExpr, PlcCallArg, PlcExpr, PlcPou, PlcRange, PlcStatement, PlcVariable } from "../types.js";

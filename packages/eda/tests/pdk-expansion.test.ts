@@ -26,8 +26,8 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGES_DIR = path.resolve(HERE, "../..");
 
-async function loadPdkBundle<T>(pkgDir: string): Promise<T> {
-  const entry = path.join(PACKAGES_DIR, pkgDir, "dist", "src", "index.js");
+async function loadPdkBundle<T>(subpath: string): Promise<T> {
+  const entry = path.join(PACKAGES_DIR, "pdk", "dist", "src", `${subpath}.js`);
   return (await import(pathToFileURL(entry).href)) as T;
 }
 
@@ -53,7 +53,7 @@ interface IhpSg13g2Module {
 describe("Multi-PDK & OpenRAM Expansion", () => {
   it("loads expanded Sky130 HD .mspdk with physical cells, multi-drive x1/x2/x4 cells, clean NLDM timing, and end-to-end tapeout", async () => {
     const { SKY130_PDK_MANIFEST, createBundledSky130PdkProvider, createSky130PdkProvider } =
-      await loadPdkBundle<Sky130Module>("pdk-sky130");
+      await loadPdkBundle<Sky130Module>("sky130");
     assert.equal(typeof createSky130PdkProvider, "function");
     assert.equal(SKY130_PDK_MANIFEST.id, "sky130A");
 
@@ -90,7 +90,7 @@ describe("Multi-PDK & OpenRAM Expansion", () => {
       assert.ok(SKY130A_STDCELL_MAP[key]?.foundryCell, `Missing SKY130A_STDCELL_MAP key '${key}'`);
     }
 
-    const assetPath = path.join(PACKAGES_DIR, "pdk-sky130/assets/sky130A-hd.mspdk");
+    const assetPath = path.join(PACKAGES_DIR, "pdk/assets/sky130A-hd.mspdk");
     const assetBytes = fs.readFileSync(assetPath);
     assert.ok(
       assetBytes.byteLength > 200_000 && assetBytes.byteLength < 3_000_000,
@@ -204,8 +204,8 @@ describe("Multi-PDK & OpenRAM Expansion", () => {
   });
 
   it("loads bundled Sky130 OpenRAM SRAM hard macros with dimensions, pin geometries, and OBS blockage halos", async () => {
-    const { createBundledSky130SramProvider } = await loadPdkBundle<Sky130Module>("pdk-sky130");
-    const sramAssetPath = path.join(PACKAGES_DIR, "pdk-sky130/assets/sky130A-sram.mspdk");
+    const { createBundledSky130SramProvider } = await loadPdkBundle<Sky130Module>("sky130");
+    const sramAssetPath = path.join(PACKAGES_DIR, "pdk/assets/sky130A-sram.mspdk");
     assert.ok(fs.existsSync(sramAssetPath), "Expected assets/sky130A-sram.mspdk to exist");
     const sramBytes = fs.readFileSync(sramAssetPath);
     const decoded = decodeMspdkContainer(sramBytes);
@@ -322,11 +322,11 @@ describe("Multi-PDK & OpenRAM Expansion", () => {
 
   it("runs offline GlobalFoundries GF180MCU D (0.56 um pitch / 3.92 um row height) tapeout end-to-end", async () => {
     const { GF180MCU_PDK_MANIFEST, createBundledGf180McuPdkProvider, createGf180McuPdkProvider } =
-      await loadPdkBundle<Gf180McuModule>("pdk-gf180mcu");
+      await loadPdkBundle<Gf180McuModule>("gf180mcu");
     assert.equal(typeof createGf180McuPdkProvider, "function");
     assert.equal(GF180MCU_PDK_MANIFEST.id, "gf180mcuD");
 
-    const gfAsset = path.join(PACKAGES_DIR, "pdk-gf180mcu/assets/gf180mcuD-7t5v0.mspdk");
+    const gfAsset = path.join(PACKAGES_DIR, "pdk/assets/gf180mcuD-7t5v0.mspdk");
     assert.ok(fs.existsSync(gfAsset), "Expected assets/gf180mcuD-7t5v0.mspdk to exist");
 
     const provider = createBundledGf180McuPdkProvider();
@@ -364,11 +364,11 @@ describe("Multi-PDK & OpenRAM Expansion", () => {
 
   it("runs offline IHP SG13G2 BiCMOS 130nm (0.48 um pitch / 3.78 um row height) tapeout end-to-end", async () => {
     const { IHP_SG13G2_PDK_MANIFEST, createBundledIhpSg13g2PdkProvider, createIhpSg13g2PdkProvider } =
-      await loadPdkBundle<IhpSg13g2Module>("pdk-ihp-sg13g2");
+      await loadPdkBundle<IhpSg13g2Module>("ihp-sg13g2");
     assert.equal(typeof createIhpSg13g2PdkProvider, "function");
     assert.equal(IHP_SG13G2_PDK_MANIFEST.id, "ihp-sg13g2");
 
-    const ihpAsset = path.join(PACKAGES_DIR, "pdk-ihp-sg13g2/assets/ihp-sg13g2-stdcell.mspdk");
+    const ihpAsset = path.join(PACKAGES_DIR, "pdk/assets/ihp-sg13g2-stdcell.mspdk");
     assert.ok(fs.existsSync(ihpAsset), "Expected assets/ihp-sg13g2-stdcell.mspdk to exist");
 
     const provider = createBundledIhpSg13g2PdkProvider();

@@ -12,6 +12,7 @@
  *      Bound Tightening (OBBT) (`M9522`).
  */
 
+import { TvpiState } from "@modelscript/formal";
 import {
   Hc4Contractor,
   Interval,
@@ -20,7 +21,6 @@ import {
   OCTAGON_INF_F64,
   OctagonDBM,
   OctagonDBMF64,
-  TvpiState,
 } from "@modelscript/runtime";
 import { AmplErrorCode, type DiagnosticItem } from "../errors.js";
 import type {

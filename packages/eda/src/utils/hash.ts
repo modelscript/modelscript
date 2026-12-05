@@ -10,7 +10,7 @@ export const FNV1A_OFFSET_32 = 0x811c9dc5;
 export const FNV1A_PRIME_32 = 0x01000193;
 
 /** Computes an unsigned 32-bit FNV-1a hash over UTF-16 code units of `str`. */
-export function fnv1a32(str: string, seed = FNV1A_OFFSET_32): number {
+export function fnv1a32(str: string, seed: number = FNV1A_OFFSET_32): number {
   if (seed === FNV1A_OFFSET_32) {
     return runtimeFnv1a32(str);
   }

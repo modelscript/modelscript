@@ -14,10 +14,9 @@
 import bcrypt from "bcryptjs";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
-import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../database.js";
-import { JWT_SECRET, isAccountBlocked } from "../middleware/auth-middleware.js";
+import { isAccountBlocked, signSessionJwt, verifySessionJwt } from "../middleware/auth-middleware.js";
 import { defaultLoginLimiter } from "../middleware/login-limiter.js";
 import { defaultRegistrationLimiter } from "../middleware/registration-limiter.js";
 import { defaultMailer } from "../services/mailer.js";
@@ -178,17 +177,16 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
           defaultLoginLimiter.reset(userKey);
 
           // Return a token
-          const token = jwt.sign(
+          const token = signSessionJwt(
             {
               id: fullUser.id,
               username: fullUser.username,
               email: fullUser.email,
               tokenVersion: fullUser.token_version ?? 1,
+              accountType: fullUser.account_type,
+              role: fullUser.account_type,
             },
-            JWT_SECRET,
-            {
-              expiresIn: "30d",
-            },
+            "30d",
           );
 
           res.status(201).json({
@@ -273,12 +271,16 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
           console.error("[npm-auth] Failed to dispatch verification email:", err);
         }
 
-        const token = jwt.sign(
-          { id: user.id, username: user.username, email: user.email, tokenVersion: user.token_version ?? 1 },
-          JWT_SECRET,
+        const token = signSessionJwt(
           {
-            expiresIn: "30d",
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            tokenVersion: user.token_version ?? 1,
+            accountType: user.account_type,
+            role: user.account_type,
           },
+          "30d",
         );
 
         res.status(201).json({
@@ -307,36 +309,22 @@ export function npmAuthRouter(database: LibraryDatabase): Router {
       return;
     }
 
-    try {
-      const token = authHeader.substring(7);
-      const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as {
-        id?: number | undefined;
-        username: string;
-        scope?: string | undefined;
-        tokenVersion?: number | undefined;
-      };
-      if (decoded.scope === "2fa_challenge") {
-        res.status(401).json({ error: "Two-factor authentication required" });
-        return;
-      }
-      const user =
-        decoded.id !== undefined ? database.getUserById(decoded.id) : database.getUserByUsername(decoded.username);
-      if (!user) {
-        res.status(401).json({ error: "User account not found" });
-        return;
-      }
-      if (isAccountBlocked(user.status)) {
-        res.status(403).json({ error: `Account is ${user.status}. Please contact support.` });
-        return;
-      }
-      if ((decoded.tokenVersion ?? 1) !== (user.token_version ?? 1)) {
-        res.status(401).json({ error: "Session has expired or was revoked" });
-        return;
-      }
-      res.json({ username: user.username });
-    } catch {
+    const token = authHeader.substring(7);
+    const decoded = verifySessionJwt(token, { database, allowBlocked: true });
+    if (!decoded) {
       res.status(401).json({ error: "Invalid or expired token" });
+      return;
     }
+    const user = database.getUserById(decoded.id);
+    if (!user) {
+      res.status(401).json({ error: "User account not found" });
+      return;
+    }
+    if (isAccountBlocked(user.status)) {
+      res.status(403).json({ error: `Account is ${user.status}. Please contact support.` });
+      return;
+    }
+    res.json({ username: user.username });
   });
 
   /**

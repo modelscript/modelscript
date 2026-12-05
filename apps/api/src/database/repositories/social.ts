@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
+  extractArtifactIdsFromPostRow,
   preloadPostHydrationBatch,
   type PostHydrationBatchContext,
 } from "../../database/repositories/social-hydration.js";
@@ -11,6 +12,14 @@ import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { generateSnowflakeId } from "../../util/snowflake.js";
 import { normalizeUtcTimestamp } from "../facades/core.js";
 import { BaseRepository } from "./base.js";
+
+const ARTIFACT_VISIBILITY_RANK: Record<string, number> = {
+  public: 0,
+  unlisted: 0,
+  followers: 1,
+  direct: 2,
+  private: 3,
+};
 export class SocialRepository extends BaseRepository {
   // ── Social & Posts ──────────────────────────────────────────────
 
@@ -73,9 +82,10 @@ export class SocialRepository extends BaseRepository {
       resolvedVisibilityArg === "public" ||
       resolvedVisibilityArg === "unlisted" ||
       resolvedVisibilityArg === "followers" ||
-      resolvedVisibilityArg === "direct"
+      resolvedVisibilityArg === "direct" ||
+      resolvedVisibilityArg === "private"
     ) {
-      effectiveVisibility = resolvedVisibilityArg;
+      effectiveVisibility = resolvedVisibilityArg as PostVisibility;
     } else {
       try {
         const userVis = this.db.prepare(`SELECT default_post_visibility FROM users WHERE id = ?`).get(authorId) as
@@ -208,7 +218,64 @@ export class SocialRepository extends BaseRepository {
       }
     }
 
+    const attachedArtifactIds = extractArtifactIdsFromPostRow({
+      content,
+      artifact_view_id: artifactViewId,
+      metadata: metadata ?? null,
+    });
+    this.propagatePostVisibilityToArtifacts(authorId, effectiveVisibility, attachedArtifactIds);
+
     return { id: postId as unknown as number, id_str: String(postId), visibility: effectiveVisibility };
+  }
+
+  /**
+   * Ensures owned attached `artifact_views` rows are at least as restrictive as the referencing post's
+   * visibility (`followers`, `direct`, or `private`), without ever downgrading `private` (or more
+   * restrictive) artifact views.
+   */
+  propagatePostVisibilityToArtifacts(
+    authorId: number,
+    postVisibility: string | null | undefined,
+    artifactIds: readonly (number | string)[],
+  ): void {
+    if (postVisibility !== "followers" && postVisibility !== "direct" && postVisibility !== "private") {
+      return;
+    }
+    const targetRank = ARTIFACT_VISIBILITY_RANK[postVisibility] ?? 0;
+    if (targetRank <= 0 || artifactIds.length === 0) return;
+
+    const uniqueIds = Array.from(new Set(artifactIds.map((id) => String(id).trim()).filter(Boolean)));
+    for (const aid of uniqueIds) {
+      const view = this.facade.getArtifactView(aid);
+      if (!view) continue;
+      const ownerId = view.creator_id ?? view.author_id;
+      if (ownerId === undefined || ownerId === null || ownerId !== authorId) continue;
+
+      let cfg: Record<string, unknown>;
+      if (typeof view.view_config === "string") {
+        try {
+          const parsed = JSON.parse(view.view_config);
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+          cfg = parsed as Record<string, unknown>;
+        } catch {
+          continue;
+        }
+      } else if (view.view_config && typeof view.view_config === "object" && !Array.isArray(view.view_config)) {
+        cfg = { ...(view.view_config as Record<string, unknown>) };
+      } else {
+        continue;
+      }
+
+      const currentVis = typeof cfg["visibility"] === "string" ? cfg["visibility"] : undefined;
+      const currentRank =
+        cfg["private"] === true || currentVis === "private"
+          ? 3
+          : (ARTIFACT_VISIBILITY_RANK[currentVis ?? "public"] ?? 0);
+      if (currentRank >= targetRank) continue;
+
+      cfg["visibility"] = postVisibility;
+      this.facade.updateArtifactViewConfig(view.id, JSON.stringify(cfg));
+    }
   }
 
   updatePostArtifactViewId(postId: number | string, artifactViewId: number | string) {
@@ -223,19 +290,22 @@ export class SocialRepository extends BaseRepository {
       metadata?: PostMetadata | string | null | undefined;
       replyVisibility?: string | undefined;
       contentWarning?: string | null | undefined;
+      visibility?: PostVisibility | string | undefined;
     },
   ): void {
     const existing = this.db
       .prepare(
-        `SELECT content, CAST(artifact_view_id AS TEXT) as artifact_view_id, metadata, reply_visibility, content_warning FROM posts WHERE id = ?`,
+        `SELECT author_id, content, CAST(artifact_view_id AS TEXT) as artifact_view_id, metadata, reply_visibility, content_warning, visibility FROM posts WHERE id = ?`,
       )
       .get(String(postId)) as
       | {
+          author_id: number;
           content: string | null;
           artifact_view_id: string | null;
           metadata: string | null;
           reply_visibility: string;
           content_warning: string | null;
+          visibility: string;
         }
       | undefined;
     if (!existing) return;
@@ -256,11 +326,19 @@ export class SocialRepository extends BaseRepository {
     const nextReplyVisibility =
       updates.replyVisibility !== undefined ? updates.replyVisibility : existing.reply_visibility;
     const nextContentWarning = updates.contentWarning !== undefined ? updates.contentWarning : existing.content_warning;
+    const nextVisibility =
+      updates.visibility === "public" ||
+      updates.visibility === "unlisted" ||
+      updates.visibility === "followers" ||
+      updates.visibility === "direct" ||
+      updates.visibility === "private"
+        ? updates.visibility
+        : existing.visibility;
 
     this.db
       .prepare(
         `UPDATE posts
-         SET content = ?, artifact_view_id = ?, metadata = ?, reply_visibility = ?, content_warning = ?, updated_at = datetime('now')
+         SET content = ?, artifact_view_id = ?, metadata = ?, reply_visibility = ?, content_warning = ?, visibility = ?, updated_at = datetime('now')
          WHERE id = ?`,
       )
       .run(
@@ -269,8 +347,16 @@ export class SocialRepository extends BaseRepository {
         nextMetadata ?? null,
         nextReplyVisibility,
         nextContentWarning ?? null,
+        nextVisibility,
         postId,
       );
+
+    const attachedArtifactIds = extractArtifactIdsFromPostRow({
+      content: nextContent,
+      artifact_view_id: nextArtifactViewId,
+      metadata: nextMetadata,
+    });
+    this.propagatePostVisibilityToArtifacts(existing.author_id, nextVisibility, attachedArtifactIds);
 
     if (updates.content !== undefined) {
       try {
@@ -699,7 +785,12 @@ export class SocialRepository extends BaseRepository {
       p.is_sensitive = 1;
     }
     if (p.artifact_view_id && !p.artifact_view) {
-      p.artifact_view = this.facade.getArtifactView(p.artifact_view_id) ?? null;
+      p.artifact_view = preloaded
+        ? (preloaded.artifactViewsById.get(String(p.artifact_view_id)) ?? null)
+        : (this.facade.getArtifactView(p.artifact_view_id) ?? null);
+    }
+    if (p.artifact_view && !this.#canViewerAccessArtifactView(p.artifact_view, currentUserId)) {
+      p.artifact_view = null;
     }
     const extraArtifactIds = new Set<string>();
     if (p.artifact_view_id !== undefined && p.artifact_view_id !== null) {
@@ -746,8 +837,10 @@ export class SocialRepository extends BaseRepository {
         const view =
           String(aid) === String(p.artifact_view_id) && p.artifact_view
             ? p.artifact_view
-            : this.facade.getArtifactView(aid);
-        if (view) {
+            : preloaded
+              ? preloaded.artifactViewsById.get(String(aid))
+              : this.facade.getArtifactView(aid);
+        if (view && this.#canViewerAccessArtifactView(view, currentUserId)) {
           viewsMap[aid] = view;
         }
       }
@@ -769,13 +862,29 @@ export class SocialRepository extends BaseRepository {
     }
     if (depth < 2) {
       if (p.repost_of_id && p.repost_of_id !== p.id) {
-        const rp = this.getPost(p.repost_of_id, currentUserId, depth + 1);
+        let rp: PostRow | null = null;
+        if (preloaded) {
+          const rawRp = preloaded.relatedPostsById.get(String(p.repost_of_id));
+          if (rawRp) {
+            rp = this.hydratePost({ ...rawRp }, currentUserId, depth + 1, preloaded);
+          }
+        } else {
+          rp = this.getPost(p.repost_of_id, currentUserId, depth + 1);
+        }
         if (rp && this.#isPostVisibleToUser(rp, currentUserId)) {
           p.repost_post = rp;
         }
       }
       if (p.quote_post_id && p.quote_post_id !== p.id) {
-        const qp = this.getPost(p.quote_post_id, currentUserId, depth + 1);
+        let qp: PostRow | null = null;
+        if (preloaded) {
+          const rawQp = preloaded.relatedPostsById.get(String(p.quote_post_id));
+          if (rawQp) {
+            qp = this.hydratePost({ ...rawQp }, currentUserId, depth + 1, preloaded);
+          }
+        } else {
+          qp = this.getPost(p.quote_post_id, currentUserId, depth + 1);
+        }
         if (qp && this.#isPostVisibleToUser(qp, currentUserId)) {
           p.quote_post = qp;
         }
@@ -790,13 +899,43 @@ export class SocialRepository extends BaseRepository {
     depth: number = 0,
   ): PostRow[] {
     if (!rows || rows.length === 0) return [];
-    const preloaded = preloadPostHydrationBatch(this.db, rows, currentUserId);
+    const preloaded = preloadPostHydrationBatch(this.db, rows, currentUserId, depth);
     const hydrated: PostRow[] = [];
     for (const row of rows) {
       const post = this.hydratePost(row, currentUserId, depth, preloaded);
       if (post) hydrated.push(post);
     }
     return hydrated;
+  }
+
+  #canViewerAccessArtifactView(view: ArtifactViewRow, currentUserId?: number): boolean {
+    let isRestricted = false;
+    let visibility: string | undefined;
+    try {
+      const cfg =
+        typeof view.view_config === "string"
+          ? (JSON.parse(view.view_config) as Record<string, unknown>)
+          : (view.view_config as Record<string, unknown> | undefined);
+      visibility = typeof cfg?.["visibility"] === "string" ? cfg["visibility"] : undefined;
+      if (
+        cfg &&
+        (cfg["private"] === true || visibility === "private" || visibility === "direct" || visibility === "followers")
+      ) {
+        isRestricted = true;
+      }
+    } catch {
+      // Treat malformed view_config as non-private
+    }
+    if (!isRestricted) return true;
+    if (!currentUserId || currentUserId <= 0) return false;
+    const ownerId = view.creator_id ?? view.author_id;
+    if (ownerId !== undefined && ownerId === currentUserId) return true;
+    const viewer = this.facade.getUserById(currentUserId);
+    if (viewer?.account_type === "admin") return true;
+    if (visibility === "followers" && ownerId) {
+      return this.facade.isFollowing(currentUserId, ownerId);
+    }
+    return false;
   }
 
   #isPostVisibleToUser(post: PostRow, currentUserId?: number): boolean {
@@ -1533,7 +1672,14 @@ export class SocialRepository extends BaseRepository {
     return this.facade.applyContentFiltersToPosts(hydrated, "public", currentUserId);
   }
 
-  getUserTimeline(username: string, currentUserId?: number, limit: number = 20, type?: string): PostRow[] {
+  getUserTimeline(
+    username: string,
+    currentUserId?: number,
+    limit: number = 20,
+    type?: string,
+    offset: number = 0,
+  ): PostRow[] {
+    const safeOffset = Number.isFinite(Number(offset)) && Number(offset) > 0 ? Math.floor(Number(offset)) : 0;
     let typeFilter = "";
     if (type === "replies" || type === "reply") {
       typeFilter = "AND p.reply_to_id IS NOT NULL";
@@ -1570,10 +1716,10 @@ export class SocialRepository extends BaseRepository {
       WHERE u.username = ? ${typeFilter}
         ${visFilter.sql}
       ORDER BY p.created_at DESC
-      LIMIT ?
+      LIMIT ? OFFSET ?
     `,
       )
-      .all(uid, uid, uid, username, ...visFilter.params, limit) as (Omit<PostRow, "metadata"> & {
+      .all(uid, uid, uid, username, ...visFilter.params, limit, safeOffset) as (Omit<PostRow, "metadata"> & {
       metadata?: PostMetadata | string | null | undefined;
     })[];
     const hydrated = this.hydratePostsBatch(posts, currentUserId).filter(
@@ -1758,8 +1904,9 @@ export class SocialRepository extends BaseRepository {
     })();
   }
 
-  getBookmarks(userId: number, limit: number = 20): PostRow[] {
+  getBookmarks(userId: number, limit: number = 20, offset: number = 0): PostRow[] {
     const safeLimit = Math.max(1, Math.min(Number(limit) || 20, 100));
+    const safeOffset = Number.isFinite(Number(offset)) && Number(offset) > 0 ? Math.floor(Number(offset)) : 0;
     const posts = this.db
       .prepare(
         `
@@ -1794,13 +1941,27 @@ export class SocialRepository extends BaseRepository {
         AND p.author_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
         AND p.author_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
       ORDER BY b.created_at DESC
-      LIMIT ?
+      LIMIT ? OFFSET ?
     `,
       )
-      .all(userId, userId, userId, userId, userId, userId, userId, userId, safeLimit) as (Omit<PostRow, "metadata"> & {
+      .all(userId, userId, userId, userId, userId, userId, userId, userId, safeLimit, safeOffset) as (Omit<
+      PostRow,
+      "metadata"
+    > & {
       metadata?: PostMetadata | string | null | undefined;
     })[];
     return this.hydratePostsBatch(posts, userId);
+  }
+
+  hasUnreadNotification(userId: number, actorId: number, type: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 FROM notifications
+         WHERE user_id = ? AND actor_id = ? AND type = ? AND read = 0
+         LIMIT 1`,
+      )
+      .get(userId, actorId, type);
+    return Boolean(row);
   }
 
   createNotification(
@@ -2256,7 +2417,8 @@ export class SocialRepository extends BaseRepository {
     };
   }
 
-  getNotifications(userId: number, limit: number = 20, category?: string): NotificationRow[] {
+  getNotifications(userId: number, limit: number = 20, category?: string, offset: number = 0): NotificationRow[] {
+    const safeOffset = Number.isFinite(Number(offset)) && Number(offset) > 0 ? Math.floor(Number(offset)) : 0;
     let typeClause = "";
     if (category === "engineering") {
       typeClause =
@@ -2294,10 +2456,10 @@ export class SocialRepository extends BaseRepository {
         AND n.actor_id NOT IN (SELECT blocked_id FROM user_blocks WHERE blocker_id = ?)
         AND n.actor_id NOT IN (SELECT blocker_id FROM user_blocks WHERE blocked_id = ?)
       ORDER BY n.created_at DESC
-      LIMIT ?
+      LIMIT ? OFFSET ?
     `,
       )
-      .all(userId, userId, userId, userId, limit) as NotificationRow[];
+      .all(userId, userId, userId, userId, limit, safeOffset) as NotificationRow[];
 
     return rows.map((r) => {
       if (r.metadata && typeof r.metadata === "string") {

@@ -13,8 +13,6 @@
 import {
   BasicBlock,
   CFGEdgeKind,
-  checkIntegerOverflow,
-  checkShiftUB,
   CongruenceDomain,
   CongruenceValue,
   FILE_PROTOCOL,
@@ -22,11 +20,9 @@ import {
   FloatErrorValue,
   GenericCFG,
   HEAP_LEAK_PROTOCOL,
-  INTEGER_TYPE_SPECS,
   KnownBitsDomain,
   KnownBitsValue,
   MUTEX_PROTOCOL,
-  NumericalInterval,
   OwnershipBorrowAnalyzer,
   ptrNull,
   ptrTo,
@@ -47,7 +43,8 @@ import {
   type OwnershipViolation,
   type RTECheckResult,
   type TypestateViolation,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { checkIntegerOverflow, checkShiftUB, INTEGER_TYPE_SPECS, NumericalInterval } from "@modelscript/runtime";
 import type { CExpr, CStmt } from "../ast.js";
 
 export interface CCfgEdgeCondition {

@@ -251,7 +251,6 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
       var code = this.getAttribute("code") || (this.textContent ? this.textContent.trim() : "");
       if (modelscript) params.set("modelscript", modelscript);
       if (artifactId) params.set("fromArtifact", artifactId);
-      if (embedToken) params.set("embed_token", embedToken);
       if (view) params.set("view", view);
       if (theme) params.set("theme", theme);
       if (dialect) params.set("dialect", dialect);
@@ -260,7 +259,8 @@ export function renderStandaloneEmbedBundle(defaultHost: string = ""): string {
         params.set("parentOrigin", window.location.origin);
       }
       var qs = params.toString();
-      return host + "/embed/editor" + (qs ? "?" + qs : "");
+      var hash = embedToken ? "#embed_token=" + encodeURIComponent(embedToken) : "";
+      return host + "/embed/editor" + (qs ? "?" + qs : "") + hash;
     }
     _render() {
       var rawHeight = this.getAttribute("height") || "480px";
@@ -642,7 +642,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
         artifactId,
         embedToken: token,
         expiresAt: new Date(exp).toISOString(),
-        embedUrl: `/embed/editor?fromArtifact=${encodeURIComponent(artifactId)}&embed_token=${encodeURIComponent(token)}`,
+        embedUrl: `/embed/editor?fromArtifact=${encodeURIComponent(artifactId)}#embed_token=${encodeURIComponent(token)}`,
       });
     },
   );
@@ -736,6 +736,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
 
       const settings = database.getInstanceSettings();
       const isCorporate = isCorporateOrAirgapTier(settings);
+      let shouldDisablePublicCache = isCorporate;
       const brandName = settings.instanceName || "ModelScript Network";
       const host = process.env["NODE_ENV"] === "production" ? canonicalHost : parsedUrl.origin;
       let title = `${brandName} Interactive Engineering Model`;
@@ -789,13 +790,19 @@ export function oembedRouter(database: LibraryDatabase): Router {
             .json({ error: "Authentication required to unfurl internal posts on corporate air-gapped instances." });
           return;
         }
+        if (hasValidEmbedToken || requiresCorporateEmbedAuth(database)) {
+          shouldDisablePublicCache = true;
+        }
 
         const postId = postMatch[1];
         try {
           const post = database.getPost(postId, req.user?.id);
           if (post) {
             const vis = post.visibility || "public";
-            if (vis === "followers" || vis === "direct") {
+            if (vis !== "public") {
+              shouldDisablePublicCache = true;
+            }
+            if (vis === "followers" || vis === "direct" || vis === "private") {
               let canAccess = hasValidEmbedToken;
               if (!canAccess && req.user) {
                 if (req.user.id === post.author_id || req.user.role === "admin" || req.user.accountType === "admin") {
@@ -884,7 +891,17 @@ export function oembedRouter(database: LibraryDatabase): Router {
 
       // Default fallback embed src if none derived
       if (!embedSrc) {
-        embedSrc = `${host}/embed/editor${parsedUrl.search || ""}${parsedUrl.hash || ""}`;
+        const fallbackParams = new URLSearchParams(parsedUrl.search);
+        const fallbackToken = fallbackParams.get("embed_token");
+        fallbackParams.delete("embed_token");
+        const fallbackQs = fallbackParams.toString();
+        let fallbackHash = parsedUrl.hash || "";
+        if (fallbackToken && !fallbackHash.includes("embed_token=")) {
+          fallbackHash = fallbackHash
+            ? `${fallbackHash}&embed_token=${encodeURIComponent(fallbackToken)}`
+            : `#embed_token=${encodeURIComponent(fallbackToken)}`;
+        }
+        embedSrc = `${host}/embed/editor${fallbackQs ? `?${fallbackQs}` : ""}${fallbackHash}`;
       }
 
       const width = Math.min(maxWidth, 1200);
@@ -902,7 +919,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
       const iframeHtml = `<iframe src="${safeEmbedSrc}" width="100%" height="${height}" frameborder="0" allow="fullscreen" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-downloads" style="border: 1px solid rgba(6,182,212,0.3); border-radius: 8px;"></iframe>`;
 
       res.setHeader("Content-Type", "application/json");
-      res.setHeader("Cache-Control", isCorporate ? "private, no-store" : "public, max-age=86400"); // 24h cache on public tiers
+      res.setHeader("Cache-Control", shouldDisablePublicCache ? "private, no-store" : "public, max-age=86400"); // 24h cache on public tiers
 
       send(200, {
         type: "rich",
@@ -913,7 +930,7 @@ export function oembedRouter(database: LibraryDatabase): Router {
         author_url: authorUrl,
         provider_name: brandName,
         provider_url: host,
-        cache_age: 86400,
+        cache_age: shouldDisablePublicCache ? 0 : 86400,
         thumbnail_url: thumbnailUrl,
         thumbnail_width: 1200,
         thumbnail_height: 630,

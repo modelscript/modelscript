@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { LintResult } from "@modelscript/dsl";
-import { CraigInterpolator, NumericalInterval, type QueryDB, type SymbolEntry } from "@modelscript/runtime";
+import { CraigInterpolator } from "@modelscript/formal";
+import { NumericalInterval, type QueryDB, type SymbolEntry } from "@modelscript/runtime";
 import {
   collectCstLeaves,
   findCstDescendants,

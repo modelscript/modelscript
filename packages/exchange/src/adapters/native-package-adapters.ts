@@ -1573,7 +1573,7 @@ export function buildDeterministicZip(entries: { path: string; data: Uint8Array 
 
 export function readZipTextEntries(
   zipData: Uint8Array,
-  maxEntryBytes = 2 * 1024 * 1024,
+  maxEntryBytes: number = 2 * 1024 * 1024,
 ): {
   allFiles: string[];
   textFiles: Map<string, string>;

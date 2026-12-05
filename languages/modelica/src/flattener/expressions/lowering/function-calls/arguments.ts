@@ -45,7 +45,13 @@ export function collectFunctionCallArgs(
 
   const noArrayExpandForArgs =
     typeof fnName === "string" &&
-    (fnName.startsWith("Connections.") || fnName === "equalityConstraint" || fnName.endsWith(".equalityConstraint"));
+    (fnName.startsWith("Connections.") ||
+      fnName === "equalityConstraint" ||
+      fnName.endsWith(".equalityConstraint") ||
+      ((fnName === "min" || fnName === "max") &&
+        Boolean(flattener?.options?.omcCompatibility) &&
+        !getDaeExtMeta(dae)?.["scalarizeMinMax"] &&
+        !flattener?.options?.scalarizeMinMax));
 
   const lowerPartialFuncNode = (pfNode: SyntaxNode): number => {
     const typeSpecNode = pfNode.children?.find((c) => c.type === "type_specifier") ?? pfNode.child(1);

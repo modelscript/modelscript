@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/fits",
   "version": "0.1.0",
+  "private": true,
   "description": "NASA/IAU Flexible Image Transport System (FITS 4.0) binary HDU codec, WCS astrometry, photometry, and DAE lowering language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

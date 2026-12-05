@@ -357,7 +357,7 @@ describe("Signoff Calibration, Ground-Truth Parsers, Affine Power & Zero-FN 3D D
     assert.equal(lbendMinAreaFalsePos.length, 0, "Connected M3 L-bend >= 0.240 um^2 must not trigger GDS5007");
 
     // 5. Real bundled Sky130A-hd.mspdk 6502 CPU catches real KLayout/Magic DRC violations (zero false negatives!)
-    const bundledMspdk = new Uint8Array(readFileSync(resolve(process.cwd(), "../pdk-sky130/assets/sky130A-hd.mspdk")));
+    const bundledMspdk = new Uint8Array(readFileSync(resolve(process.cwd(), "../pdk/assets/sky130A-hd.mspdk")));
     const bundledProvider = decodeMspdkContainer(bundledMspdk).toMemoryProvider();
     const cpuSrc = readFileSync(resolve(process.cwd(), "../../apps/docs/scripts/fixtures/verilog-6502/cpu.v"), "utf8");
     const aluSrc = readFileSync(resolve(process.cwd(), "../../apps/docs/scripts/fixtures/verilog-6502/ALU.v"), "utf8");

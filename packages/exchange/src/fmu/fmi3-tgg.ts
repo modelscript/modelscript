@@ -27,7 +27,7 @@ import {
   type SourceByteSpan,
 } from "@modelscript/runtime";
 
-export const fmi3TggRules = [
+export const fmi3TggRules: ReturnType<typeof tggRule>[] = [
   // 1. Modelica Model <-> FMI 3.0 Co-Simulation ModelDescription
   tggRule({
     name: "ModelicaModelToFmi3CoSimulation",

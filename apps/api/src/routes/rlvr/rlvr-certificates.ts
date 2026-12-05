@@ -5,7 +5,7 @@
  * and offline/online verification helpers.
  */
 
-import type { RlvrGateResult } from "@modelscript/runtime";
+import type { RlvrGateResult } from "@modelscript/ml";
 import crypto from "node:crypto";
 import {
   RlvrCertificateSigner,

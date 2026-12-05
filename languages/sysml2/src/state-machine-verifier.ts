@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DpllTSolver } from "@modelscript/formal";
 import {
   CdclSatSolver,
-  DpllTSolver,
   Interval,
   TseitinEncoder,
   type ExprNode,

@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/topas",
   "version": "0.1.0",
+  "private": true,
   "description": "TOPAS (.topas) and GATE (.mac) Monte Carlo particle transport and proton/carbon-ion hadrontherapy language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -47,7 +48,7 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm"
+    "./dist/parser.wasm": "./dist/parser.tables.bin"
   },
   "files": [
     "src-gen/**",

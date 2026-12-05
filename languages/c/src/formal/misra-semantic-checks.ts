@@ -11,13 +11,8 @@
  *   - Rules 18.2, 18.3, 18.6: Cross-object pointer subtraction/comparison and stack address escape
  */
 
-import {
-  computeCallGraphSccs,
-  INTEGER_TYPE_SPECS,
-  integerBoundsForSpec,
-  NumericalInterval,
-  type CallGraphNode,
-} from "@modelscript/runtime";
+import { computeCallGraphSccs, type CallGraphNode } from "@modelscript/formal";
+import { INTEGER_TYPE_SPECS, integerBoundsForSpec, NumericalInterval } from "@modelscript/runtime";
 import { C_MATH_FUNCS, tokenizeC, type CExpr, type CStmt, type CToken } from "../ast.js";
 import { classifyCType, parseCMisraSource } from "./misra-essential-types.js";
 

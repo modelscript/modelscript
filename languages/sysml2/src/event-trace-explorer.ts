@@ -16,7 +16,7 @@ import {
   EventGrammarSolver,
   type EventNode,
   TraceRecordNormalizer,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 import { type ActivityGraph, extractActivityGraphsFromText } from "./activity-cfa.js";
 import { collectCstLeaves, isSysmlIdentLeaf, parseSysmlSource, readDottedChainFromLeaves } from "./cst-utils.js";
 

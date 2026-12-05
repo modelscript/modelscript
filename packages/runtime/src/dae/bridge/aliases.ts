@@ -247,6 +247,16 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
   if (aliasMap.size === 0) return;
 
   let hasNegatedAlias = false;
+  const nonTreeEqLhsRoots = new Set<number>();
+  for (let i = 0; i < dae.eqCount; i++) {
+    if (dae.isEqRemoved(i) || dae.isEqInitial(i) || treeEqIndices.has(i)) continue;
+    if (dae.getEqKind(i) !== EqKind.Simple) continue;
+    const lhs = dae.getEqLhs(i);
+    if (lhs >= 0 && dae.getExprKind(lhs) === ExprKind.Name) {
+      nonTreeEqLhsRoots.add(find(dae.getExprData1(lhs)).root);
+    }
+  }
+  const pendingBindingEqs: { rootNameId: number; targetExpr: number }[] = [];
 
   for (const elimNameId of aliasMap.keys()) {
     const { root: rootNameId, negated: isNegated } = find(elimNameId);
@@ -271,11 +281,21 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
       }
     }
 
-    const elimExpr = dae.getExplicitVarExpression?.(vElim) ?? dae.getVarExpression(vElim);
+    const elimExplicitExpr = dae.getExplicitVarExpression?.(vElim);
+    const elimExpr = elimExplicitExpr ?? dae.getVarExpression(vElim);
     const rootExpr = dae.getExplicitVarExpression?.(vRoot) ?? dae.getVarExpression(vRoot);
-    if ((rootExpr === undefined || rootExpr < 0) && elimExpr !== undefined && elimExpr >= 0) {
+    if (elimExpr !== undefined && elimExpr >= 0) {
       const targetExpr = isNegated ? negateAttrExpr(dae, elimExpr) : elimExpr;
-      dae.setVarExpression(vRoot, targetExpr);
+      const isNonParamExplicit =
+        elimExplicitExpr !== undefined &&
+        elimExplicitExpr >= 0 &&
+        vElimVar !== Variability.Parameter &&
+        vElimVar !== Variability.Constant;
+      if ((rootExpr === undefined || rootExpr < 0) && !(isNonParamExplicit && nonTreeEqLhsRoots.has(rootNameId))) {
+        dae.setVarExpression(vRoot, targetExpr);
+      } else if (isNonParamExplicit) {
+        pendingBindingEqs.push({ rootNameId, targetExpr });
+      }
     }
 
     const elimStartVal = dae.getVarStartValue(vElim);
@@ -344,6 +364,14 @@ export function eliminateArenaAliases(dae: WasmDaeEquations): void {
         }
       }
     }
+  }
+
+  for (const { rootNameId, targetExpr } of pendingBindingEqs) {
+    if (dae.getExprKind(targetExpr) === ExprKind.Name) {
+      const res = find(dae.getExprData1(targetExpr));
+      if (res.root === rootNameId && !res.negated) continue;
+    }
+    dae.addEquation(EqKind.Simple, dae.addExpression(ExprKind.Name, rootNameId), targetExpr);
   }
 
   // 2. If any negated aliases exist, cleanly rewrite expressions containing negated aliases

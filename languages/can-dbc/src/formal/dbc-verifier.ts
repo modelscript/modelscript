@@ -5,7 +5,7 @@
  * with SI unit extraction for Vector CAN / CAN-FD (.dbc) databases.
  */
 
-import { KnownBitsValue } from "@modelscript/runtime";
+import { KnownBitsValue } from "@modelscript/formal";
 import { decodeDbcCanId, getSignalBitPositions } from "../parser/dbc-parser.js";
 
 export type DbcFormalDiagnosticCode = "DBC_SIGNAL_OVERLAP" | "DBC_FRAME_OVERFLOW" | "DBC_BITWIDTH_OVERFLOW";

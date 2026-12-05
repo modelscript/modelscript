@@ -4,10 +4,12 @@ import { Router as createRouter, type Request, type Response, type Router } from
 
 import type { LibraryDatabase } from "../../database.js";
 import { requireAuth } from "../../middleware/auth-middleware.js";
+import { socialEngageLimiter, socialWriteLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FederationWorker } from "../../services/federation-worker.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { AUTH_SECURITY } from "../openapi/schemas.js";
+import { requireVerifiedEmailForSocialWrite } from "../social/social-helpers.js";
 import { USERNAME_PARAM_SCHEMA } from "./user-helpers.js";
 
 const FOLLOWER_ID_PARAM_SCHEMA = {
@@ -64,6 +66,7 @@ const MUTE_STATE_RESPONSE_SCHEMA = {
 
 export function createRelationshipsRouter(database: LibraryDatabase, worker?: FederationWorker): Router {
   const router = createRouter();
+  const requireVerifiedEmail = requireVerifiedEmailForSocialWrite(database);
 
   /**
    * GET /api/v1/users/me/follow-requests
@@ -109,7 +112,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Accept a pending follow request",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: FOLLOWER_ID_PARAM_SCHEMA,
       responses: {
         200: {
@@ -175,7 +178,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Reject a pending follow request",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: FOLLOWER_ID_PARAM_SCHEMA,
       responses: {
         200: {
@@ -238,7 +241,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Follow a user",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialWriteLimiter, requireVerifiedEmail],
       params: USERNAME_PARAM_SCHEMA,
       responses: {
         200: {
@@ -279,7 +282,10 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       const followState = isRemote || isLockedLocal ? "pending" : "accepted";
 
       database.followUser(followerId, targetUser.id, followState);
-      database.createNotification(targetUser.id, followerId, isLockedLocal ? "follow_request" : "follow");
+      const notifType = isLockedLocal ? "follow_request" : "follow";
+      if (!database.social.hasUnreadNotification(targetUser.id, followerId, notifType)) {
+        database.createNotification(targetUser.id, followerId, notifType);
+      }
 
       if (isRemote && fullTarget?.actor_url) {
         const fullFollower = database.getUserFederationInfo(followerId);
@@ -322,7 +328,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Unfollow a user",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialWriteLimiter],
       params: USERNAME_PARAM_SCHEMA,
       responses: {
         200: {
@@ -397,7 +403,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Block a user",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: USERNAME_PARAM_SCHEMA,
       responses: {
         200: {
@@ -574,7 +580,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Toggle mute status for a user",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: USERNAME_PARAM_SCHEMA,
       responses: {
         200: {
@@ -679,7 +685,7 @@ export function createRelationshipsRouter(database: LibraryDatabase, worker?: Fe
       summary: "Report a user account for moderation",
       tags: ["users", "relationships"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialWriteLimiter, requireVerifiedEmail],
       params: USERNAME_PARAM_SCHEMA,
       body: {
         type: "object",

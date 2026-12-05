@@ -9,15 +9,9 @@
  * - VerificationProofCache memoization across repeated verifyModelicaFormal calls
  */
 
+import { VerificationProofCache } from "@modelscript/formal";
 import { createWasmParser } from "@modelscript/modelica/parser";
-import {
-  DAEBuilder,
-  EqKind,
-  NumericalInterval,
-  Variability,
-  VarType,
-  VerificationProofCache,
-} from "@modelscript/runtime";
+import { DAEBuilder, EqKind, NumericalInterval, Variability, VarType } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { describe, it } from "node:test";

@@ -141,7 +141,7 @@ function remapNetlistToFoundry(
 }
 
 async function createBundledGf180McuPdkProvider(): Promise<MemoryPdkProvider> {
-  const entry = resolve(HERE, "../../pdk-gf180mcu/dist/src/index.js");
+  const entry = resolve(HERE, "../../pdk/dist/src/gf180mcu.js");
   const mod = (await import(pathToFileURL(entry).href)) as {
     createBundledGf180McuPdkProvider: () => MemoryPdkProvider;
   };
@@ -149,7 +149,7 @@ async function createBundledGf180McuPdkProvider(): Promise<MemoryPdkProvider> {
 }
 
 async function createBundledIhpSg13g2PdkProvider(): Promise<MemoryPdkProvider> {
-  const entry = resolve(HERE, "../../pdk-ihp-sg13g2/dist/src/index.js");
+  const entry = resolve(HERE, "../../pdk/dist/src/ihp-sg13g2.js");
   const mod = (await import(pathToFileURL(entry).href)) as {
     createBundledIhpSg13g2PdkProvider: () => MemoryPdkProvider;
   };

@@ -15,7 +15,7 @@
  *   - `extractSimulinkClosedLoopPlant`: discrete/continuous plant transition spec for `--closed-loop`.
  */
 
-import { verifyDimensionalConsistency, type DimensionalEquation, type VariableUnitMap } from "@modelscript/runtime";
+import { verifyDimensionalConsistency, type DimensionalEquation, type VariableUnitMap } from "@modelscript/formal";
 import { parseSimulink } from "../parser/index.js";
 import type { SimulinkBlock, SimulinkModel, SimulinkSystem } from "../types.js";
 

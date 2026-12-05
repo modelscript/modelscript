@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { TableauReasoner } from "@modelscript/ontology";
 import type { TreeNodeInfo } from "@modelscript/runtime";
-import { TableauReasoner } from "@modelscript/runtime/wasm_ontology.js";
 
 export function getShortLabel(iri: string): string {
   if (!iri) return "";

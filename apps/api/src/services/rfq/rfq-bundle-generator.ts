@@ -23,7 +23,7 @@ import {
   generateManufacturingFiles,
   packUstarArchive,
   type PCBLayout,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import { createHash } from "node:crypto";
 import type { SupplyChainOrchestrator } from "../supply-chain/orchestrator.js";
 import type { BOMComponentInput, BOMScrubResult } from "../supply-chain/types.js";

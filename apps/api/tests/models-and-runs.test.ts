@@ -12,7 +12,7 @@ import request from "supertest";
 
 process.env["NODE_ENV"] = "test";
 
-import type { FormalModelEvalReport } from "@modelscript/runtime";
+import type { FormalModelEvalReport } from "@modelscript/ml";
 import { LibraryDatabase } from "../src/database.js";
 import { JWT_SECRET, setAuthDatabase } from "../src/middleware/auth-middleware.js";
 import { baselineMigration } from "../src/migrations/0001_baseline.js";

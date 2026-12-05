@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateManufacturingFiles } from "@modelscript/cad/ecad";
+import { generateManufacturingFiles } from "@modelscript/eda/ecad";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";

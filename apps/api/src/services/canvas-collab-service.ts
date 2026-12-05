@@ -12,13 +12,17 @@ import {
   type CanvasPeerPresence,
   type CanvasWsMessage,
 } from "@modelscript/canvas";
-import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, Server } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket as WsWebSocket } from "ws";
-import { JWT_SECRET, getAuthDatabase, isAccountBlocked, isIpTrustedProxy } from "../middleware/auth-middleware.js";
+import {
+  getAuthDatabase,
+  isAccountBlocked,
+  isIpTrustedProxy,
+  verifySessionJwt,
+} from "../middleware/auth-middleware.js";
 import { isStrictAirgapEnv } from "../util/tier-presets.js";
 
 export interface CanvasBoardSummary {
@@ -722,43 +726,30 @@ function resolveCanvasUpgradeAuth(req: IncomingMessage): { authenticated: boolea
       return { authenticated: false, auth: { isAdmin: false } };
     }
 
-    try {
-      const secret = process.env["JWT_SECRET"] || JWT_SECRET;
-      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
-        id?: number;
-        username?: string;
-        role?: string;
-        accountType?: string;
-        scope?: string;
-        purpose?: string;
-        tokenVersion?: number;
-      };
-      if (decoded && decoded.scope !== "2fa_challenge" && decoded.purpose !== "2fa_challenge") {
-        const dbUser = authDb && decoded.id ? authDb.getUserById(decoded.id) : undefined;
-        if (dbUser) {
-          if (!isAccountBlocked(dbUser.status) && (decoded.tokenVersion ?? 1) === (dbUser.token_version ?? 1)) {
-            return {
-              authenticated: true,
-              auth: {
-                userId: dbUser.id,
-                username: dbUser.username,
-                isAdmin: dbUser.account_type === "admin",
-              },
-            };
-          }
-        } else if (!authDb || process.env["NODE_ENV"] === "test") {
-          return {
-            authenticated: true,
-            auth: {
-              userId: typeof decoded.id === "number" ? decoded.id : undefined,
-              username: typeof decoded.username === "string" ? decoded.username : undefined,
-              isAdmin: !authDb && (decoded.accountType === "admin" || decoded.role === "admin"),
-            },
-          };
-        }
+    const decoded = verifySessionJwt(token, {
+      database: authDb,
+      allowMissingUserInTest: true,
+    });
+    if (decoded) {
+      const dbUser = authDb ? authDb.getUserById(decoded.id) : undefined;
+      if (dbUser) {
+        return {
+          authenticated: true,
+          auth: {
+            userId: dbUser.id,
+            username: dbUser.username,
+            isAdmin: dbUser.account_type === "admin",
+          },
+        };
       }
-    } catch {
-      return { authenticated: false, auth: { isAdmin: false } };
+      return {
+        authenticated: true,
+        auth: {
+          userId: typeof decoded.id === "number" ? decoded.id : undefined,
+          username: typeof decoded.username === "string" ? decoded.username : undefined,
+          isAdmin: !authDb && (decoded.accountType === "admin" || decoded.role === "admin"),
+        },
+      };
     }
   }
 

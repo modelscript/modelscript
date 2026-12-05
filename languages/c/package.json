@@ -50,12 +50,13 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./dist/parser.wasm": "./dist/parser.tables.bin",
     "./c-vm.wasm": "./dist/c-vm.wasm"
   },
   "files": [
     "src-gen/**",
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "stdlib/**"
   ],
   "scripts": {
@@ -71,6 +72,7 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/formal": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

@@ -11,8 +11,8 @@
 import { DAEBuilder } from "@modelscript/runtime/wasm_dae.js";
 import { type ImplicitInitBlock } from "@modelscript/runtime/wasm_init.js";
 import { type DomainBox, Interval, solveSBB } from "@modelscript/runtime/wasm_interval.js";
-import { freezeAndSolve, type MinlpResult } from "@modelscript/runtime/wasm_minlp.js";
 import { StaticTapeBuilder } from "@modelscript/runtime/wasm_tape.js";
+import { freezeAndSolve, type MinlpResult } from "../../solvers/wasm_minlp.js";
 
 export interface GlobalOptimizationOptions {
   maxIterations?: number | undefined;

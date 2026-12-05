@@ -86,6 +86,8 @@ export interface SimComparisonResult {
   };
   comparison: {
     pass: boolean;
+    skipped?: boolean;
+    skipReason?: string;
     matchedVariables: number;
     maxRelativeError: number;
     rmse: number;

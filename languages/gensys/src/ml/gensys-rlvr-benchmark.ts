@@ -21,7 +21,7 @@ import {
   type LanguageVerifierResult,
   type RlvrDiagnostic,
   type RlvrGateResult,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { solveFastsim, solvePolach } from "../contact/index.js";
 import { lowerGensysToDae } from "../dae/gensys-to-dae.js";
 import { lintGensysModel, type GensysDiagnostic } from "../lints/index.js";

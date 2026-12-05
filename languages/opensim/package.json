@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/opensim",
   "version": "0.1.0",
+  "private": true,
   "description": "OpenSim 3.x/4.x (.osim) biomechanical musculoskeletal dynamics, Hill-type muscle contraction, DAE lowering, and URDF/Modelica projection language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

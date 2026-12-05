@@ -2,11 +2,10 @@
 
 import bcrypt from "bcryptjs";
 import { Router as createRouter, type Request, type Response, type Router } from "express";
-import jwt from "jsonwebtoken";
 
 import type { LibraryDatabase } from "../../database.js";
 import { defaultArchiveExportLimiter } from "../../middleware/archive-limiter.js";
-import { JWT_SECRET, extractTokenFromRequest, requireAuth } from "../../middleware/auth-middleware.js";
+import { extractTokenFromRequest, requireAuth, verifySessionJwt } from "../../middleware/auth-middleware.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import { ArchiveQueue, defaultArchiveQueue } from "../../services/archive-queue.js";
@@ -1543,13 +1542,9 @@ export function createMeAccountAndDataRouter(
       if (!appealingUserId) {
         const token = extractTokenFromRequest(req);
         if (token) {
-          try {
-            const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as { id?: number | undefined };
-            if (typeof decoded.id === "number" && Number.isFinite(decoded.id)) {
-              appealingUserId = decoded.id;
-            }
-          } catch {
-            // Invalid token
+          const decoded = verifySessionJwt(token, { database, allowBlocked: true });
+          if (decoded) {
+            appealingUserId = decoded.id;
           }
         }
       }

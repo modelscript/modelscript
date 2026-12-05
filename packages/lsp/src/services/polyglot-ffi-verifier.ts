@@ -19,14 +19,14 @@
  */
 
 import { type CVerificationOptions, verifyCRoutine } from "@modelscript/c";
-import { verifyModelicaEquationDomains } from "@modelscript/modelica";
 import {
   type FfiBoundaryViolation,
   type FunctionSummary,
   FunctionSummaryRegistry,
-  NumericalInterval,
   type ParamContract,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { verifyModelicaEquationDomains } from "@modelscript/modelica";
+import { NumericalInterval } from "@modelscript/runtime";
 
 import { inferPolyglotFfiLanguage, type PolyglotFfiLanguage } from "./polyglot-ffi-lang.js";
 

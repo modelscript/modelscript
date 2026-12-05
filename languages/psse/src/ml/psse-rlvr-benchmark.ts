@@ -20,7 +20,7 @@ import {
   type LanguageVerifierResult,
   type RlvrDiagnostic,
   type RlvrGateResult,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { verifyParametricVoltageCollapseNlsat } from "../analysis/fast-static-checks.js";
 import { verifyPocketInfeasibilityHc4, verifyVoltageCollapseMarginPalc } from "../analysis/formal-grid-checks.js";
 import { lintPsse } from "../lints/index.js";

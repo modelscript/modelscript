@@ -306,23 +306,36 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
           return;
         }
 
-        // Enforce private artifact visibility unless owner, admin, or valid embed_token
-        let isPrivate = false;
+        // Enforce private/restricted artifact visibility unless owner, admin, authorized follower, or valid embed_token
+        let isRestricted = false;
+        let visibility: string | undefined;
         try {
           const cfg =
             typeof artifactView.view_config === "string"
               ? (JSON.parse(artifactView.view_config) as Record<string, unknown>)
               : (artifactView.view_config as Record<string, unknown> | undefined);
-          if (cfg && (cfg["private"] === true || cfg["visibility"] === "private")) {
-            isPrivate = true;
+          visibility = typeof cfg?.["visibility"] === "string" ? cfg["visibility"] : undefined;
+          if (
+            cfg &&
+            (cfg["private"] === true ||
+              visibility === "private" ||
+              visibility === "direct" ||
+              visibility === "followers")
+          ) {
+            isRestricted = true;
           }
         } catch {
           // Treat malformed view_config as non-private
         }
 
         const ownerId = artifactView.creator_id ?? artifactView.author_id;
-        const isOwnerOrAdmin = Boolean(req.user && (req.user.id === ownerId || req.user.role === "admin"));
-        if (isPrivate && !isOwnerOrAdmin && !embedToken) {
+        const isOwnerOrAdmin = Boolean(
+          req.user && (req.user.id === ownerId || req.user.role === "admin" || req.user.accountType === "admin"),
+        );
+        const isAuthorizedFollower = Boolean(
+          visibility === "followers" && req.user && ownerId && database.isFollowing(req.user.id, ownerId),
+        );
+        if (isRestricted && !isOwnerOrAdmin && !isAuthorizedFollower && !embedToken) {
           res
             .status(403)
             .json({ error: "Forbidden: Private artifact requires authentication or a signed embed token" });
@@ -400,7 +413,8 @@ export function createArtifactViewsRouter(database: LibraryDatabase, featureFlag
         }
 
         const ownerId = existing.creator_id ?? existing.author_id;
-        if (req.user && ownerId && ownerId !== req.user.id && req.user.role !== "admin") {
+        const isAdmin = req.user?.role === "admin" || req.user?.accountType === "admin";
+        if (!req.user || (!isAdmin && (ownerId === undefined || ownerId === null || ownerId !== req.user.id))) {
           res.status(403).json({ error: "Forbidden: Not the owner of this artifact view" });
           return;
         }

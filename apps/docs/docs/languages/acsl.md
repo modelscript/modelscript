@@ -5,9 +5,9 @@ description: "Advanced Continuous Simulation Language (1975) ODE/hybrid solver"
 
 # ACSL (`.csl`)
 
-**Package:** `@modelscript/acsl` · **Maturity:** `Alpha` · **Extensions:** `.csl`
+**Package:** `@modelscript/acsl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.csl`
 
-ModelScript Alpha-tier language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
+ModelScript Pre-Alpha language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
 
 ## Features
 

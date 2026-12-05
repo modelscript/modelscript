@@ -401,7 +401,9 @@ export function createCredentialsAndSessionRouter(database: LibraryDatabase): Ro
         }
 
         if (user.email_verified === 1) {
-          res.status(400).json({ error: "Email address is already verified" });
+          send(200, {
+            message: "If an account exists with this email address, a verification link has been sent.",
+          });
           return;
         }
 

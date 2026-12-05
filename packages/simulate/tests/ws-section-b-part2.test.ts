@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  computeSymmetricHessianColoring,
-  evaluateCompressedSparseHessian,
-  Interval,
-  PolynomialZonotope,
-} from "@modelscript/runtime";
+import { PolynomialZonotope } from "@modelscript/formal";
+import { computeSymmetricHessianColoring, evaluateCompressedSparseHessian, Interval } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { emitExplicitMpcC99, fitExplicitMpcSurrogate } from "../src/control/explicit-mpc-codegen.js";

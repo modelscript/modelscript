@@ -1139,50 +1139,105 @@ export class UserLifecycleRepository extends BaseRepository {
     return !!res;
   }
 
-  getUserFollowers(userId: number, currentUserId?: number): UserRow[] {
-    const query = currentUserId
-      ? `
-        SELECT u.id, u.username, u.display_name, u.avatar_url, u.bio, u.account_type, u.actor_url, u.remote_domain, u.inbox_url,
-          EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND following_id = u.id AND (state = 'accepted' OR state IS NULL)) as is_following
-        FROM follows f
-        JOIN users u ON f.follower_id = u.id
-        WHERE f.following_id = ? AND (f.state = 'accepted' OR f.state IS NULL)
-        ORDER BY f.created_at DESC
-      `
-      : `
-        SELECT u.id, u.username, u.display_name, u.avatar_url, u.bio, u.account_type, u.actor_url, u.remote_domain, u.inbox_url,
-          0 as is_following
-        FROM follows f
-        JOIN users u ON f.follower_id = u.id
-        WHERE f.following_id = ? AND (f.state = 'accepted' OR f.state IS NULL)
-        ORDER BY f.created_at DESC
-      `;
-    return currentUserId
-      ? (this.db.prepare(query).all(currentUserId, userId) as UserRow[])
-      : (this.db.prepare(query).all(userId) as UserRow[]);
+  #clampPagination(limit?: number, offset?: number): { limit: number; offset: number } {
+    const rawLimit = Number(limit);
+    const safeLimit =
+      limit !== undefined && Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 20;
+    const rawOffset = Number(offset);
+    const safeOffset = offset !== undefined && Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+    return { limit: safeLimit, offset: safeOffset };
   }
 
-  getUserFollowing(userId: number, currentUserId?: number): UserRow[] {
-    const query = currentUserId
-      ? `
-        SELECT u.id, u.username, u.display_name, u.avatar_url, u.bio, u.account_type, u.actor_url, u.remote_domain,
+  #queryFollowGraph(
+    direction: "followers" | "following",
+    userId: number,
+    currentUserId?: number,
+    limit?: number,
+    offset?: number,
+  ): UserRow[] {
+    const { limit: safeLimit, offset: safeOffset } = this.#clampPagination(limit, offset);
+    const joinCol = direction === "followers" ? "follower_id" : "following_id";
+    const filterCol = direction === "followers" ? "following_id" : "follower_id";
+    const extraInbox = direction === "followers" ? ", u.inbox_url" : "";
+    if (currentUserId) {
+      const query = `
+        SELECT u.id, u.username, u.display_name, u.avatar_url, u.bio, u.account_type, u.actor_url, u.remote_domain${extraInbox},
           EXISTS(SELECT 1 FROM follows WHERE follower_id = ? AND following_id = u.id AND (state = 'accepted' OR state IS NULL)) as is_following
         FROM follows f
-        JOIN users u ON f.following_id = u.id
-        WHERE f.follower_id = ? AND (f.state = 'accepted' OR f.state IS NULL)
+        JOIN users u ON f.${joinCol} = u.id
+        WHERE f.${filterCol} = ? AND (f.state = 'accepted' OR f.state IS NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+               OR (b.blocker_id = u.id AND b.blocked_id = ?)
+          )
         ORDER BY f.created_at DESC
-      `
-      : `
-        SELECT u.id, u.username, u.display_name, u.avatar_url, u.bio, u.account_type, u.actor_url, u.remote_domain,
-          0 as is_following
-        FROM follows f
-        JOIN users u ON f.following_id = u.id
-        WHERE f.follower_id = ? AND (f.state = 'accepted' OR f.state IS NULL)
-        ORDER BY f.created_at DESC
+        LIMIT ? OFFSET ?
       `;
-    return currentUserId
-      ? (this.db.prepare(query).all(currentUserId, userId) as UserRow[])
-      : (this.db.prepare(query).all(userId) as UserRow[]);
+      return this.db
+        .prepare(query)
+        .all(currentUserId, userId, currentUserId, currentUserId, safeLimit, safeOffset) as UserRow[];
+    }
+    const query = `
+      SELECT u.id, u.username, u.display_name, u.avatar_url, u.bio, u.account_type, u.actor_url, u.remote_domain${extraInbox},
+        0 as is_following
+      FROM follows f
+      JOIN users u ON f.${joinCol} = u.id
+      WHERE f.${filterCol} = ? AND (f.state = 'accepted' OR f.state IS NULL)
+      ORDER BY f.created_at DESC
+      LIMIT ? OFFSET ?
+    `;
+    return this.db.prepare(query).all(userId, safeLimit, safeOffset) as UserRow[];
+  }
+
+  #countFollowGraph(direction: "followers" | "following", userId: number, currentUserId?: number): number {
+    const joinCol = direction === "followers" ? "follower_id" : "following_id";
+    const filterCol = direction === "followers" ? "following_id" : "follower_id";
+    if (currentUserId) {
+      const row = this.db
+        .prepare(
+          `
+        SELECT COUNT(*) as total
+        FROM follows f
+        JOIN users u ON f.${joinCol} = u.id
+        WHERE f.${filterCol} = ? AND (f.state = 'accepted' OR f.state IS NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM user_blocks b
+            WHERE (b.blocker_id = ? AND b.blocked_id = u.id)
+               OR (b.blocker_id = u.id AND b.blocked_id = ?)
+          )
+      `,
+        )
+        .get(userId, currentUserId, currentUserId) as { total: number } | undefined;
+      return row?.total ?? 0;
+    }
+    const row = this.db
+      .prepare(
+        `
+      SELECT COUNT(*) as total
+      FROM follows f
+      JOIN users u ON f.${joinCol} = u.id
+      WHERE f.${filterCol} = ? AND (f.state = 'accepted' OR f.state IS NULL)
+    `,
+      )
+      .get(userId) as { total: number } | undefined;
+    return row?.total ?? 0;
+  }
+
+  getUserFollowers(userId: number, currentUserId?: number, limit = 20, offset = 0): UserRow[] {
+    return this.#queryFollowGraph("followers", userId, currentUserId, limit, offset);
+  }
+
+  getUserFollowersCount(userId: number, currentUserId?: number): number {
+    return this.#countFollowGraph("followers", userId, currentUserId);
+  }
+
+  getUserFollowing(userId: number, currentUserId?: number, limit = 20, offset = 0): UserRow[] {
+    return this.#queryFollowGraph("following", userId, currentUserId, limit, offset);
+  }
+
+  getUserFollowingCount(userId: number, currentUserId?: number): number {
+    return this.#countFollowGraph("following", userId, currentUserId);
   }
 
   getBlockedUsersDetailed(userId: number): {

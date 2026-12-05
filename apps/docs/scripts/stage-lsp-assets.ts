@@ -136,10 +136,12 @@ copyIfChanged(
   path.join(repoRoot, "node_modules/occt-import-js/dist/occt-import-js.wasm"),
   path.join(outDir, "occt-import-js.wasm"),
 );
-copyIfChanged(
-  path.join(repoRoot, "node_modules/occt-import-js/dist/occt-import-js.wasm"),
-  path.join(outDir, "esm", "occt-import-js.wasm"),
-);
+// browserServerMain sets serverDistBase to `.../server/dist`, so getOcct resolves
+// `occt-import-js.wasm` from outDir rather than outDir/esm/. Remove any stale duplicate.
+const staleEsmOcct = path.join(outDir, "esm", "occt-import-js.wasm");
+if (fs.existsSync(staleEsmOcct)) {
+  fs.unlinkSync(staleEsmOcct);
+}
 copyIfChanged(
   path.join(repoRoot, "node_modules/sql.js/dist/sql-wasm-browser.wasm"),
   path.join(outDir, "sql-wasm-browser.wasm"),

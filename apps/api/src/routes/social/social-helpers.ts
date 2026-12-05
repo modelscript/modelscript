@@ -13,12 +13,52 @@ import { getOrCreateDiskAnnService } from "../../services/diskann-memory.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import type { FederationWorker } from "../../services/federation-worker.js";
 import { attachPostProofToNote } from "../../services/git-sync/federation-signing.js";
+import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { assertSafePublicUrl, safePublicFetch } from "../../util/ssrf.js";
 import { isFederationDisabled } from "../../util/tier-presets.js";
 
 export { requireTokenScope };
 
 export const requireSocialWriteScope = requireTokenScope("social:write");
+
+export function isEmailVerificationEnforcedForSocialWrites(): boolean {
+  if (isPublicDbModeEnabled()) return false;
+  const flag = process.env["REQUIRE_EMAIL_VERIFICATION_FOR_WRITES"];
+  if (flag === "false" || flag === "0") return false;
+  return true;
+}
+
+export function requireVerifiedEmailForSocialWrite(database: LibraryDatabase): RequestHandler {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (!isEmailVerificationEnforcedForSocialWrites() || !req.user) {
+      next();
+      return;
+    }
+    const user = database.getUserById(req.user.id);
+    if (!user) {
+      res.status(401).json({ error: "Authentication required" });
+      return;
+    }
+    const accountType = user.account_type || "user";
+    if (accountType === "bot" || accountType === "community_federated" || accountType === "remote") {
+      next();
+      return;
+    }
+    // OAuth-provisioned accounts without local password & not pending verification do not go through email token flow
+    if (!user.password_hash && user.status !== "pending_verification") {
+      next();
+      return;
+    }
+    if (user.email_verified === 0) {
+      res.status(403).json({
+        error: "Email verification required before posting or engaging. Please verify your email address.",
+        code: "EMAIL_VERIFICATION_REQUIRED",
+      });
+      return;
+    }
+    next();
+  };
+}
 
 export const SOCIAL_POST_SCHEMA = {
   type: "object",
@@ -193,6 +233,23 @@ export function isBlockedBetween(database: LibraryDatabase, userIdA: number, use
   return database.isUserBlocked(userIdA, userIdB) || database.isUserBlocked(userIdB, userIdA);
 }
 
+export function extractArtifactDirectiveIds(content: string | null | undefined): string[] {
+  if (typeof content !== "string" || !content.includes("::artifact")) return [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  ARTIFACT_DIRECTIVE_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = ARTIFACT_DIRECTIVE_RE.exec(content)) !== null) {
+    const attrStr = match[2] || "";
+    const idMatch = attrStr.match(/(?:^|\s)id\s*=\s*["']?([^"'\s}]+)["']?/);
+    if (idMatch && idMatch[1] && !seen.has(idMatch[1])) {
+      seen.add(idMatch[1]);
+      ids.push(idMatch[1]);
+    }
+  }
+  return ids;
+}
+
 export function canViewPost(
   database: LibraryDatabase,
   post: {
@@ -222,7 +279,7 @@ export function canViewPost(
     if (!req.user?.username || !post.content) return false;
     return isMentionedInContent(req.user.username, post.content);
   }
-  return true;
+  return false;
 }
 
 export function canAttachArtifactView(
@@ -240,7 +297,13 @@ export function canAttachArtifactView(
       typeof artifactRow.view_config === "string"
         ? (JSON.parse(artifactRow.view_config) as Record<string, unknown>)
         : (artifactRow.view_config as Record<string, unknown> | undefined);
-    if (cfg && (cfg["private"] === true || cfg["visibility"] === "private")) {
+    if (
+      cfg &&
+      (cfg["private"] === true ||
+        cfg["visibility"] === "private" ||
+        cfg["visibility"] === "direct" ||
+        cfg["visibility"] === "followers")
+    ) {
       isPrivateArtifact = true;
     }
   } catch {

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { OWL2Axiom } from "@modelscript/ontology";
+import { ParallelOntologyReasoner, type OntologyModule } from "@modelscript/ontology";
 import assert from "node:assert";
 import { before, describe, it } from "node:test";
 import { WebGPUOntologyReasoner } from "../src/gpu/webgpu_reasoner.js";
-import { ParallelOntologyReasoner, type OntologyModule } from "../src/ontology/parallel_reasoner.js";
-import type { OWL2Axiom } from "../src/ontology/wasm_ontology.js";
 
 describe("Phase 4: WebGPU Acceleration & Multithreaded Shared-Memory Engine", () => {
   const reasoner = new WebGPUOntologyReasoner();

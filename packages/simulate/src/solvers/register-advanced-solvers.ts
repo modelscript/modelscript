@@ -7,13 +7,8 @@
  * or MCP tool can invoke them uniformly via `solve(problem, algorithm)`.
  */
 
-import {
-  analyzeIdentifiability,
-  dinicMaxFlow,
-  minCostMaxFlow,
-  partitionGraphKWay,
-  solveRcpsp,
-} from "@modelscript/runtime";
+import { analyzeIdentifiability } from "@modelscript/formal";
+import { dinicMaxFlow, minCostMaxFlow, partitionGraphKWay } from "@modelscript/runtime";
 import {
   registerSolver,
   type FbaAlgorithm,
@@ -52,6 +47,7 @@ import { computeDmd } from "../sysid/subspace-id.js";
 import { vectorFit } from "../sysid/vector-fitting.js";
 import { runHmcSampler } from "../uq/hmc-smc.js";
 import { runGillespieSsa, solveFluxBalanceAnalysis } from "./bio/systems-biology.js";
+import { solveRcpsp } from "./cp_sat.js";
 
 let _registered = false;
 

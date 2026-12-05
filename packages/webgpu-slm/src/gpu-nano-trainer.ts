@@ -10,7 +10,7 @@
  * rows per step (saturating all Xe2/SM execution units) and reads back only 4 bytes/step.
  */
 
-import { GPU_BUFFER_USAGE, GPU_MAP_MODE_READ, type SlmTrainingRecipeV1 } from "@modelscript/runtime";
+import { type SlmTrainingRecipeV1 } from "@modelscript/runtime";
 import {
   computeCosineLr,
   type DataParallelCpuConfig,
@@ -24,6 +24,7 @@ import {
   type NanoSlmModelConfig,
   validateGgufBinary,
 } from "./gguf-ollama.js";
+import { GPU_BUFFER_USAGE, GPU_MAP_MODE_READ } from "./ml/webgpu-zonotope-wgsl.js";
 import { loadSlmWasm, type SlmWasmHandle } from "./wasm-bridge.js";
 import {
   type ActivationBufferPlanSpec,

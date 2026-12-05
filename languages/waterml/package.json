@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/waterml",
   "version": "0.1.0",
+  "private": true,
   "description": "OGC WaterML 2.0 / TimeseriesML hydrologic telemetry parser, rating curve stage-discharge evaluator, HEC-RAS/HMS boundary projection, and linear-memory DAE arena lowering",
   "keywords": [
     "waterml",

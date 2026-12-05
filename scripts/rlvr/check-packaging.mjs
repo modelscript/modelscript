@@ -27,7 +27,7 @@ function readJson(relPath) {
 }
 
 function checkPyproject() {
-  const relPath = "packages/rlvr-py/pyproject.toml";
+  const relPath = "python/rlvr-py/pyproject.toml";
   const text = readText(relPath);
   const errors = [];
 

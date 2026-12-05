@@ -63,5 +63,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

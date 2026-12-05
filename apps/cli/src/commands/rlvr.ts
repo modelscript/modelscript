@@ -12,13 +12,8 @@
  */
 
 import type { RlvrBenchmarkSplit } from "@modelscript/rlvr-core";
-import {
-  LOCKFILE_FILENAME,
-  MANIFEST_FILENAME,
-  parseModelScriptYaml,
-  RlvrWorkerPool,
-  type RlvrWorkloadTrust,
-} from "@modelscript/runtime";
+import { RlvrWorkerPool, type RlvrWorkloadTrust } from "@modelscript/rlvr-core";
+import { LOCKFILE_FILENAME, MANIFEST_FILENAME, parseModelScriptYaml } from "@modelscript/runtime";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";

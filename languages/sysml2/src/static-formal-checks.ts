@@ -15,7 +15,8 @@
  *   - S7013: Star-Set piecewise-linear `calc def` / decision-table envelope check
  */
 
-import { HjiLevelSetSolver, Interval, StarSet } from "@modelscript/runtime";
+import { HjiLevelSetSolver, StarSet } from "@modelscript/formal";
+import { Interval } from "@modelscript/runtime";
 import { SysML2ErrorCode, type DiagnosticSeverity, type SysML2Diagnostic } from "./errors.js";
 
 function stripSysmlComments(src: string): string {

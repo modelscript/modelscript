@@ -9,10 +9,8 @@
  * plus 4-gate formal verification certificates and provenance manifests.
  */
 
+import { applyHypergraphOverrides, bucketHypergraphExamples, compileRelationalHypergraph } from "@modelscript/ml";
 import {
-  applyHypergraphOverrides,
-  bucketHypergraphExamples,
-  compileRelationalHypergraph,
   type AiGovernancePolicy,
   type HypergraphTokenOverride,
   type RelationalHypergraphRecord,

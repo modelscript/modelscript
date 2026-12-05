@@ -5,9 +5,9 @@ description: "ISO 6983 CNC toolpath kinematics, canned cycles & cycle time"
 
 # G-code / RS-274 (`.gcode`)
 
-**Package:** `@modelscript/gcode` · **Maturity:** `Alpha` · **Extensions:** `.gcode`
+**Package:** `@modelscript/gcode` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gcode`
 
-RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript (**Alpha** tier).
+RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 

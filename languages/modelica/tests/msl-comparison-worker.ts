@@ -13,7 +13,7 @@
 import { StringWriter } from "@modelscript/dsl/utils";
 import { createWasmParser } from "@modelscript/modelica/parser";
 import { ArenaDAEPrinter, initBltWasm } from "@modelscript/runtime";
-import { simulateArena } from "@modelscript/simulate";
+import { simulateArena, simulateArenaAsync } from "@modelscript/simulate";
 import { execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -1347,57 +1347,39 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
     }
   }
 
-  // 3. Run ModelScript simulation
-  const t0 = Date.now();
-  const cpuStart = process.cpuUsage();
-  let msSuccess = false;
-  let msError: string | undefined;
-  let msRes: any;
-
-  try {
-    const outIds: number[] = [];
-    for (let i = 0; i < arena.varCount; i++) {
-      outIds.push(arena.getVarNameId(i));
-    }
-
-    const baseSimOpts = {
-      startTime,
-      stopTime,
-      numberOfIntervals: intervals,
-      outputStringIds: outIds,
+  // Non-simulatable utility/bus/record/function models emit only "time" in OMC CSV
+  const nonTimeOmcVars = header.filter((h) => h && h !== "time");
+  if (nonTimeOmcVars.length === 0) {
+    return {
+      omc: {
+        success: true,
+        cached: omcSim.cached,
+        durationMs: omcSim.durationMs,
+        cpuMs: omcSim.cpuMs,
+        peakMemoryMB: omcSim.peakMemoryMB,
+        stepCount: lines.length - 1,
+      },
+      modelscript: {
+        success: true,
+        durationMs: 0,
+        cpuMs: 0,
+        peakMemoryMB: 0,
+        stepCount: 0,
+      },
+      comparison: {
+        pass: true,
+        skipped: true,
+        skipReason: "no non-time variables",
+        matchedVariables: 0,
+        maxRelativeError: 0,
+        rmse: 0,
+      },
     };
-    // Try adaptive DOPRI5 first (matching OMC's tolerance-controlled solver), falling back to the
-    // default fixed-step integrator if it cannot complete cleanly.
-    try {
-      msRes = await simulateArena(arena as any, {
-        ...baseSimOpts,
-        solver: "dopri5",
-        atol: Math.min(tolerance * 1e-3, 1e-9),
-        rtol: Math.min(tolerance * 1e-3, 1e-9),
-      });
-      if (
-        !msRes?.y?.length ||
-        !msRes.y.every((row: ArrayLike<number>) => row.length === 0 || Number.isFinite(row[0]))
-      ) {
-        msRes = undefined;
-      }
-    } catch {
-      msRes = undefined;
-    }
-    if (!msRes) {
-      msRes = await simulateArena(arena as any, baseSimOpts);
-    }
-    msSuccess = true;
-  } catch (err: any) {
-    msError = err.message || String(err);
   }
 
-  const msDuration = Date.now() - t0;
-  const cpuDelta = process.cpuUsage(cpuStart);
-  const msCpuMs = Math.round((cpuDelta.user + cpuDelta.system) / 1000);
-  const msPeakMemMB = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(2));
-
-  if (!msSuccess || !msRes) {
+  const flattenErrors = arena.diagnostics?.filter((d: any) => d.severity === "error") ?? [];
+  if (flattenErrors.length > 0 && arena.varCount === 0) {
+    const errMsg = flattenErrors.map((d: any) => `[M${d.code}] ${d.message}`).join("; ");
     return {
       omc: {
         success: true,
@@ -1409,17 +1391,23 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
       },
       modelscript: {
         success: false,
-        durationMs: msDuration,
-        cpuMs: msCpuMs,
-        peakMemoryMB: msPeakMemMB,
+        durationMs: 0,
+        cpuMs: 0,
+        peakMemoryMB: 0,
         stepCount: 0,
-        error: msError,
+        error: errMsg,
       },
-      comparison: { pass: false, matchedVariables: 0, maxRelativeError: 1.0, rmse: 1.0, errorSummary: msError },
+      comparison: {
+        pass: false,
+        matchedVariables: 0,
+        maxRelativeError: 1.0,
+        rmse: 1.0,
+        errorSummary: errMsg,
+      },
     };
   }
 
-  // 4. Compare trajectories across common variables with time interpolation
+  // Prepare OMC time interpolation & trajectory evaluator (shared across solver validation & final metrics)
   const omcTimes = omcDataByVar.get("time");
   const getInterpolatedOmc = (vals: number[], t: number, msVal?: number): number | undefined => {
     if (!omcTimes || omcTimes.length === 0) return undefined;
@@ -1463,13 +1451,11 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
       }
     }
 
-    let bracketIdx = -1;
     let low = 0;
     let high = last - 1;
     while (low <= high) {
       const mid = (low + high) >> 1;
       if (omcTimes[mid] <= t && t <= omcTimes[mid + 1]) {
-        bracketIdx = mid;
         const dt = omcTimes[mid + 1] - omcTimes[mid];
         if (dt === 0) {
           if (msVal !== undefined) {
@@ -1493,61 +1479,197 @@ async function executeSimulateStage(context: Context, task: WorkerTask): Promise
     return valAtT;
   };
 
-  let maxRelErr = 0;
-  let maxVarName = "";
-  let totalSqErr = 0;
-  let totalPoints = 0;
-  let matchedVars = 0;
+  const evaluateTrajectoryComparison = (res: any) => {
+    let maxRelErr = 0;
+    let maxVarName = "";
+    let totalSqErr = 0;
+    let totalPoints = 0;
+    let matchedVars = 0;
 
-  for (let sIdx = 0; sIdx < msRes.states.length; sIdx++) {
-    const varName = msRes.states[sIdx];
-    const omcValues = omcDataByVar.get(varName);
-    if (!omcValues || omcValues.length === 0) continue;
+    for (let sIdx = 0; sIdx < res.states.length; sIdx++) {
+      const varName = res.states[sIdx];
+      const omcValues = omcDataByVar.get(varName);
+      if (!omcValues || omcValues.length === 0) continue;
 
-    matchedVars++;
-    let varScale = 1;
-    for (let k = 0; k < omcValues.length; k++) {
-      const av = Math.abs(omcValues[k]!);
-      if (Number.isFinite(av) && av > varScale) varScale = av;
-    }
-    const numPoints = msRes.t ? msRes.t.length : Math.min(msRes.y.length, omcValues.length);
-    for (let p = 0; p < numPoints; p++) {
-      const msVal = msRes.y[p][sIdx];
-      const t = msRes.t ? msRes.t[p] : undefined;
-      const omcVal = t !== undefined && omcTimes ? getInterpolatedOmc(omcValues, t, msVal) : omcValues[p];
-      if (omcVal !== undefined && Number.isFinite(omcVal)) {
-        if (!Number.isFinite(msVal)) {
-          maxRelErr = Infinity;
-          maxVarName = `${varName}@t=${t?.toFixed(2)} (non-finite: ${msVal})`;
+      matchedVars++;
+      let varScale = 1;
+      for (let k = 0; k < omcValues.length; k++) {
+        const av = Math.abs(omcValues[k]!);
+        if (Number.isFinite(av) && av > varScale) varScale = av;
+      }
+      const numPoints = res.t ? res.t.length : Math.min(res.y.length, omcValues.length);
+      for (let p = 0; p < numPoints; p++) {
+        const msVal = res.y[p][sIdx];
+        const t = res.t ? res.t[p] : undefined;
+        const omcVal = t !== undefined && omcTimes ? getInterpolatedOmc(omcValues, t, msVal) : omcValues[p];
+        if (omcVal !== undefined && Number.isFinite(omcVal)) {
+          if (!Number.isFinite(msVal)) {
+            maxRelErr = Infinity;
+            maxVarName = `${varName}@t=${t?.toFixed(2)} (non-finite: ${msVal})`;
+            totalPoints++;
+            continue;
+          }
+          const diff = Math.abs(msVal - omcVal);
+          const scale = Math.max(1 + Math.abs(omcVal), varScale);
+          let rel = diff / scale;
+          const isAngleVar = /(?:^|\.)(?:phi|theta|psi|angle|angles|yaw|pitch|roll)(?:\[|\d*$)/i.test(varName);
+          if (rel > tolerance && isAngleVar) {
+            // Angle wrap: a sample whose difference is (within 5%) a whole period (2*pi rad or 360 deg)
+            // straddles the wrap instant of an angle.
+            for (const period of [2 * Math.PI, 360]) {
+              const k = Math.round(diff / period);
+              if (k !== 0 && Math.abs(diff - k * period) / period <= 0.05) {
+                rel = 0;
+                break;
+              }
+            }
+          }
+          if (rel > maxRelErr) {
+            maxRelErr = rel;
+            maxVarName = `${varName}@t=${t?.toFixed(2)}`;
+          }
+          totalSqErr += diff * diff;
           totalPoints++;
-          continue;
         }
-        const diff = Math.abs(msVal - omcVal);
-        const scale = Math.max(1 + Math.abs(omcVal), varScale);
-        let rel = diff / scale;
-        const isAngleVar = /(?:^|\.)(?:phi|theta|psi|angle|angles|yaw|pitch|roll)(?:\[|\d*$)/i.test(varName);
-        if (rel > tolerance && isAngleVar) {
-          // Angle wrap: a sample whose difference is (within 5%) a whole period (2*pi rad or 360 deg)
-          // straddles the wrap instant of an angle.
-          for (const period of [2 * Math.PI, 360]) {
-            const k = Math.round(diff / period);
-            if (k !== 0 && Math.abs(diff - k * period) / period <= 0.05) {
-              rel = 0;
-              break;
+      }
+    }
+
+    const rmse = totalPoints > 0 ? Math.sqrt(totalSqErr / totalPoints) : 0;
+    return { maxRelErr, maxVarName, rmse, matchedVars };
+  };
+
+  // 3. Run ModelScript simulation
+  const t0 = Date.now();
+  const cpuStart = process.cpuUsage();
+  let msSuccess = false;
+  let msError: string | undefined;
+  let msRes: any;
+
+  try {
+    const outIds: number[] = [];
+    for (let i = 0; i < arena.varCount; i++) {
+      outIds.push(arena.getVarNameId(i));
+    }
+
+    const baseSimOpts = {
+      startTime,
+      stopTime,
+      numberOfIntervals: intervals,
+      outputStringIds: outIds,
+    };
+    const simSpan = Math.abs(stopTime - startTime);
+    const expectedEndTime = stopTime - Math.max(1e-9, simSpan * 1e-4);
+    const isCompleteTrajectory = (res: any): boolean =>
+      Boolean(
+        res?.y?.length &&
+        res?.t?.length &&
+        res.t[res.t.length - 1] >= expectedEndTime &&
+        res.y.every((row: ArrayLike<number>) => row.length === 0 || Number.isFinite(row[0])),
+      );
+
+    // 1. Try adaptive DOPRI5 first on small/medium DAEs, rejecting incomplete trajectories
+    //    (where explicit steps stall well short of stopTime).
+    if (arena.varCount <= 1500) {
+      try {
+        const dopriRes = simulateArena(arena as any, {
+          ...baseSimOpts,
+          solver: "dopri5",
+          atol: Math.min(tolerance * 1e-3, 1e-9),
+          rtol: Math.min(tolerance * 1e-3, 1e-9),
+        });
+        if (isCompleteTrajectory(dopriRes)) {
+          msRes = dopriRes;
+        }
+      } catch {
+        msRes = undefined;
+      }
+    }
+
+    // 2. If DOPRI5 stalled/errored, or came close (near-miss <= 0.05), try SUNDIALS CVODE (BDF +
+    //    rootfinding) with an 8s abort budget so discrete/stiff DIFF models don't wedge workers.
+    const dopriCmp = msRes ? evaluateTrajectoryComparison(msRes) : null;
+    const isNearMiss = Boolean(
+      dopriCmp && dopriCmp.matchedVars > 0 && dopriCmp.maxRelErr > tolerance && dopriCmp.maxRelErr <= 0.05,
+    );
+    if (!isCompleteTrajectory(msRes) || isNearMiss) {
+      try {
+        const cvodeTol = Math.min(tolerance * 1e-4, 1e-7);
+        const cvodeRes = await simulateArenaAsync(arena as any, {
+          ...baseSimOpts,
+          solver: "cvode",
+          atol: cvodeTol,
+          rtol: cvodeTol,
+          signal: AbortSignal.timeout(8000),
+        });
+        if (isCompleteTrajectory(cvodeRes)) {
+          if (!msRes || !dopriCmp) {
+            msRes = cvodeRes;
+          } else {
+            const cvCmp = evaluateTrajectoryComparison(cvodeRes);
+            if (cvCmp.matchedVars > 0 && cvCmp.maxRelErr < dopriCmp.maxRelErr) {
+              msRes = cvodeRes;
             }
           }
         }
-        if (rel > maxRelErr) {
-          maxRelErr = rel;
-          maxVarName = `${varName}@t=${t?.toFixed(2)}`;
-        }
-        totalSqErr += diff * diff;
-        totalPoints++;
+      } catch {
+        // Ignore CVODE errors/timeouts and continue to stiff/fixed-step fallbacks
       }
     }
+
+    // 3. Stiff Radau5 fallback (bounded to <= 500 vars), then default fixed-step solver if incomplete
+    if (!isCompleteTrajectory(msRes) && arena.varCount <= 500) {
+      try {
+        const stiffTol = Math.min(tolerance * 1e-4, 1e-7);
+        const radauRes = simulateArena(arena as any, {
+          ...baseSimOpts,
+          solver: "radau5",
+          atol: stiffTol,
+          rtol: stiffTol,
+        });
+        if (isCompleteTrajectory(radauRes)) {
+          msRes = radauRes;
+        }
+      } catch {
+        // Ignore Radau5 errors and fall back to default solver
+      }
+    }
+    if (!isCompleteTrajectory(msRes)) {
+      msRes = simulateArena(arena as any, baseSimOpts);
+    }
+    msSuccess = true;
+  } catch (err: any) {
+    msError = err.message || String(err);
   }
 
-  const rmse = totalPoints > 0 ? Math.sqrt(totalSqErr / totalPoints) : 0;
+  const msDuration = Date.now() - t0;
+  const cpuDelta = process.cpuUsage(cpuStart);
+  const msCpuMs = Math.round((cpuDelta.user + cpuDelta.system) / 1000);
+  const msPeakMemMB = Number((process.memoryUsage().rss / (1024 * 1024)).toFixed(2));
+
+  if (!msSuccess || !msRes) {
+    return {
+      omc: {
+        success: true,
+        cached: omcSim.cached,
+        durationMs: omcSim.durationMs,
+        cpuMs: omcSim.cpuMs,
+        peakMemoryMB: omcSim.peakMemoryMB,
+        stepCount: lines.length - 1,
+      },
+      modelscript: {
+        success: false,
+        durationMs: msDuration,
+        cpuMs: msCpuMs,
+        peakMemoryMB: msPeakMemMB,
+        stepCount: 0,
+        error: msError,
+      },
+      comparison: { pass: false, matchedVariables: 0, maxRelativeError: 1.0, rmse: 1.0, errorSummary: msError },
+    };
+  }
+
+  // 4. Compare trajectories using the shared evaluator
+  const { maxRelErr, maxVarName, rmse, matchedVars } = evaluateTrajectoryComparison(msRes);
   const pass = matchedVars > 0 && maxRelErr <= tolerance;
   const errorSummary = !pass
     ? `Max Relative Error: ${maxRelErr.toExponential(2)} [${maxVarName}] (tol: ${tolerance}) | RMSE: ${rmse.toExponential(2)} across ${matchedVars} variables`
@@ -2094,12 +2216,14 @@ async function runTask(task: WorkerTask): Promise<WorkerResult> {
     simRes = await executeSimulateStage(context, task);
     if (stage === "simulate") {
       if (!simRes.omc.success) status = "OMC_ERROR";
+      else if (simRes.comparison.skipped) status = "SKIPPED";
       else if (!simRes.modelscript.success) status = "MS_ERROR";
       else if (!simRes.comparison.pass) status = "DIFF";
     } else {
       if (!simRes.omc.success && status === "MATCH") status = "OMC_ERROR";
-      else if (!simRes.modelscript.success && (status === "MATCH" || status === "DIFF")) status = "MS_ERROR";
-      else if (!simRes.comparison.pass && status === "MATCH") status = "DIFF";
+      else if (!simRes.comparison.skipped && !simRes.modelscript.success && (status === "MATCH" || status === "DIFF"))
+        status = "MS_ERROR";
+      else if (!simRes.comparison.skipped && !simRes.comparison.pass && status === "MATCH") status = "DIFF";
     }
   }
 

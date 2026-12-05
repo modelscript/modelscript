@@ -6,6 +6,7 @@
  * SARIF 2.1.0 Export, and Tamper-Evident Proof Manifest Certificates.
  */
 
+import { type VerificationSummary } from "@modelscript/formal";
 import {
   ProofManifestGenerator,
   type DigitalThreadProofManifest,
@@ -15,7 +16,6 @@ import {
   type SarifReport,
   type SarifResult,
   type SarifRule,
-  type VerificationSummary,
 } from "@modelscript/runtime";
 
 export type MisraAmendment = "MISRA C:2012" | "MISRA C:2023";

@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { LibraryDatabase } from "../database.js";
+import { isWeakSecret } from "../middleware/auth-middleware.js";
 import { isPublicDbModeEnabled } from "./public-db-mode.js";
 import { resolveTierPreset, type SetupTierPreset } from "./tier-presets.js";
 
@@ -49,44 +50,58 @@ export async function seedInitialAdmin(
     };
   }
   const envPassword = options?.password || process.env["ADMIN_INIT_PASSWORD"];
+  const nodeEnv = process.env["NODE_ENV"];
+  const isTestEnv = nodeEnv === "test";
+  const isExplicitLocalDev =
+    nodeEnv === "development" &&
+    (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
+  if (
+    envPassword &&
+    envPassword.trim().length > 0 &&
+    !isTestEnv &&
+    !isExplicitLocalDev &&
+    isWeakSecret(envPassword, 12)
+  ) {
+    throw new Error(
+      "FATAL: ADMIN_INIT_PASSWORD must be a strong password (>= 12 chars, non-placeholder) outside test/local-dev mode.",
+    );
+  }
   const presetKey = options?.preset || process.env["DEPLOYMENT_PRESET"] || process.env["MSX_SETUP_PRESET"];
 
   if (database.hasAdminUser()) {
-    if (envPassword && envPassword.trim().length > 0) {
-      const existingAdmin = database.getUserByUsername(username) || database.getUserByEmail(email);
-      if (existingAdmin) {
-        if (existingAdmin.account_type !== "admin") {
-          database.setUserAccountType(existingAdmin.id, "admin");
-        }
-        const alreadyMatches = existingAdmin.password_hash
-          ? await bcrypt.compare(envPassword, existingAdmin.password_hash)
-          : false;
-        if (!alreadyMatches) {
-          const passwordHash = await bcrypt.hash(envPassword, 10);
-          database.updatePassword(existingAdmin.id, passwordHash);
-          database.logAudit({
-            actorId: existingAdmin.id,
-            action: "admin_password_synced_from_env",
-            resourceType: "user",
-            resourceId: existingAdmin.username,
-            details: {
-              username: existingAdmin.username,
-              email: existingAdmin.email,
-              note: "Administrator password synchronized from ADMIN_INIT_PASSWORD environment variable",
-            },
-          });
-        }
-        return {
-          created: false,
-          username: existingAdmin.username,
-          email: existingAdmin.email,
-        };
+    const existingAdmin = database.getUserByUsername(username) || database.getUserByEmail(email);
+    if (
+      process.env["ADMIN_INIT_FORCE_RESET"] === "true" &&
+      envPassword &&
+      envPassword.trim().length > 0 &&
+      existingAdmin
+    ) {
+      if (existingAdmin.account_type !== "admin") {
+        database.setUserAccountType(existingAdmin.id, "admin");
+      }
+      const alreadyMatches = existingAdmin.password_hash
+        ? await bcrypt.compare(envPassword, existingAdmin.password_hash)
+        : false;
+      if (!alreadyMatches) {
+        const passwordHash = await bcrypt.hash(envPassword, 10);
+        database.updatePassword(existingAdmin.id, passwordHash);
+        database.logAudit({
+          actorId: existingAdmin.id,
+          action: "admin_password_synced_from_env",
+          resourceType: "user",
+          resourceId: existingAdmin.username,
+          details: {
+            username: existingAdmin.username,
+            email: existingAdmin.email,
+            note: "Administrator password reset via ADMIN_INIT_FORCE_RESET",
+          },
+        });
       }
     }
     return {
       created: false,
-      username,
-      email,
+      username: existingAdmin?.username || username,
+      email: existingAdmin?.email || email,
     };
   }
 

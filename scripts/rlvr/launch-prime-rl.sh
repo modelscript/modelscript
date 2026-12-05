@@ -30,7 +30,7 @@ else
   MSX_CMD=(npx tsx "${REPO_ROOT}/apps/cli/src/main.ts")
 fi
 
-export PYTHONPATH="${REPO_ROOT}/packages/rlvr-py${PYTHONPATH:+:${PYTHONPATH}}"
+export PYTHONPATH="${REPO_ROOT}/python/rlvr-py${PYTHONPATH:+:${PYTHONPATH}}"
 export MODELSCRIPT_RLVR_URL="${SERVE_URL}"
 
 mkdir -p "${OUT_DIR}"

@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/three-mf",
   "version": "0.1.0",
+  "private": true,
   "description": "ISO/ASTM 52915 3MF Medical/Healthcare Extension (.3mf) language package for patient-specific 3D surgical cutting guides and implants in ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

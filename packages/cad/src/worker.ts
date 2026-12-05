@@ -368,7 +368,7 @@ export class CSGWorker {
     }
   }
 
-  async processGraph(graph: CSGExecutionGraph, outputDir: string) {
+  async processGraph(graph: CSGExecutionGraph, outputDir: string): Promise<void> {
     if (typeof window !== "undefined") {
       throw new Error("CSGWorker is only supported in Node.js environments.");
     }

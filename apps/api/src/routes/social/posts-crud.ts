@@ -4,6 +4,7 @@ import { Router as createRouter, type Request, type Response, type Router } from
 
 import type { LibraryDatabase } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { socialWriteLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import type { FederationWorker } from "../../services/federation-worker.js";
@@ -19,11 +20,13 @@ import {
   canAttachArtifactView,
   canViewPost,
   escapeHtml,
+  extractArtifactDirectiveIds,
   isBlockedBetween,
   isMentionedInContent,
   isPostLanguageAllowed,
   parseNotebookPayload,
   requireSocialWriteScope,
+  requireVerifiedEmailForSocialWrite,
   schedulePostCreatedAsyncTasks,
   schedulePostUpdatedActivityBroadcast,
   SOCIAL_POST_SCHEMA,
@@ -37,6 +40,7 @@ export function createPostsCrudRouter(
   featureFlagService?: FeatureFlagService,
 ): Router {
   const router = createRouter();
+  const requireVerifiedEmail = requireVerifiedEmailForSocialWrite(database);
 
   /**
    * POST /api/v1/social/posts
@@ -50,7 +54,7 @@ export function createPostsCrudRouter(
       summary: "Create a social post",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth, requireSocialWriteScope],
+      middleware: [requireAuth, socialWriteLimiter, requireVerifiedEmail, requireSocialWriteScope],
       body: {
         type: "object",
         properties: {
@@ -201,11 +205,17 @@ export function createPostsCrudRouter(
         const customMetaArtifactIds = Array.isArray(metadata["artifactIds"])
           ? (metadata["artifactIds"] as (number | string)[])
           : [];
-        const candidateArtifactIds = [
-          ...(artifact_view_id !== undefined && artifact_view_id !== null ? [artifact_view_id] : []),
-          ...(notebookMeta?.artifactIds ?? []),
-          ...customMetaArtifactIds,
-        ];
+        const directiveArtifactIds = extractArtifactDirectiveIds(content);
+        const candidateArtifactIds = Array.from(
+          new Set(
+            [
+              ...(artifact_view_id !== undefined && artifact_view_id !== null ? [artifact_view_id] : []),
+              ...(notebookMeta?.artifactIds ?? []),
+              ...customMetaArtifactIds,
+              ...directiveArtifactIds,
+            ].map((id) => String(id)),
+          ),
+        );
         for (const aid of candidateArtifactIds) {
           if (!canAttachArtifactView(database, aid, authorId, req)) {
             res.status(403).json({ error: "Forbidden: Cannot attach another user's artifact view" });
@@ -281,7 +291,7 @@ export function createPostsCrudRouter(
           }
         }
 
-        const { id } = database.createPost(
+        const created = database.createPost(
           authorId,
           content ?? null,
           artifact_view_id,
@@ -298,6 +308,12 @@ export function createPostsCrudRouter(
           undefined,
           undefined,
           typeof visibility === "string" ? visibility : undefined,
+        );
+        const { id } = created;
+        database.social.propagatePostVisibilityToArtifacts(
+          authorId,
+          created.visibility ?? (typeof visibility === "string" ? visibility : undefined),
+          candidateArtifactIds,
         );
         if (pollOptions.length >= 2) {
           const expiresSec = Number(pollInput?.expiresInSeconds ?? pollInput?.expires_in ?? 86400);
@@ -361,7 +377,7 @@ export function createPostsCrudRouter(
         summary: "Update an existing social post or notebook tutorial",
         tags: ["social"],
         security: AUTH_SECURITY,
-        middleware: [requireAuth],
+        middleware: [requireAuth, socialWriteLimiter, requireVerifiedEmail],
         params: {
           type: "object",
           properties: {
@@ -378,6 +394,11 @@ export function createPostsCrudRouter(
             key_id_string: { type: "string" },
             metadata: { type: "object", properties: {}, additionalProperties: true },
             reply_visibility: { type: "string" },
+            visibility: {
+              type: "string",
+              enum: ["public", "unlisted", "followers", "direct"] as const,
+              description: "Post visibility scope.",
+            },
             content_warning: { type: "string", nullable: true },
             notebook: { type: "object", properties: {}, additionalProperties: true },
             cells: { type: "array" },
@@ -422,12 +443,18 @@ export function createPostsCrudRouter(
             key_id_string,
             metadata: rawMetadata,
             reply_visibility,
+            visibility,
             content_warning,
             notebook: topLevelNotebook,
             cells: topLevelCells,
             proof,
             proof_payload,
           } = safeBody;
+
+          if (isPublicDbModeEnabled() && typeof visibility === "string" && visibility !== "public") {
+            res.status(403).json({ error: "Only public posts are allowed in Public-Database Mode." });
+            return;
+          }
 
           const asNullableId = (val: unknown): number | string | null | undefined =>
             val === null ? null : typeof val === "string" || typeof val === "number" ? val : undefined;
@@ -458,10 +485,23 @@ export function createPostsCrudRouter(
               ? explicitArtifactId
               : (notebookMeta?.artifactIds?.[0] ?? existingPost.artifact_view_id);
 
-          const candidateArtifactIds = [
-            ...(artifact_view_id !== undefined && artifact_view_id !== null ? [artifact_view_id] : []),
-            ...(notebookMeta?.artifactIds ?? []),
-          ];
+          const rawMetaArtifactIds =
+            typeof rawMetadata === "object" &&
+            rawMetadata !== null &&
+            Array.isArray((rawMetadata as Record<string, unknown>)["artifactIds"])
+              ? ((rawMetadata as Record<string, unknown>)["artifactIds"] as (number | string)[])
+              : [];
+          const directiveArtifactIds = extractArtifactDirectiveIds(content);
+          const candidateArtifactIds = Array.from(
+            new Set(
+              [
+                ...(artifact_view_id !== undefined && artifact_view_id !== null ? [artifact_view_id] : []),
+                ...(notebookMeta?.artifactIds ?? []),
+                ...rawMetaArtifactIds,
+                ...directiveArtifactIds,
+              ].map((id) => String(id)),
+            ),
+          );
 
           // Collect artifact IDs that were already attached to this post so they are exempt from cross-user checks
           const existingAttachedArtifactIds = new Set<string>();
@@ -582,14 +622,22 @@ export function createPostsCrudRouter(
             mergedMetadata["edited_unverified"] = true;
           }
 
-          database.updatePost(postId, {
+          database.social.updatePost(postId, {
             content: content ?? existingPost.content,
             artifactViewId: artifact_view_id,
             metadata: mergedMetadata,
             replyVisibility: reply_visibility ?? existingPost.reply_visibility,
             contentWarning: effectiveContentWarning,
+            ...(typeof visibility === "string" ? { visibility } : {}),
           });
           database.syncPostCitations(postId, content ?? existingPost.content);
+
+          const effectivePostVisibility =
+            (typeof visibility === "string" ? visibility : undefined) ?? existingPost.visibility;
+          database.social.propagatePostVisibilityToArtifacts(existingPost.author_id, effectivePostVisibility, [
+            ...candidateArtifactIds,
+            ...existingAttachedArtifactIds,
+          ]);
 
           const updatedPost = database.getPost(postId, userId) ?? null;
 
@@ -718,7 +766,7 @@ export function createPostsCrudRouter(
       summary: "Delete a social post",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialWriteLimiter],
       params: {
         type: "object",
         properties: {
@@ -800,7 +848,7 @@ export function createPostsCrudRouter(
 
     const brandName = settings.instanceName || "ModelScript Network";
     const host = `${req.protocol}://${req.get("host") || "modelscript.net"}`;
-    const postUrl = `${host}/p/${postId}`;
+    const postUrl = `${host}/p/${encodeURIComponent(postId)}`;
     const oembedUrl = `${host}/api/v1/oembed?url=${encodeURIComponent(postUrl)}&format=json`;
     const title = post.title || post.content?.slice(0, 60) || `${brandName} Engineering Simulation`;
     const description =
@@ -835,8 +883,14 @@ export function createPostsCrudRouter(
 </body>
 </html>`;
 
+    const isNonPublicPost = (post.visibility || "public") !== "public";
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", isCorporateOrAirgapTier(settings) ? "private, no-store" : "public, max-age=3600");
+    res.setHeader(
+      "Cache-Control",
+      isCorporateOrAirgapTier(settings) || isCorporateGated || isNonPublicPost
+        ? "private, no-store"
+        : "public, max-age=3600",
+    );
     res.send(html);
   });
 
@@ -882,7 +936,7 @@ export function createPostsCrudRouter(
       const isBot = BOT_USER_AGENT_RE.test(userAgent);
 
       if (isBot || query.format === "html") {
-        res.redirect(302, `/api/v1/social/posts/${postId}/card`);
+        res.redirect(302, `/api/v1/social/posts/${encodeURIComponent(postId)}/card`);
         return;
       }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ActionExecutionContext } from "@modelscript/dsl";
-import type { OWL2Axiom } from "@modelscript/runtime";
+import type { OWL2Axiom } from "@modelscript/ontology";
 import { getOwl2DiagramData, type OWL2DiagramData } from "./lsp-queries.js";
 import { reasonOwl2Ontology, type Owl2ReasoningResult } from "./reasoner/tableau.js";
 import { executeOwl2SparqlQuery } from "./sparql-kb.js";

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { OWL2Axiom } from "@modelscript/runtime";
+import type { OWL2Axiom } from "@modelscript/ontology";
 import { addNamedClassToSet, type TableauAxiomInput, type TableauKB } from "./types.js";
 
 export function addAxiomToKB(kb: TableauKB, ax: OWL2Axiom | Record<string, unknown>): void {

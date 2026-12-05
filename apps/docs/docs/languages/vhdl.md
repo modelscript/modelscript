@@ -5,9 +5,9 @@ description: "IEEE 1076-1987 9-value std_logic delta-cycle RTL simulation"
 
 # VHDL (IEEE 1076) (`.vhd`)
 
-**Package:** `@modelscript/vhdl` · **Maturity:** `Alpha` · **Extensions:** `.vhd`
+**Package:** `@modelscript/vhdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.vhd`
 
-VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Alpha** tier).
+VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 

@@ -17,12 +17,10 @@ import {
   type LanguageRlvrBenchmarkReport,
   type LanguageRlvrScenario,
   type LanguageVerifierResult,
-  type QueryDB,
-  type QueryEngine,
   type RlvrDiagnostic,
   type RlvrGateResult,
-  type SymbolEntry,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { type QueryDB, type QueryEngine, type SymbolEntry } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

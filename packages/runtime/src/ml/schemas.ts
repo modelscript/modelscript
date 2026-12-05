@@ -11,6 +11,8 @@
  *   - Social RLHF Arena (`pairwise_arena`, `fix_it_bounty`, `tolerance_labeling`) payloads
  */
 
+import type { StlFormula } from "../formal/stl_monitor.js";
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 1. 4-Column Typed Relational Hypergraph Contracts
 // ─────────────────────────────────────────────────────────────────────────────
@@ -846,4 +848,130 @@ export function validateSlmTrainingRecipe(recipe: SlmTrainingRecipeV1): SlmRecip
   }
 
   return { valid: errors.length === 0, errors };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Unified RLVR Manifest & Lockfile Types
+// ─────────────────────────────────────────────────────────────────────────────
+
+export type RlvrModality = "code" | "cad" | "wam";
+
+export type RlvrEpisodeMode = "single-turn" | "multi-turn";
+
+export type RlvrToolName = "read_file" | "edit_file" | "check_diagnostics" | "run_public_sim" | "submit";
+
+export type ProceduralParamDist = "uniform" | "choice" | "int";
+
+export type ProceduralParamVisibility = "public" | "hidden";
+
+export type ProceduralParamValue = number | string | boolean;
+
+export interface RlvrWorkspaceLayout {
+  /** Paths explicitly visible to the agent. */
+  public?: string[] | undefined;
+  /** Paths hidden from the agent (rubrics, hidden harnesses, reference solutions). */
+  hidden?: string[] | undefined;
+  /** Optional shorthand editable paths (merged with `rlvr.episode.editablePaths`). */
+  editable?: string[] | undefined;
+  /** Optional path to the primary task prompt / problem statement. */
+  promptPath?: string | undefined;
+}
+
+export interface RlvrEpisodeSpec {
+  mode: RlvrEpisodeMode;
+  maxTurns: number;
+  editablePaths: string[];
+  allowedTools: RlvrToolName[];
+}
+
+export interface RlvrSandboxSpec {
+  timeoutMs: number;
+  memoryLimitMiB: number;
+  fuelBudget: number;
+  sealedEval: boolean;
+}
+
+export interface RlvrProceduralParamSpec {
+  dist: ProceduralParamDist;
+  min?: number | undefined;
+  max?: number | undefined;
+  values?: ProceduralParamValue[] | undefined;
+  unit?: string | undefined;
+  visibility?: ProceduralParamVisibility | undefined;
+}
+
+export interface RlvrProceduralSpec {
+  prng: "xoshiro256ss" | string;
+  publicSeedRange: [number, number];
+  params: Record<string, RlvrProceduralParamSpec>;
+}
+
+export type RlvrGateKind =
+  "anti-hack" | "parse-type-lint" | "balance-blt" | "simulation-stl" | "formal-zonotope" | "custom";
+
+export interface RlvrGateSpec {
+  id: string;
+  /** Gate stage index (0 = anti-hack, 1 = parse/type/lint, 2 = balance/BLT, 3 = sim/STL, 4 = formal/zonotope). */
+  gate: number;
+  kind: RlvrGateKind | string;
+  weight: number;
+  required?: boolean | undefined;
+  description?: string | undefined;
+  targetFile?: string | undefined;
+  dialect?: string | undefined;
+  requiredSymbols?: string[] | undefined;
+  minTokenCount?: number | undefined;
+  requireFeedbackSensitivity?: boolean | undefined;
+  forbidAlgebraicLoop?: boolean | undefined;
+  stlFormula?: StlFormula | undefined;
+  config?: Record<string, unknown> | undefined;
+}
+
+export interface RlvrRubricSpec {
+  execution: "fast-fail" | "all";
+  hardPassRequires: string[];
+  gates: RlvrGateSpec[];
+}
+
+export interface RlvrCheckCaseSpec {
+  name: string;
+  /** Optional path to a file inside the package workspace representing this submission. */
+  path?: string | undefined;
+  /** Optional inline file overrides for this check case. */
+  files?: Record<string, string> | undefined;
+  /** Optional target file path to overwrite if `path` points to a single check file. */
+  targetPath?: string | undefined;
+  /** Optional expected hardPass outcome. */
+  expectedPass?: boolean | undefined;
+  /** Optional maximum allowed reward (useful for near-miss or hack checks). */
+  maxReward?: number | undefined;
+  /** Optional minimum required reward (useful for gold checks). */
+  minReward?: number | undefined;
+  description?: string | undefined;
+}
+
+export interface RlvrChecksSpec {
+  seeds: number[];
+  gold: RlvrCheckCaseSpec | RlvrCheckCaseSpec[];
+  nearMiss?: RlvrCheckCaseSpec[] | undefined;
+  hacks?: RlvrCheckCaseSpec[] | undefined;
+}
+
+export interface RlvrManifestSection {
+  modality: RlvrModality;
+  episode: RlvrEpisodeSpec;
+  sandbox: RlvrSandboxSpec;
+  procedural?: RlvrProceduralSpec | undefined;
+  rubric?: RlvrRubricSpec | undefined;
+  checks?: RlvrChecksSpec | undefined;
+}
+
+export type RlvrCiBadgeTier = "gold-certified" | "anti-hack-hardened" | "verified-solvable" | "failed";
+
+export interface RlvrLockMetadata {
+  manifestSha256: string;
+  modelscriptVersion: string;
+  wasmDigests: Record<string, string>;
+  ciBadge: RlvrCiBadgeTier;
+  seedProfiledMs: Record<string, number>;
 }

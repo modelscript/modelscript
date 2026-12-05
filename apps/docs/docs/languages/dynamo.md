@@ -5,9 +5,9 @@ description: "MIT System Dynamics stock-flow & feedback modeling"
 
 # DYNAMO (`.dyn`)
 
-**Package:** `@modelscript/dynamo` · **Maturity:** `Alpha` · **Extensions:** `.dyn`
+**Package:** `@modelscript/dynamo` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dyn`
 
-ModelScript Alpha-tier language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).
+ModelScript Pre-Alpha language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).
 
 ## Features
 

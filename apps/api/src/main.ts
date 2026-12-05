@@ -15,11 +15,10 @@
 import "./setup.js";
 
 import { CosimMqttClient, HistorianRecorder, attachCosimWebSocket } from "@modelscript/exchange/cosim";
-import jwt from "jsonwebtoken";
 import os from "node:os";
 import v8 from "node:v8";
 import { createApp } from "./app.js";
-import { JWT_SECRET, isAccountBlocked, isIpTrustedProxy } from "./middleware/auth-middleware.js";
+import { isAccountBlocked, isIpTrustedProxy, verifySessionJwt } from "./middleware/auth-middleware.js";
 import { shutdownRateLimiters } from "./middleware/rate-limiter.js";
 import { getSharedRedisClient } from "./middleware/redis-store.js";
 import { attachCollabWebSocket } from "./routes/collab-ws.js";
@@ -27,6 +26,9 @@ import { defaultArchiveQueue } from "./services/archive-queue.js";
 import { attachCanvasWebSocket, defaultCanvasRoomManager } from "./services/canvas-collab-service.js";
 import { shutdownSharedSimWorkerPool } from "./services/simulation/sim-worker-pool.js";
 import { twinManager } from "./services/twin/index.js";
+import { logger, reportError } from "./util/logger.js";
+
+const log = logger.child("main");
 
 const port = parseInt(process.env["PORT"] ?? "3001", 10);
 const mqttUrl = process.env["MQTT_BROKER_URL"];
@@ -56,18 +58,19 @@ if (isTimescaleEnabled && timescaleUrl) {
       statement_timeout: statementTimeout,
     });
     dbPool.on("error", (err) => {
-      console.error("[PostgreSQL/TimescaleDB Pool Error]", err instanceof Error ? err.message : err);
+      log.error("PostgreSQL/TimescaleDB pool error", { error: err });
+      reportError(err, { component: "main", event: "timescaledb_pool_error" });
     });
     // Test the connection
     await dbPool.query("SELECT 1");
-    console.log("TimescaleDB connected.");
+    log.info("TimescaleDB connected.");
   } catch (err: unknown) {
-    console.error("TimescaleDB connection failed:", err instanceof Error ? err.message : err);
-    console.warn("Historian features will be unavailable.");
+    log.error("TimescaleDB connection failed; historian features will be unavailable.", { error: err });
+    reportError(err, { component: "main", event: "timescaledb_connect_failed" });
     dbPool = null;
   }
 } else if (timescaleUrl) {
-  console.log(
+  log.info(
     "TimescaleDB URL configured but disabled by default (enable with ENABLE_TIMESCALE=true or FEATURE_FLAG_TIMESCALEDB_HISTORIAN=true).",
   );
 }
@@ -90,16 +93,16 @@ if (isMqttEnabled && mqttUrl) {
 
   try {
     await mqttClient.connect();
-    console.log(`MQTT connected to ${mqttUrl}`);
+    log.info("MQTT broker connected", { brokerUrl: mqttUrl });
     await mqttClient.subscribeParticipants();
-    console.log(`MQTT participant discovery active (${mqttClient.participants.size} online)`);
+    log.info("MQTT participant discovery active", { onlineParticipants: mqttClient.participants.size });
   } catch (err: unknown) {
-    console.error("MQTT connection failed:", err instanceof Error ? err.message : err);
-    console.warn("Co-simulation features will be unavailable.");
+    log.error("MQTT connection failed; co-simulation features will be unavailable.", { error: err });
+    reportError(err, { component: "main", event: "mqtt_connect_failed" });
     mqttClient = null;
   }
 } else if (mqttUrl) {
-  console.log(
+  log.info(
     "MQTT broker URL configured but disabled by default (enable with ENABLE_MQTT=true or FEATURE_FLAG_COSIM_MQTT=true).",
   );
 }
@@ -117,7 +120,7 @@ if (mqttClient && dbPool) {
       flushIntervalMs: 200,
     },
   );
-  console.log("Historian recorder ready (starts per-session).");
+  log.info("Historian recorder ready (starts per-session).");
 }
 
 // ── Create Express app ──
@@ -131,26 +134,22 @@ const server = app.listen(port, () => {
   const queue = app.locals["jobQueue"] as import("./jobs.js").JobQueue | undefined;
   const queueConcurrency = queue?.concurrency ?? 1;
   const heapLimitMb = Math.round(v8.getHeapStatistics().heap_size_limit / (1024 * 1024));
+  const isAppliance = process.env["ENTERPRISE_APPLIANCE"] === "true";
 
-  if (process.env["ENTERPRISE_APPLIANCE"] === "true") {
-    console.log(`========================================================================`);
-    console.log(`▲ ModelScript Network Enterprise Intranet Appliance (powered by ModelScript)`);
-    console.log(`├── Port:       ${port} | Air-Gap Security: ENFORCED | FERC CEII Active`);
-    console.log(
-      `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
-    );
-    console.log(`└── Engine:     174 Polyglot Languages & WebAssembly Linear DAE Arena`);
-    console.log(`========================================================================`);
-  } else {
-    console.log(`▲ ModelScript Network API Server (powered by ModelScript)`);
-    console.log(`├── Local:      http://localhost:${port}`);
-    console.log(`├── Federation: ActivityPub & NodeInfo 2.1 Enabled`);
-    console.log(
-      `├── Memory:     ${totalRamMb} MB Host RAM | Heap Cap: ${heapLimitMb} MB | Job Concurrency: ${queueConcurrency}`,
-    );
-    console.log(`├── Endpoints:  REST (/api/v1), GraphQL (/graphql), SPARQL (/sparql)`);
-    console.log(`└── Engine:     174 Polyglot Languages & WebAssembly Linear DAE Arena`);
-  }
+  log.info(
+    isAppliance
+      ? "ModelScript Network Enterprise Intranet Appliance listening"
+      : "ModelScript Network API Server listening",
+    {
+      port,
+      mode: isAppliance ? "enterprise-appliance" : "standard",
+      ...(isAppliance ? { airGapSecurity: "enforced", ferceCeii: true } : { federation: "activitypub-nodeinfo-2.1" }),
+      totalRamMb,
+      heapLimitMb,
+      queueConcurrency,
+      endpoints: ["/api/v1", "/graphql", "/sparql"],
+    },
+  );
 });
 
 server.keepAliveTimeout = 65_000;
@@ -257,38 +256,21 @@ attachCosimWebSocket(server, mqttClient, {
       return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
     }
 
-    try {
-      const secret = process.env["JWT_SECRET"] || JWT_SECRET;
-      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
-        id?: number;
-        scope?: string;
-        purpose?: string;
-        tokenVersion?: number;
-      };
-      if (!decoded || decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
-        return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
-      }
-      const dbUser = database && decoded.id ? database.getUserById(decoded.id) : undefined;
-      if (dbUser) {
-        if (!isAccountBlocked(dbUser.status) && (decoded.tokenVersion ?? 1) === (dbUser.token_version ?? 1)) {
-          return true;
-        }
-        return { ok: false, statusCode: 401, reason: "Session expired or account blocked" };
-      }
-      if (!database || process.env["NODE_ENV"] === "test") {
-        return true;
-      }
-      return { ok: false, statusCode: 401, reason: "Authentication required for co-simulation stream" };
-    } catch {
+    const decoded = verifySessionJwt(token, {
+      database: database ?? null,
+      allowMissingUserInTest: true,
+    });
+    if (!decoded) {
       return { ok: false, statusCode: 401, reason: "Invalid or expired authentication token" };
     }
+    return true;
   },
 });
 attachCollabWebSocket(server);
 attachCanvasWebSocket(server);
-console.log("WebSocket co-simulation stream available at /api/v1/cosim/stream");
-console.log("WebSocket collaboration stream available at /api/v1/collab/stream");
-console.log("WebSocket spatial canvas stream available at /api/v1/canvas/stream");
+log.info("WebSocket streams attached", {
+  paths: ["/api/v1/cosim/stream", "/api/v1/collab/stream", "/api/v1/canvas/stream"],
+});
 
 // ── Graceful shutdown ──
 
@@ -301,7 +283,7 @@ let isShuttingDown = false;
 async function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`\n${signal} received. Shutting down gracefully...`);
+  log.info("Shutdown signal received; shutting down gracefully", { signal, exitCode });
 
   const forceExitTimer = setTimeout(() => {
     process.exit(exitCode);
@@ -366,7 +348,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   }
 
   if (app.locals["analyticsBuffer"]) {
-    console.log("[AnalyticsBuffer] Flushing pending in-memory telemetry to SQLite...");
+    log.info("Flushing pending in-memory telemetry to SQLite", { subsystem: "AnalyticsBuffer" });
     app.locals["analyticsBuffer"].stop();
   }
 
@@ -381,7 +363,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (mqttClient) {
     try {
       await mqttClient.disconnect();
-      console.log("MQTT disconnected.");
+      log.info("MQTT disconnected.");
     } catch {
       // Best-effort
     }
@@ -390,7 +372,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (dbPool) {
     try {
       await dbPool.end();
-      console.log("TimescaleDB pool closed.");
+      log.info("TimescaleDB pool closed.");
     } catch {
       // Best-effort
     }
@@ -423,16 +405,8 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
 }
 
 async function handleFatalError(event: "uncaughtException" | "unhandledRejection", err: unknown): Promise<void> {
-  const errObj =
-    err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : { message: String(err) };
-  console.error(
-    JSON.stringify({
-      level: "fatal",
-      type: event,
-      timestamp: new Date().toISOString(),
-      error: errObj,
-    }),
-  );
+  log.fatal("Fatal process error", { type: event, error: err });
+  reportError(err, { component: "main", event, fatal: true });
   try {
     await shutdown(event, 1);
   } catch {

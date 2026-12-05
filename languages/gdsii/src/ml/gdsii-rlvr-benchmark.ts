@@ -18,7 +18,6 @@
  */
 
 import {
-  DAEBuilder,
   Xoshiro256ss,
   runLanguageRlvrAntiHackSuite,
   type LanguageAntiHackCheck,
@@ -28,7 +27,8 @@ import {
   type LanguageVerifierResult,
   type RlvrDiagnostic,
   type RlvrGateResult,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { DAEBuilder } from "@modelscript/runtime";
 import { DEFAULT_CMOS_LAYER_STACK, inferTopStructure, lowerGdsiiToGeometry, polygonArea } from "../cad/index.js";
 import { lowerGdsiiNetlistToDae } from "../dae/index.js";
 import { lintGdsii } from "../lints/index.js";

@@ -1,14 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { LintResult } from "@modelscript/dsl";
-import {
-  CausalizationTheoryOracle,
-  computeRcc8Relation,
-  SpatialPhysicsOracle,
-  type CadBoundingBox,
-  type QueryDB,
-  type SymbolEntry,
-} from "@modelscript/runtime";
+import { computeRcc8Relation, type CadBoundingBox } from "@modelscript/ontology";
+import { CausalizationTheoryOracle, SpatialPhysicsOracle, type QueryDB, type SymbolEntry } from "@modelscript/runtime";
 import {
   collectCstLeaves,
   findFirstDescendant,

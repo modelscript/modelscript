@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  ArraySegmentState,
-  NumericalInterval as Interval,
-  OCTAGON_INF,
-  ReducedProductState,
-  type CFGInstruction,
-  type RTECheckResult,
-} from "@modelscript/runtime";
+import { ArraySegmentState, ReducedProductState, type CFGInstruction, type RTECheckResult } from "@modelscript/formal";
+import { NumericalInterval as Interval, OCTAGON_INF } from "@modelscript/runtime";
 import {
   isAsciiIdentContinue,
   isAsciiIdentStart,

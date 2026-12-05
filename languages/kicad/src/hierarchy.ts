@@ -8,7 +8,7 @@
  * child `hierarchical_label` nets and unifying global/power nets across sheets.
  */
 
-import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/cad/ecad";
+import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/eda/ecad";
 import { parseKiCadSExpr } from "./parser/kicad-parser.js";
 import { extractSchematicNetlist, type SchematicNetlistResult } from "./schematic-netlist.js";
 import type { KiCadSchematic, SExprList } from "./types.js";

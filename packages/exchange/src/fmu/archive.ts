@@ -500,7 +500,7 @@ export function buildFmuArchive(
 }
 
 /** Alias for buildFmuArchive */
-export const generateFmuArchive = buildFmuArchive;
+export const generateFmuArchive: typeof buildFmuArchive = buildFmuArchive;
 
 // ── ZIP file builder (pure TypeScript, no external deps beyond pako) ──
 

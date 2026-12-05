@@ -50,6 +50,10 @@
       "types": "./dist/aasx/index.d.ts",
       "default": "./dist/aasx/index.js"
     },
+    "./alm": {
+      "types": "./dist/alm/index.d.ts",
+      "default": "./dist/alm/index.js"
+    },
     "./variants": {
       "types": "./dist/variants/index.d.ts",
       "default": "./dist/variants/index.js"
@@ -102,7 +106,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "build": "tsc && node scripts/copy-wasm.js",
@@ -122,6 +127,7 @@
     "@modelscript/fortran": "workspace:*",
     "@modelscript/gensys": "workspace:*",
     "@modelscript/lps": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/olga": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simpack": "workspace:*",
@@ -136,6 +142,7 @@
     "ws": "^8.21.0"
   },
   "devDependencies": {
+    "@modelscript/formal": "workspace:*",
     "@types/node": "^26.6.11",
     "@types/pako": "^3.0.0",
     "@types/pg": "^8.15.4",
@@ -146,5 +153,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

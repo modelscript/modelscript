@@ -10,6 +10,7 @@
 
 export * as aasx from "./aasx/index.js";
 export * as adapters from "./adapters/index.js";
+export * as alm from "./alm/index.js";
 export * as bridges from "./bridges/index.js";
 export * as catalog from "./catalog/index.js";
 export * as compliance from "./compliance/index.js";
@@ -30,6 +31,7 @@ export * as variants from "./variants/index.js";
 
 export * from "./aasx/index.js";
 export * from "./adapters/index.js";
+export * from "./alm/index.js";
 export * from "./bridges/index.js";
 export * from "./catalog/index.js";
 export * from "./cfd/cgns-exporter.js";
@@ -41,6 +43,10 @@ export * from "./firmware/index.js";
 export * from "./fmu/index.js";
 export * from "./hil/index.js";
 export * from "./hpc/index.js";
+export * from "./interop/bom_sync.js";
+export * from "./interop/brownfield_alignment.js";
+export * from "./interop/oslc_gateway.js";
+export * from "./interop/vcycle_verifier.js";
 export * from "./lens/index.js";
 export * from "./manufacturing/index.js";
 export * from "./p3743/index.js";

@@ -29,7 +29,7 @@ import {
   type PushResult,
   type RemoteCapabilities,
   type ResolvedRemoteSpec,
-} from "@modelscript/runtime";
+} from "@modelscript/exchange";
 import { resolveActiveEnterpriseLicense } from "../license/verifier.js";
 
 export interface EnterpriseDesktopBridgeConfig {

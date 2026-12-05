@@ -12,7 +12,8 @@
  *   - `DimensionalTheoryOracle` ISO 80000 Unit Consistency (`M9526`)
  */
 
-import type { DimensionVector, OptimizationDispatchEnvelope } from "@modelscript/runtime";
+import type { OptimizationDispatchEnvelope } from "@modelscript/formal";
+import type { DimensionVector } from "@modelscript/runtime";
 import type { DiagnosticItem } from "../errors.js";
 import { instantiateAmpl, type InstantiateOptions } from "../instantiator/model-instantiator.js";
 import { parseAmplData } from "../parser/ampl-dat-parser.js";

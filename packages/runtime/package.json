@@ -162,10 +162,6 @@
       "types": "./dist/solvers/wasm_sparse_jacobian.d.ts",
       "default": "./dist/solvers/wasm_sparse_jacobian.js"
     },
-    "./wasm_minlp.js": {
-      "types": "./dist/solvers/wasm_minlp.d.ts",
-      "default": "./dist/solvers/wasm_minlp.js"
-    },
     "./solvers_bridge.js": {
       "types": "./dist/solvers/solvers_bridge.d.ts",
       "default": "./dist/solvers/solvers_bridge.js"
@@ -181,22 +177,6 @@
     "./wasm_fused_kernel.js": {
       "types": "./dist/autodiff/fused_kernel.d.ts",
       "default": "./dist/autodiff/fused_kernel.js"
-    },
-    "./wasm_ontology.js": {
-      "types": "./dist/ontology/wasm_ontology.d.ts",
-      "default": "./dist/ontology/wasm_ontology.js"
-    },
-    "./parallel_reasoner.js": {
-      "types": "./dist/ontology/parallel_reasoner.d.ts",
-      "default": "./dist/ontology/parallel_reasoner.js"
-    },
-    "./wasm_rtc_statemachine.js": {
-      "types": "./dist/statemachine/wasm_rtc_statemachine.d.ts",
-      "default": "./dist/statemachine/wasm_rtc_statemachine.js"
-    },
-    "./wasm_fuml_engine.js": {
-      "types": "./dist/statemachine/fuml_engine.d.ts",
-      "default": "./dist/statemachine/fuml_engine.js"
     },
     "./wasm_cosim.js": {
       "types": "./dist/simulation/wasm_cosim.d.ts",
@@ -238,21 +218,9 @@
       "types": "./dist/interop/reqif.d.ts",
       "default": "./dist/interop/reqif.js"
     },
-    "./oslc_gateway.js": {
-      "types": "./dist/interop/oslc_gateway.d.ts",
-      "default": "./dist/interop/oslc_gateway.js"
-    },
     "./provenance.js": {
       "types": "./dist/interop/provenance.d.ts",
       "default": "./dist/interop/provenance.js"
-    },
-    "./vcycle_verifier.js": {
-      "types": "./dist/interop/vcycle_verifier.d.ts",
-      "default": "./dist/interop/vcycle_verifier.js"
-    },
-    "./brownfield_alignment.js": {
-      "types": "./dist/interop/brownfield_alignment.d.ts",
-      "default": "./dist/interop/brownfield_alignment.js"
     },
     "./polyglot-transformer.js": {
       "types": "./dist/interop/polyglot-transformer.d.ts",
@@ -316,6 +284,7 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ontology": "workspace:*",
     "@modelscript/solve": "workspace:*",
     "pako": "^3.0.3",
     "yaml": "^2.9.0"
@@ -337,6 +306,7 @@
       "build": {
         "dependsOn": [
           "@modelscript/dsl:build",
+          "@modelscript/ontology:build",
           "@modelscript/solve:build"
         ]
       }

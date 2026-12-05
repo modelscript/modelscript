@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DdeFlowpipeSolver, TaylorModel } from "@modelscript/formal";
 import {
   CdclSatSolver,
   ConstrainedZonotope,
-  DdeFlowpipeSolver,
   Interval,
   StlMonitor,
-  TaylorModel,
   TseitinEncoder,
   Zonotope,
   ZonotopeReachabilitySolver,

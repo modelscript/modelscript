@@ -79,6 +79,7 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "assets/**",
     "assembly/**",
     "src-gen/**"
@@ -99,7 +100,9 @@
     "@modelscript/c": "workspace:*",
     "@modelscript/dsl": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/formal": "workspace:*",
     "@modelscript/fortran": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

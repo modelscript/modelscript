@@ -9,10 +9,10 @@
  * exact AC verification.
  */
 
+import { TaylorModel } from "@modelscript/formal";
 import {
   ConstrainedZonotope,
   Interval,
-  TaylorModel,
   addUp,
   flattenMatrix,
   ivAdd,

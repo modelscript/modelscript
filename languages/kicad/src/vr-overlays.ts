@@ -9,7 +9,7 @@
  * provides non-mutating vertical layer-peel explosion for 3D PCBA meshes.
  */
 
-import { DEFAULT_DESIGN_RULES, runDRC, type DRCPad, type PCBLayout } from "@modelscript/cad/ecad";
+import { DEFAULT_DESIGN_RULES, runDRC, type DRCPad, type PCBLayout } from "@modelscript/eda/ecad";
 import { kicadBoardToPcbLayout } from "./cad-bridge.js";
 import { evaluateHighSpeedConstraints, type HighSpeedConstraintSet } from "./constraints.js";
 import { analyzeBoardHighSpeedVias } from "./em/via-3d-em.js";

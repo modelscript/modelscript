@@ -10,7 +10,6 @@
  */
 
 import {
-  WasmOntologyReasoner,
   Xoshiro256ss,
   runLanguageRlvrAntiHackSuite,
   type LanguageAntiHackCheck,
@@ -18,10 +17,10 @@ import {
   type LanguageRlvrBenchmarkReport,
   type LanguageRlvrScenario,
   type LanguageVerifierResult,
-  type OWL2Axiom,
   type RlvrDiagnostic,
   type RlvrGateResult,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { WasmOntologyReasoner, type OWL2Axiom } from "@modelscript/ontology";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

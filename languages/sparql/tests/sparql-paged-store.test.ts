@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createWasmParser } from "@modelscript/dsl/bindings";
+import { PagedStorageEngine, type PagedWasmExports } from "@modelscript/ontology";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { PagedStorageEngine, type PagedWasmExports } from "../../../packages/runtime/src/storage/paged_store.js";
 import { createPagedStorageSource, executeSparqlQuery } from "../src/index.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

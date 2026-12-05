@@ -5,7 +5,7 @@
  * BNR/BCD/DISCRETE physical-range verifier with SI unit extraction.
  */
 
-import { KnownBitsValue } from "@modelscript/runtime";
+import { KnownBitsValue } from "@modelscript/formal";
 import { lookupStandardArinc429Label } from "../catalog/arinc429-std-schemas.js";
 import { ARINC429_BITS_PER_WORD_WITH_GAP, ARINC429_HIGH_SPEED_BPS, ARINC429_LOW_SPEED_BPS } from "../solver/index.js";
 import type { Arinc429BusRate, Arinc429Encoding } from "../types.js";

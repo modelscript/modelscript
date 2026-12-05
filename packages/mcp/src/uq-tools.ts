@@ -6,9 +6,10 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { propagatePBoxArena, StochasticBarrierSynthesizer } from "@modelscript/formal";
 import { Context } from "@modelscript/modelica/context";
 import { createWasmParser } from "@modelscript/modelica/parser";
-import { PBox, StochasticBarrierSynthesizer, propagatePBoxArena, type PBoxComparisonOp } from "@modelscript/runtime";
+import { PBox, type PBoxComparisonOp } from "@modelscript/runtime";
 import {
   computeSobolIndicesArena,
   fitPCEArena,

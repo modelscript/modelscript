@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/cad/ecad";
+import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/eda/ecad";
 import { DiffAddedIcon, DiffIcon, DiffModifiedIcon, DiffRemovedIcon, ScreenFullIcon } from "@primer/octicons-react";
 import { Button, SegmentedControl, Text } from "@primer/react";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";

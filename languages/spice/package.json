@@ -67,6 +67,7 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "src-gen/**",
     "assets/**"
   ],
@@ -85,7 +86,9 @@
     "@modelscript/cad": "workspace:*",
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/eda": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

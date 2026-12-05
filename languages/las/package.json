@@ -22,11 +22,12 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm"
+    "./dist/parser.wasm": "./dist/parser.tables.bin"
   },
   "files": [
     "src-gen/**",
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",

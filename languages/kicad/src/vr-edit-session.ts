@@ -19,7 +19,7 @@ import {
   type PCBLayout,
   type PcbCadComponent,
   type RatsnestEdge,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import { kicadBoardToPcbLayout } from "./cad-bridge.js";
 import { exportToKiCadPcb } from "./export.js";
 import { parseKiCadBoard } from "./parser/kicad-parser.js";

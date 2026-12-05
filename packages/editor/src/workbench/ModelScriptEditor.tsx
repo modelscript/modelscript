@@ -270,6 +270,101 @@ function writeLayoutPrefs(patch: Partial<PersistedLayoutPrefs>): void {
   }
 }
 
+const DRAFT_STORAGE_PREFIX = "modelscript.draft.v1:";
+const MAX_DRAFT_BYTES = 512 * 1024;
+const DRAFT_AUTOSAVE_DEBOUNCE_MS = 1000;
+
+interface PersistedEditorDraft {
+  code: string;
+  baselineHash?: string | undefined;
+  dialect?: string | undefined;
+  updatedAt: number;
+}
+
+function getDraftByteLength(value: string): number {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(value).byteLength;
+  }
+  return value.length * 2;
+}
+
+function computeDraftFingerprint(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${text.length}:${(hash >>> 0).toString(16)}`;
+}
+
+function buildEditorDraftKey(scope: {
+  path?: string | undefined;
+  dialect?: string | undefined;
+  activeFileName?: string | undefined;
+  initialClassName?: string | undefined;
+  registryClassMeta?: { libraryName: string; version: string; className: string } | undefined;
+}): string {
+  const rawPath =
+    scope.path ??
+    (typeof window !== "undefined" && window.location
+      ? `${window.location.pathname}${window.location.search || ""}`
+      : "default");
+  const sanitizedPath = rawPath.replace(/([?&])embed_token=[^&]*&?/g, "$1").replace(/[?&]$/, "");
+  const modelScope = scope.registryClassMeta
+    ? `${scope.registryClassMeta.libraryName}@${scope.registryClassMeta.version}:${scope.registryClassMeta.className}`
+    : scope.initialClassName || scope.activeFileName || "default";
+  const dialectScope = scope.dialect || "modelica";
+  return `${DRAFT_STORAGE_PREFIX}${sanitizedPath}:${dialectScope}:${modelScope}`;
+}
+
+function readEditorDraft(key: string): PersistedEditorDraft | null {
+  if (typeof window === "undefined" || !window.localStorage || !key) return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw || getDraftByteLength(raw) > MAX_DRAFT_BYTES) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      !Array.isArray(parsed) &&
+      typeof (parsed as PersistedEditorDraft).code === "string"
+    ) {
+      const draft = parsed as PersistedEditorDraft;
+      if (getDraftByteLength(draft.code) > MAX_DRAFT_BYTES) return null;
+      return draft;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeEditorDraft(key: string, draft: PersistedEditorDraft): boolean {
+  if (typeof window === "undefined" || !window.localStorage || !key) return false;
+  if (getDraftByteLength(draft.code) > MAX_DRAFT_BYTES) {
+    return false;
+  }
+  try {
+    const serialized = JSON.stringify(draft);
+    if (getDraftByteLength(serialized) > MAX_DRAFT_BYTES) {
+      return false;
+    }
+    window.localStorage.setItem(key, serialized);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function clearEditorDraft(key: string): void {
+  if (typeof window === "undefined" || !window.localStorage || !key) return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 interface WorkbenchPaneErrorBoundaryProps {
   panelName: string;
   resetKey?: string | undefined;
@@ -702,7 +797,30 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
   const codeEditorRef = useRef<CodeEditorHandle>(null);
   const [decodedContent] = decodeDataUrl(props.dataUrl ?? null);
   const baseContent = props.initialCode ?? decodedContent ?? initialLangInfo.defaultCode;
-  const [loadedCodeOverride, setLoadedCodeOverride] = useState<string | null>(null);
+  const draftScopeKey = useMemo(
+    () =>
+      buildEditorDraftKey({
+        dialect,
+        activeFileName: props.activeFileName,
+        initialClassName: props.initialClassName,
+        registryClassMeta: props.registryClassMeta,
+      }),
+    [dialect, props.activeFileName, props.initialClassName, props.registryClassMeta],
+  );
+  const draftScopeKeyRef = useRef(draftScopeKey);
+  draftScopeKeyRef.current = draftScopeKey;
+  const draftSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoredDraftRef = useRef<string | null>(null);
+  const [loadedCodeOverride, setLoadedCodeOverride] = useState<string | null>(() => {
+    if (props.embed || props.readOnly) return null;
+    const draft = readEditorDraft(draftScopeKey);
+    if (!draft || !draft.code || draft.code === baseContent) return null;
+    if (draft.baselineHash && draft.baselineHash !== computeDraftFingerprint(baseContent)) {
+      return null;
+    }
+    restoredDraftRef.current = draft.code;
+    return draft.code;
+  });
   const content = loadedCodeOverride ?? baseContent;
   const [editor, setEditor] = useState<editor.ICodeEditor | null>(null);
 
@@ -1015,17 +1133,69 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     }
   }, [props.initialAnchor?.elementId]);
 
+  const prevInitialCodePropRef = useRef(props.initialCode);
   const pendingCodeEchoesRef = useRef<string[]>([]);
 
   useEffect(() => {
+    return () => {
+      if (draftSaveTimerRef.current) {
+        clearTimeout(draftSaveTimerRef.current);
+        draftSaveTimerRef.current = null;
+      }
+    };
+  }, [draftScopeKey]);
+
+  const clearPendingDraft = useCallback(() => {
+    if (draftSaveTimerRef.current) {
+      clearTimeout(draftSaveTimerRef.current);
+      draftSaveTimerRef.current = null;
+    }
+    restoredDraftRef.current = null;
+    clearEditorDraft(draftScopeKeyRef.current);
+  }, []);
+
+  const scheduleDraftAutosave = useCallback(
+    (nextText: string) => {
+      if (props.embed || props.readOnly) return;
+      if (draftSaveTimerRef.current) {
+        clearTimeout(draftSaveTimerRef.current);
+        draftSaveTimerRef.current = null;
+      }
+      const key = draftScopeKeyRef.current;
+      const baseline = lastLoadedContentRef.current;
+      draftSaveTimerRef.current = setTimeout(() => {
+        draftSaveTimerRef.current = null;
+        if (nextText === baseline) {
+          clearEditorDraft(key);
+          return;
+        }
+        writeEditorDraft(key, {
+          code: nextText,
+          baselineHash: computeDraftFingerprint(baseline),
+          dialect: dialectRef.current,
+          updatedAt: Date.now(),
+        });
+      }, DRAFT_AUTOSAVE_DEBOUNCE_MS);
+    },
+    [props.embed, props.readOnly],
+  );
+
+  useEffect(() => {
     if (props.initialCode !== undefined) {
-      if (loadedCodeOverride !== null && props.initialCode !== loadedCodeOverride) {
-        setLoadedCodeOverride(null);
+      const initialCodeChanged = props.initialCode !== prevInitialCodePropRef.current;
+      if (initialCodeChanged) {
+        prevInitialCodePropRef.current = props.initialCode;
+        restoredDraftRef.current = null;
+        if (loadedCodeOverride !== null && props.initialCode !== loadedCodeOverride) {
+          setLoadedCodeOverride(null);
+        }
       }
       const targetCode =
-        loadedCodeOverride !== null && props.initialCode === loadedCodeOverride
-          ? loadedCodeOverride
-          : props.initialCode;
+        !initialCodeChanged && restoredDraftRef.current !== null
+          ? restoredDraftRef.current
+          : loadedCodeOverride !== null && (props.initialCode === loadedCodeOverride || !initialCodeChanged)
+            ? loadedCodeOverride
+            : props.initialCode;
       const echoIdx = pendingCodeEchoesRef.current.indexOf(targetCode);
       if (echoIdx !== -1) {
         pendingCodeEchoesRef.current.splice(0, echoIdx + 1);
@@ -1033,7 +1203,9 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
         return;
       }
       pendingCodeEchoesRef.current.length = 0;
-      setLastLoadedContent(targetCode);
+      if (restoredDraftRef.current === null || initialCodeChanged) {
+        setLastLoadedContent(targetCode);
+      }
       const alreadyInEditor = Boolean(editor && editor.getValue() === targetCode);
       if (editor && !alreadyInEditor) {
         editor.setValue(targetCode);
@@ -2935,6 +3107,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     (e?: React.MouseEvent) => {
       e?.preventDefault?.();
       e?.stopPropagation?.();
+      clearPendingDraft();
       const defaultCode = getLanguageInfo(dialect).defaultCode;
       setLoadedCodeOverride(defaultCode);
       if (editorRef.current) {
@@ -2946,11 +3119,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
       setSelectedTreeClassName(null);
       setContextVersion((v) => v + 1);
     },
-    [dialect, documentUri],
+    [clearPendingDraft, dialect, documentUri],
   );
 
   const handleSaveModel = useCallback(async () => {
     const currentContent = editor?.getValue() || "";
+    clearPendingDraft();
+    setLastLoadedContent(currentContent);
+    lastLoadedContentRef.current = currentContent;
     props.onSave?.(currentContent);
     const ext = getLanguageExtension(dialect);
     let filename = `model.${ext}`;
@@ -2976,7 +3152,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  }, [editor, props, dialect]);
+  }, [clearPendingDraft, editor, props, dialect]);
 
   const handleExecuteCodeLensCommand = useCallback(
     (commandId: string): boolean => {
@@ -4028,7 +4204,14 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                           if (pendingCodeEchoesRef.current.length > 64) {
                             pendingCodeEchoesRef.current.shift();
                           }
+                          scheduleDraftAutosave(nextText);
                           props.onCodeChange?.(nextText);
+                        }}
+                        onSave={(savedText) => {
+                          clearPendingDraft();
+                          setLastLoadedContent(savedText);
+                          lastLoadedContentRef.current = savedText;
+                          props.onSave?.(savedText);
                         }}
                         onParsed={() => {
                           if (dialect !== "modelica" && dialect !== "modelscript") {
@@ -4148,6 +4331,7 @@ export default function ModelScriptEditor(props: ModelScriptEditorProps) {
                           const model = editor?.getModel();
                           if (!editor || !model) {
                             setLoadedCodeOverride(nextCode);
+                            scheduleDraftAutosave(nextCode);
                             props.onCodeChange?.(nextCode);
                             return true;
                           }

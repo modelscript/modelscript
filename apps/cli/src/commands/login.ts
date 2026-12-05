@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import type { Argv, CommandModule } from "yargs";
 import type { ApiPaths } from "../generated/api-types.js";
 import { ApiError, apiRequest, normalizeApiUrl } from "../util/api-client.js";
-import { saveApiUrl, saveHostAuth, saveToken } from "../util/auth.js";
+import { saveApiUrl, saveHostAuth, saveToken, validateRegistryUrl } from "../util/auth.js";
 
 interface LoginArgs {
   email?: string | undefined;
@@ -118,7 +118,7 @@ export const Login: CommandModule<{}, LoginArgs> = {
     }
 
     const resolvedApiArg = args.apiUrl || args.registry;
-    const apiUrl = normalizeApiUrl(resolvedApiArg);
+    const apiUrl = resolvedApiArg ? validateRegistryUrl(resolvedApiArg) : normalizeApiUrl();
     if (resolvedApiArg) {
       saveApiUrl(apiUrl);
     }

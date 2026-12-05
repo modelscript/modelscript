@@ -7,20 +7,18 @@ import {
   listBenchmarkTasks,
   listRlvrEnvs,
   loadRlvrEnvBundlesFromRoot,
+  probeIsolationCapabilities,
   registerCustomRlvrEnv,
+  selectIsolationDriver,
   type RlvrAction,
   type RlvrBenchmarkFilter,
   type RlvrBenchmarkSplit,
   type RlvrDifficultyTier,
   type RlvrEnvFile,
-} from "@modelscript/rlvr-core";
-import {
-  probeIsolationCapabilities,
-  selectIsolationDriver,
   type RlvrIsolationCapabilities,
   type RlvrIsolationTier,
   type RlvrWorkloadTrust,
-} from "@modelscript/runtime";
+} from "@modelscript/rlvr-core";
 import crypto from "node:crypto";
 import http from "node:http";
 import os from "node:os";

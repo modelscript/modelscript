@@ -13,8 +13,6 @@
 import {
   FloatErrorEnv,
   FloatErrorValue,
-  NumericalInterval,
-  ProofManifestGenerator,
   ReducedProductState,
   synthesizeRelationalSummaryFromState,
   type ExternalRoutineContract,
@@ -27,7 +25,8 @@ import {
   type ParamContract,
   type RelationalFunctionSummary,
   type VerificationSummary,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval, ProofManifestGenerator } from "@modelscript/runtime";
 import { parseCScript, type CExpr, type CStmt } from "../ast.js";
 import { preprocessCSegment } from "../preprocessor.js";
 import { CtoCFGLowerer } from "./c-cfg-lowerer.js";

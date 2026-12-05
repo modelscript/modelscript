@@ -214,12 +214,25 @@ export async function startDocsStaticServer(options = {}) {
       const stdlibCandidate = pathname.startsWith("/lsp/server/dist/")
         ? path.join(REPO_ROOT, "scripts", path.basename(pathname))
         : "";
+      const cachedEditorRoot = path.join(REPO_ROOT, "apps", "docs", ".cache", "docs-editor");
+      const editorRelPath = pathname.startsWith("/assets/docs-editor/")
+        ? pathname.slice("/assets/docs-editor/".length)
+        : "";
+      const cachedEditorCandidate = editorRelPath ? path.resolve(cachedEditorRoot, editorRelPath) : "";
+      const hasCachedEditorFile =
+        cachedEditorCandidate &&
+        cachedEditorCandidate.startsWith(cachedEditorRoot) &&
+        fs.existsSync(cachedEditorCandidate) &&
+        fs.statSync(cachedEditorCandidate).isFile();
+
       if (fs.existsSync(htmlCandidate) && fs.statSync(htmlCandidate).isFile()) {
         filePath = htmlCandidate;
       } else if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
         filePath = indexCandidate;
       } else if (stdlibCandidate && fs.existsSync(stdlibCandidate) && fs.statSync(stdlibCandidate).isFile()) {
         filePath = stdlibCandidate;
+      } else if (hasCachedEditorFile) {
+        filePath = cachedEditorCandidate;
       } else {
         res.writeHead(404);
         res.end("Not Found");

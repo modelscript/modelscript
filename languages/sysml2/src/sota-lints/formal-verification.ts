@@ -1,13 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CSTNode, LintResult } from "@modelscript/dsl";
+import { CraigInterpolator, DpllTSolver, type LinearConstraint as CraigLinearConstraint } from "@modelscript/formal";
 import {
-  CraigInterpolator,
-  DpllTSolver,
   FlowAlgebraOracle,
   Interval,
   NumericalInterval,
-  type LinearConstraint as CraigLinearConstraint,
   type NonlinearConstraint,
   type QueryDB,
   type SymbolEntry,

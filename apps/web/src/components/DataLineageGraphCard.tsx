@@ -13,7 +13,7 @@ import {
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import styled from "styled-components";
-import { getCsrfHeaders } from "../api/client";
+import { api, getCsrfHeaders } from "../api/client";
 
 export interface LineageOverlayPatch {
   id: number;
@@ -874,24 +874,12 @@ export const DataLineageGraphCard: React.FC<DataLineageGraphCardProps> = ({
     setQuarantining(true);
     setActionBanner(null);
     try {
-      const res = await fetch("/api/v1/recipes/patches", {
-        method: "POST",
-        credentials: "include",
-        headers: getCsrfHeaders({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-          recipeName: effectiveRecipe,
-          exampleId: targetId,
-          action: "quarantine",
-          reason: quarantineReason.trim() || "Quarantined via Blast-Radius Lineage Inspector",
-        }),
+      const { data } = await api.post<{ patch?: { id?: number } }>("/recipes/patches", {
+        recipeName: effectiveRecipe,
+        exampleId: targetId,
+        action: "quarantine",
+        reason: quarantineReason.trim() || "Quarantined via Blast-Radius Lineage Inspector",
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(
-          data.error ||
-            (res.status === 401 ? "Sign in required to persist quarantine patches." : "Failed to quarantine example."),
-        );
-      }
       setActionBanner({
         kind: "success",
         message: `Immutable quarantine patch #${data.patch?.id ?? ""} recorded for '${targetId}' in recipe '${effectiveRecipe}'.`,
@@ -899,9 +887,18 @@ export const DataLineageGraphCard: React.FC<DataLineageGraphCardProps> = ({
       await fetchLineage(targetId);
       onQuarantined?.(targetId);
     } catch (err) {
+      const axiosErr = err as { response?: { status?: number; data?: { error?: string } } };
+      const serverMsg = axiosErr.response?.data?.error;
+      const status = axiosErr.response?.status;
       setActionBanner({
         kind: "error",
-        message: err instanceof Error ? err.message : String(err),
+        message:
+          serverMsg ||
+          (status === 401
+            ? "Sign in required to persist quarantine patches."
+            : err instanceof Error
+              ? err.message
+              : "Failed to quarantine example."),
       });
     } finally {
       setQuarantining(false);

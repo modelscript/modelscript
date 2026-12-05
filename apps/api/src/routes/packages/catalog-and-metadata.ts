@@ -198,6 +198,8 @@ export function createCatalogAndMetadataRouter(
           },
           author: { type: "string", description: "Filter packages by author username or scope." },
           sort: { type: "string", description: "Sort order: recommended, name, recent, dependents, or downloads." },
+          limit: { type: "number", description: "Maximum number of packages to return (1-200)." },
+          offset: { type: "number", description: "Number of packages to skip for pagination." },
         },
       } as const,
       responses: {
@@ -207,12 +209,15 @@ export function createCatalogAndMetadataRouter(
             type: "object",
             properties: {
               packages: { type: "array", required: true, items: PACKAGE_LIST_ITEM_SCHEMA },
+              total: { type: "number" },
+              limit: { type: "number" },
+              offset: { type: "number" },
             },
           } as const,
         },
       },
     },
-    ({ req, query, send }) => {
+    async ({ req, query, send }) => {
       const q = query.q;
       const searchQuery = typeof q === "string" ? q.trim() : undefined;
       const rawAuthor = typeof query.author === "string" ? query.author.trim().toLowerCase() : undefined;
@@ -236,7 +241,7 @@ export function createCatalogAndMetadataRouter(
       }
 
       const storageNames = new Set<string>();
-      for (const pkgName of storage.list()) {
+      for (const pkgName of await storage.listAsync()) {
         if (!isToyPackage(pkgName)) storageNames.add(pkgName);
       }
       for (const pkgName of snapshot.packagesByName.keys()) {
@@ -248,208 +253,211 @@ export function createCatalogAndMetadataRouter(
       }
       const names = Array.from(storageNames).sort();
 
-      const allPackages = names.map((name) => {
-        const catalogLib = getStdlibById(name) ?? catalogByPkgName.get(name);
-        const pkgRecord = snapshot.packagesByName.get(name);
-        const storageVersions = storage.versions(name);
-        const dbVersions = pkgRecord
-          ? (snapshot.versionsByPackageId.get(pkgRecord.id) ?? []).map((v) => v.version)
-          : [];
-        const versions = Array.from(
-          new Set([...storageVersions, ...dbVersions, ...(catalogLib ? [catalogLib.version] : [])]),
-        ).sort((a, b) => {
-          if (semver.valid(a) && semver.valid(b)) return semver.rcompare(a, b);
-          return b.localeCompare(a);
-        });
-        const distTagLatest = pkgRecord ? database.getDistTags(pkgRecord.id)["latest"] : undefined;
-        const latestVersion = (distTagLatest && versions.includes(distTagLatest) ? distTagLatest : versions[0]) || null;
-        let jobStatus = null;
-        if (latestVersion) {
-          const status = jobQueue.getStatus(`${name}@${latestVersion}`);
-          if (status) {
-            jobStatus = {
-              status: status.status,
-              classesProcessed: status.classesProcessed,
-              error: status.error,
-            };
-          }
-        }
-
-        const release = latestVersion ? snapshot.releasesByKey.get(`${name}@${latestVersion}`) : undefined;
-        const dlStats = snapshot.downloadsByName.get(name);
-        const totalDownloads = dlStats?.totalDownloads ?? 0;
-        const downloads30d = dlStats?.downloads30d ?? 0;
-        const downloads7d = dlStats?.downloads7d ?? 0;
-        const dependentsCount = snapshot.dependentsCountByName.get(name) ?? 0;
-
-        const scope = name.startsWith("@") ? name.split("/")[0]!.slice(1) : undefined;
-        const author = release?.publisher_username ?? scope ?? undefined;
-
-        const domainSet = new Set<string>();
-        let pkgProfile: string | undefined;
-        let resourcesCount = 0;
-        let classCount = 0;
-
-        if (latestVersion) {
-          const classSummary = snapshot.classSummaryByKey.get(`${name}@${latestVersion}`);
-          if (classSummary && classSummary.classCount > 0) {
-            classCount = classSummary.classCount;
-            domainSet.add("modelica");
-            if (classSummary.hasSysml) {
-              domainSet.add("sysml2");
+      const allPackages = await Promise.all(
+        names.map(async (name) => {
+          const catalogLib = getStdlibById(name) ?? catalogByPkgName.get(name);
+          const pkgRecord = snapshot.packagesByName.get(name);
+          const storageVersions = await storage.versionsAsync(name);
+          const dbVersions = pkgRecord
+            ? (snapshot.versionsByPackageId.get(pkgRecord.id) ?? []).map((v) => v.version)
+            : [];
+          const versions = Array.from(
+            new Set([...storageVersions, ...dbVersions, ...(catalogLib ? [catalogLib.version] : [])]),
+          ).sort((a, b) => {
+            if (semver.valid(a) && semver.valid(b)) return semver.rcompare(a, b);
+            return b.localeCompare(a);
+          });
+          const distTagLatest = pkgRecord ? database.getDistTags(pkgRecord.id)["latest"] : undefined;
+          const latestVersion =
+            (distTagLatest && versions.includes(distTagLatest) ? distTagLatest : versions[0]) || null;
+          let jobStatus = null;
+          if (latestVersion) {
+            const status = jobQueue.getStatus(`${name}@${latestVersion}`);
+            if (status) {
+              jobStatus = {
+                status: status.status,
+                classesProcessed: status.classesProcessed,
+                error: status.error,
+              };
             }
           }
-          if (pkgRecord) {
-            const verRow = snapshot.versionByPkgAndVer.get(`${pkgRecord.id}@${latestVersion}`);
-            if (verRow) {
-              const artifacts = snapshot.artifactsByVersionId.get(verRow.id) ?? [];
-              for (const a of artifacts) {
-                const t = a.type;
-                if (t === "cad" || t === "step") domainSet.add("cad");
-                else if (t === "sysml" || t === "sysml2" || t === "kerml") domainSet.add("sysml2");
-                else if (t === "fmu") domainSet.add("fmu");
-                else if (t === "dataset" || t === "csv") {
-                  domainSet.add("dataset");
-                  resourcesCount += a.count;
-                }
+
+          const release = latestVersion ? snapshot.releasesByKey.get(`${name}@${latestVersion}`) : undefined;
+          const dlStats = snapshot.downloadsByName.get(name);
+          const totalDownloads = dlStats?.totalDownloads ?? 0;
+          const downloads30d = dlStats?.downloads30d ?? 0;
+          const downloads7d = dlStats?.downloads7d ?? 0;
+          const dependentsCount = snapshot.dependentsCountByName.get(name) ?? 0;
+
+          const scope = name.startsWith("@") ? name.split("/")[0]!.slice(1) : undefined;
+          const author = release?.publisher_username ?? scope ?? undefined;
+
+          const domainSet = new Set<string>();
+          let pkgProfile: string | undefined;
+          let resourcesCount = 0;
+          let classCount = 0;
+
+          if (latestVersion) {
+            const classSummary = snapshot.classSummaryByKey.get(`${name}@${latestVersion}`);
+            if (classSummary && classSummary.classCount > 0) {
+              classCount = classSummary.classCount;
+              domainSet.add("modelica");
+              if (classSummary.hasSysml) {
+                domainSet.add("sysml2");
               }
-              if (verRow.manifest) {
-                try {
-                  const parsedM = JSON.parse(verRow.manifest) as Record<string, unknown>;
-                  const msxM =
-                    parsedM["modelscript"] && typeof parsedM["modelscript"] === "object"
-                      ? (parsedM["modelscript"] as Record<string, unknown>)
-                      : undefined;
-                  if (msxM?.["domains"] && Array.isArray(msxM["domains"])) {
-                    for (const d of msxM["domains"]) {
-                      if (typeof d === "string") domainSet.add(d);
-                    }
-                  }
-                  const prof =
-                    typeof parsedM["profile"] === "string"
-                      ? parsedM["profile"]
-                      : typeof msxM?.["profile"] === "string"
-                        ? msxM["profile"]
-                        : undefined;
-                  if (prof) pkgProfile = prof;
-                  const declRes = Array.isArray(parsedM["resources"])
-                    ? parsedM["resources"].length
-                    : typeof msxM?.["resourcesCount"] === "number"
-                      ? msxM["resourcesCount"]
-                      : 0;
-                  if (declRes > resourcesCount) resourcesCount = declRes;
-                  if (prof?.includes("data-package") || declRes > 0 || msxM?.["nativeFormat"] === "datapackage") {
+            }
+            if (pkgRecord) {
+              const verRow = snapshot.versionByPkgAndVer.get(`${pkgRecord.id}@${latestVersion}`);
+              if (verRow) {
+                const artifacts = snapshot.artifactsByVersionId.get(verRow.id) ?? [];
+                for (const a of artifacts) {
+                  const t = a.type;
+                  if (t === "cad" || t === "step") domainSet.add("cad");
+                  else if (t === "sysml" || t === "sysml2" || t === "kerml") domainSet.add("sysml2");
+                  else if (t === "fmu") domainSet.add("fmu");
+                  else if (t === "dataset" || t === "csv") {
                     domainSet.add("dataset");
+                    resourcesCount += a.count;
                   }
-                } catch {
-                  // ignore
+                }
+                if (verRow.manifest) {
+                  try {
+                    const parsedM = JSON.parse(verRow.manifest) as Record<string, unknown>;
+                    const msxM =
+                      parsedM["modelscript"] && typeof parsedM["modelscript"] === "object"
+                        ? (parsedM["modelscript"] as Record<string, unknown>)
+                        : undefined;
+                    if (msxM?.["domains"] && Array.isArray(msxM["domains"])) {
+                      for (const d of msxM["domains"]) {
+                        if (typeof d === "string") domainSet.add(d);
+                      }
+                    }
+                    const prof =
+                      typeof parsedM["profile"] === "string"
+                        ? parsedM["profile"]
+                        : typeof msxM?.["profile"] === "string"
+                          ? msxM["profile"]
+                          : undefined;
+                    if (prof) pkgProfile = prof;
+                    const declRes = Array.isArray(parsedM["resources"])
+                      ? parsedM["resources"].length
+                      : typeof msxM?.["resourcesCount"] === "number"
+                        ? msxM["resourcesCount"]
+                        : 0;
+                    if (declRes > resourcesCount) resourcesCount = declRes;
+                    if (prof?.includes("data-package") || declRes > 0 || msxM?.["nativeFormat"] === "datapackage") {
+                      domainSet.add("dataset");
+                    }
+                  } catch {
+                    // ignore
+                  }
                 }
               }
             }
           }
-        }
 
-        if (domainSet.size === 0) {
-          if (catalogLib?.domain) {
-            domainSet.add(catalogLib.domain);
-          } else {
-            domainSet.add("modelica");
+          if (domainSet.size === 0) {
+            if (catalogLib?.domain) {
+              domainSet.add(catalogLib.domain);
+            } else {
+              domainSet.add("modelica");
+            }
           }
-        }
 
-        const description = pkgRecord?.description ?? catalogLib?.description ?? undefined;
-        const domains = Array.from(domainSet);
-        const isDeprecated = Boolean(release?.is_deprecated);
-        const isYanked = Boolean(release?.is_yanked);
+          const description = pkgRecord?.description ?? catalogLib?.description ?? undefined;
+          const domains = Array.from(domainSet);
+          const isDeprecated = Boolean(release?.is_deprecated);
+          const isYanked = Boolean(release?.is_yanked);
 
-        // Compute multi-signal recommendation score
-        let recommendationScore =
-          12 * Math.log(1 + downloads30d) +
-          5 * Math.log(1 + totalDownloads) +
-          8 * Math.log(1 + downloads7d) +
-          18 * dependentsCount +
-          3 * Math.log(1 + classCount) +
-          (catalogLib ? 8 : 0);
+          // Compute multi-signal recommendation score
+          let recommendationScore =
+            12 * Math.log(1 + downloads30d) +
+            5 * Math.log(1 + totalDownloads) +
+            8 * Math.log(1 + downloads7d) +
+            18 * dependentsCount +
+            3 * Math.log(1 + classCount) +
+            (catalogLib ? 8 : 0);
 
-        if (isYanked) recommendationScore -= 200;
-        if (isDeprecated) recommendationScore -= 80;
+          if (isYanked) recommendationScore -= 200;
+          if (isDeprecated) recommendationScore -= 80;
 
-        const textHaystack = `${name} ${description ?? ""} ${domains.join(" ")}`.toLowerCase();
-        let matchedPersonaReason: string | null = null;
+          const textHaystack = `${name} ${description ?? ""} ${domains.join(" ")}`.toLowerCase();
+          let matchedPersonaReason: string | null = null;
 
-        if (snapshot.activeTopics.size > 0) {
-          let topicMatches = 0;
-          for (const topic of snapshot.activeTopics) {
-            if (topic.length >= 2) {
-              const isDomainMatch = domains.some((d) => d.toLowerCase() === topic);
-              const topicPattern = new RegExp(`\\b${topic.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i");
-              if (isDomainMatch || topicPattern.test(textHaystack)) {
-                topicMatches += 1;
+          if (snapshot.activeTopics.size > 0) {
+            let topicMatches = 0;
+            for (const topic of snapshot.activeTopics) {
+              if (topic.length >= 2) {
+                const isDomainMatch = domains.some((d) => d.toLowerCase() === topic);
+                const topicPattern = new RegExp(`\\b${topic.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i");
+                if (isDomainMatch || topicPattern.test(textHaystack)) {
+                  topicMatches += 1;
+                }
+              }
+            }
+            recommendationScore += Math.min(3, topicMatches) * 18;
+          }
+
+          if (snapshot.dismissedTopics.size > 0) {
+            for (const dismissed of snapshot.dismissedTopics) {
+              if (dismissed.length >= 2) {
+                const isDomainMatch = domains.some((d) => d.toLowerCase() === dismissed);
+                const dismissedPattern = new RegExp(`\\b${dismissed.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i");
+                if (isDomainMatch || dismissedPattern.test(name)) {
+                  recommendationScore -= 60;
+                  break;
+                }
               }
             }
           }
-          recommendationScore += Math.min(3, topicMatches) * 18;
-        }
 
-        if (snapshot.dismissedTopics.size > 0) {
-          for (const dismissed of snapshot.dismissedTopics) {
-            if (dismissed.length >= 2) {
-              const isDomainMatch = domains.some((d) => d.toLowerCase() === dismissed);
-              const dismissedPattern = new RegExp(`\\b${dismissed.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\b`, "i");
-              if (isDomainMatch || dismissedPattern.test(name)) {
-                recommendationScore -= 60;
-                break;
-              }
+          if (snapshot.viewerPersona) {
+            const personaKeywords = PERSONA_DOMAIN_AFFINITY[snapshot.viewerPersona] ?? [];
+            const matchesPersona = personaKeywords.some(
+              (kw) => domains.some((d) => d.toLowerCase().includes(kw)) || textHaystack.includes(kw),
+            );
+            if (matchesPersona) {
+              recommendationScore += 25;
+              const label = PERSONA_DISPLAY_LABEL[snapshot.viewerPersona] ?? snapshot.viewerPersona;
+              matchedPersonaReason = `Matches your ${label} focus`;
             }
           }
-        }
 
-        if (snapshot.viewerPersona) {
-          const personaKeywords = PERSONA_DOMAIN_AFFINITY[snapshot.viewerPersona] ?? [];
-          const matchesPersona = personaKeywords.some(
-            (kw) => domains.some((d) => d.toLowerCase().includes(kw)) || textHaystack.includes(kw),
-          );
-          if (matchesPersona) {
-            recommendationScore += 25;
-            const label = PERSONA_DISPLAY_LABEL[snapshot.viewerPersona] ?? snapshot.viewerPersona;
-            matchedPersonaReason = `Matches your ${label} focus`;
+          let recommendationReason: string | undefined;
+          if (matchedPersonaReason) {
+            recommendationReason = matchedPersonaReason;
+          } else if (dependentsCount > 0) {
+            recommendationReason = `Used by ${dependentsCount} ${dependentsCount === 1 ? "package" : "packages"}`;
+          } else if (downloads7d >= 5) {
+            recommendationReason = "Trending this week";
           }
-        }
 
-        let recommendationReason: string | undefined;
-        if (matchedPersonaReason) {
-          recommendationReason = matchedPersonaReason;
-        } else if (dependentsCount > 0) {
-          recommendationReason = `Used by ${dependentsCount} ${dependentsCount === 1 ? "package" : "packages"}`;
-        } else if (downloads7d >= 5) {
-          recommendationReason = "Trending this week";
-        }
-
-        return {
-          name,
-          versions,
-          latestVersion,
-          profile: pkgProfile ?? (domainSet.has("dataset") ? "engineering-data-package" : "engineering-package"),
-          resourcesCount: resourcesCount > 0 ? resourcesCount : undefined,
-          description,
-          license: pkgRecord?.license ?? catalogLib?.license ?? undefined,
-          author,
-          scope,
-          publishedAt: release?.published_at ?? pkgRecord?.modified_at ?? undefined,
-          totalDownloads,
-          downloads30d,
-          downloads7d,
-          dependentsCount,
-          recommendationScore: Math.round(recommendationScore * 100) / 100,
-          recommendationReason,
-          isDeprecated,
-          deprecationReason: release?.deprecation_reason ?? null,
-          isYanked,
-          language: catalogLib?.language || "modelica",
-          domains,
-          jobStatus,
-        };
-      });
+          return {
+            name,
+            versions,
+            latestVersion,
+            profile: pkgProfile ?? (domainSet.has("dataset") ? "engineering-data-package" : "engineering-package"),
+            resourcesCount: resourcesCount > 0 ? resourcesCount : undefined,
+            description,
+            license: pkgRecord?.license ?? catalogLib?.license ?? undefined,
+            author,
+            scope,
+            publishedAt: release?.published_at ?? pkgRecord?.modified_at ?? undefined,
+            totalDownloads,
+            downloads30d,
+            downloads7d,
+            dependentsCount,
+            recommendationScore: Math.round(recommendationScore * 100) / 100,
+            recommendationReason,
+            isDeprecated,
+            deprecationReason: release?.deprecation_reason ?? null,
+            isYanked,
+            language: catalogLib?.language || "modelica",
+            domains,
+            jobStatus,
+          };
+        }),
+      );
 
       const queryTokens = searchQuery
         ? searchQuery
@@ -534,6 +542,21 @@ export function createCatalogAndMetadataRouter(
         return a.name.localeCompare(b.name);
       });
 
+      const hasPagination = query.limit !== undefined || query.offset !== undefined;
+      if (hasPagination) {
+        const total = packages.length;
+        const offset = query.offset !== undefined ? Math.max(0, Math.floor(query.offset)) : 0;
+        const limit = query.limit !== undefined ? Math.min(200, Math.max(1, Math.floor(query.limit))) : undefined;
+        const pagedPackages = limit !== undefined ? packages.slice(offset, offset + limit) : packages.slice(offset);
+        send(200, {
+          packages: pagedPackages,
+          total,
+          ...(limit !== undefined ? { limit } : {}),
+          offset,
+        });
+        return;
+      }
+
       send(200, { packages });
     },
   );
@@ -580,7 +603,7 @@ export function createCatalogAndMetadataRouter(
         return;
       }
 
-      const storageVersions = storage.versions(name);
+      const storageVersions = await storage.versionsAsync(name);
       const pkgRecord = database.getPackage(name);
       const dbVersions = pkgRecord ? database.getPackageVersions(pkgRecord.id).map((v) => v.version) : [];
       let versions = Array.from(new Set([...storageVersions, ...dbVersions])).sort((a, b) => {
@@ -1128,8 +1151,8 @@ export function createCatalogAndMetadataRouter(
           cadChanges.push({ file: cadPath, status: "added" });
         } else {
           // Compare mesh properties if cached
-          const baseMeshRaw = storage.readCadMesh(name, base, cadPath);
-          const headMeshRaw = storage.readCadMesh(name, head, cadPath);
+          const baseMeshRaw = await storage.readCadMeshAsync(name, base, cadPath);
+          const headMeshRaw = await storage.readCadMeshAsync(name, head, cadPath);
 
           if (baseMeshRaw && headMeshRaw) {
             try {

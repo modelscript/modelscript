@@ -10,8 +10,8 @@
  */
 
 import type { CadComponent } from "@modelscript/cad-viewer";
-import type { PCBLayout } from "@modelscript/cad/ecad";
 import type { DiagramEdge, DiagramNode } from "@modelscript/diagram/protocol";
+import type { PCBLayout } from "@modelscript/eda/ecad";
 import {
   boardMmToVr3d,
   PcbVrEditSession,

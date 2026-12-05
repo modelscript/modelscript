@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  Interval,
   TaylorModel,
   type FlowpipeReachabilityResult,
   type HybridFlowpipeProblemOptions,
   type HybridFlowpipeResult,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { Interval } from "@modelscript/runtime";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { PhysicalInvariantBridge, type ContinuousDiscreteProofCertificate } from "../src/index.js";

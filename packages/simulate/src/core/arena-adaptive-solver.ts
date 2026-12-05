@@ -21,6 +21,7 @@ import { solveSPRK } from "../solvers/sprk.js";
 import { trbdf2 } from "../solvers/trbdf2.js";
 import { tsit5 } from "../solvers/tsit5.js";
 import { vern7, vern9 } from "../solvers/verner.js";
+import type { ArenaClockedRuntime } from "./arena-clocked-runtime.js";
 import {
   buildArenaEventCallback,
   buildArenaEventFunctions,
@@ -46,6 +47,7 @@ export interface ArenaAdaptiveSolverHost extends ArenaHybridEventsHost {
   frictionStateMappings: FrictionStateMapping[];
   safetyViolations: SafetyViolationRecord[];
   intervalIssues: string[];
+  clockedRuntime?: ArenaClockedRuntime | null | undefined;
   canRunWasmSimulationLoop(): boolean;
   runWasmSimulationLoop(
     steps: number,
@@ -413,12 +415,14 @@ export function runArenaAdaptiveSimulation(
   }
   const needsFullEnvReconstruction =
     Boolean(options?.intervalBarrierCheck) ||
+    Boolean(host.clockedRuntime?.hasClocks) ||
     (outIds !== stateStringIds && outIds.some((oid) => !stateIdToIdx.has(oid)));
 
   const initEnvSnapshot = new Float64Array(valuesByStringId);
   const initPreEnvSnapshot = new Float64Array(host.preValuesByStringId ?? valuesByStringId);
   const initWhenWasActive = host.whenClauses.map((c) => c.wasActive);
   const initEiPrevValue = host.eventIndicators.map((ei) => ei.prevValue);
+  const initClockedSnap = host.clockedRuntime?.saveSnapshot();
 
   const envSnapshots: { t: number; env: Float64Array; preEnv: Float64Array }[] = needsFullEnvReconstruction
     ? [
@@ -441,6 +445,9 @@ export function runArenaAdaptiveSimulation(
     }
     host.bumpDiscreteEventEpoch();
     host.sampleNextTimeByIdx.clear();
+    if (initClockedSnap) {
+      host.clockedRuntime?.restoreSnapshot(initClockedSnap);
+    }
     if (needsFullEnvReconstruction) {
       envSnapshots.length = 1;
     }
@@ -470,10 +477,14 @@ export function runArenaAdaptiveSimulation(
         )
       : undefined;
   const eventDirs = host.eventIndicators.map((ei) => ei.direction);
+  if (host.clockedRuntime?.hasClocks && host.clockedRuntime.partitions.some((p) => p.scheduleKind === "periodic")) {
+    eventDirs.push(1);
+  }
 
   const canUseWasmBytecodeLoop = (): boolean =>
     (!options?.stlMonitors || options.stlMonitors.length === 0) &&
     !options?.intervalBarrierCheck &&
+    !host.clockedRuntime?.hasClocks &&
     host.whenClauses.length === 0 &&
     host.stateMachineRuntimes.length === 0 &&
     host.fmuMappings.length === 0 &&
@@ -503,6 +514,15 @@ export function runArenaAdaptiveSimulation(
     };
   };
 
+  const clockIntervalCap =
+    host.clockedRuntime?.hasClocks &&
+    Number.isFinite(host.clockedRuntime.minClockInterval) &&
+    host.clockedRuntime.minClockInterval > 0
+      ? Math.max(1e-7, 0.85 * host.clockedRuntime.minClockInterval)
+      : Infinity;
+  const solverMaxStep = Math.min(Math.abs(stopTime - startTime), clockIntervalCap);
+  const adaptiveMaxStep = Math.min(eventFns.length > 0 ? step : Math.abs(stopTime - startTime), clockIntervalCap);
+
   let rawResult: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number };
 
   if (solver === "bdf") {
@@ -522,7 +542,7 @@ export function runArenaAdaptiveSimulation(
         atol,
         rtol,
         initialStep: step,
-        maxStep: Math.abs(stopTime - startTime),
+        maxStep: solverMaxStep,
         eventDirections: eventDirs,
         ...(adJacobian ? { jacobian: adJacobian } : {}),
       },
@@ -538,7 +558,7 @@ export function runArenaAdaptiveSimulation(
       atol,
       rtol,
       initialStep: step,
-      maxStep: Math.abs(stopTime - startTime),
+      maxStep: solverMaxStep,
       eventFunctions: eventFns.length > 0 ? eventFns : undefined,
       eventCallback: eventCb,
       eventDirections: eventDirs,
@@ -548,7 +568,7 @@ export function runArenaAdaptiveSimulation(
       atol,
       rtol,
       initialStep: step,
-      maxStep: Math.abs(stopTime - startTime),
+      maxStep: solverMaxStep,
       eventFunctions: eventFns.length > 0 ? eventFns : undefined,
       eventCallback: eventCb,
       eventDirections: eventDirs,
@@ -558,7 +578,7 @@ export function runArenaAdaptiveSimulation(
       atol,
       rtol,
       initialStep: step,
-      maxStep: Math.abs(stopTime - startTime),
+      maxStep: solverMaxStep,
       eventFunctions: eventFns.length > 0 ? eventFns : undefined,
       eventCallback: eventCb,
       eventDirections: eventDirs,
@@ -568,7 +588,7 @@ export function runArenaAdaptiveSimulation(
       atol,
       rtol,
       initialStep: step,
-      maxStep: Math.abs(stopTime - startTime),
+      maxStep: solverMaxStep,
       eventFunctions: eventFns.length > 0 ? eventFns : undefined,
       eventCallback: eventCb,
       eventDirections: eventDirs,
@@ -578,7 +598,7 @@ export function runArenaAdaptiveSimulation(
       atol,
       rtol,
       initialStep: step,
-      maxStep: Math.abs(stopTime - startTime),
+      maxStep: solverMaxStep,
       eventFunctions: eventFns.length > 0 ? eventFns : undefined,
       eventCallback: eventCb,
       eventDirections: eventDirs,
@@ -692,7 +712,6 @@ export function runArenaAdaptiveSimulation(
     if (canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("tsit5", 6);
     }
-    const adaptiveMaxStep = eventFns.length > 0 ? step : Math.abs(stopTime - startTime);
     rawResult = dopri5(
       rhsFn,
       startTime,
@@ -750,7 +769,6 @@ export function runArenaAdaptiveSimulation(
     }
   } else {
     // dopri5
-    const adaptiveMaxStep = eventFns.length > 0 ? step : Math.abs(stopTime - startTime);
     rawResult = dopri5(
       rhsFn,
       startTime,

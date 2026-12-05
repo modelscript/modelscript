@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  compileRelationalHypergraph,
-  type FormalCertificateSummary,
-  type RlhfChallengeType,
-} from "@modelscript/runtime";
+import { compileRelationalHypergraph } from "@modelscript/ml";
+import { type FormalCertificateSummary, type RlhfChallengeType } from "@modelscript/runtime";
 import { BaseRepository } from "./base.js";
 
 export type ConsensusStatus = "pending" | "consensus_reached" | "needs_adjudication" | "adjudicated";

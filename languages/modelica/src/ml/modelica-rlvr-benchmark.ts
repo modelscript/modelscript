@@ -13,9 +13,6 @@
 
 import type { Dirent, FileSystem, Parser, Stats, Tree } from "@modelscript/dsl/utils";
 import {
-  Causality,
-  type DAEBuilder,
-  ExprKind,
   type LanguageAntiHackCheck,
   type LanguageRlvrAdapter,
   type LanguageRlvrBenchmarkReport,
@@ -25,8 +22,8 @@ import {
   type RlvrDiagnostic,
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
-  Variability,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { Causality, type DAEBuilder, ExprKind, Variability } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

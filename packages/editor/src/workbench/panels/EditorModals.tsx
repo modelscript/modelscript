@@ -68,6 +68,20 @@ export interface EditorModalsProps {
   onCloudResultLoaded: (data: Record<string, unknown>) => void;
 }
 
+export function buildIntranetEmbedSnippet(params: {
+  origin: string;
+  snippetId?: string | number | null | undefined;
+  fallbackShareUrl?: string | undefined;
+  height?: string | undefined;
+}): string {
+  const height = params.height ?? "480px";
+  if (params.snippetId !== undefined && params.snippetId !== null && params.snippetId !== "") {
+    return `<script type="module" src="${params.origin}/static/embed.js" defer></script>\n<modelscript-editor snippet-id="${params.snippetId}" height="${height}"></modelscript-editor>`;
+  }
+  const fallbackSrc = (params.fallbackShareUrl ?? "").replace("/editor", "/embed/editor");
+  return `<script type="module" src="${params.origin}/static/embed.js" defer></script>\n<modelscript-editor src="${fallbackSrc}" height="${height}"></modelscript-editor>`;
+}
+
 export const EditorModals: React.FC<EditorModalsProps> = ({
   dialect = "modelica",
   embed = false,
@@ -185,15 +199,15 @@ export const EditorModals: React.FC<EditorModalsProps> = ({
                     ? await editorHost.createShortLink({ code, dialect, title, view: "diagram" })
                     : null;
                   if (!shortLink?.id && !shortLink?.shortCode) throw new Error("Shortlink unavailable");
-                  const snippet = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-editor editor="${shortLink.id ?? shortLink.shortCode}" height="480px"></modelscript-editor>`;
+                  const snippetId = shortLink.id ?? shortLink.shortCode;
+                  const snippet = buildIntranetEmbedSnippet({ origin, snippetId });
                   await navigator.clipboard.writeText(snippet);
                   toast.success("Copied <modelscript-editor> intranet embed snippet!");
                 } catch {
-                  const fallbackSrc = buildShareUrl()
-                    .replace("/editor", "/embed/editor")
-                    .replace("/editor", "/embed/editor")
-                    .replace("/editor", "/embed/editor");
-                  const snippet = `<script src="${origin}/static/embed.js" defer></script>\n<modelscript-editor src="${fallbackSrc}" height="480px"></modelscript-editor>`;
+                  const snippet = buildIntranetEmbedSnippet({
+                    origin,
+                    fallbackShareUrl: buildShareUrl(),
+                  });
                   await navigator.clipboard.writeText(snippet);
                   toast.success("Copied <modelscript-editor> embed snippet!");
                 }

@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import assert from "node:assert";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import {
   AXIOM_CLASS_DECL,
   AXIOM_OBJ_PROP_ASSERT,
@@ -12,7 +8,11 @@ import {
   WasmOntologyStore,
   hashIri64,
   type WasmOntologyInstance,
-} from "../src/ontology/wasm_ontology.js";
+} from "@modelscript/ontology";
+import assert from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

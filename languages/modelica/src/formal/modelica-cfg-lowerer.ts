@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { BasicBlock, CFGEdgeKind, GenericCFG, UnifiedWorkspace } from "@modelscript/runtime";
+import { BasicBlock, CFGEdgeKind, GenericCFG } from "@modelscript/formal";
+import { UnifiedWorkspace } from "@modelscript/runtime";
 import {
   isAsciiIdentContinue,
   isAsciiIdentStart,

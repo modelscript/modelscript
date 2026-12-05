@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  BFO,
-  getBfoIofCoreAxioms,
-  IOF,
-  LanguageWorkspaceIndex,
-  SemanticAxiomProjector,
-  UnifiedWorkspace,
-} from "@modelscript/runtime";
+import { BFO, getBfoIofCoreAxioms, IOF, SemanticAxiomProjector } from "@modelscript/ontology";
+import { LanguageWorkspaceIndex, UnifiedWorkspace } from "@modelscript/runtime";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { CodeActionKind } from "vscode-languageserver";
@@ -21,9 +15,7 @@ describe("LSP Reasoner Integration: Diagnostics, Explanations & QuickFixes", () 
 
     const hasContinuantOccurrentDisjoint = bfoAxioms.some(
       (a) =>
-        a.type === "DisjointClasses" &&
-        a.classIris.includes(BFO.Continuant) &&
-        a.classIris.includes(BFO.Occurrent),
+        a.type === "DisjointClasses" && a.classIris.includes(BFO.Continuant) && a.classIris.includes(BFO.Occurrent),
     );
     assert(hasContinuantOccurrentDisjoint, "BFO baseline must include Continuant vs Occurrent disjointness");
 
@@ -115,12 +107,11 @@ describe("LSP Reasoner Integration: Diagnostics, Explanations & QuickFixes", () 
       getWorkspaceIndex: () => new LanguageWorkspaceIndex("spice"),
     };
 
-    const validationService = new ValidationService(
-      mockConnection,
-      mockDocManager,
-      mockWorkspaceManager,
-      { getParser: () => null, isParserReady: () => false, getSharedCstTreeWrapper: () => null } as any,
-    );
+    const validationService = new ValidationService(mockConnection, mockDocManager, mockWorkspaceManager, {
+      getParser: () => null,
+      isParserReady: () => false,
+      getSharedCstTreeWrapper: () => null,
+    } as any);
 
     // Mock an inconsistency from the Tableau reasoner with a Minimal Conflict Core
     const consistency = {
@@ -276,7 +267,10 @@ describe("LSP Reasoner Integration: Diagnostics, Explanations & QuickFixes", () 
       ]),
     };
     const urdfAxioms = SemanticAxiomProjector.projectSymbolIndex(urdfIndex, { sourceLang: "urdf" });
-    assert(urdfAxioms.some((a) => a.type === "DisjointClasses"), "Should flag inverted joint limits as disjointness");
+    assert(
+      urdfAxioms.some((a) => a.type === "DisjointClasses"),
+      "Should flag inverted joint limits as disjointness",
+    );
 
     // 3. SBML Reaction Empty Reactants
     const sbmlIndex: any = {
@@ -299,7 +293,10 @@ describe("LSP Reasoner Integration: Diagnostics, Explanations & QuickFixes", () 
       ]),
     };
     const sbmlAxioms = SemanticAxiomProjector.projectSymbolIndex(sbmlIndex, { sourceLang: "sbml" });
-    assert(sbmlAxioms.some((a) => a.type === "DisjointClasses"), "Should flag mass creation without reactants as disjointness");
+    assert(
+      sbmlAxioms.some((a) => a.type === "DisjointClasses"),
+      "Should flag mass creation without reactants as disjointness",
+    );
 
     // 4. CAD Degenerate Bounding Box
     const cadIndex: any = {
@@ -322,7 +319,10 @@ describe("LSP Reasoner Integration: Diagnostics, Explanations & QuickFixes", () 
       ]),
     };
     const cadAxioms = SemanticAxiomProjector.projectSymbolIndex(cadIndex, { sourceLang: "step" });
-    assert(cadAxioms.some((a) => a.type === "DisjointClasses"), "Should flag degenerate solid geometry as disjointness");
+    assert(
+      cadAxioms.some((a) => a.type === "DisjointClasses"),
+      "Should flag degenerate solid geometry as disjointness",
+    );
   });
 
   it("should offer M5102 contract refinement and M5103 reachability boundary QuickFixes", async () => {
@@ -699,11 +699,9 @@ describe("LSP Reasoner Integration: Diagnostics, Explanations & QuickFixes", () 
     };
 
     // 1. Create reporter
-    const reporter = await LspWorkDoneProgressReporter.create(
-      mockConnection,
-      "ModelScript Formal Verification",
-      { message: "Verifying invariants..." },
-    );
+    const reporter = await LspWorkDoneProgressReporter.create(mockConnection, "ModelScript Formal Verification", {
+      message: "Verifying invariants...",
+    });
 
     assert(reporter.token.startsWith("modelscript-verif-"), "Should allocate verification token");
     assert.strictEqual(requests.length, 1);

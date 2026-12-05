@@ -19,7 +19,8 @@
  *   worst-case overshoot and settled-tail voltage bounds.
  */
 
-import { computeZonotopeBounds, StlMonitor, type TrajectoryTrace, type ZonotopeTensor } from "@modelscript/runtime";
+import { computeZonotopeBounds, type ZonotopeTensor } from "@modelscript/ml";
+import { StlMonitor, type TrajectoryTrace } from "@modelscript/runtime";
 import {
   computeTraceImpedance,
   extractAdjacentTraceCoupling,

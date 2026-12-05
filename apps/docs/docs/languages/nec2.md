@@ -5,9 +5,9 @@ description: "LLNL thin-wire Method-of-Moments antenna impedance & gain"
 
 # NEC-2 (`.nec`)
 
-**Package:** `@modelscript/nec2` · **Maturity:** `Alpha` · **Extensions:** `.nec`
+**Package:** `@modelscript/nec2` · **Maturity:** `Pre-Alpha` · **Extensions:** `.nec`
 
-LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Alpha** tier).
+LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 

@@ -3,14 +3,13 @@
 import bcrypt from "bcryptjs";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
-import jwt from "jsonwebtoken";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { LibraryDatabase } from "../database.js";
-import { JWT_SECRET, isAccountBlocked } from "../middleware/auth-middleware.js";
+import { isAccountBlocked, verifySessionJwt } from "../middleware/auth-middleware.js";
 import { getOrCreateDiskAnnService, type GitDiffFileChange } from "../services/diskann-memory.js";
 import { LocalGitVaultService, SAFE_GIT_SEGMENT_RE } from "../services/local-git-vault.js";
 import { isIpInAllowlist } from "../util/cidr-matcher.js";
@@ -349,60 +348,25 @@ export function gitServerRouter(database: LibraryDatabase, options?: GitServerOp
           }
         }
 
-        try {
-          const decoded = jwt.verify(authSecret, JWT_SECRET, { algorithms: ["HS256"] }) as
-            | {
-                id?: number | undefined;
-                scope?: string | undefined;
-                purpose?: string | undefined;
-                tokenVersion?: number | undefined;
-              }
-            | string;
-          if (
-            typeof decoded === "object" &&
-            decoded !== null &&
-            decoded.id === user.id &&
-            decoded.scope !== "2fa_challenge" &&
-            decoded.purpose !== "2fa_challenge" &&
-            (decoded.tokenVersion ?? 1) === (user.token_version ?? 1)
-          ) {
-            return { user };
-          }
-        } catch {
-          // Token verify failed
+        const decoded = verifySessionJwt(authSecret, { database });
+        if (decoded && decoded.id === user.id) {
+          return { user };
         }
       } catch {
         return { user: null };
       }
     } else if (authHeader.startsWith("Bearer ")) {
-      try {
-        const token = authHeader.slice(7);
-        const patAuth = verifyPatOrBotToken(token, req);
-        if (patAuth) return patAuth;
-        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as
-          | {
-              id?: number | undefined;
-              scope?: string | undefined;
-              purpose?: string | undefined;
-              tokenVersion?: number | undefined;
-            }
-          | string;
-        if (
-          typeof decoded === "object" &&
-          decoded !== null &&
-          decoded.id &&
-          decoded.scope !== "2fa_challenge" &&
-          decoded.purpose !== "2fa_challenge"
-        ) {
-          const user = database.getUserById(decoded.id);
-          if (user && !isAccountBlocked(user.status) && (decoded.tokenVersion ?? 1) === (user.token_version ?? 1)) {
-            return { user };
-          }
-          return { user: null };
+      const token = authHeader.slice(7);
+      const patAuth = verifyPatOrBotToken(token, req);
+      if (patAuth) return patAuth;
+      const decoded = verifySessionJwt(token, { database });
+      if (decoded) {
+        const user = database.getUserById(decoded.id);
+        if (user) {
+          return { user };
         }
-      } catch {
-        return { user: null };
       }
+      return { user: null };
     }
     return { user: null };
   }

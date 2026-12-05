@@ -546,13 +546,22 @@ export const PackageHeader: React.FC<PackageHeaderProps> = ({
       .replace(/^[a-z]/, (c) => c.toUpperCase())
       .replace(/[^a-zA-Z0-9_$]/g, "") || "Model";
   const importSpecifier = name.startsWith("@") ? name : `@modelscript/${name}`;
+  const isModelicaPackage = Boolean(
+    modelicaVersion || (classes && classes.length > 0) || (typeof classCount === "number" && classCount > 0),
+  );
+  const modelicaImportIdentifier = (rootClassName || namePart).replace(/[^a-zA-Z0-9_]/g, "_") || "Model";
+  const manifestYamlKey = /^[a-zA-Z0-9_.-]+$/.test(name) ? name : `"${name}"`;
+  const defaultInstallCmd =
+    version && effectiveLatest && !isLatestVersion ? `msx install ${name}@${version}` : `msx install ${name}`;
 
   const currentSnippet =
     installTab === "cli"
-      ? installCmd || `msx install ${name}`
+      ? installCmd || defaultInstallCmd
       : installTab === "manifest"
-        ? `"${name}": "^${version}"`
-        : `import { ${importIdentifier} } from "${importSpecifier}";`;
+        ? `${manifestYamlKey}: "^${version}"`
+        : isModelicaPackage
+          ? `import ${modelicaImportIdentifier};`
+          : `import { ${importIdentifier} } from "${importSpecifier}";`;
 
   const normalizedHash = contentHash ? contentHash.replace(/^sha256:/i, "") : null;
   const fullDigest = normalizedHash ? `sha256:${normalizedHash}` : null;

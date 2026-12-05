@@ -5,7 +5,7 @@ description: "Parametric Design Language macro expander & static/modal FEA"
 
 # ANSYS APDL (`.apdl`)
 
-**Package:** `@modelscript/apdl` · **Maturity:** `Alpha` · **Extensions:** `.apdl`
+**Package:** `@modelscript/apdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.apdl`
 
 ANSYS APDL (ANSYS Parametric Design Language, 1970) frontend, parametric macro expander, direct-stiffness finite element solver, DAE lowering, cleanroom standard library, and LSP services for ModelScript.
 

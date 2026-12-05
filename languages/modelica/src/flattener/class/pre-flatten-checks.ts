@@ -969,19 +969,17 @@ export function runPreFlattenValidation(params: PreFlattenValidationParams): boo
               }
               if (imports && imports.size > 0) {
                 for (const [alias, target] of imports) {
-                  const prefix = `${alias}.`;
-                  if (normalized.startsWith(prefix)) {
-                    normalized = `${target}.${normalized.slice(prefix.length)}`;
-                  }
-                  normalized = normalized.replaceAll(` ${prefix}`, ` ${target}.`);
+                  normalized = replaceAliasDotPrefix(normalized, alias, target).text;
                 }
               }
               return normalized.trim();
             };
 
+            const baseDeclSymId = baseElem.parentId ?? baseClass.id;
+            const baseImports = ctx.collectClassImports(baseDeclSymId);
             if (
               canonicalizeDeclCst(localClause ?? localCst, resolvedLocalText, targetImports) ===
-              canonicalizeDeclCst(baseClause ?? baseCst, baseText)
+              canonicalizeDeclCst(baseClause ?? baseCst, baseText, baseImports)
             ) {
               continue;
             }

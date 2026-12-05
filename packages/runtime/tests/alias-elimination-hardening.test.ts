@@ -241,4 +241,62 @@ describe("Alias Elimination & Pantelides Hardening", () => {
     // Original algebraic constraint MUST remain EqKind.Simple (active during simulation)
     assert.equal(arena.getEqKind(eqConstraint), EqKind.Simple);
   });
+
+  it("preserves non-parameter explicit binding expressions when eliminating alias into a root that already has an equation", () => {
+    const dae = new DAEBuilder();
+    const qFlow = dae.addVariable("cond.Q_flow", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const portA = dae.addVariable("cond.port_a.Q_flow", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const heatQ = dae.addVariable("res.heatPort.Q_flow", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const loss = dae.addVariable("res.LossPower", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    const dT = dae.addVariable("cond.dT", VarType.Real, Variability.Continuous, Causality.Local, 0.0);
+    dae.setVarFlow(portA, true);
+    dae.setVarFlow(heatQ, true);
+
+    // Explicit continuous binding on connector: res.heatPort.Q_flow = -res.LossPower
+    dae.setVarExpression(heatQ, dae.addNegateExpr(dae.addNameExpr("res.LossPower")));
+
+    // cond.Q_flow = 50 * cond.dT
+    dae.addEquation(
+      EqKind.Simple,
+      dae.addNameExpr("cond.Q_flow"),
+      dae.addBinaryExpr(BinOp.Mul, dae.addRealLiteral(50.0), dae.addNameExpr("cond.dT")),
+    );
+    // cond.port_a.Q_flow = cond.Q_flow
+    dae.addEquation(EqKind.Simple, dae.addNameExpr("cond.port_a.Q_flow"), dae.addNameExpr("cond.Q_flow"));
+    // cond.port_a.Q_flow + res.heatPort.Q_flow = 0
+    dae.addEquation(
+      EqKind.Simple,
+      dae.addBinaryExpr(BinOp.Add, dae.addNameExpr("cond.port_a.Q_flow"), dae.addNameExpr("res.heatPort.Q_flow")),
+      dae.addRealLiteral(0.0),
+    );
+
+    eliminateArenaAliases(dae);
+
+    assert.equal(dae.isVarRemoved(qFlow), false);
+    assert.equal(dae.isVarRemoved(portA), true);
+    assert.equal(dae.isVarRemoved(heatQ), true);
+    assert.equal(dae.isVarRemoved(loss), false);
+
+    // Both cond.Q_flow = 50 * cond.dT and cond.Q_flow = res.LossPower must be active
+    let activeSimpleCount = 0;
+    let hasLossEq = false;
+    const lossNameId = dae.getVarNameId(loss);
+    const qFlowNameId = dae.getVarNameId(qFlow);
+    for (let i = 0; i < dae.eqCount; i++) {
+      if (dae.isEqRemoved(i) || dae.getEqKind(i) !== EqKind.Simple) continue;
+      activeSimpleCount++;
+      const lhs = dae.getEqLhs(i);
+      const rhs = dae.getEqRhs(i);
+      if (
+        dae.getExprKind(lhs) === ExprKind.Name &&
+        dae.getExprData1(lhs) === qFlowNameId &&
+        dae.getExprKind(rhs) === ExprKind.Name &&
+        dae.getExprData1(rhs) === lossNameId
+      ) {
+        hasLossEq = true;
+      }
+    }
+    assert.equal(activeSimpleCount, 2);
+    assert.equal(hasLossEq, true);
+  });
 });

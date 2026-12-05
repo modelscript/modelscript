@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type express from "express";
-import jwt from "jsonwebtoken";
 import type { LibraryDatabase } from "../../database.js";
-import { JWT_SECRET, isAccountBlocked } from "../../middleware/auth-middleware.js";
+import { verifySessionJwt } from "../../middleware/auth-middleware.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { calculateCostCredits, getComputeProfile } from "./compute-profiles.js";
 import { defaultGitHubSponsorsQuotaService } from "./github-sponsors-quota.js";
@@ -175,30 +174,11 @@ export function resolveRequestUserId(req: express.Request, database: LibraryData
   }
 
   const verifyCandidateToken = (token: string): number | null => {
-    try {
-      const secret = process.env["JWT_SECRET"] || JWT_SECRET;
-      const decoded = jwt.verify(token, secret, { algorithms: ["HS256"] }) as {
-        id?: number;
-        scope?: string;
-        purpose?: string;
-        tokenVersion?: number;
-      };
-      if (!decoded?.id || decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
-        return null;
-      }
-      const user = database.getUserById(decoded.id);
-      if (user) {
-        if (isAccountBlocked(user.status)) return null;
-        if ((decoded.tokenVersion ?? 1) !== (user.token_version ?? 1)) return null;
-        return user.id;
-      }
-      if (process.env["NODE_ENV"] === "test") {
-        return decoded.id;
-      }
-    } catch {
-      // Invalid or expired JWT token; fall through to anonymous
-    }
-    return null;
+    const decoded = verifySessionJwt(token, {
+      database,
+      allowMissingUserInTest: true,
+    });
+    return decoded ? decoded.id : null;
   };
 
   const authHeader = req.headers?.authorization;

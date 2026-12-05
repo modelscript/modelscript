@@ -153,6 +153,30 @@ export class Choreographer {
   }
 
   /**
+   * Wraps a loading spinner, blank warmup, or transition span to be hard-cut during assembly.
+   *
+   * @template T
+   * @param {string} label
+   * @param {() => Promise<T>} fn
+   * @returns {Promise<T>}
+   */
+  async cutSpan(label, fn) {
+    const startMs = Math.round(this.clock());
+    try {
+      return await fn();
+    } finally {
+      const endMs = Math.round(this.clock());
+      this.events.push({
+        type: "cut",
+        label,
+        startMs,
+        endMs,
+        tMs: startMs,
+      });
+    }
+  }
+
+  /**
    * Returns a shallow copy of all recorded choreography events.
    *
    * @returns {Array<Record<string, unknown>>}

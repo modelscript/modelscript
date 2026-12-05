@@ -2,9 +2,10 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { computeAABBDistance, type AABB } from "@modelscript/cad";
+import { RegionDecomposer } from "@modelscript/formal";
 import { runSelfHealingPipeline } from "@modelscript/lsp";
 import { Context } from "@modelscript/modelica/context";
-import { IC3Engine, initBltWasm, RegionDecomposer } from "@modelscript/runtime";
+import { IC3Engine, initBltWasm } from "@modelscript/runtime";
 import {
   autotunePid,
   B2BEquivalenceVerifier,

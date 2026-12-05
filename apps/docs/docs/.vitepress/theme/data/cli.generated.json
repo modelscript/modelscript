@@ -5855,6 +5855,20 @@
         "type": "boolean",
         "description": "Allow installation of yanked (tombstoned) package releases",
         "default": false
+      },
+      {
+        "name": "require-signature",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Require cryptographic Ed25519 signature verification (X-Package-Signature) for installed packages",
+        "default": false
+      },
+      {
+        "name": "allow-key-rotation",
+        "aliases": [],
+        "type": "boolean",
+        "description": "Allow signing key rotation when a package's public key fingerprint differs from modelscript.lock",
+        "default": false
       }
     ],
     "subcommands": []

@@ -18,7 +18,7 @@ import {
   type PcbSolderMaskColor,
   type PcbTapeoutOptions,
   type PcbTapeoutResult,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 
 export type PcbDialect = "kicad" | "atopile" | "gerber";
 

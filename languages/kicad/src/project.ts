@@ -8,8 +8,8 @@
  * `DesignRules` for DRC signoff.
  */
 
-import type { DesignRules } from "@modelscript/cad/ecad";
-import { DEFAULT_DESIGN_RULES } from "@modelscript/cad/ecad";
+import type { DesignRules } from "@modelscript/eda/ecad";
+import { DEFAULT_DESIGN_RULES } from "@modelscript/eda/ecad";
 import { parseKiCadSExpr } from "./parser/kicad-parser.js";
 import type { KiCadDiagnostic, SExprAtom, SExprList } from "./types.js";
 

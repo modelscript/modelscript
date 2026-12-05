@@ -10,7 +10,7 @@
  * interactive drawer UI with inline SVG footprint previews.
  */
 
-import type { BomEntry, ECADPoint, NetlistComponent, PCBLayout, PadDefinition } from "@modelscript/cad/ecad";
+import type { BomEntry, ECADPoint, NetlistComponent, PCBLayout, PadDefinition } from "@modelscript/eda/ecad";
 import { parseKiCadFootprint } from "@modelscript/kicad/parser";
 import type { KiCadFootprint, KiCadPad } from "@modelscript/kicad/types";
 import React, { useMemo, useState } from "react";

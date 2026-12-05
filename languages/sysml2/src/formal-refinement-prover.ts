@@ -11,17 +11,8 @@
  *   - `SpacerEngine` (CHC Generalized PDR / IC3 for inductive stateful refinement)
  */
 
-import {
-  ChcSystem,
-  DpllTSolver,
-  Interval,
-  NlsatSolver,
-  SpacerEngine,
-  type ExprNode,
-  type LitId,
-  type NonlinearConstraint,
-  type SpacerCounterexampleStep,
-} from "@modelscript/runtime";
+import { ChcSystem, DpllTSolver, NlsatSolver, SpacerEngine, type SpacerCounterexampleStep } from "@modelscript/formal";
+import { Interval, type ExprNode, type LitId, type NonlinearConstraint } from "@modelscript/runtime";
 import { type AssumeGuaranteeContract } from "./contract-verifier.js";
 import { formatSysML2Expr, parseSysML2Expression, unwrapConstraintBody, type SysML2ExprAst } from "./evaluator.js";
 

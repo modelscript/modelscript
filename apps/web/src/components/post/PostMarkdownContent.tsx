@@ -690,7 +690,12 @@ export function renderPostMarkdownHtml(text: string | null): string {
       ADD_ATTR: ["class", "id"],
     });
   }
-  return rawHtml;
+  return rawHtml
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 export const PostMarkdownContent: React.FC<{

@@ -18,7 +18,7 @@ import {
   WasmOntologyReasoner,
   WasmOntologyStore,
   type WasmOntologyInstance,
-} from "../src/ontology/wasm_ontology.js";
+} from "@modelscript/ontology";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 

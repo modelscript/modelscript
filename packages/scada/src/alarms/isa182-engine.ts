@@ -68,7 +68,7 @@ export class Isa182AlarmEngine {
     return record;
   }
 
-  public clearAlarm(alarmId: string, timestampMs = Date.now()): Isa182AlarmRecord | undefined {
+  public clearAlarm(alarmId: string, timestampMs: number = Date.now()): Isa182AlarmRecord | undefined {
     this.pendingOnDelaySince.delete(alarmId);
     const rec = this.alarms.get(alarmId);
     if (!rec) return undefined;
@@ -81,7 +81,11 @@ export class Isa182AlarmEngine {
     return rec;
   }
 
-  public acknowledge(alarmId: string, operatorId: string, timestampMs = Date.now()): Isa182AlarmRecord | undefined {
+  public acknowledge(
+    alarmId: string,
+    operatorId: string,
+    timestampMs: number = Date.now(),
+  ): Isa182AlarmRecord | undefined {
     const rec = this.alarms.get(alarmId);
     if (!rec) return undefined;
     rec.ackedAtMs = timestampMs;
@@ -98,7 +102,7 @@ export class Isa182AlarmEngine {
     alarmId: string,
     reason: string,
     durationMs: number,
-    nowMs = Date.now(),
+    nowMs: number = Date.now(),
   ): Isa182AlarmRecord | undefined {
     const rec = this.alarms.get(alarmId);
     if (!rec) return undefined;
@@ -111,7 +115,7 @@ export class Isa182AlarmEngine {
     return rec;
   }
 
-  public tickShelvedExpirations(nowMs = Date.now()): void {
+  public tickShelvedExpirations(nowMs: number = Date.now()): void {
     for (const rec of this.alarms.values()) {
       if (rec.state === "SHELVED" && rec.shelvedUntilMs !== undefined && nowMs >= rec.shelvedUntilMs) {
         rec.state = rec.clearedAtMs ? "NORMAL" : "UNACK_ACTIVE";

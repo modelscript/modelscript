@@ -106,21 +106,34 @@ test("Package Unpublish RBAC Security & Cascade Deletion", async (t) => {
     assert.strictEqual(pkg, undefined);
   });
 
-  await t.test("Admin can unpublish any package", async () => {
-    // Re-publish by Alice
-    const resPub = await request(app)
+  await t.test("Re-publishing an unpublished version is blocked with 409 Conflict (tombstone)", async () => {
+    const resRepub = await request(app)
       .post(`/api/v1/libraries/${pkgName}/${pkgVersion}`)
       .set("Authorization", `Bearer ${aliceToken}`)
       .set("x-test-allow-unscoped", "true")
       .attach("file", zipBuffer, "library.zip");
+
+    assert.strictEqual(resRepub.status, 409);
+    assert.match(resRepub.body.error, /unpublished|tombstone|immutable/i);
+  });
+
+  await t.test("Admin can unpublish any package", async () => {
+    // Publish a new version by Alice
+    const nextVersion = "1.0.1";
+    const nextZipBuffer = createMockLibraryZip(pkgName, nextVersion);
+    const resPub = await request(app)
+      .post(`/api/v1/libraries/${pkgName}/${nextVersion}`)
+      .set("Authorization", `Bearer ${aliceToken}`)
+      .set("x-test-allow-unscoped", "true")
+      .attach("file", nextZipBuffer, "library.zip");
     assert.strictEqual(resPub.status, 201);
 
     // Unpublish by admin
     const resDel = await request(app)
-      .delete(`/api/v1/libraries/${pkgName}/${pkgVersion}`)
+      .delete(`/api/v1/libraries/${pkgName}/${nextVersion}`)
       .set("Authorization", `Bearer ${adminToken}`);
 
     assert.strictEqual(resDel.status, 200);
-    assert.strictEqual(storage.exists(pkgName, pkgVersion), false);
+    assert.strictEqual(storage.exists(pkgName, nextVersion), false);
   });
 });

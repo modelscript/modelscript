@@ -5,8 +5,8 @@
  * (`msx rlvr bench` / `runRlvrThroughputBench`).
  */
 
+import type { RlvrWorkloadTrust } from "@modelscript/rlvr-core";
 import { getRlvrEnvSpec, getRlvrReferenceSolution } from "@modelscript/rlvr-core";
-import type { RlvrWorkloadTrust } from "@modelscript/runtime";
 import { performance } from "node:perf_hooks";
 import { ApiError } from "../util/api-client.js";
 import { startRlvrHttpServer } from "./rlvr-serve.js";

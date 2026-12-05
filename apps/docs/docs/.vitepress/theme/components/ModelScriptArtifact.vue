@@ -320,7 +320,8 @@ onBeforeUnmount(() => {
             :src="iframeSrc"
             class="ms-artifact-iframe"
             frameborder="0"
-            allow="clipboard-read; clipboard-write; fullscreen; xr-spatial-tracking"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+            allow="clipboard-write; fullscreen; xr-spatial-tracking"
             allowfullscreen
             :title="displayTitle"
             @load="isLoaded = true"

@@ -12,7 +12,8 @@
  * Ensembles, and Optimization without duplicating compilation or losing AD/interval hooks.
  */
 
-import { compileArenaToDae, Interval, type DAEBuilder } from "@modelscript/runtime";
+import { compileArenaToDae } from "@modelscript/formal";
+import { Interval, type DAEBuilder } from "@modelscript/runtime";
 import { buildAdJacobian } from "@modelscript/runtime/wasm_tape.js";
 import {
   ODEProblem,

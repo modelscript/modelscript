@@ -6,7 +6,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join, resolve } from "path";
 import { renderLandingPageHtml } from "./landing-page.js";
-import { patchWebviewPreHtml } from "./vscode-web-patches.js";
+import { patchWebviewPreHtml, patchWorkerIframeHtml } from "./vscode-web-patches.js";
 
 const __dirname = import.meta.dirname;
 const APP_ROOT = existsSync(resolve(__dirname, "package.json")) ? __dirname : resolve(__dirname, "..");
@@ -54,6 +54,22 @@ for (const fileName of ["index.html", "index-no-csp.html"]) {
     const raw = patchWebviewPreHtml(readFileSync(webviewPrePath, "utf-8"), { stripCloudflareConnectSrc: true });
     writeFileSync(webviewPrePath, raw, "utf-8");
   }
+}
+
+const workerIframePath = join(
+  OUT_DIR,
+  "vscode-static",
+  "out",
+  "vs",
+  "workbench",
+  "services",
+  "extensions",
+  "worker",
+  "webWorkerExtensionHostIframe.html",
+);
+if (existsSync(workerIframePath)) {
+  const raw = patchWorkerIframeHtml(readFileSync(workerIframePath, "utf-8"));
+  writeFileSync(workerIframePath, raw, "utf-8");
 }
 
 // 2. Copy ModelScript extension
@@ -598,7 +614,7 @@ writeFileSync(
             { key: "Access-Control-Allow-Origin", value: "*" },
             { key: "Access-Control-Allow-Private-Network", value: "true" },
             { key: "Cross-Origin-Resource-Policy", value: "cross-origin" },
-            { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+            { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
             { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
           ],
         },

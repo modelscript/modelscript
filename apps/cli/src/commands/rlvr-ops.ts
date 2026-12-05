@@ -13,20 +13,18 @@ import {
   filterZeroVarianceGroups,
   getRlvrReferenceSolution,
   listBenchmarkTasks,
+  probeIsolationCapabilities,
   RlvrEnvironment,
+  RlvrIsolationUnavailableError,
+  selectIsolationDriver,
   type RlvrBenchmarkFilter,
   type RlvrBenchmarkSplit,
   type RlvrDialect,
   type RlvrDifficultyTier,
-} from "@modelscript/rlvr-core";
-import {
-  probeIsolationCapabilities,
-  RlvrIsolationUnavailableError,
-  selectIsolationDriver,
   type RlvrIsolationCapabilities,
   type RlvrIsolationTier,
   type RlvrWorkloadTrust,
-} from "@modelscript/runtime";
+} from "@modelscript/rlvr-core";
 import fs from "node:fs";
 import path from "node:path";
 

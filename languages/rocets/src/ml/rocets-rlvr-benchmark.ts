@@ -11,7 +11,6 @@
  */
 
 import {
-  Causality,
   type LanguageAntiHackCheck,
   type LanguageRlvrAdapter,
   type LanguageRlvrBenchmarkReport,
@@ -20,9 +19,9 @@ import {
   type RlvrDiagnostic,
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
-  Variability,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { Causality, Variability } from "@modelscript/runtime";
 import { isMechanicalPort, resolveCanonicalPortName } from "../catalog/modules.js";
 import { rocetsToDae } from "../dae/index.js";
 import { lintRocets, type RocetsDiagnostic } from "../lints/index.js";

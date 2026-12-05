@@ -5,9 +5,9 @@ description: "Initial Graphics Exchange Specification NURBS & B-Rep CAD"
 
 # IGES 5.3 (`.igs`)
 
-**Package:** `@modelscript/iges` · **Maturity:** `Alpha` · **Extensions:** `.igs`
+**Package:** `@modelscript/iges` · **Maturity:** `Pre-Alpha` · **Extensions:** `.igs`
 
-**IGES 5.3 (Initial Graphics Exchange Specification, ANSI Y14.26M / USPRO 1980–1996)** language package for ModelScript (**Alpha** tier).
+**IGES 5.3 (Initial Graphics Exchange Specification, ANSI Y14.26M / USPRO 1980–1996)** language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

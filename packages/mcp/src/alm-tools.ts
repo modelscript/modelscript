@@ -10,14 +10,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   globalAlmConnectorRegistry,
-  isRemoteDependency,
   lintAlmWorkspace,
+  parseMaterializedExternalItems,
+  type AlmArtifact,
+} from "@modelscript/exchange";
+import {
+  isRemoteDependency,
   MANIFEST_FILENAME,
   normalizeRemoteDependency,
   PACKAGES_DIR,
-  parseMaterializedExternalItems,
   parseModelScriptYaml,
-  type AlmArtifact,
 } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";

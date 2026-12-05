@@ -383,7 +383,7 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
       const bounds = extractKernelBoundsFromSources([refSrc, targetSrc], `${refExpr} ${targetExpr}`);
       const epsilon = args.eps ?? 1e-4;
 
-      const { verifyKernelEquivalence } = await import("@modelscript/runtime");
+      const { verifyKernelEquivalence } = await import("@modelscript/formal");
       const equivRes = verifyKernelEquivalence(refExpr, targetExpr, bounds, epsilon);
 
       const payload = {
@@ -434,7 +434,7 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
         return;
       }
 
-      let closedLoopInput: import("@modelscript/runtime").ClosedLoopVerificationInput;
+      let closedLoopInput: import("@modelscript/formal").ClosedLoopVerificationInput;
       if (plantFile.ext === ".mdl") {
         const { extractSimulinkClosedLoopPlant } = await import("@modelscript/simulink");
         const simPlant = extractSimulinkClosedLoopPlant(plantFile.source);
@@ -442,7 +442,7 @@ export const Verify: CommandModule<{}, VerifyArgs> = {
       } else {
         closedLoopInput = buildClosedLoopInputFromFiles(plantFile.source, ctrlFile.source);
       }
-      const { verifyClosedLoopControllerPlant } = await import("@modelscript/runtime");
+      const { verifyClosedLoopControllerPlant } = await import("@modelscript/formal");
       const clRes = verifyClosedLoopControllerPlant(closedLoopInput);
 
       const payload = {
@@ -1565,7 +1565,7 @@ function buildClosedLoopFromPlantSpec(
     safeMax?: number | undefined;
   },
   ctrlSource: string,
-): import("@modelscript/runtime").ClosedLoopVerificationInput {
+): import("@modelscript/formal").ClosedLoopVerificationInput {
   const { stateVar, ctrlVar, stateInit, nextExpr, safeMin, safeMax } = spec;
   const nextNode = parseSimpleExprToNode(nextExpr);
   const plantTransition: RuntimeNonlinearConstraint[] = [
@@ -1644,7 +1644,7 @@ function buildClosedLoopFromPlantSpec(
 function buildClosedLoopInputFromFiles(
   moSource: string,
   ctrlSource: string,
-): import("@modelscript/runtime").ClosedLoopVerificationInput {
+): import("@modelscript/formal").ClosedLoopVerificationInput {
   let stateVar = "x";
   let stateInit = 0;
   let safeMin: number | undefined;

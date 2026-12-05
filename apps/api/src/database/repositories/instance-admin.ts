@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type { LibraryDatabase } from "../../database.js";
+import { isWeakSecret } from "../../middleware/auth-middleware.js";
 import { isPublicDbModeEnabled } from "../../util/public-db-mode.js";
 import { decryptSecretAtRest, encryptSecretAtRest, maskSecretPreview } from "../../util/totp.js";
 import type { AccountWarningRow, AdminUserSummaryRow, AuditLogRow, StaffNoteRow } from "../types.js";
@@ -15,9 +16,11 @@ function resolveAuditHmacSecret(): string {
   if (
     process.env["NODE_ENV"] === "production" &&
     !isPublicDbModeEnabled() &&
-    (!configured || configured === DEFAULT_AUDIT_HMAC_SECRET)
+    (isWeakSecret(configured, 24) || configured === DEFAULT_AUDIT_HMAC_SECRET)
   ) {
-    throw new Error("FATAL: AUDIT_HMAC_SECRET must be explicitly configured with a secure key in production mode.");
+    throw new Error(
+      "FATAL: AUDIT_HMAC_SECRET must be explicitly configured with a strong key (>= 24 chars, non-placeholder) in production mode.",
+    );
   }
   return configured || DEFAULT_AUDIT_HMAC_SECRET;
 }

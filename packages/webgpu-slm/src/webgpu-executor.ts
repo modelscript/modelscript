@@ -9,7 +9,7 @@
  * and dispatches core forward/backward/optimizer kernels.
  */
 
-import { GPU_BUFFER_USAGE, validateWgslShaderSource } from "@modelscript/runtime";
+import { GPU_BUFFER_USAGE, validateWgslShaderSource } from "./ml/webgpu-zonotope-wgsl.js";
 import type { ActivationPlanResult, SlmWasmHandle } from "./wasm-bridge.js";
 import { ALL_SLM_WGSL_SHADERS } from "./wgsl/kernels.js";
 

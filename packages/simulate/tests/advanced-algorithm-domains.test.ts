@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { analyzeIdentifiability, runCegis, StructuralCausalModel, synthesizeGr1 } from "@modelscript/formal";
 import {
-  analyzeIdentifiability,
   BddFaultTreeEngine,
   checkCtmcBoundedReachability,
   dinicMaxFlow,
@@ -11,14 +11,9 @@ import {
   partitionGraphKWay,
   PassivityTheoryOracle,
   ProbabilisticModelCheckingOracle,
-  runCegis,
   solveCare,
   solveLyapunov,
-  solveRcpsp,
-  solveStn,
-  StructuralCausalModel,
   svdJacobi,
-  synthesizeGr1,
 } from "@modelscript/runtime";
 import { solve } from "@modelscript/solve";
 import assert from "node:assert/strict";
@@ -52,6 +47,8 @@ import {
   solveIlqr,
   solveJacksonNetwork,
   solveMmcQueue,
+  solveRcpsp,
+  solveStn,
   traceParaxialRay,
   vectorFit,
   welchPsd,

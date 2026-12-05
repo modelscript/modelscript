@@ -12,6 +12,7 @@ import {
   type ArenaStateMachine,
 } from "@modelscript/runtime";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
+import { isClockedWhenCondition, isSynchronousSampleCall, type ArenaClockedRuntime } from "./arena-clocked-runtime.js";
 import type {
   ArenaAssertion,
   ArenaEventIndicator,
@@ -27,6 +28,7 @@ export interface ArenaHybridEventsHost {
   stateMachineRuntimes: ArenaStateMachineRuntime[];
   preValuesByStringId: Float64Array;
   sampleNextTimeByIdx: Map<number, number>;
+  clockedRuntime?: ArenaClockedRuntime | null | undefined;
   getBlockEvalCount(): number;
   bumpDiscreteEventEpoch(): void;
   evaluateBlocks(valuesByStringId: Float64Array): void;
@@ -51,6 +53,7 @@ export function extractArenaWhenClauses(arena: DAEBuilder): ArenaWhenClause[] {
     // Read compound metadata from the side-table
     const meta = arena.getWhenEquationMeta(eqIdx);
     if (!meta) continue;
+    if (isClockedWhenCondition(arena, meta.conditionExprId)) continue;
 
     // Main when-clause
     const actions = extractWhenActionsFromMeta(arena, meta.bodyEquations);
@@ -357,7 +360,7 @@ export function exprHasContinuousVars(arena: DAEBuilder, exprId: number): boolea
   }
   if (kind === ExprKind.Call) {
     const fnName = arena.interner.resolve(arena.getExprData1(exprId));
-    if (fnName === "sample") return true;
+    if (fnName === "sample" && !isSynchronousSampleCall(arena, exprId)) return true;
     const argc = arena.getExprRight(exprId);
     const firstArg = arena.getExprLeft(exprId);
     for (let a = 0; a < argc; a++) {
@@ -477,6 +480,7 @@ export function extractArenaEventIndicators(
   arena: DAEBuilder,
   whenClauses: ArenaWhenClause[],
   parameters: Map<string, number>,
+  clockedRuntime?: ArenaClockedRuntime | null,
 ): ArenaEventIndicator[] {
   const eventIndicators: ArenaEventIndicator[] = [];
   for (let cIdx = 0; cIdx < whenClauses.length; cIdx++) {
@@ -520,7 +524,7 @@ export function extractArenaEventIndicators(
     if (kind === ExprKind.Call) {
       const fnName = arena.interner.resolve(arena.getExprData1(exprId));
       if (fnName === "noEvent" || fnName === "smooth") return;
-      if (fnName === "sample") {
+      if (fnName === "sample" && !isSynchronousSampleCall(arena, exprId)) {
         addIfIndicator(exprId);
       }
       const argc = arena.getExprRight(exprId);
@@ -571,6 +575,13 @@ export function extractArenaEventIndicators(
             addIfIndicator(branch.conditionExprId);
           }
         }
+      }
+    }
+  }
+  if (clockedRuntime?.hasClocks) {
+    for (const p of clockedRuntime.eventClockPartitions) {
+      if (p.condExprId !== undefined) {
+        addIfIndicator(p.condExprId);
       }
     }
   }
@@ -801,7 +812,7 @@ export function exprHasSampleCall(arena: DAEBuilder, exprId: number): boolean {
   const k = arena.getExprKind(exprId);
   if (k === ExprKind.Call) {
     const fn = arena.interner.resolve(arena.getExprData1(exprId));
-    if (fn === "sample") return true;
+    if (fn === "sample" && !isSynchronousSampleCall(arena, exprId)) return true;
     const argc = arena.getExprRight(exprId);
     const first = arena.getExprLeft(exprId);
     for (let a = 0; a < argc; a++) {
@@ -897,7 +908,10 @@ export function buildArenaEventFunctions(
   stateStringIds: number[],
   timeId: number,
 ): ((t: number, y: number[]) => number)[] {
-  if (host.eventIndicators.length === 0) return [];
+  const hasScheduledClocks =
+    Boolean(host.clockedRuntime?.hasClocks) &&
+    host.clockedRuntime!.partitions.some((p) => p.scheduleKind === "periodic");
+  if (host.eventIndicators.length === 0 && !hasScheduledClocks) return [];
   const n = stateStringIds.length;
   let lastEvalT = NaN;
   let lastEvalGen = -1;
@@ -929,7 +943,7 @@ export function buildArenaEventFunctions(
   };
 
   host.sampleNextTimeByIdx.clear();
-  return host.eventIndicators.map((ei, eiIdx) => {
+  const fns = host.eventIndicators.map((ei, eiIdx) => {
     const kind = host.arena.getExprKind(ei.exprId);
     const isSampleCall =
       kind === ExprKind.Call &&
@@ -960,6 +974,11 @@ export function buildArenaEventFunctions(
       return evaluateArenaRuntime(host.arena, ei.exprId, valuesByStringId, host.preValuesByStringId);
     };
   });
+  if (hasScheduledClocks) {
+    const clocked = host.clockedRuntime!;
+    fns.push((t: number, _y: number[]): number => clocked.evalScheduledClockIndicator(t));
+  }
+  return fns;
 }
 
 /**
@@ -984,7 +1003,11 @@ export function buildArenaEventCallback(
     // Evaluate blocks and derivative equations at the event state
     host.evaluateBlocks(valuesByStringId);
     host.evaluateDerivativeEquations(valuesByStringId);
-    if (host.preValuesByStringId && host.preValuesByStringId.length === valuesByStringId.length) {
+    if (
+      !host.clockedRuntime?.hasClocks &&
+      host.preValuesByStringId &&
+      host.preValuesByStringId.length === valuesByStringId.length
+    ) {
       host.preValuesByStringId.set(valuesByStringId);
     }
     host.executeStateMachines(valuesByStringId);
@@ -1097,60 +1120,101 @@ export function buildArenaEventCallback(
     // and record any state variables modified by reinit/assign actions so post-event surface
     // projection does not clobber them.
     const modifiedByWhen = new Set<number>();
-    const firedGroups = new Set<number>();
-    for (let iter = 0; iter < 10; iter++) {
-      if (iter > 0 && host.preValuesByStringId && host.preValuesByStringId.length === valuesByStringId.length) {
-        host.preValuesByStringId.set(valuesByStringId);
-      }
-      let anyFired = false;
-      for (let cIdx = 0; cIdx < host.whenClauses.length; cIdx++) {
-        const clause = host.whenClauses[cIdx]!;
-        const groupId = clause.groupId;
-        let condVal = evaluateArenaRuntime(
-          host.arena,
-          clause.conditionExprId,
-          valuesByStringId,
-          host.preValuesByStringId,
-        );
-        if (iter === 0 && condVal === 0 && triggeredClauseSet.has(cIdx)) {
-          condVal = evalConditionAtEventRoot(clause.conditionExprId);
+    let firstWhenPass = true;
+    const runContinuousWhenClauses = (): void => {
+      const firedGroups = new Set<number>();
+      for (let iter = 0; iter < 10; iter++) {
+        if (iter > 0 && host.preValuesByStringId && host.preValuesByStringId.length === valuesByStringId.length) {
+          host.preValuesByStringId.set(valuesByStringId);
         }
-        const isActive = condVal !== 0;
-
-        if (groupId !== undefined && firedGroups.has(groupId)) {
-          clause.wasActive = isActive;
-          continue;
-        }
-
-        if (isActive && !clause.wasActive) {
-          anyFired = true;
-          if (groupId !== undefined) firedGroups.add(groupId);
-          for (const action of clause.actions) {
-            if (action.targetNameId < 0) continue;
-            const val = evaluateArenaRuntime(host.arena, action.exprId, valuesByStringId, host.preValuesByStringId);
-            valuesByStringId[action.targetNameId] = val;
-            modifiedByWhen.add(action.targetNameId);
+        let anyFired = false;
+        for (let cIdx = 0; cIdx < host.whenClauses.length; cIdx++) {
+          const clause = host.whenClauses[cIdx]!;
+          const groupId = clause.groupId;
+          let condVal = evaluateArenaRuntime(
+            host.arena,
+            clause.conditionExprId,
+            valuesByStringId,
+            host.preValuesByStringId,
+          );
+          if (firstWhenPass && iter === 0 && condVal === 0 && triggeredClauseSet.has(cIdx)) {
+            condVal = evalConditionAtEventRoot(clause.conditionExprId);
           }
-          if (exprHasSampleCall(host.arena, clause.conditionExprId)) {
-            clause.wasActive = false;
+          const isActive = condVal !== 0;
+
+          if (groupId !== undefined && firedGroups.has(groupId)) {
+            clause.wasActive = isActive;
+            continue;
+          }
+
+          if (isActive && !clause.wasActive) {
+            anyFired = true;
+            if (groupId !== undefined) firedGroups.add(groupId);
+            for (const action of clause.actions) {
+              if (action.targetNameId < 0) continue;
+              const val = evaluateArenaRuntime(host.arena, action.exprId, valuesByStringId, host.preValuesByStringId);
+              valuesByStringId[action.targetNameId] = val;
+              modifiedByWhen.add(action.targetNameId);
+            }
+            if (exprHasSampleCall(host.arena, clause.conditionExprId)) {
+              clause.wasActive = false;
+            } else {
+              // Re-evaluate the condition after actions (e.g. reinit) to properly set the edge-detection
+              // state for the next step, preventing immediate spurious re-triggering.
+              const postCondVal = evaluateArenaRuntime(
+                host.arena,
+                clause.conditionExprId,
+                valuesByStringId,
+                host.preValuesByStringId,
+              );
+              clause.wasActive = postCondVal !== 0;
+            }
           } else {
-            // Re-evaluate the condition after actions (e.g. reinit) to properly set the edge-detection
-            // state for the next step, preventing immediate spurious re-triggering.
-            const postCondVal = evaluateArenaRuntime(
-              host.arena,
-              clause.conditionExprId,
-              valuesByStringId,
-              host.preValuesByStringId,
-            );
-            clause.wasActive = postCondVal !== 0;
+            clause.wasActive = isActive;
           }
-        } else {
-          clause.wasActive = isActive;
         }
+        if (!anyFired) break;
+        host.bumpDiscreteEventEpoch();
+        host.evaluateBlocks(valuesByStringId);
       }
-      if (!anyFired) break;
-      host.bumpDiscreteEventEpoch();
-      host.evaluateBlocks(valuesByStringId);
+      firstWhenPass = false;
+    };
+
+    if (host.clockedRuntime?.hasClocks) {
+      const triggeredContinuousWhen = Array.isArray(triggeredClauseIndices) && triggeredClauseIndices.length > 0;
+      const hasPendingContinuousWhen =
+        triggeredContinuousWhen ||
+        host.whenClauses.some(
+          (c) =>
+            !c.wasActive &&
+            evaluateArenaRuntime(host.arena, c.conditionExprId, valuesByStringId, host.preValuesByStringId) !== 0,
+        );
+      if (hasPendingContinuousWhen) {
+        // Continuous time/when event (e.g. Pulse trigger_interval jump) takes effect
+        // before EventClocks test continuous boolean conditions at event time t.
+        runContinuousWhenClauses();
+        host.evaluateBlocks(valuesByStringId);
+        host.evaluateDerivativeEquations(valuesByStringId);
+      }
+      const triggeredIndicatorExprId =
+        !triggeredContinuousWhen && eventIdx >= 0 ? (host.eventIndicators[eventIdx]?.exprId ?? -1) : -1;
+      host.clockedRuntime.stepAtEventTime(
+        t,
+        valuesByStringId,
+        host.preValuesByStringId,
+        {
+          evaluateBlocks: (env) => host.evaluateBlocks(env),
+          evaluateDerivativeEquations: (env) => host.evaluateDerivativeEquations(env),
+          processWhenClauses: () => runContinuousWhenClauses(),
+          bumpDiscreteEventEpoch: () => host.bumpDiscreteEventEpoch(),
+        },
+        triggeredContinuousWhen ? -1 : eventIdx,
+        dir,
+        true,
+        triggeredIndicatorExprId,
+      );
+    } else {
+      runContinuousWhenClauses();
     }
 
     host.stepFmuSubsystemsIfAny(valuesByStringId, t, 0);

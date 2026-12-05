@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { exportPcbLayoutToStep } from "@modelscript/cad/ecad/pcb-step-export";
+import { exportPcbLayoutToStep } from "@modelscript/eda/ecad/pcb-step-export";
 import {
   capsulePolygon2D,
   chamferPolygon2D,
@@ -15,8 +15,8 @@ import {
   signedPolygonArea2D,
   subtractRectsAndCirclesExact,
   type Poly2D,
-} from "@modelscript/cad/ecad/polygon-bool";
-import { parseStepAsWrlShapes } from "@modelscript/cad/ecad/vrml-loader";
+} from "@modelscript/eda/ecad/polygon-bool";
+import { parseStepAsWrlShapes } from "@modelscript/eda/ecad/vrml-loader";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { kicadBoardToPcbLayout } from "../src/cad-bridge.js";

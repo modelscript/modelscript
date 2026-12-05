@@ -5,9 +5,9 @@ description: "I8/I16/I32HEX ROM images, CRC-32, memory-map & hex/ASCII dump view
 
 # Intel HEX (`.hex`)
 
-**Package:** `@modelscript/ihex` · **Maturity:** `Alpha` · **Extensions:** `.hex`
+**Package:** `@modelscript/ihex` · **Maturity:** `Pre-Alpha` · **Extensions:** `.hex`
 
-**Maturity:** Alpha · **Extensions:** `.hex`, `.ihx`, `.ihex`, `.h86`, `.mcs` · **Docs:** [modelscript.org/languages/ihex](https://modelscript.org/languages/ihex)
+**Maturity:** Pre-Alpha · **Extensions:** `.hex`, `.ihx`, `.ihex`, `.h86`, `.mcs` · **Docs:** [modelscript.org/languages/ihex](https://modelscript.org/languages/ihex)
 
 Native **Intel HEX (I8HEX / I16HEX / I32HEX)** microcontroller & EPROM firmware memory image format (1973) package for ModelScript. Features a WebAssembly GLR parser, full I8HEX/I16HEX/I32HEX codec (`parseIhex`, `encodeIhex`), 32-bit linear/segmented memory segment coalescing, flat ROM binary generation (`0xFF` erase fill), IEEE 802.3 CRC-32 & Fletcher-16 integrity verification, 17 domain lint rules (`IHEX1001`–`IHEX5006`), direct linear-memory `DAEBuilder` lowering, projections to Motorola S-Record / Verilog `$readmemh` / C byte arrays, pure SVG memory-map diagrams, and an interactive React `IhexPanel` viewer.
 

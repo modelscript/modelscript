@@ -5,16 +5,17 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { createModelScriptMcpServer, type ServerContext } from "@modelscript/mcp";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
-import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";
-import { JWT_SECRET, isAccountBlocked } from "../middleware/auth-middleware.js";
+import { extractTrustedClientIp, isAccountBlocked, verifySessionJwt } from "../middleware/auth-middleware.js";
 import { checkComputeQuota, resolveRequestUserId } from "../services/hpc/quota-guard.js";
+import { isIpInAllowlist } from "../util/cidr-matcher.js";
 
 const MAX_MCP_SESSIONS = 200;
+const ALLOWED_MCP_PAT_SCOPES = new Set(["*", "admin", "mcp", "mcp:use", "mcp:tools", "mcp:read", "mcp:write"]);
 
 interface ActiveSession {
   transport: SSEServerTransport;
@@ -23,16 +24,30 @@ interface ActiveSession {
   userId: number;
 }
 
+interface McpAuthResult {
+  userId: number | null;
+  status?: 401 | 403;
+  error?: string;
+  requiredScopes?: string[];
+  currentScopes?: string[];
+}
+
 export function mcpRouter(database: LibraryDatabase): Router {
   const router = createRouter();
   const sessions = new Map<string, ActiveSession>();
 
-  function resolveAuth(req: Request): number | null {
+  function resolveAuth(req: Request): McpAuthResult {
     let token: string | undefined;
     const authHeader = req.headers["authorization"];
     if (authHeader && authHeader.startsWith("Bearer ")) {
       token = authHeader.substring(7);
     } else if (req.query?.["token"] && typeof req.query["token"] === "string") {
+      const allowQueryToken =
+        process.env["ALLOW_QUERY_STRING_TOKEN"] === "true" ||
+        (process.env["NODE_ENV"] === "test" && process.env["ALLOW_QUERY_STRING_TOKEN"] !== "false");
+      if (!allowQueryToken) {
+        return { userId: null, status: 401, error: "Query string token authentication is disabled" };
+      }
       token = req.query["token"];
     }
 
@@ -40,46 +55,56 @@ export function mcpRouter(database: LibraryDatabase): Router {
       if (token.startsWith("ms_pat_")) {
         const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
         const tokenRecord = database.getApiTokenByHash(tokenHash);
-        if (!tokenRecord) return null;
-        if (tokenRecord.expires_at && new Date(tokenRecord.expires_at).getTime() < Date.now()) return null;
+        if (!tokenRecord) {
+          return { userId: null, status: 401, error: "Invalid API token" };
+        }
+        if (tokenRecord.expires_at && new Date(tokenRecord.expires_at).getTime() < Date.now()) {
+          return { userId: null, status: 401, error: "API token has expired" };
+        }
+        const clientIp = extractTrustedClientIp(req);
+        if (tokenRecord.ip_allowlist && !isIpInAllowlist(clientIp, tokenRecord.ip_allowlist)) {
+          return {
+            userId: null,
+            status: 403,
+            error: `Access denied: client IP address (${clientIp}) is not permitted by API token IP allowlist`,
+          };
+        }
+        const scopes = Array.isArray(tokenRecord.scopes) ? tokenRecord.scopes : [];
+        if (!scopes.some((s) => ALLOWED_MCP_PAT_SCOPES.has(s))) {
+          return {
+            userId: null,
+            status: 403,
+            error: "Insufficient permissions: missing required token scope for MCP gateway",
+            requiredScopes: Array.from(ALLOWED_MCP_PAT_SCOPES),
+            currentScopes: scopes,
+          };
+        }
         const u = database.getUserById(tokenRecord.user_id);
-        if (u && !isAccountBlocked(u.status)) return u.id;
-        return null;
+        if (u && !isAccountBlocked(u.status)) {
+          database.touchApiToken(tokenRecord.id, clientIp);
+          return { userId: u.id };
+        }
+        return { userId: null, status: 401, error: "User account inactive or not found" };
       }
       if (token.startsWith("ms_bot_")) {
         const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
         const botUser = database.getUserByBotTokenHash(tokenHash);
-        if (botUser && !isAccountBlocked(botUser.status)) return botUser.id;
-        return null;
-      }
-      try {
-        const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ["HS256"] }) as
-          | {
-              id?: number | undefined;
-              scope?: string | undefined;
-              purpose?: string | undefined;
-              tokenVersion?: number | undefined;
+        if (botUser && !isAccountBlocked(botUser.status)) {
+          if (botUser.owner_id) {
+            const owner = database.getUserById(botUser.owner_id);
+            if (owner && isAccountBlocked(owner.status)) {
+              return { userId: null, status: 403, error: `Bot owner account is ${owner.status}.` };
             }
-          | string;
-        if (
-          typeof decoded === "object" &&
-          decoded !== null &&
-          decoded.id &&
-          decoded.scope !== "2fa_challenge" &&
-          decoded.purpose !== "2fa_challenge"
-        ) {
-          const u = database.getUserById(decoded.id);
-          if (u && !isAccountBlocked(u.status) && (decoded.tokenVersion ?? 1) === (u.token_version ?? 1)) {
-            return u.id;
           }
+          return { userId: botUser.id };
         }
-        return null;
-      } catch {
-        return null;
+        return { userId: null, status: 401, error: "Invalid bot token" };
       }
+      const decoded = verifySessionJwt(token, { database });
+      return decoded ? { userId: decoded.id } : { userId: null, status: 401 };
     }
 
-    return resolveRequestUserId(req, database);
+    return { userId: resolveRequestUserId(req, database) };
   }
 
   function resolveTenantWorkspaceRoot(userId: number | null | undefined): string {
@@ -144,14 +169,22 @@ export function mcpRouter(database: LibraryDatabase): Router {
 
   // POST /api/v1/mcp — Streamable HTTP MCP endpoint (stateless JSON-RPC / SSE)
   router.post("/mcp", async (req: Request, res: Response) => {
-    const userId = resolveAuth(req);
-    if (!userId) {
+    const auth = resolveAuth(req);
+    if (!auth.userId) {
+      if (auth.status === 403) {
+        res.status(403).json({
+          error: auth.error || "Forbidden",
+          ...(auth.requiredScopes ? { requiredScopes: auth.requiredScopes, currentScopes: auth.currentScopes } : {}),
+        });
+        return;
+      }
       res.status(401).json({
         error: "Unauthorized",
-        message: "Valid authentication token required for Streamable HTTP MCP gateway.",
+        message: auth.error || "Valid authentication token required for Streamable HTTP MCP gateway.",
       });
       return;
     }
+    const userId = auth.userId;
 
     const transport = new StreamableHTTPServerTransport({});
     const mcpServer = createModelScriptMcpServer(buildServerContext(userId));
@@ -181,15 +214,24 @@ export function mcpRouter(database: LibraryDatabase): Router {
 
   // GET /api/v1/mcp/sse — SSE handshake for MCP clients (Cursor, Claude Desktop, autonomous agents)
   router.get("/mcp/sse", async (req: Request, res: Response) => {
-    const userId = resolveAuth(req);
-    if (!userId) {
+    const auth = resolveAuth(req);
+    if (!auth.userId) {
+      if (auth.status === 403) {
+        res.status(403).json({
+          error: auth.error || "Forbidden",
+          ...(auth.requiredScopes ? { requiredScopes: auth.requiredScopes, currentScopes: auth.currentScopes } : {}),
+        });
+        return;
+      }
       res.status(401).json({
         error: "Unauthorized",
         message:
+          auth.error ||
           "Valid authentication token required to connect to hosted MCP gateway. Pass Authorization header or '?token=<token>'.",
       });
       return;
     }
+    const userId = auth.userId;
 
     if (sessions.size >= MAX_MCP_SESSIONS) {
       res.status(429).json({
@@ -221,9 +263,19 @@ export function mcpRouter(database: LibraryDatabase): Router {
     }
 
     const session = sessions.get(sessionId)!;
-    const callerId = resolveAuth(req);
+    const callerAuth = resolveAuth(req);
+    const callerId = callerAuth.userId;
     if (callerId === null) {
-      res.status(401).json({ error: "Authentication required for MCP session messages." });
+      if (callerAuth.status === 403) {
+        res.status(403).json({
+          error: callerAuth.error || "Forbidden",
+          ...(callerAuth.requiredScopes
+            ? { requiredScopes: callerAuth.requiredScopes, currentScopes: callerAuth.currentScopes }
+            : {}),
+        });
+        return;
+      }
+      res.status(401).json({ error: callerAuth.error || "Authentication required for MCP session messages." });
       return;
     }
     if (callerId !== null && callerId !== session.userId) {

@@ -5,7 +5,7 @@ import { type CadDynamicProperty, type GdtOverlayPayload } from "@modelscript/ca
 import { type CadComponent, type CalloutPin3D, type CameraTour } from "@modelscript/cad-viewer";
 import type { AnimationController } from "@modelscript/cad-viewer/animation-controller";
 import type { extractCadComponents as ExtractCadComponentsFn } from "@modelscript/cad-viewer/parse-cad-annotations";
-import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
+import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/eda/ecad";
 import type { EnsembleConfig, EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

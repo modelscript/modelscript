@@ -7,12 +7,8 @@
  * Mounted at `/api/v1/btx`.
  */
 
-import {
-  BTX_QUANT_PROFILES,
-  computeBtxDerivationKey,
-  OFFICIAL_BTX_SEED_TIERS,
-  type BtxQuantProfile,
-} from "@modelscript/runtime";
+import type { BtxQuantProfile } from "@modelscript/runtime";
+import { BTX_QUANT_PROFILES, computeBtxDerivationKey, OFFICIAL_BTX_SEED_TIERS } from "@modelscript/webgpu-slm";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import crypto from "node:crypto";

@@ -18,7 +18,7 @@ import {
   type Point2D,
   type RenderTrace,
   type RenderVia,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import type { DigitalThreadProofManifest } from "@modelscript/runtime";
 import { kicadBoardToPcbLayout } from "../cad-bridge.js";
 import { KiCadErrorCode } from "../errors.js";

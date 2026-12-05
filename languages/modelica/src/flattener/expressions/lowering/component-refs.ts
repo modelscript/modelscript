@@ -1921,12 +1921,20 @@ export function lowerComponentRefCSTExpression(
       !noArrayExpand &&
       flattener?.options?.arrayMode !== "preserve" &&
       !rawName.includes("[") &&
-      (dae.hasArrayElements(rawName) ||
-        (dae.getVarIdxByName(rawName) >= 0 && (dae.getVarShape(dae.getVarIdxByName(rawName))?.length ?? 0) > 0)) &&
       !(dae.classKind === "function" && flattener?.currentBindingCompName === rawName)
     ) {
-      const ctor = expandVarToArrayCtor(rawName, dae);
-      if (ctor !== null) return ctor;
+      if (
+        dae.hasArrayElements(rawName) ||
+        (dae.getVarIdxByName(rawName) >= 0 && (dae.getVarShape(dae.getVarIdxByName(rawName))?.length ?? 0) > 0)
+      ) {
+        const ctor = expandVarToArrayCtor(rawName, dae);
+        if (ctor !== null) return ctor;
+      } else if (!dae.extensionMetadata?.["isOldFrontend"] && flattener?.options?.omcCompatibility) {
+        const namedShape = getNamedArrayShape(dae, rawName);
+        if (namedShape && namedShape.length > 0 && namedShape.some((d) => d === 0)) {
+          return dae.addArrayCtorExpr([]);
+        }
+      }
     }
 
     const outerErr = state.outerNonConstantAccess?.find(

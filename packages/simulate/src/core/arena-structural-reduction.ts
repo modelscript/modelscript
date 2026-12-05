@@ -15,6 +15,7 @@ import {
   type ArenaExecutionBlock,
 } from "@modelscript/runtime";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
+import { areArenaExprsEqual } from "./arena-hybrid-events.js";
 import type { FrictionStateMapping, SimDAEBuilder } from "./arena-sim-types.js";
 
 function exprHasPowOnVar(arena: DAEBuilder, exprId: number, targetVarIdx: number): boolean {
@@ -316,6 +317,86 @@ export function resolveArenaOutputIds(arenaBuilder: DAEBuilder, ids: number[]): 
   return resolveArenaOutputs(arenaBuilder, ids).ids;
 }
 
+function ensureSimpleBindingEquation(
+  arena: DAEBuilder,
+  existingBindingEqs: Map<number, Set<number>> | null,
+  varNameId: number,
+  exprId: number,
+): Map<number, Set<number>> {
+  if (existingBindingEqs === null) {
+    existingBindingEqs = new Map<number, Set<number>>();
+    for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
+      if (arena.isEqRemoved(eqIdx) || arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
+      const lhs = arena.getEqLhs(eqIdx);
+      const rhs = arena.getEqRhs(eqIdx);
+      if (lhs >= 0 && arena.getExprKind(lhs) === ExprKind.Name) {
+        const nid = arena.getExprData1(lhs);
+        let s = existingBindingEqs.get(nid);
+        if (!s) {
+          s = new Set<number>();
+          existingBindingEqs.set(nid, s);
+        }
+        s.add(rhs);
+      }
+    }
+  }
+  const existingSet = existingBindingEqs.get(varNameId);
+  let hasEq = false;
+  if (existingSet) {
+    if (existingSet.has(exprId)) {
+      hasEq = true;
+    } else {
+      for (const rhs of existingSet) {
+        if (areArenaExprsEqual(arena, rhs, exprId)) {
+          hasEq = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!hasEq) {
+    const lhsExprId = arena.addExpression(ExprKind.Name, varNameId);
+    arena.addEquation(EqKind.Simple, lhsExprId, exprId);
+    let s = existingBindingEqs.get(varNameId);
+    if (!s) {
+      s = new Set<number>();
+      existingBindingEqs.set(varNameId, s);
+    }
+    s.add(exprId);
+  }
+  return existingBindingEqs;
+}
+
+/**
+ * Materializes explicit declaration binding expressions (`Real x = expr`) on non-parameter,
+ * non-constant scalar variables into `EqKind.Simple` equations before constant folding and
+ * alias elimination so merging aliased variables never drops their declaration equations.
+ */
+export function materializeNonParamBindingsArena(arena: DAEBuilder): void {
+  const simArena = arena as SimDAEBuilder;
+  let existingBindingEqs: Map<number, Set<number>> | null = null;
+  for (let i = 0; i < arena.varCount; i++) {
+    if (arena.isVarRemoved(i)) continue;
+    const variability = arena.getVarVariability(i);
+    if (variability === Variability.Parameter || variability === Variability.Constant) continue;
+    if (arena.getVarShape(i).length > 0) continue;
+    if (!simArena.hasExplicitVarExpression?.(i)) continue;
+    const exprId =
+      typeof arena.getExplicitVarExpression === "function"
+        ? arena.getExplicitVarExpression(i)
+        : arena.getVarExpression(i);
+    if (typeof exprId !== "number" || exprId < 0) continue;
+
+    const varNameId = arena.getVarNameId(i);
+    if (arena.getExprKind(exprId) === ExprKind.Name && arena.getExprData1(exprId) === varNameId) {
+      arena.removeVarAttr(i, "binding");
+      continue;
+    }
+    existingBindingEqs = ensureSimpleBindingEquation(arena, existingBindingEqs, varNameId, exprId);
+    arena.removeVarAttr(i, "binding");
+  }
+}
+
 /**
  * Identifies parameter and constant variables in the arena, evaluates their binding expressions
  * or start attributes, and populates `parameterVars` and `parameters`.
@@ -428,38 +509,11 @@ export function resolveArenaParameters(
     if (!isParam && typeof exprId === "number" && exprId >= 0 && exprReferencesContinuous(exprId)) {
       // Continuous/discrete variable with a continuous binding expression (e.g. from omcCompatibility: true).
       // Ensure its binding equation is present in the DAE arena rather than treating it as a static parameter.
-      if (existingBindingEqs === null) {
-        existingBindingEqs = new Map<number, Set<number>>();
-        for (let eqIdx = 0; eqIdx < arena.eqCount; eqIdx++) {
-          if (arena.isEqRemoved(eqIdx) || arena.getEqKind(eqIdx) !== EqKind.Simple) continue;
-          const lhs = arena.getEqLhs(eqIdx);
-          const rhs = arena.getEqRhs(eqIdx);
-          if (lhs >= 0 && arena.getExprKind(lhs) === ExprKind.Name) {
-            const nid = arena.getExprData1(lhs);
-            let s = existingBindingEqs.get(nid);
-            if (!s) {
-              s = new Set<number>();
-              existingBindingEqs.set(nid, s);
-            }
-            s.add(rhs);
-          }
-        }
-      }
       const varNameId = arena.getVarNameId(i);
       if (arena.getExprKind(exprId) === ExprKind.Name && arena.getExprData1(exprId) === varNameId) {
         continue;
       }
-      const hasEq = existingBindingEqs.has(varNameId);
-      if (!hasEq) {
-        const lhsExprId = arena.addExpression(ExprKind.Name, varNameId);
-        arena.addEquation(EqKind.Simple, lhsExprId, exprId);
-        let s = existingBindingEqs.get(varNameId);
-        if (!s) {
-          s = new Set<number>();
-          existingBindingEqs.set(varNameId, s);
-        }
-        s.add(exprId);
-      }
+      existingBindingEqs = ensureSimpleBindingEquation(arena, existingBindingEqs, varNameId, exprId);
       continue;
     }
 

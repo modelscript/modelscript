@@ -2,18 +2,20 @@
 
 import { StringWriter } from "@modelscript/dsl/utils";
 import {
-  analyzeStructuralDaeIndex,
-  type ArenaBltResult,
-  ArenaDAEPrinter,
   arenaFingerprint,
   DaeBltReachabilityEngine,
-  type DAEBuilder,
   type DaeReachabilitySummary,
   type DaeSingularityIssue,
   type FunctionSummaryRegistry,
   HybridModeConsistencyVerifier,
   type HybridVerificationIssue,
   type HybridVerificationResult,
+} from "@modelscript/formal";
+import {
+  analyzeStructuralDaeIndex,
+  type ArenaBltResult,
+  ArenaDAEPrinter,
+  type DAEBuilder,
   initBltWasm,
   type NumericalInterval,
   performBltTransformationArena,

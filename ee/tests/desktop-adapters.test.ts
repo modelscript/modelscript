@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-ModelScript-Enterprise
 
-import { AlmConnectorRegistry, normalizeRemoteDependency } from "@modelscript/runtime";
+import { AlmConnectorRegistry } from "@modelscript/exchange";
+import { normalizeRemoteDependency } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { after, before, describe, it } from "node:test";

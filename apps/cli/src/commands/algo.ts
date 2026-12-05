@@ -7,16 +7,14 @@
  *   fba | gibbs | ray-optics | dose
  */
 
-import { checkLvsNetlistEquivalence, routePcbTraceAStar } from "@modelscript/cad";
+import { checkLvsNetlistEquivalence, routePcbTraceAStar } from "@modelscript/eda";
+import { synthesizeGr1 } from "@modelscript/formal";
 import {
   BddFaultTreeEngine,
   checkCtmcBoundedReachability,
   dinicMaxFlow,
   minCostMaxFlow,
   partitionGraphKWay,
-  solveRcpsp,
-  solveStn,
-  synthesizeGr1,
 } from "@modelscript/runtime";
 import {
   balancedTruncation,
@@ -29,6 +27,8 @@ import {
   solveCbfClfQp,
   solveFluxBalanceAnalysis,
   solveGibbsEquilibrium,
+  solveRcpsp,
+  solveStn,
   traceParaxialRay,
   vectorFit,
   welchPsd,

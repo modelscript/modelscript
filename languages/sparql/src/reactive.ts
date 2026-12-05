@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { OWL2AxiomDelta, WasmOntologyReasoner } from "@modelscript/runtime";
+import type { OWL2AxiomDelta, WasmOntologyReasoner } from "@modelscript/ontology";
 import type { SparqlQuery, SparqlTerm } from "./ast.js";
 import {
   createOntologyReasonerSource,

@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/cellml",
   "version": "0.1.0",
+  "private": true,
   "description": "CellML 1.0/1.1/2.0 physiological, cardiac electrophysiology, and multi-compartment cellular modeling language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

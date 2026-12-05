@@ -19,6 +19,7 @@ import type {
   FmuSubsystem,
   FmuSubsystemRegistry,
 } from "@modelscript/runtime/wasm_fmu_subsystem.js";
+import { getClockedHoldSlotName } from "./arena-clocked-runtime.js";
 import {
   SQRT_EPS,
   createDynamicFunction,
@@ -140,6 +141,12 @@ export function arenaExprToJs(arena: DAEBuilder, exprId: number): string {
       const cleanFn = fnName.replace(/^(Modelica\.(Math|ComplexMath)\.|Math\.)/, "");
       const argCount = arena.getExprRight(exprId);
       const firstArg = arena.getExprLeft(exprId);
+
+      // Clocked zero-order hold reads directly from its per-expression hold slot
+      if (cleanFn === "hold") {
+        const holdSlotId = arena.interner.intern(getClockedHoldSlotName(exprId));
+        return `env[${holdSlotId}]`;
+      }
 
       // Event-generating or stateful operators delegate to runtime evaluator
       if (
@@ -526,6 +533,9 @@ export function compileArenaBlocks(host: ArenaBlockCompilerHost): ((env: Float64
               const derId = arena.interner.intern(`der(${innerName})`);
               return derId === seedNameId ? "1" : "0";
             }
+          }
+          if (cleanFn === "hold") {
+            return "0";
           }
           if (
             cleanFn === "noEvent" ||

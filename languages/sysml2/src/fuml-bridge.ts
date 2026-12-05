@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  ActivityEdgeKind,
-  ActivityNodeKind,
-  DAEBuilder,
-  executeArenaStatements,
-  PinDirection,
-  WasmFumlEngine,
-  type QueryDB,
-  type SymbolEntry,
-} from "@modelscript/runtime";
+import { ActivityEdgeKind, ActivityNodeKind, PinDirection, WasmFumlEngine } from "@modelscript/formal";
+import { DAEBuilder, executeArenaStatements, type QueryDB, type SymbolEntry } from "@modelscript/runtime";
 import { extractActivityGraphFromQueryDB, extractActivityGraphFromText, type ActivityGraph } from "./activity-cfa.js";
 import { evaluateSysML2Constraint, parseSysML2Expression, type SysML2ExprAst } from "./evaluator.js";
 import { lowerSysmlExprSnippet } from "./flattener/expression-lowerer.js";

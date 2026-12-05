@@ -22,12 +22,11 @@ import {
   primeConstraint,
   toPrimedVar,
   toUnprimedVar,
-  type ExprNode,
   type InductiveSpec,
-  type NonlinearConstraint,
   type SmtProblem,
   type SpacerCounterexampleStep,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 import { lintLustre } from "../lints/index.js";
 import { parseLustre } from "../parser/lustre-parser.js";
 import type { LustreExpr, LustreNodeDecl, LustreProgram, LustreSpan, LustreType } from "../types.js";

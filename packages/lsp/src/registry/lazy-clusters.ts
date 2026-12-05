@@ -736,47 +736,81 @@ const EXTENSION_TO_CLUSTER: ReadonlyMap<string, LoadablePluginCluster> = (() => 
 
 export type LazyClusterLoaders = Record<LoadablePluginCluster, (options: CorePluginsOptions) => Promise<void>>;
 
+function isMissingOptionalModuleError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const code = (err as { code?: unknown }).code;
+  if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") return true;
+  const msg = (err as { message?: unknown }).message;
+  return typeof msg === "string" && (msg.includes("Cannot find package") || msg.includes("Cannot find module"));
+}
+
+async function loadOptionalCluster(
+  cluster: LoadablePluginCluster,
+  options: CorePluginsOptions,
+  loader: () => Promise<void>,
+): Promise<void> {
+  try {
+    await loader();
+  } catch (err) {
+    if (isMissingOptionalModuleError(err)) {
+      options.connection?.console.info(
+        `[lsp] Optional language packages for cluster '${cluster}' are not installed; skipping.`,
+      );
+      return;
+    }
+    throw err;
+  }
+}
+
 const DEFAULT_CLUSTER_LOADERS: LazyClusterLoaders = {
-  heritage: async (options: CorePluginsOptions) => {
-    const { registerHeritageLanguagePlugins } = await import("./heritage-plugins.js");
-    registerHeritageLanguagePlugins(undefined, options.workspaceManager);
-    options.connection?.console.info("[lsp] Heritage language plugins registered.");
-  },
-  "power-electronics": async (options: CorePluginsOptions) => {
-    const { registerPowerElectronicsPlugins } = await import("./clusters/power-electronics-plugins.js");
-    registerPowerElectronicsPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] Power & electronics language plugins registered.");
-  },
-  "fluid-process-nuclear": async (options: CorePluginsOptions) => {
-    const { registerFluidProcessNuclearPlugins } = await import("./clusters/fluid-process-nuclear-plugins.js");
-    registerFluidProcessNuclearPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] Fluid, process & nuclear language plugins registered.");
-  },
-  "multibody-robotics": async (options: CorePluginsOptions) => {
-    const { registerMultibodyRoboticsPlugins } = await import("./clusters/multibody-robotics-plugins.js");
-    registerMultibodyRoboticsPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] Multibody & robotics language plugins registered.");
-  },
-  "aerospace-controls": async (options: CorePluginsOptions) => {
-    const { registerAerospaceControlsPlugins } = await import("./clusters/aerospace-controls-plugins.js");
-    registerAerospaceControlsPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] Aerospace & controls language plugins registered.");
-  },
-  "cad-continuum": async (options: CorePluginsOptions) => {
-    const { registerCadContinuumPlugins } = await import("./clusters/cad-continuum-plugins.js");
-    registerCadContinuumPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] CAD & continuum physics language plugins registered.");
-  },
-  "bio-chem-medical": async (options: CorePluginsOptions) => {
-    const { registerBioChemMedicalPlugins } = await import("./clusters/bio-chem-medical-plugins.js");
-    registerBioChemMedicalPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] Bio, chemistry & medical language plugins registered.");
-  },
-  "systems-scientific": async (options: CorePluginsOptions) => {
-    const { registerSystemsScientificPlugins } = await import("./clusters/systems-scientific-plugins.js");
-    registerSystemsScientificPlugins(options.workspaceManager);
-    options.connection?.console.info("[lsp] Systems & scientific language plugins registered.");
-  },
+  heritage: async (options: CorePluginsOptions) =>
+    loadOptionalCluster("heritage", options, async () => {
+      const { registerHeritageLanguagePlugins } = await import("./heritage-plugins.js");
+      registerHeritageLanguagePlugins(undefined, options.workspaceManager);
+      options.connection?.console.info("[lsp] Heritage language plugins registered.");
+    }),
+  "power-electronics": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("power-electronics", options, async () => {
+      const { registerPowerElectronicsPlugins } = await import("./clusters/power-electronics-plugins.js");
+      registerPowerElectronicsPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Power & electronics language plugins registered.");
+    }),
+  "fluid-process-nuclear": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("fluid-process-nuclear", options, async () => {
+      const { registerFluidProcessNuclearPlugins } = await import("./clusters/fluid-process-nuclear-plugins.js");
+      registerFluidProcessNuclearPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Fluid, process & nuclear language plugins registered.");
+    }),
+  "multibody-robotics": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("multibody-robotics", options, async () => {
+      const { registerMultibodyRoboticsPlugins } = await import("./clusters/multibody-robotics-plugins.js");
+      registerMultibodyRoboticsPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Multibody & robotics language plugins registered.");
+    }),
+  "aerospace-controls": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("aerospace-controls", options, async () => {
+      const { registerAerospaceControlsPlugins } = await import("./clusters/aerospace-controls-plugins.js");
+      registerAerospaceControlsPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Aerospace & controls language plugins registered.");
+    }),
+  "cad-continuum": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("cad-continuum", options, async () => {
+      const { registerCadContinuumPlugins } = await import("./clusters/cad-continuum-plugins.js");
+      registerCadContinuumPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] CAD & continuum physics language plugins registered.");
+    }),
+  "bio-chem-medical": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("bio-chem-medical", options, async () => {
+      const { registerBioChemMedicalPlugins } = await import("./clusters/bio-chem-medical-plugins.js");
+      registerBioChemMedicalPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Bio, chemistry & medical language plugins registered.");
+    }),
+  "systems-scientific": async (options: CorePluginsOptions) =>
+    loadOptionalCluster("systems-scientific", options, async () => {
+      const { registerSystemsScientificPlugins } = await import("./clusters/systems-scientific-plugins.js");
+      registerSystemsScientificPlugins(options.workspaceManager);
+      options.connection?.console.info("[lsp] Systems & scientific language plugins registered.");
+    }),
 };
 
 let activeClusterLoaders: LazyClusterLoaders = DEFAULT_CLUSTER_LOADERS;

@@ -12,6 +12,7 @@ import semver from "semver";
 
 const execFileAsync = promisify(execFile);
 const MAX_CHECKED_COMPANIONS = 2_000;
+const DEFAULT_STORAGE_CACHE_MAX_BYTES = 1024 * 1024 * 1024; // 1 GiB
 const SAFE_VERSION_REGEX = /^[0-9]+(\.[0-9]+)*(-[a-zA-Z0-9.-]+)?$/;
 
 import type { StorageDriver } from "./storage/driver.js";
@@ -54,10 +55,10 @@ export class LibraryStorage {
   readonly #driver: StorageDriver;
   readonly #checkedCompanions = new Set<string>();
 
-  constructor(dataDirOrDriver?: string | StorageDriver) {
+  constructor(dataDirOrDriver?: string | StorageDriver, cacheDir?: string) {
     if (typeof dataDirOrDriver === "object" && dataDirOrDriver !== null && "driverName" in dataDirOrDriver) {
       this.#driver = dataDirOrDriver;
-      this.#dataDir = path.resolve(resolveDefaultDataDir());
+      this.#dataDir = path.resolve(cacheDir ?? resolveDefaultDataDir());
     } else {
       this.#dataDir = path.resolve(dataDirOrDriver ?? resolveDefaultDataDir());
       this.#driver = new FilesystemStorageDriver(this.#dataDir);
@@ -74,8 +75,9 @@ export class LibraryStorage {
       const bucket = process.env["S3_BUCKET"] || "modelscript-packages";
       const endpoint = process.env["S3_ENDPOINT"];
       const region = process.env["S3_REGION"] || "us-east-1";
-      const accessKeyId = process.env["S3_ACCESS_KEY_ID"];
-      const secretAccessKey = process.env["S3_SECRET_ACCESS_KEY"];
+      const accessKeyId = process.env["S3_ACCESS_KEY_ID"] || process.env["AWS_ACCESS_KEY_ID"];
+      const secretAccessKey = process.env["S3_SECRET_ACCESS_KEY"] || process.env["AWS_SECRET_ACCESS_KEY"];
+      const sessionToken = process.env["S3_SESSION_TOKEN"] || process.env["AWS_SESSION_TOKEN"];
       const forcePathStyle = process.env["S3_FORCE_PATH_STYLE"] === "true";
       const prefix = process.env["S3_PREFIX"];
 
@@ -85,10 +87,11 @@ export class LibraryStorage {
         region,
         accessKeyId,
         secretAccessKey,
+        sessionToken,
         forcePathStyle,
         prefix,
       });
-      return new LibraryStorage(driver);
+      return new LibraryStorage(driver, defaultDir);
     }
     return new LibraryStorage(defaultDir ?? resolveDefaultDataDir());
   }
@@ -469,31 +472,66 @@ export class LibraryStorage {
   }
 
   /**
-   * Store a library zip file. Throws if the version already exists.
+   * Store a library zip file. Throws ConflictError if the version already exists (unless overwrite is true).
    */
-  async store(name: string, version: string, buffer: Buffer): Promise<string> {
+  async store(
+    name: string,
+    version: string,
+    buffer: Buffer,
+    options?: { overwrite?: boolean | undefined },
+  ): Promise<string> {
+    const overwrite = options?.overwrite ?? false;
     const filePath = this.#filePath(name, version);
-
-    if (fs.existsSync(filePath)) {
-      throw new ConflictError(`Library ${name}@${version} already exists`);
-    }
-
-    const s3Key = `${this.#safe(name)}/${this.#safe(version)}.zip`;
-    if (this.#driver.driverName === "s3") {
-      if (await this.#driver.exists(s3Key)) {
-        throw new ConflictError(`Library ${name}@${version} already exists in S3 storage`);
-      }
-      await this.#driver.write(s3Key, buffer, { contentType: "application/zip" });
-    }
-
     const dir = path.dirname(filePath);
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(filePath, buffer);
+
+    const s3Key = `${this.#safe(name)}/${this.#safe(version)}.zip`;
+
+    if (overwrite) {
+      if (this.#driver.driverName === "s3") {
+        await this.#driver.write(s3Key, buffer, { contentType: "application/zip" });
+      }
+      fs.writeFileSync(filePath, buffer);
+    } else {
+      try {
+        fs.writeFileSync(filePath, buffer, { flag: "wx" });
+      } catch (err: unknown) {
+        if ((err as NodeJS.ErrnoException)?.code === "EEXIST") {
+          throw new ConflictError(`Library ${name}@${version} already exists`);
+        }
+        throw err;
+      }
+
+      if (this.#driver.driverName === "s3") {
+        try {
+          if (await this.#driver.exists(s3Key)) {
+            throw new ConflictError(`Library ${name}@${version} already exists in S3 storage`);
+          }
+          const writeMeta: { contentType: string; ifNoneMatch?: string } = {
+            contentType: "application/zip",
+            ifNoneMatch: "*",
+          };
+          await this.#driver.write(s3Key, buffer, writeMeta);
+        } catch (err: unknown) {
+          fs.rmSync(filePath, { force: true });
+          if (err instanceof ConflictError) {
+            throw err;
+          }
+          if ((err as { status?: number })?.status === 412) {
+            throw new ConflictError(`Library ${name}@${version} already exists in S3 storage`);
+          }
+          throw err;
+        }
+      }
+    }
 
     const hash = crypto.createHash("sha256").update(buffer).digest("hex");
     fs.writeFileSync(path.join(dir, `${this.#safe(version)}.sha256`), hash, "utf-8");
 
     this.#checkedCompanions.clear();
+    if (this.#driver.driverName === "s3") {
+      this.#evictLocalCacheIfNeeded(filePath);
+    }
 
     return filePath;
   }
@@ -510,6 +548,26 @@ export class LibraryStorage {
     if (!file) return null;
     const hash = crypto.createHash("sha256").update(file.buffer).digest("hex");
     try {
+      fs.writeFileSync(shaFile, hash, "utf-8");
+    } catch {
+      // ignore
+    }
+    return `sha256:${hash}`;
+  }
+
+  /**
+   * Async S3-aware content hash lookup.
+   */
+  async getContentHashAsync(name: string, version: string): Promise<string | null> {
+    const shaFile = path.resolve(this.#dataDir, this.#safe(name), `${this.#safe(version)}.sha256`);
+    if (fs.existsSync(shaFile)) {
+      return `sha256:${fs.readFileSync(shaFile, "utf-8").trim()}`;
+    }
+    const file = await this.readAsync(name, version);
+    if (!file) return null;
+    const hash = crypto.createHash("sha256").update(file.buffer).digest("hex");
+    try {
+      fs.mkdirSync(path.dirname(shaFile), { recursive: true });
       fs.writeFileSync(shaFile, hash, "utf-8");
     } catch {
       // ignore
@@ -587,7 +645,9 @@ export class LibraryStorage {
           .write(`${safeName}/${safeVersion}/svgs/${safeClass}/icon.svg`, Buffer.from(icon, "utf-8"), {
             contentType: "image/svg+xml",
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.error(`[LibraryStorage] Failed to store S3 icon SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
+          });
       }
     }
     if (diagram) {
@@ -597,7 +657,65 @@ export class LibraryStorage {
           .write(`${safeName}/${safeVersion}/svgs/${safeClass}/diagram.svg`, Buffer.from(diagram, "utf-8"), {
             contentType: "image/svg+xml",
           })
-          .catch(() => {});
+          .catch((err) => {
+            console.error(
+              `[LibraryStorage] Failed to store S3 diagram SVG ${safeName}/${safeVersion}/${safeClass}:`,
+              err,
+            );
+          });
+      }
+    }
+  }
+
+  /**
+   * Async S3-aware variant of `storeSvg` that awaits S3 writes and propagates errors.
+   */
+  async storeSvgAsync(
+    name: string,
+    version: string,
+    className: string,
+    icon: string | null,
+    diagram: string | null,
+  ): Promise<void> {
+    const dir = this.#svgDir(name, version, className);
+    fs.mkdirSync(dir, { recursive: true });
+    const safeName = this.#safe(name);
+    const safeVersion = this.#safe(version);
+    const safeClass = this.#safe(className);
+
+    if (icon) {
+      this.#writeCasSvg(path.join(dir, "icon.svg"), icon);
+      if (this.#driver.driverName === "s3") {
+        try {
+          await this.#driver.write(
+            `${safeName}/${safeVersion}/svgs/${safeClass}/icon.svg`,
+            Buffer.from(icon, "utf-8"),
+            {
+              contentType: "image/svg+xml",
+            },
+          );
+        } catch (err) {
+          console.error(`[LibraryStorage] Failed to store S3 icon SVG ${safeName}/${safeVersion}/${safeClass}:`, err);
+          throw err;
+        }
+      }
+    }
+    if (diagram) {
+      this.#writeCasSvg(path.join(dir, "diagram.svg"), diagram);
+      if (this.#driver.driverName === "s3") {
+        try {
+          await this.#driver.write(
+            `${safeName}/${safeVersion}/svgs/${safeClass}/diagram.svg`,
+            Buffer.from(diagram, "utf-8"),
+            { contentType: "image/svg+xml" },
+          );
+        } catch (err) {
+          console.error(
+            `[LibraryStorage] Failed to store S3 diagram SVG ${safeName}/${safeVersion}/${safeClass}:`,
+            err,
+          );
+          throw err;
+        }
       }
     }
   }
@@ -665,7 +783,7 @@ export class LibraryStorage {
       return extPath;
     }
 
-    const zipData = this.read(name, version);
+    const zipData = await this.readAsync(name, version);
     if (!zipData) {
       throw new Error(`Library ${name}@${version} not found`);
     }
@@ -767,11 +885,36 @@ export class LibraryStorage {
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, buffer);
     if (this.#driver.driverName === "s3") {
+      const safeName = this.#safe(name);
+      const safeVersion = this.#safe(version);
       void this.#driver
-        .write(`${this.#safe(name)}/${this.#safe(version)}/package.aasx`, buffer, {
+        .write(`${safeName}/${safeVersion}/package.aasx`, buffer, {
           contentType: "application/asset-administration-shell-package",
         })
-        .catch(() => {});
+        .catch((err) => {
+          console.error(`[LibraryStorage] Failed to store S3 AASX ${safeName}/${safeVersion}/package.aasx:`, err);
+        });
+    }
+  }
+
+  /**
+   * Async S3-aware variant of `storeCachedAasx` that awaits S3 writes and propagates errors.
+   */
+  async storeCachedAasxAsync(name: string, version: string, buffer: Buffer): Promise<void> {
+    const p = this.getCachedAasxPath(name, version);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, buffer);
+    if (this.#driver.driverName === "s3") {
+      const safeName = this.#safe(name);
+      const safeVersion = this.#safe(version);
+      try {
+        await this.#driver.write(`${safeName}/${safeVersion}/package.aasx`, buffer, {
+          contentType: "application/asset-administration-shell-package",
+        });
+      } catch (err) {
+        console.error(`[LibraryStorage] Failed to store S3 AASX ${safeName}/${safeVersion}/package.aasx:`, err);
+        throw err;
+      }
     }
   }
 
@@ -813,13 +956,31 @@ export class LibraryStorage {
     fs.writeFileSync(p, meshContent, "utf-8");
     if (this.#driver.driverName === "s3") {
       const cleanRel = relPath.replace(/^(\.\/|\/)+/, "").replace(/[^a-zA-Z0-9_.-]/g, "_");
+      const key = `${this.#safe(name)}/${this.#safe(version)}/cad-meshes/${cleanRel}.mesh.json`;
       void this.#driver
-        .write(
-          `${this.#safe(name)}/${this.#safe(version)}/cad-meshes/${cleanRel}.mesh.json`,
-          Buffer.from(meshContent, "utf-8"),
-          { contentType: "application/json" },
-        )
-        .catch(() => {});
+        .write(key, Buffer.from(meshContent, "utf-8"), { contentType: "application/json" })
+        .catch((err) => {
+          console.error(`[LibraryStorage] Failed to store S3 CAD mesh ${key}:`, err);
+        });
+    }
+  }
+
+  /**
+   * Async S3-aware variant of `storeCadMesh` that awaits S3 writes and propagates errors.
+   */
+  async storeCadMeshAsync(name: string, version: string, relPath: string, meshContent: string): Promise<void> {
+    const p = this.getCadMeshPath(name, version, relPath);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, meshContent, "utf-8");
+    if (this.#driver.driverName === "s3") {
+      const cleanRel = relPath.replace(/^(\.\/|\/)+/, "").replace(/[^a-zA-Z0-9_.-]/g, "_");
+      const key = `${this.#safe(name)}/${this.#safe(version)}/cad-meshes/${cleanRel}.mesh.json`;
+      try {
+        await this.#driver.write(key, Buffer.from(meshContent, "utf-8"), { contentType: "application/json" });
+      } catch (err) {
+        console.error(`[LibraryStorage] Failed to store S3 CAD mesh ${key}:`, err);
+        throw err;
+      }
     }
   }
 
@@ -839,6 +1000,7 @@ export class LibraryStorage {
         const filePath = this.#filePath(name, version);
         fs.mkdirSync(path.dirname(filePath), { recursive: true });
         fs.writeFileSync(filePath, remoteBuf);
+        this.#evictLocalCacheIfNeeded(filePath);
         return { buffer: remoteBuf, size: remoteBuf.length };
       }
     }
@@ -859,11 +1021,105 @@ export class LibraryStorage {
   }
 
   /**
-   * Delete a specific library version.
-   * Removes the zip file and all version data (SVGs, extracted files).
-   * If no other versions remain, removes the library directory entirely.
+   * Async S3-aware list of all package names, optionally filtered by a case-insensitive query.
+   */
+  async listAsync(query?: string): Promise<string[]> {
+    const nameSet = new Set<string>(this.list(query));
+
+    if (this.#driver.driverName === "s3") {
+      const keys = await this.#driver.list("");
+      const lowerQuery = query?.toLowerCase();
+      for (const key of keys) {
+        const match = key.match(/^([^/]+)\/([^/]+)\.zip$/);
+        if (!match) continue;
+        const rawDir = match[1]!;
+        const rawVer = match[2]!;
+        if (rawDir.startsWith(".") || semver.valid(rawVer) === null) continue;
+        const decodedName =
+          rawDir.startsWith("@") && rawDir.includes("__") ? "@" + rawDir.slice(1).replace(/__/g, "/") : rawDir;
+        if (lowerQuery && !decodedName.toLowerCase().includes(lowerQuery)) continue;
+        nameSet.add(decodedName);
+      }
+    }
+
+    return Array.from(nameSet).sort();
+  }
+
+  /**
+   * Async S3-aware list of versions for a package, sorted descending by semver.
+   */
+  async versionsAsync(name: string): Promise<string[]> {
+    const versionSet = new Set<string>(this.versions(name));
+
+    if (this.#driver.driverName === "s3") {
+      const safeName = this.#safe(name);
+      const prefix = `${safeName}/`;
+      const keys = await this.#driver.list(prefix);
+      for (const key of keys) {
+        if (!key.startsWith(prefix) || !key.endsWith(".zip")) continue;
+        const rest = key.slice(prefix.length, -4);
+        if (!rest || rest.includes("/")) continue;
+        if (semver.valid(rest) !== null) {
+          versionSet.add(rest);
+        }
+      }
+    }
+
+    return Array.from(versionSet).sort((a, b) => semver.rcompare(a, b));
+  }
+
+  /**
+   * Delete a specific library version synchronously (local + fire-and-forget S3 cleanup).
+   * Prefer `deleteAsync()` in async request handlers so S3 deletes are awaited.
    */
   delete(name: string, version: string): boolean {
+    const localExisted = this.#deleteLocalVersion(name, version);
+
+    if (this.#driver.driverName === "s3") {
+      const safeName = this.#safe(name);
+      const safeVer = this.#safe(version);
+      this.#driver.delete(`${safeName}/${safeVer}.zip`).catch((err) => {
+        console.error(`[LibraryStorage] Failed to delete S3 archive ${safeName}/${safeVer}.zip:`, err);
+      });
+      this.#driver.deletePrefix(`${safeName}/${safeVer}/`).catch((err) => {
+        console.error(`[LibraryStorage] Failed to delete S3 prefix ${safeName}/${safeVer}/:`, err);
+      });
+    }
+
+    this.#checkedCompanions.clear();
+
+    return localExisted || this.#driver.driverName === "s3";
+  }
+
+  /**
+   * Delete a specific library version asynchronously, awaiting S3 deletion and propagating errors.
+   */
+  async deleteAsync(name: string, version: string): Promise<boolean> {
+    const localExisted = this.#deleteLocalVersion(name, version);
+    let remoteExisted = false;
+
+    if (this.#driver.driverName === "s3") {
+      const safeName = this.#safe(name);
+      const safeVer = this.#safe(version);
+      const zipKey = `${safeName}/${safeVer}.zip`;
+      const prefix = `${safeName}/${safeVer}/`;
+      try {
+        const hadZip = await this.#driver.exists(zipKey);
+        const deletedZip = await this.#driver.delete(zipKey);
+        const deletedPrefixCount = await this.#driver.deletePrefix(prefix);
+        remoteExisted = hadZip || (deletedZip && deletedPrefixCount > 0) || deletedPrefixCount > 0;
+      } catch (err) {
+        console.error(`[LibraryStorage] Failed to delete S3 data for ${safeName}/${safeVer}:`, err);
+        throw err;
+      }
+    }
+
+    this.#checkedCompanions.clear();
+
+    return localExisted || remoteExisted || this.#driver.driverName === "s3";
+  }
+
+  #deleteLocalVersion(name: string, version: string): boolean {
     const zipPath = this.#filePath(name, version);
     const localExisted = fs.existsSync(zipPath);
 
@@ -888,20 +1144,66 @@ export class LibraryStorage {
       }
     }
 
-    if (this.#driver.driverName === "s3") {
-      const safeName = this.#safe(name);
-      const safeVer = this.#safe(version);
-      this.#driver.delete(`${safeName}/${safeVer}.zip`).catch((err) => {
-        console.error(`[LibraryStorage] Failed to delete S3 archive ${safeName}/${safeVer}.zip:`, err);
-      });
-      this.#driver.deletePrefix(`${safeName}/${safeVer}/`).catch((err) => {
-        console.error(`[LibraryStorage] Failed to delete S3 prefix ${safeName}/${safeVer}/:`, err);
-      });
+    return localExisted;
+  }
+
+  #evictLocalCacheIfNeeded(excludePath?: string): void {
+    if (this.#driver.driverName !== "s3" || !fs.existsSync(this.#dataDir)) {
+      return;
     }
 
-    this.#checkedCompanions.clear();
+    const rawMax = process.env["STORAGE_CACHE_MAX_BYTES"];
+    const maxBytes = rawMax !== undefined ? Number(rawMax) : DEFAULT_STORAGE_CACHE_MAX_BYTES;
+    if (!Number.isFinite(maxBytes) || maxBytes <= 0) {
+      return;
+    }
 
-    return localExisted || this.#driver.driverName === "s3";
+    const cachedZips: { filePath: string; size: number; mtimeMs: number }[] = [];
+    let totalBytes = 0;
+
+    try {
+      const pkgDirs = fs.readdirSync(this.#dataDir, { withFileTypes: true });
+      for (const entry of pkgDirs) {
+        if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+        const pkgDir = path.join(this.#dataDir, entry.name);
+        const files = fs.readdirSync(pkgDir, { withFileTypes: true });
+        for (const f of files) {
+          if (!f.isFile() || !f.name.endsWith(".zip")) continue;
+          const filePath = path.join(pkgDir, f.name);
+          try {
+            const st = fs.statSync(filePath);
+            totalBytes += st.size;
+            cachedZips.push({ filePath, size: st.size, mtimeMs: st.mtimeMs });
+          } catch {
+            // Ignore transiently removed cache file
+          }
+        }
+      }
+    } catch {
+      return;
+    }
+
+    if (totalBytes <= maxBytes) {
+      return;
+    }
+
+    cachedZips.sort((a, b) => a.mtimeMs - b.mtimeMs);
+    const resolvedExclude = excludePath ? path.resolve(excludePath) : undefined;
+
+    for (const item of cachedZips) {
+      if (totalBytes <= maxBytes) break;
+      if (resolvedExclude && path.resolve(item.filePath) === resolvedExclude) {
+        continue;
+      }
+      try {
+        fs.rmSync(item.filePath, { force: true });
+        const shaPath = item.filePath.replace(/\.zip$/, ".sha256");
+        fs.rmSync(shaPath, { force: true });
+        totalBytes -= item.size;
+      } catch {
+        // Ignore eviction errors
+      }
+    }
   }
 
   #safe(val: string): string {

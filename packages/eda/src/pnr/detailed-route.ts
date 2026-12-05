@@ -2019,4 +2019,4 @@ export function legalizeBeolDetailedRouting(
 }
 
 /** Backwards-compatible alias for `legalizeBeolDetailedRouting`. */
-export const legalizeSky130DetailedRouting = legalizeBeolDetailedRouting;
+export const legalizeSky130DetailedRouting: typeof legalizeBeolDetailedRouting = legalizeBeolDetailedRouting;

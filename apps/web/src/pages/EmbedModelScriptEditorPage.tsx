@@ -250,30 +250,91 @@ class EmbedErrorBoundary extends React.Component<EmbedErrorBoundaryProps, EmbedE
 }
 
 function getTargetOrigin(search: string): string | null {
+  let referrerOrigin: string | null = null;
+  if (typeof document !== "undefined" && document.referrer) {
+    try {
+      const refUrl = new URL(document.referrer);
+      if (refUrl.protocol === "http:" || refUrl.protocol === "https:") {
+        referrerOrigin = refUrl.origin;
+      }
+    } catch {
+      // invalid referrer URL
+    }
+  }
+
+  const currentOrigin =
+    typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null"
+      ? window.location.origin
+      : null;
+
   if (search) {
     const parentOriginParam = new URLSearchParams(search).get("parentOrigin");
     if (parentOriginParam) {
       try {
         const parsed = new URL(parentOriginParam);
         if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-          return parsed.origin;
+          const isSameOrigin = currentOrigin !== null && parsed.origin === currentOrigin;
+          if (!referrerOrigin || parsed.origin === referrerOrigin || isSameOrigin) {
+            return parsed.origin;
+          }
+          return referrerOrigin;
         }
       } catch {
         // invalid parentOrigin query param
       }
     }
   }
-  if (typeof document !== "undefined" && document.referrer) {
-    try {
-      const refUrl = new URL(document.referrer);
-      if (refUrl.protocol === "http:" || refUrl.protocol === "https:") {
-        return refUrl.origin;
+
+  return referrerOrigin;
+}
+
+function parseEmbedHash(rawHash: string): { payloadHash: string; embedToken: string | null } {
+  if (!rawHash || rawHash.length <= 1) {
+    return { payloadHash: rawHash, embedToken: null };
+  }
+  const cleaned = rawHash.startsWith("#") ? rawHash.slice(1) : rawHash;
+  if (cleaned.startsWith("data:") || !cleaned.includes("embed_token=")) {
+    return { payloadHash: rawHash, embedToken: null };
+  }
+  const parts = cleaned.split("&");
+  let embedToken: string | null = null;
+  const remainingParts: string[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith("embed_token=")) {
+      const rawVal = part.slice("embed_token=".length);
+      if (rawVal) {
+        try {
+          embedToken = decodeURIComponent(rawVal);
+        } catch {
+          embedToken = rawVal;
+        }
       }
-    } catch {
-      // invalid referrer URL
+    } else {
+      remainingParts.push(part);
     }
   }
-  return null;
+  const payloadHash = remainingParts.length > 0 ? `#${remainingParts.join("&")}` : "";
+  return { payloadHash, embedToken };
+}
+
+function scrubLegacyQueryEmbedToken(): string | null {
+  if (typeof window === "undefined" || !window.location) return null;
+  const urlParams = new URLSearchParams(window.location.search);
+  const token = urlParams.get("embed_token");
+  if (urlParams.has("embed_token")) {
+    urlParams.delete("embed_token");
+    const nextSearch = urlParams.toString();
+    const scrubbedUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    if (typeof window.history?.replaceState === "function") {
+      try {
+        window.history.replaceState(window.history.state, "", scrubbedUrl);
+      } catch {
+        // Ignore history errors in restricted sandboxed contexts
+      }
+    }
+  }
+  return token;
 }
 
 function buildSafeEditorLaunchUrl(search: string, hash: string): string {
@@ -286,7 +347,8 @@ function buildSafeEditorLaunchUrl(search: string, hash: string): string {
   params.delete("controls");
   params.delete("single");
   const qs = params.toString();
-  return `/editor${qs ? `?${qs}` : ""}${hash}`;
+  const { payloadHash } = parseEmbedHash(hash);
+  return `/editor${qs ? `?${qs}` : ""}${payloadHash}`;
 }
 
 function postEmbedMessage(search: string, payload: Record<string, unknown>): void {
@@ -348,6 +410,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
   const codeChangedPostTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lastSentHeightRef = useRef<number | null>(null);
+  const embedTokenRef = useRef<string | null>(null);
+  const [runtimeEmbedToken, setRuntimeEmbedToken] = useState<string | null>(null);
 
   const zoomMode = payload?.zoomMode || initialSearchParams.get("zoomMode") || "ctrl-wheel";
 
@@ -579,6 +643,19 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           }
           break;
         }
+        case "SET_EMBED_TOKEN": {
+          const nextToken =
+            typeof msg.embedToken === "string"
+              ? msg.embedToken.trim()
+              : typeof msg.token === "string"
+                ? msg.token.trim()
+                : "";
+          if (nextToken) {
+            embedTokenRef.current = nextToken;
+            setRuntimeEmbedToken(nextToken);
+          }
+          break;
+        }
         default:
           break;
       }
@@ -602,6 +679,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
             "SET_PARAMETERS",
             "TRIGGER_SIMULATE",
             "REQUEST_EXPORT_SVG",
+            "SET_EMBED_TOKEN",
           ],
         },
         targetOrigin,
@@ -714,15 +792,21 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     setLoadError(null);
     const params = new URLSearchParams(location.search);
     let fromArtifact = params.get("fromArtifact");
-    const embedToken = params.get("embed_token");
+    const { payloadHash, embedToken: hashEmbedToken } = parseEmbedHash(location.hash);
+    const scrubbedLegacyToken = scrubLegacyQueryEmbedToken();
+    const legacyQueryToken = params.get("embed_token") || scrubbedLegacyToken;
+    const embedToken = hashEmbedToken || runtimeEmbedToken || legacyQueryToken || embedTokenRef.current;
+    if (embedToken) {
+      embedTokenRef.current = embedToken;
+    }
     const snippetId = params.get("modelscript");
     const sourceParam = params.get("source") ?? params.get("code");
     const langParam = params.get("lang") || params.get("dialect") || params.get("language");
     const titleParam = params.get("title");
 
     // Support #m=artifact-<id> emitted by oEmbed for social post embeds
-    if (!fromArtifact && location.hash) {
-      const artifactHashMatch = location.hash.match(/m=artifact-([a-zA-Z0-9_-]+)/);
+    if (!fromArtifact && payloadHash) {
+      const artifactHashMatch = payloadHash.match(/m=artifact-([a-zA-Z0-9_-]+)/);
       if (artifactHashMatch?.[1]) {
         fromArtifact = artifactHashMatch[1];
       }
@@ -767,8 +851,8 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     }
 
     // 1. Check URL hash (#m=...)
-    if (location.hash && location.hash.length > 1 && !location.hash.includes("m=artifact-")) {
-      const p = decompressEditorPayload(location.hash);
+    if (payloadHash && payloadHash.length > 1 && !payloadHash.includes("m=artifact-")) {
+      const p = decompressEditorPayload(payloadHash);
       if (p && p.code) {
         const detectedLang = p.lang || langParam || inferDialectFromFilename(p.title || titleParam) || "modelica";
         const resolvedTitle = p.title || titleParam;
@@ -784,7 +868,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
           const ideUrl = `/ide?fromArtifact=${encodeURIComponent(String(artId))}${anchorQuery}#memfs:artifact-${artId}`;
           setTargetInfo({ target: "ide", url: ideUrl });
         } else {
-          setTargetInfo({ target: "modelscript", url: buildSafeEditorLaunchUrl(location.search, location.hash) });
+          setTargetInfo({ target: "modelscript", url: buildSafeEditorLaunchUrl(location.search, payloadHash) });
         }
         postEmbedMessage(location.search, {
           type: "EMBED_LOADED",
@@ -962,7 +1046,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     }));
     setTargetInfo({
       target: "modelscript",
-      url: buildSafeEditorLaunchUrl(location.search, location.hash),
+      url: buildSafeEditorLaunchUrl(location.search, payloadHash),
     });
     postEmbedMessage(location.search, {
       type: "EMBED_LOADED",
@@ -974,7 +1058,7 @@ export const EmbedModelScriptEditorPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [location.hash, location.search, editorRetryCount]);
+  }, [location.hash, location.search, editorRetryCount, runtimeEmbedToken]);
 
   const isMac = typeof navigator !== "undefined" && navigator.platform.toUpperCase().indexOf("MAC") >= 0;
   const searchParams = new URLSearchParams(location.search);

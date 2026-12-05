@@ -5,9 +5,9 @@ description: "NASA/IAU Flexible Image Transport System HDU & WCS astrometry"
 
 # FITS 4.0 (`.fits`)
 
-**Package:** `@modelscript/fits` · **Maturity:** `Alpha` · **Extensions:** `.fits`
+**Package:** `@modelscript/fits` · **Maturity:** `Pre-Alpha` · **Extensions:** `.fits`
 
-NASA/IAU **Flexible Image Transport System (FITS 4.0)** language package for ModelScript (**Alpha** tier).
+NASA/IAU **Flexible Image Transport System (FITS 4.0)** language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

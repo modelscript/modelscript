@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/hec-ras",
   "version": "0.1.0",
+  "private": true,
   "description": "US Army Corps of Engineers HEC-RAS 1D/2D river hydraulics and open-channel simulation language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

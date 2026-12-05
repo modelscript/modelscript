@@ -5,9 +5,9 @@ description: "ORNL Bateman isotope depletion & KENO criticality geometry"
 
 # SCALE / KENO / ORIGEN (`.scale`)
 
-**Package:** `@modelscript/scale` · **Maturity:** `Alpha` · **Extensions:** `.scale`
+**Package:** `@modelscript/scale` · **Maturity:** `Pre-Alpha` · **Extensions:** `.scale`
 
-ModelScript **Alpha**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).
+ModelScript **Pre-Alpha**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).
 
 ## Capabilities
 

@@ -8,7 +8,7 @@
  * runs standalone structural comparison tests against captured `kicad-cli` payloads.
  */
 
-import { DEFAULT_DESIGN_RULES, generateManufacturingFiles, runDRC } from "@modelscript/cad/ecad";
+import { DEFAULT_DESIGN_RULES, generateManufacturingFiles, runDRC } from "@modelscript/eda/ecad";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

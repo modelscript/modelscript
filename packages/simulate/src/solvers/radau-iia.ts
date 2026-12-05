@@ -18,18 +18,11 @@
  * - Embedded error estimation with predictive PI step-size controller and automatic step rejection.
  */
 
-import {
-  bicgstab,
-  denseMatVec,
-  getDefaultWasmExports,
-  gmres,
-  invertDenseMatrix,
-  jacobiPreconditioner,
-  jfnkSolve,
-} from "@modelscript/runtime";
+import { getDefaultWasmExports, invertDenseMatrix } from "@modelscript/runtime";
 import { luFactorFlat, luSolveFlat, type LUFactorizationFlat } from "@modelscript/runtime/wasm_gaussian.js";
 import { WasmScratchPool, type WasmMemoryHost, type WasmScratchScope } from "@modelscript/solve";
 import type { CommonSolverResult, DAEProblem, ODEProblem, SolverStats } from "../core/problem-types.js";
+import { bicgstab, denseMatVec, gmres, jacobiPreconditioner, jfnkSolve } from "./krylov.js";
 
 interface Radau5WasmExports extends WasmMemoryHost {
   radau5_factor_decoupled?: (

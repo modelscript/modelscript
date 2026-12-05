@@ -9,7 +9,7 @@
  * and on `POST /api/v1/dev/reset`. Never runs in production deployments.
  */
 
-import { compileRelationalHypergraph } from "@modelscript/runtime";
+import { compileRelationalHypergraph } from "@modelscript/ml";
 import crypto from "node:crypto";
 import path from "node:path";
 import type { LibraryDatabase } from "../database.js";

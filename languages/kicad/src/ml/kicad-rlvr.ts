@@ -14,8 +14,8 @@ import {
   type Point2D,
   type RenderTrace,
   type RenderVia,
-} from "@modelscript/cad/ecad";
-import { Xoshiro256ss, type RlvrDiagnostic, type RlvrGateResult } from "@modelscript/runtime";
+} from "@modelscript/eda/ecad";
+import { Xoshiro256ss, type RlvrDiagnostic, type RlvrGateResult } from "@modelscript/ml";
 import { kicadBoardToPcbLayout } from "../cad-bridge.js";
 import { exportToKiCadPcb } from "../export.js";
 import { checkKiCadDiffPairSkew, lintKiCadBoard } from "../lints/index.js";

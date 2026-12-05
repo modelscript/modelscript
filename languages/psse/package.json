@@ -62,6 +62,7 @@
   "files": [
     "src-gen/**",
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "assets/**"
   ],
   "scripts": {
@@ -80,6 +81,8 @@
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/formal": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*"
   },

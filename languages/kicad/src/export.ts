@@ -8,7 +8,7 @@
  * Modelica, SPICE, IPC-2581, and `@modelscript/cad`.
  */
 
-import type { PCBLayout } from "@modelscript/cad/ecad";
+import type { PCBLayout } from "@modelscript/eda/ecad";
 import { canonicalLayerToKiCad } from "./cad-bridge.js";
 import type { KiCadLibPin, KiCadSchematic } from "./types.js";
 

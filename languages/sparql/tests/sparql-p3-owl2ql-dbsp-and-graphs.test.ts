@@ -7,7 +7,7 @@ import {
   WasmOntologyStore,
   type OWL2Axiom,
   type PagedWasmExports,
-} from "@modelscript/runtime";
+} from "@modelscript/ontology";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

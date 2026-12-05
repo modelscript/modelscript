@@ -341,8 +341,8 @@ export {
 } from "./gdt-overlay.js";
 
 // Self-Contained STEP Provenance, Cross-File Directives & Modelica Telemetry
-export * from "./ecad/engine/lvs-and-routing.js";
 export * from "./geometry-kernels.js";
+export { quatFromYaw, type Quat4 } from "./math/transform.js";
 export * from "./sdf-marching-cubes.js";
 export {
   basenamePosix,
@@ -375,8 +375,6 @@ export {
   type RobotSceneInput,
 } from "./urdf-scene-builder.js";
 
-// SimReady OpenUSD, Pure-TS PNG Rasterizer & EasyEDA Pro Importer
-export type { PCBLayout } from "./ecad/gerber.js";
-export * from "./ecad/importers/easyeda-pro.js";
+// SimReady OpenUSD & Pure-TS PNG Rasterizer
 export * from "./png-rasterizer.js";
 export * from "./usd-simready.js";

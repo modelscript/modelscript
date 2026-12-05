@@ -34,6 +34,7 @@
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dicom-rt": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/eda": "workspace:*",
     "@modelscript/editor": "workspace:*",
     "@modelscript/embed": "workspace:*",
     "@modelscript/epanet": "workspace:*",
@@ -143,6 +144,9 @@
           "^production"
         ]
       }
+    },
+    "namedInputs": {
+      "languageBuildDeps": []
     }
   }
 }

@@ -17,11 +17,10 @@
  */
 
 import type { Range } from "@modelscript/dsl/utils";
+import { DdeFlowpipeSolver, HjiLevelSetSolver } from "@modelscript/formal";
 import {
-  DdeFlowpipeSolver,
   type ExprNode,
   Hc4Contractor,
-  HjiLevelSetSolver,
   Interval,
   type NonlinearConstraint,
   UnifiedWorkspace,

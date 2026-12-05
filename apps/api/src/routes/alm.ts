@@ -14,7 +14,6 @@
 
 import {
   globalAlmConnectorRegistry,
-  normalizeRemoteDependency,
   pullRemotePackage,
   pushRemotePackage,
   type AlmLink,
@@ -22,8 +21,8 @@ import {
   type ArtifactEdit,
   type AuthContext,
   type LockfileRemoteState,
-  type RemoteDependencySpec,
-} from "@modelscript/runtime";
+} from "@modelscript/exchange";
+import { normalizeRemoteDependency, type RemoteDependencySpec } from "@modelscript/runtime";
 import { Router, json, type Request, type Response } from "express";
 import { requireAuth } from "../middleware/auth-middleware.js";
 import { safePublicFetch } from "../util/ssrf.js";

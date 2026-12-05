@@ -6,7 +6,7 @@
  * into inline VS Code / LSP `Diagnostic` objects.
  */
 
-import type { DomainLintDiagnostic } from "@modelscript/runtime";
+import type { DomainLintDiagnostic } from "@modelscript/formal";
 import { Diagnostic, DiagnosticSeverity, Range } from "vscode-languageserver";
 import { mapDiagnosticTags, normalizeRelatedInformation } from "./validation/diagnostic-enrichment.js";
 import { findFirstNonWsIndex, findNextWordMatchIndex, splitLinesPreserve } from "./validation/text-helpers.js";

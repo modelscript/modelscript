@@ -581,7 +581,7 @@ export class TapeoutIncrementalSession {
   }
 
   /** Returns the underlying Salsa `WasmQueryEngine` telemetry counters. */
-  public getEngineStats() {
+  public getEngineStats(): ReturnType<WasmQueryEngine["getStats"]> {
     return this.engine.getStats();
   }
 

@@ -19,7 +19,7 @@ import { createApp, getHttpRequestMetrics } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
 import { JobQueue } from "../src/jobs.js";
 import { JWT_SECRET, optionalAuth, requireAuth, setAuthDatabase } from "../src/middleware/auth-middleware.js";
-import { RedisRateLimitStore, shutdownRateLimiters } from "../src/middleware/rate-limiter.js";
+import { expensiveReadLimiter, RedisRateLimitStore, shutdownRateLimiters } from "../src/middleware/rate-limiter.js";
 import { createDatabaseAndBackupsRouter } from "../src/routes/admin/database-and-backups.js";
 import { almRouter } from "../src/routes/alm.js";
 import { createCredentialsAndSessionRouter } from "../src/routes/auth/credentials-and-session.js";
@@ -27,11 +27,14 @@ import { createOidcRouter } from "../src/routes/auth/oidc.js";
 import { caeRouter } from "../src/routes/cae.js";
 import { canvasRouter } from "../src/routes/canvas.js";
 import { attachCollabWebSocket } from "../src/routes/collab-ws.js";
+import { graphqlRouter } from "../src/routes/graphql.js";
+import { ogRouter } from "../src/routes/og.js";
 import { physicsRouter } from "../src/routes/physics.js";
 import { provisioningRouter } from "../src/routes/provisioning.js";
 import { pscadRouter } from "../src/routes/pscad.js";
 import { rfqRouter } from "../src/routes/rfq.js";
 import { simulateRouter } from "../src/routes/simulate.js";
+import { sparqlRouter } from "../src/routes/sparql.js";
 import { twinsRouter } from "../src/routes/twins.js";
 import { attachCanvasWebSocket, CanvasRoomManager } from "../src/services/canvas-collab-service.js";
 import { defaultOidcService } from "../src/services/oidc.js";
@@ -610,7 +613,7 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
     }
   });
 
-  await t.test("Workstream B: shutdownRateLimiters shuts down all 7 RedisRateLimitStore instances", () => {
+  await t.test("Workstream B: shutdownRateLimiters shuts down all 10 RedisRateLimitStore instances", () => {
     const origShutdown = RedisRateLimitStore.prototype.shutdown;
     const prefixes: string[] = [];
     RedisRateLimitStore.prototype.shutdown = function (this: RedisRateLimitStore): void {
@@ -619,14 +622,17 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
     };
     try {
       shutdownRateLimiters();
-      assert.equal(prefixes.length, 7);
+      assert.equal(prefixes.length, 10);
       assert.deepEqual(prefixes.slice().sort(), [
         "rl:ai:",
         "rl:api:",
         "rl:auth:",
         "rl:billing:",
+        "rl:expensive-read:",
         "rl:publish:",
         "rl:sim:",
+        "rl:social-engage:",
+        "rl:social-write:",
         "rl:waitlist:",
       ]);
     } finally {
@@ -967,4 +973,32 @@ test("Workstream 2 Security, Auth, Canvas, Workflow & Reliability Hardening", as
       assert.equal(appealsRes.status, 401);
     },
   );
+
+  await t.test("Wave 3 Track 3: expensiveReadLimiter is wired into GraphQL, SPARQL, and OG routers", async () => {
+    assert.equal(typeof expensiveReadLimiter, "function");
+    const limitedApp = express();
+    limitedApp.use(express.json());
+    limitedApp.use("/api/v1/og", ogRouter(db));
+    limitedApp.use("/api/v1/libraries", graphqlRouter(db));
+    limitedApp.use("/api/v1/libraries/sparql", sparqlRouter(db));
+
+    const ogRes = await request(limitedApp).get("/api/v1/og/brand");
+    assert.equal(ogRes.status, 200);
+    assert.equal(ogRes.headers["ratelimit-limit"], "100000");
+    assert.match(String(ogRes.headers["ratelimit-policy"]), /100000;w=60/);
+
+    const gqlRes = await request(limitedApp)
+      .post("/api/v1/libraries/NonExistentPkg/1.0.0/graphql")
+      .send({ query: "{ classes { className } }" });
+    assert.equal(gqlRes.status, 200);
+    assert.equal(gqlRes.headers["ratelimit-limit"], "100000");
+    assert.match(String(gqlRes.headers["ratelimit-policy"]), /100000;w=60/);
+
+    const sparqlRes = await request(limitedApp).get(
+      "/api/v1/libraries/sparql?library=NonExistentPkg&version=1.0.0&query=SELECT+*+WHERE+%7B+%3Fs+%3Fp+%3Fo+%7D",
+    );
+    assert.equal(sparqlRes.status, 200);
+    assert.equal(sparqlRes.headers["ratelimit-limit"], "100000");
+    assert.match(String(sparqlRes.headers["ratelimit-policy"]), /100000;w=60/);
+  });
 });

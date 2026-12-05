@@ -14,7 +14,7 @@ import type { MappedGateNetlist } from "../src/synth/synthesize.js";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
 async function createBundledSky130PdkProvider(): Promise<MemoryPdkProvider> {
-  const entry = resolve(HERE, "../../pdk-sky130/dist/src/index.js");
+  const entry = resolve(HERE, "../../pdk/dist/src/sky130.js");
   const mod = (await import(pathToFileURL(entry).href)) as {
     createBundledSky130PdkProvider: () => MemoryPdkProvider;
   };

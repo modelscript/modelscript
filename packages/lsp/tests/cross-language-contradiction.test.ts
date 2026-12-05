@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { LanguageWorkspaceIndex, UnifiedWorkspace, type OWL2Axiom } from "@modelscript/runtime";
+import { type OWL2Axiom } from "@modelscript/ontology";
+import { LanguageWorkspaceIndex, UnifiedWorkspace } from "@modelscript/runtime";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { ValidationService } from "../src/services/validation-service.js";
@@ -240,9 +241,7 @@ describe("Cross-Language Incremental Verification (Modelica + OWL2)", () => {
     validationService.reasonerDiagnosticsByUri.set(docUri, [{ message: "contradiction" } as any]);
 
     const spiceKey = `spice:${docUri}`;
-    unifiedWs.owl2Store.setAxioms(spiceKey, [
-      { type: "ClassDeclaration", iri: "spice:Resistor", sourceLang: "spice" },
-    ]);
+    unifiedWs.owl2Store.setAxioms(spiceKey, [{ type: "ClassDeclaration", iri: "spice:Resistor", sourceLang: "spice" }]);
     assert.ok(unifiedWs.owl2Store.axioms.some((a) => (a as any).iri === "spice:Resistor"));
 
     // Call disposeDocument

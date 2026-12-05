@@ -21,7 +21,7 @@ import {
   type SymbolPin,
   type SymbolPinElectricalType,
   type SymbolState,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 export interface FootprintEditorModalProps {

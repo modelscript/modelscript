@@ -5,9 +5,9 @@ description: "RAND process/entity/resource discrete-event simulation"
 
 # SIMSCRIPT II.5 (`.sim`)
 
-**Package:** `@modelscript/simscript` · **Maturity:** `Alpha` · **Extensions:** `.sim`
+**Package:** `@modelscript/simscript` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sim`
 
-ModelScript Alpha-tier language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
+ModelScript Pre-Alpha language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
 
 ## Features
 

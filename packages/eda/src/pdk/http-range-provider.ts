@@ -27,7 +27,7 @@ export class MemoryPdkCache implements PdkChunkCache {
   private readonly entries = new Map<string, Uint8Array>();
   private totalBytes = 0;
 
-  constructor(private readonly maxBytes = 128 * 1024 * 1024) {}
+  constructor(private readonly maxBytes: number = 128 * 1024 * 1024) {}
 
   public async get(key: string): Promise<Uint8Array | undefined> {
     const val = this.entries.get(key);
@@ -112,7 +112,7 @@ export class FsPdkCache implements PdkChunkCache {
 
   constructor(
     cacheDir?: string,
-    private readonly maxBytes = 2 * 1024 * 1024 * 1024,
+    private readonly maxBytes: number = 2 * 1024 * 1024 * 1024,
   ) {
     const fs = getBuiltin<BuiltinFsLike>("node:fs");
     const path = getBuiltin<BuiltinPathLike>("node:path");
@@ -209,7 +209,7 @@ export class OpfsPdkCache implements PdkChunkCache {
   private readonly memFallback = new MemoryPdkCache();
   private readonly dirName = "modelscript-pdk-cache";
 
-  constructor(private readonly maxBytes = 1024 * 1024 * 1024) {}
+  constructor(private readonly maxBytes: number = 1024 * 1024 * 1024) {}
 
   private async getCacheDir(): Promise<OpfsDirHandleLike | null> {
     const nav = (

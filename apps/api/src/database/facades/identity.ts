@@ -515,12 +515,12 @@ export abstract class LibraryDatabaseIdentityFacade extends LibraryDatabaseCore 
     return this.userLifecycle.isFollowing(followerId, followingId);
   }
 
-  getUserFollowers(userId: number, currentUserId?: number): UserRow[] {
-    return this.userLifecycle.getUserFollowers(userId, currentUserId);
+  getUserFollowers(userId: number, currentUserId?: number, limit: number = 20, offset: number = 0): UserRow[] {
+    return this.userLifecycle.getUserFollowers(userId, currentUserId, limit, offset);
   }
 
-  getUserFollowing(userId: number, currentUserId?: number): UserRow[] {
-    return this.userLifecycle.getUserFollowing(userId, currentUserId);
+  getUserFollowing(userId: number, currentUserId?: number, limit: number = 20, offset: number = 0): UserRow[] {
+    return this.userLifecycle.getUserFollowing(userId, currentUserId, limit, offset);
   }
 
   getBlockedUsersDetailed(userId: number): {

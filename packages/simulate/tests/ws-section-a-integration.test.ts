@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { extractPolynomialSystemFromArena, SosBarrierSynthesizer } from "@modelscript/formal";
 import {
   BinOp,
   DAEBuilder,
   diagnoseInitializationSystem,
   EqKind,
-  extractPolynomialSystemFromArena,
   initBltWasm,
-  SosBarrierSynthesizer,
   Variability,
   VarType,
 } from "@modelscript/runtime";

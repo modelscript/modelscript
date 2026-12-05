@@ -8,6 +8,8 @@ import { createRequire } from "node:module";
 
 import { SqliteRdfSourceCache } from "../database-rdf.js";
 import type { LibraryDatabase } from "../database.js";
+import { canUserAccessPackage, optionalAuth } from "../middleware/auth-middleware.js";
+import { expensiveReadLimiter } from "../middleware/rate-limiter.js";
 
 const require = createRequire(import.meta.url);
 
@@ -79,8 +81,11 @@ export function sparqlRouter(database: LibraryDatabase): Router {
         next("route");
         return;
       }
+      req.database = req.database ?? database;
       next();
     },
+    optionalAuth,
+    expensiveReadLimiter,
     urlencodedParser,
     async (req: Request, res: Response): Promise<void> => {
       const scope = req.params["scope"];
@@ -100,6 +105,11 @@ export function sparqlRouter(database: LibraryDatabase): Router {
           error:
             "Package name and version are required (provide /:name/:version/sparql, /:scope/:name/:version/sparql, or ?library=<name>&version=<version>)",
         });
+        return;
+      }
+
+      if (!canUserAccessPackage(database, name, req.user, version)) {
+        res.status(404).json({ error: `Package "${name}@${version}" not found` });
         return;
       }
 

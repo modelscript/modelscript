@@ -20,7 +20,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lowerSwmmToDae } from "../dae/swmm-to-dae.js";
 import { lintSwmm, type SwmmDiagnostic } from "../lints/index.js";
 import { parseSwmm } from "../parser/swmm-parser.js";

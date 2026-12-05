@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { ArraySegmentState } from "@modelscript/formal";
 import { tokenizeFortran } from "@modelscript/fortran";
-import { ArraySegmentState, NumericalInterval } from "@modelscript/runtime";
+import { NumericalInterval } from "@modelscript/runtime";
 import type { PscadDiagnostic } from "../types.js";
 
 export interface UdmCfgAnalysisResult {

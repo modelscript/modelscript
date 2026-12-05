@@ -22,17 +22,27 @@ export interface TimelineMedia {
   logoLight?: string | null;
 }
 
+export interface InfoTile {
+  title: string;
+  subtitle: string;
+}
+
 export interface V1Clip {
   id: string;
-  kind: "intro-card" | "video" | "explainer-card" | "outro-card";
+  kind: "intro-card" | "video" | "explainer-card" | "broll" | "outro-card";
   timelineStartFrame: number;
   timelineEndFrame: number;
   src?: string;
   sourceInFrame?: number;
   sourceOutFrame?: number;
   playbackRate?: number;
+  kicker?: string;
   headline?: string;
   subheadline?: string;
+  bgVideoSrc?: string;
+  bullets?: string[];
+  catalogGrid?: boolean;
+  infoTiles?: InfoTile[];
   cta?: string;
   theme?: "light" | "dark" | string;
   template?: "zonotope" | "digital-thread" | "ai-mcp" | string;
@@ -47,6 +57,10 @@ export interface V2CalloutClip {
   title: string;
   subtitle: string;
   position: string;
+  kicker?: string;
+  bullets?: string[];
+  bgVideoSrc?: string;
+  catalogGrid?: boolean;
 }
 
 export interface V3CaptionClip {

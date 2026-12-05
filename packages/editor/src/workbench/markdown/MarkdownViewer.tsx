@@ -33,15 +33,18 @@ function isDirectiveNode(node: object): node is DirectiveNode {
   );
 }
 
+const ALLOWED_DIRECTIVES = new Set(["diagram", "requirements", "var"]);
+
 // Convert remark-directive and var nodes to HAST elements that react-markdown can map to React components
 function remarkDirectiveToHast() {
   return (tree: Parameters<typeof visit>[0]) => {
     visit(tree, (rawNode) => {
       if (isDirectiveNode(rawNode)) {
-        const data = rawNode.data || (rawNode.data = {});
-        if (rawNode.name !== undefined) {
-          data.hName = rawNode.name;
+        if (!rawNode.name || !ALLOWED_DIRECTIVES.has(rawNode.name)) {
+          return;
         }
+        const data = rawNode.data || (rawNode.data = {});
+        data.hName = rawNode.name;
         data.hProperties = rawNode.attributes || {};
       }
     });

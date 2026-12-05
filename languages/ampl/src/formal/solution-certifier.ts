@@ -14,6 +14,7 @@
  *      `OptimizationDispatchEnvelope` for cross-language co-verification.
  */
 
+import { type DispatchActiveLimit, type OptimizationDispatchEnvelope } from "@modelscript/formal";
 import {
   Hc4Contractor,
   Interval,
@@ -34,8 +35,6 @@ import {
   propagatePBox,
   subDown,
   subUp,
-  type DispatchActiveLimit,
-  type OptimizationDispatchEnvelope,
 } from "@modelscript/runtime";
 import { AmplErrorCode, type DiagnosticItem } from "../errors.js";
 import { SetEvaluator } from "../instantiator/set-evaluator.js";

@@ -8,8 +8,9 @@
  */
 
 import type { CSTNode } from "@modelscript/dsl";
+import { TableauReasoner } from "@modelscript/ontology";
 import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
-import { globalLibraryRegistry, TableauReasoner } from "@modelscript/runtime";
+import { globalLibraryRegistry } from "@modelscript/runtime";
 import {
   collapseWhitespace,
   collectCstLeaves,

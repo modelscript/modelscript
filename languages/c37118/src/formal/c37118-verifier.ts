@@ -5,7 +5,7 @@
  * and KnownBitsValue 16-bit integer phasor/analog range verifier with SI unit extraction.
  */
 
-import { KnownBitsValue } from "@modelscript/runtime";
+import { KnownBitsValue } from "@modelscript/formal";
 
 export type C37118FormalDiagnosticCode =
   "C37118_RATE_INVALID" | "C37118_FRAME_OVERFLOW" | "C37118_PHASOR_RANGE_OVERFLOW";

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { ApiPaths } from "../generated/api-types.js";
-import { getApiUrl, getToken } from "./auth.js";
+import { getApiUrl, getToken, validateRegistryUrl } from "./auth.js";
 
 export class ApiError extends Error {
   public readonly status: number;
@@ -18,7 +18,7 @@ export class ApiError extends Error {
 }
 
 export function normalizeApiUrl(url?: string): string {
-  return (url || getApiUrl()).replace(/\/+$/, "");
+  return validateRegistryUrl(url || getApiUrl());
 }
 
 export interface ApiHeaderOptions {

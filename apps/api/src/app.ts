@@ -1193,44 +1193,49 @@ export function createApp(options?: AppOptions): express.Express {
 
   // AI Bot Markdown Mirrors & llms.txt (/posts/:id.md, /package/:name.md, /package/:name/classes/:className.md, /packages/llms.txt)
   app.use("/", markdownMirrorRouter(database));
-  app.get("/static/embed.js", communitySocialFeatureGuard, (req, res) => {
-    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-
-    let origin = "";
+  const resolveEmbedOriginFromRequest = (req: express.Request): string => {
     const configuredPublicUrl = process.env["PUBLIC_URL"]?.trim();
     if (configuredPublicUrl) {
       try {
         const parsed = new URL(configuredPublicUrl);
         if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-          origin = parsed.origin;
+          return parsed.origin;
         }
       } catch {
         // Ignore malformed PUBLIC_URL
       }
     }
-    if (!origin) {
-      const remoteAddr = req.socket?.remoteAddress || "";
-      const trustedProxy = isIpTrustedProxy(remoteAddr);
-      const rawProto = trustedProxy ? req.headers["x-forwarded-proto"] || req.protocol : req.protocol;
-      const rawHost = trustedProxy ? req.headers["x-forwarded-host"] || req.headers.host : req.headers.host;
-      const proto = String(rawProto || "http")
-        .split(",")[0]!
-        .trim()
-        .toLowerCase();
-      const safeProto = proto === "https" ? "https" : "http";
-      const hostCandidate = String(rawHost || "localhost:3001")
-        .split(",")[0]!
-        .trim();
-      const safeHost = /^[a-zA-Z0-9._:-]+$/.test(hostCandidate) ? hostCandidate : "localhost:3001";
-      origin = `${safeProto}://${safeHost}`;
-    }
+    const remoteAddr = req.socket?.remoteAddress || "";
+    const trustedProxy = isIpTrustedProxy(remoteAddr);
+    const rawProto = trustedProxy ? req.headers["x-forwarded-proto"] || req.protocol : req.protocol;
+    const rawHost = trustedProxy ? req.headers["x-forwarded-host"] || req.headers.host : req.headers.host;
+    const proto = String(rawProto || "http")
+      .split(",")[0]!
+      .trim()
+      .toLowerCase();
+    const safeProto = proto === "https" ? "https" : "http";
+    const hostCandidate = String(rawHost || "localhost:3001")
+      .split(",")[0]!
+      .trim();
+    const safeHost = /^[a-zA-Z0-9._:-]+$/.test(hostCandidate) ? hostCandidate : "localhost:3001";
+    return `${safeProto}://${safeHost}`;
+  };
 
+  const serveEmbedBundle = (
+    req: express.Request,
+    res: express.Response,
+    options: { format: "esm" | "iife"; immutable: boolean },
+  ): void => {
+    res.setHeader("Content-Type", "application/javascript; charset=utf-8");
+    res.setHeader("Cache-Control", options.immutable ? "public, max-age=31536000, immutable" : "public, max-age=3600");
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+
+    const origin = resolveEmbedOriginFromRequest(req);
+    const fileName = options.format === "iife" ? "modelscript-embed.iife.js" : "modelscript-embed.browser.js";
     const bundleCandidates = [
-      path.resolve(API_ROOT, "../../packages/embed/dist/modelscript-embed.browser.js"),
-      path.resolve(API_ROOT, "node_modules/@modelscript/embed/dist/modelscript-embed.browser.js"),
+      path.resolve(API_ROOT, `../../packages/embed/dist/${fileName}`),
+      path.resolve(API_ROOT, `node_modules/@modelscript/embed/dist/${fileName}`),
     ];
     for (const candidate of bundleCandidates) {
       try {
@@ -1248,6 +1253,30 @@ export function createApp(options?: AppOptions): express.Express {
     }
 
     res.send(renderStandaloneEmbedBundle(origin));
+  };
+
+  const isValidEmbedBundleVersion = (rawVersion: unknown): boolean =>
+    typeof rawVersion === "string" && /^[0-9]+(?:\.[0-9]+){0,2}(?:-[0-9A-Za-z.-]+)?$/.test(rawVersion);
+
+  app.get("/static/embed.js", communitySocialFeatureGuard, (req, res) => {
+    serveEmbedBundle(req, res, { format: "esm", immutable: false });
+  });
+  app.get("/static/embed.iife.js", communitySocialFeatureGuard, (req, res) => {
+    serveEmbedBundle(req, res, { format: "iife", immutable: false });
+  });
+  app.get("/static/embed@:version.iife.js", communitySocialFeatureGuard, (req, res) => {
+    if (!isValidEmbedBundleVersion(req.params["version"])) {
+      res.status(404).send("Invalid embed bundle version");
+      return;
+    }
+    serveEmbedBundle(req, res, { format: "iife", immutable: true });
+  });
+  app.get("/static/embed@:version.js", communitySocialFeatureGuard, (req, res) => {
+    if (!isValidEmbedBundleVersion(req.params["version"])) {
+      res.status(404).send("Invalid embed bundle version");
+      return;
+    }
+    serveEmbedBundle(req, res, { format: "esm", immutable: true });
   });
   app.get("/static/solutions/:slug/index.html", communitySocialFeatureGuard, (req, res) => {
     const slug = String(req.params["slug"] || "simulink-linter");

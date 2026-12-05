@@ -18,7 +18,7 @@ import {
   type RlvrDiagnostic,
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lowerSpiceToDae } from "../dae/dae-lower.js";
 import { lintSpiceCircuit } from "../lints/index.js";
 import { parseSpice } from "../parser/spice-parser.js";

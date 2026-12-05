@@ -3,18 +3,20 @@
 import {
   globalAlmConnectorRegistry,
   inspectRemoteDrift,
+  pullRemotePackage,
+  pushRemotePackage,
+  type AlmArtifact,
+  type AlmLink,
+  type AlmVerificationRun,
+  type ResolvedRemoteSpec,
+} from "@modelscript/exchange";
+import {
   isRemoteDependency,
   MANIFEST_FILENAME,
   normalizeRemoteDependency,
   PACKAGES_DIR,
   parseModelScriptYaml,
-  pullRemotePackage,
-  pushRemotePackage,
   resolveRemoteTemplates,
-  type AlmArtifact,
-  type AlmLink,
-  type AlmVerificationRun,
-  type ResolvedRemoteSpec,
 } from "@modelscript/runtime";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -90,7 +92,7 @@ export async function publishVerificationToRemotes(
   targetDep: string,
   runs: AlmVerificationRun[],
 ): Promise<void> {
-  const { loadWorkspaceConnectors } = await import("@modelscript/runtime");
+  const { loadWorkspaceConnectors } = await import("@modelscript/exchange");
   await loadWorkspaceConnectors(cwd);
   const filterName = targetDep === "all" ? undefined : targetDep;
   const specs = loadRemoteSpecs(cwd, filterName);
@@ -301,7 +303,7 @@ const SyncPushCommand: CommandModule<{}, SyncPushArgs> = {
   },
   handler: async (args) => {
     const cwd = process.cwd();
-    const { loadWorkspaceConnectors, extractDirtyArtifactEdits } = await import("@modelscript/runtime");
+    const { loadWorkspaceConnectors, extractDirtyArtifactEdits } = await import("@modelscript/exchange");
     await loadWorkspaceConnectors(cwd);
 
     const specs = loadRemoteSpecs(cwd, args.name);

@@ -10,7 +10,7 @@ import type {
   ZonotopePendingOverride,
   ZonotopeWorkbenchState,
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
-import type { PcbSolderMaskColor } from "@modelscript/cad/ecad";
+import type { PcbSolderMaskColor } from "@modelscript/eda/ecad";
 import type { EnsembleResult } from "@modelscript/simulate";
 import type { editor } from "monaco-editor";
 import React, { Suspense } from "react";

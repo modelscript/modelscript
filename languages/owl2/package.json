@@ -42,7 +42,7 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./dist/parser.wasm": "./dist/parser.tables.bin",
     "./ui": {
       "types": "./dist/src/ui/Owl2Panel.d.ts",
       "default": "./dist/src/ui/Owl2Panel.js"
@@ -50,7 +50,8 @@
   },
   "files": [
     "src-gen/**",
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",
@@ -64,6 +65,8 @@
   "dependencies": {
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
+    "@modelscript/ontology": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/sparql": "workspace:*",
     "vscode-languageserver": "^9.0.1"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { Request, Response, Router } from "express";
+import type { NextFunction, Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import multer from "multer";
 import crypto from "node:crypto";
@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import semver from "semver";
+import yauzl from "yauzl";
 
 import type { LibraryDatabase } from "../database.js";
 import type { JobQueue } from "../jobs.js";
@@ -57,6 +58,130 @@ function getSafeUploadPath(filePath: string | undefined): string | null {
 function isValidPackageName(name: string): boolean {
   if (name.includes("..")) return false;
   return /^(@[a-zA-Z0-9_.-]+\/)?[a-zA-Z0-9_.-]+$/.test(name);
+}
+
+const STREAM_MAX_ENTRIES = 50_000;
+const STREAM_MAX_SINGLE_FILE_BYTES = 50 * 1024 * 1024;
+const STREAM_MAX_TOTAL_UNCOMPRESSED_BYTES = 250 * 1024 * 1024;
+const STREAM_MAX_COMPRESSION_RATIO = 100;
+
+/**
+ * Streams and decompresses every non-directory entry in a zip buffer to verify
+ * actual uncompressed sizes and compression ratios before committing a release.
+ * Prevents spoofed-header zip bombs from bypassing header-only checks.
+ */
+async function validateZipDecompressionLimits(buffer: Buffer): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err: Error, zipfile?: yauzl.ZipFile) => {
+      if (settled) return;
+      settled = true;
+      try {
+        zipfile?.close();
+      } catch {
+        // Ignore close errors
+      }
+      reject(err);
+    };
+
+    yauzl.fromBuffer(buffer, { lazyEntries: true }, (err, zipfile) => {
+      if (err || !zipfile) {
+        fail(err ?? new Error("Failed to open zip archive for decompression validation"));
+        return;
+      }
+
+      let entryCount = 0;
+      let totalActualBytes = 0;
+
+      zipfile.readEntry();
+
+      zipfile.on("entry", (entry: yauzl.Entry) => {
+        if (settled) return;
+        entryCount += 1;
+        if (entryCount > STREAM_MAX_ENTRIES) {
+          fail(new Error(`Zip archive exceeds maximum entry count (${STREAM_MAX_ENTRIES})`), zipfile);
+          return;
+        }
+
+        if (entry.uncompressedSize > STREAM_MAX_SINGLE_FILE_BYTES) {
+          fail(new Error(`Zip entry "${entry.fileName}" exceeds maximum single-file size`), zipfile);
+          return;
+        }
+
+        if (entry.fileName.endsWith("/")) {
+          zipfile.readEntry();
+          return;
+        }
+
+        zipfile.openReadStream(entry, (readErr, readStream) => {
+          if (readErr || !readStream) {
+            fail(readErr ?? new Error(`Failed to stream zip entry "${entry.fileName}"`), zipfile);
+            return;
+          }
+
+          let entryActualBytes = 0;
+          readStream.on("data", (chunk: Buffer) => {
+            if (settled) return;
+            entryActualBytes += chunk.length;
+            totalActualBytes += chunk.length;
+
+            if (entryActualBytes > STREAM_MAX_SINGLE_FILE_BYTES) {
+              const sizeErr = new Error(`Zip entry "${entry.fileName}" exceeds maximum single-file size`);
+              readStream.destroy(sizeErr);
+              fail(sizeErr, zipfile);
+              return;
+            }
+            if (totalActualBytes > STREAM_MAX_TOTAL_UNCOMPRESSED_BYTES) {
+              const totalErr = new Error(
+                `Zip archive exceeds maximum total uncompressed size (${STREAM_MAX_TOTAL_UNCOMPRESSED_BYTES / 1024 / 1024} MB)`,
+              );
+              readStream.destroy(totalErr);
+              fail(totalErr, zipfile);
+              return;
+            }
+            if (
+              entryActualBytes > 0 &&
+              (entry.compressedSize === 0 || entryActualBytes / entry.compressedSize > STREAM_MAX_COMPRESSION_RATIO)
+            ) {
+              const ratioErr = new Error(
+                `Zip entry "${entry.fileName}" exceeds maximum compression ratio (${STREAM_MAX_COMPRESSION_RATIO}x)`,
+              );
+              readStream.destroy(ratioErr);
+              fail(ratioErr, zipfile);
+              return;
+            }
+          });
+
+          readStream.on("end", () => {
+            if (!settled) {
+              zipfile.readEntry();
+            }
+          });
+
+          readStream.on("error", (streamErr) => {
+            fail(streamErr instanceof Error ? streamErr : new Error(String(streamErr)), zipfile);
+          });
+        });
+      });
+
+      zipfile.on("end", () => {
+        if (settled) return;
+        if (
+          totalActualBytes > 10 * 1024 * 1024 &&
+          totalActualBytes / (buffer.length || 1) > STREAM_MAX_COMPRESSION_RATIO
+        ) {
+          fail(new Error("Abnormal compression ratio detected during zip decompression (potential Zip Bomb)"), zipfile);
+          return;
+        }
+        settled = true;
+        resolve();
+      });
+
+      zipfile.on("error", (zipErr) => {
+        fail(zipErr instanceof Error ? zipErr : new Error(String(zipErr)), zipfile);
+      });
+    });
+  });
 }
 
 function resolvePackageParams(req: Request): { name: string; version: string; baseName: string } {
@@ -220,37 +345,12 @@ export function publishRouter(
   };
 
   /**
-   * POST /api/v1/libraries/:name/:version
-   * POST /api/v1/libraries/:scope/:name/:version
-   *
-   * Upload a versioned Modelica library as a zip file.
-   * The library name and version are validated against the zip's root package.mo.
-   * Requires authentication (API token or Keyless OIDC CI/CD ID token).
+   * Pre-upload validation, immutability, token scope, and RBAC checks executed BEFORE
+   * multer buffers up to 100 MB of multipart upload data.
    */
-  router.post(
-    ["/:name/:version", "/:scope/:name/:version"],
-    publishRateLimiter,
-    authenticatePublishRequest,
-    enforceExportCompliance(() => database),
-    upload.single("file"),
-    async (req: Request, res: Response): Promise<void> => {
-      // Guarantee uploaded temp file cleanup even on early 400/403/409 validation returns
-      const uploadedTempPath = getSafeUploadPath(req.file?.path);
-      const cleanupUploadedTemp = () => {
-        if (uploadedTempPath && fs.existsSync(uploadedTempPath)) {
-          try {
-            fs.unlinkSync(uploadedTempPath);
-          } catch {
-            // Best-effort cleanup of temporary upload archive
-          }
-        }
-      };
-      if (uploadedTempPath) {
-        res.once("finish", cleanupUploadedTemp);
-        res.once("close", cleanupUploadedTemp);
-      }
-
-      const { name, version, baseName } = resolvePackageParams(req);
+  const precheckPublishRequest = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const { name, version } = resolvePackageParams(req);
 
       // 1. Validate parameters
       if (typeof name !== "string" || typeof version !== "string" || !isValidPackageName(name)) {
@@ -265,8 +365,15 @@ export function publishRouter(
         return;
       }
 
-      // 1.1 Strict Package Immutability Check: Fast-fail early if version already exists
-      if (storage.exists(name, version) || database.getLibraryRelease(name, version)) {
+      // 1.1 Strict Package Immutability & Unpublish Tombstone Check: Fast-fail early
+      if (database.isVersionUnpublished(name, version)) {
+        res.status(409).json({
+          error: `Package version '${name}@${version}' was previously unpublished and cannot be re-published (M4009).`,
+        });
+        return;
+      }
+
+      if ((await storage.existsAsync(name, version)) || database.getLibraryRelease(name, version)) {
         res.status(409).json({
           error: `Package version '${name}@${version}' already exists and is immutable (M4009). Published package versions cannot be modified or re-published.`,
         });
@@ -355,6 +462,47 @@ export function publishRouter(
         }
       }
 
+      next();
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  /**
+   * POST /api/v1/libraries/:name/:version
+   * POST /api/v1/libraries/:scope/:name/:version
+   *
+   * Upload a versioned Modelica library as a zip file.
+   * The library name and version are validated against the zip's root package.mo.
+   * Requires authentication (API token or Keyless OIDC CI/CD ID token).
+   */
+  router.post(
+    ["/:name/:version", "/:scope/:name/:version"],
+    publishRateLimiter,
+    authenticatePublishRequest,
+    enforceExportCompliance(() => database),
+    precheckPublishRequest,
+    upload.single("file"),
+    async (req: Request, res: Response): Promise<void> => {
+      // Guarantee uploaded temp file cleanup even on early 400/403/409 validation returns
+      const uploadedTempPath = getSafeUploadPath(req.file?.path);
+      const cleanupUploadedTemp = () => {
+        if (uploadedTempPath && fs.existsSync(uploadedTempPath)) {
+          try {
+            fs.unlinkSync(uploadedTempPath);
+          } catch {
+            // Best-effort cleanup of temporary upload archive
+          }
+        }
+      };
+      if (uploadedTempPath) {
+        res.once("finish", cleanupUploadedTemp);
+        res.once("close", cleanupUploadedTemp);
+      }
+
+      const { name, version, baseName } = resolvePackageParams(req);
+      const oidcAttestation = (req as Request & { oidcAttestation?: OidcAttestation }).oidcAttestation;
+
       // 2. Validate file upload
       if (!req.file) {
         res.status(400).json({ error: "A zip file must be uploaded as the 'file' field" });
@@ -386,6 +534,9 @@ export function publishRouter(
           });
           return;
         }
+
+        // 2.6 Full streaming zip decompression/size validation (catches spoofed headers before storing)
+        await validateZipDecompressionLimits(fileBuffer);
 
         // Compute cryptographic SHA-256 CAS content hash
         const actualSha256 = crypto.createHash("sha256").update(fileBuffer).digest("hex");
@@ -480,22 +631,33 @@ export function publishRouter(
           return;
         }
 
-        // 7. Store the library
+        if (database.isVersionUnpublished(name, version)) {
+          res.status(409).json({
+            error: `Package version '${name}@${version}' was previously unpublished and cannot be re-published (M4009).`,
+          });
+          return;
+        }
+
+        // 7. Store the library atomically and record verified release
         const filePath = await storage.store(name, version, fileBuffer);
 
-        // Record verified release with content hash, optional signature, and OIDC provenance
-        database.saveLibraryRelease({
-          libraryName: name,
-          libraryVersion: version,
-          contentHash: actualContentHash,
-          signature: signature ?? null,
-          publishedBy: req.user?.id ?? null,
-          oidcIssuer: oidcAttestation?.issuer ?? null,
-          oidcSubject: oidcAttestation?.subject ?? null,
-          oidcRepository: oidcAttestation?.repository ?? null,
-          oidcWorkflowRef: oidcAttestation?.workflowRef ?? oidcAttestation?.workflow ?? null,
-          oidcRunId: oidcAttestation?.runId ?? null,
-        });
+        try {
+          database.saveLibraryRelease({
+            libraryName: name,
+            libraryVersion: version,
+            contentHash: actualContentHash,
+            signature: signature ?? null,
+            publishedBy: req.user?.id ?? null,
+            oidcIssuer: oidcAttestation?.issuer ?? null,
+            oidcSubject: oidcAttestation?.subject ?? null,
+            oidcRepository: oidcAttestation?.repository ?? null,
+            oidcWorkflowRef: oidcAttestation?.workflowRef ?? oidcAttestation?.workflow ?? null,
+            oidcRunId: oidcAttestation?.runId ?? null,
+          });
+        } catch (releaseErr) {
+          await storage.deleteAsync(name, version).catch(() => {});
+          throw releaseErr;
+        }
 
         // Assign dist-tag (default "latest", or custom tag such as "beta")
         const { id: packageId } = database.getOrCreatePackage(name);
@@ -559,12 +721,13 @@ export function publishRouter(
         let versionId = database.getPackageVersion(packageId, version)?.id;
         if (!versionId) {
           const shasum = crypto.createHash("sha1").update(fileBuffer).digest("hex");
+          const tarballIntegrity = `sha512-${crypto.createHash("sha512").update(fileBuffer).digest("base64")}`;
           versionId = database.storePackageVersion(
             packageId,
             version,
             filePath,
             shasum,
-            null,
+            tarballIntegrity,
             fileBuffer.length,
             initialManifestStr,
             null,
@@ -734,11 +897,11 @@ export function publishRouter(
         },
       },
     },
-    ({ req, res, send }) => {
+    async ({ req, res, send }) => {
       const { name, version } = resolvePackageParams(req);
 
-      if (typeof name !== "string" || typeof version !== "string") {
-        res.status(400).json({ error: "Library name and version must be strings" });
+      if (typeof name !== "string" || typeof version !== "string" || !isValidPackageName(name)) {
+        res.status(400).json({ error: "Invalid library name or version format" });
         return;
       }
 
@@ -774,7 +937,7 @@ export function publishRouter(
       }
 
       // Check if the library version exists
-      if (!storage.exists(name, version)) {
+      if (!(await storage.existsAsync(name, version))) {
         res.status(404).json({ error: `Library ${name}@${version} not found` });
         return;
       }
@@ -803,11 +966,12 @@ export function publishRouter(
         }
       }
 
-      // Remove from database
+      // Remove from database and record unpublish tombstone
       database.deleteLibrary(name, version);
+      database.recordUnpublishedVersion(name, version, req.user?.id ?? null);
 
       // Remove from storage (zip, SVGs, extracted files)
-      storage.delete(name, version);
+      await storage.deleteAsync(name, version);
 
       database.logAudit({
         actorId: req.user?.id ?? null,

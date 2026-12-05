@@ -3,7 +3,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api, { getTotalAdminBadgeCount, type AdminOverviewCounts } from "./api";
 import { setAdminSudoToken } from "./api/client";
-import { groupNotifications } from "./pages/notifications/types";
 import { isModelScriptOrgHost } from "./util/host-mode";
 import { clearOfflineCache } from "./util/offline-storage";
 
@@ -207,7 +206,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const refreshUnreadCount = useCallback(() => {
     if (!token && !user) return;
     api
-      .get("/social/notifications", { withCredentials: true })
+      .get("/social/notifications/unread-count", { withCredentials: true })
       .then((res) => {
         if (typeof window !== "undefined" && window.location?.pathname === "/notifications") {
           setUnreadCount(0);
@@ -215,8 +214,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
         if (typeof res.data?.unreadCount === "number") {
           setUnreadCount(res.data.unreadCount);
-        } else if (Array.isArray(res.data?.notifications)) {
-          setUnreadCount(groupNotifications(res.data.notifications).filter((n) => !n.read).length);
         } else {
           setUnreadCount(0);
         }
@@ -265,7 +262,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       refreshAdminCount();
-    }, 10000);
+    }, 30000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {

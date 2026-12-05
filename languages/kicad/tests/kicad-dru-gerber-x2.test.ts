@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { generateManufacturingFiles, parseGerber } from "@modelscript/cad/ecad";
+import { generateManufacturingFiles, parseGerber } from "@modelscript/eda/ecad";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import {

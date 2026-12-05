@@ -326,6 +326,7 @@ export async function seedPrepackagedLibraries(
           contentHash,
           signature: null,
           publishedBy: null,
+          allowOverwrite: true,
         });
 
         // Backfill missing Modelica root README from indexed Modelica root class documentation if needed
@@ -691,6 +692,7 @@ export async function seedPrepackagedLibraries(
       contentHash: `sha256:${sha256}`,
       signature: null,
       publishedBy: null,
+      allowOverwrite: true,
     });
 
     if (!isPreIndexed && !fs.existsSync(indexCandidate)) {
@@ -849,6 +851,7 @@ async function seedCleanroomStdlibs(
         contentHash: `sha256:${sha256}`,
         signature: null,
         publishedBy: null,
+        allowOverwrite: true,
       });
 
       const symbols = JSON.parse(fs.readFileSync(symbolsPath, "utf-8")) as Array<{

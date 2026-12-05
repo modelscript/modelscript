@@ -46,7 +46,7 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./dist/parser.wasm": "./dist/parser.tables.bin",
     "./ui": {
       "types": "./dist/src/ui/StepPanel.d.ts",
       "default": "./dist/src/ui/StepPanel.js"
@@ -55,6 +55,7 @@
   "files": [
     "src-gen/**",
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "step-multibody-mapper.ts"
   ],
   "scripts": {
@@ -68,11 +69,13 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/modelica": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "occt-import-js": "^0.0.23"
   },
   "devDependencies": {
+    "@modelscript/exchange": "workspace:*",
     "@types/react": "^19.3.3"
   },
   "peerDependencies": {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { FixpointSolver, ReducedProductState } from "@modelscript/runtime";
+import { FixpointSolver, ReducedProductState } from "@modelscript/formal";
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { parseCScript } from "../src/ast.js";

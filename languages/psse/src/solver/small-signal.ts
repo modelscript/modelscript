@@ -24,12 +24,11 @@
 import {
   computeAmdOrdering,
   hessenbergQrEigenvalues,
-  type LinearOperator,
-  sparseArnoldiEigensolver,
   sparseLuAnalyze,
   sparseLuSolve,
   SparseTripletBuilder,
 } from "@modelscript/runtime";
+import { type LinearOperator, sparseArnoldiEigensolver } from "@modelscript/simulate";
 import { extractPowerFlowNetlist } from "../netlist/powerflow-netlist.js";
 import type { PsseCase, PsseDyrCase } from "../types.js";
 import { solvePowerFlow } from "./ac-powerflow.js";

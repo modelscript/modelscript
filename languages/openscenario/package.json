@@ -53,8 +53,11 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "assets/**",
-    "src-gen/**"
+    "src-gen/**",
+    "!dist/tests/**",
+    "!dist/**/*.test.*"
   ],
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && tsc",

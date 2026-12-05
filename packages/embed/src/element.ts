@@ -121,6 +121,7 @@ const REMOUNT_ATTRIBUTES = new Set([
   "read-only",
   "auto-resize",
   "poster",
+  "sandbox",
 ]);
 
 function isSafePosterImageUrl(raw: string): boolean {
@@ -190,6 +191,8 @@ export class ModelScriptEditorElement extends BaseElement {
     const height = this.getAttribute("height") || undefined;
     const title = this.getAttribute("title") || undefined;
     const controls = this.getAttribute("controls") || undefined;
+    const sandboxAttr = this.getAttribute("sandbox");
+    const sandbox = sandboxAttr !== null ? sandboxAttr : undefined;
     const readOnlyAttr = this.getAttribute("read-only");
     const readOnly = this.hasAttribute("read-only") && readOnlyAttr !== "false" && readOnlyAttr !== "0";
     const autoResizeAttr = this.getAttribute("auto-resize");
@@ -239,6 +242,7 @@ export class ModelScriptEditorElement extends BaseElement {
         ...(initialHeight ? { height: initialHeight } : {}),
         ...(title ? { title } : {}),
         ...(controls ? { controls } : {}),
+        ...(sandbox !== undefined ? { sandbox } : {}),
         ...(readOnly ? { readOnly } : {}),
         ...(autoResize ? { autoResize } : {}),
       },
@@ -371,6 +375,7 @@ export class ModelScriptEditorElement extends BaseElement {
       "read-only",
       "auto-resize",
       "poster",
+      "sandbox",
     ];
   }
 

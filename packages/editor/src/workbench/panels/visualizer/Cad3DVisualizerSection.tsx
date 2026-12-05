@@ -18,8 +18,8 @@ import type {
   ZonotopePendingOverride,
   ZonotopeWorkbenchState,
 } from "@modelscript/cad-viewer/zonotope-workbench-state";
-import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/cad/ecad";
 import type { ComponentPropertyData } from "@modelscript/diagram";
+import type { PcbDetailLevel, PcbSolderMaskColor } from "@modelscript/eda/ecad";
 import type { SpatialSourceDiffPayload } from "@modelscript/rotunda/spatial-authoring";
 import type { RotundaActiveView, RotundaModelEntry } from "@modelscript/rotunda/types";
 import type { EnsembleResult } from "@modelscript/simulate";

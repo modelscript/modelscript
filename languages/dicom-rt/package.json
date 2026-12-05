@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/dicom-rt",
   "version": "0.1.0",
+  "private": true,
   "description": "DICOM-RT (RTPLAN, RTSTRUCT, RTDOSE) radiation oncology treatment planning, dosimetry (DVH, BED, EQD2, CI, HI), linac MLC/gantry kinematics, and OpenSCAD / SysML v2 projection package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

@@ -9,7 +9,7 @@
  * fuel, memory, and wall-clock timeout bounds.
  */
 
-import { certifyModalityExample, detectRewardHacking, SandboxedRolloutExecutor } from "@modelscript/runtime";
+import { certifyModalityExample, detectRewardHacking, SandboxedRolloutExecutor } from "@modelscript/ml";
 import type { RlvrVerifierFn, RlvrVerifierResult } from "./webgpu-trainer.js";
 
 export interface ModelScriptRlvrVerifierOptions {

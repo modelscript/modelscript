@@ -12,5 +12,7 @@ export * from "./env.js";
 export * from "./modelica-bridge.js";
 export * from "./polyglot-benchmarks.js";
 export * from "./rubric.js";
+export * from "./runtime/rlvr-isolation.js";
+export * from "./runtime/rlvr-worker-pool.js";
 export * from "./schema.js";
 export * from "./verifiers.js";

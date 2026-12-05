@@ -2,6 +2,7 @@
 
 import semver from "semver";
 import type { CollaboratorPermission, PackageCollaboratorRecord } from "../../database.js";
+import { ConflictError } from "../../storage.js";
 import type { LibraryReleaseRow, PackageTransferRow } from "../types.js";
 import { BaseRepository } from "./base.js";
 
@@ -35,7 +36,8 @@ export class PackageRepository extends BaseRepository {
   // ── Library Releases & Lifecycle ─────────────────────────────────
 
   /**
-   * Save or update a library release record with content hash, signature, and optional OIDC CI/CD attestation.
+   * Save a library release record with content hash, signature, and optional OIDC CI/CD attestation.
+   * Rejects duplicate (library_name, library_version) with ConflictError unless `allowOverwrite` is true.
    */
   saveLibraryRelease(release: {
     libraryName: string;
@@ -48,35 +50,90 @@ export class PackageRepository extends BaseRepository {
     oidcRepository?: string | null | undefined;
     oidcWorkflowRef?: string | null | undefined;
     oidcRunId?: string | null | undefined;
+    allowOverwrite?: boolean | undefined;
   }): void {
-    this.run(
-      `INSERT INTO library_releases (
-        library_name, library_version, content_hash, signature, published_by,
-        oidc_issuer, oidc_subject, oidc_repository, oidc_workflow_ref, oidc_run_id
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(library_name, library_version) DO UPDATE SET
-        content_hash = excluded.content_hash,
-        signature = excluded.signature,
-        published_by = excluded.published_by,
-        oidc_issuer = excluded.oidc_issuer,
-        oidc_subject = excluded.oidc_subject,
-        oidc_repository = excluded.oidc_repository,
-        oidc_workflow_ref = excluded.oidc_workflow_ref,
-        oidc_run_id = excluded.oidc_run_id,
-        published_at = datetime('now')`,
-      release.libraryName,
-      release.libraryVersion,
-      release.contentHash,
-      release.signature ?? null,
-      release.publishedBy ?? null,
-      release.oidcIssuer ?? null,
-      release.oidcSubject ?? null,
-      release.oidcRepository ?? null,
-      release.oidcWorkflowRef ?? null,
-      release.oidcRunId ?? null,
-    );
+    if (release.allowOverwrite) {
+      this.run(
+        `INSERT INTO library_releases (
+          library_name, library_version, content_hash, signature, published_by,
+          oidc_issuer, oidc_subject, oidc_repository, oidc_workflow_ref, oidc_run_id
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(library_name, library_version) DO UPDATE SET
+          content_hash = excluded.content_hash,
+          signature = excluded.signature,
+          published_by = excluded.published_by,
+          oidc_issuer = excluded.oidc_issuer,
+          oidc_subject = excluded.oidc_subject,
+          oidc_repository = excluded.oidc_repository,
+          oidc_workflow_ref = excluded.oidc_workflow_ref,
+          oidc_run_id = excluded.oidc_run_id,
+          published_at = datetime('now')`,
+        release.libraryName,
+        release.libraryVersion,
+        release.contentHash,
+        release.signature ?? null,
+        release.publishedBy ?? null,
+        release.oidcIssuer ?? null,
+        release.oidcSubject ?? null,
+        release.oidcRepository ?? null,
+        release.oidcWorkflowRef ?? null,
+        release.oidcRunId ?? null,
+      );
+    } else {
+      const result = this.run(
+        `INSERT INTO library_releases (
+          library_name, library_version, content_hash, signature, published_by,
+          oidc_issuer, oidc_subject, oidc_repository, oidc_workflow_ref, oidc_run_id
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(library_name, library_version) DO NOTHING`,
+        release.libraryName,
+        release.libraryVersion,
+        release.contentHash,
+        release.signature ?? null,
+        release.publishedBy ?? null,
+        release.oidcIssuer ?? null,
+        release.oidcSubject ?? null,
+        release.oidcRepository ?? null,
+        release.oidcWorkflowRef ?? null,
+        release.oidcRunId ?? null,
+      );
+      if (result.changes === 0) {
+        throw new ConflictError(
+          `Package version '${release.libraryName}@${release.libraryVersion}' already exists and is immutable (M4009).`,
+        );
+      }
+    }
     this.facade.invalidateLibraryDiscoveryCache();
+  }
+
+  /**
+   * Record a tombstone for an unpublished package version so it cannot be re-published.
+   */
+  recordUnpublishedVersion(packageName: string, version: string, unpublishedBy?: number | null): void {
+    this.run(
+      `INSERT INTO unpublished_versions (package_name, version, unpublished_at, unpublished_by)
+       VALUES (?, ?, datetime('now'), ?)
+       ON CONFLICT(package_name, version) DO UPDATE SET
+         unpublished_at = excluded.unpublished_at,
+         unpublished_by = excluded.unpublished_by`,
+      packageName,
+      version,
+      unpublishedBy ?? null,
+    );
+  }
+
+  /**
+   * Check whether a (packageName, version) pair has been permanently unpublished (tombstoned).
+   */
+  isVersionUnpublished(packageName: string, version: string): boolean {
+    const row = this.get<{ 1: number }>(
+      `SELECT 1 FROM unpublished_versions WHERE package_name = ? AND version = ? LIMIT 1`,
+      packageName,
+      version,
+    );
+    return Boolean(row);
   }
 
   /**
@@ -652,10 +709,11 @@ export class PackageRepository extends BaseRepository {
       time[v.version] = v.published_at;
       const manifest = JSON.parse(v.manifest) as Record<string, unknown>;
       // Ensure dist info is present
+      const baseName = name.includes("/") ? name.slice(name.indexOf("/") + 1) : name;
       manifest["dist"] = {
         shasum: v.tarball_shasum,
         integrity: v.tarball_integrity,
-        tarball: `${registryUrl}/${encodeURIComponent(name)}/-/${name}-${v.version}.tgz`,
+        tarball: `${registryUrl}/${encodeURIComponent(name)}/-/${baseName}-${v.version}.tgz`,
       };
       manifest["_id"] = `${name}@${v.version}`;
       const libRelease = this.getLibraryRelease(name, v.version);
@@ -689,7 +747,25 @@ export class PackageRepository extends BaseRepository {
   }
 
   /**
+   * Build inclusive/exclusive UTF-16 range bounds for indexed prefix lookup on `packages.name`.
+   */
+  #buildPrefixBounds(prefix: string): { lower: string; upper: string } | null {
+    if (!prefix) return null;
+    const lastCode = prefix.charCodeAt(prefix.length - 1);
+    if (lastCode >= 0xffff) return null;
+    return {
+      lower: prefix,
+      upper: prefix.slice(0, -1) + String.fromCharCode(lastCode + 1),
+    };
+  }
+
+  #escapeLikePattern(input: string): string {
+    return input.replace(/[\\%_]/g, "\\$&");
+  }
+
+  /**
    * Search packages by query text. Returns matching packages with basic metadata.
+   * Uses indexed exact/prefix lookups on `packages.name` before falling back to wildcard scans.
    */
   searchPackages(
     text: string,
@@ -706,16 +782,87 @@ export class PackageRepository extends BaseRepository {
     }[];
     total: number;
   } {
-    const countSql = `SELECT COUNT(*) as total FROM packages WHERE name LIKE ? OR description LIKE ?`;
+    const trimmed = text.trim();
+    const mapRows = (
+      rows: {
+        name: string;
+        description: string | null;
+        modified_at: string;
+        latest_version: string | null;
+      }[],
+      total: number,
+    ) => ({
+      objects: rows.map((r) => ({
+        package: {
+          name: r.name,
+          version: r.latest_version ?? "0.0.0",
+          description: r.description,
+          date: r.modified_at,
+        },
+      })),
+      total,
+    });
+
+    if (!trimmed) {
+      const countRow = this.get<{ total: number }>(`SELECT COUNT(*) as total FROM packages`);
+      const rows = this.all<{
+        name: string;
+        description: string | null;
+        modified_at: string;
+        latest_version: string | null;
+      }>(
+        `SELECT p.name, p.description, p.modified_at,
+          (SELECT dt.version FROM dist_tags dt WHERE dt.package_id = p.id AND dt.tag = 'latest') as latest_version
+        FROM packages p
+        ORDER BY p.modified_at DESC
+        LIMIT ? OFFSET ?`,
+        size,
+        from,
+      );
+      return mapRows(rows, countRow?.total ?? 0);
+    }
+
+    // Try indexed exact/prefix range scan on `packages.name` first to avoid leading-wildcard table scans
+    const bounds = this.#buildPrefixBounds(trimmed);
+    if (bounds) {
+      const prefixCountRow = this.get<{ total: number }>(
+        `SELECT COUNT(*) as total FROM packages WHERE name >= ? AND name < ?`,
+        bounds.lower,
+        bounds.upper,
+      );
+      const prefixTotal = prefixCountRow?.total ?? 0;
+      if (prefixTotal > 0) {
+        const rows = this.all<{
+          name: string;
+          description: string | null;
+          modified_at: string;
+          latest_version: string | null;
+        }>(
+          `SELECT p.name, p.description, p.modified_at,
+            (SELECT dt.version FROM dist_tags dt WHERE dt.package_id = p.id AND dt.tag = 'latest') as latest_version
+          FROM packages p
+          WHERE p.name >= ? AND p.name < ?
+          ORDER BY p.modified_at DESC
+          LIMIT ? OFFSET ?`,
+          bounds.lower,
+          bounds.upper,
+          size,
+          from,
+        );
+        return mapRows(rows, prefixTotal);
+      }
+    }
+
+    const pattern = `%${this.#escapeLikePattern(trimmed)}%`;
+    const countSql = `SELECT COUNT(*) as total FROM packages WHERE name LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'`;
     const searchSql = `
       SELECT p.name, p.description, p.modified_at,
         (SELECT dt.version FROM dist_tags dt WHERE dt.package_id = p.id AND dt.tag = 'latest') as latest_version
       FROM packages p
-      WHERE p.name LIKE ? OR p.description LIKE ?
+      WHERE p.name LIKE ? ESCAPE '\\' OR p.description LIKE ? ESCAPE '\\'
       ORDER BY p.modified_at DESC
       LIMIT ? OFFSET ?
     `;
-    const pattern = `%${text}%`;
 
     const countRow = this.get<{ total: number }>(countSql, pattern, pattern);
     const rows = this.all<{
@@ -725,21 +872,12 @@ export class PackageRepository extends BaseRepository {
       latest_version: string | null;
     }>(searchSql, pattern, pattern, size, from);
 
-    return {
-      objects: rows.map((r) => ({
-        package: {
-          name: r.name,
-          version: r.latest_version ?? "0.0.0",
-          description: r.description,
-          date: r.modified_at,
-        },
-      })),
-      total: countRow?.total ?? 0,
-    };
+    return mapRows(rows, countRow?.total ?? 0);
   }
 
   /**
    * List all packages with optional query filter. Returns basic package info.
+   * Uses indexed prefix lookups on `packages.name` before falling back to wildcard scans.
    */
   listPackages(query?: string): {
     name: string;
@@ -747,24 +885,45 @@ export class PackageRepository extends BaseRepository {
     latest_version: string | null;
     modified_at: string;
   }[] {
-    let sql = `
+    const baseSelect = `
       SELECT p.name, p.description, p.modified_at,
         (SELECT dt.version FROM dist_tags dt WHERE dt.package_id = p.id AND dt.tag = 'latest') as latest_version
       FROM packages p
     `;
-    const params: string[] = [];
-    if (query) {
-      sql += ` WHERE p.name LIKE ? OR p.description LIKE ?`;
-      const pattern = `%${query}%`;
-      params.push(pattern, pattern);
+    const trimmed = query?.trim();
+    if (!trimmed) {
+      return this.all<{
+        name: string;
+        description: string | null;
+        latest_version: string | null;
+        modified_at: string;
+      }>(`${baseSelect} ORDER BY p.modified_at DESC`);
     }
-    sql += ` ORDER BY p.modified_at DESC`;
+
+    const bounds = this.#buildPrefixBounds(trimmed);
+    if (bounds) {
+      const prefixRows = this.all<{
+        name: string;
+        description: string | null;
+        latest_version: string | null;
+        modified_at: string;
+      }>(`${baseSelect} WHERE p.name >= ? AND p.name < ? ORDER BY p.modified_at DESC`, bounds.lower, bounds.upper);
+      if (prefixRows.length > 0) {
+        return prefixRows;
+      }
+    }
+
+    const pattern = `%${this.#escapeLikePattern(trimmed)}%`;
     return this.all<{
       name: string;
       description: string | null;
       latest_version: string | null;
       modified_at: string;
-    }>(sql, ...params);
+    }>(
+      `${baseSelect} WHERE p.name LIKE ? ESCAPE '\\' OR p.description LIKE ? ESCAPE '\\' ORDER BY p.modified_at DESC`,
+      pattern,
+      pattern,
+    );
   }
 
   /**

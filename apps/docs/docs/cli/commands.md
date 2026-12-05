@@ -324,7 +324,7 @@ msx ci verify-dossier <dossier.json> [--public-key <pem>] [--print-html <out.htm
 | `aerospace`  | Aerospace, Autonomy & Digital Thread | `simulink`, `opendrive`, `openscenario`, `step`, `qif` | `DO-178C`, `IEEE-2846-RSS`, `ISO-23952-QIF`                   | `true`  |
 | `medical`    | Medical Devices, Radiotherapy & QSP  | `dicom-rt`, `three-mf`, `sbml`                         | `FDA-21-CFR-Part-11`, `QUANTEC`                               | `true`  |
 
-**Air-Gap Bundle Preset (`--preset stdlib-core` for `msx ci airgap-bundle`)**: packages `packages/pdk-sky130/assets`, `packages/pdk-gf180mcu/assets`, `packages/pdk-ihp-sg13g2/assets`, `languages/sysml2`, and `languages/modelica` into `<out>/bundle-manifest.json`.
+**Air-Gap Bundle Preset (`--preset stdlib-core` for `msx ci airgap-bundle`)**: packages `packages/pdk/assets`, `languages/sysml2`, and `languages/modelica` into `<out>/bundle-manifest.json`.
 
 **Exit Codes**:
 

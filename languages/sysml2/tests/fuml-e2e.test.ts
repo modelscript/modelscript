@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { StateKind, WasmRtcStateMachine } from "@modelscript/runtime";
+import { StateKind, WasmRtcStateMachine } from "@modelscript/formal";
 import assert from "node:assert";
 import test from "node:test";
 import { createSysML2WorkspaceIndex, loadEmbeddedKerMLStdlib } from "../src/factory.js";

@@ -103,7 +103,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "asbuild": "node scripts/build-as.js",
@@ -119,6 +120,7 @@
     "@modelscript/cfd": "workspace:*",
     "@modelscript/dsl": "workspace:*",
     "@modelscript/fea": "workspace:*",
+    "@modelscript/formal": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/solve": "workspace:*"
   },

@@ -37,7 +37,7 @@ import {
   type RTECheckResult,
   type TypestateViolation,
   type VerificationSummary,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 import { createWasmParserSync, type SyntaxNode } from "../../src-gen/bindings.js";
 import { parseC } from "../index.js";
 

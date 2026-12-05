@@ -34,6 +34,7 @@ import { LibraryStorage } from "./storage.js";
 import { convertStepBufferToJson } from "./util/cad-converter.js";
 import { extractModelicaComponentsFromSource } from "./util/class-source-inspector.js";
 import { indexDataPackageResources } from "./util/datapackage-indexer.js";
+import { logger, reportError } from "./util/logger.js";
 import { exportLspBundle } from "./util/lsp-bundle-exporter.js";
 import {
   indexRemainingPolyglotFiles,
@@ -42,6 +43,8 @@ import {
 } from "./util/polyglot-doc-indexer.js";
 import { exportSalsaIndex } from "./util/salsa-index-exporter.js";
 import { processLibrary } from "./util/svg-renderer.js";
+
+const log = logger.child("publish-worker");
 
 initializeArtifactSystem();
 const artifactRegistry = getArtifactRegistry();
@@ -75,13 +78,15 @@ function sendErrorAndExit(msg: string, code: number = 1): void {
 
 process.on("uncaughtException", (err) => {
   const msg = err instanceof Error ? err.stack || err.message : String(err);
-  console.error("[publish-worker] Uncaught Exception:", msg);
+  log.fatal("Uncaught exception in publish-worker", { error: err });
+  reportError(err, { component: "publish-worker", event: "uncaughtException", fatal: true });
   sendErrorAndExit(msg, 1);
 });
 
 process.on("unhandledRejection", (reason) => {
   const msg = reason instanceof Error ? reason.stack || reason.message : String(reason);
-  console.error("[publish-worker] Unhandled Rejection:", msg);
+  log.fatal("Unhandled rejection in publish-worker", { error: reason });
+  reportError(reason, { component: "publish-worker", event: "unhandledRejection", fatal: true });
   sendErrorAndExit(msg, 1);
 });
 
@@ -99,15 +104,19 @@ process.on(
     let exitCode = 0;
 
     const database = new LibraryDatabase(dbDir);
-    const storage = new LibraryStorage(storageDir);
+    const storage = LibraryStorage.fromEnv(storageDir);
 
     try {
-      console.log(`[publish] Processing ${name}@${version}...`);
+      log.info("Processing published package", { package: name, version });
 
       const existingClasses = database.getClasses(name, version);
       const processedClassNames = new Set(existingClasses.map((c) => c.class_name));
 
-      console.log(`[publish] Checkpoint resume: ${processedClassNames.size} classes already processed.`);
+      log.info("Checkpoint resume evaluated", {
+        package: name,
+        version,
+        alreadyProcessed: processedClassNames.size,
+      });
 
       let metadataBatch: ClassMetadata[] = [];
       let classCount = processedClassNames.size;
@@ -156,9 +165,13 @@ process.on(
       const hasSysML = sysmlFiles.length > 0;
       const hasStep = stepFiles.length > 0;
 
-      console.log(
-        `[publish] ${name}@${version}: discovered files — ${modelicaFiles.length} Modelica, ${sysmlFiles.length} SysML2, ${stepFiles.length} STEP CAD`,
-      );
+      log.info("Discovered package source files", {
+        package: name,
+        version,
+        modelicaCount: modelicaFiles.length,
+        sysmlCount: sysmlFiles.length,
+        stepCount: stepFiles.length,
+      });
 
       // Extract declared cross-library dependencies from package.mo uses(...) and manifest before indexing
       const rootDependencies: Record<string, string> = {};
@@ -198,14 +211,14 @@ process.on(
 
       // 1. Process Modelica (if present)
       if (hasModelica) {
-        console.log(`[publish] ${name}@${version}: processing Modelica library...`);
+        log.info("Processing Modelica library", { package: name, version });
 
         // Resolve cross-library dependencies for hydration & boundary Merkle hashing
         const resolvedDeps: NonNullable<Parameters<typeof processLibrary>[4]>["dependencies"] = [];
         for (const [depName, requestedVer] of Object.entries(rootDependencies)) {
           if (depName === name) continue;
           const cleanReqVer = requestedVer.replace(/^[~^>=<\s]+/, "");
-          const availableVers = storage.versions(depName);
+          const availableVers = await storage.versionsAsync(depName);
           let resolvedVer: string | undefined = availableVers.includes(cleanReqVer) ? cleanReqVer : availableVers[0];
           if (!resolvedVer) {
             const depPkg = database.getPackage(depName);
@@ -264,7 +277,7 @@ process.on(
             if (metadata.className === name) {
               rootMetadata = metadata;
             }
-            storage.storeSvg(name, version, metadata.className, svgs.icon, svgs.diagram);
+            await storage.storeSvgAsync(name, version, metadata.className, svgs.icon, svgs.diagram);
 
             metadataBatch.push(metadata);
             if (metadataBatch.length >= 50) {
@@ -275,7 +288,7 @@ process.on(
               process.send?.({ type: "progress", classesProcessed: classCount });
 
               if (classCount % 100 === 0) {
-                console.log(`[publish] ${name}@${version}: processed ${classCount} classes...`);
+                log.info("Processed class batch", { package: name, version, classesProcessed: classCount });
               }
             }
           },
@@ -360,7 +373,7 @@ process.on(
               roots.push(symId);
               childrenOf.set(null, roots);
             } catch (err) {
-              console.warn(`[publish] Failed to index Modelica file ${file}:`, err);
+              log.warn("Failed to index Modelica file", { package: name, version, file, error: err });
             }
           }
           const modelicaIndex = { symbols, byName, childrenOf } as unknown as SymbolIndexType;
@@ -373,7 +386,7 @@ process.on(
 
       // 2. Process SysML v2 (if present)
       if (hasSysML) {
-        console.log(`[publish] ${name}@${version}: indexing ${sysmlFiles.length} SysML v2 files...`);
+        log.info("Indexing SysML v2 files", { package: name, version, fileCount: sysmlFiles.length });
         const sysmlWs = createSysML2WorkspaceIndex();
 
         let sysmlParser: Awaited<ReturnType<typeof createWasmParser>>["parser"] | null = null;
@@ -383,7 +396,7 @@ process.on(
           const sysmlResult = await createWasmParser(wasmPath);
           sysmlParser = sysmlResult.parser;
         } catch (e) {
-          console.warn(`[publish] Failed to initialize SysML2 parser wasm:`, e);
+          log.warn("Failed to initialize SysML2 parser wasm", { package: name, version, error: e });
         }
 
         if (sysmlParser) {
@@ -405,7 +418,7 @@ process.on(
               sysmlWs.register(fileUri);
             }
           } catch (err) {
-            console.warn(`[publish] Failed to index SysML file ${file}:`, err);
+            log.warn("Failed to index SysML file", { package: name, version, file, error: err });
           }
         }
         unifiedWs.registerWorkspace("sysml2", sysmlWs);
@@ -420,7 +433,7 @@ process.on(
             if (item.metadata.className === name) {
               rootMetadata = item.metadata;
             }
-            storage.storeSvg(name, version, item.metadata.className, item.iconSvg, item.diagramSvg);
+            await storage.storeSvgAsync(name, version, item.metadata.className, item.iconSvg, item.diagramSvg);
             metadataBatch.push(item.metadata);
             processedClassNames.add(item.metadata.className);
           }
@@ -429,7 +442,7 @@ process.on(
 
       // 3. Process STEP CAD (if present)
       if (hasStep) {
-        console.log(`[publish] ${name}@${version}: indexing ${stepFiles.length} STEP CAD files...`);
+        log.info("Indexing STEP CAD files", { package: name, version, fileCount: stepFiles.length });
         const stepWs = new UnifiedWorkspace(stepLanguage);
         for (const file of stepFiles) {
           try {
@@ -442,13 +455,13 @@ process.on(
             try {
               const text = fileBuf.toString("utf-8");
               const meshData = await convertStepBufferToJson(new Uint8Array(fileBuf), text);
-              storage.storeCadMesh(name, version, relPath, JSON.stringify(meshData));
-              console.log(`[publish] ${name}@${version}: cached pre-tessellated CAD mesh for ${relPath}`);
+              await storage.storeCadMeshAsync(name, version, relPath, JSON.stringify(meshData));
+              log.info("Cached pre-tessellated CAD mesh", { package: name, version, relPath });
             } catch (meshErr) {
-              console.warn(`[publish] Failed to pre-tessellate CAD mesh for ${relPath}:`, meshErr);
+              log.warn("Failed to pre-tessellate CAD mesh", { package: name, version, relPath, error: meshErr });
             }
           } catch (err) {
-            console.warn(`[publish] Failed to index STEP file ${file}:`, err);
+            log.warn("Failed to index STEP file", { package: name, version, file, error: err });
           }
         }
         unifiedWs.registerWorkspace("step", stepWs);
@@ -478,7 +491,7 @@ process.on(
                 components: stepComps,
               };
               const { iconSvg, diagramSvg } = renderPolyglotClassDiagramSvg(stepMeta, "STEP ISO 10303", "#0f766e");
-              storage.storeSvg(name, version, stepMeta.className, iconSvg, diagramSvg);
+              await storage.storeSvgAsync(name, version, stepMeta.className, iconSvg, diagramSvg);
               metadataBatch.push(stepMeta);
               processedClassNames.add(entry.name);
             }
@@ -494,7 +507,7 @@ process.on(
       });
       for (const item of polyglotItems) {
         if (!processedClassNames.has(item.metadata.className)) {
-          storage.storeSvg(name, version, item.metadata.className, item.iconSvg, item.diagramSvg);
+          await storage.storeSvgAsync(name, version, item.metadata.className, item.iconSvg, item.diagramSvg);
           metadataBatch.push(item.metadata);
           processedClassNames.add(item.metadata.className);
         }
@@ -509,9 +522,11 @@ process.on(
 
       // 4. Build and export unified polyglot Salsa index and LSP bundle
       const unifiedSymbolIndex = unifiedWs.getIndex({ eager: true });
-      console.log(
-        `[publish] ${name}@${version}: unified symbol index created with ${unifiedSymbolIndex.symbols.size} symbols.`,
-      );
+      log.info("Created unified symbol index", {
+        package: name,
+        version,
+        symbolCount: unifiedSymbolIndex.symbols.size,
+      });
 
       type HooksMapType = NonNullable<ConstructorParameters<typeof QueryEngine>[1]>;
       type HookValueType = HooksMapType extends Map<string, infer V> ? V : never;
@@ -529,7 +544,7 @@ process.on(
       const polyglotEngine = new QueryEngine(unifiedSymbolIndex, polyglotHooks);
       const indexPath = storage.getIndexPath(name, version);
 
-      console.log(`[publish] ${name}@${version}: exporting polyglot salsa-index.db & index.msidx...`);
+      log.info("Exporting polyglot salsa-index.db & index.msidx", { package: name, version });
       await exportSalsaIndex(polyglotEngine, indexPath, libraryPath);
       try {
         const { encodePackageIndex, extractPackageSummaries } = await import("@modelscript/runtime");
@@ -541,10 +556,10 @@ process.on(
         fs.writeFileSync(msidxTmp, msidxBytes);
         fs.renameSync(msidxTmp, msidxPath);
       } catch (err) {
-        console.warn(`[publish] ${name}@${version}: failed to export index.msidx:`, err);
+        log.warn("Failed to export index.msidx", { package: name, version, error: err });
       }
 
-      console.log(`[publish] ${name}@${version}: exporting polyglot lsp-bundle.zip...`);
+      log.info("Exporting polyglot lsp-bundle.zip", { package: name, version });
       const bundlePath = path.join(path.dirname(indexPath), "lsp-bundle.zip");
       try {
         const bundleIcons: Record<string, string> = {};
@@ -554,11 +569,11 @@ process.on(
         }
         await exportLspBundle(polyglotEngine, libraryPath, bundlePath, bundleIcons);
       } catch (err) {
-        console.warn(`[publish] ${name}@${version}: failed to export lsp-bundle:`, err);
+        log.warn("Failed to export lsp-bundle", { package: name, version, error: err });
       }
 
       // --- Automatic Artifact Scanning ---
-      console.log(`[publish] ${name}@${version}: scanning artifacts...`);
+      log.info("Scanning package artifacts", { package: name, version });
       const { id: packageId } = database.getOrCreatePackage(name);
       const versionRow = database.getPackageVersion(packageId, version);
       let versionId: number;
@@ -650,7 +665,7 @@ process.on(
           }
           database.updatePackageVersionManifest(versionId, JSON.stringify(manifestObj));
         } catch (_e) {
-          console.warn(`[publish] Failed to update manifest for ${name}@${version}`);
+          log.warn("Failed to update manifest", { package: name, version });
         }
       }
 
@@ -668,7 +683,7 @@ process.on(
               details = meta.details;
             }
           } catch (extractErr) {
-            console.warn(`[publish] Failed to extract metadata for artifact ${relPath}:`, extractErr);
+            log.warn("Failed to extract metadata for artifact", { package: name, version, relPath, error: extractErr });
           }
           database.storeArtifact(versionId, type, relPath, JSON.stringify(details));
           if (type === "study-template") {
@@ -694,7 +709,7 @@ process.on(
       try {
         await indexDataPackageResources(database, versionId, libraryPath, manifestStr);
       } catch (dpErr) {
-        console.warn(`[publish] Failed to index Data Package resources for ${name}@${version}:`, dpErr);
+        log.warn("Failed to index Data Package resources", { package: name, version, error: dpErr });
       }
 
       // Index published package docs/models/OWL2 axioms into DiskANN Vector Memory & compile ML dataset / memory shards
@@ -732,7 +747,11 @@ process.on(
               dialect: f.dialect,
             })),
           });
-          console.log(`[publish] ${name}@${version}: DiskANN indexed ${diffRes.indexedChunks} chunks.`);
+          log.info("DiskANN indexed package chunks", {
+            package: name,
+            version,
+            indexedChunks: diffRes.indexedChunks,
+          });
         }
 
         if (category === "memory-shard" && aiGov?.allowRag !== false) {
@@ -845,9 +864,12 @@ process.on(
                 independentReproductions: 0,
               }),
             );
-          console.log(
-            `[publish] ${name}@${version}: registered memory-shard manifest ${shardId.slice(0, 12)} (embedder=${memoryContract.embedderId}).`,
-          );
+          log.info("Registered memory-shard manifest", {
+            package: name,
+            version,
+            shardIdPrefix: shardId.slice(0, 12),
+            embedderId: memoryContract.embedderId,
+          });
         } else if (
           sourceFiles.length > 0 &&
           (category === "dataset-pretrain" || category === "dataset-posttrain" || category === "training-recipe")
@@ -864,9 +886,13 @@ process.on(
               tenantScope: aiGov?.tenantScope ?? "public",
             },
           });
-          console.log(
-            `[publish] ${name}@${version}: compiled ${compiled.shards.length} m_init-bucketed dataset shards (${compiled.verifiedExamples} verified, ${compiled.rejectedExamples} rejected).`,
-          );
+          log.info("Compiled dataset shards", {
+            package: name,
+            version,
+            shardCount: compiled.shards.length,
+            verifiedExamples: compiled.verifiedExamples,
+            rejectedExamples: compiled.rejectedExamples,
+          });
         } else if (category === "btx-expert" || category === "btx-composite" || category === "btx-model") {
           let compiledShardIds: string[] = [];
           if (sourceFiles.length > 0 && category === "btx-expert") {
@@ -914,12 +940,17 @@ process.on(
             requestedByUserId: releaseRow?.published_by ?? null,
             isPublicPackage: (aiGov?.tenantScope ?? "public") === "public",
           });
-          console.log(
-            `[publish] ${name}@${version}: auto-enqueued ${category} derivation ${enqueued.derivation.derivation_key} (status=${enqueued.derivation.status}, quant=${defaultProfile}).`,
-          );
+          log.info("Auto-enqueued BTX derivation", {
+            package: name,
+            version,
+            category,
+            derivationKey: enqueued.derivation.derivation_key,
+            status: enqueued.derivation.status,
+            quantProfile: defaultProfile,
+          });
         }
       } catch (mlErr) {
-        console.warn(`[publish] DiskANN / dataset shard indexing skipped for ${name}@${version}:`, mlErr);
+        log.warn("DiskANN / dataset shard indexing skipped", { package: name, version, error: mlErr });
       }
 
       // Automated RLVR Anti-Hack Publish CI (zero-overhead no-op for non-RLVR packages)
@@ -933,19 +964,24 @@ process.on(
             passed: rlvrReport.passed,
             cardPath: path.relative(libraryPath, cardPath),
           };
-          console.log(
-            `[publish] ${name}@${version}: RLVR Anti-Hack CI badge=${rlvrReport.ciBadge} ` +
-              `(passed=${rlvrReport.passed}, p50=${rlvrReport.p50Ms}ms, p95=${rlvrReport.p95Ms}ms, ` +
-              `sha256=${rlvrReport.manifestSha256.slice(0, 12)}, card=${rlvrCiSummary.cardPath}).`,
-          );
+          log.info("RLVR Anti-Hack Publish CI evaluated", {
+            package: name,
+            version,
+            badge: rlvrReport.ciBadge,
+            passed: rlvrReport.passed,
+            p50Ms: rlvrReport.p50Ms,
+            p95Ms: rlvrReport.p95Ms,
+            manifestSha256Prefix: rlvrReport.manifestSha256.slice(0, 12),
+            cardPath: rlvrCiSummary.cardPath,
+          });
         }
       } catch (rlvrErr) {
-        console.warn(`[publish] RLVR Anti-Hack Publish CI skipped for ${name}@${version}:`, rlvrErr);
+        log.warn("RLVR Anti-Hack Publish CI skipped", { package: name, version, error: rlvrErr });
       }
       // -----------------------------------
       // -----------------------------------
 
-      console.log(`[publish] ${name}@${version}: completed — ${classCount} classes processed.`);
+      log.info("Publish worker processing completed", { package: name, version, classesProcessed: classCount });
       process.send?.({
         type: "complete",
         classesProcessed: classCount,
@@ -954,7 +990,8 @@ process.on(
     } catch (err) {
       exitCode = 1;
       const msg = err instanceof Error ? err.stack || err.message : String(err);
-      console.error(`[publish] Fatal error for ${name}@${version}:`, err);
+      log.error("Fatal error in publish-worker", { package: name, version, error: err });
+      reportError(err, { component: "publish-worker", package: name, version, fatal: true });
       try {
         process.send?.({ type: "error", error: msg });
       } catch {

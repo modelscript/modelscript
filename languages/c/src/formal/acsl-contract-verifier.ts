@@ -27,13 +27,11 @@ import {
   ChcSystem,
   CraigInterpolator,
   DpllTSolver,
-  Interval,
   SpacerEngine,
-  type ExprNode,
   type LinearConstraint,
-  type NonlinearConstraint,
   type SmtProblem,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { Interval, type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 import { parseCScript, tokenizeC, type CExpr, type CStmt, type CToken } from "../ast.js";
 
 // =============================================================================

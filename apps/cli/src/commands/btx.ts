@@ -6,15 +6,14 @@
  *   - `msx btx check-runnable <manifestPath>`   : Verify a package is a runnable aligned `btx-model` (refuses `btx-expert` / `btx-composite`)
  */
 
+import { parseModelScriptYaml, type BtxQuantProfile } from "@modelscript/runtime";
 import {
   assertBtxRunnable,
   BTX_QUANT_PROFILES,
   OFFICIAL_BTX_SEED_TIERS,
-  parseModelScriptYaml,
   validateBtxHierarchyClosure,
   type BtxPackageNode,
-  type BtxQuantProfile,
-} from "@modelscript/runtime";
+} from "@modelscript/webgpu-slm";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";

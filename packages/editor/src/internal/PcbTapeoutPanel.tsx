@@ -18,7 +18,7 @@ import {
   type PanelSeparationStyle,
   type PanelizeResult,
   type PcbSolderMaskColor,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import {
   evaluateHighSpeedConstraints,
   type ConstraintAuditReport,

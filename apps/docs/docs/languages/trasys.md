@@ -5,9 +5,9 @@ description: "NASA radiative view-factor & orbital solar/albedo/IR flux"
 
 # TRASYS (`.tra`)
 
-**Package:** `@modelscript/trasys` · **Maturity:** `Alpha` · **Extensions:** `.tra`
+**Package:** `@modelscript/trasys` · **Maturity:** `Pre-Alpha` · **Extensions:** `.tra`
 
-Cleanroom **TRASYS** (NASA Thermal Radiation Analyzer System) language package for ModelScript (**Alpha** tier).
+Cleanroom **TRASYS** (NASA Thermal Radiation Analyzer System) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

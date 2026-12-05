@@ -26,11 +26,13 @@ export function computeInlineScriptHashes(html: string): string[] {
  */
 export function patchWebviewPreHtml(
   html: string,
-  options?: { stripCloudflareConnectSrc?: boolean | undefined },
+  options?: { stripCloudflareConnectSrc?: boolean | undefined; allowLocalhost?: boolean | undefined },
 ): string {
+  const allowLocalhost = options?.allowLocalhost ?? process.env["NODE_ENV"] !== "production";
+  const localhostCondition = allowLocalhost ? 'hostname === "localhost" || hostname === "127.0.0.1" || ' : "";
   let out = html.replace(
     /if \((?:hostname === "localhost" \|\| hostname === "127\.0\.0\.1" \|\| )?(?:location\.origin === parentOrigin \|\| )?hostname === parentOriginHash/g,
-    'if (hostname === "localhost" || hostname === "127.0.0.1" || location.origin === parentOrigin || hostname === parentOriginHash',
+    `if (${localhostCondition}location.origin === parentOrigin || hostname === parentOriginHash`,
   );
 
   const hashes = computeInlineScriptHashes(out);
@@ -41,4 +43,19 @@ export function patchWebviewPreHtml(
     out = out.replace(pattern, `script-src ${hashes.join(" ")} 'self'`);
   }
   return out;
+}
+
+/**
+ * Patches VS Code Web's `webWorkerExtensionHostIframe.html` CSP, pinning exact inline
+ * script SHA-256 hashes and only allowing localhost/127.0.0.1 script sources in non-production builds.
+ */
+export function patchWorkerIframeHtml(html: string, options?: { allowLocalhost?: boolean | undefined }): string {
+  const allowLocalhost = options?.allowLocalhost ?? process.env["NODE_ENV"] !== "production";
+  const hashes = computeInlineScriptHashes(html);
+  const inlineAllow = hashes.length > 0 ? ` ${hashes.join(" ")}` : "";
+  const localhostAllow = allowLocalhost ? " http://localhost:* http://127.0.0.1:*" : "";
+  return html.replace(
+    /script-src 'self' 'unsafe-eval'(?: (?:'unsafe-inline'|'sha256-[A-Za-z0-9+/=]+'))* https:(?: http:\/\/localhost:\*)?(?: http:\/\/127\.0\.0\.1:\*)? blob:;/g,
+    `script-src 'self' 'unsafe-eval'${inlineAllow} https:${localhostAllow} blob:;`,
+  );
 }

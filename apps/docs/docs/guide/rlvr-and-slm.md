@@ -49,7 +49,7 @@ msx rlvr verify packages/examples/rlvr-active-filter
 
 ## 2. Python RLVR SDK (`modelscript-rlvr`)
 
-`packages/rlvr-py/` ships a zero-dependency Python SDK (`>=3.10`) with optional `gymnasium` and `wasmtime` extras (`pip install -e "packages/rlvr-py[gym,wasm]"`):
+`python/rlvr-py/` ships a zero-dependency Python SDK (`>=3.10`) with optional `gymnasium` and `wasmtime` extras (`pip install -e "python/rlvr-py[gym,wasm]"`):
 
 - **`AsyncRlvrClient` / `RlvrClient`**: Async and sync HTTP/UDS clients supporting `create_episode`, `step`, `fork_episode` (tree search / MCTS / best-of-$N$), and `delete_episode`.
 - **Gymnasium & GRPO Integration**: Standard `make()` environment factory and `RolloutPool` for veRL, TRL, and custom GRPO loops.
@@ -61,7 +61,7 @@ msx rlvr verify packages/examples/rlvr-active-filter
 | Package                   | Path                  | Execution Target & Capabilities                                                                                                                                                                                                                              |
 | :------------------------ | :-------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@modelscript/webgpu-slm` | `packages/webgpu-slm` | AssemblyScript WASM kernels (linear-memory BPE tokenizer, GGUF codec, quantizer, GRPO advantage math), WGSL QLoRA training, OPFS checkpoints, `wllama` adapter.                                                                                              |
-| `modelscript-trainer`     | `packages/ml-trainer` | Tier 2 PyTorch (+ optional Triton CUDA / NumPy fallback) **Dynamic-$m$ Relational Zonotope** training kernels (`ZonotopeTensor`, `DynamicMLoraLinear`, `DynamicMSelfAttention`, `DynamicMSwiGLU`, `QueryProjectionHead` for DiskANN `/api/v1/memory/query`). |
+| `modelscript-trainer`     | `python/ml-trainer`   | Tier 2 PyTorch (+ optional Triton CUDA / NumPy fallback) **Dynamic-$m$ Relational Zonotope** training kernels (`ZonotopeTensor`, `DynamicMLoraLinear`, `DynamicMSelfAttention`, `DynamicMSwiGLU`, `QueryProjectionHead` for DiskANN `/api/v1/memory/query`). |
 
 ```bash
 # Compile a Dynamic-m Relational Zonotope dataset shard and inspect training runs

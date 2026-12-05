@@ -430,7 +430,7 @@ class EdaTapeoutWorkerClient {
     if (opts.localProvider) {
       provider = opts.localProvider;
     } else if (pdkId === "sky130A" && !opts.customManifest) {
-      const { createBundledSky130PdkProvider } = await import("@modelscript/pdk-sky130");
+      const { createBundledSky130PdkProvider } = await import("@modelscript/pdk/sky130");
       provider = createBundledSky130PdkProvider();
     } else {
       const manifest = opts.customManifest ?? pdkMod.BUILTIN_PDK_MANIFESTS[pdkId];

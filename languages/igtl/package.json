@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/igtl",
   "version": "0.1.0",
+  "private": true,
   "description": "OpenIGTLink (.igtl) surgical navigation messages and PLUS Toolkit (.plus.xml) real-time tracking & ultrasound calibration language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

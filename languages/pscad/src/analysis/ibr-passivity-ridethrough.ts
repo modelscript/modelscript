@@ -15,16 +15,18 @@
 import {
   HjiLevelSetSolver,
   HybridFlowpipeSolver,
-  Interval,
-  NumericalInterval,
-  PassivityTheoryOracle,
-  ProofManifestGenerator,
   TaylorModel,
   type HybridAutomaton,
   type HybridMode,
   type HybridTransition,
-  type PassivityViolation,
   type PlantReachabilityEnvelope,
+} from "@modelscript/formal";
+import {
+  Interval,
+  NumericalInterval,
+  PassivityTheoryOracle,
+  ProofManifestGenerator,
+  type PassivityViolation,
 } from "@modelscript/runtime";
 import type { EmtNetlist, PscadDiagnostic } from "../types.js";
 

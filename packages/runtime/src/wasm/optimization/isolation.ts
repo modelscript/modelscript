@@ -467,6 +467,7 @@ export function isolateSymbolically(dae: DaeBuilder, eqIdx: u32, targetVarId: u3
   if (linearRes != 0xffffffffffffffff) {
     let aId = (linearRes >> 32) as u32;
     let bId = (linearRes & 0xffffffff) as u32;
+    aId = cas_simplify(dae, aId);
     if (!cas_isZero(dae, aId)) {
       let negOne = dae.addRealLiteral(-1.0);
       let negB = dae.addBinaryExpr(BinOp.Mul as u16, negOne, bId);

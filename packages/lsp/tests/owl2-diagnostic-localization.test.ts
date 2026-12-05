@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { TableauReasoner, type OWL2Axiom } from "@modelscript/runtime";
+import { TableauReasoner, type OWL2Axiom } from "@modelscript/ontology";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { ValidationService } from "../src/services/validation-service.js";

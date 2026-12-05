@@ -14,18 +14,16 @@
  */
 
 import { type Range, StringWriter } from "@modelscript/dsl/utils";
+import { ChcSystem, DaeIntervalEvaluator, SpacerEngine } from "@modelscript/formal";
 import {
   ArenaDAEPrinter,
   type ArenaStateMachine,
   BinOp,
-  ChcSystem,
   DAEBuilder,
-  DaeIntervalEvaluator,
   EqKind,
   ExprKind,
   IC3Engine,
   NumericalInterval,
-  SpacerEngine,
   type TransitionSystem,
   VarType,
 } from "@modelscript/runtime";

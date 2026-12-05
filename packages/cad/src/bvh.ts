@@ -444,7 +444,7 @@ export class AssemblyBVH {
   raycast(
     rayOrigin: [number, number, number],
     rayDir: [number, number, number],
-    maxDist = Infinity,
+    maxDist: number = Infinity,
   ): RaycastHit | null {
     // Normalize direction
     const len = Math.hypot(rayDir[0], rayDir[1], rayDir[2]);

@@ -308,6 +308,14 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
     },
   );
 
+  const parsePagination = (query: { limit?: string | undefined; offset?: string | undefined }) => {
+    const rawLimit = query.limit !== undefined && query.limit !== "" ? Number(query.limit) : NaN;
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 20;
+    const rawOffset = query.offset !== undefined && query.offset !== "" ? Number(query.offset) : NaN;
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+    return { limit, offset };
+  };
+
   /**
    * GET /api/v1/users/:username/following
    */
@@ -321,6 +329,13 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
       tags: ["users", "profiles"],
       middleware: [optionalAuth],
       params: USERNAME_PARAM_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string", description: "Maximum number of followed users to return (1-100)." },
+          offset: { type: "string", description: "Pagination offset." },
+        },
+      } as const,
       responses: {
         200: {
           description: "List of followed user accounts",
@@ -328,12 +343,16 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
             type: "object",
             properties: {
               following: { type: "array", required: true, items: USER_ROW_SCHEMA },
+              total: { type: "number", required: true },
+              limit: { type: "number", required: true },
+              offset: { type: "number", required: true },
+              hasMore: { type: "boolean", required: true },
             },
           } as const,
         },
       },
     },
-    ({ req, res, params, send }) => {
+    ({ req, res, params, query, send }) => {
       const rawUsername = params.username;
       const username = rawUsername.startsWith("@") ? rawUsername.slice(1) : rawUsername;
       const targetUser = database.getUserByUsername(username);
@@ -342,8 +361,18 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
         return;
       }
       const currentUserId = req.user?.id;
-      const following = database.getUserFollowing(targetUser.id, currentUserId);
-      send(200, { following });
+      const { limit, offset } = parsePagination(query);
+      if (
+        currentUserId &&
+        currentUserId !== targetUser.id &&
+        (database.isUserBlocked(currentUserId, targetUser.id) || database.isUserBlocked(targetUser.id, currentUserId))
+      ) {
+        send(200, { following: [], total: 0, limit, offset, hasMore: false });
+        return;
+      }
+      const following = database.userLifecycle.getUserFollowing(targetUser.id, currentUserId, limit, offset);
+      const total = database.userLifecycle.getUserFollowingCount(targetUser.id, currentUserId);
+      send(200, { following, total, limit, offset, hasMore: offset + following.length < total });
     },
   );
 
@@ -360,6 +389,13 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
       tags: ["users", "profiles"],
       middleware: [optionalAuth],
       params: USERNAME_PARAM_SCHEMA,
+      query: {
+        type: "object",
+        properties: {
+          limit: { type: "string", description: "Maximum number of followers to return (1-100)." },
+          offset: { type: "string", description: "Pagination offset." },
+        },
+      } as const,
       responses: {
         200: {
           description: "List of follower user accounts",
@@ -367,12 +403,16 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
             type: "object",
             properties: {
               followers: { type: "array", required: true, items: USER_ROW_SCHEMA },
+              total: { type: "number", required: true },
+              limit: { type: "number", required: true },
+              offset: { type: "number", required: true },
+              hasMore: { type: "boolean", required: true },
             },
           } as const,
         },
       },
     },
-    ({ req, res, params, send }) => {
+    ({ req, res, params, query, send }) => {
       const rawUsername = params.username;
       const username = rawUsername.startsWith("@") ? rawUsername.slice(1) : rawUsername;
       const targetUser = database.getUserByUsername(username);
@@ -381,8 +421,18 @@ export function createPublicProfilesRouter(database: LibraryDatabase): Router {
         return;
       }
       const currentUserId = req.user?.id;
-      const followers = database.getUserFollowers(targetUser.id, currentUserId);
-      send(200, { followers });
+      const { limit, offset } = parsePagination(query);
+      if (
+        currentUserId &&
+        currentUserId !== targetUser.id &&
+        (database.isUserBlocked(currentUserId, targetUser.id) || database.isUserBlocked(targetUser.id, currentUserId))
+      ) {
+        send(200, { followers: [], total: 0, limit, offset, hasMore: false });
+        return;
+      }
+      const followers = database.userLifecycle.getUserFollowers(targetUser.id, currentUserId, limit, offset);
+      const total = database.userLifecycle.getUserFollowersCount(targetUser.id, currentUserId);
+      send(200, { followers, total, limit, offset, hasMore: offset + followers.length < total });
     },
   );
 

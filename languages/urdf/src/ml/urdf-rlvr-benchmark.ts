@@ -23,7 +23,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lowerUrdfToDae } from "../dae/index.js";
 import {
   buildKinematicTree,

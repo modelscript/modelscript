@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { CanonicalTraceRecord } from "@modelscript/runtime";
+import type { CanonicalTraceRecord } from "@modelscript/formal";
 import assert from "node:assert";
 import test from "node:test";
 import { TextDocument } from "vscode-languageserver-textdocument";

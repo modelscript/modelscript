@@ -7,7 +7,7 @@
     "embed",
     "web-components"
   ],
-  "homepage": "https://modelscript.org",
+  "homepage": "https://modelscript.net",
   "bugs": {
     "url": "https://github.com/modelscript/modelscript/issues"
   },
@@ -28,6 +28,7 @@
       "default": "./dist/index.js"
     },
     "./browser": "./dist/modelscript-embed.browser.js",
+    "./iife": "./dist/modelscript-embed.iife.js",
     "./protocol": {
       "types": "./dist/protocol.d.ts",
       "default": "./dist/protocol.js"
@@ -44,10 +45,11 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
-    "build": "tsc && esbuild src/index.ts --bundle --format=esm --platform=browser --minify --outfile=dist/modelscript-embed.browser.js",
+    "build": "tsc && esbuild src/index.ts --bundle --format=esm --platform=browser --minify --outfile=dist/modelscript-embed.browser.js && esbuild src/index.ts --bundle --format=iife --global-name=ModelScriptEmbedSDK --platform=browser --minify --outfile=dist/modelscript-embed.iife.js",
     "clean": "rimraf dist tsconfig.tsbuildinfo",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",
@@ -73,6 +75,9 @@
           "^production"
         ]
       }
+    },
+    "namedInputs": {
+      "languageBuildDeps": []
     }
   }
 }

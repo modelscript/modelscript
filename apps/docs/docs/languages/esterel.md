@@ -5,9 +5,9 @@ description: "Synchronous imperative reactive systems & constructive semantics"
 
 # Esterel (`.strl`)
 
-**Package:** `@modelscript/esterel` · **Maturity:** `Alpha` · **Extensions:** `.strl`
+**Package:** `@modelscript/esterel` · **Maturity:** `Pre-Alpha` · **Extensions:** `.strl`
 
-ModelScript **Alpha**-tier implementation of **Esterel** (Gérard Berry, 1984) — the synchronous imperative reactive language for deterministic real-time control systems.
+ModelScript **Pre-Alpha**-tier implementation of **Esterel** (Gérard Berry, 1984) — the synchronous imperative reactive language for deterministic real-time control systems.
 
 ## Features
 

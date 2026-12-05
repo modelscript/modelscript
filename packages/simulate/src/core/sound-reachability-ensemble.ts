@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { compileArenaToDae, DaeIntervalEvaluator } from "@modelscript/formal";
 import {
-  compileArenaToDae,
   DaeFlowpipeSolver,
-  DaeIntervalEvaluator,
   Interval,
   type DAEBuilder,
   type DaeFlowpipeRequirement,

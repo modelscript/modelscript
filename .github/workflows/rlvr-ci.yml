@@ -5,7 +5,7 @@ on:
     paths:
       - "packages/rlvr-core/**"
       - "packages/runtime/src/ml/rlvr-*"
-      - "packages/rlvr-py/**"
+      - "python/rlvr-py/**"
       - "packages/examples/rlvr-*/**"
       - "packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel.tsx"
       - "apps/cli/src/commands/rlvr*"
@@ -17,7 +17,7 @@ on:
     paths:
       - "packages/rlvr-core/**"
       - "packages/runtime/src/ml/rlvr-*"
-      - "packages/rlvr-py/**"
+      - "python/rlvr-py/**"
       - "packages/examples/rlvr-*/**"
       - "packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel.tsx"
       - "apps/cli/src/commands/rlvr*"
@@ -90,11 +90,11 @@ jobs:
 
       - name: Run Python RLVR SDK Unittest Suite
         env:
-          PYTHONPATH: packages/rlvr-py
-        run: python3 -m unittest packages/rlvr-py/tests/test_rlvr_sdk.py -v
+          PYTHONPATH: python/rlvr-py
+        run: python3 -m unittest python/rlvr-py/tests/test_rlvr_sdk.py -v
 
       - name: Verify RLVR Daemon Binary Build Plan (--dry-run)
-        run: node packages/rlvr-py/scripts/build_daemon_binary.mjs --dry-run
+        run: node python/rlvr-py/scripts/build_daemon_binary.mjs --dry-run
 
       - name: Run Live Pure-Python GRPO Smoke Trainer
-        run: python3 packages/rlvr-py/examples/grpo_smoke_train.py --steps 3 --group-size 4
+        run: python3 python/rlvr-py/examples/grpo_smoke_train.py --steps 3 --group-size 4

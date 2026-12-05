@@ -5,9 +5,9 @@ description: "IEEE Common Data Format AC Newton-Raphson power flow"
 
 # IEEE CDF & BPA IPF (`.cdf`)
 
-**Package:** `@modelscript/ieee-cdf` · **Maturity:** `Alpha` · **Extensions:** `.cdf`
+**Package:** `@modelscript/ieee-cdf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cdf`
 
-Native ModelScript **Alpha** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.
+Native ModelScript **Pre-Alpha** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.
 
 ## Capabilities
 

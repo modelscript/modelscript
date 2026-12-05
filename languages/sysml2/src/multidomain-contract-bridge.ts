@@ -11,13 +11,11 @@
  */
 
 import {
-  ProofManifestGenerator,
-  type DigitalThreadProofManifest,
   type ExternalRoutineContract,
   type OptimizationDispatchEnvelope,
   type PlantReachabilityEnvelope,
-  type ProofManifestItem,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { ProofManifestGenerator, type DigitalThreadProofManifest, type ProofManifestItem } from "@modelscript/runtime";
 import { ContractAlgebra, type AssumeGuaranteeContract, type CompositionalProofResult } from "./contract-verifier.js";
 import { parseSysML2Expression } from "./evaluator.js";
 

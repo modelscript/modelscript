@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/nifti",
   "version": "0.1.0",
+  "private": true,
   "description": "NIfTI-1/2 (.nii) and NRRD (.nrrd, .nhdr) volumetric medical imaging, RAS coordinate transforms, segmentation isosurface mesh extraction, and compartmental tracer DAE language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

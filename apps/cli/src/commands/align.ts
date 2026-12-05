@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  BrownfieldAlignmentEngine,
-  DigitalThreadHypergraph,
-  ReqIfParser,
-  ThreadDomain,
-  type AlignmentElement,
-} from "@modelscript/runtime";
+import { BrownfieldAlignmentEngine, type AlignmentElement } from "@modelscript/exchange";
+import { DigitalThreadHypergraph, ReqIfParser, ThreadDomain } from "@modelscript/runtime";
 import { extractStepAssembly } from "@modelscript/step/assembly";
 import type { StepPart } from "@modelscript/step/physical-data";
 import fs from "node:fs";

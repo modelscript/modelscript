@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/trnsys",
   "version": "0.1.0",
+  "private": true,
   "description": "TRNSYS (Transient System Simulation Tool .dck Deck) language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -55,7 +56,7 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./dist/parser.wasm": "./dist/parser.tables.bin",
     "./wasm-parser": {
       "types": "./src-gen/bindings.d.ts",
       "default": "./src-gen/bindings.js"

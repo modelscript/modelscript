@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/mcap",
   "version": "0.1.0",
+  "private": true,
   "description": "MCAP / ROS 2 bag binary log reader, writer, CDR codec, STL monitor adapter, and OpenSCENARIO extractor for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

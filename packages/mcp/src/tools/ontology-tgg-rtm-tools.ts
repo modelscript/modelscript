@@ -2,13 +2,8 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RtmIndexEngine } from "@modelscript/lsp";
-import {
-  executeBgpQuery,
-  executeQueryString,
-  formatBgpQueryResult,
-  formatQueryResult,
-  UnifiedWorkspace,
-} from "@modelscript/runtime";
+import { executeBgpQuery, executeQueryString, formatBgpQueryResult, formatQueryResult } from "@modelscript/ontology";
+import { UnifiedWorkspace } from "@modelscript/runtime";
 import fs from "node:fs";
 import { z } from "zod";
 import type { PolyglotThreadNodeDescriptor, ServerContext } from "../types.js";

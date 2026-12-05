@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { PCBLayout } from "@modelscript/cad/ecad";
+import type { PCBLayout } from "@modelscript/eda/ecad";
 import express from "express";
 import jwt from "jsonwebtoken";
 import assert from "node:assert";

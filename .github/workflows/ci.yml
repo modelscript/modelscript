@@ -303,11 +303,11 @@ jobs:
         if: format('{0}', matrix.shard) == needs.build_prereqs.outputs.test_shards_count && needs.build_prereqs.outputs.run_ml_trainer == 'true'
         run: |
           if python3 -c "import numpy" >/dev/null 2>&1; then
-            PYTHONPATH=packages/ml-trainer python3 -m unittest discover -s packages/ml-trainer/tests -v
+            PYTHONPATH=python/ml-trainer python3 -m unittest discover -s python/ml-trainer/tests -v
           else
             python3 -m venv .venv-ml-trainer
             .venv-ml-trainer/bin/pip install --quiet "numpy>=1.24.0"
-            PYTHONPATH=packages/ml-trainer .venv-ml-trainer/bin/python -m unittest discover -s packages/ml-trainer/tests -v
+            PYTHONPATH=python/ml-trainer .venv-ml-trainer/bin/python -m unittest discover -s python/ml-trainer/tests -v
             rm -rf .venv-ml-trainer
           fi
       - name: Upload CTRF Artifacts
@@ -648,7 +648,22 @@ jobs:
         run: npm run verify:pack
       - name: Check Docs Generated Data & Links
         if: needs.build_prereqs.outputs.run_docs == 'true'
-        run: pnpm --filter @modelscript/docs run check
+        run: |
+          if [ "${{ needs.build_prereqs.outputs.build_mode }}" != "run-many" ]; then
+            npx nx run-many -t build --parallel=4 --excludeTaskDependencies --projects=@modelscript/design-tokens,@modelscript/editor,@modelscript/cad-viewer
+          fi
+          pnpm --filter @modelscript/docs run check
+      - name: Build Docs VitePress Bundle
+        if: needs.build_prereqs.outputs.run_docs == 'true'
+        env:
+          DOCS_SKIP_BUILD_END: "1"
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: |
+          if [ "${{ needs.build_prereqs.outputs.build_mode }}" != "run-many" ]; then
+            npx nx run @modelscript/docs:build
+          else
+            pnpm --filter @modelscript/docs run build
+          fi
       - name: Package & Upload Top-Level App Artifacts
         if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
         run: |

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { WasmFmuRunner } from "@modelscript/exchange";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import type { BlackboxVariable } from "./BlackboxInspector.js";
 
 export interface TrajectoryPoint {
@@ -25,7 +25,7 @@ export function StepResponseTestbench({
   wasmRunner,
   onStep,
   className,
-}: StepResponseTestbenchProps) {
+}: StepResponseTestbenchProps): ReactElement {
   const [currentTime, setCurrentTime] = useState(0.0);
   const [stepSize, setStepSize] = useState(0.01);
   const [isRunning, setIsRunning] = useState(false);

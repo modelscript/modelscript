@@ -10,8 +10,9 @@
  *   3. Dead-Branch Detection: Proves that each G_i is SAT (no mathematically unreachable dead code).
  */
 
+import { DpllTSolver } from "@modelscript/formal";
 import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
-import { DpllTSolver, Interval, type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
+import { Interval, type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 import { extractActivityGraphFromQueryDB, extractActivityGraphFromText, type ActivityGraph } from "./activity-cfa.js";
 import { collectCstLeaves, isSysmlIdentLeaf, parseSysmlSource, readDottedChainFromLeaves } from "./cst-utils.js";
 import {

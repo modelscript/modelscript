@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/simulink",
   "version": "0.1.0",
+  "private": true,
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "exports": {
@@ -69,6 +70,7 @@
   "dependencies": {
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/formal": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "adm-zip": "^0.6.1"
   },

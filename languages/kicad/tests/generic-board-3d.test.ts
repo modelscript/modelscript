@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { buildPcb3dScene } from "@modelscript/cad/ecad";
+import { buildPcb3dScene } from "@modelscript/eda/ecad";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

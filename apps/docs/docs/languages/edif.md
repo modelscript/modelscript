@@ -5,13 +5,13 @@ description: "Electronic Design Interchange Format hierarchical netlists"
 
 # EDIF 2.0.0 (`.edf`)
 
-**Package:** `@modelscript/edif` · **Maturity:** `Alpha` · **Extensions:** `.edf`
+**Package:** `@modelscript/edif` · **Maturity:** `Pre-Alpha` · **Extensions:** `.edf`
 
 **EDIF 2.0.0 (Electronic Design Interchange Format, EIA-548 / IEC 61690-1, 1983)** compiler, linter, hierarchical netlist flattener, DC/logic solver, DAE lowering engine, and LSP support for ModelScript.
 
 ## Maturity Tier
 
-**Alpha** (`modelscript.tier = "alpha"`).
+**Pre-Alpha** (`modelscript.tier = "pre-alpha"`).
 
 ## Capabilities
 

@@ -16,15 +16,14 @@
  */
 
 import {
-  NumericalInterval,
-  ProofManifestGenerator,
   ReducedProductDomain,
   ReducedProductState,
   type ExternalRoutineContract,
   type ExternalRoutineInputBound,
   type ExternalRoutineOutputBound,
   type ExternalRoutineRelationalBound,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval, ProofManifestGenerator } from "@modelscript/runtime";
 import type { EmtControlBlock, EmtCustomFortranBlock, EmtNetlist, PscadDiagnostic } from "../types.js";
 import { analyzeControlZonotopes, outputLimits } from "./control-intervals.js";
 import { analyzeUdmNumericalSafety } from "./udm-cfg-analyzer.js";

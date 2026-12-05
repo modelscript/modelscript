@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DpllTSolver } from "@modelscript/formal";
 import {
-  DpllTSolver,
   Interval,
   type ExprNode,
   type NonlinearConstraint,

@@ -153,7 +153,8 @@
   "files": [
     "src-gen/**",
     "transformers/**",
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "bench:parser": "npx tsx tests/glr-bench.ts",
@@ -181,7 +182,9 @@
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/formal": "workspace:*",
     "@modelscript/las": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*",
     "fflate": "^0.8.3",

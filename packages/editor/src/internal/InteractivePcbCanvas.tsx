@@ -32,7 +32,7 @@ import {
   type RatsnestEdge,
   type SpatialBounds,
   type TraceSegment,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import { canonicalLayerToKiCad, kicadBoardToPcbLayout, kicadLayerToCanonical } from "@modelscript/kicad/cad-bridge";
 import { exportToKiCadPcb } from "@modelscript/kicad/export";
 import { parseKiCadBoard } from "@modelscript/kicad/parser";

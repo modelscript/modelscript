@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type {
-  ArenaBltBlock,
-  ArenaExecutionBlock,
-  DAEBuilder,
-  DAEPassManager,
-  Interval,
-  LinearSccPlan,
-} from "@modelscript/runtime";
+import type { LinearSccPlan } from "@modelscript/formal";
+import type { ArenaBltBlock, ArenaExecutionBlock, DAEBuilder, DAEPassManager, Interval } from "@modelscript/runtime";
 import type {
   FmuInstanceMetadata,
   FmuSubsystem,

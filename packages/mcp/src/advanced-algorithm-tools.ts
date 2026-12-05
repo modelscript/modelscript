@@ -13,7 +13,8 @@
  */
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { checkLvsNetlistEquivalence, routePcbTraceAStar } from "@modelscript/cad";
+import { checkLvsNetlistEquivalence, routePcbTraceAStar } from "@modelscript/eda";
+import { synthesizeGr1 } from "@modelscript/formal";
 import {
   BddFaultTreeEngine,
   checkCtmcBoundedReachability,
@@ -21,9 +22,6 @@ import {
   minCostMaxFlow,
   partitionGraphKWay,
   PassivityTheoryOracle,
-  solveRcpsp,
-  solveStn,
-  synthesizeGr1,
   type FaultTreeNode,
 } from "@modelscript/runtime";
 import {
@@ -37,6 +35,8 @@ import {
   solveCbfClfQp,
   solveFluxBalanceAnalysis,
   solveGibbsEquilibrium,
+  solveRcpsp,
+  solveStn,
   traceParaxialRay,
   vectorFit,
   welchPsd,

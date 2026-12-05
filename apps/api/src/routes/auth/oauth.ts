@@ -22,11 +22,11 @@ import { AUTH_SECURITY } from "../openapi/schemas.js";
 import {
   buildOAuthAuthorizeUrl,
   consumeOAuthExchangeCodeAsync,
-  consumePkceVerifier,
+  consumePkceVerifierAsync,
   extractSessionCookieToken,
   isScopedApiToken,
   issueOAuthExchangeCodeAsync,
-  issuePkceChallenge,
+  issuePkceChallengeAsync,
   resolvePublicBaseUrl,
   setSessionCookie,
   shouldOmitTokenFromJsonBody,
@@ -71,7 +71,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
   /**
    * GET /api/v1/auth/login/:provider
    */
-  router.get("/login/:provider", authRateLimiter, (req: Request, res: Response) => {
+  router.get("/login/:provider", authRateLimiter, async (req: Request, res: Response): Promise<void> => {
     const provider =
       typeof req.params["provider"] === "string" ? req.params["provider"] : String(req.params["provider"] ?? "");
     const frontendUrl = tryResolvePublicBaseUrl(req, res);
@@ -93,7 +93,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       res.redirect(`${frontendUrl}/login?error=OAuthNotConfigured&provider=${encodeURIComponent(provider)}`);
       return;
     }
-    const { pkceId, codeChallenge } = issuePkceChallenge();
+    const { pkceId, codeChallenge } = await issuePkceChallengeAsync();
     const signedState = jwt.sign({ action: "login", provider, pkceId, purpose: "oauth_state" }, JWT_SECRET, {
       expiresIn: "10m",
       issuer: SESSION_JWT_ISSUER,
@@ -129,7 +129,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
    * GET /api/v1/auth/link/:provider
    * Initiated from the browser via an href link. Accepts session cookie or Authorization header (query ?token= only in NODE_ENV=test).
    */
-  router.get("/link/:provider", (req: Request, res: Response) => {
+  router.get("/link/:provider", async (req: Request, res: Response): Promise<void> => {
     const provider =
       typeof req.params["provider"] === "string" ? req.params["provider"] : String(req.params["provider"] ?? "");
     const cookieToken = extractSessionCookieToken(req);
@@ -179,7 +179,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         res.redirect(`${frontendUrl}/settings?error=InvalidToken`);
         return;
       }
-      const { pkceId, codeChallenge } = issuePkceChallenge();
+      const { pkceId, codeChallenge } = await issuePkceChallengeAsync();
       const signedState = jwt.sign(
         { action: "link", userId: decoded.id, provider, pkceId, purpose: "oauth_state" },
         JWT_SECRET,
@@ -253,7 +253,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
         },
       },
     },
-    ({ req, res, params, body, send }) => {
+    async ({ req, res, params, body, send }): Promise<void> => {
       const provider = String(params.provider ?? "");
       const cookieToken = extractSessionCookieToken(req);
       const authHeader = req.headers.authorization || "";
@@ -293,7 +293,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
           res.status(403).json({ error: "Account is inactive or token is invalid" });
           return;
         }
-        const { pkceId, codeChallenge } = issuePkceChallenge();
+        const { pkceId, codeChallenge } = await issuePkceChallengeAsync();
         const signedState = jwt.sign(
           { action: "link", userId: decoded.id, provider, pkceId, purpose: "oauth_state" },
           JWT_SECRET,
@@ -401,7 +401,7 @@ export function createOAuthRouter(database: LibraryDatabase): Router {
       return;
     }
 
-    const codeVerifier = consumePkceVerifier(stateData?.pkceId);
+    const codeVerifier = await consumePkceVerifierAsync(stateData?.pkceId);
     const exchangeResult = await exchangeOAuthProviderCode({
       database,
       req,

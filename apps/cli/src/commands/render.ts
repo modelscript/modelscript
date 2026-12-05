@@ -157,7 +157,7 @@ export const Render: CommandModule<{}, RenderArgs> = {
       const { createWasmParser: createDslParser } = await import("@modelscript/dsl/bindings");
       const { FIELD_NAMES, SYNTAX_NAMES } = await import("@modelscript/owl2/parser");
       const { buildOWL2DiagramData, lowerCstToAxioms } = await import("@modelscript/owl2");
-      const { TableauReasoner } = await import("@modelscript/runtime");
+      const { TableauReasoner } = await import("@modelscript/ontology");
       const owl2WasmPath = require.resolve("@modelscript/owl2/parser.tables.bin");
       const { parser } = await createDslParser(owl2WasmPath, { SYNTAX_NAMES, FIELD_NAMES } as unknown as Parameters<
         typeof createDslParser

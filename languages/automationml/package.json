@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/automationml",
   "version": "0.1.0",
+  "private": true,
   "description": "IEC 62714 AutomationML (CAEX) mechatronic plant engineering and virtual commissioning language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -48,7 +49,7 @@
       "default": "./src-gen/bindings.js"
     },
     "./aml-dsl-parser.tables.bin": "./dist/aml-dsl-parser.tables.bin",
-    "./aml-dsl-parser.wasm": "./dist/aml-dsl-parser.wasm",
+    "./aml-dsl-parser.wasm": "./dist/aml-dsl-parser.tables.bin",
     "./aml-dsl-wasm-parser": {
       "types": "./src-gen/aml-dsl/bindings.d.ts",
       "default": "./src-gen/aml-dsl/bindings.js"

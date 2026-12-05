@@ -130,18 +130,23 @@ test("Phase 1 & Pre-Deployment Readiness: Mailer, Token Decoupling & Guardrails"
     assert.strictEqual(sentMails[0].to, "dev.eng1@tum.de");
   });
 
-  await t.test("POST /api/v1/auth/resend-verification rejects already verified accounts", async () => {
-    // Verify the account
-    const user = db.getUserByEmail("dev.eng1@tum.de")!;
-    db.verifyUserEmail(user.id);
+  await t.test(
+    "POST /api/v1/auth/resend-verification returns generic 200 for already verified accounts (non-enumeration)",
+    async () => {
+      // Verify the account
+      const user = db.getUserByEmail("dev.eng1@tum.de")!;
+      db.verifyUserEmail(user.id);
 
-    const res = await request(app)
-      .post("/api/v1/auth/resend-verification")
-      .send({ email: "dev.eng1@tum.de" })
-      .expect(400);
+      const res = await request(app)
+        .post("/api/v1/auth/resend-verification")
+        .send({ email: "dev.eng1@tum.de" })
+        .expect(200);
 
-    assert.ok(res.body.error.includes("already verified"));
-  });
+      assert.ok(res.body.message.includes("verification link has been sent"));
+      assert.strictEqual(res.body.verificationToken, undefined);
+      assert.strictEqual(defaultMailer.getSentMails().length, 0);
+    },
+  );
 
   await t.test("POST /api/v1/auth/resend-verification returns 200 generic message for unknown email", async () => {
     const res = await request(app)

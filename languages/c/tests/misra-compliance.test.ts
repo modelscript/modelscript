@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ProofManifestGenerator, SmtWitnessRefiner } from "@modelscript/runtime";
+import { SmtWitnessRefiner } from "@modelscript/formal";
+import { ProofManifestGenerator } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import {

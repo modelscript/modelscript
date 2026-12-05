@@ -4,8 +4,8 @@
  * Shared TypeScript types for RLVR router discovery, cards, catalog queries, and evaluation context.
  */
 
+import type { evaluateRlvrSubmission } from "@modelscript/ml";
 import type {
-  evaluateRlvrSubmission,
   ModelScriptManifest,
   RlvrCiBadgeTier,
   RlvrEpisodeMode,

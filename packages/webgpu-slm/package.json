@@ -29,7 +29,8 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist/**",
-    "!dist/**/*.tsbuildinfo"
+    "!dist/**/*.tsbuildinfo",
+    "build/release.wasm"
   ],
   "scripts": {
     "asbuild": "node scripts/build-as.js",
@@ -41,6 +42,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {
@@ -52,5 +54,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

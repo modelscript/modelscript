@@ -5,9 +5,9 @@ description: "Table-driven synoptic weather bit-streams & upper-air sounding vie
 
 # WMO BUFR (`.bufr`)
 
-**Package:** `@modelscript/bufr` · **Maturity:** `Alpha` · **Extensions:** `.bufr`
+**Package:** `@modelscript/bufr` · **Maturity:** `Pre-Alpha` · **Extensions:** `.bufr`
 
-**Maturity:** Alpha · **Extensions:** `.bufr`, `.bfr`, `.bufr.txt` · **Docs:** [modelscript.org/languages/bufr](https://modelscript.org/languages/bufr)
+**Maturity:** Pre-Alpha · **Extensions:** `.bufr`, `.bfr`, `.bufr.txt` · **Docs:** [modelscript.org/languages/bufr](https://modelscript.org/languages/bufr)
 
 Native **WMO FM 94 BUFR (Binary Universal Form for the Representation of Meteorological Data, 1988)** parser, binary Edition 3/4 bit-stream codec, descriptor tree expander, atmospheric thermodynamic & ISA hypsometric QA solver, linear-memory `DAEBuilder` lowering, meteorological linter (`BUFR1001`–`BUFR5006`), CSV/EPW projections, and interactive SVG/React upper-air sounding & WMO station-plot viewer for ModelScript.
 

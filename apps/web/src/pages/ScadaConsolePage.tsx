@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import DOMPurify from "dompurify";
 import React, { useEffect, useState } from "react";
+import { api } from "../api/client";
+
+function sanitizeScadaSvg(svg: string): string {
+  if (!svg) return "";
+  if (typeof DOMPurify.sanitize === "function") {
+    return DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+  }
+  return "";
+}
 
 interface ScadaBus {
   busId: string;
@@ -229,21 +239,17 @@ export default function ScadaConsolePage(): React.ReactElement {
 
   async function compilePreset(): Promise<void> {
     setStatusMessage("Compiling substation UNS, ISA-101 SLD & DAE twin...");
-    const resp = await fetch("/api/v1/scada/compile", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(DEFAULT_SUBSTATION_PRESET),
-    });
-    const data = await resp.json();
-    if (resp.ok) {
+    try {
+      const { data } = await api.post("/scada/compile", DEFAULT_SUBSTATION_PRESET);
       setSldSvg(data.sld?.svg ?? "");
       setBuses(data.topology?.buses ?? []);
       setBreakers(data.topology?.breakers ?? []);
       setGenerators(data.topology?.generators ?? []);
       setTagValues(data.tagValues ?? {});
       setStatusMessage(`Compiled ${data.tagCount} UNS tags for ${data.substationName}`);
-    } else {
-      setStatusMessage(data.error ?? "Compile failed");
+    } catch (err: unknown) {
+      const errMsg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      setStatusMessage(errMsg ?? "Compile failed");
     }
   }
 
@@ -256,10 +262,8 @@ export default function ScadaConsolePage(): React.ReactElement {
       cmdKind.startsWith("BREAKER") || cmdKind.startsWith("DISCONNECTOR")
         ? cmdKind.endsWith("CLOSE")
         : Number(cmdValue);
-    const resp = await fetch("/api/v1/scada/shield/verify", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    try {
+      const { data } = await api.post<SafetyVerdictResponse>("/scada/shield/verify", {
         applyIfAllowed: true,
         command: {
           commandId: `HMI-${Date.now()}`,
@@ -270,77 +274,64 @@ export default function ScadaConsolePage(): React.ReactElement {
           requestedAtMs: Date.now(),
           source: "HMI",
         },
-      }),
-    });
-    const data = (await resp.json()) as SafetyVerdictResponse;
-    if (resp.ok) {
+      });
       setVerdict(data.verdict);
       if (data.sld?.svg) setSldSvg(data.sld.svg);
+    } catch {
+      setStatusMessage("Safety shield verification failed");
     }
   }
 
   async function runWhatIf(nextDelta: number): Promise<void> {
     setDeltaMw(nextDelta);
-    const resp = await fetch("/api/v1/scada/what-if", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ genId: "BESS_1", deltaPMw: nextDelta, horizonSteps: 6 }),
-    });
-    if (resp.ok) {
-      setWhatIfResult(await resp.json());
+    try {
+      const { data } = await api.post("/scada/what-if", { genId: "BESS_1", deltaPMw: nextDelta, horizonSteps: 6 });
+      setWhatIfResult(data);
+    } catch {
+      setStatusMessage("What-if evaluation failed");
     }
   }
 
   async function triggerAlarmFloodDemo(): Promise<void> {
-    await fetch("/api/v1/scada/alarms/raise", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    try {
+      await api.post("/scada/alarms/raise", {
         alarmId: "ALM-ROOT-1",
         tagId: "Bus1.TRIP",
         busId: "Bus1",
         priority: "CRITICAL",
         message: "Slack Bus 138kV Fault Trip",
-      }),
-    });
-    await fetch("/api/v1/scada/alarms/raise", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      });
+      await api.post("/scada/alarms/raise", {
         alarmId: "ALM-SYM-2",
         tagId: "Bus2.UV",
         busId: "Bus2",
         priority: "HIGH",
         message: "North Feeder Undervoltage",
-      }),
-    });
-    const resp = await fetch("/api/v1/scada/alarms/collapse", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const data = await resp.json();
-    setAlarms(data.alarms ?? []);
+      });
+      const { data } = await api.post("/scada/alarms/collapse", {});
+      setAlarms(data.alarms ?? []);
+    } catch {
+      setStatusMessage("Alarm flood collapse failed");
+    }
   }
 
   async function ackAlarm(alarmId: string): Promise<void> {
-    const resp = await fetch(`/api/v1/scada/alarms/${encodeURIComponent(alarmId)}/ack`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ operatorId: "control_room_op1" }),
-    });
-    const data = await resp.json();
-    setAlarms(data.alarms ?? []);
+    try {
+      const { data } = await api.post(`/scada/alarms/${encodeURIComponent(alarmId)}/ack`, {
+        operatorId: "control_room_op1",
+      });
+      setAlarms(data.alarms ?? []);
+    } catch {
+      setStatusMessage("Alarm acknowledgment failed");
+    }
   }
 
   async function runCopilot(): Promise<void> {
-    const resp = await fetch("/api/v1/scada/copilot/query", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ prompt: copilotPrompt, category: copilotCategory }),
-    });
-    if (resp.ok) {
-      setCopilotOut(await resp.json());
+    try {
+      const { data } = await api.post("/scada/copilot/query", { prompt: copilotPrompt, category: copilotCategory });
+      setCopilotOut(data);
+    } catch {
+      setStatusMessage("Copilot query failed");
     }
   }
 
@@ -408,7 +399,7 @@ export default function ScadaConsolePage(): React.ReactElement {
           <div style={{ background: "#fff", border: "1px solid #cbd5e0", borderRadius: 6, padding: 12 }}>
             <div style={{ fontWeight: 700, marginBottom: 8 }}>ISA-101 High-Performance Single-Line Diagram</div>
             {sldSvg ? (
-              <div dangerouslySetInnerHTML={{ __html: sldSvg }} style={{ overflowX: "auto" }} />
+              <div dangerouslySetInnerHTML={{ __html: sanitizeScadaSvg(sldSvg) }} style={{ overflowX: "auto" }} />
             ) : (
               <div>Loading SLD...</div>
             )}

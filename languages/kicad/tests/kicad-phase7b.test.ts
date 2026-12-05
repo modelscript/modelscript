@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DEFAULT_DESIGN_RULES, runDRC } from "@modelscript/cad/ecad";
-import { pairwiseNetKey } from "@modelscript/cad/ecad/engine/drc";
+import { DEFAULT_DESIGN_RULES, runDRC } from "@modelscript/eda/ecad";
+import { pairwiseNetKey } from "@modelscript/eda/ecad/engine/drc";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";

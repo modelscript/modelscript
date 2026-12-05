@@ -5,7 +5,7 @@ description: "LBNL Building Description Language envelope & HVAC load solver"
 
 # DOE-2 BDL (`.bdl`)
 
-**Package:** `@modelscript/doe2` · **Maturity:** `Alpha` · **Extensions:** `.bdl`
+**Package:** `@modelscript/doe2` · **Maturity:** `Pre-Alpha` · **Extensions:** `.bdl`
 
 DOE-2.1E / DOE-2.2 Building Description Language (BDL — LBNL, 1979) compiler, thermal envelope DAE lowering, ASHRAE heat-balance load solver, cleanroom standard library, and polyglot projections for ModelScript.
 

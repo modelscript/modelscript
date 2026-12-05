@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  PolyglotDriftChecker,
-  type PolyglotModelSource,
-  SemanticAxiomProjector,
-  type SymbolIndex,
-} from "@modelscript/runtime";
+import { SemanticAxiomProjector } from "@modelscript/ontology";
+import { PolyglotDriftChecker, type PolyglotModelSource, type SymbolIndex } from "@modelscript/runtime";
 import {
   type Connection,
   type Diagnostic,

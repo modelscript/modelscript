@@ -1,35 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
+import { isWeakSecret } from "../middleware/auth-middleware.js";
 import { getSharedRedisClient, type MinimalRedisClient } from "../middleware/redis-store.js";
 
 const BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const ENCRYPTED_TOTP_PREFIX = "enc:v1:";
 const BACKUP_CODE_HMAC_PREFIX = "hmac-v1:";
 
-let warnedTotpJwtFallback = false;
-
-function resolveSecretKeyMaterial(): string {
+export function resolveSecretKeyMaterial(): string {
   const dedicatedKey = (process.env["TOTP_ENCRYPTION_KEY"] || process.env["BOT_SECRET_ENCRYPTION_KEY"] || "").trim();
   const jwtFallback = (process.env["JWT_SECRET"] || "").trim();
-  const configuredMaterial = dedicatedKey || jwtFallback;
   const nodeEnv = process.env["NODE_ENV"];
   const isTestEnv = nodeEnv === "test";
   const isExplicitLocalDev =
     nodeEnv === "development" &&
     (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
-  if (!configuredMaterial && !isTestEnv && !isExplicitLocalDev) {
-    throw new Error(
-      "TOTP secret encryption requires TOTP_ENCRYPTION_KEY, BOT_SECRET_ENCRYPTION_KEY, or JWT_SECRET to be configured.",
-    );
+
+  if (!isTestEnv && !isExplicitLocalDev) {
+    if (isWeakSecret(dedicatedKey, 32)) {
+      throw new Error(
+        "FATAL: TOTP_ENCRYPTION_KEY (or BOT_SECRET_ENCRYPTION_KEY) must be explicitly configured with a strong key (>= 32 chars, non-placeholder) outside test/local-dev mode.",
+      );
+    }
+    return dedicatedKey;
   }
-  if (!dedicatedKey && jwtFallback && !isTestEnv && !warnedTotpJwtFallback) {
-    warnedTotpJwtFallback = true;
-    console.warn(
-      "[Security] WARNING: TOTP_ENCRYPTION_KEY / BOT_SECRET_ENCRYPTION_KEY is not set; falling back to JWT_SECRET for at-rest secret encryption. Configure a dedicated TOTP_ENCRYPTION_KEY in production.",
-    );
-  }
+
+  const configuredMaterial = dedicatedKey || jwtFallback;
   return configuredMaterial || "modelscript-dev-totp-fallback-key";
+}
+
+if (
+  process.env["NODE_ENV"] !== "test" &&
+  !(
+    process.env["NODE_ENV"] === "development" &&
+    (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true")
+  )
+) {
+  resolveSecretKeyMaterial();
 }
 
 function deriveTotpEncryptionKey(): Buffer {

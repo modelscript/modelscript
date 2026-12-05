@@ -212,7 +212,8 @@ export function writeChimeSfxWav(outputPath) {
 }
 
 /**
- * Synthesizes a warm, subtle ambient synth pad bed (~-22 dBFS) matched to `durationMs`.
+ * Synthesizes an upbeat 116 BPM deep-tech electronic synth bed (~-15 dBFS) matched to `durationMs`.
+ * Blends warm stereo pads, a crisp muted 16th-note arpeggio pluck, and a subtle sub-bass pulse.
  *
  * @param {string} outputPath
  * @param {number} durationMs
@@ -224,17 +225,25 @@ export function writeAmbientPadWav(outputPath, durationMs) {
   const left = new Float32Array(numSamples);
   const right = new Float32Array(numSamples);
 
-  // Subtle 4-bar cycling progression: Cmaj9 -> Fmaj7 -> Am9 -> G6sus4 (each 4s).
-  const chords = [
-    [130.81, 196.0, 246.94, 293.66, 329.63], // C3, G3, B3, D4, E4
-    [174.61, 220.0, 261.63, 329.63, 392.0], // F3, A3, C4, E4, G4
-    [110.0, 164.81, 246.94, 261.63, 329.63], // A2, E3, B3, C4, E4
-    [196.0, 246.94, 293.66, 329.63, 392.0], // G3, B3, D4, E4, G4
-  ];
+  // 116 BPM deep-tech progression: Dm9 -> Bbmaj7 -> Fadd9 -> Csus4 (each 2 bars = 4.1379s).
+  const bpm = 116;
+  const beatSec = 60 / bpm;
+  const sixteenthSec = beatSec / 4;
+  const barSec = beatSec * 4;
+  const chordLenSec = barSec * 2;
 
-  const chordLenSec = 4.0;
-  const fadeInSec = 0.45;
-  const fadeOutSec = 0.9;
+  const chords = [
+    { bass: 73.42, pad: [146.83, 220.0, 261.63, 329.63], arp: [293.66, 440.0, 523.25, 659.25] }, // Dm9
+    { bass: 58.27, pad: [116.54, 174.61, 220.0, 293.66], arp: [233.08, 349.23, 440.0, 587.33] }, // Bbmaj7
+    { bass: 87.31, pad: [174.61, 261.63, 329.63, 392.0], arp: [349.23, 523.25, 659.25, 783.99] }, // Fmaj9
+    { bass: 65.41, pad: [130.81, 196.0, 261.63, 293.66], arp: [261.63, 392.0, 523.25, 587.33] }, // Csus2
+  ];
+  const arpPattern = [0, 2, 1, 3, 0, 2, 3, 1];
+
+  const fadeInSec = 0.35;
+  const fadeOutSec = 0.85;
+  let arpLpL = 0;
+  let arpLpR = 0;
 
   for (let i = 0; i < numSamples; i++) {
     const t = i / SAMPLE_RATE;
@@ -246,29 +255,51 @@ export function writeAmbientPadWav(outputPath, durationMs) {
     const idxA = Math.floor(chordPos) % chords.length;
     const idxB = (idxA + 1) % chords.length;
     const frac = chordPos - Math.floor(chordPos);
-    // Crossfade chords gently over the final 25% of each 4s bar.
-    const blend = frac > 0.75 ? (frac - 0.75) / 0.25 : 0;
+    const blend = frac > 0.85 ? (frac - 0.85) / 0.15 : 0;
     const smoothBlend = blend * blend * (3 - 2 * blend);
 
     const chordA = chords[idxA];
     const chordB = chords[idxB];
-    const lfo = 0.85 + 0.15 * Math.sin(2 * Math.PI * 0.18 * t);
 
-    let sigL = 0;
-    let sigR = 0;
-    for (let n = 0; n < chordA.length; n++) {
-      const f = chordA[n] * (1 - smoothBlend) + chordB[n] * smoothBlend;
-      const detune = 0.0025 * (n % 2 === 0 ? 1 : -1);
-      const voiceL = Math.sin(2 * Math.PI * f * (1 - detune) * t) + 0.18 * Math.sin(2 * Math.PI * f * 2 * t);
-      const voiceR = Math.sin(2 * Math.PI * f * (1 + detune) * t) + 0.18 * Math.sin(2 * Math.PI * f * 2 * t);
-      const weight = n === 0 ? 0.26 : 0.16;
-      sigL += voiceL * weight;
-      sigR += voiceR * weight;
+    // Quarter-note sidechain pump (subtle breathing pulse rather than heavy club duck)
+    const beatPhase = (t / beatSec) % 1;
+    const pulse = 0.72 + 0.28 * Math.pow(beatPhase, 0.45);
+    const kickEnv = Math.exp(-beatPhase * 22);
+    const subFreq = chordA.bass * (1 - smoothBlend) + chordB.bass * smoothBlend + 42 * Math.exp(-beatPhase * 45);
+    const sub = 0.22 * Math.sin(2 * Math.PI * subFreq * t) * (0.55 + 0.45 * kickEnv);
+
+    // Wide analog pad layer
+    let padL = 0;
+    let padR = 0;
+    for (let n = 0; n < chordA.pad.length; n++) {
+      const f = chordA.pad[n] * (1 - smoothBlend) + chordB.pad[n] * smoothBlend;
+      const detune = 0.0028 * (n % 2 === 0 ? 1 : -1);
+      padL += (Math.sin(2 * Math.PI * f * (1 - detune) * t) + 0.14 * Math.sin(2 * Math.PI * f * 2 * t)) * 0.15;
+      padR += (Math.sin(2 * Math.PI * f * (1 + detune) * t) + 0.14 * Math.sin(2 * Math.PI * f * 2 * t)) * 0.15;
     }
 
-    // Target subtle bed level (~0.11 peak) so mixing & ducking remain clean.
-    left[i] = Math.tanh(sigL * lfo * masterEnv * 0.22) * 0.55;
-    right[i] = Math.tanh(sigR * lfo * masterEnv * 0.22) * 0.55;
+    // Crisp 16th-note synth pluck arpeggio (low-passed for warmth, stereo ping-pong pan)
+    const stepIndex = Math.floor(t / sixteenthSec);
+    const stepPhase = (t - stepIndex * sixteenthSec) / sixteenthSec;
+    const arpNoteFreq = chordA.arp[arpPattern[stepIndex % arpPattern.length]];
+    const arpAttack = Math.min(1, stepPhase / 0.04);
+    const arpDecay = Math.exp(-stepPhase * 4.6);
+    const rawPluck =
+      (Math.sin(2 * Math.PI * arpNoteFreq * t) +
+        0.35 * Math.sin(2 * Math.PI * arpNoteFreq * 2 * t) * Math.exp(-stepPhase * 7)) *
+      arpAttack *
+      arpDecay *
+      0.16;
+    const cutoff = 950 + 1650 * Math.exp(-stepPhase * 5);
+    const alpha = Math.min(0.45, (2 * Math.PI * cutoff) / SAMPLE_RATE);
+    const pan = stepIndex % 2 === 0 ? 0.36 : 0.64;
+    arpLpL += alpha * (rawPluck * (1 - pan) - arpLpL);
+    arpLpR += alpha * (rawPluck * pan - arpLpR);
+
+    const mixL = (sub + padL * pulse + arpLpL) * masterEnv;
+    const mixR = (sub + padR * pulse + arpLpR) * masterEnv;
+    left[i] = Math.tanh(mixL * 0.85) * 0.52;
+    right[i] = Math.tanh(mixR * 0.85) * 0.52;
   }
 
   return writeStereoWav(outputPath, left, right);

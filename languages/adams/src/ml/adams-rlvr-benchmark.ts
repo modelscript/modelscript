@@ -20,7 +20,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { getJointConstraintSpec, lowerAdamsToDae } from "../dae/adams-to-dae.js";
 import { evaluateJointResidual, type Matrix3x3 } from "../kinematics/adams-kinematics.js";
 import { analyzeAdamsMobility, lintAdamsModel } from "../lints/rules.js";

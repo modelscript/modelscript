@@ -12,6 +12,7 @@
  *   4. Direct in-arena lowering into `DAEBuilder` expression trees (`ExprId`)
  */
 
+import { MonomialBasis } from "@modelscript/formal";
 import {
   ArenaNeuralBlock,
   BinOp,
@@ -19,7 +20,6 @@ import {
   DIMENSION_DIMENSIONLESS,
   EqKind,
   ExprKind,
-  MonomialBasis,
   STANDARD_UNITS,
   VarType,
   Variability,

@@ -4,14 +4,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ArenaQueryFlattener } from "@modelscript/modelica";
 import { Context } from "@modelscript/modelica/context";
 import { createModelicaQueryEngine } from "@modelscript/modelica/factory";
-import {
-  initBltWasm,
-  OntologyBuilder,
-  performBltTransformationArena,
-  TableauReasoner,
-  UnifiedWorkspace,
-  Variability,
-} from "@modelscript/runtime";
+import { OntologyBuilder, TableauReasoner } from "@modelscript/ontology";
+import { initBltWasm, performBltTransformationArena, UnifiedWorkspace, Variability } from "@modelscript/runtime";
 import {
   ArenaSimulator,
   autotunePid,

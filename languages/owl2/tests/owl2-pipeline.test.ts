@@ -6,7 +6,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createWasmParser } from "@modelscript/dsl/bindings";
-import { TableauReasoner, UnifiedWorkspace } from "@modelscript/runtime";
+import { TableauReasoner } from "@modelscript/ontology";
+import { UnifiedWorkspace } from "@modelscript/runtime";
 import {
   createOWL2QueryEngine,
   createOWL2WorkspaceIndex,

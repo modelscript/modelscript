@@ -34,7 +34,7 @@ import {
   type LanguageVerifierResult,
   type RlvrDiagnostic,
   type RlvrGateResult,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { evaluateScad, parseScadSource, type ScadEvaluationResult } from "../evaluator.js";
 import {
   buildScadFeatureTreeFromCst,

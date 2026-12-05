@@ -1,23 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  BddFaultTreeEngine,
   discoverCausalDagPc,
   emitGr1ToAutosarC,
   emitGr1ToModelica,
   emitGr1ToPlcOpenSt,
-  featherstonePlanarForwardDynamics,
-  featherstonePlanarRnea,
   lintLvsGraphEquivalence,
   lintMacromodelPassivity,
   lintStoichiometricConservation,
   lintUnidentifiableParameters,
+  queryFactorGraphMarginal,
+  synthesizeGr1,
+} from "@modelscript/formal";
+import {
+  BddFaultTreeEngine,
   MotionSafetyOracle,
   partitionCsrSubdomainsKWay,
-  queryFactorGraphMarginal,
   solveCapacitatedVrp,
-  solveLcpPgs,
-  synthesizeGr1,
 } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -27,6 +26,8 @@ import {
   balancedTruncation,
   computeMorganFingerprint,
   FDTD_3D_YEE_WGSL,
+  featherstonePlanarForwardDynamics,
+  featherstonePlanarRnea,
   morFlowpipeDisturbanceBound,
   PENCIL_BEAM_DOSE_WGSL,
   planHybridAStar,
@@ -36,6 +37,7 @@ import {
   runTauLeapingSsa,
   SIMP_FILTER_WGSL,
   solveDirectCollocation,
+  solveLcpPgs,
   tanimotoSimilarity,
 } from "../src/index.js";
 

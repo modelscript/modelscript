@@ -10,14 +10,16 @@
  */
 
 import {
-  MANIFEST_FILENAME,
   createDefaultRlvrGateExecutor,
-  type ModelScriptManifest,
   type RlvrDiagnostic,
-  type RlvrEpisodeSpec,
   type RlvrGateExecutionContext,
   type RlvrGateExecutor,
   type RlvrGateResult,
+} from "@modelscript/ml";
+import {
+  MANIFEST_FILENAME,
+  type ModelScriptManifest,
+  type RlvrEpisodeSpec,
   type RlvrGateSpec,
   type RlvrManifestSection,
   type RlvrModality,

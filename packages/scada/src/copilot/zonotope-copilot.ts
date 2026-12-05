@@ -8,10 +8,9 @@
  *   - Sandboxed twin rollout pre-verification (`PreVerifiedSwitchingCard`) gated by `ElectricSafetyShield`
  */
 
+import { compileRelationalHypergraph, SmallLlmZonotopeRuntime } from "@modelscript/ml";
 import {
-  compileRelationalHypergraph,
   RelTypeId,
-  SmallLlmZonotopeRuntime,
   StlMonitor,
   type MemoryChunkResult,
   type StlFormula,

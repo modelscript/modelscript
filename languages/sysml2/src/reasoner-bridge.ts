@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { OWL2Axiom, QueryDB, SymbolEntry } from "@modelscript/runtime";
+import type { OWL2Axiom } from "@modelscript/ontology";
+import type { QueryDB, SymbolEntry } from "@modelscript/runtime";
 import { collectCstLeaves, parseSysmlSource, stripLeadingTilde, stripSurroundingQuotes } from "./cst-utils.js";
 
 function hasDisjointMarker(db: QueryDB, entry: SymbolEntry): boolean {

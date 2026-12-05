@@ -1829,7 +1829,7 @@ export const requirementUsageLintsEnhanced = {
   ...requirementStructuralLints,
 };
 
-import { TableauReasoner } from "@modelscript/runtime";
+import { TableauReasoner } from "@modelscript/ontology";
 import { verifyAllInterfaceContracts } from "./contract-verifier.js";
 import { checkRequirementConsistency } from "./smt-bridge.js";
 import { parseGuardConstraints, verifyAllStateMachineTransitions } from "./state-machine-verifier.js";

@@ -88,8 +88,11 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "assets/**",
-    "src-gen/**"
+    "src-gen/**",
+    "!dist/tests/**",
+    "!dist/**/*.test.*"
   ],
   "scripts": {
     "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && tsc",
@@ -104,6 +107,8 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/formal": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/mps": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*"

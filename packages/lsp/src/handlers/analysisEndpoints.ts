@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { parseCsvMeasurements as ParseCsvMeasurementsFn } from "@modelscript/csv/csv-parser";
+import { CandidateFilter } from "@modelscript/formal";
 import { checkStructuralDaeSingularity, extractModelicaCosimGraph } from "@modelscript/modelica";
 import { injectPredefinedTypes } from "@modelscript/modelica/factory";
 import {
-  CandidateFilter,
   Causality,
   DAEBuilder,
   EqKind,

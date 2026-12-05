@@ -10,7 +10,6 @@ packages/native/build-*/
 as-gen/
 packages/dsl/src/src-gen/
 build-parser.ts
-packages/runtime/build/
 prebuilds/
 coverage/
 ctrf/
@@ -22,10 +21,8 @@ project-graph.json
 
 # Scratch, temporary & test artifacts
 scratch*
-**/scratch*
 test_lang/
 .tmp*
-**/.tmp*
 msl_report*.html
 scripts/msl/
 QuotedIdentifier_tmp/
@@ -39,6 +36,12 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.venv/
+venv/
+.coverage
+htmlcov/
+*.whl
+.tox/
 
 # Test renders, visual diffs & temporary outputs
 **/tests/**/*.png
@@ -52,7 +55,6 @@ packages/diagram/tests/*.py
 *.wasm
 !packages/simulate/src/wasm/sundials.wasm
 !packages/simulate/wasm/coinor.wasm
-!packages/dsl/src/xml/parser.wasm
 apps/ide/models/
 apps/docs/docs/public/*.pdf
 *.a
@@ -82,26 +84,38 @@ yarn-error.log*
 .env.*
 !.env.example
 !.env.production.example
-.env.production
 *.local
 .keys/
 *.pem
 *.key
 *.p12
 *.pfx
+*.jks
+id_rsa*
+id_ed25519*
+backups/
 config/mosquitto.passwd
 
 # OS & editor files
 .DS_Store
+Thumbs.db
 .idea/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
+*.orig
 
 # Database & runtime storage
-*.db*
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
 /data/
 /results/
 /reports/
@@ -109,6 +123,8 @@ uploads/
 apps/api/data/
 apps/api/apps/
 apps/cli/data/
+ee/data/
+ee/apps/
 **/public/thumbnails/
 
 # Web & IDE frontend artifacts

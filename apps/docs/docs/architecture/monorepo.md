@@ -31,7 +31,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### Layer 1: Core Engine & Languages
 
-- **Directories:** `languages/*` ({{metrics.languages}} documented domain formats across `Beta` [{{metrics.betaLanguages}}], `Alpha` [{{metrics.alphaLanguages}}], and `Pre-Alpha` [{{metrics.preAlphaLanguages}}] tiers) and `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk-sky130,pdk-gf180mcu,pdk-ihp-sg13g2,diagram,exchange,lsp,mcp,rlvr-core,rlvr-py,webgpu-slm,ml-trainer,sdk}`.
+- **Directories:** `languages/*` ({{metrics.languages}} documented domain formats across `Beta` [{{metrics.betaLanguages}}], `Alpha` [{{metrics.alphaLanguages}}], and `Pre-Alpha` [{{metrics.preAlphaLanguages}}] tiers), `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk,diagram,exchange,lsp,mcp,rlvr-core,webgpu-slm,sdk}`, and `python/{ml-trainer,rlvr-py,python-sdk}`.
 - **Rule:** Pure computation, formal theory, parsers, PDK manifests, RLVR rubrics, ML kernels, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
 - **Independence:** Can be compiled and embedded in any JavaScript, Node.js, Python, WebAssembly, or native runtime.
 

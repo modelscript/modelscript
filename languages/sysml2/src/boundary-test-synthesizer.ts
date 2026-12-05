@@ -13,17 +13,19 @@
  */
 
 import {
-  CdclSatSolver,
   DpllTSolver,
-  Interval,
   RegionDecomposer,
+  type RegionBranchInput,
+  type RegionDecompositionResult,
+} from "@modelscript/formal";
+import {
+  CdclSatSolver,
+  Interval,
   StmtKind,
   evaluateArenaRuntime,
   type DAEBuilder,
   type ExprNode,
   type NonlinearConstraint,
-  type RegionBranchInput,
-  type RegionDecompositionResult,
 } from "@modelscript/runtime";
 import { extractActivityGraphFromText } from "./activity-cfa.js";
 import { toNonlinearConstraint } from "./decision-table-verifier.js";

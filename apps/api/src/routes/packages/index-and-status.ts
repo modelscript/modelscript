@@ -129,7 +129,7 @@ export function createIndexAndStatusRouter(
             }
 
             // Only cache bundle to disk if the package already exists locally
-            if (storage.exists(name, version)) {
+            if (await storage.existsAsync(name, version)) {
               fs.mkdirSync(path.dirname(bundlePath), { recursive: true });
               fs.writeFileSync(bundlePath, nodeBuffer);
             }
@@ -396,7 +396,7 @@ export function createIndexAndStatusRouter(
         },
       },
     },
-    ({ req, res, send }) => {
+    async ({ req, res, send }) => {
       const { name, version } = extractPkgAndVersion(req);
 
       if (typeof name !== "string" || typeof version !== "string") {
@@ -410,7 +410,7 @@ export function createIndexAndStatusRouter(
       if (!status) {
         const pkg = database.getPackage(name);
         const ver = pkg ? database.getPackageVersion(pkg.id, version) : null;
-        if (ver || storage.exists(name, version)) {
+        if (ver || (await storage.existsAsync(name, version))) {
           const classes = database.getClasses(name, version);
           send(200, {
             name,

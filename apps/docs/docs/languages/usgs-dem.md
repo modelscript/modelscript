@@ -5,9 +5,9 @@ description: "Digital Elevation Model slope/aspect, D8 flow & topographic map vi
 
 # USGS DEM (`.dem`)
 
-**Package:** `@modelscript/usgs-dem` · **Maturity:** `Alpha` · **Extensions:** `.dem`
+**Package:** `@modelscript/usgs-dem` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dem`
 
-**Maturity:** Alpha · **Extensions:** `.dem`, `.usgs-dem` · **Docs:** [modelscript.org/languages/usgs-dem](https://modelscript.org/languages/usgs-dem)
+**Maturity:** Pre-Alpha · **Extensions:** `.dem`, `.usgs-dem` · **Docs:** [modelscript.org/languages/usgs-dem](https://modelscript.org/languages/usgs-dem)
 
 Native **USGS Digital Elevation Model (DEM)** ASCII Terrain Format (1970s–1980s, USGS Data Users Guide 5) parser, WASM GLR grammar, geomorphometric solver, `@modelscript/cad` solid terrain lowerer, Manning kinematic-wave overland runoff DAE lowerer, and interactive React + SVG elevation map viewer for ModelScript.
 

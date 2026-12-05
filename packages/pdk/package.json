@@ -1,0 +1,52 @@
+{
+  "name": "@modelscript/pdk",
+  "version": "0.1.0",
+  "description": "Thin streamable manifest and bundled cell mapping packages for open-source PDKs (SkyWater SKY130A, GlobalFoundries GF180MCU, IHP SG13G2)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
+    },
+    "./sky130": {
+      "types": "./dist/src/sky130.d.ts",
+      "default": "./dist/src/sky130.js"
+    },
+    "./gf180mcu": {
+      "types": "./dist/src/gf180mcu.d.ts",
+      "default": "./dist/src/gf180mcu.js"
+    },
+    "./ihp-sg13g2": {
+      "types": "./dist/src/ihp-sg13g2.d.ts",
+      "default": "./dist/src/ihp-sg13g2.js"
+    }
+  },
+  "files": [
+    "dist/**",
+    "!dist/**/*.tsbuildinfo",
+    "assets/**"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "lint": "eslint src --no-warn-ignored",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelscript/eda": "workspace:*"
+  },
+  "devDependencies": {
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
+  }
+}

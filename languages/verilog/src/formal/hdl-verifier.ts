@@ -17,15 +17,11 @@
 
 import {
   CFGEdgeKind,
-  checkIntegerOverflow,
-  checkShiftUB,
   FixpointSolver,
   GenericCFG,
-  IntervalEnvironment,
   KnownBitsDomain,
   KnownBitsEnv,
   KnownBitsValue,
-  NumericalInterval,
   ReducedProductDomain,
   ReducedProductState,
   runCegarRefinement,
@@ -35,11 +31,17 @@ import {
   type CfgAlarmSpec,
   type CFGEdge,
   type CFGInstruction,
+  type RTECheckResult,
+  type TypestateProtocol,
+} from "@modelscript/formal";
+import {
+  checkIntegerOverflow,
+  checkShiftUB,
+  IntervalEnvironment,
+  NumericalInterval,
   type ExprNode,
   type IntegerBitWidthSpec,
   type NonlinearConstraint,
-  type RTECheckResult,
-  type TypestateProtocol,
 } from "@modelscript/runtime";
 import { parseVerilog } from "../parser/index.js";
 import type {

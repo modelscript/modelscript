@@ -52,7 +52,7 @@
     },
     "./parser.tables.bin": "./dist/parser.tables.bin",
     "./parser.wasm": "./dist/parser.tables.bin",
-    "./dist/parser.wasm": "./dist/parser.wasm",
+    "./dist/parser.wasm": "./dist/parser.tables.bin",
     "./ui": {
       "types": "./dist/src/ui/GensysPanel.d.ts",
       "default": "./dist/src/ui/GensysPanel.js"
@@ -62,6 +62,7 @@
     "src-gen/**",
     "as-gen/**",
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "assembly/**",
     "assets/**"
   ],
@@ -80,6 +81,7 @@
   "dependencies": {
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

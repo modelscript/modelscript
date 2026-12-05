@@ -4,8 +4,8 @@
  * RLHF Arena Post-Training Dataset & SFT Q&A Pack Export Routes.
  */
 
+import { compileRelationalHypergraph } from "@modelscript/ml";
 import {
-  compileRelationalHypergraph,
   type AiGovernancePolicy,
   type FormalCertificateSummary,
   type HypergraphTokenOverride,

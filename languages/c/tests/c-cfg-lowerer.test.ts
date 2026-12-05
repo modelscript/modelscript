@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { CFGEdgeKind, FixpointSolver, ReducedProductState, SmtWitnessRefiner } from "@modelscript/runtime";
+import { CFGEdgeKind, FixpointSolver, ReducedProductState, SmtWitnessRefiner } from "@modelscript/formal";
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { parseCScript } from "../src/ast.js";

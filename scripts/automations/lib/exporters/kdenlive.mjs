@@ -309,8 +309,28 @@ export function exportKdenliveProject(timeline, projectOutDir) {
   // Optional timewarp producers for speed-ramped segments
   /** @type {Map<string, string>} */
   const warpProducerIds = new Map();
+  /** @type {Map<string, string>} */
+  const brollChainIds = new Map();
   const v1Clips = Array.isArray(tracks.v1) ? tracks.v1 : [];
   for (const clip of v1Clips) {
+    if (clip.kind === "broll" && typeof clip.src === "string" && clip.src) {
+      if (!brollChainIds.has(clip.src)) {
+        const bid = `chain_broll_${brollChainIds.size + 1}`;
+        brollChainIds.set(clip.src, bid);
+        producersXml.push(
+          [
+            `  <chain id="${bid}" out="${totalOutTc}">`,
+            `    <property name="resource">${escapeXml(clip.src)}</property>`,
+            `    <property name="mlt_service">avformat-novalidate</property>`,
+            `    <property name="kdenlive:clipname">${escapeXml(String(clip.headline || clip.id || "B-Roll"))}</property>`,
+            `    <property name="kdenlive:clip_type">1</property>`,
+            `  </chain>`,
+          ].join("\n"),
+        );
+        binProducers.push(bid);
+      }
+      continue;
+    }
     if (clip.kind === "video") {
       const rate = typeof clip.playbackRate === "number" ? clip.playbackRate : 1;
       if (Math.abs(rate - 1) > 0.01) {
@@ -447,6 +467,16 @@ export function exportKdenliveProject(timeline, projectOutDir) {
       );
       binProducers.push(pid);
       v1Entries.push({ producerId: pid, startFrame, endFrame, inFrame: 0 });
+    } else if (clip.kind === "broll" && typeof clip.src === "string" && clip.src) {
+      const brollId = brollChainIds.get(clip.src);
+      if (brollId) {
+        v1Entries.push({
+          producerId: brollId,
+          startFrame,
+          endFrame,
+          inFrame: 0,
+        });
+      }
     } else if (clip.kind === "video") {
       const rate = typeof clip.playbackRate === "number" ? clip.playbackRate : 1;
       const src = String(clip.src ?? rawVideoRel);

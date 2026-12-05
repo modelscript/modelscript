@@ -177,13 +177,15 @@ export function isTrustedHostOrigin(origin: string): boolean {
       return true;
     }
 
-    // 2. Development loopback (localhost, 127.0.0.1, ::1)
+    // 2. Development loopback (localhost, 127.0.0.1, ::1) — only when the IDE itself is hosted on a loopback host
+    const isLoopbackHostname = (host: string): boolean =>
+      host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
     if (
+      typeof window !== "undefined" &&
+      window.location?.hostname &&
+      isLoopbackHostname(window.location.hostname) &&
       (parsed.protocol === "http:" || parsed.protocol === "https:") &&
-      (parsed.hostname === "localhost" ||
-        parsed.hostname === "127.0.0.1" ||
-        parsed.hostname === "::1" ||
-        parsed.hostname === "[::1]")
+      isLoopbackHostname(parsed.hostname)
     ) {
       return true;
     }

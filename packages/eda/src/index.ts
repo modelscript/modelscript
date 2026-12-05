@@ -4,6 +4,15 @@ export * from "./ai/index.js";
 export * from "./backends/index.js";
 export * from "./cosim/index.js";
 export * from "./diagrams/index.js";
+export {
+  checkLvsNetlistEquivalence,
+  routePcbTraceAStar,
+  type GridCoord,
+  type NetlistComponent as LvsNetlistComponent,
+  type LvsResult,
+  type PcbRouteResult,
+} from "./ecad/engine/lvs-and-routing.js";
+export * from "./ecad/index.js";
 export * from "./formal/index.js";
 export * from "./formats/index.js";
 export * from "./incremental/index.js";

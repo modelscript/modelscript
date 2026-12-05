@@ -26,11 +26,12 @@ import { ALL_EDITOR_LANGUAGES } from "../constants";
 import {
   createHttpLspTransport,
   getActiveLspTransport,
+  getCustomLspTransport,
   hasActiveLspTransport,
   setActiveLspTransport,
   type EditorLspTransport,
 } from "./lsp-transport";
-import { onLspReconnect } from "./lsp-worker";
+import { onLspReconnect, startLsp, stopLsp } from "./lsp-worker";
 
 export { createHttpLspTransport, setActiveLspTransport, type EditorLspTransport };
 export type { DiagramApplyEditsResult, DiagramData, DiagramEdge, DiagramEditAction, DiagramNode, DiagramPort };
@@ -221,7 +222,10 @@ export interface SimulateParams {
   skipValidation?: boolean | undefined;
   pcbAnalysisMode?: "transient" | "ac" | undefined;
   targetNets?: string[] | undefined;
+  timeoutMs?: number | undefined;
 }
+
+export const DEFAULT_SIMULATE_TIMEOUT_MS = 35_000;
 
 export interface SimulateResult {
   t: number[];
@@ -377,42 +381,110 @@ export async function onSimulationProgress(
 // ────────────────────────────────────────────────────────────────────
 
 export async function simulate(uri: string, params: SimulateParams = {}): Promise<SimulateResult> {
+  const { timeoutMs, ...simulateParams } = params;
+  const effectiveTimeoutMs = timeoutMs === undefined ? DEFAULT_SIMULATE_TIMEOUT_MS : timeoutMs;
   const opened = openedDocuments.get(uri);
   const isModelica = /\.(mo|mos|msim)$/i.test(uri) || opened?.languageId === "modelica";
 
-  let effectiveClassName = params.className;
-  if (!effectiveClassName && isModelica) {
-    if (hasActiveLspTransport()) {
-      try {
-        const listed = await listClasses();
-        const matchingClass = listed?.classes?.find((cls) => cls.uri === uri);
-        if (matchingClass?.name) {
-          effectiveClassName = matchingClass.name;
+  let timedOut = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const runSimulation = async (): Promise<SimulateResult> => {
+    let effectiveClassName = simulateParams.className;
+    if (!effectiveClassName && isModelica) {
+      if (hasActiveLspTransport()) {
+        try {
+          const listed = await listClasses();
+          const matchingClass = listed?.classes?.find((cls) => cls.uri === uri);
+          if (matchingClass?.name) {
+            effectiveClassName = matchingClass.name;
+          }
+        } catch {
+          // Fall back to local class name extraction
         }
-      } catch {
-        // Fall back to local class name extraction
+      }
+      if (!effectiveClassName && opened?.text) {
+        effectiveClassName = extractPrimaryModelicaClassName(opened.text) ?? undefined;
       }
     }
-    if (!effectiveClassName && opened?.text) {
-      effectiveClassName = extractPrimaryModelicaClassName(opened.text) ?? undefined;
+
+    if (timedOut) {
+      throw new Error(`Simulation timed out after ${effectiveTimeoutMs}ms`);
     }
-  }
 
-  const conn = await lsp();
-  const reqParams = { uri, ...params, className: effectiveClassName };
+    const conn = await lsp();
+    const reqParams = { uri, ...simulateParams, className: effectiveClassName };
 
-  let res: SimulateResult = await conn.sendRequest("modelscript/simulate", reqParams);
-  for (let attempt = 0; attempt < 4 && res?.error?.includes("No class definition found"); attempt++) {
-    if (opened?.text) {
-      conn.sendNotification("textDocument/didChange", {
-        textDocument: { uri, version: nextVersion(uri) },
-        contentChanges: [{ text: opened.text }],
+    let res: SimulateResult = await conn.sendRequest("modelscript/simulate", reqParams);
+    for (let attempt = 0; attempt < 4 && !timedOut && res?.error?.includes("No class definition found"); attempt++) {
+      if (opened?.text) {
+        conn.sendNotification("textDocument/didChange", {
+          textDocument: { uri, version: nextVersion(uri) },
+          contentChanges: [{ text: opened.text }],
+        });
+      }
+      await new Promise<void>((resolve) => {
+        retryTimer = setTimeout(
+          () => {
+            retryTimer = null;
+            resolve();
+          },
+          250 * (attempt + 1),
+        );
       });
+      if (timedOut) break;
+      res = await conn.sendRequest("modelscript/simulate", reqParams);
     }
-    await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
-    res = await conn.sendRequest("modelscript/simulate", reqParams);
+    return res;
+  };
+
+  if (!Number.isFinite(effectiveTimeoutMs) || effectiveTimeoutMs <= 0) {
+    return runSimulation();
   }
-  return res;
+
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timeoutHandle = setTimeout(() => {
+      timedOut = true;
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      stopLsp();
+      if (!getCustomLspTransport() && typeof Worker !== "undefined") {
+        void startLsp(opened?.languageId ?? preferredInitialLanguageId)
+          .then((newConn) => {
+            for (const [docUri, entry] of openedDocuments.entries()) {
+              newConn.sendNotification("textDocument/didOpen", {
+                textDocument: {
+                  uri: docUri,
+                  languageId: entry.languageId,
+                  version: nextVersion(docUri),
+                  text: entry.text,
+                },
+              });
+            }
+          })
+          .catch(() => {
+            // Ignore background restart errors; subsequent requests will retry startLsp
+          });
+      }
+      reject(new Error(`Simulation timed out after ${effectiveTimeoutMs}ms`));
+    }, effectiveTimeoutMs);
+  });
+
+  try {
+    return await Promise.race([runSimulation(), timeoutPromise]);
+  } finally {
+    if (timeoutHandle !== null) {
+      clearTimeout(timeoutHandle);
+      timeoutHandle = null;
+    }
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  }
 }
 
 // ────────────────────────────────────────────────────────────────────

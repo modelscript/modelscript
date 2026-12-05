@@ -19,7 +19,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lintEpanet } from "../lints/index.js";
 import { parseInp } from "../parser/index.js";
 import { solveHydraulics } from "../solver/index.js";

@@ -7,7 +7,7 @@
  * `@modelscript/cad` `NetlistGraph` + `BomEntry` dictionary.
  */
 
-import type { BomEntry, Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/cad/ecad";
+import type { BomEntry, Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/eda/ecad";
 import type { AtoBlock, AtoFile, AtoPhysicalValue } from "./types.js";
 
 export interface ElaboratedComponent {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { OslcGateway, ReqIfParser } from "@modelscript/runtime";
+import { OslcGateway } from "@modelscript/exchange";
+import { ReqIfParser } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
 import type { Argv, CommandModule } from "yargs";

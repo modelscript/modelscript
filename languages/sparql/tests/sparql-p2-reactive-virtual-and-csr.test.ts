@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { SparseCsrGraph, WasmOntologyReasoner, WebGPUOntologyReasoner } from "@modelscript/runtime";
+import { WasmOntologyReasoner } from "@modelscript/ontology";
+import { SparseCsrGraph, WebGPUOntologyReasoner } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { createOntologyReasonerSource, executeSparqlAlgebra } from "../src/engine.js";

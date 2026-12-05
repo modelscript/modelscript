@@ -17,10 +17,10 @@ import {
   CongruenceDomain,
   CongruenceEnv,
   CongruenceValue,
-  NumericalInterval,
   TvpiState,
   type RTECheckResult,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval } from "@modelscript/runtime";
 import { parseFortranScript, type FortranExpr, type FortranStmt, type FortranSubscript } from "../ast.js";
 
 export interface FortranArrayDimSpec {

@@ -127,13 +127,7 @@ export const CI_DOMAIN_PRESETS: Record<CiDomainPresetId, CiDomainPreset> = {
   },
 };
 
-export const STDLIB_CORE_ASSET_DIRS = [
-  "packages/pdk-sky130/assets",
-  "packages/pdk-gf180mcu/assets",
-  "packages/pdk-ihp-sg13g2/assets",
-  "languages/sysml2",
-  "languages/modelica",
-] as const;
+export const STDLIB_CORE_ASSET_DIRS = ["packages/pdk/assets", "languages/sysml2", "languages/modelica"] as const;
 
 export interface CiDossierPresetMetadata {
   id: CiDomainPresetId;

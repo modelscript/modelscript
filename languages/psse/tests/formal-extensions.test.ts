@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { PBox, verifyDispatchPhysicsSafety, type OptimizationDispatchEnvelope } from "@modelscript/runtime";
+import { verifyDispatchPhysicsSafety, type OptimizationDispatchEnvelope } from "@modelscript/formal";
+import { PBox } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {

@@ -15,8 +15,8 @@ import {
   SmallLlmZonotopeRuntime,
   type FormalEvalCase,
   type RecipeExampleInput,
-  type RelationalHypergraphRecord,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import { type RelationalHypergraphRecord } from "@modelscript/runtime";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

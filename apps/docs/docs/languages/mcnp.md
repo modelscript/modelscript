@@ -5,9 +5,9 @@ description: "Los Alamos Monte Carlo N-Particle CSG & k_eff transport"
 
 # MCNP (`.mcnp`)
 
-**Package:** `@modelscript/mcnp` · **Maturity:** `Alpha` · **Extensions:** `.mcnp`
+**Package:** `@modelscript/mcnp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mcnp`
 
-ModelScript **Alpha**-tier language frontend, CSG geometry engine, cleanroom Monte Carlo neutron transport solver, DAE lowering pipeline, and LSP services for **MCNP** (Los Alamos Monte Carlo N-Particle Transport Deck).
+ModelScript **Pre-Alpha**-tier language frontend, CSG geometry engine, cleanroom Monte Carlo neutron transport solver, DAE lowering pipeline, and LSP services for **MCNP** (Los Alamos Monte Carlo N-Particle Transport Deck).
 
 ## Features
 

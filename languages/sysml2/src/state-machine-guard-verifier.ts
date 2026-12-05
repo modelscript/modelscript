@@ -13,7 +13,8 @@
  */
 
 import type { DiagnosticTagName, LintRelatedLocation } from "@modelscript/dsl";
-import { DpllTSolver, Interval, type ExprNode, type NonlinearConstraint, type SmtStatus } from "@modelscript/runtime";
+import { DpllTSolver, type SmtStatus } from "@modelscript/formal";
+import { Interval, type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 
 // =============================================================================
 // Public Types

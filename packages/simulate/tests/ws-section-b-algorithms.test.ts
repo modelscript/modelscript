@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { initBltWasm, Interval, solveLgg09Reachability, verifyClosedLoopNnSystem } from "@modelscript/runtime";
+import { solveLgg09Reachability, verifyClosedLoopNnSystem } from "@modelscript/formal";
+import { initBltWasm, Interval } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { simulateArena } from "../src/core/simulate-arena.js";

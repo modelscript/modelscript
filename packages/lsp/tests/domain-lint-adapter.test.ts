@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { type DomainLintDiagnostic, lintMacromodelPassivity } from "@modelscript/runtime";
+import { type DomainLintDiagnostic, lintMacromodelPassivity } from "@modelscript/formal";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { toLspDomainDiagnostics } from "../src/services/domain-lint-adapter.js";

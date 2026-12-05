@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { denseToCCS } from "@modelscript/runtime";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 import {
   amgPreconditioner,
   broydenSolve,
   ccsMatVec,
-  denseToCCS,
   gmres,
   ilutPreconditioner,
   nonlinearPolyalgorithmSolve,
   trustRegionSolve,
-} from "@modelscript/runtime";
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+} from "../src/index.js";
 import { autoCompositeSolve, rodas5p } from "../src/solvers/rodas5p.js";
 
 describe("WS2: Rodas5P, AutoComposite, Nonlinear Polyalgorithm & ILUT/AMG Preconditioners", () => {

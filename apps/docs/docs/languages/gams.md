@@ -5,9 +5,9 @@ description: "General Algebraic Modeling System LP/MILP/NLP optimization"
 
 # GAMS (`.gms`)
 
-**Package:** `@modelscript/gams` · **Maturity:** `Alpha` · **Extensions:** `.gms`
+**Package:** `@modelscript/gams` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gms`
 
-General Algebraic Modeling System (**GAMS**, 1978–1987) language package for ModelScript (**Alpha** tier).
+General Algebraic Modeling System (**GAMS**, 1978–1987) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 

@@ -17,7 +17,7 @@ import {
   type MultiDomainDecks,
   type MultiDomainVerificationReport,
   type RequirementContractSpec,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 import { extractFormalContract } from "../parser/reqif-parser.js";
 import type { ReqIfDocument } from "../types.js";
 

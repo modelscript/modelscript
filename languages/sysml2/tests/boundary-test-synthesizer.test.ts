@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { RegionDecomposer, type NonlinearConstraint, type RegionBranchInput } from "@modelscript/runtime";
+import { RegionDecomposer, type RegionBranchInput } from "@modelscript/formal";
+import { type NonlinearConstraint } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BoundaryTestSynthesizer } from "../src/boundary-test-synthesizer.js";

@@ -16,9 +16,9 @@ import {
   type FfiBoundaryViolation,
   type FfiCallArgInfo,
   type FunctionSummaryRegistry,
-  NumericalInterval,
   verifyFfiBoundaryContract,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval } from "@modelscript/runtime";
 
 export type ModelicaEquationDomainCode =
   | "MO_EQ_DIV_BY_ZERO"

@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { FloatErrorEnv, FloatErrorValue, NumericalInterval, ReducedProductState } from "@modelscript/runtime";
+import { FloatErrorEnv, FloatErrorValue, ReducedProductState } from "@modelscript/formal";
+import { NumericalInterval } from "@modelscript/runtime";
 import {
   exportCRoutineContract,
   exportCRoutineFromState,

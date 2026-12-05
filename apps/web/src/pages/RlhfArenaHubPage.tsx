@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import styled from "styled-components";
-import { getCsrfHeaders } from "../api/client";
+import { api, getCsrfHeaders } from "../api/client";
 import { usePageTitle } from "../util/title";
 
 type ArenaTab = "campaigns" | "adjudication" | "leaderboard";
@@ -651,28 +651,25 @@ export const RlhfArenaHubPage: React.FC = () => {
       setReleaseError(null);
       setReleaseResult(null);
       try {
-        const res = await fetch("/api/v1/recipes/release-posttrain", {
-          method: "POST",
-          headers: getCsrfHeaders({ "Content-Type": "application/json" }),
-          credentials: "include",
-          body: JSON.stringify({
-            recipeName: campaign ? `@ms/rlhf-${campaign.slug}` : "@ms/rlhf-posttrain",
-            recipeVersion: "1.0.0",
-            ...(campaign ? { campaignId: campaign.id } : {}),
-            ...(campaign && campaign.dialect !== "polyglot"
-              ? { dialect: campaign.dialect }
-              : dialectFilter
-                ? { dialect: dialectFilter }
-                : {}),
-          }),
+        const { data } = await api.post<ReleasePosttrainResult>("/recipes/release-posttrain", {
+          recipeName: campaign ? `@ms/rlhf-${campaign.slug}` : "@ms/rlhf-posttrain",
+          recipeVersion: "1.0.0",
+          ...(campaign ? { campaignId: campaign.id } : {}),
+          ...(campaign && campaign.dialect !== "polyglot"
+            ? { dialect: campaign.dialect }
+            : dialectFilter
+              ? { dialect: dialectFilter }
+              : {}),
         });
-        const data = (await res.json().catch(() => ({}))) as ReleasePosttrainResult & { error?: string };
-        if (!res.ok) {
-          throw new Error(data.error || `Post-train release failed (HTTP ${res.status})`);
-        }
         setReleaseResult(data);
       } catch (err) {
-        setReleaseError(err instanceof Error ? err.message : String(err));
+        const axiosErr = err as { response?: { status?: number; data?: { error?: string } } };
+        const serverMsg = axiosErr.response?.data?.error;
+        const status = axiosErr.response?.status;
+        setReleaseError(
+          serverMsg ||
+            (status ? `Post-train release failed (HTTP ${status})` : err instanceof Error ? err.message : String(err)),
+        );
       } finally {
         setReleasingCampaignId(null);
       }

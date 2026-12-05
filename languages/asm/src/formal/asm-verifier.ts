@@ -25,7 +25,7 @@ import {
   TypestateDomain,
   type TypestateProtocol,
   type TypestateState,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 
 // =============================================================================
 // Public Types

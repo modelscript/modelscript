@@ -5,7 +5,7 @@ description: "Sandia severe accident thermal-hydraulics & core degradation"
 
 # MELCOR (`.mel`)
 
-**Package:** `@modelscript/melcor` · **Maturity:** `Alpha` · **Extensions:** `.mel`
+**Package:** `@modelscript/melcor` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mel`
 
 **MELCOR** (Sandia National Laboratories Nuclear Severe Accident Analysis Deck, 1982) language frontend, WebAssembly GLR parser, static linter, linear-memory DAE lowering, severe-accident thermal-hydraulic/core-heatup/oxidation solver, cleanroom standard library, and Modelica/RELAP5 projections for ModelScript.
 

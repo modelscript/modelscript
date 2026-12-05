@@ -1031,8 +1031,23 @@ export class LibraryRegistryRepository extends BaseRepository {
     oidcRepository?: string | null | undefined;
     oidcWorkflowRef?: string | null | undefined;
     oidcRunId?: string | null | undefined;
+    allowOverwrite?: boolean | undefined;
   }): void {
     this.facade.packages.saveLibraryRelease(release);
+  }
+
+  /**
+   * Record a tombstone for an unpublished package version so it cannot be re-published.
+   */
+  recordUnpublishedVersion(packageName: string, version: string, unpublishedBy?: number | null): void {
+    this.facade.packages.recordUnpublishedVersion(packageName, version, unpublishedBy);
+  }
+
+  /**
+   * Check whether a (packageName, version) pair has been permanently unpublished (tombstoned).
+   */
+  isVersionUnpublished(packageName: string, version: string): boolean {
+    return this.facade.packages.isVersionUnpublished(packageName, version);
   }
 
   /**

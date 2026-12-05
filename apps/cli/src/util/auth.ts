@@ -1,8 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === "localhost" ||
+    lower === "127.0.0.1" ||
+    lower === "::1" ||
+    lower === "[::1]" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(lower)
+  );
+}
+
+/**
+ * Validates and normalizes a registry URL, rejecting non-loopback `http://` URLs
+ * unless `MODELSCRIPT_ALLOW_INSECURE_HTTP=1` is explicitly set.
+ */
+export function validateRegistryUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`Invalid registry URL: '${rawUrl}'`);
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported registry URL protocol '${parsed.protocol}'. Use https://.`);
+  }
+
+  if (
+    parsed.protocol === "http:" &&
+    !isLoopbackHostname(parsed.hostname) &&
+    process.env["MODELSCRIPT_ALLOW_INSECURE_HTTP"] !== "1"
+  ) {
+    throw new Error(
+      `Insecure non-loopback HTTP registry URL '${rawUrl}' rejected. Use https:// or set MODELSCRIPT_ALLOW_INSECURE_HTTP=1.`,
+    );
+  }
+
+  return trimmed.replace(/\/+$/, "");
+}
 
 interface RcConfig {
   token?: string | undefined;
@@ -28,19 +69,23 @@ function readRc(): RcConfig {
 function writeRc(config: RcConfig): void {
   const target = getActiveRcPath();
   writeFileSync(target, JSON.stringify(config, null, 2) + "\n", { mode: 0o600 });
+  if (process.platform !== "win32") {
+    chmodSync(target, 0o600);
+  }
 }
 
 export function getApiUrl(): string {
   const envUrl = process.env["MODELSCRIPT_API_URL"];
-  if (envUrl) return envUrl.replace(/\/+$/, "");
+  if (envUrl) return validateRegistryUrl(envUrl);
   const rcUrl = readRc().apiUrl;
-  if (rcUrl) return rcUrl.replace(/\/+$/, "");
+  if (rcUrl) return validateRegistryUrl(rcUrl);
   return "https://modelscript.net";
 }
 
 export function saveApiUrl(url: string): void {
+  const normalized = validateRegistryUrl(url);
   const config = readRc();
-  config.apiUrl = url.replace(/\/+$/, "");
+  config.apiUrl = normalized;
   writeRc(config);
 }
 

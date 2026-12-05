@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { ConstrainedZonotope, type HypergraphTokenOverride, type RecipeExampleInput } from "@modelscript/runtime";
+import { type RecipeExampleInput } from "@modelscript/ml";
+import { ConstrainedZonotope, type HypergraphTokenOverride } from "@modelscript/runtime";
 import type { Request } from "express";
 import fs from "node:fs";
 import os from "node:os";

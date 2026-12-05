@@ -5,9 +5,9 @@ description: "Transient solar, thermal storage & building component decks"
 
 # TRNSYS (`.dck`)
 
-**Package:** `@modelscript/trnsys` · **Maturity:** `Alpha` · **Extensions:** `.dck`
+**Package:** `@modelscript/trnsys` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dck`
 
-ModelScript **Alpha**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).
+ModelScript **Pre-Alpha**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).
 
 ## Features
 

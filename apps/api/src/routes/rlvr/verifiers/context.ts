@@ -5,13 +5,9 @@
  * deterministic server-side gate executor, and JSONL leaderboard sync).
  */
 
+import { evaluateRlvrSubmission, projectAgentWorkspace, sampleProceduralParams } from "@modelscript/ml";
 import { createServerRlvrGateExecutor, extractSubmissionFiles, isSafeSubmissionPath } from "@modelscript/rlvr-core";
-import {
-  MANIFEST_FILENAME,
-  evaluateRlvrSubmission,
-  projectAgentWorkspace,
-  sampleProceduralParams,
-} from "@modelscript/runtime";
+import { MANIFEST_FILENAME } from "@modelscript/runtime";
 import path from "node:path";
 import { RlvrHubStore, type RlvrLeaderboardEntry, type RlvrStoredCertificate } from "../../../services/rlvr-store.js";
 import { createRlvrSigner } from "../rlvr-certificates.js";

@@ -5,9 +5,9 @@ description: "Unidata self-describing scientific arrays, CF linting & heatmap vi
 
 # NetCDF Classic / CDL (`.cdl`)
 
-**Package:** `@modelscript/netcdf` · **Maturity:** `Alpha` · **Extensions:** `.cdl`
+**Package:** `@modelscript/netcdf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cdl`
 
-**Maturity:** Alpha · **Extensions:** `.cdl`, `.nc`, `.cdf` · **Docs:** [modelscript.org/languages/netcdf](https://modelscript.org/languages/netcdf)
+**Maturity:** Pre-Alpha · **Extensions:** `.cdl`, `.nc`, `.cdf` · **Docs:** [modelscript.org/languages/netcdf](https://modelscript.org/languages/netcdf)
 
 Native **Unidata NetCDF Classic v1/v2 (CDF1 / CDF2) & CDL (Common Data form Language, 1988)** multidimensional array dataset compiler, binary codec, CF-1.x validator, field statistics & bilinear interpolation engine, direct `DAEBuilder` lowering, and interactive React + SVG 2D heatmap/contour viewer panel for ModelScript.
 

@@ -2,7 +2,7 @@
 
 import type { DiagramBackend } from "@modelscript/diagram/protocol";
 import * as defaultModelicaDiagramOps from "@modelscript/modelica/diagram";
-import type { TableauReasoner as TableauReasonerType } from "@modelscript/runtime";
+import type { TableauReasoner as TableauReasonerType } from "@modelscript/ontology";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Connection } from "vscode-languageserver";
@@ -1444,7 +1444,7 @@ export class DiagramService {
       const owl2Backend = createLazyServiceBackend(async () => {
         const [{ Owl2DiagramBackend }, { TableauReasoner }] = await Promise.all([
           import("@modelscript/owl2/diagram"),
-          import("@modelscript/runtime"),
+          import("@modelscript/ontology"),
         ]);
         return new Owl2DiagramBackend({
           getDocumentText: (uri) => this.documentManager.documents.get(uri)?.getText(),

@@ -25,10 +25,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./ecad": {
-      "types": "./dist/ecad/index.d.ts",
-      "default": "./dist/ecad/index.js"
-    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
@@ -38,6 +34,7 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "build/*.wasm"
   ],
   "scripts": {
@@ -61,5 +58,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

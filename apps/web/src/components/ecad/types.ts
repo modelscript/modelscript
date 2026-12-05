@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { Point2D, RenderPad, RenderTrace, RenderVia } from "@modelscript/cad/ecad";
+import type { Point2D, RenderPad, RenderTrace, RenderVia } from "@modelscript/eda/ecad";
 
 export interface PcbDesignData {
   boardName?: string;

@@ -17,19 +17,21 @@
  */
 
 import {
-  DimensionalTheoryOracle,
-  IntervalDomain,
-  IntervalEnvironment,
-  NumericalInterval,
   TypestateDomain,
   TypestateState,
   runCegarRefinement,
   type CegarRefinementReport,
   type CfgAlarmSpec,
-  type DimensionVector,
-  type NonlinearConstraint,
   type TypestateProtocol,
   type TypestateTransition,
+} from "@modelscript/formal";
+import {
+  DimensionalTheoryOracle,
+  IntervalDomain,
+  IntervalEnvironment,
+  NumericalInterval,
+  type DimensionVector,
+  type NonlinearConstraint,
 } from "@modelscript/runtime";
 import { parseGCode } from "../parser/gcode-parser.js";
 import type { DistanceMode, GCodeBlock, GCodeProgram, MotionMode, PlaneMode, UnitMode } from "../types.js";

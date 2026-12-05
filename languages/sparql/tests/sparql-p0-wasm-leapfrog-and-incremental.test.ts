@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { createWasmParser } from "@modelscript/dsl/bindings";
-import { WasmOntologyReasoner, WasmOntologyStore, type WasmOntologyInstance } from "@modelscript/runtime";
+import { WasmOntologyReasoner, WasmOntologyStore, type WasmOntologyInstance } from "@modelscript/ontology";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

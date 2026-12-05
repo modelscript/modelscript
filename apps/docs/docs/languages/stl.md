@@ -5,9 +5,9 @@ description: "ASCII/Binary STL meshes, mass/inertia, manifold lints & 3D shaded 
 
 # 3D Systems STL (`.stl`)
 
-**Package:** `@modelscript/stl` · **Maturity:** `Alpha` · **Extensions:** `.stl`
+**Package:** `@modelscript/stl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.stl`
 
-**Maturity:** Alpha · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
+**Maturity:** Pre-Alpha · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
 
 Native **3D Systems STL (Stereolithography ASCII & Binary Mesh Format, 1987)** compiler, manifold analyzer, mass-property solver, CAD/DAE lowering engine, polyglot projector, and interactive 3D orthographic/isometric SVG mesh viewer for ModelScript.
 

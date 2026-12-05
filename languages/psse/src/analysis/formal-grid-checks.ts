@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { SosBarrierSynthesizer, TaylorModel } from "@modelscript/formal";
 import {
   CdclSatSolver,
   ConstrainedZonotope,
   Hc4Contractor,
   Interval,
-  SosBarrierSynthesizer,
   StlMonitor,
-  TaylorModel,
   TseitinEncoder,
   Zonotope,
   ZonotopeReachabilitySolver,

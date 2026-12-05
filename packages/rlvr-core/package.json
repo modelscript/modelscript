@@ -60,7 +60,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "build": "tsc",
@@ -72,6 +73,7 @@
   "dependencies": {
     "@modelscript/cad": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/modelica": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/scad": "workspace:*",
@@ -86,5 +88,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

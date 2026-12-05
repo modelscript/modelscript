@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { DynamicDummyDerivativeSelector } from "@modelscript/formal";
 import {
   BinOp,
   DAEBuilder,
-  DynamicDummyDerivativeSelector,
   WasmEventDetectorBridge,
   collectArenaExprDeps,
   differentiateArenaExpression,
@@ -42,6 +42,7 @@ import {
   type ArenaBlockCompilerHost,
   type WasmSimulationAndScoreResult,
 } from "./arena-block-compiler.js";
+import { ArenaClockedRuntime, type ClockedEventHostCallbacks } from "./arena-clocked-runtime.js";
 import {
   checkArenaAssertions,
   checkArenaIntervalSafetyBarriers,
@@ -74,6 +75,7 @@ import {
 import {
   buildArenaExecutionBlocks,
   identifyArenaDerivatives,
+  materializeNonParamBindingsArena,
   prepareArenaFrictionMappings,
   projectArenaFrictionRestStates,
   reduceArenaAffineStateConstraints,
@@ -175,6 +177,8 @@ export class ArenaSimulator {
 
   /** State machine runtimes. */
   public stateMachineRuntimes: ArenaStateMachineRuntime[] = [];
+  /** Synchronous clocked partition runtime (Modelica.Clocked). */
+  public clockedRuntime: ArenaClockedRuntime | null = null;
   private prevStateMachineTime = -1;
   private readonly warnedAssertions = new WeakSet<ArenaAssertion>();
 
@@ -279,6 +283,9 @@ export class ArenaSimulator {
       get sampleNextTimeByIdx() {
         return sim.sampleNextTimeByIdx;
       },
+      get clockedRuntime() {
+        return sim.clockedRuntime;
+      },
       get safetyViolations() {
         return sim.safetyViolations;
       },
@@ -358,6 +365,7 @@ export class ArenaSimulator {
         this.arena,
         true,
       );
+      materializeNonParamBindingsArena(this.arena);
       foldArenaConstants(this.arena, undefined, undefined, true);
       eliminateArenaAliases(this.arena);
     }
@@ -429,6 +437,42 @@ export class ArenaSimulator {
       this.eliminatedDerVars,
     );
 
+    // Analyze synchronous clocked partitions before Pantelides & continuous BLT
+    // so clocked equations and discretized continuous controller states are
+    // scheduled strictly by the synchronous clock runtime rather than continuous BLT.
+    this.clockedRuntime = ArenaClockedRuntime.analyze(
+      this.arena,
+      this.parameters,
+      this.parameterVars,
+      this.stateVars,
+      this.derivativeVars,
+    );
+    const hiddenClockedEqs: number[] = [];
+    let bltKnownVars = this.parameterVars;
+    const arenaExports = this.arena as unknown as {
+      exports?: { dae_setEqRemoved?: (ptr: number, eqIdx: number, removed: boolean) => void };
+      ptr?: number;
+      removedEquations?: Set<number>;
+    };
+    if (this.clockedRuntime?.hasClocks) {
+      for (const dv of this.clockedRuntime.discretizedStateVars) {
+        this.stateVars.delete(dv);
+      }
+      for (const dd of this.clockedRuntime.discretizedDerVars) {
+        this.derivativeVars.delete(dd);
+      }
+      for (const eqIdx of this.clockedRuntime.clockedEqIndices) {
+        if (!this.arena.isEqRemoved(eqIdx)) {
+          hiddenClockedEqs.push(eqIdx);
+          this.arena.markEqRemoved(eqIdx);
+        }
+      }
+      bltKnownVars = new Set(this.parameterVars);
+      for (const cv of this.clockedRuntime.clockedVarIndices) {
+        bltKnownVars.add(cv);
+      }
+    }
+
     // Arena-Native Pantelides Index Reduction
     if (this.skipPantelides) {
       this.dummyDerivatives = new Set<number>();
@@ -438,7 +482,7 @@ export class ArenaSimulator {
         this.arena,
         this.stateVars,
         this.derivativeVars,
-        this.parameterVars,
+        bltKnownVars,
       );
       this.dummyDerivatives = pantelidesRes.dummyDerivatives;
       this.pantelidesStateSelectionMap = pantelidesRes.stateSelectionMap ?? new Map<number, number>();
@@ -451,7 +495,7 @@ export class ArenaSimulator {
       this.arena,
       this.allDifferentialStates,
       this.dummyDerivatives,
-      this.parameterVars,
+      bltKnownVars,
     );
     this.sortedEquations = bltRes.sortedEquations;
     this.blocks = bltRes.blocks;
@@ -474,24 +518,42 @@ export class ArenaSimulator {
       allStates: new Set(this.allDifferentialStates),
       stateSelectionMap: new Map(this.pantelidesStateSelectionMap),
     });
-    simArena._cachedSimPrep = {
-      parameters: new Map(this.parameters),
-      parameterVars: new Set(this.parameterVars),
-      stateVars: new Set(this.stateVars),
-      derivativeVars: new Set(this.derivativeVars),
-      dummyDerivatives: new Set(this.dummyDerivatives),
-      sortedEquations: this.sortedEquations,
-      blocks: this.blocks,
-      executionBlocks: this.executionBlocks,
-    };
+    if (!this.clockedRuntime?.hasClocks) {
+      simArena._cachedSimPrep = {
+        parameters: new Map(this.parameters),
+        parameterVars: new Set(this.parameterVars),
+        stateVars: new Set(this.stateVars),
+        derivativeVars: new Set(this.derivativeVars),
+        dummyDerivatives: new Set(this.dummyDerivatives),
+        sortedEquations: this.sortedEquations,
+        blocks: this.blocks,
+        executionBlocks: this.executionBlocks,
+      };
+    } else {
+      simArena._cachedSimPrep = undefined;
+    }
 
     this.finishPrepareSubsystems();
+
+    if (hiddenClockedEqs.length > 0) {
+      for (const eqIdx of hiddenClockedEqs) {
+        if (typeof arenaExports.exports?.dae_setEqRemoved === "function" && arenaExports.ptr !== undefined) {
+          arenaExports.exports.dae_setEqRemoved(arenaExports.ptr, eqIdx, false);
+        }
+        arenaExports.removedEquations?.delete(eqIdx);
+      }
+    }
   }
 
   private finishPrepareSubsystems(): void {
     this.whenClauses = extractArenaWhenClauses(this.arena);
     this.assertions = extractArenaAssertions(this.arena);
-    this.eventIndicators = extractArenaEventIndicators(this.arena, this.whenClauses, this.parameters);
+    this.eventIndicators = extractArenaEventIndicators(
+      this.arena,
+      this.whenClauses,
+      this.parameters,
+      this.clockedRuntime,
+    );
     this.prevStateMachineTime = -1;
     this.stateMachineRuntimes = extractArenaStateMachines(this.arena);
     this.prepareFmuMappings();
@@ -807,7 +869,7 @@ export class ArenaSimulator {
    * using sim_runBytecodeSimulationLoop without host context-switching.
    */
   public canRunWasmSimulationLoop(): boolean {
-    if (this.dummyDerivatives.size > 0) return false;
+    if (this.dummyDerivatives.size > 0 || this.clockedRuntime?.hasClocks) return false;
     return canRunArenaWasmSimulationLoop(this.internalHost);
   }
 
@@ -890,7 +952,9 @@ export class ArenaSimulator {
     }
     for (const block of this.executionBlocks) {
       if (block.type === "single") {
-        const val = evaluateArenaRuntime(this.arena, block.exprId, valuesByStringId, this.preValuesByStringId);
+        const val = this.clockedRuntime
+          ? this.clockedRuntime.evaluateContinuousExpr(block.exprId, valuesByStringId, this.preValuesByStringId)
+          : evaluateArenaRuntime(this.arena, block.exprId, valuesByStringId, this.preValuesByStringId);
         const varNameId = this.arena.getVarNameId(block.varIdx);
         valuesByStringId[varNameId] = val;
       } else if (block.type === "system") {
@@ -1075,6 +1139,89 @@ export class ArenaSimulator {
     }
   }
 
+  private makeClockedHostCallbacks(): ClockedEventHostCallbacks {
+    return {
+      evaluateBlocks: (env) => this.evaluateBlocks(env),
+      evaluateDerivativeEquations: (env) => this.evaluateDerivativeEquations(env),
+      processWhenClauses: (env) => this.processWhenClauses(env),
+      bumpDiscreteEventEpoch: () => {
+        this.discreteEventEpoch = allocateDiscreteEventEpoch();
+      },
+    };
+  }
+
+  private advanceFixedStepWithClocks(
+    solver: ArenaCpuSolver,
+    step: number,
+    valuesByStringId: Float64Array,
+    stateStringIds: number[],
+    derivStringIds: number[],
+    timeId: number,
+    currentTime: number,
+  ): void {
+    const fixedSolver: "euler" | "rk4" = solver === "euler" ? "euler" : "rk4";
+    const clocked = this.clockedRuntime;
+    if (!clocked?.hasClocks) {
+      this.advanceFixedStep(fixedSolver, step, valuesByStringId, stateStringIds, derivStringIds, timeId, currentTime);
+      return;
+    }
+    const callbacks = this.makeClockedHostCallbacks();
+    const ticks = clocked.getScheduledTicksInInterval(currentTime, currentTime + step);
+    let tCur = currentTime;
+    for (const tTick of ticks) {
+      const subStep = tTick - tCur;
+      if (subStep > 1e-15) {
+        this.advanceFixedStep(fixedSolver, subStep, valuesByStringId, stateStringIds, derivStringIds, timeId, tCur);
+      }
+      valuesByStringId[timeId] = tTick;
+      this.evaluateBlocks(valuesByStringId);
+      this.evaluateDerivativeEquations(valuesByStringId);
+      clocked.stepAtEventTime(tTick, valuesByStringId, this.preValuesByStringId, callbacks, -1, 1, true);
+      tCur = tTick;
+    }
+    const rem = currentTime + step - tCur;
+    if (rem > 1e-15) {
+      this.advanceFixedStep(fixedSolver, rem, valuesByStringId, stateStringIds, derivStringIds, timeId, tCur);
+    }
+    if (clocked.eventClockPartitions.length > 0) {
+      const tEnd = currentTime + step;
+      valuesByStringId[timeId] = tEnd;
+      this.evaluateBlocks(valuesByStringId);
+      this.evaluateDerivativeEquations(valuesByStringId);
+      clocked.stepAtEventTime(tEnd, valuesByStringId, this.preValuesByStringId, callbacks, -1, 1, true);
+    }
+  }
+
+  private initializeStartStateAndClocks(valuesByStringId: Float64Array, startTime: number, timeId: number): void {
+    if (this.clockedRuntime?.hasClocks) {
+      this.clockedRuntime.initialize(valuesByStringId, this.preValuesByStringId, startTime);
+    }
+    valuesByStringId[timeId] = startTime;
+    this.evaluateBlocks(valuesByStringId);
+    this.evaluateDerivativeEquations(valuesByStringId);
+    this.preValuesByStringId.set(valuesByStringId);
+    for (const clause of this.whenClauses) {
+      const condVal = evaluateArenaRuntime(
+        this.arena,
+        clause.conditionExprId,
+        valuesByStringId,
+        this.preValuesByStringId,
+      );
+      clause.wasActive = condVal !== 0;
+    }
+    if (this.clockedRuntime?.hasClocks) {
+      this.clockedRuntime.executeAtStart(
+        startTime,
+        valuesByStringId,
+        this.preValuesByStringId,
+        this.makeClockedHostCallbacks(),
+      );
+    }
+    for (const ei of this.eventIndicators) {
+      ei.prevValue = evaluateArenaRuntime(this.arena, ei.exprId, valuesByStringId, this.preValuesByStringId);
+    }
+  }
+
   /**
    * Synchronously integrates the prepared DAE system over `steps` output intervals of width `step`,
    * supporting fixed-step (`"euler"`, `"rk4"`) and adaptive (`"dopri5"`, `"tsit5"`, `"bdf"`,
@@ -1127,18 +1274,8 @@ export class ArenaSimulator {
       }
     }
 
-    // Initialize when-clause wasActive flags
-    valuesByStringId[timeId] = startTime;
-    this.evaluateBlocks(valuesByStringId);
-    this.evaluateDerivativeEquations(valuesByStringId);
-    for (const clause of this.whenClauses) {
-      const condVal = evaluateArenaRuntime(this.arena, clause.conditionExprId, valuesByStringId);
-      clause.wasActive = condVal !== 0;
-    }
-    // Initialize event indicator previous values
-    for (const ei of this.eventIndicators) {
-      ei.prevValue = evaluateArenaRuntime(this.arena, ei.exprId, valuesByStringId);
-    }
+    // Initialize when-clause wasActive flags, synchronous clocks, and event indicators
+    this.initializeStartStateAndClocks(valuesByStringId, startTime, timeId);
 
     // ── Adaptive & Quantized-State solvers ──
     if (isAdaptiveArenaSolver(solver)) {
@@ -1286,7 +1423,15 @@ export class ArenaSimulator {
         this.evaluateDerivativeEquations(valuesByStringId);
       }
 
-      this.advanceFixedStep(solver, step, valuesByStringId, stateStringIds, derivStringIds, timeId, currentTime);
+      this.advanceFixedStepWithClocks(
+        solver,
+        step,
+        valuesByStringId,
+        stateStringIds,
+        derivStringIds,
+        timeId,
+        currentTime,
+      );
       currentTime += step;
     }
 
@@ -1465,17 +1610,8 @@ export class ArenaSimulator {
       }
     }
 
-    // Initialize when-clause wasActive flags
-    valuesByStringId[timeId] = startTime;
-    this.evaluateBlocks(valuesByStringId);
-    this.evaluateDerivativeEquations(valuesByStringId);
-    for (const clause of this.whenClauses) {
-      const condVal = evaluateArenaRuntime(this.arena, clause.conditionExprId, valuesByStringId);
-      clause.wasActive = condVal !== 0;
-    }
-    for (const ei of this.eventIndicators) {
-      ei.prevValue = evaluateArenaRuntime(this.arena, ei.exprId, valuesByStringId);
-    }
+    // Initialize when-clause wasActive flags, synchronous clocks, and event indicators
+    this.initializeStartStateAndClocks(valuesByStringId, startTime, timeId);
 
     if (solver === "cvode") {
       if (options?.signal?.aborted) throw new Error("Simulation aborted");
@@ -1574,7 +1710,15 @@ export class ArenaSimulator {
         this.evaluateDerivativeEquations(valuesByStringId);
       }
 
-      this.advanceFixedStep(solver, step, valuesByStringId, stateStringIds, derivStringIds, timeId, currentTime);
+      this.advanceFixedStepWithClocks(
+        solver,
+        step,
+        valuesByStringId,
+        stateStringIds,
+        derivStringIds,
+        timeId,
+        currentTime,
+      );
       currentTime += step;
     }
 

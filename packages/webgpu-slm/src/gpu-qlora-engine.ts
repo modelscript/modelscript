@@ -10,8 +10,8 @@
  * only the 4-byte scalar loss per step (`cpuHeapReadbackBytes === 4`).
  */
 
-import { GPU_BUFFER_USAGE, GPU_MAP_MODE_READ } from "@modelscript/runtime";
 import { GGML_TYPE_Q4_0, type GgufParsedFile, type GgufParsedTensorInfo } from "./gguf-reader.js";
+import { GPU_BUFFER_USAGE, GPU_MAP_MODE_READ } from "./ml/webgpu-zonotope-wgsl.js";
 import type { SlmWasmHandle } from "./wasm-bridge.js";
 import {
   type ActivationBufferPlanSpec,

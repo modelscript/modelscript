@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  ProofManifestGenerator,
   type ExternalRoutineContract,
   type OptimizationDispatchEnvelope,
   type PlantReachabilityEnvelope,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { ProofManifestGenerator } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import jwt from "jsonwebtoken";
 import assert from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import request from "supertest";
 
 process.env["NODE_ENV"] = "test";
@@ -12,7 +14,8 @@ process.env["NODE_ENV"] = "test";
 import { compressEmbedPayload, type UniversalEmbedPayload } from "@modelscript/embed";
 import { createApp } from "../src/app.js";
 import { LibraryDatabase } from "../src/database.js";
-import { renderStandaloneEmbedBundle } from "../src/routes/oembed.js";
+import { JWT_SECRET } from "../src/middleware/auth-middleware.js";
+import { createSignedEmbedToken, renderStandaloneEmbedBundle } from "../src/routes/oembed.js";
 
 test("Universal oEmbed Provider Route (/api/v1/oembed)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oembed-test-"));
@@ -105,6 +108,115 @@ test("Universal oEmbed Provider Route (/api/v1/oembed)", async (t) => {
       const fallbackBundle = renderStandaloneEmbedBundle("https://modelscript.net");
       assert.ok(fallbackBundle.includes('type: "TRIGGER_SIMULATE", options: options || {}'));
       assert.ok(fallbackBundle.includes('params.set("parentOrigin", window.location.origin)'));
+      assert.ok(!fallbackBundle.includes('params.set("embed_token"'));
+      assert.ok(fallbackBundle.includes("#embed_token="));
+
+      // Execute standalone bundle _buildUrl() to confirm embed_token is placed in hash fragment, not query string
+      const attrs: Record<string, string> = {
+        "artifact-id": "42",
+        "embed-token": "tok+with/chars=1",
+        view: "diagram",
+      };
+      const sandbox: Record<string, unknown> = {
+        HTMLElement: class {
+          attachShadow() {
+            return {};
+          }
+          getAttribute(name: string) {
+            return attrs[name] ?? null;
+          }
+        },
+        window: {
+          location: { origin: "https://docs.example.com", href: "https://docs.example.com/guide" },
+          addEventListener() {},
+          removeEventListener() {},
+        },
+        URL,
+        URLSearchParams,
+        encodeURIComponent,
+      };
+      sandbox["globalThis"] = sandbox;
+      vm.runInNewContext(fallbackBundle, sandbox);
+      const embedApi = (sandbox["window"] as Record<string, unknown>)["ModelScriptEmbed"] as {
+        ModelScriptViewerElement: { new (): { _buildUrl(): string } };
+      };
+      const builtUrl = new URL(new embedApi.ModelScriptViewerElement()._buildUrl());
+      assert.strictEqual(builtUrl.searchParams.get("fromArtifact"), "42");
+      assert.strictEqual(builtUrl.searchParams.has("embed_token"), false);
+      assert.strictEqual(builtUrl.hash, `#embed_token=${encodeURIComponent("tok+with/chars=1")}`);
+    },
+  );
+
+  await t.test(
+    "POST /api/v1/artifacts/:id/embed-token emits #embed_token= in hash fragment and GET /oembed accepts ?embed_token= query auth",
+    async () => {
+      const owner = db.createUser("embed_owner", "embed_owner@example.com", "hash", "Embed Owner");
+      const ownerToken = jwt.sign(
+        { id: owner.id, username: owner.username, email: owner.email, tokenVersion: 1 },
+        JWT_SECRET,
+      );
+      const artId = db.createArtifactView(
+        owner.id,
+        "modelica-code",
+        "inline",
+        JSON.stringify({ code: "model PrivateModel end PrivateModel;", visibility: "private" }),
+        "Private Embed Artifact",
+      );
+
+      const tokenRes = await request(app)
+        .post(`/api/v1/artifacts/${artId}/embed-token`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ ttlSeconds: 3600 })
+        .expect(201);
+
+      const emittedUrl = new URL(tokenRes.body.embedUrl as string, "https://modelscript.org");
+      assert.strictEqual(emittedUrl.pathname, "/embed/editor");
+      assert.strictEqual(emittedUrl.searchParams.get("fromArtifact"), String(artId));
+      assert.strictEqual(emittedUrl.searchParams.has("embed_token"), false);
+      assert.strictEqual(emittedUrl.hash, `#embed_token=${encodeURIComponent(tokenRes.body.embedToken as string)}`);
+
+      // GET /api/v1/oembed continues to accept embed_token query param for authorization
+      const followersPost = db.createPost(
+        owner.id,
+        "Followers-only model post",
+        artId,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        "followers",
+      );
+      const signedToken = createSignedEmbedToken({
+        artifactId: String(followersPost.id),
+        exp: Date.now() + 60_000,
+      });
+
+      const oembedRes = await request(app)
+        .get(
+          `/api/v1/oembed?url=${encodeURIComponent(`https://modelscript.org/p/${followersPost.id}`)}&embed_token=${encodeURIComponent(signedToken)}`,
+        )
+        .expect(200);
+      assert.ok(oembedRes.body.html.includes("<iframe"));
+      assert.ok(!oembedRes.body.html.includes("?embed_token="));
+      assert.ok(!oembedRes.body.html.includes("&embed_token="));
+
+      // Fallback oEmbed URL must also move any embed_token out of query string into hash fragment
+      const fallbackRes = await request(app)
+        .get(
+          `/api/v1/oembed?url=${encodeURIComponent(`https://modelscript.org/embed/editor?embed_token=${encodeURIComponent(signedToken)}`)}`,
+        )
+        .expect(200);
+      assert.ok(!fallbackRes.body.html.includes("?embed_token="));
+      assert.ok(!fallbackRes.body.html.includes("&embed_token="));
+      assert.ok(fallbackRes.body.html.includes(`#embed_token=${encodeURIComponent(signedToken)}`));
     },
   );
 });

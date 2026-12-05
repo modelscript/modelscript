@@ -5,7 +5,7 @@ import {
   type HybridFlowpipeProblemOptions,
   type HybridFlowpipeResult,
   HybridFlowpipeSolver,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 import {
   ModelicaAlgorithmAnalyzer,
   type ModelicaFormalProofResult,

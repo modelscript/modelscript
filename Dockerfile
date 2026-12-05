@@ -36,15 +36,16 @@ COPY packages/design-tokens/package.json packages/design-tokens/
 COPY packages/diagram/package.json packages/diagram/
 COPY packages/dsl/package.json packages/dsl/
 COPY packages/eda/package.json packages/eda/
-COPY packages/pdk-sky130/package.json packages/pdk-sky130/
-COPY packages/pdk-gf180mcu/package.json packages/pdk-gf180mcu/
-COPY packages/pdk-ihp-sg13g2/package.json packages/pdk-ihp-sg13g2/
+COPY packages/pdk/package.json packages/pdk/
 COPY packages/editor/package.json packages/editor/
 COPY packages/embed/package.json packages/embed/
 COPY packages/examples/drone-chassis/package.json packages/examples/drone-chassis/
 COPY packages/examples/pscad-microgrid/package.json packages/examples/pscad-microgrid/
 COPY packages/examples/telecom-co-microgrid/package.json packages/examples/telecom-co-microgrid/
 COPY packages/exchange/package.json packages/exchange/
+COPY packages/formal/package.json packages/formal/
+COPY packages/ontology/package.json packages/ontology/
+COPY packages/ml/package.json packages/ml/
 COPY packages/scada/package.json packages/scada/
 COPY packages/ide/package.json packages/ide/
 COPY packages/ide-packager/package.json packages/ide-packager/
@@ -313,7 +314,7 @@ ENV NODE_ENV=production \
     MSX_EDITION=ce \
     DATA_DIR=/app/apps/api/data \
     DB_PATH=/app/apps/api/data/modelscript.db \
-    STORAGE_DIR=/app/apps/api/data/libraries \
+    STORAGE_DIR=/app/apps/api/storage \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_IDE_DIR=/app/apps/ide/dist
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
@@ -323,8 +324,7 @@ CMD ["node", "apps/api/dist/main.js"]
 
 # ---- Enterprise Edition API (bundles /app/ee with Ed25519 license enforcement) ----
 FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS api-ee
-# gcc + musl-dev are required at runtime for Modelica external C function & FMI native compilation
-RUN apk add --no-cache tini bash git gcc musl-dev
+RUN apk add --no-cache tini bash git
 WORKDIR /app
 RUN mkdir -p /app/apps/api/data/libraries /app/apps/api/data/backups /app/apps/api/data/uploads /app/apps/api/uploads /app/data/uploads /app/apps/api/public/thumbnails /app/apps/api/storage /tmp/sim-jobs \
   && chown -R node:node /app /tmp/sim-jobs
@@ -348,7 +348,7 @@ ENV NODE_ENV=production \
     MSX_LICENSE_ENFORCE=true \
     DATA_DIR=/app/apps/api/data \
     DB_PATH=/app/apps/api/data/modelscript.db \
-    STORAGE_DIR=/app/apps/api/data/libraries \
+    STORAGE_DIR=/app/apps/api/storage \
     GIT_CACHE_DIR=/app/apps/api/data/git-cache \
     STATIC_IDE_DIR=/app/apps/ide/dist
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \

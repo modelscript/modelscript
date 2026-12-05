@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DEFAULT_DESIGN_RULES, generateManufacturingFiles, runDRC, type PCBLayout } from "@modelscript/cad/ecad";
+import { DEFAULT_DESIGN_RULES, generateManufacturingFiles, runDRC, type PCBLayout } from "@modelscript/eda/ecad";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";

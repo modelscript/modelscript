@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { compileToIPC2581 } from "@modelscript/cad/ecad";
+import { compileToIPC2581 } from "@modelscript/eda/ecad";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import { elaborateAtopile } from "../src/netlist.js";

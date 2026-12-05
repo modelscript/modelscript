@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { buildParser, field, language, repeat, semanticToken, seq } from "@modelscript/dsl";
-import { executeDLQuery, parseDLQuery, TableauReasoner } from "@modelscript/runtime/wasm_ontology.js";
+import { executeDLQuery, parseDLQuery, TableauReasoner } from "@modelscript/ontology";
 import * as childProcess from "child_process";
 import * as fs from "fs";
 import * as path from "path";

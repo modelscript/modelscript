@@ -59,6 +59,9 @@
           "^production"
         ]
       }
+    },
+    "namedInputs": {
+      "languageBuildDeps": []
     }
   }
 }

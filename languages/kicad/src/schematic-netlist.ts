@@ -7,7 +7,7 @@
  * labels, and power symbols into a canonical `@modelscript/cad` `NetlistGraph`.
  */
 
-import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/cad/ecad";
+import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/eda/ecad";
 import type { KiCadBusAlias, KiCadPinElectricalType, KiCadSchematic, KiCadSymbolInstance } from "./types.js";
 
 /**

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { OWL2Axiom } from "@modelscript/runtime";
+import type { OWL2Axiom } from "@modelscript/ontology";
 import type { SparqlGraphPattern, SparqlQuery, SparqlTerm, SparqlTriplePattern } from "./ast.js";
 
 const RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";

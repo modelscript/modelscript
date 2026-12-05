@@ -5,8 +5,8 @@ description: "Native ModelScript (.msx) systems modeling and polyglot graph quer
 
 # ModelScript (`.msx`, `.modelscript`)
 
-::: info ALPHA LANGUAGE
-`@modelscript/modelscript` (`.msx`, `.modelscript`) is an **Alpha** native systems modeling and query language with WebAssembly GLR parsing, unified `WorkspaceIndex` resolution, and cross-domain FLWOR graph queries.
+::: info PRE-ALPHA LANGUAGE
+`@modelscript/modelscript` (`.msx`, `.modelscript`) is a **Pre-Alpha** native systems modeling and query language with WebAssembly GLR parsing, unified `WorkspaceIndex` resolution, and cross-domain FLWOR graph queries.
 :::
 
 `@modelscript/modelscript` (`languages/modelscript`) is the native **ModelScript** systems modeling and query language. It combines zero-cost linear-memory data layout control (`@unmanaged struct`), WebAssembly/C++ native compilation, and declarative XQuery-inspired **FLWOR** (`for`–`let`–`where`–`order by`–`return`) queries over polyglot engineering graphs.

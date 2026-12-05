@@ -10,7 +10,9 @@ import type { PolyglotHostLike, ServerContext } from "../types.js";
 /**
  * Async-local storage binding the active per-tenant workspace root during MCP tool execution.
  */
-export const mcpWorkspaceRootStorage = new AsyncLocalStorage<string | undefined>();
+export const mcpWorkspaceRootStorage: AsyncLocalStorage<string | undefined> = new AsyncLocalStorage<
+  string | undefined
+>();
 
 /**
  * Runs `fn` with an active per-tenant workspace root bound in {@link mcpWorkspaceRootStorage}.

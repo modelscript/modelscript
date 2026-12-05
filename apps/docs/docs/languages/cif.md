@@ -5,9 +5,9 @@ description: "Caltech Intermediate Form IC mask layout & MOSIS SCMOS DRC"
 
 # CIF 2.0 (`.cif`)
 
-**Package:** `@modelscript/cif` · **Maturity:** `Alpha` · **Extensions:** `.cif`
+**Package:** `@modelscript/cif` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cif`
 
-Caltech Intermediate Form 2.0 (CIF, 1979) IC Mask Layout language package for ModelScript (**Alpha** tier).
+Caltech Intermediate Form 2.0 (CIF, 1979) IC Mask Layout language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 

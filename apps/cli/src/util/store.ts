@@ -114,6 +114,18 @@ export class GlobalPackageStore {
           continue;
         }
 
+        const declaredSize = entry.header.size;
+        if (
+          !Number.isFinite(declaredSize) ||
+          declaredSize < 0 ||
+          declaredSize > MAX_UNCOMPRESSED_BYTES ||
+          totalUncompressedBytes + declaredSize > MAX_UNCOMPRESSED_BYTES
+        ) {
+          throw new Error(
+            `Archive for ${packageName}@${version} entry '${entry.entryName}' exceeds maximum uncompressed size (512 MB)`,
+          );
+        }
+
         const data = entry.getData();
         totalUncompressedBytes += data.length;
         if (totalUncompressedBytes > MAX_UNCOMPRESSED_BYTES) {

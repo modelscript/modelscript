@@ -27,7 +27,7 @@ const DOCS_CHANGED_RE =
 const INFRA_CHANGED_RE =
   /^(?:\.github\/workflows\/|scripts\/(?:(?:ci|build)\/)?(?:test-coordinator|test-runner|asc-cache|node-test-ctrf))/;
 const WEBGPU_SLM_RE = /^(packages\/webgpu-slm\/|package\.json$|pnpm-lock\.yaml$)/;
-const ML_TRAINER_RE = /^(packages\/ml-trainer\/|package\.json$|pnpm-lock\.yaml$)/;
+const ML_TRAINER_RE = /^(python\/ml-trainer\/|package\.json$|pnpm-lock\.yaml$)/;
 
 export function computeBuildShardCount(projectCount, maxShards = 4) {
   if (!Number.isFinite(projectCount) || projectCount <= 0) return 0;

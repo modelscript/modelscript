@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  ArraySegmentState,
-  NumericalInterval as Interval,
-  ReducedProductDomain,
-  type RTECheckResult,
-} from "@modelscript/runtime";
+import { ArraySegmentState, ReducedProductDomain, type RTECheckResult } from "@modelscript/formal";
+import { NumericalInterval as Interval } from "@modelscript/runtime";
 import assert from "node:assert";
 import { describe, it } from "node:test";
 import {

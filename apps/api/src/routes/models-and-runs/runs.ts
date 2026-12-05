@@ -4,12 +4,8 @@
  * Live Training Runs Telemetry Router (`/api/v1/runs`).
  */
 
-import {
-  DEFAULT_DYNAMIC_M_CONFIG,
-  generatePyTorchSlurmRecipeExport,
-  validateSlmTrainingRecipe,
-  type SlmTrainingRecipeV1,
-} from "@modelscript/runtime";
+import { generatePyTorchSlurmRecipeExport } from "@modelscript/ml";
+import { DEFAULT_DYNAMIC_M_CONFIG, validateSlmTrainingRecipe, type SlmTrainingRecipeV1 } from "@modelscript/runtime";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import { spawnSync } from "node:child_process";

@@ -5,13 +5,8 @@
  * and Sub-Millisecond "What-If" Surrogate Evaluator for 60fps HMI Sliders.
  */
 
-import {
-  PowerGridTheoryOracle,
-  StlMonitor,
-  Xoshiro256ss,
-  type StlFormula,
-  type TrajectoryTrace,
-} from "@modelscript/runtime";
+import { Xoshiro256ss } from "@modelscript/ml";
+import { PowerGridTheoryOracle, StlMonitor, type StlFormula, type TrajectoryTrace } from "@modelscript/runtime";
 import { recomputeApproximateGridFlows } from "../shield/safety-shield.js";
 import type { ElectricTopologyModel } from "../types.js";
 

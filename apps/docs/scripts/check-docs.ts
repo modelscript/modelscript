@@ -843,6 +843,18 @@ if (fs.existsSync(langsDir)) {
         message: `claims Beta tier in prose, but languages/${slug}/package.json declares '${pkgTier}'`,
       });
     }
+    if (
+      pkgTier === "pre-alpha" &&
+      /\*\*Maturity:\*\*\s*`?Alpha`?\b|\*\*Alpha\*\*|(?<!Pre-)\bAlpha-tier\b|modelscript\.tier\s*=\s*"alpha"|::: info ALPHA\b/.test(
+        langDoc,
+      )
+    ) {
+      problems.push({
+        file: `languages/${slug}.md`,
+        line: 1,
+        message: `claims Alpha tier in prose, but languages/${slug}/package.json declares '${pkgTier}'`,
+      });
+    }
     if ((ruleCodes.get(slug)?.size ?? 0) > 0 && !langDoc.includes(`<LintRules lang="${slug}"`)) {
       problems.push({
         file: `languages/${slug}.md`,

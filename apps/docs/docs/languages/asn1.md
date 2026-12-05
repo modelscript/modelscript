@@ -5,9 +5,9 @@ description: "ASN.1 schemas, canonical BER/DER TLV codec & type-graph/TLV viewer
 
 # ASN.1 (X.208 / X.680) (`.asn1`)
 
-**Package:** `@modelscript/asn1` · **Maturity:** `Alpha` · **Extensions:** `.asn1`
+**Package:** `@modelscript/asn1` · **Maturity:** `Pre-Alpha` · **Extensions:** `.asn1`
 
-**Maturity:** Alpha · **Extensions:** `.asn`, `.asn1`, `.mib` · **Docs:** [modelscript.org/languages/asn1](https://modelscript.org/languages/asn1)
+**Maturity:** Pre-Alpha · **Extensions:** `.asn`, `.asn1`, `.mib` · **Docs:** [modelscript.org/languages/asn1](https://modelscript.org/languages/asn1)
 
 Native **ASN.1 (ISO/ITU-T X.208 / X.680 Abstract Syntax Notation One + X.690 BER/DER TLV Codec, 1984)** compiler, binary wire codec, schema analyzer, and interactive visualizer for ModelScript. Features a native WebAssembly GLR parser (`parser.wasm`), canonical BER/DER Tag-Length-Value binary encoder & decoder (including base-128 VLQ `OBJECT IDENTIFIER`, minimal two's-complement `INTEGER`, definite short/long length, and lexicographic `SET` sorting), 17 schema & wire diagnostics (`ASN11001`–`ASN15006`), wire-size byte bounds & DAE bandwidth lowering, projections to ITU-T Z.100 SDL-88 `NEWTYPE`, C99 structs, and JSON Schema, plus an interactive React + SVG Type Graph & BER/DER TLV Inspector panel.
 

@@ -23,8 +23,6 @@ import {
   FloatErrorDomain,
   FloatErrorEnv,
   FloatErrorValue,
-  NumericalInterval,
-  ProofManifestGenerator,
   ReducedProductState,
   synthesizeRelationalSummaryFromState,
   TvpiState,
@@ -35,7 +33,8 @@ import {
   type FloatTransferBound,
   type RelationalFunctionSummary,
   type RTECheckResult,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval, ProofManifestGenerator } from "@modelscript/runtime";
 import {
   parseFortranModule,
   parseFortranScript,

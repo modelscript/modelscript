@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { SparseTripletBuilder } from "@modelscript/runtime";
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
 import {
   bicgstab,
   ccsMatVec,
@@ -9,10 +12,7 @@ import {
   ilu0Solve,
   jacobiPreconditioner,
   jfnkSolve,
-  SparseTripletBuilder,
-} from "@modelscript/runtime";
-import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+} from "../src/solvers/krylov.js";
 import { solveRadauIIA } from "../src/solvers/radau-iia.js";
 
 describe("Preconditioned Iterative Krylov & Matrix-Free JFNK Solvers (Track 6)", () => {

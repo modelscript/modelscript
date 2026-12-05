@@ -5,12 +5,13 @@ import crypto from "node:crypto";
 
 import type { LibraryDatabase } from "../../database.js";
 import { authRateLimiter } from "../../middleware/rate-limiter.js";
+import { getSharedRedisClient, type MinimalRedisClient } from "../../middleware/redis-store.js";
 import { defaultOidcService } from "../../services/oidc.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import {
-  consumePkceVerifier,
+  consumePkceVerifierAsync,
   issueOAuthExchangeCodeAsync,
-  issuePkceChallenge,
+  issuePkceChallengeAsync,
   setSessionCookie,
 } from "./auth-helpers.js";
 
@@ -33,7 +34,10 @@ interface PkceDelegateBridge {
   };
 }
 
-function recordAndCheckOidcJtiReplay(idToken: string): boolean {
+export async function recordAndCheckOidcJtiReplayAsync(
+  idToken: string,
+  redisClient?: MinimalRedisClient,
+): Promise<boolean> {
   const now = Date.now();
   let replayKey = "";
   let expiresAt = now + OIDC_JTI_DEFAULT_TTL_MS;
@@ -68,6 +72,19 @@ function recordAndCheckOidcJtiReplay(idToken: string): boolean {
       return false; // Replay detected
     }
     consumedOidcJtis.delete(replayKey);
+  }
+
+  const ttlMs = Math.max(1000, expiresAt - now);
+  const client = redisClient ?? getSharedRedisClient();
+  if (client) {
+    try {
+      const setRes = await client.sendCommand(["SET", `auth:oidc:jti:${replayKey}`, "1", "NX", "PX", String(ttlMs)]);
+      if (setRes === null) {
+        return false; // Replay detected in shared Redis store
+      }
+    } catch {
+      // Fall back to local process Map if Redis is unavailable
+    }
   }
 
   if (consumedOidcJtis.size >= MAX_OIDC_JTI_CACHE) {
@@ -109,14 +126,14 @@ export function createOidcRouter(database: LibraryDatabase): Router {
     });
   });
 
-  router.get("/oidc/login", (_req: Request, res: Response) => {
+  router.get("/oidc/login", async (_req: Request, res: Response) => {
     if (!defaultOidcService.isConfigured()) {
       res.status(501).json({ error: "Enterprise OIDC is not configured on this node" });
       return;
     }
     const state = crypto.randomBytes(16).toString("hex");
     const nonce = crypto.randomBytes(16).toString("hex");
-    const { pkceId, codeChallenge } = issuePkceChallenge();
+    const { pkceId, codeChallenge } = await issuePkceChallengeAsync();
     res.cookie("oidc_state", state, {
       httpOnly: true,
       secure: process.env["NODE_ENV"] === "production",
@@ -167,7 +184,7 @@ export function createOidcRouter(database: LibraryDatabase): Router {
     const oidcPkceCookieMatch = cookieHeader.match(/(?:^|;\s*)oidc_pkce=([^;]+)/);
     const pkceId = req.cookies?.["oidc_pkce"] || safeDecodeCookie(oidcPkceCookieMatch?.[1]);
     res.clearCookie("oidc_pkce", { path: "/" });
-    const codeVerifier = consumePkceVerifier(pkceId);
+    const codeVerifier = await consumePkceVerifierAsync(pkceId);
 
     if (cookieState && state !== cookieState) {
       res.status(400).json({ error: "Invalid OIDC state parameter" });
@@ -239,7 +256,7 @@ export function createOidcRouter(database: LibraryDatabase): Router {
 
     try {
       const claims = await defaultOidcService.verifyIdToken(idToken);
-      if (!recordAndCheckOidcJtiReplay(idToken)) {
+      if (!(await recordAndCheckOidcJtiReplayAsync(idToken))) {
         res.status(401).json({ error: "OIDC token replay detected (jti already consumed)" });
         return;
       }

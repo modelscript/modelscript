@@ -5,9 +5,9 @@ description: "Semi-empirical aircraft stability & control derivatives"
 
 # USAF Digital DATCOM (`.dcm`)
 
-**Package:** `@modelscript/datcom` · **Maturity:** `Alpha` · **Extensions:** `.dcm`
+**Package:** `@modelscript/datcom` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dcm`
 
-USAF Stability and Control Digital DATCOM (1970s) language package for ModelScript (**Alpha** tier).
+USAF Stability and Control Digital DATCOM (1970s) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

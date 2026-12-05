@@ -151,7 +151,7 @@ function allocWasmBuffer(wasm: EdaAigWasmExports, byteLength: number): { ptr: nu
 
 export class AigGraph {
   public readonly nodes: AigNode[] = [{ kind: "const0" }];
-  public readonly primaryInputs = new Map<string, AigLit>();
+  public readonly primaryInputs: Map<string, AigLit> = new Map<string, AigLit>();
   public readonly outputs: AigOutput[] = [];
   public readonly latches: AigLatch[] = [];
   private readonly andHash = new Map<string, AigLit>();

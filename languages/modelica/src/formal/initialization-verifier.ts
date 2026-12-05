@@ -13,19 +13,18 @@
  */
 
 import { type Range, StringWriter } from "@modelscript/dsl/utils";
+import { DaeIntervalEvaluator, NlsatSolver } from "@modelscript/formal";
 import {
   ArenaDAEPrinter,
   BinOp,
   Causality,
   DAEBuilder,
-  DaeIntervalEvaluator,
   EqKind,
   ExprKind,
   type ExprNode,
   FLAG_VAR_FIXED,
   Hc4Contractor,
   Interval,
-  NlsatSolver,
   type NonlinearConstraint,
   UnaryOp,
   Variability,

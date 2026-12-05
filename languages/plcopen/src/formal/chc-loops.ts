@@ -13,14 +13,12 @@
 
 import {
   DpllTSolver,
-  Interval,
   runCegarRefinement,
   type CegarRefinementOutcome,
   type CegarRefinementReport,
   type CfgAlarmSpec,
-  type ExprNode,
-  type NonlinearConstraint,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { Interval, type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 import type { PlcBinaryExpr, PlcExpr, PlcRange, PlcStatement } from "../types.js";
 import { plcExprToExprNode } from "./st-contracts.js";
 

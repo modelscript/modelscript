@@ -138,10 +138,14 @@ export function reposRouter(database: LibraryDatabase): Router {
         }
         try {
           const allRepos = database.getUserRepos(targetUser.id);
-          const canViewPrivate = req.user?.id === targetUser.id || req.user?.account_type === "admin";
+          const isAdmin =
+            req.user?.role === "admin" || req.user?.accountType === "admin" || req.user?.account_type === "admin";
+          const canViewPrivate = req.user?.id === targetUser.id || isAdmin;
           const repos = canViewPrivate
             ? allRepos
-            : allRepos.filter((r) => (r as { visibility?: string | undefined }).visibility !== "private");
+            : allRepos.filter(
+                (r) => ((r as { visibility?: string | null | undefined }).visibility ?? "public") === "public",
+              );
           send(200, { repos });
         } catch {
           res.status(500).json({ error: "Failed to fetch linked repositories" });

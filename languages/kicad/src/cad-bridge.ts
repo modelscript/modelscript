@@ -20,7 +20,7 @@ import type {
   TraceArc,
   TraceSegment,
   ViaDefinition,
-} from "@modelscript/cad/ecad";
+} from "@modelscript/eda/ecad";
 import type { KiCadBoard, KiCadPad } from "./types.js";
 
 /** Map KiCad layer names to ModelScript canonical ECAD layer names. */

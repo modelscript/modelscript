@@ -8,7 +8,7 @@
  * and `InteractivePcbCanvas`.
  */
 
-import type { ECADPoint, PCBLayout } from "@modelscript/cad/ecad";
+import type { ECADPoint, PCBLayout } from "@modelscript/eda/ecad";
 import type { SchematicEditorStateSnapshot } from "@modelscript/kicad/schematic-editor";
 
 export interface EcadCrossProbeEvent {

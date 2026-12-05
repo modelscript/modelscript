@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/hec2",
   "version": "0.1.0",
+  "private": true,
   "description": "USACE HEC-2 Water Surface Profiles 1D open-channel hydraulics card-deck language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

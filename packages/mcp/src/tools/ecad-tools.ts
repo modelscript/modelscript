@@ -84,7 +84,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         .describe("Placed component geometries for DFA shadowing checks"),
     },
     async ({ traces, pads, vias, boardOutline, expectedNets, tier, components }) => {
-      const { runDRC, CM_STANDARD_RULES, CM_ADVANCED_HDI_RULES } = await import("@modelscript/cad/ecad");
+      const { runDRC, CM_STANDARD_RULES, CM_ADVANCED_HDI_RULES } = await import("@modelscript/eda/ecad");
       const rules = tier === "hdi" ? CM_ADVANCED_HDI_RULES : CM_STANDARD_RULES;
       const expectedNetMap = new Map<string, string[]>();
       for (const [netId, pins] of Object.entries(expectedNets)) {
@@ -212,7 +212,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         formatJlcpcbCplCsv,
         formatMacrofabXy,
         generateManufacturingFiles,
-      } = await import("@modelscript/cad/ecad");
+      } = await import("@modelscript/eda/ecad");
 
       const result: Record<string, unknown> = {
         projectName,
@@ -370,7 +370,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
           kicadBoardToPcbLayout,
           verifySchematicPcbConsistency,
         } = await import("@modelscript/kicad");
-        const { compileToIPC2581 } = await import("@modelscript/cad/ecad");
+        const { compileToIPC2581 } = await import("@modelscript/eda/ecad");
 
         const doc = parseKiCadDocument(source);
         const diagnostics =
@@ -472,7 +472,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
     withSandbox(
       "ecad_ipc2581_convert",
       async ({ xml, target }: { xml: string; target: "kicad_pcb" | "specctra_dsn" | "summary" }) => {
-        const { parseIPC2581, exportToSpecctraDsn } = await import("@modelscript/cad/ecad");
+        const { parseIPC2581, exportToSpecctraDsn } = await import("@modelscript/eda/ecad");
         const { exportToKiCadPcb } = await import("@modelscript/kicad");
         const parsed = parseIPC2581(xml);
 
@@ -1091,7 +1091,7 @@ export function registerEcadTools(server: McpServer, ctx: ServerContext): void {
         rotateAlternateRows?: boolean | undefined;
       }) => {
         const [{ generateManufacturingFiles, panelizePcbLayout }, { kicadBoardToPcbLayout, parseKiCadBoard }] =
-          await Promise.all([import("@modelscript/cad/ecad"), import("@modelscript/kicad")]);
+          await Promise.all([import("@modelscript/eda/ecad"), import("@modelscript/kicad")]);
         const board = parseKiCadBoard(args.boardSource);
         const baseLayout = kicadBoardToPcbLayout(board);
         const panel = panelizePcbLayout(baseLayout, {

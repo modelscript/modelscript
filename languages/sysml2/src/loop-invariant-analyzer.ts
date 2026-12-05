@@ -11,14 +11,8 @@
  *   4. Post-condition bound derivation upon loop exit.
  */
 
-import {
-  InductiveProver,
-  Interval,
-  OctagonDBM,
-  type InductiveProofResult,
-  type InductiveSpec,
-  type NonlinearConstraint,
-} from "@modelscript/runtime";
+import { InductiveProver, type InductiveProofResult, type InductiveSpec } from "@modelscript/formal";
+import { Interval, OctagonDBM, type NonlinearConstraint } from "@modelscript/runtime";
 import { collectCstLeaves, isSysmlIdentLeaf, parseSysmlSource } from "./cst-utils.js";
 import { evaluateSysML2Constraint, parseSysML2Expression, type SysML2ExprAst } from "./evaluator.js";
 

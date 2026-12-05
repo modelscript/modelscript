@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { DEFAULT_DESIGN_RULES, runDRC } from "@modelscript/cad/ecad";
+import { DEFAULT_DESIGN_RULES, runDRC } from "@modelscript/eda/ecad";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { kicadBoardToPcbLayout } from "../src/cad-bridge.js";

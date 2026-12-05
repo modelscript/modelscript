@@ -5,9 +5,9 @@ description: "IBM General Purpose Simulation System transaction-flow DES"
 
 # GPSS (`.gps`)
 
-**Package:** `@modelscript/gpss` · **Maturity:** `Alpha` · **Extensions:** `.gps`
+**Package:** `@modelscript/gpss` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gps`
 
-ModelScript Alpha-tier language package for **GPSS** (General Purpose Simulation System, 1961).
+ModelScript Pre-Alpha language package for **GPSS** (General Purpose Simulation System, 1961).
 
 ## Features
 

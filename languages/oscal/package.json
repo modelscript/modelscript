@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/oscal",
   "version": "0.1.0",
+  "private": true,
   "description": "NIST Open Security Controls Assessment Language (OSCAL 1.1.x) and NIST SP 800-53 / 800-82 CPS compliance package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

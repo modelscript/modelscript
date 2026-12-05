@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { FunctionSummaryRegistry, NumericalInterval } from "@modelscript/runtime";
+import { FunctionSummaryRegistry } from "@modelscript/formal";
+import { NumericalInterval } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { verifyModelicaEquationDomains } from "../src/formal/equation-domain-verifier.js";

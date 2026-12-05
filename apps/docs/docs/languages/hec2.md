@@ -5,9 +5,9 @@ description: "1D Standard Step open-channel water surface profile solver"
 
 # USACE HEC-2 (`.hc2`)
 
-**Package:** `@modelscript/hec2` · **Maturity:** `Alpha` · **Extensions:** `.hc2`
+**Package:** `@modelscript/hec2` · **Maturity:** `Pre-Alpha` · **Extensions:** `.hc2`
 
-US Army Corps of Engineers **HEC-2** (_Water Surface Profiles_, Hydrologic Engineering Center, 1960s–1970s) open-channel hydraulics card-deck language package for ModelScript (**Alpha** tier).
+US Army Corps of Engineers **HEC-2** (_Water Surface Profiles_, Hydrologic Engineering Center, 1960s–1970s) open-channel hydraulics card-deck language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

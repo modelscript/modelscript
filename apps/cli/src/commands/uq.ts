@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { propagatePBoxArena } from "@modelscript/formal";
 import { Context } from "@modelscript/modelica/context";
 import { createWasmParser } from "@modelscript/modelica/parser";
-import { PBox, propagatePBoxArena, type PBoxComparisonOp } from "@modelscript/runtime";
+import { PBox, type PBoxComparisonOp } from "@modelscript/runtime";
 import {
   computeSobolIndicesArena,
   fitPCEArena,

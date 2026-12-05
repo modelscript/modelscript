@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { Context } from "@modelscript/modelica/context";
-import type { OntologyBuilder, UnifiedWorkspace } from "@modelscript/runtime";
+import type { OntologyBuilder } from "@modelscript/ontology";
+import type { UnifiedWorkspace } from "@modelscript/runtime";
 
 /**
  * Represents a single instantiated component or subsystem node in a system topology tree.

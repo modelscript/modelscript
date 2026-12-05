@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { type ResolvedRemoteSpec } from "@modelscript/exchange";
 import {
   isRemoteDependency,
   MANIFEST_FILENAME,
@@ -8,7 +9,6 @@ import {
   parseModelScriptYaml,
   resolveManifestFromDir,
   upsertManifestDependency,
-  type ResolvedRemoteSpec,
 } from "@modelscript/runtime";
 import AdmZip from "adm-zip";
 import crypto from "node:crypto";
@@ -26,6 +26,7 @@ import {
   verifyIntegrity,
 } from "../util/lockfile.js";
 import { parsePackageUses } from "../util/package-mo.js";
+import { computeSshFingerprint, writeSshWireString } from "../util/signing.js";
 import { defaultPackageStore } from "../util/store.js";
 import { syncPullRemoteSpecs } from "./sync.js";
 import type { VendorManifest } from "./vendor.js";
@@ -83,6 +84,8 @@ interface InstallArgs {
   preferVendor?: boolean | undefined;
   vendorDir?: string | undefined;
   allowYanked?: boolean | undefined;
+  requireSignature?: boolean | undefined;
+  allowKeyRotation?: boolean | undefined;
 }
 
 import { detectAndAdaptArchiveManifest, EXTENSION_TO_LANGUAGE_ID } from "@modelscript/exchange";
@@ -151,6 +154,76 @@ function normalizeEd25519PublicKeyForInstall(rawKey: string): crypto.KeyObject |
     // Fall through to null
   }
   return null;
+}
+
+/**
+ * Computes a canonical SSH SHA-256 fingerprint (`SHA256:<base64>`) for an
+ * Ed25519 or ML-DSA public key encoded in OpenSSH, PEM SPKI, hex, or base64.
+ */
+export function computePublicKeyFingerprint(rawKey: string): string | null {
+  const keyObj = normalizeEd25519PublicKeyForInstall(rawKey);
+  if (!keyObj) return null;
+
+  try {
+    const pubDer = keyObj.export({ format: "der", type: "spki" }) as Buffer;
+    let wireBytes: Buffer;
+    if (keyObj.asymmetricKeyType === "ed25519" || pubDer.length === 44) {
+      const rawPubkey = pubDer.subarray(pubDer.length - 32);
+      wireBytes = Buffer.concat([writeSshWireString("ssh-ed25519"), writeSshWireString(rawPubkey)]);
+    } else {
+      const sshAlgo = `ssh-${keyObj.asymmetricKeyType || "unknown"}`;
+      wireBytes = Buffer.concat([writeSshWireString(sshAlgo), writeSshWireString(pubDer)]);
+    }
+    return computeSshFingerprint(wireBytes);
+  } catch {
+    return null;
+  }
+}
+
+class BinaryIndexIntegrityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BinaryIndexIntegrityError";
+  }
+}
+
+function normalizeSha256Hex(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/^sha256:/, "");
+}
+
+function verifyBinaryIndexBuffer(
+  buf: Buffer,
+  headerHash: string | null,
+  lockedHash: string | undefined,
+  pkgName: string,
+  version: string,
+  label: string,
+): { verified: boolean; actualHash: string } {
+  const actualHash = computeBufferIntegrity(buf);
+  const actualHex = normalizeSha256Hex(actualHash);
+
+  if (headerHash) {
+    if (normalizeSha256Hex(headerHash) !== actualHex) {
+      throw new BinaryIndexIntegrityError(
+        `Integrity mismatch for ${pkgName}@${version} ${label}: server header X-Content-SHA256 reported ${headerHash}, downloaded ${actualHash}. Aborting install.`,
+      );
+    }
+  }
+  if (lockedHash) {
+    if (normalizeSha256Hex(lockedHash) !== actualHex) {
+      throw new BinaryIndexIntegrityError(
+        `Integrity mismatch for ${pkgName}@${version} ${label}: lockfile expected ${lockedHash}, downloaded ${actualHash}. Aborting install.`,
+      );
+    }
+  }
+
+  return {
+    verified: Boolean(headerHash || lockedHash),
+    actualHash,
+  };
 }
 
 export interface VerifyDownloadedPackageSignatureOptions {
@@ -411,12 +484,29 @@ export const Install: CommandModule<{}, InstallArgs> = {
         description: "Allow installation of yanked (tombstoned) package releases",
         type: "boolean",
         default: false,
+      })
+      .option("require-signature", {
+        description:
+          "Require cryptographic Ed25519 signature verification (X-Package-Signature) for installed packages",
+        type: "boolean",
+        default: false,
+      })
+      .option("allow-key-rotation", {
+        description: "Allow signing key rotation when a package's public key fingerprint differs from modelscript.lock",
+        type: "boolean",
+        default: false,
       }) as unknown as Argv<InstallArgs>;
   },
   handler: async (args) => {
     const API_URL = normalizeApiUrl();
     const cwd = process.cwd();
     const isFrozen = Boolean(args.frozenLockfile || args.frozen || args.ci);
+    const requireSignature = Boolean(
+      args.requireSignature ||
+      process.env["MODELSCRIPT_REQUIRE_SIGNATURE"] === "1" ||
+      process.env["MODELSCRIPT_REQUIRE_SIGNATURE"] === "true",
+    );
+    const allowKeyRotation = Boolean(args.allowKeyRotation);
     const lockfile = readLockfile(cwd);
 
     const isOffline = Boolean(args.offline);
@@ -736,6 +826,10 @@ export const Install: CommandModule<{}, InstallArgs> = {
         let storePackageDir: string;
         let zip: AdmZip;
         let installSourceType: "vendor" | "store" | "network" = "network";
+        let verifiedPublicKeyFingerprint: string | undefined = lockedPkg?.publicKeyFingerprint;
+        let downloadedIndexIntegrity: string | undefined = lockedPkg?.indexIntegrity;
+
+        const canUseStoreCache = !requireSignature || Boolean(lockedPkg?.publicKeyFingerprint) || isOffline;
 
         // Check 1: Vendor directory / archive
         const vPkg = vendorManifest?.packages[pkgName];
@@ -766,7 +860,16 @@ export const Install: CommandModule<{}, InstallArgs> = {
             throw new Error(`Vendored package directory not found: ${vDir}`);
           }
           console.log(`✓ Resolved from local vendor (${actualHash.slice(0, 19)}...)`);
-        } else if (lockedIntegrity && defaultPackageStore.hasPackage(pkgName, resolvedVersion, lockedIntegrity)) {
+        } else if (
+          canUseStoreCache &&
+          lockedIntegrity &&
+          defaultPackageStore.hasPackage(pkgName, resolvedVersion, lockedIntegrity)
+        ) {
+          if (requireSignature && !lockedPkg?.publicKeyFingerprint) {
+            throw new Error(
+              `Package "${pkgName}@${resolvedVersion}" is not pinned with a signing key in '${LOCKFILE_NAME}' and --require-signature is active.`,
+            );
+          }
           // Check 2: Locked package already in CAS store with matching integrity
           installSourceType = "store";
           console.log(`✓ Using cached package from store (${lockedIntegrity.slice(0, 19)}...)`);
@@ -775,9 +878,15 @@ export const Install: CommandModule<{}, InstallArgs> = {
           const cachedBuf = defaultPackageStore.getCachedArchive(lockedIntegrity);
           zip = cachedBuf ? new AdmZip(cachedBuf) : new AdmZip();
         } else if (
+          canUseStoreCache &&
           (!lockedIntegrity || isOffline) &&
           defaultPackageStore.getCachedPackageDir(pkgName, resolvedVersion)
         ) {
+          if (requireSignature && !lockedPkg?.publicKeyFingerprint) {
+            throw new Error(
+              `Package "${pkgName}@${resolvedVersion}" is not pinned with a signing key in '${LOCKFILE_NAME}' and --require-signature is active.`,
+            );
+          }
           // Check 3: Available in CAS store (only if not pinned to a different hash, or in offline mode)
           const candidateStoreDir = defaultPackageStore.getCachedPackageDir(pkgName, resolvedVersion)!;
           const meta = defaultPackageStore.getCachedPackageMeta(pkgName, resolvedVersion);
@@ -837,6 +946,16 @@ export const Install: CommandModule<{}, InstallArgs> = {
 
           const pkgSignature = dlRes.headers.get("x-package-signature");
           const pkgPublicKey = dlRes.headers.get("x-package-public-key");
+          if (requireSignature && (!pkgSignature || !pkgPublicKey)) {
+            throw new Error(
+              `Signature verification required (--require-signature), but ${pkgName}@${resolvedVersion} is missing X-Package-Signature or X-Package-Public-Key headers. Aborting install.`,
+            );
+          }
+          if (lockedPkg?.publicKeyFingerprint && (!pkgSignature || !pkgPublicKey) && !allowKeyRotation) {
+            throw new Error(
+              `Signing key downgrade rejected for ${pkgName}@${resolvedVersion}: lockfile pins '${lockedPkg.publicKeyFingerprint}', but server omitted X-Package-Signature. Pass --allow-key-rotation to override.`,
+            );
+          }
           if (pkgSignature && pkgPublicKey) {
             const sigCheck = verifyDownloadedPackageSignature({
               buffer,
@@ -851,7 +970,30 @@ export const Install: CommandModule<{}, InstallArgs> = {
                 `Ed25519 signature verification failed for ${pkgName}@${resolvedVersion}: ${sigCheck.error ?? "invalid signature"}. Aborting install.`,
               );
             }
+
+            const signerFingerprint = computePublicKeyFingerprint(pkgPublicKey);
+            if (
+              lockedPkg?.publicKeyFingerprint &&
+              signerFingerprint &&
+              lockedPkg.publicKeyFingerprint !== signerFingerprint
+            ) {
+              if (!allowKeyRotation) {
+                throw new Error(
+                  `Signing key rotation rejected for ${pkgName}@${resolvedVersion}: lockfile pins '${lockedPkg.publicKeyFingerprint}', but server signed with '${signerFingerprint}'. Pass --allow-key-rotation to accept the new key.`,
+                );
+              }
+              console.warn(
+                `⚠️ Allowing signing key rotation for ${pkgName}: ${lockedPkg.publicKeyFingerprint} → ${signerFingerprint}`,
+              );
+            }
+            if (signerFingerprint) {
+              verifiedPublicKeyFingerprint = signerFingerprint;
+            } else if (allowKeyRotation) {
+              verifiedPublicKeyFingerprint = undefined;
+            }
             console.log(`✓ Verified Ed25519 signature`);
+          } else if (allowKeyRotation) {
+            verifiedPublicKeyFingerprint = undefined;
           }
 
           // Check lockfile entry if present before extraction
@@ -896,17 +1038,35 @@ export const Install: CommandModule<{}, InstallArgs> = {
             if (msidxRes.ok) {
               const idxBuf = Buffer.from(await msidxRes.arrayBuffer());
               if (idxBuf.length > 0) {
+                const { verified, actualHash: idxHash } = verifyBinaryIndexBuffer(
+                  idxBuf,
+                  msidxRes.headers.get("x-content-sha256"),
+                  lockedPkg?.indexIntegrity,
+                  pkgName,
+                  resolvedVersion,
+                  "index.msidx",
+                );
+                downloadedIndexIntegrity = idxHash;
                 const metaDir = path.join(destDir, ".modelscript");
                 mkdirSync(metaDir, { recursive: true });
                 writeFileSync(destMsidxFile, idxBuf);
-                const storeMetaDir = path.join(storePackageDir, ".modelscript");
-                mkdirSync(storeMetaDir, { recursive: true });
-                writeFileSync(path.join(storeMetaDir, "index.msidx"), idxBuf);
+                if (!isFrozen || verified) {
+                  const storeMetaDir = path.join(storePackageDir, ".modelscript");
+                  mkdirSync(storeMetaDir, { recursive: true });
+                  writeFileSync(path.join(storeMetaDir, "index.msidx"), idxBuf);
+                } else {
+                  console.log(
+                    `Skipping caching unverified index.msidx to shared global CAS (--frozen-lockfile active)`,
+                  );
+                }
                 console.log(`✓ Cached pre-compiled binary package index: ${path.relative(cwd, destMsidxFile)}`);
                 cachedBinaryIndex = true;
               }
             }
-          } catch {
+          } catch (err) {
+            if (err instanceof BinaryIndexIntegrityError) {
+              throw err;
+            }
             // Optional — fall back to legacy salsa-index.db
           }
 
@@ -917,16 +1077,34 @@ export const Install: CommandModule<{}, InstallArgs> = {
               if (idxRes.ok) {
                 const idxBuf = Buffer.from(await idxRes.arrayBuffer());
                 if (idxBuf.length > 0) {
+                  const { verified, actualHash: idxHash } = verifyBinaryIndexBuffer(
+                    idxBuf,
+                    idxRes.headers.get("x-content-sha256"),
+                    lockedPkg?.indexIntegrity,
+                    pkgName,
+                    resolvedVersion,
+                    "salsa-index.db",
+                  );
+                  downloadedIndexIntegrity = idxHash;
                   const metaDir = path.join(destDir, ".modelscript");
                   mkdirSync(metaDir, { recursive: true });
                   writeFileSync(destIndexFile, idxBuf);
-                  const storeMetaDir = path.join(storePackageDir, ".modelscript");
-                  mkdirSync(storeMetaDir, { recursive: true });
-                  writeFileSync(path.join(storeMetaDir, "salsa-index.db"), idxBuf);
+                  if (!isFrozen || verified) {
+                    const storeMetaDir = path.join(storePackageDir, ".modelscript");
+                    mkdirSync(storeMetaDir, { recursive: true });
+                    writeFileSync(path.join(storeMetaDir, "salsa-index.db"), idxBuf);
+                  } else {
+                    console.log(
+                      `Skipping caching unverified salsa-index.db to shared global CAS (--frozen-lockfile active)`,
+                    );
+                  }
                   console.log(`✓ Cached pre-compiled Salsa index: ${path.relative(cwd, destIndexFile)}`);
                 }
               }
-            } catch {
+            } catch (err) {
+              if (err instanceof BinaryIndexIntegrityError) {
+                throw err;
+              }
               // Pre-compiled index is optional
             }
           }
@@ -965,6 +1143,8 @@ export const Install: CommandModule<{}, InstallArgs> = {
             version: resolvedVersion,
             resolved: currentLock?.packages[pkgName]?.resolved || resolvedLocation,
             integrity: actualHash,
+            ...(verifiedPublicKeyFingerprint ? { publicKeyFingerprint: verifiedPublicKeyFingerprint } : {}),
+            ...(downloadedIndexIntegrity ? { indexIntegrity: downloadedIndexIntegrity } : {}),
             domains,
             dependencies: pkgDeps,
             isDirect,

@@ -2371,15 +2371,9 @@ export const Lint: CommandModule<{}, LintArgs> = {
 
     // Run ALM workspace policy lints (ALM001–ALM004) if modelscript.yaml declares remote dependencies
     try {
-      const {
-        isRemoteDependency,
-        lintAlmWorkspace,
-        MANIFEST_FILENAME,
-        normalizeRemoteDependency,
-        PACKAGES_DIR,
-        parseMaterializedExternalItems,
-        parseModelScriptYaml,
-      } = await import("@modelscript/runtime");
+      const { isRemoteDependency, MANIFEST_FILENAME, normalizeRemoteDependency, PACKAGES_DIR, parseModelScriptYaml } =
+        await import("@modelscript/runtime");
+      const { lintAlmWorkspace, parseMaterializedExternalItems } = await import("@modelscript/exchange");
       const cwd = process.cwd();
       const manifestPath = path.join(cwd, MANIFEST_FILENAME);
       if (fs.existsSync(manifestPath)) {
@@ -2398,7 +2392,7 @@ export const Lint: CommandModule<{}, LintArgs> = {
             gitBranch = undefined;
           }
 
-          const artifactsByPackage: Record<string, import("@modelscript/runtime").AlmArtifact[]> = {};
+          const artifactsByPackage: Record<string, import("@modelscript/exchange").AlmArtifact[]> = {};
           for (const [pkgName, depSpec] of Object.entries(manifest.dependencies ?? {})) {
             if (!isRemoteDependency(depSpec)) continue;
             const norm = normalizeRemoteDependency(depSpec);
@@ -2406,7 +2400,7 @@ export const Lint: CommandModule<{}, LintArgs> = {
             const dir = norm.materialize
               ? path.resolve(cwd, norm.materialize)
               : path.join(cwd, PACKAGES_DIR, ...pkgName.split("/"));
-            const items: import("@modelscript/runtime").AlmArtifact[] = [];
+            const items: import("@modelscript/exchange").AlmArtifact[] = [];
             if (fs.existsSync(dir)) {
               for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
                 if (!entry.isFile() || (!entry.name.endsWith(".sysml") && !entry.name.endsWith(".ms"))) continue;

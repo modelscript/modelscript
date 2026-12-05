@@ -437,6 +437,7 @@ function evaluateDbConstantRef(
  * @returns The folded scalar or array constant, or `null` if the expression is non-constant.
  */
 const activeBindVarsMap = new WeakMap<object, Set<number>>();
+const activeRecordPrefixesMap = new WeakMap<object, Set<string>>();
 
 export function evaluateConstantArenaExpression(
   arena: DAEBuilder,
@@ -2209,55 +2210,80 @@ function buildArenaConstRecordObject(
   scopeId: SymbolId | undefined,
   onlyConstants: boolean,
 ): ArenaObjectValue | null {
-  const rootFields = new Map<string, ArenaValue>();
-  const prefixLen = varName.length + 1;
-  let populated = 0;
-  for (const vIdx of memberVars) {
-    if (arena.isVarRemoved(vIdx)) continue;
-    const fVar = arena.getVarVariability(vIdx);
-    if (onlyConstants && fVar !== Variability.Constant) continue;
-    const vn = arena.getVarName(vIdx);
-    if (vn.length <= prefixLen || vn.includes("[")) continue;
-    const relPath = vn.slice(prefixLen);
-    let fieldVal: ArenaConstantValue | null | undefined = undefined;
-    if (paramMap && paramMap.has(vn)) {
-      fieldVal = paramMap.get(vn);
-    } else {
-      const fBind = arena.getVarExpression(vIdx);
-      if (fBind !== undefined && fBind >= 0 && fBind !== selfExprId) {
-        fieldVal = evaluateConstantArenaExpression(
-          arena,
-          fBind,
-          paramMap,
-          nameToIdx,
-          visitedDepth + 1,
-          db,
-          scopeId,
-          onlyConstants,
-        );
-        if (fieldVal === null && !onlyConstants && fVar === Variability.Parameter) {
+  const scopeKey: object = paramMap ?? arena;
+  let activeRecords = activeRecordPrefixesMap.get(scopeKey);
+  if (!activeRecords) {
+    activeRecords = new Set<string>();
+    activeRecordPrefixesMap.set(scopeKey, activeRecords);
+  }
+  if (activeRecords.has(varName)) return null;
+
+  let activeVars = activeBindVarsMap.get(scopeKey);
+  if (!activeVars) {
+    activeVars = new Set<number>();
+    activeBindVarsMap.set(scopeKey, activeVars);
+  }
+
+  activeRecords.add(varName);
+  try {
+    const rootFields = new Map<string, ArenaValue>();
+    const prefixLen = varName.length + 1;
+    let populated = 0;
+    for (const vIdx of memberVars) {
+      if (arena.isVarRemoved(vIdx)) continue;
+      const fVar = arena.getVarVariability(vIdx);
+      if (onlyConstants && fVar !== Variability.Constant) continue;
+      const vn = arena.getVarName(vIdx);
+      if (vn.length <= prefixLen || vn.includes("[")) continue;
+      const relPath = vn.slice(prefixLen);
+      let fieldVal: ArenaConstantValue | null | undefined = undefined;
+      if (paramMap && paramMap.has(vn)) {
+        fieldVal = paramMap.get(vn);
+      } else {
+        const fBind = arena.getVarExpression(vIdx);
+        if (fBind !== undefined && fBind >= 0 && fBind !== selfExprId) {
+          if (activeVars.has(vIdx)) return null;
+          activeVars.add(vIdx);
+          try {
+            fieldVal = evaluateConstantArenaExpression(
+              arena,
+              fBind,
+              paramMap,
+              nameToIdx,
+              visitedDepth + 1,
+              db,
+              scopeId,
+              onlyConstants,
+            );
+          } finally {
+            activeVars.delete(vIdx);
+          }
+          if (fieldVal === null && !onlyConstants && fVar === Variability.Parameter) {
+            const sv = arena.getVarStartValue(vIdx);
+            fieldVal = arena.getVarType(vIdx) === VarType.Boolean ? sv !== 0 : sv;
+          }
+        } else if (!onlyConstants && fVar === Variability.Parameter) {
           const sv = arena.getVarStartValue(vIdx);
           fieldVal = arena.getVarType(vIdx) === VarType.Boolean ? sv !== 0 : sv;
         }
-      } else if (!onlyConstants && fVar === Variability.Parameter) {
-        const sv = arena.getVarStartValue(vIdx);
-        fieldVal = arena.getVarType(vIdx) === VarType.Boolean ? sv !== 0 : sv;
       }
-    }
-    if (fieldVal === null || fieldVal === undefined) return null;
-    const segs = relPath.split(".");
-    let curMap = rootFields;
-    for (let s = 0; s < segs.length - 1; s++) {
-      const seg = segs[s]!;
-      let next = curMap.get(seg);
-      if (!next || !isArenaObject(next)) {
-        next = { __kind: "object" as const, fields: new Map<string, ArenaValue>() };
-        curMap.set(seg, next);
+      if (fieldVal === null || fieldVal === undefined) return null;
+      const segs = relPath.split(".");
+      let curMap = rootFields;
+      for (let s = 0; s < segs.length - 1; s++) {
+        const seg = segs[s]!;
+        let next = curMap.get(seg);
+        if (!next || !isArenaObject(next)) {
+          next = { __kind: "object" as const, fields: new Map<string, ArenaValue>() };
+          curMap.set(seg, next);
+        }
+        curMap = next.fields;
       }
-      curMap = next.fields;
+      curMap.set(segs[segs.length - 1]!, fieldVal as ArenaValue);
+      populated++;
     }
-    curMap.set(segs[segs.length - 1]!, fieldVal as ArenaValue);
-    populated++;
+    return populated > 0 ? { __kind: "object" as const, fields: rootFields } : null;
+  } finally {
+    activeRecords.delete(varName);
   }
-  return populated > 0 ? { __kind: "object" as const, fields: rootFields } : null;
 }

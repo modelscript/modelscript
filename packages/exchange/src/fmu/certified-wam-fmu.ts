@@ -12,12 +12,8 @@
  *   - `resources/zonotope-certificate.json` — SHA-256 hashed reachability safety bounds, `mCap`, `formalCert`, provenance
  */
 
-import {
-  type DynamicMLoraLinearLayer,
-  type FormalCertificateSummary,
-  type SmallLlmZonotopeRuntime,
-  escapeXml,
-} from "@modelscript/runtime";
+import { type DynamicMLoraLinearLayer, type SmallLlmZonotopeRuntime } from "@modelscript/ml";
+import { type FormalCertificateSummary, escapeXml } from "@modelscript/runtime";
 import { createHash } from "node:crypto";
 import { createZip } from "./archive.js";
 

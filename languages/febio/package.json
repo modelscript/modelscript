@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/febio",
   "version": "0.1.0",
+  "private": true,
   "description": "FEBio 3.x/4.x (.feb) and SOFA Framework (.scn) soft-tissue biomechanics, hyperelasticity, biphasic poroelasticity, and surgical simulation language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

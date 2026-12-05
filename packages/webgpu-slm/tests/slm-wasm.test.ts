@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { validateWgslShaderSource, type SlmTrainingRecipeV1 } from "@modelscript/runtime";
+import { type SlmTrainingRecipeV1 } from "@modelscript/runtime";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,7 @@ import {
   type TrainerWorkerResponse,
   type WebGpuDeviceLike,
 } from "../src/index.js";
+import { validateWgslShaderSource } from "../src/ml/webgpu-zonotope-wgsl.js";
 
 function testWgslShaders(): void {
   const expectedKeys = [

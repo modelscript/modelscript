@@ -13,24 +13,26 @@
  */
 
 import {
+  HybridModeConsistencyVerifier,
+  MultiPoly,
+  NlsatSolver,
+  StochasticBarrierSynthesizer,
+  type NlsatConstraint,
+} from "@modelscript/formal";
+import {
   BinOp,
   Causality,
   ConstrainedZonotope,
   DAEBuilder,
   EqKind,
-  HybridModeConsistencyVerifier,
   IC3Engine,
-  MultiPoly,
-  NlsatSolver,
   NumericalInterval,
   PolyglotDriftChecker,
   PowerGridTheoryOracle,
   ProofManifestGenerator,
-  StochasticBarrierSynthesizer,
   Variability,
   VarType,
   type DigitalThreadProofManifest,
-  type NlsatConstraint,
   type PolyglotModelSource,
   type ProofManifestItem,
   type TransitionSystem,
@@ -620,7 +622,7 @@ export interface PsseFormalManifestCertificates {
   contingencies?: CertifiedContingencyPrunerResult | undefined;
   cctBarrier?: TransientCctBarrierResult | undefined;
   relayCoordination?: RelayCoordinationIc3StlResult | undefined;
-  plantEnvelope?: import("@modelscript/runtime").PlantReachabilityEnvelope | undefined;
+  plantEnvelope?: import("@modelscript/formal").PlantReachabilityEnvelope | undefined;
 }
 
 /**

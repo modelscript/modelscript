@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { globalAlmConnectorRegistry } from "@modelscript/exchange";
 import {
-  globalAlmConnectorRegistry,
   isRemoteDependency,
   MANIFEST_FILENAME,
   normalizeRemoteDependency,

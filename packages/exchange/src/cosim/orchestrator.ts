@@ -69,8 +69,7 @@ export interface OrchestratorCallbacks {
   onDeadReckoning?: ((event: DeadReckoningEvent) => void) | undefined;
   /** Called with Interface Jacobian convergence statistics. */
   onJacobianConvergence?:
-    | ((stats: { iterations: number; residual: number; method: "newton" | "picard" | "stateless" }) => void)
-    | undefined;
+    ((stats: { iterations: number; residual: number; method: "newton" | "picard" | "stateless" }) => void) | undefined;
   /** Called when algebraic loops are detected across coupled FMUs. */
   onAlgebraicLoop?: ((report: AlgebraicLoopReport) => void) | undefined;
   /** Pre-compiled STEP files (participantId -> STEP file bytes) */
@@ -90,8 +89,8 @@ export class Orchestrator {
 
   private readonly statelessPredictor = new StatelessLoopPredictor();
   private jacobianSolver: InterfaceJacobianSolver | null = null;
-  readonly deadReckoning = new DeadReckoningBuffer();
-  readonly networkSync = new NetworkTimeSynchronizer();
+  readonly deadReckoning: DeadReckoningBuffer = new DeadReckoningBuffer();
+  readonly networkSync: NetworkTimeSynchronizer = new NetworkTimeSynchronizer();
   /** Populated when `Orchestrator.run()` auto-bridges `fmi-ls-rms` <-> `fmi-ls-emt` participants. */
   public lastHybridResult: HybridPhasorEmtResult | null = null;
 

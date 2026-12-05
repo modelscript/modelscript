@@ -5,9 +5,9 @@ description: "Multi-block structured CFD grid & conservative solution format"
 
 # NASA PLOT3D (`.xyz`)
 
-**Package:** `@modelscript/plot3d` · **Maturity:** `Alpha` · **Extensions:** `.xyz`
+**Package:** `@modelscript/plot3d` · **Maturity:** `Pre-Alpha` · **Extensions:** `.xyz`
 
-NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Alpha** tier).
+NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

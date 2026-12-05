@@ -11,9 +11,74 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { ensurePixabayBroll } from "./broll.mjs";
 import { probeMedia } from "./recorder.mjs";
 import { SHARED_ASSETS_DIR, resolveAmbientPad, resolveChimeSfx, resolveClickSfx, resolveWhooshSfx } from "./sfx.mjs";
-import { hasEdgeTts, synthesizeVoiceover } from "./tts.mjs";
+import { isTtsAvailable, synthesizeVoiceover } from "./tts.mjs";
+
+/**
+ * Subtracts sorted `[startFrame, endFrame]` cut intervals from `[winStart, winEnd]`.
+ *
+ * @param {number} winStart
+ * @param {number} winEnd
+ * @param {Array<{ startFrame: number, endFrame: number }>} cutSpans
+ * @returns {Array<{ start: number, end: number }>}
+ */
+function subtractCutSpans(winStart, winEnd, cutSpans) {
+  /** @type {Array<{ start: number, end: number }>} */
+  let pieces = [{ start: winStart, end: winEnd }];
+  for (const cut of cutSpans) {
+    if (cut.endFrame <= winStart || cut.startFrame >= winEnd) continue;
+    /** @type {Array<{ start: number, end: number }>} */
+    const next = [];
+    for (const p of pieces) {
+      if (cut.endFrame <= p.start || cut.startFrame >= p.end) {
+        next.push(p);
+      } else {
+        if (cut.startFrame > p.start) {
+          next.push({ start: p.start, end: Math.min(p.end, cut.startFrame) });
+        }
+        if (cut.endFrame < p.end) {
+          next.push({ start: Math.max(p.start, cut.endFrame), end: p.end });
+        }
+      }
+    }
+    pieces = next;
+  }
+  return pieces.filter((p) => p.end - p.start >= 4);
+}
+
+/**
+ * Splits kept raw intervals by `wait` spans when optional wait speed-ramping is active.
+ *
+ * @param {Array<{ start: number, end: number }>} keptPieces
+ * @param {Array<{ startFrame: number, endFrame: number }>} waitSpans
+ * @param {number} rampRate
+ * @returns {Array<{ sourceInFrame: number, sourceOutFrame: number, baseRate: number }>}
+ */
+function applyWaitSpansToPieces(keptPieces, waitSpans, rampRate) {
+  /** @type {Array<{ sourceInFrame: number, sourceOutFrame: number, baseRate: number }>} */
+  const out = [];
+  for (const p of keptPieces) {
+    let cursor = p.start;
+    for (const w of waitSpans) {
+      if (w.endFrame <= cursor || w.startFrame >= p.end) continue;
+      const ws = Math.max(cursor, w.startFrame);
+      const we = Math.min(p.end, w.endFrame);
+      if (ws > cursor) {
+        out.push({ sourceInFrame: cursor, sourceOutFrame: ws, baseRate: 1 });
+      }
+      if (we > ws) {
+        out.push({ sourceInFrame: ws, sourceOutFrame: we, baseRate: rampRate });
+      }
+      cursor = we;
+    }
+    if (cursor < p.end) {
+      out.push({ sourceInFrame: cursor, sourceOutFrame: p.end, baseRate: 1 });
+    }
+  }
+  return out;
+}
 
 const AUDIO_EXTENSIONS = [".wav", ".mp3", ".m4a", ".ogg"];
 const DOCS_PUBLIC_DIR = path.resolve(import.meta.dirname, "../../../apps/docs/docs/public");
@@ -212,11 +277,13 @@ export async function assembleProject(options) {
   const { scenario, projectOutDir } = options;
   const rawDir = path.join(projectOutDir, "media", "raw");
   const audioDir = path.join(projectOutDir, "media", "audio");
+  const brollDir = path.join(projectOutDir, "media", "broll");
   const overlaysDir = path.join(projectOutDir, "media", "overlays");
   const outDir = path.join(projectOutDir, "out");
 
   fs.mkdirSync(rawDir, { recursive: true });
   fs.mkdirSync(audioDir, { recursive: true });
+  fs.mkdirSync(brollDir, { recursive: true });
   fs.mkdirSync(overlaysDir, { recursive: true });
   fs.mkdirSync(outDir, { recursive: true });
 
@@ -296,7 +363,8 @@ export async function assembleProject(options) {
     }))
     .sort((a, b) => a.tMs - b.tMs);
 
-  // Build speed-ramped source segments from wait spans.
+  const rawTotalFrames = Math.max(1, msToFrames(rawDurationMs));
+
   const rampConfig =
     storyboard.speedRampWaits && typeof storyboard.speedRampWaits === "object"
       ? /** @type {Record<string, unknown>} */ (storyboard.speedRampWaits)
@@ -305,7 +373,15 @@ export async function assembleProject(options) {
   const minWaitMs = typeof rampConfig.minWaitMs === "number" ? rampConfig.minWaitMs : 1200;
   const rampRate = typeof rampConfig.rate === "number" && rampConfig.rate > 1 ? rampConfig.rate : 2.5;
 
-  const rawTotalFrames = Math.max(1, msToFrames(rawDurationMs));
+  const cutSpans = rawEvents
+    .filter((ev) => ev.type === "cut")
+    .map((ev) => ({
+      startFrame: Math.max(0, Math.min(rawTotalFrames, msToFrames(Number(ev.startMs ?? ev.tMs) || 0))),
+      endFrame: Math.max(0, Math.min(rawTotalFrames, msToFrames(Number(ev.endMs ?? ev.tMs) || 0))),
+    }))
+    .filter((c) => c.endFrame > c.startFrame)
+    .sort((a, b) => a.startFrame - b.startFrame);
+
   const waitSpans = rampEnabled
     ? rawEvents
         .filter((ev) => ev.type === "wait")
@@ -317,30 +393,7 @@ export async function assembleProject(options) {
         .sort((a, b) => a.startFrame - b.startFrame)
     : [];
 
-  /** @type {Array<{ sourceInFrame: number, sourceOutFrame: number, playbackRate: number }>} */
-  const sourceSegments = [];
-  let srcCursor = 0;
-  for (const w of waitSpans) {
-    const start = Math.max(srcCursor, w.startFrame);
-    const end = Math.max(start, w.endFrame);
-    if (start > srcCursor) {
-      sourceSegments.push({ sourceInFrame: srcCursor, sourceOutFrame: start, playbackRate: 1 });
-    }
-    if (end - start >= msToFrames(minWaitMs)) {
-      sourceSegments.push({ sourceInFrame: start, sourceOutFrame: end, playbackRate: rampRate });
-    } else if (end > start) {
-      sourceSegments.push({ sourceInFrame: start, sourceOutFrame: end, playbackRate: 1 });
-    }
-    srcCursor = end;
-  }
-  if (srcCursor < rawTotalFrames) {
-    sourceSegments.push({ sourceInFrame: srcCursor, sourceOutFrame: rawTotalFrames, playbackRate: 1 });
-  }
-  if (sourceSegments.length === 0) {
-    sourceSegments.push({ sourceInFrame: 0, sourceOutFrame: rawTotalFrames, playbackRate: 1 });
-  }
-
-  // Intro & outro durations.
+  // Intro, outro & explainer insert configs
   const introCfg =
     storyboard.intro && typeof storyboard.intro === "object"
       ? /** @type {Record<string, unknown>} */ (storyboard.intro)
@@ -350,309 +403,84 @@ export async function assembleProject(options) {
       ? /** @type {Record<string, unknown>} */ (storyboard.outro)
       : {};
   const cardTheme = storyboard.theme === "light" ? "light" : "dark";
-  const introFrames = msToFrames(typeof introCfg.durationMs === "number" ? introCfg.durationMs : 2800);
-  const outroFrames = msToFrames(typeof outroCfg.durationMs === "number" ? outroCfg.durationMs : 3000);
 
-  /** @type {Array<{ id: string, kind: string, src?: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame?: number, sourceOutFrame?: number, playbackRate?: number, headline?: string, subheadline?: string, cta?: string, theme?: string, template?: string, basmalaArabic?: string, basmalaEnglish?: string }>} */
-  const v1Clips = [];
-  if (introFrames > 0) {
-    v1Clips.push({
-      id: "intro-card",
-      kind: "intro-card",
-      timelineStartFrame: 0,
-      timelineEndFrame: introFrames,
-      headline: typeof introCfg.headline === "string" ? introCfg.headline : (storyboard.title ?? scenario.name),
-      subheadline:
-        typeof introCfg.subheadline === "string"
-          ? introCfg.subheadline
-          : (storyboard.subtitle ?? scenario.description ?? ""),
-      theme: cardTheme,
-      basmalaArabic: typeof introCfg.basmalaArabic === "string" ? introCfg.basmalaArabic : undefined,
-      basmalaEnglish: typeof introCfg.basmalaEnglish === "string" ? introCfg.basmalaEnglish : undefined,
-    });
-  }
-
-  // Resolve explainer card inserts from storyboard.inserts
   const rawInserts = Array.isArray(storyboard.inserts) ? storyboard.inserts : [];
-  /** @type {Array<{ id: string, beforeScene: string, template: string, durationFrames: number, headline: string, subheadline: string, narration: string, splitSourceFrame?: number }>} */
-  const sceneInserts = [];
-  /** @type {Array<{ id: string, beforeScene: string, template: string, durationFrames: number, headline: string, subheadline: string, narration: string }>} */
-  const afterVideoInserts = [];
+  /** @type {Array<{ id: string, beforeScene: string, kind: "explainer-card" | "broll", template: string, durationMs: number, kicker: string, headline: string, subheadline: string, narration: string, pixabayId: string, startSec: number, bgPixabayId: string }>} */
+  const parsedInserts = rawInserts
+    .filter((ins) => ins && typeof ins === "object")
+    .map((ins, idx) => {
+      const item = /** @type {Record<string, unknown>} */ (ins);
+      const kind = item.kind === "broll" ? "broll" : "explainer-card";
+      return {
+        id: typeof item.id === "string" ? item.id : `explainer-${idx + 1}`,
+        beforeScene: typeof item.beforeScene === "string" ? item.beforeScene : "",
+        kind,
+        template: typeof item.template === "string" ? item.template : "zonotope",
+        durationMs: typeof item.durationMs === "number" ? item.durationMs : kind === "broll" ? 1800 : 6000,
+        kicker: typeof item.kicker === "string" ? item.kicker : "",
+        headline: typeof item.headline === "string" ? item.headline : "",
+        subheadline: typeof item.subheadline === "string" ? item.subheadline : "",
+        narration: typeof item.narration === "string" ? item.narration : "",
+        pixabayId:
+          typeof item.pixabayId === "number" || typeof item.pixabayId === "string" ? String(item.pixabayId) : "",
+        startSec: typeof item.startSec === "number" ? item.startSec : 0,
+        bgPixabayId:
+          typeof item.bgPixabayId === "number" || typeof item.bgPixabayId === "string" ? String(item.bgPixabayId) : "",
+      };
+    });
 
-  for (const ins of rawInserts) {
-    if (!ins || typeof ins !== "object") continue;
-    const item = /** @type {Record<string, unknown>} */ (ins);
-    const beforeScene = typeof item.beforeScene === "string" ? item.beforeScene : "";
-    const durationFrames = Math.max(30, msToFrames(typeof item.durationMs === "number" ? item.durationMs : 6000));
-    const entry = {
-      id: typeof item.id === "string" ? item.id : `explainer-${sceneInserts.length + afterVideoInserts.length + 1}`,
-      beforeScene,
-      template: typeof item.template === "string" ? item.template : "zonotope",
-      durationFrames,
-      headline: typeof item.headline === "string" ? item.headline : "",
-      subheadline: typeof item.subheadline === "string" ? item.subheadline : "",
-      narration: typeof item.narration === "string" ? item.narration : "",
-    };
-    if (beforeScene === "__outro__") {
-      afterVideoInserts.push(entry);
-    } else {
-      const targetScene = sceneEvents.find((s) => s.id === beforeScene);
-      if (targetScene) {
-        sceneInserts.push({
-          ...entry,
-          splitSourceFrame: Math.max(0, Math.min(rawTotalFrames - 1, msToFrames(targetScene.tMs))),
+  /** @type {Map<string, string>} */
+  const brollSrcById = new Map();
+  /** @type {Map<string, string>} */
+  const bgVideoById = new Map();
+  for (const ins of parsedInserts) {
+    if (ins.kind === "broll" && ins.pixabayId) {
+      const rel = `media/broll/${ins.id}.mp4`;
+      const abs = path.join(projectOutDir, rel);
+      await ensurePixabayBroll({
+        pixabayId: ins.pixabayId,
+        startSec: ins.startSec,
+        durationSec: Math.max(2, Math.ceil(ins.durationMs / 1000) + 1),
+        outputMp4Path: abs,
+      });
+      brollSrcById.set(ins.id, rel);
+    } else if (ins.bgPixabayId) {
+      const rel = `media/broll/bg-${ins.bgPixabayId}.mp4`;
+      const abs = path.join(projectOutDir, rel);
+      if (!fs.existsSync(abs) || !fs.existsSync(`${abs}.sha256`)) {
+        await ensurePixabayBroll({
+          pixabayId: ins.bgPixabayId,
+          startSec: 0,
+          durationSec: 13,
+          outputMp4Path: abs,
         });
       }
+      bgVideoById.set(ins.id, rel);
     }
   }
-  sceneInserts.sort((a, b) => (a.splitSourceFrame ?? 0) - (b.splitSourceFrame ?? 0));
 
-  // Split sourceSegments cleanly at each insert's splitSourceFrame
-  let splitSegments = [...sourceSegments];
-  for (const ins of sceneInserts) {
-    const sf = ins.splitSourceFrame ?? 0;
-    /** @type {typeof sourceSegments} */
-    const next = [];
-    for (const seg of splitSegments) {
-      if (sf > seg.sourceInFrame && sf < seg.sourceOutFrame) {
-        next.push({ sourceInFrame: seg.sourceInFrame, sourceOutFrame: sf, playbackRate: seg.playbackRate });
-        next.push({ sourceInFrame: sf, sourceOutFrame: seg.sourceOutFrame, playbackRate: seg.playbackRate });
-      } else {
-        next.push(seg);
-      }
-    }
-    splitSegments = next;
-  }
-
-  let tlCursor = introFrames;
-  /** @type {Array<{ sourceInFrame: number, sourceOutFrame: number, timelineStartFrame: number, timelineEndFrame: number, playbackRate: number }>} */
-  const mappedSegments = [];
-  /** @type {Array<{ id: string, template: string, timelineStartFrame: number, timelineEndFrame: number, narration: string }>} */
-  const placedInserts = [];
-  const emittedInsertIds = new Set();
-  let captureIdx = 0;
-
-  for (const seg of splitSegments) {
-    for (const ins of sceneInserts) {
-      if (!emittedInsertIds.has(ins.id) && seg.sourceInFrame >= (ins.splitSourceFrame ?? 0)) {
-        emittedInsertIds.add(ins.id);
-        const insStart = tlCursor;
-        const insEnd = tlCursor + ins.durationFrames;
-        v1Clips.push({
-          id: ins.id,
-          kind: "explainer-card",
-          template: ins.template,
-          headline: ins.headline,
-          subheadline: ins.subheadline,
-          timelineStartFrame: insStart,
-          timelineEndFrame: insEnd,
-        });
-        placedInserts.push({
-          id: ins.id,
-          template: ins.template,
-          timelineStartFrame: insStart,
-          timelineEndFrame: insEnd,
-          narration: ins.narration,
-        });
-        tlCursor = insEnd;
-      }
-    }
-
-    const tlDuration = Math.max(1, Math.round((seg.sourceOutFrame - seg.sourceInFrame) / seg.playbackRate));
-    const startFrame = tlCursor;
-    const endFrame = tlCursor + tlDuration;
-    mappedSegments.push({
-      ...seg,
-      timelineStartFrame: startFrame,
-      timelineEndFrame: endFrame,
+  /** @type {Map<string, string>} */
+  const cardBgById = new Map();
+  const ensureCardBg = async (id, pixabayId, durationSec) => {
+    const pid = pixabayId != null ? String(pixabayId).trim() : "";
+    if (!pid) return;
+    const rel = `media/broll/bg-${pid}.mp4`;
+    const abs = path.join(projectOutDir, rel);
+    await ensurePixabayBroll({
+      pixabayId: pid,
+      startSec: 0,
+      durationSec,
+      outputMp4Path: abs,
     });
-    captureIdx++;
-    v1Clips.push({
-      id: `capture-${captureIdx}`,
-      kind: "video",
-      src: "media/raw/capture.mp4",
-      timelineStartFrame: startFrame,
-      timelineEndFrame: endFrame,
-      sourceInFrame: seg.sourceInFrame,
-      sourceOutFrame: seg.sourceOutFrame,
-      playbackRate: seg.playbackRate,
-    });
-    tlCursor = endFrame;
-  }
-
-  for (const ins of afterVideoInserts) {
-    const insStart = tlCursor;
-    const insEnd = tlCursor + ins.durationFrames;
-    v1Clips.push({
-      id: ins.id,
-      kind: "explainer-card",
-      template: ins.template,
-      headline: ins.headline,
-      subheadline: ins.subheadline,
-      timelineStartFrame: insStart,
-      timelineEndFrame: insEnd,
-    });
-    placedInserts.push({
-      id: ins.id,
-      template: ins.template,
-      timelineStartFrame: insStart,
-      timelineEndFrame: insEnd,
-      narration: ins.narration,
-    });
-    tlCursor = insEnd;
-  }
-
-  const videoEndFrame = tlCursor;
-  if (outroFrames > 0) {
-    v1Clips.push({
-      id: "outro-card",
-      kind: "outro-card",
-      timelineStartFrame: videoEndFrame,
-      timelineEndFrame: videoEndFrame + outroFrames,
-      headline: typeof outroCfg.headline === "string" ? outroCfg.headline : "Try ModelScript",
-      cta: typeof outroCfg.cta === "string" ? outroCfg.cta : "modelscript.org",
-      theme: cardTheme,
-    });
-  }
-  let totalFrames = videoEndFrame + outroFrames;
-
-  const mapSourceMsToTimelineFrame = (sourceMs) => {
-    const srcFrame = Math.max(0, Math.min(rawTotalFrames, msToFrames(sourceMs)));
-    for (let i = 0; i < mappedSegments.length; i++) {
-      const seg = mappedSegments[i];
-      const isLast = i === mappedSegments.length - 1;
-      if (
-        srcFrame >= seg.sourceInFrame &&
-        (srcFrame < seg.sourceOutFrame || (isLast && srcFrame <= seg.sourceOutFrame))
-      ) {
-        const offset = (srcFrame - seg.sourceInFrame) / seg.playbackRate;
-        return Math.min(videoEndFrame, Math.round(seg.timelineStartFrame + offset));
-      }
-    }
-    return videoEndFrame;
+    cardBgById.set(id, rel);
   };
-
-  // Markers + V2 Callouts + V3 Captions + narration cues
-  /** @type {Array<{ id: string, label: string, frame: number, tMs: number }>} */
-  const markers = [];
-  /** @type {Array<{ id: string, startFrame: number, endFrame: number, title: string, subtitle: string, position: string }>} */
-  const v2Clips = [];
-  /** @type {Array<{ id: string, startFrame: number, endFrame: number, text: string }>} */
-  const v3Clips = [];
-  /** @type {Array<{ id: string, text: string, desiredStartFrame: number }>} */
-  const narrationCues = [];
-
-  if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
-    narrationCues.push({
-      id: "intro",
-      text: introCfg.narration.trim(),
-      desiredStartFrame: Math.min(Math.max(0, introFrames - 10), msToFrames(320)),
-    });
-  }
-
-  for (const ins of placedInserts) {
-    markers.push({
-      id: ins.id,
-      label: ins.template,
-      frame: ins.timelineStartFrame,
-      tMs: framesToMs(ins.timelineStartFrame),
-    });
-    if (ins.narration.trim()) {
-      narrationCues.push({
-        id: ins.id,
-        text: ins.narration.trim(),
-        desiredStartFrame: ins.timelineStartFrame + msToFrames(180),
-      });
+  await ensureCardBg("intro", introCfg.bgPixabayId, 10);
+  await ensureCardBg("outro", outroCfg.bgPixabayId, 10);
+  for (const [sceneId, sbScene] of Object.entries(storyboardScenes)) {
+    if (sbScene && typeof sbScene === "object" && sbScene.bgPixabayId != null) {
+      await ensureCardBg(sceneId, sbScene.bgPixabayId, 12);
     }
   }
-
-  for (let i = 0; i < sceneEvents.length; i++) {
-    const scene = sceneEvents[i];
-    const startFrame = Math.max(introFrames, Math.min(videoEndFrame - 1, mapSourceMsToTimelineFrame(scene.tMs)));
-    const nextRawStart =
-      i + 1 < sceneEvents.length
-        ? Math.max(startFrame + 1, mapSourceMsToTimelineFrame(sceneEvents[i + 1].tMs))
-        : videoEndFrame;
-    const nextInsertBoundary = placedInserts
-      .filter((ins) => ins.timelineStartFrame > startFrame)
-      .reduce((minF, ins) => Math.min(minF, ins.timelineStartFrame), nextRawStart);
-    const endFrame = Math.min(videoEndFrame, nextInsertBoundary);
-
-    markers.push({
-      id: scene.id,
-      label: scene.label,
-      frame: startFrame,
-      tMs: framesToMs(startFrame),
-    });
-
-    const sbScene = storyboardScenes[scene.id] ?? {};
-    const calloutCfg = sbScene.callout ?? scene.callout;
-    if (calloutCfg && endFrame - startFrame >= Math.round(fps * 0.4)) {
-      const title =
-        typeof calloutCfg === "string"
-          ? calloutCfg
-          : typeof calloutCfg.title === "string"
-            ? calloutCfg.title
-            : scene.label;
-      const subtitle =
-        typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.subtitle === "string"
-          ? calloutCfg.subtitle
-          : "";
-      const position =
-        typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.position === "string"
-          ? calloutCfg.position
-          : "top-left";
-      v2Clips.push({
-        id: `callout-${scene.id}`,
-        startFrame,
-        endFrame: Math.max(startFrame + 1, endFrame - Math.min(8, Math.floor((endFrame - startFrame) / 4))),
-        title,
-        subtitle,
-        position,
-      });
-    }
-
-    const captionText =
-      typeof sbScene.caption === "string"
-        ? sbScene.caption
-        : typeof scene.narration === "string"
-          ? scene.narration
-          : "";
-    if (captionText && endFrame - startFrame >= Math.round(fps * 0.4)) {
-      v3Clips.push({
-        id: `caption-${scene.id}`,
-        startFrame,
-        endFrame: Math.max(startFrame + 1, endFrame - Math.min(6, Math.floor((endFrame - startFrame) / 5))),
-        text: captionText,
-      });
-    }
-
-    const narrationText =
-      typeof sbScene.narration === "string"
-        ? sbScene.narration
-        : typeof scene.narration === "string"
-          ? scene.narration
-          : "";
-    if (narrationText.trim()) {
-      narrationCues.push({
-        id: scene.id,
-        text: narrationText.trim(),
-        desiredStartFrame: startFrame + msToFrames(180),
-      });
-    }
-  }
-
-  if (typeof outroCfg.narration === "string" && outroCfg.narration.trim()) {
-    narrationCues.push({
-      id: "outro",
-      text: outroCfg.narration.trim(),
-      desiredStartFrame: videoEndFrame + msToFrames(220),
-    });
-  }
-
-  // Sort narration cues & markers chronologically after interleaving inserts and scenes
-  narrationCues.sort((a, b) => a.desiredStartFrame - b.desiredStartFrame);
-  markers.sort((a, b) => a.frame - b.frame);
 
   // Audio config & optional manual stems
   const audioCfg =
@@ -661,9 +489,17 @@ export async function assembleProject(options) {
       : {};
   const ttsCfg =
     audioCfg.tts && typeof audioCfg.tts === "object" ? /** @type {Record<string, unknown>} */ (audioCfg.tts) : {};
-  const enableTts = !options.noTts && ttsCfg.enabled !== false && hasEdgeTts();
-  const ttsVoice = typeof ttsCfg.voice === "string" ? ttsCfg.voice : "en-US-AndrewMultilingualNeural";
+  const ttsProvider = ttsCfg.provider === "gemini" || ttsCfg.provider === "edge-tts" ? ttsCfg.provider : "edge-tts";
+  const ttsModel = typeof ttsCfg.model === "string" ? ttsCfg.model : undefined;
+  const ttsVoice =
+    typeof ttsCfg.voice === "string"
+      ? ttsCfg.voice
+      : ttsProvider === "gemini"
+        ? "Mako"
+        : "en-US-AndrewMultilingualNeural";
   const ttsRate = typeof ttsCfg.rate === "string" ? ttsCfg.rate : "+2%";
+  const ttsStylePrompt = typeof ttsCfg.stylePrompt === "string" ? ttsCfg.stylePrompt : "";
+  const enableTts = !options.noTts && ttsCfg.enabled !== false && isTtsAvailable(ttsProvider);
 
   const enableClickSfx = audioCfg.clickSfx !== false;
   const enableTransitionSfx = audioCfg.transitionSfx !== false;
@@ -679,14 +515,42 @@ export async function assembleProject(options) {
     projectOutDir,
   });
 
-  // A1: Voiceover clips (manual overrides first, otherwise edge-tts synthesis)
-  /** @type {Array<{ id: string, src: string, startFrame: number, endFrame: number, volume: number }>} */
-  const a1Clips = [];
-  let prevVoEndFrame = -msToFrames(250);
-  const voGapFrames = msToFrames(240);
+  // Step 1 (Audio-first): Gather every narration prompt in playback order, synthesize & measure exact WAV durations.
+  /** @type {Array<{ id: string, text: string }>} */
+  const ttsQueue = [];
+  if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
+    ttsQueue.push({ id: "intro", text: introCfg.narration.trim() });
+  }
+  for (const scene of sceneEvents) {
+    for (const ins of parsedInserts) {
+      if (ins.beforeScene === scene.id && ins.narration.trim()) {
+        ttsQueue.push({ id: ins.id, text: ins.narration.trim() });
+      }
+    }
+    const sbScene = storyboardScenes[scene.id] ?? {};
+    const narrationText =
+      typeof sbScene.narration === "string"
+        ? sbScene.narration
+        : typeof scene.narration === "string"
+          ? scene.narration
+          : "";
+    if (narrationText.trim()) {
+      ttsQueue.push({ id: scene.id, text: narrationText.trim() });
+    }
+  }
+  for (const ins of parsedInserts) {
+    if (ins.beforeScene === "__outro__" && ins.narration.trim()) {
+      ttsQueue.push({ id: ins.id, text: ins.narration.trim() });
+    }
+  }
+  if (typeof outroCfg.narration === "string" && outroCfg.narration.trim()) {
+    ttsQueue.push({ id: "outro", text: outroCfg.narration.trim() });
+  }
 
-  for (let idx = 0; idx < narrationCues.length; idx++) {
-    const cue = narrationCues[idx];
+  /** @type {Map<string, { relPath: string, durationFrames: number }>} */
+  const voById = new Map();
+  for (let idx = 0; idx < ttsQueue.length; idx++) {
+    const cue = ttsQueue[idx];
     const manualVo = optionalAudio.voiceovers.find(
       (v) => v.filename.startsWith(`vo-${cue.id}.`) || v.filename.includes(`-${cue.id}.`),
     );
@@ -699,8 +563,11 @@ export async function assembleProject(options) {
       try {
         await synthesizeVoiceover({
           text: cue.text,
+          provider: ttsProvider,
+          model: ttsModel,
           voice: ttsVoice,
           rate: ttsRate,
+          stylePrompt: ttsStylePrompt,
           outputWavPath: voAbsPath,
         });
         voRelPath = `media/audio/${voFilename}`;
@@ -712,35 +579,410 @@ export async function assembleProject(options) {
     }
 
     if (!voRelPath) continue;
-
-    const voDurationFrames = await probeDurationFrames(path.join(projectOutDir, voRelPath), fps, 2500);
-    const startFrame = Math.max(cue.desiredStartFrame, prevVoEndFrame + voGapFrames);
-    const endFrame = startFrame + voDurationFrames;
-    prevVoEndFrame = endFrame;
-
-    a1Clips.push({
-      id: `vo-${cue.id}`,
-      src: voRelPath,
-      startFrame,
-      endFrame,
-      volume: 1.0,
-    });
+    const durationFrames = await probeDurationFrames(path.join(projectOutDir, voRelPath), fps, 2500);
+    voById.set(cue.id, { relPath: voRelPath, durationFrames });
   }
 
-  // If the final voiceover runs past the outro card, extend the outro card slightly so nothing clips.
-  if (a1Clips.length > 0) {
-    const lastVoEnd = a1Clips[a1Clips.length - 1].endFrame;
-    const minEnd = lastVoEnd + msToFrames(450);
-    if (minEnd > totalFrames) {
-      totalFrames = minEnd;
-      const outroCard = v1Clips.find((c) => c.kind === "outro-card");
-      if (outroCard) {
-        outroCard.timelineEndFrame = totalFrames;
+  // Step 2: Size intro card cleanly to encompass intro VO
+  const baseIntroFrames = msToFrames(typeof introCfg.durationMs === "number" ? introCfg.durationMs : 2800);
+  const introVo = voById.get("intro");
+  const introFrames =
+    baseIntroFrames > 0 ? Math.max(baseIntroFrames, introVo ? introVo.durationFrames + msToFrames(480) : 0) : 0;
+
+  const baseOutroFrames = msToFrames(typeof outroCfg.durationMs === "number" ? outroCfg.durationMs : 3000);
+  const outroVo = voById.get("outro");
+  const outroFrames =
+    baseOutroFrames > 0 ? Math.max(baseOutroFrames, outroVo ? outroVo.durationFrames + msToFrames(520) : 0) : 0;
+
+  /** @type {Array<{ id: string, kind: string, src?: string, timelineStartFrame: number, timelineEndFrame: number, sourceInFrame?: number, sourceOutFrame?: number, playbackRate?: number, headline?: string, subheadline?: string, cta?: string, theme?: string, template?: string, basmalaArabic?: string, basmalaEnglish?: string }>} */
+  const v1Clips = [];
+  /** @type {Array<{ id: string, label: string, frame: number, tMs: number }>} */
+  const markers = [];
+  /** @type {Array<{ id: string, startFrame: number, endFrame: number, title: string, subtitle: string, position: string, kicker?: string, bullets?: string[], bgVideoSrc?: string, catalogGrid?: boolean }>} */
+  const v2Clips = [];
+  /** @type {Array<{ id: string, startFrame: number, endFrame: number, text: string }>} */
+  const v3Clips = [];
+  /** @type {Array<{ startFrame: number, endFrame: number, text: string }>} */
+  const srtCues = [];
+  /** @type {Array<{ id: string, src: string, startFrame: number, endFrame: number, volume: number }>} */
+  const a1Clips = [];
+  /** @type {Array<{ sourceInFrame: number, sourceOutFrame: number, timelineStartFrame: number, timelineEndFrame: number, playbackRate: number }>} */
+  const mappedSegments = [];
+  /** @type {Array<{ id: string, template: string, timelineStartFrame: number, timelineEndFrame: number }>} */
+  const placedInserts = [];
+  /** @type {Map<string, { startFrame: number, endFrame: number }>} */
+  const sceneTimelineBounds = new Map();
+
+  const parseInfoTiles = (raw) =>
+    Array.isArray(raw)
+      ? raw
+          .filter((t) => t && typeof t === "object")
+          .map((t) => ({
+            title: typeof t.title === "string" ? t.title : "",
+            subtitle: typeof t.subtitle === "string" ? t.subtitle : "",
+          }))
+          .filter((t) => t.title)
+      : undefined;
+
+  let tlCursor = 0;
+  if (introFrames > 0) {
+    v1Clips.push({
+      id: "intro-card",
+      kind: "intro-card",
+      timelineStartFrame: 0,
+      timelineEndFrame: introFrames,
+      headline: typeof introCfg.headline === "string" ? introCfg.headline : (storyboard.title ?? scenario.name),
+      subheadline:
+        typeof introCfg.subheadline === "string"
+          ? introCfg.subheadline
+          : (storyboard.subtitle ?? scenario.description ?? ""),
+      bgVideoSrc: cardBgById.get("intro"),
+      infoTiles: parseInfoTiles(introCfg.infoTiles),
+      theme: cardTheme,
+      basmalaArabic: typeof introCfg.basmalaArabic === "string" ? introCfg.basmalaArabic : undefined,
+      basmalaEnglish: typeof introCfg.basmalaEnglish === "string" ? introCfg.basmalaEnglish : undefined,
+    });
+    if (introVo) {
+      const voStart = Math.min(Math.max(0, introFrames - 10), msToFrames(240));
+      a1Clips.push({
+        id: "vo-intro",
+        src: introVo.relPath,
+        startFrame: voStart,
+        endFrame: voStart + introVo.durationFrames,
+        volume: 1.0,
+      });
+      if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
+        srtCues.push({
+          startFrame: voStart,
+          endFrame: voStart + introVo.durationFrames,
+          text: introCfg.narration.trim(),
+        });
       }
+    } else if (typeof introCfg.narration === "string" && introCfg.narration.trim()) {
+      srtCues.push({
+        startFrame: 0,
+        endFrame: introFrames,
+        text: introCfg.narration.trim(),
+      });
+    }
+    tlCursor = introFrames;
+  }
+
+  let captureIdx = 0;
+  const emitExplainerInsert = (ins) => {
+    const insVo = voById.get(ins.id);
+    const insFrames = Math.max(msToFrames(ins.durationMs), insVo ? insVo.durationFrames + msToFrames(440) : 0);
+    const insStart = tlCursor;
+    const insEnd = tlCursor + insFrames;
+    if (ins.kind === "broll") {
+      v1Clips.push({
+        id: ins.id,
+        kind: "broll",
+        src: brollSrcById.get(ins.id) ?? "",
+        kicker: ins.kicker,
+        headline: ins.headline,
+        subheadline: ins.subheadline,
+        timelineStartFrame: insStart,
+        timelineEndFrame: insEnd,
+      });
+    } else {
+      v1Clips.push({
+        id: ins.id,
+        kind: "explainer-card",
+        template: ins.template,
+        headline: ins.headline,
+        subheadline: ins.subheadline,
+        bgVideoSrc: bgVideoById.get(ins.id),
+        timelineStartFrame: insStart,
+        timelineEndFrame: insEnd,
+      });
+    }
+    placedInserts.push({
+      id: ins.id,
+      template: ins.kind === "broll" ? "broll" : ins.template,
+      timelineStartFrame: insStart,
+      timelineEndFrame: insEnd,
+    });
+    markers.push({
+      id: ins.id,
+      label: ins.kind === "broll" ? ins.headline || "B-Roll" : ins.template,
+      frame: insStart,
+      tMs: framesToMs(insStart),
+    });
+    if (insVo) {
+      const voStart = insStart + msToFrames(180);
+      a1Clips.push({
+        id: `vo-${ins.id}`,
+        src: insVo.relPath,
+        startFrame: voStart,
+        endFrame: voStart + insVo.durationFrames,
+        volume: 1.0,
+      });
+      if (ins.narration.trim()) {
+        srtCues.push({
+          startFrame: voStart,
+          endFrame: voStart + insVo.durationFrames,
+          text: ins.narration.trim(),
+        });
+      }
+    } else if (ins.narration.trim()) {
+      srtCues.push({
+        startFrame: insStart,
+        endFrame: insEnd,
+        text: ins.narration.trim(),
+      });
+    }
+    tlCursor = insEnd;
+  };
+
+  // Step 3: Walk each scene in order, hard-cut `cut` spans, and sync clip pacing to its VO length
+  const emittedInsertIds = new Set();
+  for (let i = 0; i < sceneEvents.length; i++) {
+    const scene = sceneEvents[i];
+    for (const ins of parsedInserts) {
+      if (!emittedInsertIds.has(ins.id) && ins.beforeScene === scene.id) {
+        emittedInsertIds.add(ins.id);
+        emitExplainerInsert(ins);
+      }
+    }
+
+    const rawWinStart = Math.max(0, Math.min(rawTotalFrames - 1, msToFrames(scene.tMs)));
+    const rawWinEnd =
+      i + 1 < sceneEvents.length ? Math.max(rawWinStart + 1, msToFrames(sceneEvents[i + 1].tMs)) : rawTotalFrames;
+
+    let keptPieces = subtractCutSpans(rawWinStart, rawWinEnd, cutSpans);
+    if (keptPieces.length === 0) {
+      const fallbackStart = Math.max(rawWinStart, rawWinEnd - Math.min(36, rawWinEnd - rawWinStart));
+      keptPieces = [{ start: fallbackStart, end: rawWinEnd }];
+    }
+
+    const baseSegs = applyWaitSpansToPieces(keptPieces, waitSpans, rampRate);
+    const baseTimelineFrames = baseSegs.reduce(
+      (sum, s) => sum + Math.max(1, (s.sourceOutFrame - s.sourceInFrame) / s.baseRate),
+      0,
+    );
+
+    const sceneVo = voById.get(scene.id);
+    const minTargetFrames = sceneVo ? sceneVo.durationFrames + msToFrames(340) : Math.round(baseTimelineFrames);
+    const maxTargetFrames = sceneVo ? minTargetFrames + msToFrames(550) : Math.round(baseTimelineFrames);
+
+    let tempoScale = 1.0;
+    if (sceneVo && baseTimelineFrames < minTargetFrames && baseTimelineFrames > 0) {
+      tempoScale = Math.max(0.55, baseTimelineFrames / minTargetFrames);
+    } else if (sceneVo && baseTimelineFrames > maxTargetFrames) {
+      tempoScale = Math.min(1.45, baseTimelineFrames / (minTargetFrames + msToFrames(320)));
+    }
+
+    const sceneStartFrame = tlCursor;
+    for (const s of baseSegs) {
+      const rawRate = s.baseRate * tempoScale;
+      const effectiveRate = Math.abs(rawRate - 1) <= 0.04 ? 1 : Number(rawRate.toFixed(3));
+      const clipDur = Math.max(1, Math.round((s.sourceOutFrame - s.sourceInFrame) / effectiveRate));
+      const clipStart = tlCursor;
+      const clipEnd = tlCursor + clipDur;
+      mappedSegments.push({
+        sourceInFrame: s.sourceInFrame,
+        sourceOutFrame: s.sourceOutFrame,
+        timelineStartFrame: clipStart,
+        timelineEndFrame: clipEnd,
+        playbackRate: effectiveRate,
+      });
+      captureIdx++;
+      v1Clips.push({
+        id: `capture-${captureIdx}`,
+        kind: "video",
+        src: "media/raw/capture.mp4",
+        timelineStartFrame: clipStart,
+        timelineEndFrame: clipEnd,
+        sourceInFrame: s.sourceInFrame,
+        sourceOutFrame: s.sourceOutFrame,
+        playbackRate: effectiveRate,
+      });
+      tlCursor = clipEnd;
+    }
+
+    // If capped 0.55x slow-mo still fell slightly short of VO duration, gently repeat settled tail frames
+    let guardIter = 0;
+    while (sceneVo && tlCursor - sceneStartFrame < minTargetFrames && guardIter < 12) {
+      guardIter++;
+      const lastSeg = baseSegs[baseSegs.length - 1];
+      const tailLen = Math.min(24, Math.max(4, lastSeg.sourceOutFrame - lastSeg.sourceInFrame));
+      const tailIn = lastSeg.sourceOutFrame - tailLen;
+      const tailOut = lastSeg.sourceOutFrame;
+      const remaining = minTargetFrames - (tlCursor - sceneStartFrame);
+      const tailRate = Math.max(0.55, Math.min(1, tailLen / remaining));
+      const roundedRate = Math.abs(tailRate - 1) <= 0.04 ? 1 : Number(tailRate.toFixed(3));
+      const holdDur = Math.min(remaining, Math.max(1, Math.round(tailLen / roundedRate)));
+      const clipStart = tlCursor;
+      const clipEnd = tlCursor + holdDur;
+      captureIdx++;
+      v1Clips.push({
+        id: `capture-${captureIdx}`,
+        kind: "video",
+        src: "media/raw/capture.mp4",
+        timelineStartFrame: clipStart,
+        timelineEndFrame: clipEnd,
+        sourceInFrame: tailIn,
+        sourceOutFrame: tailOut,
+        playbackRate: roundedRate,
+      });
+      tlCursor = clipEnd;
+    }
+
+    const sceneEndFrame = tlCursor;
+    sceneTimelineBounds.set(scene.id, { startFrame: sceneStartFrame, endFrame: sceneEndFrame });
+    markers.push({
+      id: scene.id,
+      label: scene.label,
+      frame: sceneStartFrame,
+      tMs: framesToMs(sceneStartFrame),
+    });
+
+    if (sceneVo) {
+      const voStart = sceneStartFrame + msToFrames(160);
+      a1Clips.push({
+        id: `vo-${scene.id}`,
+        src: sceneVo.relPath,
+        startFrame: voStart,
+        endFrame: voStart + sceneVo.durationFrames,
+        volume: 1.0,
+      });
+    }
+
+    const sbScene = storyboardScenes[scene.id] ?? {};
+    const calloutCfg = sbScene.callout ?? scene.callout;
+    const bullets = Array.isArray(sbScene.bullets)
+      ? sbScene.bullets.filter((b) => typeof b === "string" && b.trim())
+      : undefined;
+    const kicker = typeof sbScene.kicker === "string" ? sbScene.kicker : undefined;
+    const sceneBgSrc = cardBgById.get(scene.id);
+    const catalogGrid = sbScene.catalogGrid === true ? true : undefined;
+    if ((calloutCfg || bullets || kicker) && sceneEndFrame - sceneStartFrame >= Math.round(fps * 0.4)) {
+      const title =
+        typeof calloutCfg === "string"
+          ? calloutCfg
+          : calloutCfg && typeof calloutCfg === "object" && typeof calloutCfg.title === "string"
+            ? calloutCfg.title
+            : scene.label;
+      const subtitle =
+        typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.subtitle === "string"
+          ? calloutCfg.subtitle
+          : "";
+      const position =
+        typeof calloutCfg === "object" && calloutCfg !== null && typeof calloutCfg.position === "string"
+          ? calloutCfg.position
+          : "bottom-left";
+      v2Clips.push({
+        id: `callout-${scene.id}`,
+        startFrame: sceneStartFrame,
+        endFrame: Math.max(
+          sceneStartFrame + 1,
+          sceneEndFrame - Math.min(8, Math.floor((sceneEndFrame - sceneStartFrame) / 4)),
+        ),
+        title,
+        subtitle,
+        position,
+        kicker,
+        bullets,
+        bgVideoSrc: sceneBgSrc,
+        catalogGrid,
+      });
+    }
+
+    const captionText =
+      typeof sbScene.caption === "string"
+        ? sbScene.caption
+        : typeof scene.narration === "string"
+          ? scene.narration
+          : "";
+    if (captionText && sceneEndFrame - sceneStartFrame >= Math.round(fps * 0.4)) {
+      const capStart = sceneStartFrame;
+      const capEnd = Math.max(
+        sceneStartFrame + 1,
+        sceneEndFrame - Math.min(6, Math.floor((sceneEndFrame - sceneStartFrame) / 5)),
+      );
+      v3Clips.push({
+        id: `caption-${scene.id}`,
+        startFrame: capStart,
+        endFrame: capEnd,
+        text: captionText,
+      });
+      srtCues.push({
+        startFrame: sceneVo ? sceneStartFrame + msToFrames(160) : capStart,
+        endFrame: sceneVo ? sceneStartFrame + msToFrames(160) + sceneVo.durationFrames : capEnd,
+        text: captionText,
+      });
     }
   }
 
-  // A2: Multi-layer UI SFX (clicks, whooshes, chimes)
+  for (const ins of parsedInserts) {
+    if (!emittedInsertIds.has(ins.id)) {
+      emittedInsertIds.add(ins.id);
+      emitExplainerInsert(ins);
+    }
+  }
+
+  const videoEndFrame = tlCursor;
+  if (outroFrames > 0) {
+    v1Clips.push({
+      id: "outro-card",
+      kind: "outro-card",
+      timelineStartFrame: videoEndFrame,
+      timelineEndFrame: videoEndFrame + outroFrames,
+      headline: typeof outroCfg.headline === "string" ? outroCfg.headline : "Try ModelScript Today",
+      cta: typeof outroCfg.cta === "string" ? outroCfg.cta : "modelscript.org",
+      bgVideoSrc: cardBgById.get("outro"),
+      infoTiles: parseInfoTiles(outroCfg.infoTiles),
+      theme: cardTheme,
+    });
+    if (outroVo) {
+      const voStart = videoEndFrame + msToFrames(200);
+      a1Clips.push({
+        id: "vo-outro",
+        src: outroVo.relPath,
+        startFrame: voStart,
+        endFrame: voStart + outroVo.durationFrames,
+        volume: 1.0,
+      });
+      if (typeof outroCfg.narration === "string" && outroCfg.narration.trim()) {
+        srtCues.push({
+          startFrame: voStart,
+          endFrame: voStart + outroVo.durationFrames,
+          text: outroCfg.narration.trim(),
+        });
+      }
+    } else if (typeof outroCfg.narration === "string" && outroCfg.narration.trim()) {
+      srtCues.push({
+        startFrame: videoEndFrame,
+        endFrame: videoEndFrame + outroFrames,
+        text: outroCfg.narration.trim(),
+      });
+    }
+    tlCursor += outroFrames;
+  }
+  const totalFrames = Math.max(1, tlCursor);
+
+  /**
+   * Maps a raw capture timestamp inside a kept segment to its exact timeline frame,
+   * or `null` if the timestamp fell inside a cut span.
+   *
+   * @param {number} sourceMs
+   * @returns {number | null}
+   */
+  /** @param {number} sourceMs */
+  const mapKeptSourceMsToTimelineFrame = (sourceMs) => {
+    const srcFrame = Math.max(0, Math.min(rawTotalFrames, msToFrames(sourceMs)));
+    for (let i = 0; i < mappedSegments.length; i++) {
+      const seg = mappedSegments[i];
+      if (srcFrame >= seg.sourceInFrame && srcFrame <= seg.sourceOutFrame) {
+        const offset = (srcFrame - seg.sourceInFrame) / seg.playbackRate;
+        return Math.min(videoEndFrame, Math.round(seg.timelineStartFrame + offset));
+      }
+    }
+    return null;
+  };
+
+  // A2: Multi-layer UI SFX (clicks, whooshes, chimes) synced strictly to kept frames
   const clickSfxRel = enableClickSfx ? resolveClickSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
   const whooshSfxRel = enableTransitionSfx ? resolveWhooshSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
   const chimeSfxRel = enableTransitionSfx ? resolveChimeSfx({ assetsDir: scenario.assetsDir, projectOutDir }) : null;
@@ -821,7 +1063,8 @@ export async function assembleProject(options) {
       });
     }
     scrollEvents.forEach((scroll, idx) => {
-      const f = Math.max(introFrames, Math.min(videoEndFrame - 1, mapSourceMsToTimelineFrame(scroll.tMs)));
+      const f = mapKeptSourceMsToTimelineFrame(scroll.tMs);
+      if (f === null) return;
       a2Clips.push({
         id: `whoosh-scroll-${idx + 1}`,
         src: whooshSfxRel,
@@ -834,7 +1077,8 @@ export async function assembleProject(options) {
 
   if (clickSfxRel) {
     clickEvents.forEach((click, idx) => {
-      const frame = Math.max(introFrames, Math.min(videoEndFrame - 1, mapSourceMsToTimelineFrame(click.tMs)));
+      const frame = mapKeptSourceMsToTimelineFrame(click.tMs);
+      if (frame === null) return;
       a2Clips.push({
         id: `click-${idx + 1}`,
         src: clickSfxRel,
@@ -916,7 +1160,11 @@ export async function assembleProject(options) {
       if (typeof custom.y === "number") focusY = custom.y;
     }
 
-    const frame = Math.max(introFrames, Math.min(videoEndFrame - 1, mapSourceMsToTimelineFrame(scene.tMs)));
+    // Enforce balanced center X so UI recordings never pan horizontally
+    focusX = Math.round(width / 2);
+
+    const bounds = sceneTimelineBounds.get(scene.id);
+    const frame = Math.max(introFrames, Math.min(videoEndFrame - 1, bounds?.startFrame ?? introFrames));
     const lastKf = cameraKeyframes[cameraKeyframes.length - 1];
     if (lastKf && lastKf.frame === frame) {
       lastKf.scale = scale;
@@ -957,6 +1205,7 @@ export async function assembleProject(options) {
     },
     media: {
       rawVideo: "media/raw/capture.mp4",
+      brollFiles: Array.from(new Set([...brollSrcById.values(), ...bgVideoById.values(), ...cardBgById.values()])),
       clickSfx: clickSfxRel,
       whooshSfx: whooshSfxRel,
       chimeSfx: chimeSfxRel,
@@ -980,10 +1229,11 @@ export async function assembleProject(options) {
   const timelinePath = path.join(projectOutDir, "timeline.json");
   fs.writeFileSync(timelinePath, `${JSON.stringify(timeline, null, 2)}\n`, "utf8");
 
-  const srtBlocks = v3Clips.map((clip, idx) => {
-    const startTs = formatSrtTimestamp(framesToMs(clip.startFrame));
-    const endTs = formatSrtTimestamp(framesToMs(clip.endFrame));
-    return `${idx + 1}\n${startTs} --> ${endTs}\n${clip.text}\n`;
+  const sortedCues = [...srtCues].sort((a, b) => a.startFrame - b.startFrame);
+  const srtBlocks = sortedCues.map((cue, idx) => {
+    const startTs = formatSrtTimestamp(framesToMs(cue.startFrame));
+    const endTs = formatSrtTimestamp(framesToMs(cue.endFrame));
+    return `${idx + 1}\n${startTs} --> ${endTs}\n${cue.text}\n`;
   });
   const captionsPath = path.join(projectOutDir, "captions.srt");
   fs.writeFileSync(captionsPath, srtBlocks.join("\n"), "utf8");

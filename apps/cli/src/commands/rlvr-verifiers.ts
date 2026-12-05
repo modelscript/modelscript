@@ -15,10 +15,10 @@
  *   - `generic`  : Static anti-hack, balanced delimiter, and required symbol fallback verifier.
  */
 
+import { detectRewardHacking } from "@modelscript/ml";
 import { scanModelicaStructure } from "@modelscript/modelica";
 import {
   ConstrainedZonotope,
-  detectRewardHacking,
   parseModelScriptYaml,
   StlMonitor,
   type StlFormula,

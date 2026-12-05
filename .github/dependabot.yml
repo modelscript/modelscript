@@ -51,7 +51,7 @@ updates:
 
   # Python RLVR SDK dependencies
   - package-ecosystem: "pip"
-    directory: "/packages/rlvr-py"
+    directory: "/python/rlvr-py"
     schedule:
       interval: "weekly"
       day: "monday"

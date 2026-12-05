@@ -14,6 +14,7 @@ import { Resvg } from "@resvg/resvg-js";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";
+import { expensiveReadLimiter } from "../middleware/rate-limiter.js";
 import { escapeXml } from "../util/escape.js";
 import {
   extractPostTitle,
@@ -522,6 +523,7 @@ function isPngTarget(paramName: string, req: Request): boolean {
 
 export function ogRouter(database: LibraryDatabase): Router {
   const router = createRouter();
+  router.use(expensiveReadLimiter);
 
   function getParam(param: string | string[] | undefined): string {
     if (Array.isArray(param)) return param[0] || "";

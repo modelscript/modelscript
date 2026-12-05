@@ -5,9 +5,9 @@ description: "Sandia gas-phase chemical kinetics & NASA-7 combustion solver"
 
 # CHEMKIN (`.ck`)
 
-**Package:** `@modelscript/chemkin` · **Maturity:** `Alpha` · **Extensions:** `.ck`
+**Package:** `@modelscript/chemkin` · **Maturity:** `Pre-Alpha` · **Extensions:** `.ck`
 
-ModelScript **Alpha**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).
+ModelScript **Pre-Alpha**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).
 
 ## Capabilities
 

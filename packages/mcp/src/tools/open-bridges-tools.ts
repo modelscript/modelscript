@@ -6,7 +6,7 @@ import {
   importEasyEdaProBoard,
   importEasyEdaProSchematic,
   type PCBLayout,
-} from "@modelscript/cad";
+} from "@modelscript/eda";
 import {
   BlenderBridge,
   FreeCadBridge,

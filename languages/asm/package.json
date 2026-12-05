@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/asm",
   "version": "0.1.0",
+  "private": true,
   "description": "IWA Activated Sludge Models (ASM1, ASM2d, ASM3, ADM1) wastewater biokinetics, Petersen matrix compiler, Takacs clarifier settling, and linear-memory DAE arena lowering",
   "keywords": [
     "asm",
@@ -49,6 +50,7 @@
   },
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/formal": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

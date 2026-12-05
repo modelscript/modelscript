@@ -5,6 +5,7 @@
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {
+    "blog:bench": "tsx scripts/blog-launch-benchmarks.ts",
     "blog:social": "tsx scripts/blog-social-preview.ts",
     "build": "tsx scripts/build-docs.ts",
     "build:editor": "NODE_ENV=production NODE_OPTIONS='--max-old-space-size=6144' DOCS_EDITOR_OUT_DIR=${DOCS_EDITOR_OUT_DIR:-.cache/docs-editor} vite build --config vite.editor.config.ts",
@@ -111,6 +112,9 @@
           "^production"
         ]
       }
+    },
+    "namedInputs": {
+      "languageBuildDeps": []
     }
   }
 }

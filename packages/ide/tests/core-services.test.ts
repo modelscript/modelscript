@@ -190,12 +190,52 @@ describe("Core IDE Services — VirtualFileSystemService", () => {
 
 describe("Core IDE Services — HostBridgeService", () => {
   it("validates trusted host origins strictly", () => {
-    assert.equal(isTrustedHostOrigin("http://localhost:3000"), true);
-    assert.equal(isTrustedHostOrigin("https://127.0.0.1:8443"), true);
-    assert.equal(isTrustedHostOrigin("http://[::1]:5173"), true);
+    const prevWindowDesc = Object.getOwnPropertyDescriptor(globalThis, "window");
+    const withWindowHostname = (hostname: string | undefined, fn: () => void) => {
+      if (hostname === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        Object.defineProperty(globalThis, "window", {
+          configurable: true,
+          writable: true,
+          value: { location: { hostname } },
+        });
+      }
+      try {
+        fn();
+      } finally {
+        if (prevWindowDesc) {
+          Object.defineProperty(globalThis, "window", prevWindowDesc);
+        } else {
+          delete (globalThis as { window?: unknown }).window;
+        }
+      }
+    };
+
+    // Without a loopback window.location.hostname (e.g. production or Node), loopback origins must NOT be trusted
+    withWindowHostname(undefined, () => {
+      assert.equal(isTrustedHostOrigin("http://localhost:3000"), false);
+      assert.equal(isTrustedHostOrigin("https://127.0.0.1:8443"), false);
+      assert.equal(isTrustedHostOrigin("http://[::1]:5173"), false);
+    });
+    withWindowHostname("studio.modelscript.net", () => {
+      assert.equal(isTrustedHostOrigin("http://localhost:3000"), false);
+      assert.equal(isTrustedHostOrigin("https://127.0.0.1:8443"), false);
+      assert.equal(isTrustedHostOrigin("http://[::1]:5173"), false);
+    });
+
+    // On a loopback host, loopback origins are trusted
+    withWindowHostname("localhost", () => {
+      assert.equal(isTrustedHostOrigin("http://localhost:3000"), true);
+      assert.equal(isTrustedHostOrigin("https://127.0.0.1:8443"), true);
+      assert.equal(isTrustedHostOrigin("http://[::1]:5173"), true);
+    });
+    withWindowHostname("127.0.0.1", () => {
+      assert.equal(isTrustedHostOrigin("http://localhost:3000"), true);
+    });
+
     assert.equal(isTrustedHostOrigin("https://modelscript.org"), true);
     assert.equal(isTrustedHostOrigin("https://modelscript.net/studio"), true);
-    assert.equal(isTrustedHostOrigin("https://modelscript.net"), true);
     assert.equal(isTrustedHostOrigin("https://modelscript.net"), true);
 
     assert.equal(isTrustedHostOrigin("http://modelscript.org"), false);

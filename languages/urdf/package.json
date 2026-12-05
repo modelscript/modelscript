@@ -53,6 +53,7 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "src-gen/**"
   ],
   "scripts": {
@@ -69,6 +70,7 @@
     "@modelscript/cad": "workspace:*",
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simpack": "workspace:*"
   },

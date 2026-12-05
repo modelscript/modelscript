@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/cad/ecad";
+import type { RenderPad, RenderTrace, RenderVia } from "@modelscript/eda/ecad";
 import type { DiffFeature, PcbDesignData, PcbDiffResult } from "./types.js";
 
 function floatEq(a: number, b: number, eps = 0.01): boolean {

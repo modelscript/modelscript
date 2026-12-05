@@ -5,9 +5,9 @@ description: "IBM System/360 continuous ODE modeling & topological sorting"
 
 # CSMP / CSSL-67 (`.csmp`)
 
-**Package:** `@modelscript/csmp` · **Maturity:** `Alpha` · **Extensions:** `.csmp`
+**Package:** `@modelscript/csmp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.csmp`
 
-ModelScript Alpha-tier language package for **CSMP/360 & CSSL-67** (IBM Continuous System Modeling Program, 1967).
+ModelScript Pre-Alpha language package for **CSMP/360 & CSSL-67** (IBM Continuous System Modeling Program, 1967).
 
 ## Features
 

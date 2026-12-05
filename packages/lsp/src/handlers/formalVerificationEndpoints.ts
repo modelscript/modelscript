@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import {
-  applyHypergraphOverrides,
-  compileRelationalHypergraph,
   formatConstraint,
   RegionDecomposer,
   SosBarrierSynthesizer,
   TraceRecordNormalizer,
   type CanonicalTraceRecord,
-  type DAEBuilder,
-  type HypergraphTokenOverride,
-  type RelationalHypergraphRecord,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { applyHypergraphOverrides, compileRelationalHypergraph } from "@modelscript/ml";
+import { type DAEBuilder, type HypergraphTokenOverride, type RelationalHypergraphRecord } from "@modelscript/runtime";
 import type { AssumeGuaranteeContract, WhileLoopInfo } from "@modelscript/sysml2";
 import { LspContext, resolveFeatureFlags } from "../lsp-context.js";
 import { getRequirements } from "../requirements.js";

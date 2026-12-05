@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/editor",
   "version": "0.1.0",
+  "private": true,
   "description": "Host-agnostic ModelScript Editor core, LSP transport abstraction, and host context adapter for ModelScript web, embed, and single-language environments",
   "keywords": [
     "modelscript",
@@ -38,6 +39,7 @@
       "types": "./dist/workbench/ModelScriptEditor.d.ts",
       "default": "./dist/workbench/ModelScriptEditor.js"
     },
+    "./workbench/modelscript-editor.css": "./dist/workbench/modelscript-editor.css",
     "./workbench/*.js": {
       "types": "./dist/workbench/*.d.ts",
       "default": "./dist/workbench/*.js"
@@ -89,7 +91,7 @@
     "@modelscript/opendrive": "workspace:*",
     "@modelscript/opendss": "workspace:*",
     "@modelscript/owl2": "workspace:*",
-    "@modelscript/pdk-sky130": "workspace:*",
+    "@modelscript/pdk": "workspace:*",
     "@modelscript/powerfactory": "workspace:*",
     "@modelscript/pscad": "workspace:*",
     "@modelscript/pslf": "workspace:*",
@@ -142,5 +144,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
-import type { OWL2Axiom } from "@modelscript/runtime";
+import type { OWL2Axiom } from "@modelscript/ontology";
 import { BUILTIN_OWL2_PREFIXES } from "../cst-lowering.js";
 
 function localTagName(tagName: string): string {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { autoroutePcbLayout, fanoutBgaPackages, PcbEditorController, type PCBLayout } from "@modelscript/cad/ecad";
+import { autoroutePcbLayout, fanoutBgaPackages, PcbEditorController, type PCBLayout } from "@modelscript/eda/ecad";
 import { parseKiCadBoard } from "@modelscript/kicad/parser";
 import { DEFAULT_SCHEMATIC_GRID_MM, SchematicEditorController } from "@modelscript/kicad/schematic-editor";
 import { boardMmToVr3d, PcbVrEditSession } from "@modelscript/kicad/vr-edit-session";

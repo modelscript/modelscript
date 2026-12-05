@@ -1937,7 +1937,7 @@ export class ChipDesignEnv {
     return this.currentTapeout;
   }
 
-  public getSessionStats() {
+  public getSessionStats(): ReturnType<TapeoutIncrementalSession["getEngineStats"]> {
     return this.session.getEngineStats();
   }
 

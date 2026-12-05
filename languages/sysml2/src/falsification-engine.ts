@@ -12,7 +12,7 @@
  * If min \rho < 0, a concrete falsifying counterexample parameter set is found.
  */
 
-import { type CanonicalTraceRecord, STLEvaluator, type STLFormula, TraceRecordNormalizer } from "@modelscript/runtime";
+import { type CanonicalTraceRecord, STLEvaluator, type STLFormula, TraceRecordNormalizer } from "@modelscript/formal";
 import { type BlackBoxProblem, cmaesSolve, deSolve, psoSolve } from "@modelscript/simulate/optimizer";
 
 export interface ParameterRange {

@@ -672,14 +672,14 @@ describe("Headless Polyglot CI/CD & Batch Sweep CLI (msx ci, msx sweep)", () => 
 
   test("msx ci airgap-bundle --preset stdlib-core discovers stdlib/PDK assets and errors cleanly when absent", async () => {
     const mockRepo = path.join(tempRoot, "mock-stdlib-repo");
-    fs.mkdirSync(path.join(mockRepo, "packages", "pdk-sky130", "assets"), { recursive: true });
+    fs.mkdirSync(path.join(mockRepo, "packages", "pdk", "assets"), { recursive: true });
     fs.mkdirSync(path.join(mockRepo, "languages", "sysml2", "stdlib"), { recursive: true });
     fs.mkdirSync(path.join(mockRepo, "languages", "modelica", "testsuite"), { recursive: true });
 
     const pdkContent = "SKY130_ASSET_DATA";
     const sysmlContent = "standard library package SysML {}";
     const moContent = "package Predefined end Predefined;";
-    fs.writeFileSync(path.join(mockRepo, "packages", "pdk-sky130", "assets", "sky130.mspdk"), pdkContent, "utf-8");
+    fs.writeFileSync(path.join(mockRepo, "packages", "pdk", "assets", "sky130.mspdk"), pdkContent, "utf-8");
     fs.writeFileSync(path.join(mockRepo, "languages", "sysml2", "stdlib", "SysML.sysml"), sysmlContent, "utf-8");
     fs.writeFileSync(path.join(mockRepo, "languages", "modelica", "__predefined__.mo"), moContent, "utf-8");
     // Ensure excluded test directories are not swept into the core airgap bundle
@@ -697,7 +697,7 @@ describe("Headless Polyglot CI/CD & Batch Sweep CLI (msx ci, msx sweep)", () => 
       [
         "languages/modelica/__predefined__.mo",
         "languages/sysml2/stdlib/SysML.sysml",
-        "packages/pdk-sky130/assets/sky130.mspdk",
+        "packages/pdk/assets/sky130.mspdk",
       ],
     );
     for (const entry of manifest.files) {

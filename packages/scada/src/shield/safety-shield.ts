@@ -254,7 +254,7 @@ export class ElectricSafetyShield {
     command: SupervisoryCommand,
     token: SupervisoryCommandToken,
     publicKeyPem: string,
-    nowMs = Date.now(),
+    nowMs: number = Date.now(),
   ): { valid: boolean; reason: string } {
     return verifyTokenOfflineAtGateway(command, token, publicKeyPem, nowMs);
   }
@@ -263,7 +263,7 @@ export class ElectricSafetyShield {
     command: SupervisoryCommand,
     topology: ElectricTopologyModel,
     telemetry?: FdiMeasurementFrame,
-    nowMs = Date.now(),
+    nowMs: number = Date.now(),
   ): SafetyVerdict {
     const startTotal = performance.now();
     const stages: SafetyCheckStageResult[] = [];

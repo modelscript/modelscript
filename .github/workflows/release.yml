@@ -433,11 +433,41 @@ jobs:
           path: dist/sbom/*
           retention-days: 30
 
+  # --- Scan Published Docker Images for CRITICAL/HIGH CVEs (Trivy Gate) ---
+  scan-docker:
+    name: Scan Docker Images (${{ matrix.image }})
+    needs: [verify-and-version, publish-docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api-ee, api-ce, web, web-flagship, cli-ee, cli-ce, appliance, sim-runner]
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan ghcr.io/modelscript/${{ matrix.image }}:${{ needs.verify-and-version.outputs.version }}
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
+        with:
+          image-ref: ghcr.io/modelscript/${{ matrix.image }}:${{ needs.verify-and-version.outputs.version }}
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
   # --- Roll Out Tagged Release to modelscript.org & modelscript.net via Docker ---
   deploy-production:
     name: Deploy Stack to modelscript.org & modelscript.net
     environment: production
-    needs: [verify-and-version, publish-docker]
+    needs: [verify-and-version, publish-docker, scan-docker]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:

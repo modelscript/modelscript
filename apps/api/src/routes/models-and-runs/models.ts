@@ -5,7 +5,7 @@
  * Storage Router (`/api/v1/models`).
  */
 
-import { diffEvalReports, type EvalReportRegressionDiff, type FormalModelEvalReport } from "@modelscript/runtime";
+import { diffEvalReports, type EvalReportRegressionDiff, type FormalModelEvalReport } from "@modelscript/ml";
 import type { Request, RequestHandler, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import crypto from "node:crypto";

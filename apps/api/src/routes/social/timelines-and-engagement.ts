@@ -4,6 +4,7 @@ import { Router as createRouter, type Router } from "express";
 
 import type { LibraryDatabase } from "../../database.js";
 import { optionalAuth, requireAuth } from "../../middleware/auth-middleware.js";
+import { socialEngageLimiter, socialWriteLimiter } from "../../middleware/rate-limiter.js";
 import { registerTypedRoute } from "../../middleware/typed-route.js";
 import type { FeatureFlagService } from "../../services/feature-flag-service.js";
 import { publicErrorMessage } from "../../util/http-error.js";
@@ -17,6 +18,7 @@ import {
   isBlockedBetween,
   isPostLanguageAllowed,
   parseNotificationBatchIds,
+  requireVerifiedEmailForSocialWrite,
   SOCIAL_NOTIFICATION_SCHEMA,
   SOCIAL_POST_SCHEMA,
   SOCIAL_TRENDING_TOPIC_SCHEMA,
@@ -63,6 +65,7 @@ export function createTimelinesAndEngagementRouter(
   featureFlagService?: FeatureFlagService,
 ): Router {
   const router = createRouter();
+  const requireVerifiedEmail = requireVerifiedEmailForSocialWrite(database);
 
   /**
    * GET /api/v1/social/timeline
@@ -288,6 +291,7 @@ export function createTimelinesAndEngagementRouter(
         type: "object",
         properties: {
           limit: { type: "string", description: "Maximum number of posts to return (1-500)." },
+          offset: { type: "string", description: "Pagination offset." },
           type: { type: "string", description: "Tab filter (posts, replies, reposts, artifacts, articles)." },
         },
       } as const,
@@ -308,6 +312,7 @@ export function createTimelinesAndEngagementRouter(
       const username = rawUsername.startsWith("@") ? rawUsername.slice(1) : rawUsername;
       const currentUserId = req.user?.id;
       const limit = Math.min(Math.max(Number(query.limit) || 20, 1), 500);
+      const offset = clampOffset(query.offset);
       const type = query.type;
 
       const targetUser = database.getUserByUsername(username);
@@ -319,7 +324,7 @@ export function createTimelinesAndEngagementRouter(
       }
 
       try {
-        const posts = database.getUserTimeline(username, currentUserId, limit, type);
+        const posts = database.social.getUserTimeline(username, currentUserId, limit, type, offset);
         send(200, { posts: posts.filter((p) => isPostLanguageAllowed(p, featureFlagService, req.user)) });
       } catch {
         res.status(500).json({ error: "Failed to get user timeline" });
@@ -339,7 +344,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Toggle like on a social post",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: {
         type: "object",
         properties: {
@@ -395,7 +400,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Toggle bookmark on a social post",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: {
         type: "object",
         properties: {
@@ -457,7 +462,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Toggle repost on a social post",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: {
         type: "object",
         properties: {
@@ -518,7 +523,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Report an abusive or policy-violating post",
       tags: ["social", "moderation"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialWriteLimiter, requireVerifiedEmail],
       params: {
         type: "object",
         properties: {
@@ -572,6 +577,10 @@ export function createTimelinesAndEngagementRouter(
         const post = database.getPost(postId, reporterId);
         if (!post) {
           res.status(404).json({ error: "Post not found" });
+          return;
+        }
+        if (!canViewPost(database, post, req)) {
+          res.status(403).json({ error: "Forbidden: You do not have permission to view or report this post" });
           return;
         }
 
@@ -650,7 +659,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Submit an abuse or violation report for any resource",
       tags: ["social", "moderation"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialWriteLimiter, requireVerifiedEmail],
       body: {
         type: "object",
         properties: {
@@ -701,6 +710,13 @@ export function createTimelinesAndEngagementRouter(
         typeof targetType === "string" && allowedTargetTypes.has(targetType) ? targetType : "package";
 
       try {
+        if (resolvedTargetType === "post" && typeof postId === "number") {
+          const targetPost = database.getPost(postId, reporterId);
+          if (targetPost && !canViewPost(database, targetPost, req)) {
+            res.status(403).json({ error: "Forbidden: You do not have permission to view or report this post" });
+            return;
+          }
+        }
         const rawRuleIds = Array.isArray(ruleIds) ? ruleIds : Array.isArray(rule_ids) ? rule_ids : undefined;
 
         const report = database.createContentReport(reporterId, {
@@ -850,7 +866,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Cast a vote on a post poll",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       params: {
         type: "object",
         properties: {
@@ -968,6 +984,7 @@ export function createTimelinesAndEngagementRouter(
         type: "object",
         properties: {
           limit: { type: "string", description: "Maximum number of bookmarked posts to return." },
+          offset: { type: "string", description: "Pagination offset." },
         },
       } as const,
       responses: {
@@ -985,8 +1002,9 @@ export function createTimelinesAndEngagementRouter(
     ({ req, query, res, send }) => {
       const userId = req.user!.id;
       const limit = clampLimit(query.limit, 20, 100);
+      const offset = clampOffset(query.offset);
       try {
-        const posts = database.getBookmarks(userId, limit);
+        const posts = database.social.getBookmarks(userId, limit, offset);
         send(200, { posts: posts.filter((p) => isPostLanguageAllowed(p, featureFlagService, req.user)) });
       } catch {
         res.status(500).json({ error: "Failed to fetch bookmarks" });
@@ -1011,6 +1029,7 @@ export function createTimelinesAndEngagementRouter(
         type: "object",
         properties: {
           limit: { type: "string", description: "Maximum number of notifications to return." },
+          offset: { type: "string", description: "Pagination offset." },
           category: { type: "string", description: "Filter by notification category." },
         },
       } as const,
@@ -1030,13 +1049,50 @@ export function createTimelinesAndEngagementRouter(
     ({ req, query, res, send }) => {
       const userId = req.user!.id;
       const limit = clampLimit(query.limit, 50, 100);
+      const offset = clampOffset(query.offset);
       const category = typeof query.category === "string" ? query.category : undefined;
       try {
-        const notifications = database.getNotifications(userId, limit, category);
+        const notifications = database.social.getNotifications(userId, limit, category, offset);
         const unreadCount = database.getUnreadNotificationCount(userId);
         send(200, { notifications, unreadCount });
       } catch {
         res.status(500).json({ error: "Failed to fetch notifications" });
+      }
+    },
+  );
+
+  /**
+   * GET /api/v1/social/notifications/unread-count
+   */
+  registerTypedRoute(
+    router,
+    {
+      method: "get",
+      mountPath: "/api/v1/social",
+      path: "/notifications/unread-count",
+      summary: "Get unread notification count",
+      tags: ["social"],
+      security: AUTH_SECURITY,
+      middleware: [requireAuth],
+      responses: {
+        200: {
+          description: "Unread notification count",
+          schema: {
+            type: "object",
+            properties: {
+              unreadCount: { type: "number", required: true },
+            },
+          } as const,
+        },
+      },
+    },
+    ({ req, res, send }) => {
+      const userId = req.user!.id;
+      try {
+        const unreadCount = database.getUnreadNotificationCount(userId);
+        send(200, { unreadCount });
+      } catch {
+        res.status(500).json({ error: "Failed to fetch unread notification count" });
       }
     },
   );
@@ -1053,7 +1109,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Mark notifications as read",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       body: {
         type: "object",
         properties: {
@@ -1106,7 +1162,7 @@ export function createTimelinesAndEngagementRouter(
       summary: "Batch archive, star, or mark notifications read/unread",
       tags: ["social"],
       security: AUTH_SECURITY,
-      middleware: [requireAuth],
+      middleware: [requireAuth, socialEngageLimiter],
       body: {
         type: "object",
         properties: {

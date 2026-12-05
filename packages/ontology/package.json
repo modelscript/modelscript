@@ -1,0 +1,54 @@
+{
+  "name": "@modelscript/ontology",
+  "version": "0.1.0",
+  "description": "WASM-backed OWL 2 RL/EL/QL/DL tableau & saturation reasoner, SHACL validator, SWRL engine, BFO/IOF semantic projector, SPARQL BGP engine, and paged B-tree store for ModelScript",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./wasm_ontology.js": {
+      "types": "./dist/wasm_ontology.d.ts",
+      "default": "./dist/wasm_ontology.js"
+    },
+    "./parallel_reasoner.js": {
+      "types": "./dist/parallel_reasoner.d.ts",
+      "default": "./dist/parallel_reasoner.js"
+    },
+    "./paged_store.js": {
+      "types": "./dist/paged_store.d.ts",
+      "default": "./dist/paged_store.js"
+    }
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist/**",
+    "!dist/**/*.tsbuildinfo",
+    "src/**"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "clean": "rimraf dist tsconfig.tsbuildinfo",
+    "lint": "eslint src tests --no-warn-ignored",
+    "test": "node ../../scripts/ci/test-runner.js --timeout=120000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "rimraf": "^6.1.0",
+    "typescript": "^5.9.3"
+  },
+  "modelscript": {
+    "tier": "beta",
+    "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
+  }
+}

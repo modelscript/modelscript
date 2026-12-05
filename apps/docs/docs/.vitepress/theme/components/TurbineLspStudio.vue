@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { sanitizeSvgMarkup } from "@modelscript/editor/internal/svg-sanitize";
 import { useWorkbenchUrls } from "../util/network.js";
 import {
   closeDocsLspBuffer,
@@ -117,6 +118,11 @@ const lastRpmEditSource = ref<"modelica" | "scad" | undefined>(undefined);
 const diagramLoading = ref(false);
 const hasX6Diagram = ref(false);
 const diagramSvgMarkup = ref<string | null>(null);
+const sanitizedDiagramSvg = computed(() =>
+  diagramSvgMarkup.value
+    ? sanitizeSvgMarkup(diagramSvgMarkup.value, { isDark: props.isDark, maxHeight: "100%" })
+    : null,
+);
 
 const stageSlotRef = ref<HTMLElement | null>(null);
 const monacoContainerRef = ref<HTMLElement | null>(null);
@@ -647,7 +653,10 @@ async function refreshDiagramView(): Promise<void> {
     const preview = await getDiagramPreviewDocsLsp(tab.uri, tab.langSlug, tab.code, props.isDark).catch(() => null);
     if (token !== diagramToken) return;
     if (preview?.svg) {
-      diagramSvgMarkup.value = preview.svg;
+      diagramSvgMarkup.value = sanitizeSvgMarkup(preview.svg, {
+        isDark: props.isDark,
+        maxHeight: "100%",
+      });
     }
   } finally {
     if (token === diagramToken) {
@@ -1063,7 +1072,7 @@ function selectGdtRow(qifCharId: string): void {
       <div v-if="view === 'diagram'" class="tls-diagram-wrap">
         <div v-if="diagramLoading" class="tls-loading">Generating structural schematic…</div>
         <div v-show="hasX6Diagram" ref="diagramContainerRef" class="tls-diagram-x6" />
-        <div v-if="!hasX6Diagram && diagramSvgMarkup" class="tls-diagram-svg" v-html="diagramSvgMarkup" />
+        <div v-if="!hasX6Diagram && sanitizedDiagramSvg" class="tls-diagram-svg" v-html="sanitizedDiagramSvg" />
         <div v-else-if="!hasX6Diagram && !diagramLoading" class="tls-schematic-card">
           <div class="tls-schem-head">
             <span class="tls-schem-kicker">{{ activeTab.shortTag }} · Architectural Thread View</span>

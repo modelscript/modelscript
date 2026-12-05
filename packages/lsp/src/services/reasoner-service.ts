@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { Owl2TableauReasoner } from "@modelscript/owl2";
-import { getBfoIofCoreAxioms } from "@modelscript/runtime";
 import {
+  getBfoIofCoreAxioms,
   OntologyBuilder,
   TableauReasoner,
   WasmOntologyStore,
   type OWL2AxiomDelta,
-} from "@modelscript/runtime/wasm_ontology.js";
+} from "@modelscript/ontology";
+import { Owl2TableauReasoner } from "@modelscript/owl2";
 import { Connection } from "vscode-languageserver/browser.js";
 import { WorkspaceManager } from "./workspace-manager.js";
 

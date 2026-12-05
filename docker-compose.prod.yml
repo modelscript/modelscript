@@ -26,7 +26,7 @@ services:
     restart: always
 
   api:
-    image: ghcr.io/modelscript/api-ee:${IMAGE_TAG:-latest}
+    image: ghcr.io/modelscript/api-ee:${IMAGE_TAG:?Set IMAGE_TAG to a pinned release tag}
     pull_policy: always
     environment:
       - NODE_ENV=production
@@ -100,21 +100,21 @@ services:
       - S3_FORCE_PATH_STYLE=${S3_FORCE_PATH_STYLE:-}
       - REDIS_URL=${REDIS_URL:-}
       - CUSTOM_CSP=${CUSTOM_CSP:-}
-      - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:-}
+      - AUDIT_HMAC_SECRET=${AUDIT_HMAC_SECRET:?AUDIT_HMAC_SECRET is required in production}
       - MSX_PUBLIC_DB_STRICT=${MSX_PUBLIC_DB_STRICT:-true}
       - MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT=${MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT:-true}
       - MSX_PUBLIC_DB_RETENTION_DAYS=${MSX_PUBLIC_DB_RETENTION_DAYS:-7}
       - MSX_PUBLIC_DB_INTERVAL_HOURS=${MSX_PUBLIC_DB_INTERVAL_HOURS:-24}
       - MSX_PUBLIC_DB_CDN_BASE_URL=${MSX_PUBLIC_DB_CDN_BASE_URL:-}
       - MSX_PUBLIC_DB_S3_PREFIX=${MSX_PUBLIC_DB_S3_PREFIX:-public-snapshots}
-      - MSX_MASTER_KEY=${MSX_MASTER_KEY:-}
+      - MSX_MASTER_KEY=${MSX_MASTER_KEY:?MSX_MASTER_KEY is required in production}
       - MSX_AUDIT_STDOUT=${MSX_AUDIT_STDOUT:-true}
       - GITHUB_SPONSORS_TOKEN=${GITHUB_SPONSORS_TOKEN:-}
       - GITHUB_SPONSORS_LOGIN=${GITHUB_SPONSORS_LOGIN:-modelscript}
       - GITHUB_SPONSORS_WEBHOOK_SECRET=${GITHUB_SPONSORS_WEBHOOK_SECRET:-}
       - MSX_SPONSORS_URL=${MSX_SPONSORS_URL:-https://github.com/sponsors/modelscript}
       - MSX_SPONSOR_TIERS_JSON=${MSX_SPONSOR_TIERS_JSON:-}
-      - HPC_BACKEND=${HPC_BACKEND:-${HPC_DRIVER:-local}}
+      - HPC_BACKEND=${HPC_BACKEND:-${HPC_DRIVER:-sidecar}}
       - SIM_SIDECAR_URL=${SIM_SIDECAR_URL:-}
       - SIM_SIDECAR_TOKEN=${SIM_SIDECAR_TOKEN:-}
       - SIM_SIDECAR_SCRATCH_ROOT=${SIM_SIDECAR_SCRATCH_ROOT:-/tmp/sim-jobs}
@@ -161,7 +161,7 @@ services:
     restart: always
 
   sim-runner:
-    image: ghcr.io/modelscript/sim-runner:${IMAGE_TAG:-latest}
+    image: ghcr.io/modelscript/sim-runner:${IMAGE_TAG:?Set IMAGE_TAG to a pinned release tag}
     pull_policy: always
     profiles: ["sim-sandbox"]
     environment:
@@ -174,7 +174,7 @@ services:
     restart: always
 
   web:
-    image: ghcr.io/modelscript/web-flagship:${IMAGE_TAG:-latest}
+    image: ghcr.io/modelscript/web-flagship:${IMAGE_TAG:?Set IMAGE_TAG to a pinned release tag}
     pull_policy: always
     restart: always
 

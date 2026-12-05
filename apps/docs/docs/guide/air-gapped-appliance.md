@@ -62,7 +62,7 @@ msx ci airgap-bundle --preset stdlib-core --out ./offline-bundle
 msx ci airgap-bundle --source ./enterprise-libraries --out ./offline-bundle
 ```
 
-`--preset stdlib-core` collects `packages/pdk-sky130/assets`, `packages/pdk-gf180mcu/assets`, `packages/pdk-ihp-sg13g2/assets`, `languages/sysml2`, and `languages/modelica`, computing per-file SHA-256 digests and byte sizes into `./offline-bundle/bundle-manifest.json`. Transfer `./offline-bundle` alongside your exported container images (`ghcr.io/modelscript/appliance` and `ghcr.io/modelscript/hpc-worker`) across the air gap.
+`--preset stdlib-core` collects `packages/pdk/assets`, `languages/sysml2`, and `languages/modelica`, computing per-file SHA-256 digests and byte sizes into `./offline-bundle/bundle-manifest.json`. Transfer `./offline-bundle` alongside your exported container images (`ghcr.io/modelscript/appliance` and `ghcr.io/modelscript/hpc-worker`) across the air gap.
 
 ### Step 2: Mint an Offline Ed25519 License
 

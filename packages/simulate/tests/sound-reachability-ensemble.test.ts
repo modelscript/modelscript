@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { compileArenaToDae } from "@modelscript/formal";
 import {
   BinOp,
   Causality,
@@ -9,7 +10,6 @@ import {
   UnaryOp,
   VarType,
   Variability,
-  compileArenaToDae,
   initBltWasm,
 } from "@modelscript/runtime";
 import assert from "node:assert/strict";

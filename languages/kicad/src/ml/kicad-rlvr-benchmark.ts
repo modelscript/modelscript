@@ -9,13 +9,9 @@
  * `feedback-disconnect-mutant`).
  */
 
-import { DEFAULT_DESIGN_RULES } from "@modelscript/cad/ecad";
-import {
-  Xoshiro256ss,
-  type RlvrCiBadgeTier,
-  type RlvrCiCaseCategory,
-  type RlvrCiCaseResult,
-} from "@modelscript/runtime";
+import { DEFAULT_DESIGN_RULES } from "@modelscript/eda/ecad";
+import { Xoshiro256ss, type RlvrCiCaseCategory, type RlvrCiCaseResult } from "@modelscript/ml";
+import { type RlvrCiBadgeTier } from "@modelscript/runtime";
 import { kicadBoardToPcbLayout } from "../cad-bridge.js";
 import { exportToKiCadPcb } from "../export.js";
 import { extractAdjacentTraceCoupling, extractBoardParasitics } from "../parasitics.js";

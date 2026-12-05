@@ -54,6 +54,7 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "src-gen/**"
   ],
   "scripts": {

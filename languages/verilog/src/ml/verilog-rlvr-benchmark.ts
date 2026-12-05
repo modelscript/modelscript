@@ -20,7 +20,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { verilogToDae } from "../dae/index.js";
 import { lintVerilog } from "../lints/index.js";
 import { parseVerilog } from "../parser/index.js";

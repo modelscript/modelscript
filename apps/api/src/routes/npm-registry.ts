@@ -17,6 +17,7 @@ import { publicErrorMessage } from "../util/http-error.js";
 import { buildSpacePackageArchive, resolveInstallableSpace } from "../util/space-as-package.js";
 import { safePublicFetch } from "../util/ssrf.js";
 import { isStrictAirgapEnv } from "../util/tier-presets.js";
+import { shouldRecordPackageDownload } from "./packages/release-artifacts-and-exports.js";
 
 function isModelScriptAuthHeader(authHeader: string): boolean {
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -121,7 +122,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
           tarballPkg = null;
         }
         if (tarballPkg && tarballFile) {
-          const baseName = tarballPkg.startsWith("@") ? tarballPkg.split("/")[1]! : tarballPkg;
+          const baseName = tarballPkg.includes("/") ? tarballPkg.slice(tarballPkg.indexOf("/") + 1) : tarballPkg;
           const prefix = `${baseName}-`;
           const suffix = tarballFile.endsWith(".tgz")
             ? ".tgz"
@@ -139,10 +140,12 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
               }
               const archive = await storage.readAsync(tarballPkg, version);
               if (archive) {
-                try {
-                  database.recordPackageDownload(tarballPkg, version);
-                } catch {
-                  // ignore analytics failure
+                if (shouldRecordPackageDownload(req, tarballPkg, version)) {
+                  try {
+                    database.recordPackageDownload(tarballPkg, version);
+                  } catch {
+                    // ignore analytics failure
+                  }
                 }
                 res.setHeader("Content-Type", "application/octet-stream");
                 res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -210,7 +213,7 @@ export function npmRegistryRouter(database: LibraryDatabase, storage?: LibrarySt
       }
 
       // Fallback if package archive exists in storage while background indexing is still in progress
-      const storedVersions = storage ? storage.versions(decodedName) : [];
+      const storedVersions = storage ? await storage.versionsAsync(decodedName) : [];
       if (storedVersions.length > 0) {
         const pkgRecord = database.getPackage(decodedName);
         const versionsObj: Record<string, unknown> = {};

@@ -181,7 +181,7 @@ export class PackageRehydrationCache {
     while (cleanBaseUrl.endsWith("/")) {
       cleanBaseUrl = cleanBaseUrl.slice(0, -1);
     }
-    const url = `${cleanBaseUrl}/${pkgName}/${version}/symbols.bin`;
+    const url = `${cleanBaseUrl}/${encodeURIComponent(pkgName)}/${encodeURIComponent(version)}/symbols.bin`;
     const resp = await fetch(url);
     if (!resp.ok) {
       throw new Error(`Failed to fetch package ${pkgName}@${version} from ${url} (status: ${resp.status})`);

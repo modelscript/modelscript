@@ -1,15 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { analyzeLinearSccBlock, solveLinearSccBlockDirect, type LinearSccPlan } from "@modelscript/formal";
 import {
   BinOp,
   DAEBuilder,
   ExprKind,
   VarType,
-  analyzeLinearSccBlock,
   isolateSymbolicallyArena,
-  solveLinearSccBlockDirect,
   type ArenaExecutionBlock,
-  type LinearSccPlan,
 } from "@modelscript/runtime";
 import {
   Dual,

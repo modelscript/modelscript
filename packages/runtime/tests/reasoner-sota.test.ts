@@ -8,7 +8,7 @@ import {
   parseDLQuery,
   parsePropertyPathExpression,
   TableauReasoner,
-} from "@modelscript/runtime/wasm_ontology.js";
+} from "@modelscript/ontology";
 import * as childProcess from "child_process";
 import * as fs from "fs";
 import * as path from "path";

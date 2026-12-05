@@ -97,7 +97,7 @@ export const AtopileToIpc2581Command: CommandModule<{}, AtoNetlistArgs> = {
       }) as unknown as Argv<AtoNetlistArgs>,
   handler: async (args) => {
     const { parseAtopile, elaborateAtopile } = await import("@modelscript/atopile");
-    const { compileToIPC2581 } = await import("@modelscript/cad/ecad");
+    const { compileToIPC2581 } = await import("@modelscript/eda/ecad");
     const { content } = readRequiredAto(args.file);
     const res = elaborateAtopile(parseAtopile(content), args.entry);
     const xml = compileToIPC2581(

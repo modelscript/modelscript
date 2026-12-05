@@ -17,7 +17,7 @@ import {
   type BmcResult,
   type KInductionResult,
   WasmFumlEngine,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 import { collectCstLeaves, isSysmlIdentLeaf, parseSysmlSource } from "./cst-utils.js";
 import { SysML2FumlBridge } from "./fuml-bridge.js";
 

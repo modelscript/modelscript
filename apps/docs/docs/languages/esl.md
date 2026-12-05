@@ -5,9 +5,9 @@ description: "European Space Agency hybrid continuous/discrete simulation"
 
 # ESL (`.esl`)
 
-**Package:** `@modelscript/esl` · **Maturity:** `Alpha` · **Extensions:** `.esl`
+**Package:** `@modelscript/esl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.esl`
 
-ModelScript Alpha-tier language package for **ESL** (European Space Agency Simulation Language, 1980s).
+ModelScript Pre-Alpha language package for **ESL** (European Space Agency Simulation Language, 1980s).
 
 ## Features
 

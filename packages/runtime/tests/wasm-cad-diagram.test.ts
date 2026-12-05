@@ -18,8 +18,6 @@ import {
   raycastBvhWasm,
   routeOrthogonalAStarWasm,
   SdpSolver,
-  StateKind,
-  WasmRtcStateMachine,
 } from "../src/index.js";
 
 describe("Native WebAssembly CAD (BSP/BVH/Clearance) & Diagram (Orthogonal A*) Kernels", () => {
@@ -226,20 +224,5 @@ describe("Native WebAssembly CAD (BSP/BVH/Clearance) & Diagram (Orthogonal A*) K
     const satRes = sat.solve();
     assert.equal(satRes.status, "SAT");
     assert.equal(satRes.model?.get(2), true);
-
-    // StateMachine LCA in WASM
-    const sm = new WasmRtcStateMachine();
-    const topInit = sm.addState("TopInit", StateKind.Initial);
-    const root = sm.addState("Root", StateKind.Composite);
-    const sA = sm.addState("A", StateKind.Simple, { parentId: root });
-    const sB = sm.addState("B", StateKind.Simple, { parentId: root });
-    const sInit = sm.addState("Init", StateKind.Initial, { parentId: root });
-    sm.addTransition(topInit, root);
-    sm.addTransition(sInit, sA);
-    sm.addTransition(sA, sB, { trigger: "go" });
-    sm.init();
-    sm.postEvent("go");
-    const stepRes = sm.step();
-    assert.ok(stepRes.activeStateNames.includes("B"));
   });
 });

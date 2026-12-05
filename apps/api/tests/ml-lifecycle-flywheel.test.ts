@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { exportTrainedWamResidualToCertifiedFmu } from "@modelscript/exchange";
-import { certifyModalityExample, computePhysicalEquivalenceFingerprint, StlMonitor } from "@modelscript/runtime";
+import { certifyModalityExample, computePhysicalEquivalenceFingerprint } from "@modelscript/ml";
+import { StlMonitor } from "@modelscript/runtime";
 import { trainWamResidual } from "@modelscript/simulate";
 import jwt from "jsonwebtoken";
 import assert from "node:assert/strict";

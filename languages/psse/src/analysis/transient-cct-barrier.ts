@@ -16,13 +16,18 @@
  */
 
 import {
+  SosBarrierSynthesizer,
+  certifyPsdInterval,
+  type ExactPolynomialSystem,
+  type PlantReachabilityEnvelope,
+  type PolynomialTerm,
+} from "@modelscript/formal";
+import {
   IC3Engine,
   Interval,
   ProofManifestGenerator,
-  SosBarrierSynthesizer,
   StlMonitor,
   addUp,
-  certifyPsdInterval,
   ivAdd,
   ivMul,
   ivSqrt,
@@ -31,9 +36,6 @@ import {
   subDown,
   unflattenMatrix,
   type DAEBuilder,
-  type ExactPolynomialSystem,
-  type PlantReachabilityEnvelope,
-  type PolynomialTerm,
   type TrajectoryTrace,
   type TransitionSystem,
 } from "@modelscript/runtime";

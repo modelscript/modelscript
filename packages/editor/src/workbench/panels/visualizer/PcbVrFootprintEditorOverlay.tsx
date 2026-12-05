@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { CadComponent, CalloutPin3D } from "@modelscript/cad-viewer";
-import { buildPcb3dScene, type PcbDetailLevel, type PcbSolderMaskColor } from "@modelscript/cad/ecad";
+import { buildPcb3dScene, type PcbDetailLevel, type PcbSolderMaskColor } from "@modelscript/eda/ecad";
 import {
   boardMmToVr3d,
   PcbVrEditSession,

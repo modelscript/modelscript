@@ -5,9 +5,9 @@ description: "STAR/CIF crystal structures, powder XRD simulator & 3D lattice vie
 
 # IUCr Crystallographic CIF (`.mcif`)
 
-**Package:** `@modelscript/iucr-cif` · **Maturity:** `Alpha` · **Extensions:** `.mcif`
+**Package:** `@modelscript/iucr-cif` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mcif`
 
-**Maturity:** Alpha · **Extensions:** `.cif`, `.mcif`, `.star` · **Docs:** [modelscript.org/languages/iucr-cif](https://modelscript.org/languages/iucr-cif)
+**Maturity:** Pre-Alpha · **Extensions:** `.cif`, `.mcif`, `.star` · **Docs:** [modelscript.org/languages/iucr-cif](https://modelscript.org/languages/iucr-cif)
 
 Native **IUCr Crystallographic Information File (CIF / STAR 1.1)** crystal-structure modeling, crystallography solver, powder X-ray diffraction (XRD) simulator, and interactive 3D-projected lattice viewer package for ModelScript. Supports full STAR/CIF 1.1 syntax (`data_`, `loop_`, `_tag value`, single/double-quoted strings, `;...;` multiline semicolon blocks, `?`/`.` missing/inapplicable tokens, standard uncertainties such as `5.4310(2)`, and `#` comments), triclinic-to-cubic metric tensor geometry, Wyckoff symmetry expansion, Cu-$K\alpha$ Bragg powder XRD simulation, direct linear-memory `DAEBuilder` lowering, PDB/XYZ/MDL Molfile projections, 14 crystallographic lint rules (`ICIF1001`–`ICIF5006`), and a React + SVG crystal lattice & powder XRD viewer panel.
 

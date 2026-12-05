@@ -8,7 +8,7 @@
  * and design rule checks.
  */
 
-import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/cad/ecad";
+import type { Net, NetlistComponent, NetlistGraph, NetlistPin } from "@modelscript/eda/ecad";
 import { flattenSpiceCircuit } from "../solvers/mna.js";
 import type { SpiceCircuit } from "../types.js";
 

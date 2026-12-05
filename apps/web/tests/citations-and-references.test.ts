@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import DOMPurify from "dompurify";
+import { JSDOM } from "jsdom";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -132,11 +134,20 @@ test("Universal Citations, OpenAlex Scholarly Reference Manager & Source URN Res
         "Fenced code block must not be modified",
       );
 
-      const renderedHtml = renderPostMarkdownHtml(input);
-      assert.ok(
-        renderedHtml.includes('href="/sources/urn%3Aopenalex%3AW2108598243" class="msx-citation-pill"'),
-        "PostMarkdownContent must render converted citations as .msx-citation-pill links to /sources/*",
-      );
+      const dom = new JSDOM("");
+      const purify = DOMPurify(dom.window as unknown as Window);
+      const origSanitize = (DOMPurify as unknown as { sanitize?: unknown }).sanitize;
+      (DOMPurify as unknown as { sanitize?: unknown }).sanitize = purify.sanitize.bind(purify);
+      try {
+        const renderedHtml = renderPostMarkdownHtml(input);
+        assert.ok(
+          renderedHtml.includes('href="/sources/urn%3Aopenalex%3AW2108598243" class="msx-citation-pill"'),
+          "PostMarkdownContent must render converted citations as .msx-citation-pill links to /sources/*",
+        );
+      } finally {
+        (DOMPurify as unknown as { sanitize?: unknown }).sanitize = origSanitize;
+        dom.window.close();
+      }
     },
   );
 

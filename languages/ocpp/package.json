@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/ocpp",
   "version": "0.1.0",
+  "private": true,
   "description": "Open Charge Point Protocol (OCPP 2.0.1 / 1.6J) EV public charging and smart grid integration language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

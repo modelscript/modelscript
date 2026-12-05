@@ -5,9 +5,9 @@ description: "Explicit dynamics finite-element keyword deck & CFL solver"
 
 # LS-DYNA / DYNA3D (`.k`)
 
-**Package:** `@modelscript/lsdyna` · **Maturity:** `Alpha` · **Extensions:** `.k`
+**Package:** `@modelscript/lsdyna` · **Maturity:** `Pre-Alpha` · **Extensions:** `.k`
 
-LS-DYNA / DYNA3D (`.k`, `.key`, `.dyn`) Explicit Dynamics Keyword Deck language package for ModelScript (**Alpha** tier).
+LS-DYNA / DYNA3D (`.k`, `.key`, `.dyn`) Explicit Dynamics Keyword Deck language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 

@@ -4,12 +4,11 @@ import {
   ArraySegmentState,
   FixpointSolver,
   GenericCFG,
-  NumericalInterval as Interval,
   ReducedProductState,
   type RTECheckResult,
-  type SymbolId,
   type VerificationSummary,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval as Interval, type SymbolId } from "@modelscript/runtime";
 import { ModelicaAbstractEvaluator } from "./modelica-abstract-evaluator.js";
 import {
   type CfgCstNodeLike,

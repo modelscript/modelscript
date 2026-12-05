@@ -19,7 +19,7 @@ import {
   type LanguageVerifierResult,
   type RlvrDiagnostic,
   type RlvrGateResult,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { runPscadFastStaticLints, runPscadFormalVerificationLints } from "../analysis/fast-static-checks.js";
 import { verifyControlDelayStability, verifyProtectionRelayBmc } from "../analysis/formal-emt-checks.js";
 import { lintPscx } from "../lints/index.js";

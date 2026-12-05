@@ -123,8 +123,17 @@ export abstract class LibraryDatabaseRegistryFacade extends LibraryDatabaseDisco
     oidcRepository?: string | null | undefined;
     oidcWorkflowRef?: string | null | undefined;
     oidcRunId?: string | null | undefined;
+    allowOverwrite?: boolean | undefined;
   }): void {
     return this.libraryRegistry.saveLibraryRelease(release);
+  }
+
+  recordUnpublishedVersion(packageName: string, version: string, unpublishedBy?: number | null): void {
+    return this.libraryRegistry.recordUnpublishedVersion(packageName, version, unpublishedBy);
+  }
+
+  isVersionUnpublished(packageName: string, version: string): boolean {
+    return this.libraryRegistry.isVersionUnpublished(packageName, version);
   }
 
   getOrCreateCiBotUser(info: { provider: string; repository: string; actor?: string | undefined }): UserRow {

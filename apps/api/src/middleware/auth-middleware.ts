@@ -41,11 +41,12 @@ export function setAuthDatabase(database: LibraryDatabase) {
 }
 
 export function getAuthDatabase(req?: Request): LibraryDatabase | null {
+  const reqDb = req?.database;
   const appDb = req?.app?.locals?.["database"] as LibraryDatabase | undefined;
-  return appDb ?? sharedAuthDatabase;
+  return reqDb ?? appDb ?? sharedAuthDatabase;
 }
 
-function extractTrustedClientIp(req: Request): string {
+export function extractTrustedClientIp(req: Request): string {
   const explicitDisable = process.env["TRUST_PROXY"] === "false";
   const remoteAddr = req.socket?.remoteAddress?.trim() || "";
   const isTest = process.env["NODE_ENV"] === "test";
@@ -89,18 +90,29 @@ export function trackUserLocationFromRequest(req: Request, userId: number): void
   }
 }
 
+export function isWeakSecret(val: string | undefined, minLen = 32): boolean {
+  const trimmed = val?.trim();
+  if (!trimmed || trimmed.length < minLen) {
+    return true;
+  }
+  if (/change[_-]?me|change-this|replace|example|placeholder/i.test(trimmed)) {
+    return true;
+  }
+  if (
+    /^(secret|changeme|password|modelscript|modelscript-dev-secret|12345678|default|msx-audit-chain-v1)$/i.test(trimmed)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 const nodeEnv = process.env["NODE_ENV"];
 const isTestEnv = nodeEnv === "test";
 const isExplicitLocalDev =
   nodeEnv === "development" &&
   (process.env["ALLOW_DEV_SEEDING"] === "true" || process.env["ALLOW_INSECURE_DEV_SECRETS"] === "true");
 const envJwtSecret = process.env["JWT_SECRET"];
-const isWeakJwtSecret =
-  !envJwtSecret ||
-  envJwtSecret.length < 32 ||
-  /change[_-]?me|change-this|replace|example|placeholder/i.test(envJwtSecret) ||
-  /^(secret|changeme|password|modelscript|modelscript-dev-secret|12345678|default)$/i.test(envJwtSecret);
-if (!isTestEnv && !isExplicitLocalDev && isWeakJwtSecret) {
+if (!isTestEnv && !isExplicitLocalDev && isWeakSecret(envJwtSecret, 32)) {
   throw new Error(
     "FATAL: JWT_SECRET must be explicitly configured with a strong key (>= 32 chars, non-placeholder) outside test/local-dev mode.",
   );
@@ -568,13 +580,19 @@ export function tryLocalDevAutoAuth(req: Request): boolean {
   return true;
 }
 
-type DecodedSessionJwt = AuthUser & {
+export type DecodedSessionJwt = AuthUser & {
   scope?: string | undefined;
   purpose?: string | undefined;
   sudo?: boolean | undefined;
   iss?: string | undefined;
   aud?: string | string[] | undefined;
 };
+
+export interface VerifySessionJwtOptions {
+  database?: LibraryDatabase | null | undefined;
+  allowBlocked?: boolean | undefined;
+  allowMissingUserInTest?: boolean | undefined;
+}
 
 function validateSessionJwtClaims(decoded: DecodedSessionJwt): { valid: boolean; reason?: string } {
   if (decoded.scope === "2fa_challenge" || decoded.purpose === "2fa_challenge") {
@@ -601,6 +619,174 @@ function validateSessionJwtClaims(decoded: DecodedSessionJwt): { valid: boolean;
     return { valid: false, reason: "Invalid or expired token" };
   }
   return { valid: true };
+}
+
+/**
+ * Verifies a session JWT against allowed algorithms and canonical session claims,
+ * and validates user status + tokenVersion when a database is available.
+ */
+export function verifySessionJwt(token: string, options?: VerifySessionJwtOptions): DecodedSessionJwt | null {
+  if (!token || typeof token !== "string") {
+    return null;
+  }
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      algorithms: getAllowedSessionJwtAlgorithms(),
+    }) as DecodedSessionJwt;
+
+    const claimCheck = validateSessionJwtClaims(decoded);
+    if (!claimCheck.valid) {
+      return null;
+    }
+
+    const db = options?.database !== undefined ? options.database : getAuthDatabase();
+    if (db) {
+      const user = db.getUserById(decoded.id);
+      if (!user) {
+        if (options?.allowMissingUserInTest && process.env["NODE_ENV"] === "test") {
+          return decoded;
+        }
+        return null;
+      }
+      if (user.status === "deleted") {
+        return null;
+      }
+      if (!options?.allowBlocked && isAccountBlocked(user.status)) {
+        return null;
+      }
+      const currentTokenVersion = user.token_version ?? 1;
+      const tokenVersion = decoded.tokenVersion ?? 1;
+      if (tokenVersion !== currentTokenVersion) {
+        return null;
+      }
+      const dbRole = user.account_type || "user";
+      decoded.accountType = dbRole;
+      decoded.account_type = dbRole;
+      decoded.role = dbRole;
+    }
+
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Authorizes read access to a package/library across quarantine controls,
+ * Space visibility, organization membership, and manifest visibility.
+ */
+export function canUserAccessPackage(
+  database: LibraryDatabase,
+  packageName: string,
+  user?: AuthUser | null,
+  version?: string,
+): boolean {
+  try {
+    if (
+      database.isResourceQuarantined("package", packageName) ||
+      database.isResourceQuarantined("library", packageName) ||
+      (version ? database.isResourceQuarantined("package_version", `${packageName}@${version}`) : false)
+    ) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+
+  let pkgRow:
+    | {
+        id: number;
+        space_id?: string | null;
+        is_quarantined?: number | null;
+        quarantine_status?: string | null;
+      }
+    | undefined;
+  try {
+    pkgRow = database.db
+      .prepare(`SELECT id, space_id, is_quarantined, quarantine_status FROM packages WHERE name = ?`)
+      .get(packageName) as typeof pkgRow;
+  } catch {
+    pkgRow = undefined;
+  }
+
+  if (pkgRow && (pkgRow.is_quarantined === 1 || pkgRow.quarantine_status === "quarantined")) {
+    return false;
+  }
+
+  const userId = user?.id;
+  const isAdmin = Boolean(
+    user && (user.role === "admin" || user.accountType === "admin" || user.account_type === "admin"),
+  );
+
+  if (pkgRow?.space_id) {
+    const space = database.getSpaceById(pkgRow.space_id);
+    if (!space) {
+      return false;
+    }
+    return database.canUserViewSpace(space, userId, isAdmin);
+  }
+
+  if (packageName.startsWith("@")) {
+    const slashIdx = packageName.indexOf("/");
+    if (slashIdx > 1 && slashIdx < packageName.length - 1) {
+      const rawNs = packageName.slice(1, slashIdx).trim();
+      const localNs = rawNs.includes("@") ? rawNs.slice(0, rawNs.indexOf("@")) : rawNs;
+      const cleanSlug = packageName
+        .slice(slashIdx + 1)
+        .trim()
+        .replace(/^@+/, "");
+      if (localNs && cleanSlug && !cleanSlug.includes("/")) {
+        const space = database.getSpaceByNamespaceAndSlug(localNs, cleanSlug);
+        if (space) {
+          return database.canUserViewSpace(space, userId, isAdmin);
+        }
+      }
+    }
+  }
+
+  if (pkgRow) {
+    try {
+      const verRow = version
+        ? database.getPackageVersion(pkgRow.id, version)
+        : database.getPackageVersions(pkgRow.id)[0];
+      if (verRow?.manifest) {
+        const parsed = JSON.parse(verRow.manifest) as Record<string, unknown>;
+        const msx =
+          parsed["modelscript"] && typeof parsed["modelscript"] === "object"
+            ? (parsed["modelscript"] as Record<string, unknown>)
+            : undefined;
+        const rawVis =
+          typeof parsed["visibility"] === "string"
+            ? parsed["visibility"]
+            : typeof msx?.["visibility"] === "string"
+              ? msx["visibility"]
+              : undefined;
+        const vis = rawVis?.trim().toLowerCase();
+        if (vis === "private" || vis === "internal") {
+          if (isAdmin) return true;
+          if (!userId) return false;
+          if (
+            database.canUserManagePackage(packageName, userId) ||
+            database.getPackageCollaborators(packageName).some((c) => c.user_id === userId)
+          ) {
+            return true;
+          }
+          if (vis === "internal" && packageName.startsWith("@")) {
+            const scope = packageName.split("/")[0]!.slice(1).toLowerCase();
+            const org = database.getOrganizationBySlug(scope);
+            if (org && database.getOrganizationMemberRole(org.id, userId)) {
+              return true;
+            }
+          }
+          return false;
+        }
+      }
+    } catch {
+      // Ignore malformed manifest JSON
+    }
+  }
+
+  return true;
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {

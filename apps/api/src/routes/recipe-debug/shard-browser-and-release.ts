@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  compileRelationalHypergraph,
-  type AiGovernancePolicy,
-  type FormalCertificateSummary,
-  type RlhfChallengeType,
-} from "@modelscript/runtime";
+import { compileRelationalHypergraph } from "@modelscript/ml";
+import { type AiGovernancePolicy, type FormalCertificateSummary, type RlhfChallengeType } from "@modelscript/runtime";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";
 import crypto from "node:crypto";

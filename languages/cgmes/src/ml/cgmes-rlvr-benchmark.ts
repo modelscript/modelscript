@@ -15,13 +15,6 @@
 
 import { parseXml, type XmlElement } from "@modelscript/dsl/xml";
 import {
-  lowerPsseToDae,
-  solvePowerFlow,
-  verifyParametricVoltageCollapseNlsat,
-  verifyPocketInfeasibilityHc4,
-  verifyVoltageCollapseMarginPalc,
-} from "@modelscript/psse";
-import {
   type LanguageAntiHackCheck,
   type LanguageRlvrAdapter,
   type LanguageRlvrBenchmarkReport,
@@ -31,7 +24,14 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
+import {
+  lowerPsseToDae,
+  solvePowerFlow,
+  verifyParametricVoltageCollapseNlsat,
+  verifyPocketInfeasibilityHc4,
+  verifyVoltageCollapseMarginPalc,
+} from "@modelscript/psse";
 import { type CgmesDiagnostic, lintCgmesModel } from "../lints/index.js";
 import { parseCgmesRdf } from "../parser/cgmes-rdf-parser.js";
 import { cgmesToModelica } from "../projections/cgmes-to-modelica.js";

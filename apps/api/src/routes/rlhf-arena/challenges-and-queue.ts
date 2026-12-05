@@ -7,12 +7,14 @@
 import {
   applyHypergraphOverrides,
   compileRelationalHypergraph,
+  type RolloutExecutionReport,
+  type SandboxedRolloutExecutor,
+} from "@modelscript/ml";
+import {
   type AiGovernancePolicy,
   type FormalCertificateSummary,
   type HypergraphTokenOverride,
   type RlhfChallengeType,
-  type RolloutExecutionReport,
-  type SandboxedRolloutExecutor,
 } from "@modelscript/runtime";
 import type { Request, Response, Router } from "express";
 import { Router as createRouter } from "express";

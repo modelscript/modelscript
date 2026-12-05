@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ParameterInversionEngine } from "@modelscript/cad";
-import { TraceRecordNormalizer, type CanonicalTraceRecord, type STLFormula } from "@modelscript/runtime";
+import { TraceRecordNormalizer, type CanonicalTraceRecord, type STLFormula } from "@modelscript/formal";
 import { RequirementFalsifier, type FalsificationOptions, type ParameterRange } from "@modelscript/sysml2";
 import fs from "node:fs";
 import vm from "node:vm";

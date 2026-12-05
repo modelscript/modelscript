@@ -21,7 +21,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lowerRelap5ToDae } from "../dae/relap5-to-dae.js";
 import { type DiagnosticItem } from "../errors.js";
 import { lintRelap5 } from "../lints/index.js";

@@ -11,7 +11,7 @@
  *   certified leaderboard entries, signed certificates, and async evaluation jobs.
  */
 
-import type { RlvrDiagnostic } from "@modelscript/runtime";
+import type { RlvrDiagnostic } from "@modelscript/ml";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";

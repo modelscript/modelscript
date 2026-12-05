@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/grib",
   "version": "0.1.0",
+  "private": true,
   "description": "WMO GRIB Edition 1 (Gridded Binary Meteorological Format, 1985) binary/textual codec, atmospheric physics solver, DAE lowering, NetCDF CDL/CSV projections, and geographic SVG viewer for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

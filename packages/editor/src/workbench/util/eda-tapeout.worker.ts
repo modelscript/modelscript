@@ -21,7 +21,7 @@ import type { ElectroThermalResult } from "@modelscript/eda/signoff";
 import type { AffineStaResult } from "@modelscript/eda/sta";
 import { gdsiiToDieShotDataUrl, type GdsiiDieStyle } from "@modelscript/gdsii";
 import type { GdsiiCadComponent, GdsiiCameraTour } from "@modelscript/gdsii/cad";
-import { createBundledSky130PdkProvider } from "@modelscript/pdk-sky130";
+import { createBundledSky130PdkProvider } from "@modelscript/pdk/sky130";
 
 export interface InitCancelBufferRequest {
   op: "initCancelBuffer";

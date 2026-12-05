@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/atopile",
   "version": "0.1.0",
+  "private": true,
   "description": "atopile (.ato) code-first electronic hardware & PCB design language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",
@@ -67,6 +68,7 @@
   "dependencies": {
     "@modelscript/cad": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/eda": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/rotunda",
   "version": "0.1.0",
+  "private": true,
   "description": "WebXR Engineering Rotunda, 3D spatial diagram editor, drafting podium, and component showcase for ModelScript",
   "keywords": [
     "modelscript",
@@ -76,5 +77,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

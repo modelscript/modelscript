@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { RelationalVerifier, type NonlinearConstraint } from "@modelscript/runtime";
+import { RelationalVerifier } from "@modelscript/formal";
+import { type NonlinearConstraint } from "@modelscript/runtime";
 import type { PsseCase, PsseDiagnostic } from "../types.js";
 
 export interface PscadEquivalenceSnapshot {

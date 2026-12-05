@@ -10,10 +10,14 @@
 
 import { bundle } from "@remotion/bundler";
 import { renderMedia, selectComposition } from "@remotion/renderer";
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
+import { promisify } from "node:util";
 import { findFallbackChromium } from "../browser.mjs";
+
+const execFileAsync = promisify(execFile);
 
 const REMOTION_ENTRY = path.resolve(import.meta.dirname, "../../remotion/index.ts");
 
@@ -193,6 +197,38 @@ export async function renderWithRemotion(options) {
         }
       },
     });
+
+    // Post-render audio mastering pass (-14 LUFS / -1 dBTP) copying H.264 video stream losslessly
+    const masteredTmp = `${outputLocation}.master-${Date.now()}.mp4`;
+    try {
+      await execFileAsync("ffmpeg", [
+        "-y",
+        "-loglevel",
+        "error",
+        "-i",
+        outputLocation,
+        "-c:v",
+        "copy",
+        "-af",
+        "loudnorm=I=-14:TP=-1.0:LRA=11",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-ar",
+        "48000",
+        "-ac",
+        "2",
+        "-movflags",
+        "+faststart",
+        masteredTmp,
+      ]);
+      fs.renameSync(masteredTmp, outputLocation);
+    } finally {
+      if (fs.existsSync(masteredTmp)) {
+        fs.rmSync(masteredTmp, { force: true });
+      }
+    }
 
     return outputLocation;
   } finally {

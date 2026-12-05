@@ -12,10 +12,10 @@ import {
   type SyntheticSymbolSpec,
   type WorkspaceIndexingHooks,
 } from "@modelscript/dsl";
+import { WasmOntologyStore } from "@modelscript/ontology";
 import { PolyglotTransformer, type PolyglotNode } from "../interop/polyglot-transformer.js";
 import { TggCorrespondenceIndexer, TggSymbolProjectionTable } from "../interop/tgg-correspondence-indexer.js";
 import { DigitalThreadHypergraph } from "../interop/thread_hypergraph.js";
-import { WasmOntologyStore } from "../ontology/wasm_ontology.js";
 import {
   getLanguageDomainId,
   getSymbolDomain,

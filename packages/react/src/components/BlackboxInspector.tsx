@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { type WasmFmuRunner, EmulatorWorkerClient } from "@modelscript/exchange";
-import { useMemo, useState } from "react";
+import { type ReactElement, useMemo, useState } from "react";
 import { useCWasmCompiler } from "../hooks/useCWasmCompiler.js";
 import { StepResponseTestbench } from "./StepResponseTestbench.js";
 
@@ -71,7 +71,7 @@ export function BlackboxInspector({
   onGeneratePsse,
   onOpenTestbench,
   className,
-}: BlackboxInspectorProps) {
+}: BlackboxInspectorProps): ReactElement {
   const [searchTerm, setSearchTerm] = useState("");
   const [causalityFilter, setCausalityFilter] = useState<string>("all");
   const [internalTestbenchOpen, setInternalTestbenchOpen] = useState(false);

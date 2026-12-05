@@ -17,21 +17,23 @@
  */
 
 import {
-  checkIntegerOverflow,
   KnownBitsDomain,
   KnownBitsEnv,
   KnownBitsValue,
-  NumericalInterval,
   runCegarRefinement,
   TypestateDomain,
   TypestateState,
   type CegarRefinementOutcome,
   type CfgAlarmSpec,
+  type TypestateProtocol,
+} from "@modelscript/formal";
+import {
+  checkIntegerOverflow,
+  NumericalInterval,
   type ExprNode,
   type IntegerBitWidthSpec,
   type IntegerOverflowCheck,
   type NonlinearConstraint,
-  type TypestateProtocol,
 } from "@modelscript/runtime";
 import { computeRangeWidth, parseVhdl } from "../parser/index.js";
 import type { VhdlArchitecture, VhdlEntity, VhdlExpr, VhdlSeqStmt, VhdlSpan, VhdlTypeRef } from "../types.js";

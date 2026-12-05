@@ -76,6 +76,7 @@
   "files": [
     "src-gen/**",
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "transformers/**"
   ],
   "scripts": {
@@ -93,7 +94,10 @@
     "@modelscript/diagram": "workspace:*",
     "@modelscript/dsl": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/formal": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/modelica": "workspace:*",
+    "@modelscript/ontology": "workspace:*",
     "@modelscript/runtime": "workspace:*",
     "@modelscript/simulate": "workspace:*",
     "vscode-languageserver": "^9.0.1"
@@ -126,7 +130,8 @@
           "@modelscript/exchange:build",
           "@modelscript/modelica:build",
           "@modelscript/runtime:build",
-          "@modelscript/simulate:build"
+          "@modelscript/simulate:build",
+          "@modelscript/ml:build"
         ]
       }
     }

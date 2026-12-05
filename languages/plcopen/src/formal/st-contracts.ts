@@ -10,7 +10,8 @@
  * `DpllTSolver`.
  */
 
-import { DpllTSolver, Interval, type ExprNode, type NonlinearConstraint, type SmtProblem } from "@modelscript/runtime";
+import { DpllTSolver, type SmtProblem } from "@modelscript/formal";
+import { Interval, type ExprNode, type NonlinearConstraint } from "@modelscript/runtime";
 import { StructuredTextParser, tokenizeStructuredText } from "../parser/index.js";
 import type { PlcBinaryExpr, PlcExpr, PlcPou, PlcRange, PlcStatement, PlcVariable } from "../types.js";
 

@@ -14,17 +14,10 @@ import type {
   HybridFlowpipeResult,
   HybridMode,
   HybridTransition,
-  VerificationVerdict,
-} from "@modelscript/runtime";
-import {
-  evalArenaExpr,
-  ExprKind,
-  HybridFlowpipeSolver,
-  Interval,
-  TaylorDomain,
-  TaylorModel,
-  ZonotopeReachabilitySolver,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { evalArenaExpr, HybridFlowpipeSolver, TaylorDomain, TaylorModel } from "@modelscript/formal";
+import type { VerificationVerdict } from "@modelscript/runtime";
+import { ExprKind, Interval, ZonotopeReachabilitySolver } from "@modelscript/runtime";
 import {
   collectCstLeaves,
   findMatchingBraceLeaf,

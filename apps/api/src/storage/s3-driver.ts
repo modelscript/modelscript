@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import crypto from "node:crypto";
+import fsPromises from "node:fs/promises";
 import type { StorageDriver, StorageObjectMetadata } from "./driver.js";
+
+interface ResolvedS3Credentials {
+  accessKeyId: string;
+  secretAccessKey: string;
+  sessionToken?: string | undefined;
+  expiresAtMs?: number | undefined;
+}
 
 export interface S3ClientConfig {
   endpoint?: string | undefined;
@@ -25,6 +33,8 @@ export class S3StorageDriver implements StorageDriver {
   readonly #bucket: string;
   readonly #region: string;
   readonly #keyPrefix: string;
+  #cachedCredentials: ResolvedS3Credentials | null = null;
+  #pendingCredentialResolution: Promise<ResolvedS3Credentials | null> | null = null;
 
   constructor(config: S3ClientConfig) {
     this.#config = config;
@@ -45,7 +55,7 @@ export class S3StorageDriver implements StorageDriver {
 
   async read(key: string): Promise<Buffer | null> {
     const url = this.#buildUrl(key);
-    const headers = this.#sign("GET", url, Buffer.alloc(0));
+    const headers = await this.#signAsync("GET", url, Buffer.alloc(0));
 
     try {
       const res = await fetch(url, { method: "GET", headers });
@@ -61,11 +71,18 @@ export class S3StorageDriver implements StorageDriver {
     }
   }
 
-  async write(key: string, buffer: Buffer, metadata?: { contentType?: string }): Promise<void> {
+  async write(
+    key: string,
+    buffer: Buffer,
+    metadata?: { contentType?: string | undefined; ifNoneMatch?: string | undefined },
+  ): Promise<void> {
     const url = this.#buildUrl(key);
     const contentType = metadata?.contentType || "application/octet-stream";
-    const extraHeaders: Record<string, string> = { "Content-Type": contentType };
-    const headers = this.#sign("PUT", url, buffer, extraHeaders);
+    const extraHeaders: Record<string, string> = { "content-type": contentType };
+    if (metadata?.ifNoneMatch) {
+      extraHeaders["if-none-match"] = metadata.ifNoneMatch;
+    }
+    const headers = await this.#signAsync("PUT", url, buffer, extraHeaders);
 
     const res = await fetch(url, {
       method: "PUT",
@@ -75,13 +92,17 @@ export class S3StorageDriver implements StorageDriver {
 
     if (!res.ok) {
       const text = await res.text().catch(() => "");
-      throw new Error(`S3 PUT ${key} failed: ${res.status} ${res.statusText} ${text}`);
+      const err = new Error(`S3 PUT ${key} failed: ${res.status} ${res.statusText} ${text}`) as Error & {
+        status?: number;
+      };
+      err.status = res.status;
+      throw err;
     }
   }
 
   async delete(key: string): Promise<boolean> {
     const url = this.#buildUrl(key);
-    const headers = this.#sign("DELETE", url, Buffer.alloc(0));
+    const headers = await this.#signAsync("DELETE", url, Buffer.alloc(0));
 
     const res = await fetch(url, { method: "DELETE", headers });
     if (res.status === 404 || res.status === 204 || res.ok) {
@@ -118,7 +139,7 @@ export class S3StorageDriver implements StorageDriver {
       query.sort();
 
       const url = `${baseUrl}?${query.toString()}`;
-      const headers = this.#sign("GET", url, Buffer.alloc(0));
+      const headers = await this.#signAsync("GET", url, Buffer.alloc(0));
 
       const res = await fetch(url, { method: "GET", headers });
       if (!res.ok) break;
@@ -159,7 +180,7 @@ export class S3StorageDriver implements StorageDriver {
 
   async getMetadata(key: string): Promise<StorageObjectMetadata | null> {
     const url = this.#buildUrl(key);
-    const headers = this.#sign("HEAD", url, Buffer.alloc(0));
+    const headers = await this.#signAsync("HEAD", url, Buffer.alloc(0));
 
     try {
       const res = await fetch(url, { method: "HEAD", headers });
@@ -215,20 +236,261 @@ export class S3StorageDriver implements StorageDriver {
     return `${urlObj.protocol}//${this.#bucket}.${urlObj.host}/${encodeURIComponent(full).replace(/%2F/g, "/")}`;
   }
 
-  #sign(
+  async #resolveCredentials(): Promise<ResolvedS3Credentials | null> {
+    const accessKey =
+      this.#config.accessKeyId || process.env["S3_ACCESS_KEY_ID"] || process.env["AWS_ACCESS_KEY_ID"] || "";
+    const secretKey =
+      this.#config.secretAccessKey || process.env["S3_SECRET_ACCESS_KEY"] || process.env["AWS_SECRET_ACCESS_KEY"] || "";
+    const sessionToken =
+      this.#config.sessionToken || process.env["S3_SESSION_TOKEN"] || process.env["AWS_SESSION_TOKEN"] || "";
+
+    if (accessKey && secretKey) {
+      return {
+        accessKeyId: accessKey,
+        secretAccessKey: secretKey,
+        sessionToken: sessionToken || undefined,
+      };
+    }
+
+    if (
+      this.#cachedCredentials &&
+      (!this.#cachedCredentials.expiresAtMs || Date.now() < this.#cachedCredentials.expiresAtMs - 60_000)
+    ) {
+      return this.#cachedCredentials;
+    }
+
+    if (!this.#pendingCredentialResolution) {
+      this.#pendingCredentialResolution = this.#fetchDynamicCredentials().finally(() => {
+        this.#pendingCredentialResolution = null;
+      });
+    }
+
+    return this.#pendingCredentialResolution;
+  }
+
+  async #fetchDynamicCredentials(): Promise<ResolvedS3Credentials | null> {
+    const ecsCreds = await this.#fetchEcsCredentials();
+    if (ecsCreds) {
+      this.#cachedCredentials = ecsCreds;
+      return ecsCreds;
+    }
+
+    const irsaCreds = await this.#fetchIrsaCredentials();
+    if (irsaCreds) {
+      this.#cachedCredentials = irsaCreds;
+      return irsaCreds;
+    }
+
+    const imdsCreds = await this.#fetchImdsV2Credentials();
+    if (imdsCreds) {
+      this.#cachedCredentials = imdsCreds;
+      return imdsCreds;
+    }
+
+    return null;
+  }
+
+  #parseExpiration(expiration?: string): number | undefined {
+    if (!expiration) return undefined;
+    const ms = Date.parse(expiration);
+    return Number.isFinite(ms) ? ms : undefined;
+  }
+
+  async #fetchEcsCredentials(): Promise<ResolvedS3Credentials | null> {
+    const relUri = process.env["AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"];
+    const fullUri = process.env["AWS_CONTAINER_CREDENTIALS_FULL_URI"];
+    if (!relUri && !fullUri) return null;
+
+    const url = fullUri || `http://169.254.170.2${relUri!.startsWith("/") ? "" : "/"}${relUri}`;
+    try {
+      const headers: Record<string, string> = {};
+      let authToken = process.env["AWS_CONTAINER_AUTHORIZATION_TOKEN"];
+      if (!authToken && process.env["AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"]) {
+        authToken = (await fsPromises.readFile(process.env["AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE"], "utf-8")).trim();
+      }
+      if (authToken) {
+        headers["Authorization"] = authToken;
+      }
+
+      const res = await fetch(url, { headers, signal: AbortSignal.timeout(2000) });
+      if (!res.ok) return null;
+      const body = (await res.json()) as {
+        AccessKeyId?: string;
+        SecretAccessKey?: string;
+        Token?: string;
+        Expiration?: string;
+      };
+      if (!body.AccessKeyId || !body.SecretAccessKey) return null;
+      return {
+        accessKeyId: body.AccessKeyId,
+        secretAccessKey: body.SecretAccessKey,
+        sessionToken: body.Token || undefined,
+        expiresAtMs: this.#parseExpiration(body.Expiration),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async #fetchIrsaCredentials(): Promise<ResolvedS3Credentials | null> {
+    const tokenFile = process.env["AWS_WEB_IDENTITY_TOKEN_FILE"];
+    const roleArn = process.env["AWS_ROLE_ARN"];
+    if (!tokenFile || !roleArn) return null;
+
+    try {
+      const webIdentityToken = (await fsPromises.readFile(tokenFile, "utf-8")).trim();
+      if (!webIdentityToken) return null;
+
+      const stsBase = (process.env["AWS_STS_ENDPOINT"] || `https://sts.${this.#region}.amazonaws.com`).replace(
+        /\/+$/,
+        "",
+      );
+      const roleSessionName = process.env["AWS_ROLE_SESSION_NAME"] || "modelscript-s3-session";
+      const formBody = new URLSearchParams({
+        Action: "AssumeRoleWithWebIdentity",
+        Version: "2011-06-15",
+        RoleArn: roleArn,
+        RoleSessionName: roleSessionName,
+        WebIdentityToken: webIdentityToken,
+      }).toString();
+
+      const res = await fetch(`${stsBase}/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Accept: "application/json",
+        },
+        body: formBody,
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return null;
+
+      const text = await res.text();
+      const contentType = res.headers.get("content-type") || "";
+      if (contentType.includes("json") || text.trimStart().startsWith("{")) {
+        const parsed = JSON.parse(text) as {
+          AssumeRoleWithWebIdentityResponse?: {
+            AssumeRoleWithWebIdentityResult?: {
+              Credentials?: {
+                AccessKeyId?: string;
+                SecretAccessKey?: string;
+                SessionToken?: string;
+                Expiration?: string | number;
+              };
+            };
+          };
+          Credentials?: {
+            AccessKeyId?: string;
+            SecretAccessKey?: string;
+            SessionToken?: string;
+            Expiration?: string | number;
+          };
+        };
+        const creds =
+          parsed.AssumeRoleWithWebIdentityResponse?.AssumeRoleWithWebIdentityResult?.Credentials ?? parsed.Credentials;
+        if (creds?.AccessKeyId && creds?.SecretAccessKey) {
+          const expMs =
+            typeof creds.Expiration === "number" ? creds.Expiration * 1000 : this.#parseExpiration(creds.Expiration);
+          return {
+            accessKeyId: creds.AccessKeyId,
+            secretAccessKey: creds.SecretAccessKey,
+            sessionToken: creds.SessionToken || undefined,
+            expiresAtMs: expMs,
+          };
+        }
+      }
+
+      // Standard AWS STS XML response parsing
+      const accessKeyId = text.match(/<AccessKeyId>([^<]+)<\/AccessKeyId>/)?.[1]?.trim();
+      const secretAccessKey = text.match(/<SecretAccessKey>([^<]+)<\/SecretAccessKey>/)?.[1]?.trim();
+      const sessionToken = text.match(/<SessionToken>([^<]+)<\/SessionToken>/)?.[1]?.trim();
+      const expiration = text.match(/<Expiration>([^<]+)<\/Expiration>/)?.[1]?.trim();
+      if (!accessKeyId || !secretAccessKey) return null;
+      return {
+        accessKeyId,
+        secretAccessKey,
+        sessionToken: sessionToken || undefined,
+        expiresAtMs: this.#parseExpiration(expiration),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async #fetchImdsV2Credentials(): Promise<ResolvedS3Credentials | null> {
+    if (process.env["AWS_EC2_METADATA_DISABLED"] === "true") {
+      return null;
+    }
+
+    const imdsBase = (process.env["AWS_EC2_METADATA_SERVICE_ENDPOINT"] || "http://169.254.169.254").replace(/\/+$/, "");
+    try {
+      const tokenRes = await fetch(`${imdsBase}/latest/api/token`, {
+        method: "PUT",
+        headers: { "X-aws-ec2-metadata-token-ttl-seconds": "21600" },
+        signal: AbortSignal.timeout(1000),
+      });
+      if (!tokenRes.ok) return null;
+      const imdsToken = (await tokenRes.text()).trim();
+      if (!imdsToken) return null;
+
+      const roleListRes = await fetch(`${imdsBase}/latest/meta-data/iam/security-credentials/`, {
+        method: "GET",
+        headers: { "X-aws-ec2-metadata-token": imdsToken },
+        signal: AbortSignal.timeout(1000),
+      });
+      if (!roleListRes.ok) return null;
+      const roleName = (await roleListRes.text())
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .find(Boolean);
+      if (!roleName) return null;
+
+      const credsRes = await fetch(
+        `${imdsBase}/latest/meta-data/iam/security-credentials/${encodeURIComponent(roleName)}`,
+        {
+          method: "GET",
+          headers: { "X-aws-ec2-metadata-token": imdsToken },
+          signal: AbortSignal.timeout(1000),
+        },
+      );
+      if (!credsRes.ok) return null;
+      const body = (await credsRes.json()) as {
+        AccessKeyId?: string;
+        SecretAccessKey?: string;
+        Token?: string;
+        Expiration?: string;
+      };
+      if (!body.AccessKeyId || !body.SecretAccessKey) return null;
+      return {
+        accessKeyId: body.AccessKeyId,
+        secretAccessKey: body.SecretAccessKey,
+        sessionToken: body.Token || undefined,
+        expiresAtMs: this.#parseExpiration(body.Expiration),
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async #signAsync(
     method: string,
     urlStr: string,
     payload: Buffer,
     extraHeaders: Record<string, string> = {},
-  ): Record<string, string> {
-    const accessKey = this.#config.accessKeyId || process.env["AWS_ACCESS_KEY_ID"] || "";
-    const secretKey = this.#config.secretAccessKey || process.env["AWS_SECRET_ACCESS_KEY"] || "";
-    const sessionToken = this.#config.sessionToken || process.env["AWS_SESSION_TOKEN"] || "";
+  ): Promise<Record<string, string>> {
+    const creds = await this.#resolveCredentials();
 
-    if (!accessKey || !secretKey) {
-      // Unauthenticated / public access fallback
+    if (!creds) {
+      if (process.env["NODE_ENV"] === "production") {
+        throw new Error(
+          "S3StorageDriver: Missing S3 credentials (S3_ACCESS_KEY_ID / AWS_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY / AWS_SECRET_ACCESS_KEY, or ECS/IRSA/IMDSv2) in production environment",
+        );
+      }
+      // Unauthenticated / public access fallback in non-production
       return { ...extraHeaders };
     }
+
+    const { accessKeyId: accessKey, secretAccessKey: secretKey, sessionToken } = creds;
 
     const url = new URL(urlStr);
     url.searchParams.sort();
@@ -246,7 +508,7 @@ export class S3StorageDriver implements StorageDriver {
       ...extraHeaders,
     };
 
-    const sortedHeaderKeys = Object.keys(headersToSign).sort();
+    const sortedHeaderKeys = Object.keys(headersToSign).sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
     const canonicalHeaders = sortedHeaderKeys.map((k) => `${k.toLowerCase()}:${headersToSign[k]!.trim()}\n`).join("");
     const signedHeaders = sortedHeaderKeys.map((k) => k.toLowerCase()).join(";");
 

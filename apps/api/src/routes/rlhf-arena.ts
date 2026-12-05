@@ -9,7 +9,7 @@
  *   - `exports`: `dataset-posttrain` DPO/SFT/hypergraph export and `modelscript.sft-qa-pack.v1` export
  */
 
-import type { SandboxedRolloutExecutor } from "@modelscript/runtime";
+import type { SandboxedRolloutExecutor } from "@modelscript/ml";
 import type { Router } from "express";
 import { Router as createRouter } from "express";
 import type { LibraryDatabase } from "../database.js";

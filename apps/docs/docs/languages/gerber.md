@@ -5,7 +5,7 @@ description: "PCB photoplotter aperture/arc/region geometry & IPC-2221 DFM"
 
 # Gerber RS-274-D/X (`.gbr`)
 
-**Package:** `@modelscript/gerber` · **Maturity:** `Alpha` · **Extensions:** `.gbr`
+**Package:** `@modelscript/gerber` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gbr`
 
 Gerber **RS-274-D** & **RS-274X** (Extended Gerber) PCB photoplotter language support for ModelScript (1960s–1970s legacy and modern extended Gerber X2).
 

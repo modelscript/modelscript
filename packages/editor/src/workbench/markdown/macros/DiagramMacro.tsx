@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { DiagramData } from "@modelscript/diagram/protocol";
+import DOMPurify from "dompurify";
 import Diagram from "../../Diagram.js";
 
 interface DiagramMacroProps {
@@ -14,6 +15,15 @@ interface DiagramMacroProps {
 export function DiagramMacro(props: DiagramMacroProps) {
   const theme = props.colorMode ?? "light";
   if (props.svg) {
+    const purifier =
+      typeof DOMPurify.sanitize === "function"
+        ? DOMPurify
+        : typeof DOMPurify === "function" && typeof window !== "undefined"
+          ? (DOMPurify as unknown as (win: Window) => typeof DOMPurify)(window)
+          : null;
+    const sanitizedSvg = purifier
+      ? purifier.sanitize(props.svg, { USE_PROFILES: { svg: true, svgFilters: true } })
+      : "";
     return (
       <div
         className="diagram-macro"
@@ -42,7 +52,7 @@ export function DiagramMacro(props: DiagramMacroProps) {
         ) : null}
         <div
           style={{ width: "100%", overflowX: "auto", padding: "8px" }}
-          dangerouslySetInnerHTML={{ __html: props.svg }}
+          dangerouslySetInnerHTML={{ __html: sanitizedSvg }}
         />
       </div>
     );

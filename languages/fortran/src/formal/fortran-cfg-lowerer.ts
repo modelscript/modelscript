@@ -26,7 +26,6 @@ import {
   HEAP_LEAK_PROTOCOL,
   KnownBitsDomain,
   KnownBitsValue,
-  NumericalInterval,
   OwnershipBorrowAnalyzer,
   ptrNull,
   ptrTo,
@@ -43,7 +42,8 @@ import {
   type RTECheckResult,
   type TypestateViolation,
   type VerificationSummary,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
+import { NumericalInterval } from "@modelscript/runtime";
 import {
   parseFortranModule,
   parseFortranScript,

@@ -170,15 +170,6 @@ importers:
       '@modelscript/adams':
         specifier: workspace:*
         version: link:../../languages/adams
-      '@modelscript/aspen':
-        specifier: workspace:*
-        version: link:../../languages/aspen
-      '@modelscript/automationml':
-        specifier: workspace:*
-        version: link:../../languages/automationml
-      '@modelscript/autosar':
-        specifier: workspace:*
-        version: link:../../languages/autosar
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../../packages/cad
@@ -194,12 +185,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
-      '@modelscript/easy5':
+      '@modelscript/eda':
         specifier: workspace:*
-        version: link:../../languages/easy5
-      '@modelscript/eclipse':
-        specifier: workspace:*
-        version: link:../../languages/eclipse
+        version: link:../../packages/eda
       '@modelscript/embed':
         specifier: workspace:*
         version: link:../../packages/embed
@@ -215,21 +203,15 @@ importers:
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
-      '@modelscript/gtsuite':
-        specifier: workspace:*
-        version: link:../../languages/gtsuite
-      '@modelscript/ibis':
-        specifier: workspace:*
-        version: link:../../languages/ibis
-      '@modelscript/jsbsim':
-        specifier: workspace:*
-        version: link:../../languages/jsbsim
       '@modelscript/lps':
         specifier: workspace:*
         version: link:../../languages/lps
       '@modelscript/mcp':
         specifier: workspace:*
         version: link:../../packages/mcp
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../../languages/modelica
@@ -239,21 +221,12 @@ importers:
       '@modelscript/opendrive':
         specifier: workspace:*
         version: link:../../languages/opendrive
-      '@modelscript/opendss':
-        specifier: workspace:*
-        version: link:../../languages/opendss
       '@modelscript/openscenario':
         specifier: workspace:*
         version: link:../../languages/openscenario
-      '@modelscript/oscal':
-        specifier: workspace:*
-        version: link:../../languages/oscal
       '@modelscript/owl2':
         specifier: workspace:*
         version: link:../../languages/owl2
-      '@modelscript/plcopen':
-        specifier: workspace:*
-        version: link:../../languages/plcopen
       '@modelscript/pscad':
         specifier: workspace:*
         version: link:../../languages/pscad
@@ -263,36 +236,21 @@ importers:
       '@modelscript/qif':
         specifier: workspace:*
         version: link:../../languages/qif
-      '@modelscript/relap5':
-        specifier: workspace:*
-        version: link:../../languages/relap5
       '@modelscript/rlvr-core':
         specifier: workspace:*
         version: link:../../packages/rlvr-core
-      '@modelscript/rocets':
-        specifier: workspace:*
-        version: link:../../languages/rocets
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@modelscript/sbml':
-        specifier: workspace:*
-        version: link:../../languages/sbml
       '@modelscript/scada':
         specifier: workspace:*
         version: link:../../packages/scada
-      '@modelscript/sima':
-        specifier: workspace:*
-        version: link:../../languages/sima
       '@modelscript/simpack':
         specifier: workspace:*
         version: link:../../languages/simpack
       '@modelscript/simulate':
         specifier: workspace:*
         version: link:../../packages/simulate
-      '@modelscript/simulink':
-        specifier: workspace:*
-        version: link:../../languages/simulink
       '@modelscript/sparql':
         specifier: workspace:*
         version: link:../../languages/sparql
@@ -302,21 +260,15 @@ importers:
       '@modelscript/step':
         specifier: workspace:*
         version: link:../../languages/step
-      '@modelscript/swmm':
-        specifier: workspace:*
-        version: link:../../languages/swmm
       '@modelscript/sysml2':
         specifier: workspace:*
         version: link:../../languages/sysml2
-      '@modelscript/touchstone':
-        specifier: workspace:*
-        version: link:../../languages/touchstone
       '@modelscript/urdf':
         specifier: workspace:*
         version: link:../../languages/urdf
-      '@modelscript/verilog-a':
+      '@modelscript/webgpu-slm':
         specifier: workspace:*
-        version: link:../../languages/verilog-a
+        version: link:../../packages/webgpu-slm
       '@rdfjs/types':
         specifier: ^2.0.1
         version: 2.0.1
@@ -474,498 +426,226 @@ importers:
       typescript-eslint:
         specifier: ^8.74.0
         version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
-
-  apps/cli:
-    dependencies:
-      '@babel/standalone':
-        specifier: ^8.1.3
-        version: 8.1.4
-      '@modelscript/acsl':
-        specifier: workspace:*
-        version: link:../../languages/acsl
-      '@modelscript/adams':
-        specifier: workspace:*
-        version: link:../../languages/adams
-      '@modelscript/ampl':
-        specifier: workspace:*
-        version: link:../../languages/ampl
-      '@modelscript/apdl':
-        specifier: workspace:*
-        version: link:../../languages/apdl
-      '@modelscript/apt':
-        specifier: workspace:*
-        version: link:../../languages/apt
-      '@modelscript/arinc429':
-        specifier: workspace:*
-        version: link:../../languages/arinc429
-      '@modelscript/asam-osi':
-        specifier: workspace:*
-        version: link:../../languages/asam-osi
-      '@modelscript/asm':
-        specifier: workspace:*
-        version: link:../../languages/asm
-      '@modelscript/asn1':
-        specifier: workspace:*
-        version: link:../../languages/asn1
+    optionalDependencies:
       '@modelscript/aspen':
         specifier: workspace:*
         version: link:../../languages/aspen
-      '@modelscript/atopile':
-        specifier: workspace:*
-        version: link:../../languages/atopile
-      '@modelscript/atp':
-        specifier: workspace:*
-        version: link:../../languages/atp
       '@modelscript/automationml':
         specifier: workspace:*
         version: link:../../languages/automationml
       '@modelscript/autosar':
         specifier: workspace:*
         version: link:../../languages/autosar
-      '@modelscript/bufr':
-        specifier: workspace:*
-        version: link:../../languages/bufr
-      '@modelscript/c':
-        specifier: workspace:*
-        version: link:../../languages/c
-      '@modelscript/cad':
-        specifier: workspace:*
-        version: link:../../packages/cad
-      '@modelscript/can-dbc':
-        specifier: workspace:*
-        version: link:../../languages/can-dbc
-      '@modelscript/ccsds':
-        specifier: workspace:*
-        version: link:../../languages/ccsds
-      '@modelscript/cea':
-        specifier: workspace:*
-        version: link:../../languages/cea
-      '@modelscript/cellml':
-        specifier: workspace:*
-        version: link:../../languages/cellml
-      '@modelscript/cfd':
-        specifier: workspace:*
-        version: link:../../languages/cfd
-      '@modelscript/cgmes':
-        specifier: workspace:*
-        version: link:../../languages/cgmes
-      '@modelscript/chemkin':
-        specifier: workspace:*
-        version: link:../../languages/chemkin
-      '@modelscript/cif':
-        specifier: workspace:*
-        version: link:../../languages/cif
-      '@modelscript/comtrade':
-        specifier: workspace:*
-        version: link:../../languages/comtrade
-      '@modelscript/cplex-lp':
-        specifier: workspace:*
-        version: link:../../languages/cplex-lp
-      '@modelscript/csmp':
-        specifier: workspace:*
-        version: link:../../languages/csmp
-      '@modelscript/csv':
-        specifier: workspace:*
-        version: link:../../languages/csv
-      '@modelscript/datcom':
-        specifier: workspace:*
-        version: link:../../languages/datcom
-      '@modelscript/diagram':
-        specifier: workspace:*
-        version: link:../../packages/diagram
-      '@modelscript/dicom-rt':
-        specifier: workspace:*
-        version: link:../../languages/dicom-rt
-      '@modelscript/dnp3':
-        specifier: workspace:*
-        version: link:../../languages/dnp3
-      '@modelscript/doe2':
-        specifier: workspace:*
-        version: link:../../languages/doe2
-      '@modelscript/dsl':
-        specifier: workspace:*
-        version: link:../../packages/dsl
-      '@modelscript/dxf':
-        specifier: workspace:*
-        version: link:../../languages/dxf
-      '@modelscript/dynamo':
-        specifier: workspace:*
-        version: link:../../languages/dynamo
       '@modelscript/easy5':
         specifier: workspace:*
         version: link:../../languages/easy5
       '@modelscript/eclipse':
         specifier: workspace:*
         version: link:../../languages/eclipse
+      '@modelscript/gtsuite':
+        specifier: workspace:*
+        version: link:../../languages/gtsuite
+      '@modelscript/ibis':
+        specifier: workspace:*
+        version: link:../../languages/ibis
+      '@modelscript/jsbsim':
+        specifier: workspace:*
+        version: link:../../languages/jsbsim
+      '@modelscript/opendss':
+        specifier: workspace:*
+        version: link:../../languages/opendss
+      '@modelscript/oscal':
+        specifier: workspace:*
+        version: link:../../languages/oscal
+      '@modelscript/plcopen':
+        specifier: workspace:*
+        version: link:../../languages/plcopen
+      '@modelscript/relap5':
+        specifier: workspace:*
+        version: link:../../languages/relap5
+      '@modelscript/rocets':
+        specifier: workspace:*
+        version: link:../../languages/rocets
+      '@modelscript/sbml':
+        specifier: workspace:*
+        version: link:../../languages/sbml
+      '@modelscript/sima':
+        specifier: workspace:*
+        version: link:../../languages/sima
+      '@modelscript/simulink':
+        specifier: workspace:*
+        version: link:../../languages/simulink
+      '@modelscript/swmm':
+        specifier: workspace:*
+        version: link:../../languages/swmm
+      '@modelscript/touchstone':
+        specifier: workspace:*
+        version: link:../../languages/touchstone
+      '@modelscript/verilog-a':
+        specifier: workspace:*
+        version: link:../../languages/verilog-a
+
+  apps/cli:
+    dependencies:
+      '@babel/standalone':
+        specifier: ^8.1.3
+        version: 8.1.4
+      '@modelscript/adams':
+        specifier: workspace:*
+        version: link:../../languages/adams
+      '@modelscript/ampl':
+        specifier: workspace:*
+        version: link:../../languages/ampl
+      '@modelscript/asam-osi':
+        specifier: workspace:*
+        version: link:../../languages/asam-osi
+      '@modelscript/c':
+        specifier: workspace:*
+        version: link:../../languages/c
+      '@modelscript/cad':
+        specifier: workspace:*
+        version: link:../../packages/cad
+      '@modelscript/cfd':
+        specifier: workspace:*
+        version: link:../../languages/cfd
+      '@modelscript/cgmes':
+        specifier: workspace:*
+        version: link:../../languages/cgmes
+      '@modelscript/csv':
+        specifier: workspace:*
+        version: link:../../languages/csv
+      '@modelscript/diagram':
+        specifier: workspace:*
+        version: link:../../packages/diagram
+      '@modelscript/dnp3':
+        specifier: workspace:*
+        version: link:../../languages/dnp3
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../../packages/dsl
       '@modelscript/eda':
         specifier: workspace:*
         version: link:../../packages/eda
       '@modelscript/edif':
         specifier: workspace:*
         version: link:../../languages/edif
-      '@modelscript/endf6':
-        specifier: workspace:*
-        version: link:../../languages/endf6
-      '@modelscript/energyplus':
-        specifier: workspace:*
-        version: link:../../languages/energyplus
       '@modelscript/epanet':
         specifier: workspace:*
         version: link:../../languages/epanet
-      '@modelscript/esl':
-        specifier: workspace:*
-        version: link:../../languages/esl
-      '@modelscript/esterel':
-        specifier: workspace:*
-        version: link:../../languages/esterel
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
       '@modelscript/fea':
         specifier: workspace:*
         version: link:../../languages/fea
-      '@modelscript/febio':
+      '@modelscript/formal':
         specifier: workspace:*
-        version: link:../../languages/febio
-      '@modelscript/fiber':
-        specifier: workspace:*
-        version: link:../../languages/fiber
-      '@modelscript/fits':
-        specifier: workspace:*
-        version: link:../../languages/fits
+        version: link:../../packages/formal
       '@modelscript/fortran':
         specifier: workspace:*
         version: link:../../languages/fortran
-      '@modelscript/gams':
-        specifier: workspace:*
-        version: link:../../languages/gams
-      '@modelscript/gaussian':
-        specifier: workspace:*
-        version: link:../../languages/gaussian
-      '@modelscript/gcode':
-        specifier: workspace:*
-        version: link:../../languages/gcode
       '@modelscript/gdsii':
         specifier: workspace:*
         version: link:../../languages/gdsii
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
-      '@modelscript/gerber':
-        specifier: workspace:*
-        version: link:../../languages/gerber
-      '@modelscript/gpss':
-        specifier: workspace:*
-        version: link:../../languages/gpss
-      '@modelscript/grib':
-        specifier: workspace:*
-        version: link:../../languages/grib
-      '@modelscript/gtfs':
-        specifier: workspace:*
-        version: link:../../languages/gtfs
-      '@modelscript/gtsuite':
-        specifier: workspace:*
-        version: link:../../languages/gtsuite
-      '@modelscript/hdf4':
-        specifier: workspace:*
-        version: link:../../languages/hdf4
-      '@modelscript/hec-hms':
-        specifier: workspace:*
-        version: link:../../languages/hec-hms
-      '@modelscript/hec-ras':
-        specifier: workspace:*
-        version: link:../../languages/hec-ras
-      '@modelscript/hec1':
-        specifier: workspace:*
-        version: link:../../languages/hec1
-      '@modelscript/hec2':
-        specifier: workspace:*
-        version: link:../../languages/hec2
-      '@modelscript/ibis':
-        specifier: workspace:*
-        version: link:../../languages/ibis
       '@modelscript/ide-packager':
         specifier: workspace:*
         version: link:../../packages/ide-packager
-      '@modelscript/ieee-cdf':
-        specifier: workspace:*
-        version: link:../../languages/ieee-cdf
-      '@modelscript/iges':
-        specifier: workspace:*
-        version: link:../../languages/iges
-      '@modelscript/igtl':
-        specifier: workspace:*
-        version: link:../../languages/igtl
-      '@modelscript/ihex':
-        specifier: workspace:*
-        version: link:../../languages/ihex
-      '@modelscript/irig106':
-        specifier: workspace:*
-        version: link:../../languages/irig106
-      '@modelscript/iucr-cif':
-        specifier: workspace:*
-        version: link:../../languages/iucr-cif
-      '@modelscript/jcamp-dx':
-        specifier: workspace:*
-        version: link:../../languages/jcamp-dx
-      '@modelscript/jedec':
-        specifier: workspace:*
-        version: link:../../languages/jedec
-      '@modelscript/jsbsim':
-        specifier: workspace:*
-        version: link:../../languages/jsbsim
       '@modelscript/kicad':
         specifier: workspace:*
         version: link:../../languages/kicad
-      '@modelscript/landgem':
-        specifier: workspace:*
-        version: link:../../languages/landgem
       '@modelscript/las':
         specifier: workspace:*
         version: link:../../languages/las
       '@modelscript/lps':
         specifier: workspace:*
         version: link:../../languages/lps
-      '@modelscript/lsdyna':
-        specifier: workspace:*
-        version: link:../../languages/lsdyna
       '@modelscript/lsp':
         specifier: workspace:*
         version: link:../../packages/lsp
-      '@modelscript/lustre':
+      '@modelscript/ml':
         specifier: workspace:*
-        version: link:../../languages/lustre
-      '@modelscript/magicdraw':
-        specifier: workspace:*
-        version: link:../../languages/magicdraw
-      '@modelscript/matpower':
-        specifier: workspace:*
-        version: link:../../languages/matpower
-      '@modelscript/mcap':
-        specifier: workspace:*
-        version: link:../../languages/mcap
-      '@modelscript/mcnp':
-        specifier: workspace:*
-        version: link:../../languages/mcnp
-      '@modelscript/mdf4':
-        specifier: workspace:*
-        version: link:../../languages/mdf4
-      '@modelscript/melcor':
-        specifier: workspace:*
-        version: link:../../languages/melcor
+        version: link:../../packages/ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../../languages/modelica
-      '@modelscript/modflow':
-        specifier: workspace:*
-        version: link:../../languages/modflow
-      '@modelscript/molfile':
-        specifier: workspace:*
-        version: link:../../languages/molfile
       '@modelscript/mps':
         specifier: workspace:*
         version: link:../../languages/mps
-      '@modelscript/nasa-cdf':
-        specifier: workspace:*
-        version: link:../../languages/nasa-cdf
-      '@modelscript/nec2':
-        specifier: workspace:*
-        version: link:../../languages/nec2
-      '@modelscript/netcdf':
-        specifier: workspace:*
-        version: link:../../languages/netcdf
-      '@modelscript/nifti':
-        specifier: workspace:*
-        version: link:../../languages/nifti
-      '@modelscript/nmea0183':
-        specifier: workspace:*
-        version: link:../../languages/nmea0183
-      '@modelscript/obj':
-        specifier: workspace:*
-        version: link:../../languages/obj
-      '@modelscript/ocpp':
-        specifier: workspace:*
-        version: link:../../languages/ocpp
       '@modelscript/olga':
         specifier: workspace:*
         version: link:../../languages/olga
-      '@modelscript/oneliner':
+      '@modelscript/ontology':
         specifier: workspace:*
-        version: link:../../languages/oneliner
-      '@modelscript/openadr':
-        specifier: workspace:*
-        version: link:../../languages/openadr
+        version: link:../../packages/ontology
       '@modelscript/opendrive':
         specifier: workspace:*
         version: link:../../languages/opendrive
-      '@modelscript/opendss':
-        specifier: workspace:*
-        version: link:../../languages/opendss
       '@modelscript/openscenario':
         specifier: workspace:*
         version: link:../../languages/openscenario
-      '@modelscript/opensim':
-        specifier: workspace:*
-        version: link:../../languages/opensim
-      '@modelscript/optical':
-        specifier: workspace:*
-        version: link:../../languages/optical
-      '@modelscript/oscal':
-        specifier: workspace:*
-        version: link:../../languages/oscal
       '@modelscript/owl2':
         specifier: workspace:*
         version: link:../../languages/owl2
-      '@modelscript/plcopen':
-        specifier: workspace:*
-        version: link:../../languages/plcopen
-      '@modelscript/plot3d':
-        specifier: workspace:*
-        version: link:../../languages/plot3d
-      '@modelscript/powerfactory':
-        specifier: workspace:*
-        version: link:../../languages/powerfactory
       '@modelscript/pscad':
         specifier: workspace:*
         version: link:../../languages/pscad
-      '@modelscript/pslf':
-        specifier: workspace:*
-        version: link:../../languages/pslf
       '@modelscript/psse':
         specifier: workspace:*
         version: link:../../languages/psse
       '@modelscript/qif':
         specifier: workspace:*
         version: link:../../languages/qif
-      '@modelscript/ran':
-        specifier: workspace:*
-        version: link:../../languages/ran
-      '@modelscript/relap5':
-        specifier: workspace:*
-        version: link:../../languages/relap5
       '@modelscript/reqif':
         specifier: workspace:*
         version: link:../../languages/reqif
-      '@modelscript/rinex':
-        specifier: workspace:*
-        version: link:../../languages/rinex
       '@modelscript/rlvr-core':
         specifier: workspace:*
         version: link:../../packages/rlvr-core
-      '@modelscript/rocets':
-        specifier: workspace:*
-        version: link:../../languages/rocets
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
-      '@modelscript/sbml':
-        specifier: workspace:*
-        version: link:../../languages/sbml
       '@modelscript/scad':
         specifier: workspace:*
         version: link:../../languages/scad
       '@modelscript/scada':
         specifier: workspace:*
         version: link:../../packages/scada
-      '@modelscript/scale':
-        specifier: workspace:*
-        version: link:../../languages/scale
       '@modelscript/scl':
         specifier: workspace:*
         version: link:../../languages/scl
       '@modelscript/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
-      '@modelscript/sdl':
-        specifier: workspace:*
-        version: link:../../languages/sdl
-      '@modelscript/segy':
-        specifier: workspace:*
-        version: link:../../languages/segy
-      '@modelscript/sel':
-        specifier: workspace:*
-        version: link:../../languages/sel
-      '@modelscript/sima':
-        specifier: workspace:*
-        version: link:../../languages/sima
       '@modelscript/simpack':
         specifier: workspace:*
         version: link:../../languages/simpack
-      '@modelscript/simscript':
-        specifier: workspace:*
-        version: link:../../languages/simscript
       '@modelscript/simulate':
         specifier: workspace:*
         version: link:../../packages/simulate
-      '@modelscript/simulink':
-        specifier: workspace:*
-        version: link:../../languages/simulink
-      '@modelscript/sinda':
-        specifier: workspace:*
-        version: link:../../languages/sinda
-      '@modelscript/slam':
-        specifier: workspace:*
-        version: link:../../languages/slam
       '@modelscript/spice':
         specifier: workspace:*
         version: link:../../languages/spice
-      '@modelscript/srec':
-        specifier: workspace:*
-        version: link:../../languages/srec
-      '@modelscript/ssp':
-        specifier: workspace:*
-        version: link:../../languages/ssp
       '@modelscript/step':
         specifier: workspace:*
         version: link:../../languages/step
-      '@modelscript/stl':
-        specifier: workspace:*
-        version: link:../../languages/stl
-      '@modelscript/swmm':
-        specifier: workspace:*
-        version: link:../../languages/swmm
       '@modelscript/sysml2':
         specifier: workspace:*
         version: link:../../languages/sysml2
-      '@modelscript/three-mf':
-        specifier: workspace:*
-        version: link:../../languages/three-mf
-      '@modelscript/topas':
-        specifier: workspace:*
-        version: link:../../languages/topas
-      '@modelscript/touchstone':
-        specifier: workspace:*
-        version: link:../../languages/touchstone
-      '@modelscript/tough':
-        specifier: workspace:*
-        version: link:../../languages/tough
-      '@modelscript/trasys':
-        specifier: workspace:*
-        version: link:../../languages/trasys
-      '@modelscript/trnsys':
-        specifier: workspace:*
-        version: link:../../languages/trnsys
-      '@modelscript/twentysim':
-        specifier: workspace:*
-        version: link:../../languages/twentysim
       '@modelscript/urdf':
         specifier: workspace:*
         version: link:../../languages/urdf
-      '@modelscript/usgs-dem':
-        specifier: workspace:*
-        version: link:../../languages/usgs-dem
       '@modelscript/verilog':
         specifier: workspace:*
         version: link:../../languages/verilog
-      '@modelscript/verilog-a':
-        specifier: workspace:*
-        version: link:../../languages/verilog-a
       '@modelscript/vhdl':
         specifier: workspace:*
         version: link:../../languages/vhdl
-      '@modelscript/waterml':
+      '@modelscript/webgpu-slm':
         specifier: workspace:*
-        version: link:../../languages/waterml
+        version: link:../../packages/webgpu-slm
       adm-zip:
         specifier: ^0.6.1
         version: 0.6.1
@@ -1040,6 +720,348 @@ importers:
         specifier: ^8.74.0
         version: 8.74.0(eslint@10.16.0(jiti@2.7.0))(typescript@5.9.3)
     optionalDependencies:
+      '@modelscript/acsl':
+        specifier: workspace:*
+        version: link:../../languages/acsl
+      '@modelscript/apdl':
+        specifier: workspace:*
+        version: link:../../languages/apdl
+      '@modelscript/apt':
+        specifier: workspace:*
+        version: link:../../languages/apt
+      '@modelscript/arinc429':
+        specifier: workspace:*
+        version: link:../../languages/arinc429
+      '@modelscript/asm':
+        specifier: workspace:*
+        version: link:../../languages/asm
+      '@modelscript/asn1':
+        specifier: workspace:*
+        version: link:../../languages/asn1
+      '@modelscript/aspen':
+        specifier: workspace:*
+        version: link:../../languages/aspen
+      '@modelscript/atopile':
+        specifier: workspace:*
+        version: link:../../languages/atopile
+      '@modelscript/atp':
+        specifier: workspace:*
+        version: link:../../languages/atp
+      '@modelscript/automationml':
+        specifier: workspace:*
+        version: link:../../languages/automationml
+      '@modelscript/autosar':
+        specifier: workspace:*
+        version: link:../../languages/autosar
+      '@modelscript/bufr':
+        specifier: workspace:*
+        version: link:../../languages/bufr
+      '@modelscript/can-dbc':
+        specifier: workspace:*
+        version: link:../../languages/can-dbc
+      '@modelscript/ccsds':
+        specifier: workspace:*
+        version: link:../../languages/ccsds
+      '@modelscript/cea':
+        specifier: workspace:*
+        version: link:../../languages/cea
+      '@modelscript/cellml':
+        specifier: workspace:*
+        version: link:../../languages/cellml
+      '@modelscript/chemkin':
+        specifier: workspace:*
+        version: link:../../languages/chemkin
+      '@modelscript/cif':
+        specifier: workspace:*
+        version: link:../../languages/cif
+      '@modelscript/comtrade':
+        specifier: workspace:*
+        version: link:../../languages/comtrade
+      '@modelscript/cplex-lp':
+        specifier: workspace:*
+        version: link:../../languages/cplex-lp
+      '@modelscript/csmp':
+        specifier: workspace:*
+        version: link:../../languages/csmp
+      '@modelscript/datcom':
+        specifier: workspace:*
+        version: link:../../languages/datcom
+      '@modelscript/dicom-rt':
+        specifier: workspace:*
+        version: link:../../languages/dicom-rt
+      '@modelscript/doe2':
+        specifier: workspace:*
+        version: link:../../languages/doe2
+      '@modelscript/dxf':
+        specifier: workspace:*
+        version: link:../../languages/dxf
+      '@modelscript/dynamo':
+        specifier: workspace:*
+        version: link:../../languages/dynamo
+      '@modelscript/easy5':
+        specifier: workspace:*
+        version: link:../../languages/easy5
+      '@modelscript/eclipse':
+        specifier: workspace:*
+        version: link:../../languages/eclipse
+      '@modelscript/endf6':
+        specifier: workspace:*
+        version: link:../../languages/endf6
+      '@modelscript/energyplus':
+        specifier: workspace:*
+        version: link:../../languages/energyplus
+      '@modelscript/esl':
+        specifier: workspace:*
+        version: link:../../languages/esl
+      '@modelscript/esterel':
+        specifier: workspace:*
+        version: link:../../languages/esterel
+      '@modelscript/febio':
+        specifier: workspace:*
+        version: link:../../languages/febio
+      '@modelscript/fiber':
+        specifier: workspace:*
+        version: link:../../languages/fiber
+      '@modelscript/fits':
+        specifier: workspace:*
+        version: link:../../languages/fits
+      '@modelscript/gams':
+        specifier: workspace:*
+        version: link:../../languages/gams
+      '@modelscript/gaussian':
+        specifier: workspace:*
+        version: link:../../languages/gaussian
+      '@modelscript/gcode':
+        specifier: workspace:*
+        version: link:../../languages/gcode
+      '@modelscript/gerber':
+        specifier: workspace:*
+        version: link:../../languages/gerber
+      '@modelscript/gpss':
+        specifier: workspace:*
+        version: link:../../languages/gpss
+      '@modelscript/grib':
+        specifier: workspace:*
+        version: link:../../languages/grib
+      '@modelscript/gtfs':
+        specifier: workspace:*
+        version: link:../../languages/gtfs
+      '@modelscript/gtsuite':
+        specifier: workspace:*
+        version: link:../../languages/gtsuite
+      '@modelscript/hdf4':
+        specifier: workspace:*
+        version: link:../../languages/hdf4
+      '@modelscript/hec-hms':
+        specifier: workspace:*
+        version: link:../../languages/hec-hms
+      '@modelscript/hec-ras':
+        specifier: workspace:*
+        version: link:../../languages/hec-ras
+      '@modelscript/hec1':
+        specifier: workspace:*
+        version: link:../../languages/hec1
+      '@modelscript/hec2':
+        specifier: workspace:*
+        version: link:../../languages/hec2
+      '@modelscript/ibis':
+        specifier: workspace:*
+        version: link:../../languages/ibis
+      '@modelscript/ieee-cdf':
+        specifier: workspace:*
+        version: link:../../languages/ieee-cdf
+      '@modelscript/iges':
+        specifier: workspace:*
+        version: link:../../languages/iges
+      '@modelscript/igtl':
+        specifier: workspace:*
+        version: link:../../languages/igtl
+      '@modelscript/ihex':
+        specifier: workspace:*
+        version: link:../../languages/ihex
+      '@modelscript/irig106':
+        specifier: workspace:*
+        version: link:../../languages/irig106
+      '@modelscript/iucr-cif':
+        specifier: workspace:*
+        version: link:../../languages/iucr-cif
+      '@modelscript/jcamp-dx':
+        specifier: workspace:*
+        version: link:../../languages/jcamp-dx
+      '@modelscript/jedec':
+        specifier: workspace:*
+        version: link:../../languages/jedec
+      '@modelscript/jsbsim':
+        specifier: workspace:*
+        version: link:../../languages/jsbsim
+      '@modelscript/landgem':
+        specifier: workspace:*
+        version: link:../../languages/landgem
+      '@modelscript/lsdyna':
+        specifier: workspace:*
+        version: link:../../languages/lsdyna
+      '@modelscript/lustre':
+        specifier: workspace:*
+        version: link:../../languages/lustre
+      '@modelscript/magicdraw':
+        specifier: workspace:*
+        version: link:../../languages/magicdraw
+      '@modelscript/matpower':
+        specifier: workspace:*
+        version: link:../../languages/matpower
+      '@modelscript/mcap':
+        specifier: workspace:*
+        version: link:../../languages/mcap
+      '@modelscript/mcnp':
+        specifier: workspace:*
+        version: link:../../languages/mcnp
+      '@modelscript/mdf4':
+        specifier: workspace:*
+        version: link:../../languages/mdf4
+      '@modelscript/melcor':
+        specifier: workspace:*
+        version: link:../../languages/melcor
+      '@modelscript/modflow':
+        specifier: workspace:*
+        version: link:../../languages/modflow
+      '@modelscript/molfile':
+        specifier: workspace:*
+        version: link:../../languages/molfile
+      '@modelscript/nasa-cdf':
+        specifier: workspace:*
+        version: link:../../languages/nasa-cdf
+      '@modelscript/nec2':
+        specifier: workspace:*
+        version: link:../../languages/nec2
+      '@modelscript/netcdf':
+        specifier: workspace:*
+        version: link:../../languages/netcdf
+      '@modelscript/nifti':
+        specifier: workspace:*
+        version: link:../../languages/nifti
+      '@modelscript/nmea0183':
+        specifier: workspace:*
+        version: link:../../languages/nmea0183
+      '@modelscript/obj':
+        specifier: workspace:*
+        version: link:../../languages/obj
+      '@modelscript/ocpp':
+        specifier: workspace:*
+        version: link:../../languages/ocpp
+      '@modelscript/oneliner':
+        specifier: workspace:*
+        version: link:../../languages/oneliner
+      '@modelscript/openadr':
+        specifier: workspace:*
+        version: link:../../languages/openadr
+      '@modelscript/opendss':
+        specifier: workspace:*
+        version: link:../../languages/opendss
+      '@modelscript/opensim':
+        specifier: workspace:*
+        version: link:../../languages/opensim
+      '@modelscript/optical':
+        specifier: workspace:*
+        version: link:../../languages/optical
+      '@modelscript/oscal':
+        specifier: workspace:*
+        version: link:../../languages/oscal
+      '@modelscript/plcopen':
+        specifier: workspace:*
+        version: link:../../languages/plcopen
+      '@modelscript/plot3d':
+        specifier: workspace:*
+        version: link:../../languages/plot3d
+      '@modelscript/powerfactory':
+        specifier: workspace:*
+        version: link:../../languages/powerfactory
+      '@modelscript/pslf':
+        specifier: workspace:*
+        version: link:../../languages/pslf
+      '@modelscript/ran':
+        specifier: workspace:*
+        version: link:../../languages/ran
+      '@modelscript/relap5':
+        specifier: workspace:*
+        version: link:../../languages/relap5
+      '@modelscript/rinex':
+        specifier: workspace:*
+        version: link:../../languages/rinex
+      '@modelscript/rocets':
+        specifier: workspace:*
+        version: link:../../languages/rocets
+      '@modelscript/sbml':
+        specifier: workspace:*
+        version: link:../../languages/sbml
+      '@modelscript/scale':
+        specifier: workspace:*
+        version: link:../../languages/scale
+      '@modelscript/sdl':
+        specifier: workspace:*
+        version: link:../../languages/sdl
+      '@modelscript/segy':
+        specifier: workspace:*
+        version: link:../../languages/segy
+      '@modelscript/sel':
+        specifier: workspace:*
+        version: link:../../languages/sel
+      '@modelscript/sima':
+        specifier: workspace:*
+        version: link:../../languages/sima
+      '@modelscript/simscript':
+        specifier: workspace:*
+        version: link:../../languages/simscript
+      '@modelscript/simulink':
+        specifier: workspace:*
+        version: link:../../languages/simulink
+      '@modelscript/sinda':
+        specifier: workspace:*
+        version: link:../../languages/sinda
+      '@modelscript/slam':
+        specifier: workspace:*
+        version: link:../../languages/slam
+      '@modelscript/srec':
+        specifier: workspace:*
+        version: link:../../languages/srec
+      '@modelscript/ssp':
+        specifier: workspace:*
+        version: link:../../languages/ssp
+      '@modelscript/stl':
+        specifier: workspace:*
+        version: link:../../languages/stl
+      '@modelscript/swmm':
+        specifier: workspace:*
+        version: link:../../languages/swmm
+      '@modelscript/three-mf':
+        specifier: workspace:*
+        version: link:../../languages/three-mf
+      '@modelscript/topas':
+        specifier: workspace:*
+        version: link:../../languages/topas
+      '@modelscript/touchstone':
+        specifier: workspace:*
+        version: link:../../languages/touchstone
+      '@modelscript/tough':
+        specifier: workspace:*
+        version: link:../../languages/tough
+      '@modelscript/trasys':
+        specifier: workspace:*
+        version: link:../../languages/trasys
+      '@modelscript/trnsys':
+        specifier: workspace:*
+        version: link:../../languages/trnsys
+      '@modelscript/twentysim':
+        specifier: workspace:*
+        version: link:../../languages/twentysim
+      '@modelscript/usgs-dem':
+        specifier: workspace:*
+        version: link:../../languages/usgs-dem
+      '@modelscript/verilog-a':
+        specifier: workspace:*
+        version: link:../../languages/verilog-a
+      '@modelscript/waterml':
+        specifier: workspace:*
+        version: link:../../languages/waterml
       better-sqlite3:
         specifier: ^13.2.0
         version: 13.2.0
@@ -1252,6 +1274,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../../packages/eda
       '@modelscript/editor':
         specifier: workspace:*
         version: link:../../packages/editor
@@ -1538,6 +1563,9 @@ importers:
 
   ee:
     dependencies:
+      '@modelscript/exchange':
+        specifier: workspace:*
+        version: link:../packages/exchange
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../packages/runtime
@@ -1594,6 +1622,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1619,6 +1650,12 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/mps':
         specifier: workspace:*
         version: link:../mps
@@ -1701,6 +1738,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1742,6 +1782,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1805,6 +1848,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../../packages/eda
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1928,6 +1974,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1944,6 +1993,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -1960,6 +2012,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -2074,6 +2129,9 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/psse':
         specifier: workspace:*
         version: link:../psse
@@ -2432,6 +2490,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -2559,6 +2620,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -2610,6 +2674,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -2629,6 +2696,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -2667,6 +2737,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3153,6 +3226,12 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../../packages/eda
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3248,6 +3327,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3412,9 +3494,15 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/las':
         specifier: workspace:*
         version: link:../las
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3717,6 +3805,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3921,6 +4012,12 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
+      '@modelscript/ontology':
+        specifier: workspace:*
+        version: link:../../packages/ontology
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -3987,6 +4084,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4044,6 +4144,9 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/psse':
         specifier: workspace:*
         version: link:../psse
@@ -4100,9 +4203,15 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/fortran':
         specifier: workspace:*
         version: link:../fortran
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4153,6 +4262,12 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4241,6 +4356,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4260,6 +4378,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4316,6 +4437,9 @@ importers:
       '@modelscript/fortran':
         specifier: workspace:*
         version: link:../fortran
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4392,6 +4516,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4588,6 +4715,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4658,6 +4788,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ontology':
+        specifier: workspace:*
+        version: link:../../packages/ontology
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4676,9 +4809,15 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../../packages/eda
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4738,6 +4877,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../modelica
@@ -4751,6 +4893,9 @@ importers:
         specifier: ^18.0.0 || ^19.0.0
         version: 19.3.1
     devDependencies:
+      '@modelscript/exchange':
+        specifier: workspace:*
+        version: link:../../packages/exchange
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -4794,6 +4939,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4825,9 +4973,18 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../../packages/exchange
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../modelica
+      '@modelscript/ontology':
+        specifier: workspace:*
+        version: link:../../packages/ontology
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -4983,6 +5140,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -5064,6 +5224,12 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../../packages/ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -5096,6 +5262,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../../packages/dsl
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../../packages/formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime
@@ -5291,6 +5460,9 @@ importers:
 
   packages/eda:
     dependencies:
+      '@modelscript/cad':
+        specifier: workspace:*
+        version: link:../cad
       '@modelscript/edif':
         specifier: workspace:*
         version: link:../../languages/edif
@@ -5376,9 +5548,9 @@ importers:
       '@modelscript/owl2':
         specifier: workspace:*
         version: link:../../languages/owl2
-      '@modelscript/pdk-sky130':
+      '@modelscript/pdk':
         specifier: workspace:*
-        version: link:../pdk-sky130
+        version: link:../pdk
       '@modelscript/powerfactory':
         specifier: workspace:*
         version: link:../../languages/powerfactory
@@ -5549,6 +5721,9 @@ importers:
       '@modelscript/lps':
         specifier: workspace:*
         version: link:../../languages/lps
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../ml
       '@modelscript/olga':
         specifier: workspace:*
         version: link:../../languages/olga
@@ -5586,6 +5761,9 @@ importers:
         specifier: ^8.21.0
         version: 8.23.0
     devDependencies:
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../formal
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -5598,6 +5776,25 @@ importers:
       '@types/ws':
         specifier: ^8.18.0
         version: 8.18.2
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
+  packages/formal:
+    dependencies:
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@modelscript/solve':
+        specifier: workspace:*
+        version: link:../solve
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -5759,15 +5956,194 @@ importers:
 
   packages/lsp:
     dependencies:
-      '@modelscript/acsl':
-        specifier: workspace:*
-        version: link:../../languages/acsl
       '@modelscript/adams':
         specifier: workspace:*
         version: link:../../languages/adams
       '@modelscript/ampl':
         specifier: workspace:*
         version: link:../../languages/ampl
+      '@modelscript/asam-osi':
+        specifier: workspace:*
+        version: link:../../languages/asam-osi
+      '@modelscript/c':
+        specifier: workspace:*
+        version: link:../../languages/c
+      '@modelscript/cad':
+        specifier: workspace:*
+        version: link:../cad
+      '@modelscript/canvas':
+        specifier: workspace:*
+        version: link:../canvas
+      '@modelscript/cfd':
+        specifier: workspace:*
+        version: link:../../languages/cfd
+      '@modelscript/cgmes':
+        specifier: workspace:*
+        version: link:../../languages/cgmes
+      '@modelscript/csv':
+        specifier: workspace:*
+        version: link:../../languages/csv
+      '@modelscript/diagram':
+        specifier: workspace:*
+        version: link:../diagram
+      '@modelscript/dnp3':
+        specifier: workspace:*
+        version: link:../../languages/dnp3
+      '@modelscript/dsl':
+        specifier: workspace:*
+        version: link:../dsl
+      '@modelscript/eda':
+        specifier: workspace:*
+        version: link:../eda
+      '@modelscript/edif':
+        specifier: workspace:*
+        version: link:../../languages/edif
+      '@modelscript/epanet':
+        specifier: workspace:*
+        version: link:../../languages/epanet
+      '@modelscript/exchange':
+        specifier: workspace:*
+        version: link:../exchange
+      '@modelscript/fea':
+        specifier: workspace:*
+        version: link:../../languages/fea
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../formal
+      '@modelscript/fortran':
+        specifier: workspace:*
+        version: link:../../languages/fortran
+      '@modelscript/gdsii':
+        specifier: workspace:*
+        version: link:../../languages/gdsii
+      '@modelscript/gensys':
+        specifier: workspace:*
+        version: link:../../languages/gensys
+      '@modelscript/kicad':
+        specifier: workspace:*
+        version: link:../../languages/kicad
+      '@modelscript/las':
+        specifier: workspace:*
+        version: link:../../languages/las
+      '@modelscript/lps':
+        specifier: workspace:*
+        version: link:../../languages/lps
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../ml
+      '@modelscript/modelica':
+        specifier: workspace:*
+        version: link:../../languages/modelica
+      '@modelscript/mps':
+        specifier: workspace:*
+        version: link:../../languages/mps
+      '@modelscript/olga':
+        specifier: workspace:*
+        version: link:../../languages/olga
+      '@modelscript/ontology':
+        specifier: workspace:*
+        version: link:../ontology
+      '@modelscript/opendrive':
+        specifier: workspace:*
+        version: link:../../languages/opendrive
+      '@modelscript/openscenario':
+        specifier: workspace:*
+        version: link:../../languages/openscenario
+      '@modelscript/owl2':
+        specifier: workspace:*
+        version: link:../../languages/owl2
+      '@modelscript/pscad':
+        specifier: workspace:*
+        version: link:../../languages/pscad
+      '@modelscript/psse':
+        specifier: workspace:*
+        version: link:../../languages/psse
+      '@modelscript/qif':
+        specifier: workspace:*
+        version: link:../../languages/qif
+      '@modelscript/reqif':
+        specifier: workspace:*
+        version: link:../../languages/reqif
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@modelscript/scad':
+        specifier: workspace:*
+        version: link:../../languages/scad
+      '@modelscript/scl':
+        specifier: workspace:*
+        version: link:../../languages/scl
+      '@modelscript/simpack':
+        specifier: workspace:*
+        version: link:../../languages/simpack
+      '@modelscript/simulate':
+        specifier: workspace:*
+        version: link:../simulate
+      '@modelscript/sparql':
+        specifier: workspace:*
+        version: link:../../languages/sparql
+      '@modelscript/spice':
+        specifier: workspace:*
+        version: link:../../languages/spice
+      '@modelscript/step':
+        specifier: workspace:*
+        version: link:../../languages/step
+      '@modelscript/sysml2':
+        specifier: workspace:*
+        version: link:../../languages/sysml2
+      '@modelscript/urdf':
+        specifier: workspace:*
+        version: link:../../languages/urdf
+      '@modelscript/usd':
+        specifier: workspace:*
+        version: link:../../languages/usd
+      '@modelscript/verilog':
+        specifier: workspace:*
+        version: link:../../languages/verilog
+      '@modelscript/vhdl':
+        specifier: workspace:*
+        version: link:../../languages/vhdl
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
+      sql.js:
+        specifier: ^1.14.2
+        version: 1.17.0
+      vscode-languageserver:
+        specifier: ^9.0.1
+        version: 9.0.1
+      vscode-languageserver-textdocument:
+        specifier: ^1.0.12
+        version: 1.0.16
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      '@types/sql.js':
+        specifier: ^1.16.1
+        version: 1.16.1
+      adm-zip:
+        specifier: ^0.6.1
+        version: 0.6.1
+      esbuild:
+        specifier: ^0.28.1
+        version: 0.28.2
+      eslint:
+        specifier: ^10.16.0
+        version: 10.16.0(jiti@2.7.0)
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      tsx:
+        specifier: ^4.21.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+    optionalDependencies:
+      '@modelscript/acsl':
+        specifier: workspace:*
+        version: link:../../languages/acsl
       '@modelscript/antimony':
         specifier: workspace:*
         version: link:../../languages/antimony
@@ -5780,9 +6156,6 @@ importers:
       '@modelscript/arinc429':
         specifier: workspace:*
         version: link:../../languages/arinc429
-      '@modelscript/asam-osi':
-        specifier: workspace:*
-        version: link:../../languages/asam-osi
       '@modelscript/asm':
         specifier: workspace:*
         version: link:../../languages/asm
@@ -5810,24 +6183,15 @@ importers:
       '@modelscript/bufr':
         specifier: workspace:*
         version: link:../../languages/bufr
-      '@modelscript/c':
-        specifier: workspace:*
-        version: link:../../languages/c
       '@modelscript/c37118':
         specifier: workspace:*
         version: link:../../languages/c37118
-      '@modelscript/cad':
-        specifier: workspace:*
-        version: link:../cad
       '@modelscript/can-dbc':
         specifier: workspace:*
         version: link:../../languages/can-dbc
       '@modelscript/cantera':
         specifier: workspace:*
         version: link:../../languages/cantera
-      '@modelscript/canvas':
-        specifier: workspace:*
-        version: link:../canvas
       '@modelscript/ccsds':
         specifier: workspace:*
         version: link:../../languages/ccsds
@@ -5837,12 +6201,6 @@ importers:
       '@modelscript/cellml':
         specifier: workspace:*
         version: link:../../languages/cellml
-      '@modelscript/cfd':
-        specifier: workspace:*
-        version: link:../../languages/cfd
-      '@modelscript/cgmes':
-        specifier: workspace:*
-        version: link:../../languages/cgmes
       '@modelscript/chemkin':
         specifier: workspace:*
         version: link:../../languages/chemkin
@@ -5858,30 +6216,18 @@ importers:
       '@modelscript/csmp':
         specifier: workspace:*
         version: link:../../languages/csmp
-      '@modelscript/csv':
-        specifier: workspace:*
-        version: link:../../languages/csv
       '@modelscript/cyme':
         specifier: workspace:*
         version: link:../../languages/cyme
       '@modelscript/datcom':
         specifier: workspace:*
         version: link:../../languages/datcom
-      '@modelscript/diagram':
-        specifier: workspace:*
-        version: link:../diagram
       '@modelscript/dicom-rt':
         specifier: workspace:*
         version: link:../../languages/dicom-rt
-      '@modelscript/dnp3':
-        specifier: workspace:*
-        version: link:../../languages/dnp3
       '@modelscript/doe2':
         specifier: workspace:*
         version: link:../../languages/doe2
-      '@modelscript/dsl':
-        specifier: workspace:*
-        version: link:../dsl
       '@modelscript/dxf':
         specifier: workspace:*
         version: link:../../languages/dxf
@@ -5894,33 +6240,18 @@ importers:
       '@modelscript/eclipse':
         specifier: workspace:*
         version: link:../../languages/eclipse
-      '@modelscript/eda':
-        specifier: workspace:*
-        version: link:../eda
-      '@modelscript/edif':
-        specifier: workspace:*
-        version: link:../../languages/edif
       '@modelscript/endf6':
         specifier: workspace:*
         version: link:../../languages/endf6
       '@modelscript/energyplus':
         specifier: workspace:*
         version: link:../../languages/energyplus
-      '@modelscript/epanet':
-        specifier: workspace:*
-        version: link:../../languages/epanet
       '@modelscript/esl':
         specifier: workspace:*
         version: link:../../languages/esl
       '@modelscript/esterel':
         specifier: workspace:*
         version: link:../../languages/esterel
-      '@modelscript/exchange':
-        specifier: workspace:*
-        version: link:../exchange
-      '@modelscript/fea':
-        specifier: workspace:*
-        version: link:../../languages/fea
       '@modelscript/febio':
         specifier: workspace:*
         version: link:../../languages/febio
@@ -5930,9 +6261,6 @@ importers:
       '@modelscript/fits':
         specifier: workspace:*
         version: link:../../languages/fits
-      '@modelscript/fortran':
-        specifier: workspace:*
-        version: link:../../languages/fortran
       '@modelscript/gams':
         specifier: workspace:*
         version: link:../../languages/gams
@@ -5942,15 +6270,9 @@ importers:
       '@modelscript/gcode':
         specifier: workspace:*
         version: link:../../languages/gcode
-      '@modelscript/gdsii':
-        specifier: workspace:*
-        version: link:../../languages/gdsii
       '@modelscript/genbank':
         specifier: workspace:*
         version: link:../../languages/genbank
-      '@modelscript/gensys':
-        specifier: workspace:*
-        version: link:../../languages/gensys
       '@modelscript/gerber':
         specifier: workspace:*
         version: link:../../languages/gerber
@@ -6020,18 +6342,9 @@ importers:
       '@modelscript/jsbsim':
         specifier: workspace:*
         version: link:../../languages/jsbsim
-      '@modelscript/kicad':
-        specifier: workspace:*
-        version: link:../../languages/kicad
       '@modelscript/landgem':
         specifier: workspace:*
         version: link:../../languages/landgem
-      '@modelscript/las':
-        specifier: workspace:*
-        version: link:../../languages/las
-      '@modelscript/lps':
-        specifier: workspace:*
-        version: link:../../languages/lps
       '@modelscript/lsdyna':
         specifier: workspace:*
         version: link:../../languages/lsdyna
@@ -6059,9 +6372,6 @@ importers:
       '@modelscript/mlxtran':
         specifier: workspace:*
         version: link:../../languages/mlxtran
-      '@modelscript/modelica':
-        specifier: workspace:*
-        version: link:../../languages/modelica
       '@modelscript/modelscript':
         specifier: workspace:*
         version: link:../../languages/modelscript
@@ -6071,9 +6381,6 @@ importers:
       '@modelscript/molfile':
         specifier: workspace:*
         version: link:../../languages/molfile
-      '@modelscript/mps':
-        specifier: workspace:*
-        version: link:../../languages/mps
       '@modelscript/nasa-cdf':
         specifier: workspace:*
         version: link:../../languages/nasa-cdf
@@ -6101,24 +6408,15 @@ importers:
       '@modelscript/ocpp':
         specifier: workspace:*
         version: link:../../languages/ocpp
-      '@modelscript/olga':
-        specifier: workspace:*
-        version: link:../../languages/olga
       '@modelscript/oneliner':
         specifier: workspace:*
         version: link:../../languages/oneliner
       '@modelscript/openadr':
         specifier: workspace:*
         version: link:../../languages/openadr
-      '@modelscript/opendrive':
-        specifier: workspace:*
-        version: link:../../languages/opendrive
       '@modelscript/opendss':
         specifier: workspace:*
         version: link:../../languages/opendss
-      '@modelscript/openscenario':
-        specifier: workspace:*
-        version: link:../../languages/openscenario
       '@modelscript/opensim':
         specifier: workspace:*
         version: link:../../languages/opensim
@@ -6128,9 +6426,6 @@ importers:
       '@modelscript/oscal':
         specifier: workspace:*
         version: link:../../languages/oscal
-      '@modelscript/owl2':
-        specifier: workspace:*
-        version: link:../../languages/owl2
       '@modelscript/pdb':
         specifier: workspace:*
         version: link:../../languages/pdb
@@ -6152,30 +6447,18 @@ importers:
       '@modelscript/powerworld':
         specifier: workspace:*
         version: link:../../languages/powerworld
-      '@modelscript/pscad':
-        specifier: workspace:*
-        version: link:../../languages/pscad
       '@modelscript/pslf':
         specifier: workspace:*
         version: link:../../languages/pslf
-      '@modelscript/psse':
-        specifier: workspace:*
-        version: link:../../languages/psse
       '@modelscript/pypsa':
         specifier: workspace:*
         version: link:../../languages/pypsa
-      '@modelscript/qif':
-        specifier: workspace:*
-        version: link:../../languages/qif
       '@modelscript/ran':
         specifier: workspace:*
         version: link:../../languages/ran
       '@modelscript/relap5':
         specifier: workspace:*
         version: link:../../languages/relap5
-      '@modelscript/reqif':
-        specifier: workspace:*
-        version: link:../../languages/reqif
       '@modelscript/rinex':
         specifier: workspace:*
         version: link:../../languages/rinex
@@ -6185,24 +6468,15 @@ importers:
       '@modelscript/rtds':
         specifier: workspace:*
         version: link:../../languages/rtds
-      '@modelscript/runtime':
-        specifier: workspace:*
-        version: link:../runtime
       '@modelscript/sbml':
         specifier: workspace:*
         version: link:../../languages/sbml
       '@modelscript/sbol':
         specifier: workspace:*
         version: link:../../languages/sbol
-      '@modelscript/scad':
-        specifier: workspace:*
-        version: link:../../languages/scad
       '@modelscript/scale':
         specifier: workspace:*
         version: link:../../languages/scale
-      '@modelscript/scl':
-        specifier: workspace:*
-        version: link:../../languages/scl
       '@modelscript/sdl':
         specifier: workspace:*
         version: link:../../languages/sdl
@@ -6218,15 +6492,9 @@ importers:
       '@modelscript/sima':
         specifier: workspace:*
         version: link:../../languages/sima
-      '@modelscript/simpack':
-        specifier: workspace:*
-        version: link:../../languages/simpack
       '@modelscript/simscript':
         specifier: workspace:*
         version: link:../../languages/simscript
-      '@modelscript/simulate':
-        specifier: workspace:*
-        version: link:../simulate
       '@modelscript/simulink':
         specifier: workspace:*
         version: link:../../languages/simulink
@@ -6239,30 +6507,18 @@ importers:
       '@modelscript/smiles':
         specifier: workspace:*
         version: link:../../languages/smiles
-      '@modelscript/sparql':
-        specifier: workspace:*
-        version: link:../../languages/sparql
-      '@modelscript/spice':
-        specifier: workspace:*
-        version: link:../../languages/spice
       '@modelscript/srec':
         specifier: workspace:*
         version: link:../../languages/srec
       '@modelscript/ssp':
         specifier: workspace:*
         version: link:../../languages/ssp
-      '@modelscript/step':
-        specifier: workspace:*
-        version: link:../../languages/step
       '@modelscript/stl':
         specifier: workspace:*
         version: link:../../languages/stl
       '@modelscript/swmm':
         specifier: workspace:*
         version: link:../../languages/swmm
-      '@modelscript/sysml2':
-        specifier: workspace:*
-        version: link:../../languages/sysml2
       '@modelscript/three-mf':
         specifier: workspace:*
         version: link:../../languages/three-mf
@@ -6284,103 +6540,33 @@ importers:
       '@modelscript/twentysim':
         specifier: workspace:*
         version: link:../../languages/twentysim
-      '@modelscript/urdf':
-        specifier: workspace:*
-        version: link:../../languages/urdf
-      '@modelscript/usd':
-        specifier: workspace:*
-        version: link:../../languages/usd
       '@modelscript/usgs-dem':
         specifier: workspace:*
         version: link:../../languages/usgs-dem
-      '@modelscript/verilog':
-        specifier: workspace:*
-        version: link:../../languages/verilog
       '@modelscript/verilog-a':
         specifier: workspace:*
         version: link:../../languages/verilog-a
-      '@modelscript/vhdl':
-        specifier: workspace:*
-        version: link:../../languages/vhdl
       '@modelscript/waterml':
         specifier: workspace:*
         version: link:../../languages/waterml
-      fflate:
-        specifier: ^0.8.3
-        version: 0.8.3
-      sql.js:
-        specifier: ^1.14.2
-        version: 1.17.0
-      vscode-languageserver:
-        specifier: ^9.0.1
-        version: 9.0.1
-      vscode-languageserver-textdocument:
-        specifier: ^1.0.12
-        version: 1.0.16
-    devDependencies:
-      '@types/node':
-        specifier: ^26.6.11
-        version: 26.6.11
-      '@types/sql.js':
-        specifier: ^1.16.1
-        version: 1.16.1
-      adm-zip:
-        specifier: ^0.6.1
-        version: 0.6.1
-      esbuild:
-        specifier: ^0.28.1
-        version: 0.28.2
-      eslint:
-        specifier: ^10.16.0
-        version: 10.16.0(jiti@2.7.0)
-      rimraf:
-        specifier: ^6.1.0
-        version: 6.1.4
-      tsx:
-        specifier: ^4.21.0
-        version: 4.23.15
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
 
   packages/mcp:
     dependencies:
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.1
         version: 1.32.2(zod@4.6.7)
-      '@modelscript/asm':
-        specifier: workspace:*
-        version: link:../../languages/asm
-      '@modelscript/atopile':
-        specifier: workspace:*
-        version: link:../../languages/atopile
-      '@modelscript/atp':
-        specifier: workspace:*
-        version: link:../../languages/atp
-      '@modelscript/automationml':
-        specifier: workspace:*
-        version: link:../../languages/automationml
       '@modelscript/cad':
         specifier: workspace:*
         version: link:../cad
       '@modelscript/canvas':
         specifier: workspace:*
         version: link:../canvas
-      '@modelscript/cellml':
-        specifier: workspace:*
-        version: link:../../languages/cellml
       '@modelscript/cfd':
         specifier: workspace:*
         version: link:../../languages/cfd
-      '@modelscript/comtrade':
-        specifier: workspace:*
-        version: link:../../languages/comtrade
       '@modelscript/diagram':
         specifier: workspace:*
         version: link:../diagram
-      '@modelscript/dicom-rt':
-        specifier: workspace:*
-        version: link:../../languages/dicom-rt
       '@modelscript/dnp3':
         specifier: workspace:*
         version: link:../../languages/dnp3
@@ -6399,57 +6585,36 @@ importers:
       '@modelscript/fea':
         specifier: workspace:*
         version: link:../../languages/fea
-      '@modelscript/fiber':
+      '@modelscript/formal':
         specifier: workspace:*
-        version: link:../../languages/fiber
+        version: link:../formal
       '@modelscript/gensys':
         specifier: workspace:*
         version: link:../../languages/gensys
-      '@modelscript/hec-hms':
-        specifier: workspace:*
-        version: link:../../languages/hec-hms
-      '@modelscript/igtl':
-        specifier: workspace:*
-        version: link:../../languages/igtl
       '@modelscript/kicad':
         specifier: workspace:*
         version: link:../../languages/kicad
       '@modelscript/lsp':
         specifier: workspace:*
         version: link:../lsp
-      '@modelscript/magicdraw':
+      '@modelscript/ml':
         specifier: workspace:*
-        version: link:../../languages/magicdraw
+        version: link:../ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../../languages/modelica
       '@modelscript/olga':
         specifier: workspace:*
         version: link:../../languages/olga
-      '@modelscript/oneliner':
+      '@modelscript/ontology':
         specifier: workspace:*
-        version: link:../../languages/oneliner
-      '@modelscript/opendss':
-        specifier: workspace:*
-        version: link:../../languages/opendss
-      '@modelscript/opensim':
-        specifier: workspace:*
-        version: link:../../languages/opensim
-      '@modelscript/optical':
-        specifier: workspace:*
-        version: link:../../languages/optical
-      '@modelscript/oscal':
-        specifier: workspace:*
-        version: link:../../languages/oscal
+        version: link:../ontology
       '@modelscript/pscad':
         specifier: workspace:*
         version: link:../../languages/pscad
       '@modelscript/qif':
         specifier: workspace:*
         version: link:../../languages/qif
-      '@modelscript/ran':
-        specifier: workspace:*
-        version: link:../../languages/ran
       '@modelscript/rlvr-core':
         specifier: workspace:*
         version: link:../rlvr-core
@@ -6465,33 +6630,101 @@ importers:
       '@modelscript/scl':
         specifier: workspace:*
         version: link:../../languages/scl
-      '@modelscript/sel':
-        specifier: workspace:*
-        version: link:../../languages/sel
       '@modelscript/simpack':
         specifier: workspace:*
         version: link:../../languages/simpack
       '@modelscript/simulate':
         specifier: workspace:*
         version: link:../simulate
-      '@modelscript/swmm':
-        specifier: workspace:*
-        version: link:../../languages/swmm
       '@modelscript/sysml2':
         specifier: workspace:*
         version: link:../../languages/sysml2
-      '@modelscript/three-mf':
-        specifier: workspace:*
-        version: link:../../languages/three-mf
       '@modelscript/urdf':
         specifier: workspace:*
         version: link:../../languages/urdf
-      '@modelscript/waterml':
-        specifier: workspace:*
-        version: link:../../languages/waterml
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
+      rimraf:
+        specifier: ^6.1.0
+        version: 6.1.4
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+    optionalDependencies:
+      '@modelscript/asm':
+        specifier: workspace:*
+        version: link:../../languages/asm
+      '@modelscript/atopile':
+        specifier: workspace:*
+        version: link:../../languages/atopile
+      '@modelscript/atp':
+        specifier: workspace:*
+        version: link:../../languages/atp
+      '@modelscript/automationml':
+        specifier: workspace:*
+        version: link:../../languages/automationml
+      '@modelscript/cellml':
+        specifier: workspace:*
+        version: link:../../languages/cellml
+      '@modelscript/comtrade':
+        specifier: workspace:*
+        version: link:../../languages/comtrade
+      '@modelscript/dicom-rt':
+        specifier: workspace:*
+        version: link:../../languages/dicom-rt
+      '@modelscript/fiber':
+        specifier: workspace:*
+        version: link:../../languages/fiber
+      '@modelscript/hec-hms':
+        specifier: workspace:*
+        version: link:../../languages/hec-hms
+      '@modelscript/igtl':
+        specifier: workspace:*
+        version: link:../../languages/igtl
+      '@modelscript/magicdraw':
+        specifier: workspace:*
+        version: link:../../languages/magicdraw
+      '@modelscript/oneliner':
+        specifier: workspace:*
+        version: link:../../languages/oneliner
+      '@modelscript/opendss':
+        specifier: workspace:*
+        version: link:../../languages/opendss
+      '@modelscript/opensim':
+        specifier: workspace:*
+        version: link:../../languages/opensim
+      '@modelscript/optical':
+        specifier: workspace:*
+        version: link:../../languages/optical
+      '@modelscript/oscal':
+        specifier: workspace:*
+        version: link:../../languages/oscal
+      '@modelscript/ran':
+        specifier: workspace:*
+        version: link:../../languages/ran
+      '@modelscript/sel':
+        specifier: workspace:*
+        version: link:../../languages/sel
+      '@modelscript/swmm':
+        specifier: workspace:*
+        version: link:../../languages/swmm
+      '@modelscript/three-mf':
+        specifier: workspace:*
+        version: link:../../languages/three-mf
+      '@modelscript/waterml':
+        specifier: workspace:*
+        version: link:../../languages/waterml
+
+  packages/ml:
+    dependencies:
+      '@modelscript/runtime':
+        specifier: workspace:*
+        version: link:../runtime
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
@@ -6515,12 +6748,11 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
-  packages/pdk-gf180mcu:
-    dependencies:
-      '@modelscript/eda':
-        specifier: workspace:*
-        version: link:../eda
+  packages/ontology:
     devDependencies:
+      '@types/node':
+        specifier: ^26.6.11
+        version: 26.6.11
       rimraf:
         specifier: ^6.1.0
         version: 6.1.4
@@ -6528,20 +6760,7 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
-  packages/pdk-ihp-sg13g2:
-    dependencies:
-      '@modelscript/eda':
-        specifier: workspace:*
-        version: link:../eda
-    devDependencies:
-      rimraf:
-        specifier: ^6.1.0
-        version: 6.1.4
-      typescript:
-        specifier: ^5.9.3
-        version: 5.9.3
-
-  packages/pdk-sky130:
+  packages/pdk:
     dependencies:
       '@modelscript/eda':
         specifier: workspace:*
@@ -6596,6 +6815,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../dsl
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../ml
       '@modelscript/modelica':
         specifier: workspace:*
         version: link:../../languages/modelica
@@ -6676,6 +6898,9 @@ importers:
       '@modelscript/dsl':
         specifier: workspace:*
         version: link:../dsl
+      '@modelscript/ontology':
+        specifier: workspace:*
+        version: link:../ontology
       '@modelscript/solve':
         specifier: workspace:*
         version: link:../solve
@@ -6719,6 +6944,9 @@ importers:
       '@modelscript/exchange':
         specifier: workspace:*
         version: link:../exchange
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../ml
       '@modelscript/psse':
         specifier: workspace:*
         version: link:../../languages/psse
@@ -6765,6 +6993,9 @@ importers:
       '@modelscript/fea':
         specifier: workspace:*
         version: link:../../languages/fea
+      '@modelscript/formal':
+        specifier: workspace:*
+        version: link:../formal
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../runtime
@@ -6804,6 +7035,9 @@ importers:
 
   packages/webgpu-slm:
     dependencies:
+      '@modelscript/ml':
+        specifier: workspace:*
+        version: link:../ml
       '@modelscript/runtime':
         specifier: workspace:*
         version: link:../runtime

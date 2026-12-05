@@ -6,9 +6,11 @@ import path from "node:path";
 import {
   CanvasContextPool,
   DEFAULT_EMBED_ORIGIN,
+  DEFAULT_IFRAME_SANDBOX,
   ModelScriptEditorElement,
   ModelScriptEmbed,
   ModelScriptViewerElement,
+  PackageRehydrationCache,
   compressEmbedPayload,
   decompressEmbedPayload,
   embedModelScript,
@@ -242,9 +244,15 @@ async function runTests() {
     );
     assert.strictEqual(mockIframe.getAttribute("loading"), "lazy", "iframe must set loading='lazy'");
     const allowAttr = mockIframe.getAttribute("allow");
-    assert.strictEqual(allowAttr, "clipboard-read; clipboard-write; xr-spatial-tracking; fullscreen");
+    assert.strictEqual(allowAttr, "clipboard-write; xr-spatial-tracking; fullscreen");
+    assert.ok(!allowAttr.includes("clipboard-read"), "iframe allow attribute must not include clipboard-read");
     assert.ok(allowAttr.includes("xr-spatial-tracking"), "iframe allow attribute must include xr-spatial-tracking");
     assert.ok(allowAttr.includes("fullscreen"), "iframe allow attribute must include fullscreen");
+    assert.strictEqual(
+      mockIframe.getAttribute("sandbox"),
+      DEFAULT_IFRAME_SANDBOX,
+      "iframe must set safe default sandbox when options.sandbox is omitted",
+    );
     assert.strictEqual(messageListeners.size, 1);
 
     embed.destroy();
@@ -1237,16 +1245,53 @@ async function runTests() {
     hardenedEl.disconnectedCallback();
 
     elemAttrs.delete("poster");
+    elemAttrs.set("sandbox", "allow-scripts");
+    assert.ok(
+      ModelScriptEditorElement.observedAttributes.includes("sandbox"),
+      "ModelScriptEditorElement must observe sandbox attribute",
+    );
     hardenedEl.connectedCallback();
     const autoResizeIframe = createdIframes[createdIframes.length - 1]!;
     assert.strictEqual(autoResizeIframe.style.height, "480px", "auto-resize iframe must have 480px initial height");
+    assert.strictEqual(
+      autoResizeIframe.getAttribute("sandbox"),
+      "allow-scripts",
+      "ModelScriptEditorElement must forward sandbox attribute to ModelScriptEmbed",
+    );
     hardenedEl.disconnectedCallback();
   } finally {
     globalRecord.document = origDocument;
     globalRecord.window = origWindow;
   }
 
-  // 18. Verify standalone browser bundle exists and bundles pako inline
+  // 17b. Verify PackageRehydrator.loadOrFetch encodes pkgName and version in fetch URL
+  {
+    const origFetch = globalRecord.fetch;
+    const fetchedUrls: string[] = [];
+    globalRecord.fetch = async (url: string) => {
+      fetchedUrls.push(url);
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new Uint8Array([1, 2, 3, 4]).buffer,
+      };
+    };
+    try {
+      await PackageRehydrationCache.loadOrFetch(
+        "@scope/pkg name",
+        "1.0.0+meta/1",
+        "https://cdn.example.org/api/v1/packages/",
+      );
+      assert.strictEqual(
+        fetchedUrls[0],
+        "https://cdn.example.org/api/v1/packages/%40scope%2Fpkg%20name/1.0.0%2Bmeta%2F1/symbols.bin",
+      );
+    } finally {
+      globalRecord.fetch = origFetch;
+    }
+  }
+
+  // 18. Verify standalone browser bundle (ESM) and IIFE bundle exist and bundle pako inline
   const browserBundlePath = path.resolve(import.meta.dirname, "../dist/modelscript-embed.browser.js");
   assert.ok(
     fs.existsSync(browserBundlePath),
@@ -1258,6 +1303,105 @@ async function runTests() {
     !/from\s*["']pako["']/.test(browserBundleContent),
     "Standalone browser bundle must inline pako rather than leaving a bare module import",
   );
+
+  const iifeBundlePath = path.resolve(import.meta.dirname, "../dist/modelscript-embed.iife.js");
+  assert.ok(fs.existsSync(iifeBundlePath), `Expected IIFE bundle at ${iifeBundlePath} (run build first)`);
+  const iifeBundleContent = fs.readFileSync(iifeBundlePath, "utf8");
+  assert.ok(iifeBundleContent.length > 1000, "IIFE bundle should be non-empty");
+  assert.ok(
+    !/from\s*["']pako["']/.test(iifeBundleContent),
+    "IIFE bundle must inline pako rather than leaving a bare module import",
+  );
+  assert.ok(iifeBundleContent.includes("ModelScriptEmbedSDK"), "IIFE bundle must expose ModelScriptEmbedSDK global");
+
+  // 19. Verify embedToken is transported in # hash fragment (never query string) & homepage matches DEFAULT_EMBED_ORIGIN
+  const embedPkgJson = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8")) as {
+    homepage?: string;
+    exports?: Record<string, unknown>;
+  };
+  assert.strictEqual(embedPkgJson.homepage, DEFAULT_EMBED_ORIGIN);
+  assert.strictEqual(DEFAULT_EMBED_ORIGIN, "https://modelscript.net");
+  assert.strictEqual(embedPkgJson.exports?.["./iife"], "./dist/modelscript-embed.iife.js");
+
+  try {
+    const iframes: Array<{ src: string }> = [];
+    globalRecord.document = {
+      createElement: () => {
+        const iframe = {
+          src: "",
+          title: "",
+          style: {} as Record<string, string>,
+          contentWindow: null,
+          setAttribute: () => {},
+          getAttribute: () => null,
+          remove: () => {},
+        };
+        iframes.push(iframe);
+        return iframe;
+      },
+    };
+    globalRecord.window = {
+      location: { origin: "https://docs.example.org" },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    const mockContainer = { appendChild: (c: unknown) => c } as unknown as HTMLElement;
+
+    // 19a. Artifact + code + embedToken -> #m=...&embed_token=... (not in query string)
+    const embedWithCode = new ModelScriptEmbed({
+      container: mockContainer,
+      dialect: "modelica",
+      code: "model SecretModel end SecretModel;",
+      artifactId: 99,
+      embedToken: "tok.abc/123+xyz",
+      readyTimeoutMs: 0,
+    });
+    const urlWithCode = new URL(iframes[0]!.src);
+    assert.strictEqual(urlWithCode.searchParams.has("embed_token"), false, "embed_token must NOT be in query string");
+    assert.strictEqual(urlWithCode.searchParams.get("fromArtifact"), "99");
+    assert.ok(urlWithCode.hash.startsWith("#m="), `Expected #m= in hash, got: ${urlWithCode.hash}`);
+    assert.ok(
+      urlWithCode.hash.includes("&embed_token=tok.abc%2F123%2Bxyz"),
+      `Expected encoded embed_token in hash fragment, got: ${urlWithCode.hash}`,
+    );
+    const mSeg = urlWithCode.hash
+      .slice(1)
+      .split("&")
+      .find((s) => s.startsWith("m="))!;
+    const decodedPayload = decompressEmbedPayload(mSeg);
+    assert.strictEqual(decodedPayload?.embedToken, undefined, "embedToken must not be duplicated inside #m payload");
+    embedWithCode.destroy();
+
+    // 19b. SnippetId without code + embedToken -> #embed_token=...
+    const embedSnippetOnly = new ModelScriptEmbed({
+      container: mockContainer,
+      dialect: "modelica",
+      code: "",
+      snippetId: "snip-77",
+      embedToken: "tok.only.hash",
+      readyTimeoutMs: 0,
+    });
+    const urlSnippetOnly = new URL(iframes[1]!.src);
+    assert.strictEqual(urlSnippetOnly.searchParams.has("embed_token"), false);
+    assert.strictEqual(urlSnippetOnly.hash, "#embed_token=tok.only.hash");
+    embedSnippetOnly.destroy();
+
+    // 19c. Explicit src containing ?embed_token= scrubs query param into # hash fragment
+    const embedExplicitSrc = new ModelScriptEmbed({
+      container: mockContainer,
+      dialect: "modelica",
+      code: "",
+      src: "https://modelscript.net/embed/editor?fromArtifact=5&embed_token=legacyTok#m=abc",
+      readyTimeoutMs: 0,
+    });
+    const urlExplicitSrc = new URL(iframes[2]!.src);
+    assert.strictEqual(urlExplicitSrc.searchParams.has("embed_token"), false);
+    assert.strictEqual(urlExplicitSrc.hash, "#m=abc&embed_token=legacyTok");
+    embedExplicitSrc.destroy();
+  } finally {
+    globalRecord.document = origDocument;
+    globalRecord.window = origWindow;
+  }
 
   console.log("✓ All @modelscript/embed unit tests passed successfully!");
 }

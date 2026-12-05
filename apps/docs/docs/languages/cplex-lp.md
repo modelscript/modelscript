@@ -5,7 +5,7 @@ description: "Algebraic LP/MILP/QP optimization & simplex/B&B solver"
 
 # CPLEX LP / LINDO (`.lp`)
 
-**Package:** `@modelscript/cplex-lp` · **Maturity:** `Alpha` · **Extensions:** `.lp`
+**Package:** `@modelscript/cplex-lp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.lp`
 
 CPLEX LP & LINDO algebraic optimization format language package for ModelScript (Beta tier).
 

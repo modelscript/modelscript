@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/cad-viewer",
   "version": "0.1.0",
+  "private": true,
   "description": "3D CAD, CAE, FEA/CFD, WebXR, and Zonotope viewport components for ModelScript",
   "keywords": [
     "modelscript",
@@ -77,5 +78,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

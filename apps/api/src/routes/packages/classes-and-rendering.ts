@@ -520,7 +520,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
    */
   router.get(
     ["/:name/:version/classes/:className/diagram.svg", "/:scope/:name/:version/classes/:className/diagram.svg"],
-    (req: Request, res: Response, next: NextFunction): void => {
+    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
       if (isScopeInvalid(req)) return next();
       const { name, version } = extractPkgAndVersion(req);
       const className = req.params["className"];
@@ -530,7 +530,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
         return;
       }
 
-      let svg = storage.readSvg(name, version, className, "diagram");
+      let svg = await storage.readSvgAsync(name, version, className, "diagram");
       // If svg contains a synthetic SysML 2 diagram (with stereotype «), discard it
       if (svg && (svg.includes("«") || svg.includes('viewBox="0 0 680 240"'))) {
         svg = null;
@@ -560,7 +560,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
               },
               cls.classKind.startsWith("sysml") ? "SysML v2" : cls.classKind.replace(/_/g, " "),
             );
-            storage.storeSvg(name, version, className, generated.iconSvg, generated.diagramSvg);
+            await storage.storeSvgAsync(name, version, className, generated.iconSvg, generated.diagramSvg);
             svg = generated.diagramSvg;
           }
         }
@@ -662,7 +662,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
       }
 
       // Check if pre-tessellated mesh exists in storage
-      const cached = storage.readCadMesh(name, version, relPath);
+      const cached = await storage.readCadMeshAsync(name, version, relPath);
       if (cached) {
         res.setHeader("Content-Type", "application/json");
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -685,7 +685,7 @@ export function createClassesAndRenderingRouter(storage: LibraryStorage, databas
           const { convertStepBufferToJson } = await import("../../util/cad-converter.js");
           const meshData = await convertStepBufferToJson(new Uint8Array(fileBuf), text);
           const jsonStr = JSON.stringify(meshData);
-          storage.storeCadMesh(name, version, relPath, jsonStr);
+          await storage.storeCadMeshAsync(name, version, relPath, jsonStr);
           res.setHeader("Content-Type", "application/json");
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           res.send(jsonStr);

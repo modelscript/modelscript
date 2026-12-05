@@ -4,7 +4,7 @@ import {
   probeIsolationCapabilities,
   RlvrIsolationUnavailableError,
   type RlvrIsolationCapabilities,
-} from "@modelscript/runtime";
+} from "@modelscript/rlvr-core";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import yargs from "yargs";

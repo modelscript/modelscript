@@ -4,7 +4,6 @@ import { inBrowser, withBase } from "vitepress";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { METRICS } from "../data/metrics";
 import MsSelect from "./MsSelect.vue";
-import languageExamplesUrl from "../data/language-examples.generated.json?url";
 import languagesData from "../data/languages.generated.json";
 import { TIER_LABELS, type LanguageMaturityTier } from "../data/languages";
 import {
@@ -627,58 +626,15 @@ if (props.initialExample && props.initialExample.slug === initialLangSlug) {
   initialExamplesMap.set(initialLangSlug, props.initialExample);
 }
 const examplesBySlug = shallowRef(initialExamplesMap);
-let examplesLoadPromise: Promise<void> | null = null;
-let allExamplesLoaded = false;
 
 async function ensureLanguageExampleLoaded(slug: string): Promise<void> {
-  if (examplesBySlug.value.has(slug) || allExamplesLoaded) return;
+  if (examplesBySlug.value.has(slug)) return;
   const item = await loadLanguageExample(slug);
   if (item) {
     const nextMap = new Map(examplesBySlug.value);
     nextMap.set(item.slug, item as unknown as LanguageExampleEntry);
     examplesBySlug.value = nextMap;
-    return;
   }
-  await ensureLanguageExamplesLoaded();
-}
-
-function ensureLanguageExamplesLoaded(): Promise<void> {
-  if (allExamplesLoaded) return Promise.resolve();
-  if (!examplesLoadPromise) {
-    const fetchInit =
-      typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-        ? { signal: AbortSignal.timeout(8000) }
-        : undefined;
-    examplesLoadPromise = fetch(languageExamplesUrl, fetchInit)
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json() as Promise<LanguageExampleEntry[]>;
-      })
-      .then((list) => {
-        const nextMap = new Map<string, LanguageExampleEntry>();
-        for (const ex of list) {
-          nextMap.set(ex.slug, ex);
-        }
-        examplesBySlug.value = nextMap;
-        allExamplesLoaded = true;
-        for (let i = 0; i < tabs.value.length; i++) {
-          const tab = tabs.value[i]!;
-          if (tab.code.trim() !== "") continue;
-          const ex = nextMap.get(tab.langSlug);
-          if (!ex?.code) continue;
-          tab.fileName = ex.filename || tab.fileName;
-          tab.code = ex.code;
-          tab.originalCode = ex.code;
-          tab.expectedFaultedCode = ex.code;
-          tab.activeFaultIds = [];
-          tab.uri = `file:///sandbox/${tab.fileName}`;
-        }
-      })
-      .catch(() => {
-        examplesLoadPromise = null;
-      });
-  }
-  return examplesLoadPromise;
 }
 
 function makePrimaryExt(rawExt: string): string {

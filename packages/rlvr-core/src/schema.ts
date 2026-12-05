@@ -4,12 +4,8 @@
  * @modelscript/rlvr-core — Canonical RLVR Environment, Rubric, Action, and Trace Schemas.
  */
 
-import type {
-  GdtToleranceConstraintSpec,
-  RewardHackingAuditResult,
-  RolloutExecutionStatus,
-  StlFormula,
-} from "@modelscript/runtime";
+import type { GdtToleranceConstraintSpec, RewardHackingAuditResult, RolloutExecutionStatus } from "@modelscript/ml";
+import type { StlFormula } from "@modelscript/runtime";
 
 export type RlvrDialect = "modelica" | "spice" | "scad" | "cad" | "powergrid" | (string & {});
 

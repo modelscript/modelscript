@@ -5,9 +5,9 @@ description: "ITU-T Z.100 communicating Extended Finite State Machines"
 
 # SDL-88 (`.sdl`)
 
-**Package:** `@modelscript/sdl` · **Maturity:** `Alpha` · **Extensions:** `.sdl`
+**Package:** `@modelscript/sdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sdl`
 
-**Maturity:** Alpha · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)
+**Maturity:** Pre-Alpha · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)
 
 Native **SDL-88 (Specification and Description Language — ITU-T Recommendation Z.100)** compiler, Extended Finite State Machine (EFSM) communicating discrete-event simulator, static reachability/deadlock verifier, direct `DAEBuilder` lowering, and Modelica state-machine projection package for ModelScript.
 

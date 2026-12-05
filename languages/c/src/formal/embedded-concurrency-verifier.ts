@@ -27,17 +27,19 @@ import {
   Aff,
   AffineDomain,
   ArraySegmentState,
+  createAffineDomain,
+  ShapeDomain,
+  ShapeState,
+  type SymbolicHeap,
+} from "@modelscript/formal";
+import {
   checkCatastrophicCancellation,
   checkFloatSpecial,
-  createAffineDomain,
   IC3Engine,
   Interval,
   NumericalInterval,
-  ShapeDomain,
-  ShapeState,
   type IC3ProofResult,
   type LitId,
-  type SymbolicHeap,
   type TransitionSystem,
 } from "@modelscript/runtime";
 import { parseCScript, type CExpr, type CStmt } from "../ast.js";

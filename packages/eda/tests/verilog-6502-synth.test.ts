@@ -628,7 +628,7 @@ describe("Verilog 6502 Synthesis Fidelity (casex, 2D register arrays & full PnR)
     // Verify bundled 23-cell real SkyWater sky130A-hd.mspdk: 460nm track pitch, staggered tap cells,
     // mcon (67/44) pin-landing vias, PDN via stacks (68/44, 69/44, 70/44), and padlessMacro mode
     const here = dirname(fileURLToPath(import.meta.url));
-    const bundledMspdk = new Uint8Array(readFileSync(resolve(here, "../../pdk-sky130/assets/sky130A-hd.mspdk")));
+    const bundledMspdk = new Uint8Array(readFileSync(resolve(here, "../../pdk/assets/sky130A-hd.mspdk")));
     const bundledProvider = decodeMspdkContainer(bundledMspdk).toMemoryProvider();
     const padlessRes = await runRtlToGdsiiTapeoutWithPdk(gpuSrc, bundledProvider, {
       topModule: "gpu_cluster",

@@ -1012,7 +1012,8 @@ async function main() {
             details = result.diagram.diffSummary || `Unresolved nodes: ${result.diagram.modelscript.unresolvedCount}`;
           statusDisplay = `\x1b[33mDIFF\x1b[0m      ${details}`;
         } else if (result.status === "SKIPPED") {
-          statusDisplay = `\x1b[90mSKIPPED\x1b[0m   (not applicable/no annotation)`;
+          const reason = result.simulation?.comparison?.skipReason || "not applicable/no annotation";
+          statusDisplay = `\x1b[90mSKIPPED\x1b[0m   (${reason})`;
         } else if (result.status === "MS_ERROR") {
           const preview = (
             result.error ||

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { PagedStorageEngine, type PagedWasmExports } from "@modelscript/runtime";
+import { PagedStorageEngine, type PagedWasmExports } from "@modelscript/ontology";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";

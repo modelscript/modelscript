@@ -26,9 +26,29 @@ interface ParsedClass {
 }
 
 function collapseArrayCtors(s: string): string {
-  return s
-    .replace(/\{([a-zA-Z0-9_.]+)(?:\[1\])?,\s*\1\[2\],\s*\1\[3\]\}/g, "$1")
-    .replace(/\{([a-zA-Z0-9_.]+)(?:\[1\])?,\s*\1\[2\]\}/g, "$1");
+  // Collapse contiguous 1..N element array constructors `{base[1], base[2], ..., base[N]}` -> `base`
+  // and `{pre(base[1]), ..., pre(base[N])}` -> `pre(base)` (also handles singleton `{base[1]}` / `{pre(base[1])}`).
+  return s.replace(/\{([^{}]+)\}/g, (match, inner: string) => {
+    const parts = inner.split(",").map((p) => p.trim());
+    if (parts.length === 0) return match;
+    const firstPre = parts[0]!.match(/^pre\(([a-zA-Z0-9_.]+)\[1\]\)$/);
+    if (firstPre) {
+      const base = firstPre[1]!;
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i] !== `pre(${base}[${i + 1}])`) return match;
+      }
+      return `pre(${base})`;
+    }
+    const firstPlain = parts[0]!.match(/^([a-zA-Z0-9_.]+)\[1\]$/);
+    if (firstPlain) {
+      const base = firstPlain[1]!;
+      for (let i = 0; i < parts.length; i++) {
+        if (parts[i] !== `${base}[${i + 1}]`) return match;
+      }
+      return base;
+    }
+    return match;
+  });
 }
 
 function normalizeReciprocalAndProducts(s: string): string {
@@ -79,8 +99,7 @@ function compareFactors(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function canonicalizeMultiplicativeChain(s: string): string {
-  // Do not split if expression has top-level additive, relational, conditional, or logical operators
+function splitTopLevelMulDiv(s: string): { numerators: string[]; denominators: string[] } | null {
   let depth = 0;
   let inQuotes = false;
   let inSingleQuotes = false;
@@ -111,18 +130,18 @@ function canonicalizeMultiplicativeChain(s: string): string {
       if (ch === "*" || ch === "/") {
         ops.push({ op: ch, idx: i });
       } else if (ch === "+" || ch === "<" || ch === ">" || ch === "=" || ch === ":" || ch === ";") {
-        return s;
+        return null;
       } else if (ch === "-" && i > 0) {
         const prev = s.slice(0, i).trimEnd();
         const prevCh = prev[prev.length - 1];
         if (prevCh && prevCh !== "*" && prevCh !== "/" && prevCh !== "^" && prevCh !== "e" && prevCh !== "E") {
-          return s;
+          return null;
         }
       }
     }
   }
-  if (ops.length === 0) return s;
-  if (/^(?:if|for|when)\b|\b(?:then|else|elseif|and|or)\b/.test(topLevelText.trim())) return s;
+  if (ops.length === 0) return null;
+  if (/^(?:if|for|when)\b|\b(?:then|else|elseif|and|or)\b/.test(topLevelText.trim())) return null;
 
   const numerators: string[] = [];
   const denominators: string[] = [];
@@ -130,34 +149,55 @@ function canonicalizeMultiplicativeChain(s: string): string {
   let lastOp: "*" | "/" = "*";
   for (const { op, idx } of ops) {
     const part = s.slice(lastIdx, idx).trim();
-    if (!part) return s;
+    if (!part) return null;
     if (lastOp === "*") numerators.push(part);
     else denominators.push(part);
     lastIdx = idx + 1;
     lastOp = op;
   }
   const tail = s.slice(lastIdx).trim();
-  if (!tail) return s;
+  if (!tail) return null;
   if (lastOp === "*") numerators.push(tail);
   else denominators.push(tail);
+  return { numerators, denominators };
+}
 
-  const canonPart = (p: string): string => {
-    const trimmed = p.trim();
-    if (trimmed.startsWith("(") && trimmed.endsWith(")")) {
-      const inner = canonicalizeExpression(trimmed.slice(1, -1));
-      if (inner.includes(" * ") || inner.includes(" / ") || inner.includes(" + ") || inner.includes(" - ")) {
-        return `(${inner})`;
+function hasTopLevelAdditiveOrKeyword(expr: string): boolean {
+  let depth = 0;
+  let inQuotes = false;
+  let inSingleQuotes = false;
+  let top = "";
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i]!;
+    if (!inSingleQuotes && ch === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (!inQuotes && ch === "'") {
+      inSingleQuotes = !inSingleQuotes;
+      continue;
+    }
+    if (inQuotes || inSingleQuotes) continue;
+    if (ch === "(" || ch === "[" || ch === "{") depth++;
+    else if (ch === ")" || ch === "]" || ch === "}") depth--;
+    else if (depth === 0) {
+      top += ch;
+      if (ch === "+" || ch === "<" || ch === ">" || ch === "=") return true;
+      if (ch === "-" && i > 0) {
+        const prev = expr.slice(0, i).trimEnd();
+        const prevCh = prev[prev.length - 1];
+        if (prevCh && prevCh !== "*" && prevCh !== "/" && prevCh !== "^" && prevCh !== "e" && prevCh !== "E") {
+          return true;
+        }
       }
-      return inner;
     }
-    const callMatch = trimmed.match(/^([a-zA-Z_$][a-zA-Z0-9_.$]*)\(([\s\S]*)\)$/);
-    if (callMatch) {
-      const fnName = callMatch[1]!;
-      const innerArgs = splitTopLevelComma(callMatch[2]!).map((a) => canonicalizeExpression(a));
-      return `${fnName}(${innerArgs.join(", ")})`;
-    }
-    return trimmed;
-  };
+  }
+  return /\b(?:if|then|else|elseif|and|or|for|when)\b/.test(top);
+}
+
+function canonicalizeMultiplicativeChain(s: string): string {
+  const split = splitTopLevelMulDiv(s);
+  if (!split) return s;
 
   const stripOuterMatchedParens = (expr: string): string => {
     let cur = expr.trim();
@@ -181,45 +221,54 @@ function canonicalizeMultiplicativeChain(s: string): string {
   };
 
   let negSign = false;
-  const extractFactorSign = (raw: string): string => {
+  const canonNums: string[] = [];
+  const canonDens: string[] = [];
+  const NUM_LIT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+  const collectFactor = (raw: string, isDenom: boolean): void => {
     let f = stripOuterMatchedParens(raw);
     while (f.startsWith("-")) {
       const rest = f.slice(1).trim();
       if (!rest) break;
       if (rest.startsWith("(") && stripOuterMatchedParens(rest) !== rest) {
-        // Unary minus applies to whole parenthesized group: `-(a - b)`
         negSign = !negSign;
         f = stripOuterMatchedParens(rest);
-        // Re-wrap if inner still has top-level additive/binary structure
-        const canonInner = canonicalizeExpression(f);
-        if (
-          canonInner.includes(" + ") ||
-          canonInner.includes(" - ") ||
-          canonInner.includes(" * ") ||
-          canonInner.includes(" / ")
-        ) {
-          return `(${canonInner})`;
-        }
-        return canonInner;
+        continue;
       }
-      // Bare identifier/call `-x` or `-f(a)` with no outer binary `+`/`-`/`^`
-      if (/^[a-zA-Z_$][a-zA-Z0-9_.[\],']*(\([^)]*\))?$/.test(rest)) {
+      if (NUM_LIT_RE.test(rest) || /^[a-zA-Z_$][a-zA-Z0-9_.[\],']*(\([^)]*\))?$/.test(rest)) {
         negSign = !negSign;
         f = rest;
         continue;
       }
       break;
     }
-    return f;
+
+    const innerSplit = splitTopLevelMulDiv(f);
+    if (innerSplit) {
+      for (const n of innerSplit.numerators) collectFactor(n, isDenom);
+      for (const d of innerSplit.denominators) collectFactor(d, !isDenom);
+      return;
+    }
+
+    const canon = canonicalizeExpression(f);
+    const postSplit = splitTopLevelMulDiv(canon);
+    if (postSplit) {
+      for (const n of postSplit.numerators) collectFactor(n, isDenom);
+      for (const d of postSplit.denominators) collectFactor(d, !isDenom);
+      return;
+    }
+
+    const out = hasTopLevelAdditiveOrKeyword(canon) ? `(${stripOuterMatchedParens(canon)})` : canon;
+    if (isDenom) canonDens.push(out);
+    else canonNums.push(out);
   };
 
-  const canonNums = numerators.map((p) => canonPart(extractFactorSign(p)));
-  const canonDens = denominators.map((p) => canonPart(extractFactorSign(p)));
+  for (const p of split.numerators) collectFactor(p, false);
+  for (const p of split.denominators) collectFactor(p, true);
 
   // Fold pure numeric literal factors across numerators and denominators
   // (e.g. `1e5 * time / 10` and `0.1 * 1e5 * time` both become `10000 * time`,
   //  `time / 1` becomes `time`, `x / 0.0289586` becomes `34.5320561077 * x`).
-  const NUM_LIT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
   const numLitCount = canonNums.filter((f) => NUM_LIT_RE.test(f)).length;
   const denLitCount = canonDens.filter((f) => NUM_LIT_RE.test(f)).length;
   const hasLongFloat = canonNums.some((f) => NUM_LIT_RE.test(f) && f.length > 13);
@@ -257,9 +306,10 @@ function canonicalizeMultiplicativeChain(s: string): string {
     if (valid && Number.isFinite(coeff)) {
       if (coeff === 0 && symDens.length === 0) return "0";
       symNums.sort(compareFactors);
+      symDens.sort(compareFactors);
       const rounded = Number(coeff.toPrecision(12));
       if (rounded === -1 && symNums.length > 0) {
-        symNums[0] = `-${symNums[0]}`;
+        symNums[0] = symNums[0]!.startsWith("-") ? symNums[0]!.slice(1) : `-${symNums[0]}`;
       } else if (rounded !== 1 || symNums.length === 0) {
         symNums.unshift(String(rounded));
       }
@@ -270,6 +320,7 @@ function canonicalizeMultiplicativeChain(s: string): string {
   }
 
   canonNums.sort(compareFactors);
+  canonDens.sort(compareFactors);
 
   const numFiltered = canonNums.length > 1 ? canonNums.filter((f) => f !== "1") : canonNums;
   const finalNums = numFiltered.length > 0 ? [...numFiltered] : ["1"];
@@ -524,23 +575,64 @@ function canonicalizeExpression(expr: string, allowAdditive = true): string {
   // Normalize `x ^ 2` or `x ^ 2.0` (including array subscripts) to `x * x`
   s = s.replace(/\b([a-zA-Z_][a-zA-Z0-9_.[\],]*)\s*\^\s*2(?:\.0+)?\b/g, "$1 * $1");
 
+  const hasTopLevelDelimiter = (expr: string): boolean => {
+    let d = 0;
+    let inQ = false;
+    let inSQ = false;
+    for (let i = 0; i < expr.length; i++) {
+      const ch = expr[i]!;
+      if (!inSQ && ch === '"') {
+        inQ = !inQ;
+        continue;
+      }
+      if (!inQ && ch === "'") {
+        inSQ = !inSQ;
+        continue;
+      }
+      if (inQ || inSQ) continue;
+      if (ch === "(" || ch === "[" || ch === "{") d++;
+      else if (ch === ")" || ch === "]" || ch === "}") d--;
+      else if (d === 0 && (ch === "<" || ch === ">" || ch === "=" || ch === "," || ch === ";" || ch === ":")) {
+        return true;
+      }
+    }
+    return false;
+  };
+
   const mulCanon = canonicalizeMultiplicativeChain(s);
   if (mulCanon !== s) return mulCanon;
   if (
     allowAdditive &&
     (s.includes("+") || s.includes("-")) &&
     !/\b(?:if|then|else|elseif|and|or|when|for|while)\b/.test(s) &&
-    !/[<>=,;:]/.test(s) &&
+    !hasTopLevelDelimiter(s) &&
     !s.includes('"')
   ) {
     const terms = parseAdditiveTerms(s);
     if (terms.length > 1) {
-      // Combine identical signed terms: e.g. `Ta1 + Ta1` -> `2 * Ta1`
+      // Combine identical signed terms (e.g. `Ta1 + Ta1` -> `2 * Ta1`) and fold multiple/zero numeric terms
+      const ADD_NUM_RE = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
       const counts = new Map<string, number>();
+      const numTerms: SignedTerm[] = [];
       for (const t of terms) {
-        counts.set(t.expr, (counts.get(t.expr) ?? 0) + t.sign);
+        if (ADD_NUM_RE.test(t.expr)) {
+          numTerms.push(t);
+        } else {
+          counts.set(t.expr, (counts.get(t.expr) ?? 0) + t.sign);
+        }
       }
       const combined: SignedTerm[] = [];
+      if (numTerms.length === 1 && Number(numTerms[0]!.expr) !== 0) {
+        combined.push(numTerms[0]!);
+      } else if (numTerms.length >= 1) {
+        const sum = numTerms.reduce((acc, t) => acc + t.sign * Number(t.expr), 0);
+        if (sum !== 0 && Number.isFinite(sum)) {
+          const absVal = Math.abs(Number(sum.toPrecision(12)));
+          if (absVal !== 0) {
+            combined.push({ sign: sum < 0 ? -1 : 1, expr: String(absVal) });
+          }
+        }
+      }
       for (const [tExpr, cnt] of counts.entries()) {
         if (cnt === 0) continue;
         const absCnt = Math.abs(cnt);
@@ -633,21 +725,36 @@ export function canonicalizeEquation(eqStr: string): string {
   let lhs = s.slice(0, eqIdx).trim();
   let rhs = s.slice(eqIdx + 1).trim();
 
+  // Normalize `(a, _, _) = fn(...)` <-> `a = fn(...)[1]` when a multi-output tuple has a single non-wildcard target
+  if (lhs.startsWith("(") && lhs.endsWith(")") && /^[a-zA-Z0-9_.']+\([\s\S]*\)$/.test(rhs)) {
+    const elems = splitTopLevelComma(lhs.slice(1, -1));
+    if (elems.length > 1) {
+      const activeIndices: number[] = [];
+      for (let i = 0; i < elems.length; i++) {
+        if (elems[i]!.trim() !== "_") activeIndices.push(i);
+      }
+      if (activeIndices.length === 1) {
+        const idx = activeIndices[0]!;
+        lhs = elems[idx]!.trim();
+        rhs = `${rhs}[${idx + 1}]`;
+      }
+    }
+  }
+
   // Handle flow sum equation with = 0.0 or = 0
-  const isZeroRhs = rhs === "0.0" || rhs === "0" || rhs === "0.00";
-  const isZeroLhs = lhs === "0.0" || lhs === "0" || lhs === "0.00";
+  const isZeroRhs = rhs === "0.0" || rhs === "0" || rhs === "0.00" || rhs === "-0.0" || rhs === "-0";
+  const isZeroLhs = lhs === "0.0" || lhs === "0" || lhs === "0.00" || lhs === "-0.0" || lhs === "-0";
 
   if (isZeroRhs || isZeroLhs) {
-    const nonZeroSide = isZeroRhs ? lhs : rhs;
+    const nonZeroSide = canonicalizeExpression(isZeroRhs ? lhs : rhs);
     const terms = parseAdditiveTerms(nonZeroSide);
     if (terms.length > 0) {
-      // If all terms are negative e.g. -p1.i - p2.i = 0, negate all
-      const allNeg = terms.every((t) => t.sign === -1);
-      if (allNeg) {
-        for (const t of terms) t.sign = 1;
-      }
-      // Sort terms by expression string
+      // Sort terms by expression string, then enforce positive sign on the first term
+      // (since `a - b = 0` and `b - a = 0` / `-a - b = 0` and `a + b = 0` are identical).
       terms.sort((a, b) => a.expr.localeCompare(b.expr));
+      if (terms[0]!.sign === -1) {
+        for (const t of terms) t.sign = (t.sign * -1) as 1 | -1;
+      }
 
       // Rebuild normalized equation
       const parts: string[] = [];

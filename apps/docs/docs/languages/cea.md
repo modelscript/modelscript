@@ -5,7 +5,7 @@ description: "Gibbs free-energy chemical equilibrium & rocket Isp solver"
 
 # NASA CEA (`.cea`)
 
-**Package:** `@modelscript/cea` · **Maturity:** `Alpha` · **Extensions:** `.cea`
+**Package:** `@modelscript/cea` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cea`
 
 NASA **CEA** (_Chemical Equilibrium with Applications_, Gordon & McBride / NASA RP-1311) language frontend, WebAssembly GLR parser, Gibbs free-energy minimization solver, 1D isentropic rocket nozzle & CJ detonation analyzer, linear-memory DAE lowering, cleanroom NASA-7/NASA-9 standard library, and polyglot projections for ModelScript.
 

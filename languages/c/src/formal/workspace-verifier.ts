@@ -13,7 +13,7 @@ import {
   FunctionSummaryRegistry,
   InterproceduralFixpointSolver,
   type InterproceduralRoutineNode,
-} from "@modelscript/runtime";
+} from "@modelscript/formal";
 import { parseCScript, type CExpr, type CStmt } from "../ast.js";
 import { preprocessCSegment } from "../preprocessor.js";
 import { verifyCRoutine, type CVerificationDiagnostic, type CVerificationOptions } from "./verifier.js";

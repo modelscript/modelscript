@@ -214,7 +214,8 @@
   },
   "files": [
     "bin/**",
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "build": "pnpm run build:templates && tsc && node scripts/copy-assets.js && pnpm run build:core-wasm && pnpm run build:browser",

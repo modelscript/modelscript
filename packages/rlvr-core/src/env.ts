@@ -11,7 +11,7 @@
  *   3. Structured `RlvrTraceJson` logging for GRPO / RLVR rollout replay & auditing.
  */
 
-import { SandboxedRolloutExecutor, type RolloutExecutionReport, type SandboxContext } from "@modelscript/runtime";
+import { SandboxedRolloutExecutor, type RolloutExecutionReport, type SandboxContext } from "@modelscript/ml";
 import { evaluateScad, parseScadSource } from "@modelscript/scad";
 import { parseSpice, solveOp, solveTran } from "@modelscript/spice";
 import { getRlvrEnvSpec } from "./catalog.js";

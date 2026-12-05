@@ -2,11 +2,15 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": ".",
-    "outDir": "./dist"
+    "outDir": "./dist",
+    "isolatedDeclarations": true
   },
   "include": ["src/**/*.ts"],
   "exclude": ["dist", "node_modules", "tests"],
   "references": [
+    {
+      "path": "../cad"
+    },
     {
       "path": "../runtime"
     },

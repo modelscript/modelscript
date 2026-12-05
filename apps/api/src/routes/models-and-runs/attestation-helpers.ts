@@ -6,7 +6,7 @@
  * and `/api/v1/models`.
  */
 
-import type { FormalModelEvalReport } from "@modelscript/runtime";
+import type { FormalModelEvalReport } from "@modelscript/ml";
 import crypto from "node:crypto";
 import path from "node:path";
 import type {

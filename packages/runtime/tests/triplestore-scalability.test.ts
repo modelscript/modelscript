@@ -11,13 +11,14 @@ import { fileURLToPath } from "node:url";
 
 import {
   AxiomRecordView,
+  PagedStorageEngine,
   WasmOntologyReasoner,
   WasmOntologyStore,
   hashIri64,
   type OWL2Axiom,
+  type PagedWasmExports,
   type WasmOntologyInstance,
-} from "../src/ontology/wasm_ontology.js";
-import { PagedStorageEngine, type PagedWasmExports } from "../src/storage/paged_store.js";
+} from "@modelscript/ontology";
 
 const { namedNode } = DataFactory;
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

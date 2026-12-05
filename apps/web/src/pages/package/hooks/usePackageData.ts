@@ -264,7 +264,8 @@ export function usePackageData(
     );
   }, [user, canManageServer, packageOwner, name, collaborators]);
 
-  const installCmd = `msx install ${name}`;
+  const installCmd =
+    version && latestVersion && version !== latestVersion ? `msx install ${name}@${version}` : `msx install ${name}`;
 
   const tree = useMemo(
     () => (name ? buildClassTree(classes, rootClassName || name) : []),

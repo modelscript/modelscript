@@ -60,10 +60,19 @@
     "./backends": {
       "types": "./dist/src/backends/index.d.ts",
       "default": "./dist/src/backends/index.js"
+    },
+    "./ecad": {
+      "types": "./dist/src/ecad/index.d.ts",
+      "default": "./dist/src/ecad/index.js"
+    },
+    "./ecad/*": {
+      "types": "./dist/src/ecad/*.d.ts",
+      "default": "./dist/src/ecad/*.js"
     }
   },
   "files": [
-    "dist/**"
+    "dist/**",
+    "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {
     "build": "tsc",
@@ -73,6 +82,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@modelscript/cad": "workspace:*",
     "@modelscript/edif": "workspace:*",
     "@modelscript/gdsii": "workspace:*",
     "@modelscript/runtime": "workspace:*",
@@ -86,5 +96,10 @@
   "modelscript": {
     "tier": "beta",
     "category": "core"
+  },
+  "nx": {
+    "namedInputs": {
+      "languageBuildDeps": []
+    }
   }
 }

@@ -21,7 +21,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lowerOlgaToDae } from "../dae/index.js";
 import { lintOlgaModel, type OlgaDiagnostic } from "../lints/index.js";
 import { parseOpi } from "../parser/index.js";

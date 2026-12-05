@@ -1,6 +1,7 @@
 ---
 title: Diagnostics Reference
 description: Redirecting to the ModelScript Linter Rules Reference across all {{metrics.languages}} languages.
+head: [["meta", { name: "robots", content: "noindex, follow" }]]
 ---
 
 # Diagnostics Reference

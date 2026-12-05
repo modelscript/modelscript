@@ -1,6 +1,7 @@
 {
   "name": "@modelscript/magicdraw",
   "version": "0.1.0",
+  "private": true,
   "description": "MagicDraw / Cameo Systems Modeler (.mdzip, .mdxml, .xmi) OMG UML 2.x / SysML 1.x engineering language package for ModelScript",
   "license": "AGPL-3.0-or-later",
   "type": "module",

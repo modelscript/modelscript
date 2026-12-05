@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import {
-  AXIOM_CLASS_DECL,
-  AXIOM_SUBCLASS_OF,
-  type OWL2Axiom,
-  WasmOntologyStore,
-} from "@modelscript/runtime/wasm_ontology.js";
+import { AXIOM_CLASS_DECL, AXIOM_SUBCLASS_OF, type OWL2Axiom, WasmOntologyStore } from "@modelscript/ontology";
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";

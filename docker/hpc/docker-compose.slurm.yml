@@ -37,7 +37,7 @@ services:
     environment:
       # DEV-ONLY defaults; override via environment variables
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-minioadmin}
-      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
     volumes:
       - ../../data/minio-dev-data:/data
     restart: unless-stopped

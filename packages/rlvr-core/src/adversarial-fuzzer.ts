@@ -14,7 +14,7 @@
  *   6. `degenerate_zero_geometry`
  */
 
-import type { RolloutExecutionStatus } from "@modelscript/runtime";
+import type { RolloutExecutionStatus } from "@modelscript/ml";
 import { RlvrEnvironment } from "./env.js";
 import { getPolyglotEnvSpec } from "./polyglot-benchmarks.js";
 import type { RlvrEnvSpec } from "./schema.js";

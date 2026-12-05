@@ -182,6 +182,7 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "src-gen/**"
   ],
   "scripts": {
@@ -195,6 +196,8 @@
   "dependencies": {
     "@modelscript/cad": "workspace:*",
     "@modelscript/dsl": "workspace:*",
+    "@modelscript/eda": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },
   "devDependencies": {

@@ -11,7 +11,7 @@
  */
 
 import { isMap, parseDocument, Scalar, stringify, type Document } from "yaml";
-import type { RlvrManifestSection, RlvrWorkspaceLayout } from "../ml/rlvr-env.js";
+import type { RlvrManifestSection, RlvrWorkspaceLayout } from "../ml/schemas.js";
 import type { ModelscriptLibraryManifest } from "./library-manifest.js";
 
 export const MANIFEST_FILENAME = "modelscript.yaml";

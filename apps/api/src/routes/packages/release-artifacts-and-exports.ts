@@ -22,6 +22,7 @@ import type { JobQueue } from "../../jobs.js";
 import { optionalAuth } from "../../middleware/auth-middleware.js";
 import { type InferSchema, registerTypedRoute } from "../../middleware/typed-route.js";
 import type { LibraryStorage } from "../../storage.js";
+import { getClientIp } from "../../util/client-ip.js";
 import { getPackageVersionResources, resolveDataPackageLockfile } from "../../util/datapackage-indexer.js";
 import { publicErrorMessage } from "../../util/http-error.js";
 import { scanPackageVulnerabilities } from "../../util/osv-scanner.js";
@@ -43,6 +44,47 @@ import {
   walkDir,
   walkDirBuffer,
 } from "./package-helpers.js";
+
+const DOWNLOAD_DEDUP_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const DOWNLOAD_DEDUP_MAX_ENTRIES = 50_000;
+const recentDownloadKeys = new Map<string, number>();
+
+/**
+ * Deduplicates package download counter increments by `(ip, name, version)` within a
+ * bounded 1-hour in-memory TTL cache to prevent repeated fetches from inflating stats.
+ */
+export function shouldRecordPackageDownload(req: Request, name: string, version: string, now = Date.now()): boolean {
+  const ip = getClientIp(req);
+  const key = `${ip}\0${name}\0${version}`;
+  const lastSeen = recentDownloadKeys.get(key);
+  if (lastSeen !== undefined && now - lastSeen < DOWNLOAD_DEDUP_WINDOW_MS) {
+    return false;
+  }
+
+  if (recentDownloadKeys.has(key)) {
+    recentDownloadKeys.delete(key);
+  }
+
+  if (recentDownloadKeys.size >= DOWNLOAD_DEDUP_MAX_ENTRIES) {
+    // First prune expired entries, then evict oldest if still at capacity
+    for (const [entryKey, ts] of recentDownloadKeys) {
+      if (now - ts >= DOWNLOAD_DEDUP_WINDOW_MS) {
+        recentDownloadKeys.delete(entryKey);
+      }
+      if (recentDownloadKeys.size < DOWNLOAD_DEDUP_MAX_ENTRIES) {
+        break;
+      }
+    }
+    while (recentDownloadKeys.size >= DOWNLOAD_DEDUP_MAX_ENTRIES) {
+      const oldestKey = recentDownloadKeys.keys().next().value;
+      if (oldestKey === undefined) break;
+      recentDownloadKeys.delete(oldestKey);
+    }
+  }
+
+  recentDownloadKeys.set(key, now);
+  return true;
+}
 
 const PACKAGE_VERSION_DETAIL_SCHEMA = {
   type: "object",
@@ -155,7 +197,7 @@ export function createReleaseArtifactsAndExportsRouter(
         return;
       }
 
-      const file = storage.read(name, version);
+      const file = await storage.readAsync(name, version);
       if (!file) {
         // Spaces act as first-class installable packages
         const resolvedSpace = resolveInstallableSpace(database, name, req.user?.id, req.user?.role === "admin");
@@ -240,7 +282,7 @@ export function createReleaseArtifactsAndExportsRouter(
       }
 
       const release = database.getLibraryRelease(name, version);
-      const contentHash = release?.content_hash || storage.getContentHash(name, version);
+      const contentHash = release?.content_hash || (await storage.getContentHashAsync(name, version));
       const canManage = Boolean(req.user && database.canUserManagePackage(name, req.user.id));
 
       const pkgRecord = database.getPackage(name);
@@ -434,7 +476,7 @@ export function createReleaseArtifactsAndExportsRouter(
       }
 
       let extractedDir = storage.getExtractedPath(name, version);
-      if (!fs.existsSync(extractedDir) && storage.exists(name, version)) {
+      if (!fs.existsSync(extractedDir) && (await storage.existsAsync(name, version))) {
         try {
           extractedDir = await storage.extractLibrary(name, version);
         } catch {
@@ -784,10 +826,12 @@ export function createReleaseArtifactsAndExportsRouter(
         return;
       }
 
-      // Record download event for analytics
-      database.recordPackageDownload(name, version);
+      // Record download event for analytics (deduplicated per IP/package/version within 1h)
+      if (shouldRecordPackageDownload(req, name, version)) {
+        database.recordPackageDownload(name, version);
+      }
 
-      const contentHash = release?.content_hash || storage.getContentHash(name, version);
+      const contentHash = release?.content_hash || (await storage.getContentHashAsync(name, version));
       if (contentHash) {
         res.setHeader("ETag", `"${contentHash}"`);
         res.setHeader("X-Content-SHA256", contentHash);
@@ -1036,7 +1080,7 @@ export function createReleaseArtifactsAndExportsRouter(
 
       // Check cache if standard variant
       if (!variant) {
-        const cached = storage.readCachedAasx(name, version);
+        const cached = await storage.readCachedAasxAsync(name, version);
         if (cached) {
           res.setHeader("Content-Type", "application/asset-administration-shell-package+json");
           res.setHeader("Content-Disposition", `attachment; filename="${name}-${version}.aasx"`);
@@ -1062,8 +1106,8 @@ export function createReleaseArtifactsAndExportsRouter(
         const aasxU8 = OpcAasxPackager.buildAasx({ aasJson, files });
         const nodeBuf = Buffer.from(aasxU8);
 
-        if (!variant && (storage.exists(name, version) || Boolean(database.getPackage(name)))) {
-          storage.storeCachedAasx(name, version, nodeBuf);
+        if (!variant && ((await storage.existsAsync(name, version)) || Boolean(database.getPackage(name)))) {
+          await storage.storeCachedAasxAsync(name, version, nodeBuf);
         }
 
         res.setHeader("Content-Type", "application/asset-administration-shell-package");

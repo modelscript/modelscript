@@ -5,9 +5,9 @@ description: "Combined discrete-event network & continuous ODE simulation"
 
 # SLAM II (`.slam`)
 
-**Package:** `@modelscript/slam` · **Maturity:** `Alpha` · **Extensions:** `.slam`
+**Package:** `@modelscript/slam` · **Maturity:** `Pre-Alpha` · **Extensions:** `.slam`
 
-ModelScript Alpha-tier language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
+ModelScript Pre-Alpha language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
 
 ## Features
 

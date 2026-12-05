@@ -21,7 +21,7 @@ import {
   type RlvrGateResult,
   runLanguageRlvrAntiHackSuite,
   Xoshiro256ss,
-} from "@modelscript/runtime";
+} from "@modelscript/ml";
 import { lowerAmplToDae } from "../dae/index.js";
 import { instantiateAmpl } from "../instantiator/index.js";
 import { lintAmpl } from "../lints/index.js";

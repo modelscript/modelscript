@@ -62,6 +62,18 @@ export const authRateLimiter = rateLimit({
   message: { error: "Too many authentication attempts, please try again later." },
 });
 
+function userOrIpKeyGenerator(req: {
+  user?: { userId?: number | string | undefined; id?: number | string | undefined } | undefined;
+  ip?: string | undefined;
+  socket?: { remoteAddress?: string | undefined } | undefined;
+}): string {
+  const uid = req.user?.userId ?? req.user?.id;
+  if (uid !== undefined && uid !== null && String(uid).length > 0) {
+    return `user:${String(uid)}`;
+  }
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
 /**
  * Compute-intensive simulation rate limiter to prevent cluster queue flooding.
  */
@@ -71,16 +83,7 @@ export const simulateRateLimiter = rateLimit({
   store: trackRateLimitStore("rl:sim:"),
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => {
-    const user = (
-      req as { user?: { userId?: number | string | undefined; id?: number | string | undefined } | undefined }
-    ).user;
-    const uid = user?.userId ?? user?.id;
-    if (uid !== undefined && uid !== null && String(uid).length > 0) {
-      return `user:${String(uid)}`;
-    }
-    return req.ip || req.socket?.remoteAddress || "unknown";
-  },
+  keyGenerator: userOrIpKeyGenerator,
   validate: { keyGeneratorIpFallback: false },
   skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
   message: { error: "Simulation dispatch rate limit exceeded. Please wait before submitting more jobs." },
@@ -136,4 +139,49 @@ export const waitlistRateLimiter = rateLimit({
   legacyHeaders: false,
   skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
   message: { error: "Too many requests. Please try again in a few minutes." },
+});
+
+/**
+ * Social write rate limiter for post creation, edits, deletions, follows, and abuse reports.
+ */
+export const socialWriteLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: Number(process.env["SOCIAL_WRITE_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 60),
+  store: trackRateLimitStore("rl:social-write:"),
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKeyGenerator,
+  validate: { keyGeneratorIpFallback: false },
+  skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
+  message: { error: "Social write rate limit exceeded. Please try again later." },
+});
+
+/**
+ * Social engagement rate limiter for likes, bookmarks, reposts, poll votes, and relationship toggles.
+ */
+export const socialEngageLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: Number(process.env["SOCIAL_ENGAGE_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 200),
+  store: trackRateLimitStore("rl:social-engage:"),
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKeyGenerator,
+  validate: { keyGeneratorIpFallback: false },
+  skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
+  message: { error: "Social engagement rate limit exceeded. Please try again later." },
+});
+
+/**
+ * Rate limiter for expensive read/query/render endpoints (GraphQL, SPARQL, OG image generation).
+ */
+export const expensiveReadLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: Number(process.env["EXPENSIVE_READ_RATE_LIMIT_MAX"]) || (process.env["NODE_ENV"] === "test" ? 100000 : 120),
+  store: trackRateLimitStore("rl:expensive-read:"),
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: userOrIpKeyGenerator,
+  validate: { keyGeneratorIpFallback: false },
+  skip: (req) => process.env["NODE_ENV"] === "test" && req.headers["x-test-bypass-rate-limit"] === "true",
+  message: { error: "Rate limit exceeded. Please try again shortly." },
 });

@@ -2885,15 +2885,15 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/dsl`            | `packages/dsl`            | Grammar combinators, Ahead-of-Time WASM GLR parser compiler (`buildParser`), TGG/DPO engine, Critical Pair Analysis, E-graphs                                                                                                                                                                                               |
 | `@modelscript/runtime`        | `packages/runtime`        | Linear-memory `DAEBuilder`, `ArenaDAEPrinter`, Salsa `QueryEngine`, `WorkspaceIndex`, BLT/Pantelides solver, Sparse Arnoldi eigensolver, 22 Formal Theory Oracles                                                                                                                                                           |
 | `@modelscript/solve`          | `packages/solve`          | Unified SciML-inspired solver, reachability, and formal verification foundation — outward-rounded intervals, typed problems/algorithms, verification certificates, WASM scratch pool                                                                                                                                        |
+| `@modelscript/formal`         | `packages/formal`         | Standalone formal verification engines — abstract interpretation, CHC/Spacer, DPLL(T)/NLSAT, Craig interpolation, GR(1)/CEGIS synthesis, causal SCM, and DAE reachability                                                                                                                                                   |
+| `@modelscript/ontology`       | `packages/ontology`       | WASM-backed OWL 2 RL/EL/QL/DL tableau & saturation reasoner, SHACL validator, SWRL engine, BFO/IOF semantic projector, SPARQL BGP engine, and paged B-tree store                                                                                                                                                            |
 | `@modelscript/wasm-core`      | `packages/wasm-core`      | Shared zero-GC AssemblyScript linear-memory, dense linear algebra, SIMD, RNG, and hash primitives for ModelScript WASM kernels                                                                                                                                                                                              |
 | `@modelscript/simulate`       | `packages/simulate`       | Numerical integrators (SUNDIALS CVODE WASM / IDA C, Radau IIA, Rodas4P/5P, TR-BDF2, Tsit5, Verner, IMEX, QSS, DDE, SDE, PDE-MoL, Dommel EMT), Tet4/Tet10 FEA, WebGPU LBM & contingency, PALC                                                                                                                                |
 | `@modelscript/native`         | `packages/native`         | Platform-native `wasm2c` CPU kernels, Dawn WebGPU runtime, and CUDA/HIP hardware FP64 acceleration backend                                                                                                                                                                                                                  |
 | `@modelscript/cad`            | `packages/cad`            | OpenCascade (OCCT) B-Rep kernel, CSG evaluator, STEP AP214/AP242 serializer, swept-volume clearance, GD&T stack-up, 3D formal verification overlays, Gerber ECAD & PCB router/DRC                                                                                                                                           |
 | `@modelscript/cad-viewer`     | `packages/cad-viewer`     | Reusable 3D CAD, CAE, FEA/CFD, WebXR, and Zonotope viewport components                                                                                                                                                                                                                                                      |
 | `@modelscript/eda`            | `packages/eda`            | Unified Digital EDA IR, 2D Schematic & FSM diagram builders, 4-state VCD/STL waveform monitor, and IC3 formal verification (Verilog/VHDL/EDIF)                                                                                                                                                                              |
-| `@modelscript/pdk-sky130`     | `packages/pdk-sky130`     | Thin streamable manifest & cell mapping package for the open-source SkyWater SKY130A PDK                                                                                                                                                                                                                                    |
-| `@modelscript/pdk-gf180mcu`   | `packages/pdk-gf180mcu`   | Thin streamable manifest & cell mapping package for the open-source GlobalFoundries GF180MCU D PDK                                                                                                                                                                                                                          |
-| `@modelscript/pdk-ihp-sg13g2` | `packages/pdk-ihp-sg13g2` | Thin streamable manifest & cell mapping package for the open-source IHP SG13G2 BiCMOS 130nm PDK                                                                                                                                                                                                                             |
+| `@modelscript/pdk`            | `packages/pdk`            | Thin streamable manifest & cell mapping package (`sky130`, `gf180mcu`, `ihp-sg13g2`) for open-source PDKs                                                                                                                                                                                                                   |
 | `@modelscript/diagram`        | `packages/diagram`        | Polyglot schematic layout engine, orthogonal Manhattan router, TCC / R-X / P-Q / Water Diff specialized builders, SVG/Canvas renderer                                                                                                                                                                                       |
 | `@modelscript/canvas`         | `packages/canvas`         | Polyglot Infinite Spatial Canvas — zoomable multiplayer whiteboard for all 173 languages with live Digital Thread & FMI/SSP wiring                                                                                                                                                                        |
 | `@modelscript/rotunda`        | `packages/rotunda`        | WebXR Engineering Rotunda, 3D spatial diagram editor, drafting podium, and component showcase                                                                                                                                                                                                                               |
@@ -2902,11 +2902,11 @@ Twenty-two specialized **Domain Theory Oracles**—spanning OWL2 Description Log
 | `@modelscript/lsp`            | `packages/lsp`            | Multi-language LSP server across all 173 documented languages, semantic tokens, hover, go-to-definition, code actions, background worker pool                                                                                                                                                             |
 | `@modelscript/mcp`            | `packages/mcp`            | Unified Model Context Protocol server exposing 191 core and domain-specific ModelScript compilation, simulation, verification, grid/water/telecom, and KG tools                                                                                                                                            |
 | `@modelscript/rlvr-core`      | `packages/rlvr-core`      | Verifiable RLVR environment runtime, multi-gate engineering rubrics, and procedural starter workspaces                                                                                                                                                                                                                      |
-| `modelscript-rlvr`            | `packages/rlvr-py`        | Python-first RLVR SDK (HTTP/UDS client, GRPO `RolloutPool`, and Gymnasium/verifiers adapters)                                                                                                                                                                                                                               |
+| `modelscript-rlvr`            | `python/rlvr-py`        | Python-first RLVR SDK (HTTP/UDS client, GRPO `RolloutPool`, and Gymnasium/verifiers adapters)                                                                                                                                                                                                                               |
 | `@modelscript/webgpu-slm`     | `packages/webgpu-slm`     | AssemblyScript WASM & WebGPU Small Language Model trainer, GGUF/Ollama exporter, and wllama runner                                                                                                                                                                                                                          |
-| `modelscript-trainer`         | `packages/ml-trainer`     | Tier 2 GPU training kernels (PyTorch + Triton) for Dynamic-$m$ Relational Zonotope Small LLMs                                                                                                                                                                                                                               |
+| `modelscript-trainer`         | `python/ml-trainer`     | Tier 2 GPU training kernels (PyTorch + Triton) for Dynamic-$m$ Relational Zonotope Small LLMs                                                                                                                                                                                                                               |
 | `@modelscript/sdk`            | `packages/sdk`            | TypeScript and AssemblyScript SDK for authoring user-defined ModelScript capabilities, visual artifacts, and WASM kernels                                                                                                                                                                                                   |
-| `modelscript-sysml`           | `packages/python-sdk`     | Python SDK and OMG SysML v2 Systems Modeling REST API (ptc/2024-02-03) stdlib client                                                                                                                                                                                                                                        |
+| `modelscript-sysml`           | `python/python-sdk`     | Python SDK and OMG SysML v2 Systems Modeling REST API (ptc/2024-02-03) stdlib client                                                                                                                                                                                                                                        |
 | `@modelscript/editor`         | `packages/editor`         | Host-agnostic visual modeling & code editor core, LSP transport abstraction, and host context adapter for web, embed, and single-language editor environments                                                                                                                                                               |
 | `@modelscript/ide-client`     | `packages/ide`            | Reusable WebAssembly IDE client components, Monaco/CodeMirror language bindings, and dockable engineering viewports with 3D verification overlays                                                                                                                                                                           |
 | `@modelscript/ide-packager`   | `packages/ide-packager`   | VS Code extension packager, workspace language discovery, manifest generator, and esbuild bundler                                                                                                                                                                                                                           |
@@ -2954,7 +2954,7 @@ To maintain modularity and avoid circular dependencies, the codebase is structur
 
 ### Layer 1: Core Engine & Languages
 
-- **Directories:** `languages/*` (173 documented domain formats across `Beta` [0], `Alpha` [19], and `Pre-Alpha` [154] tiers) and `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk-sky130,pdk-gf180mcu,pdk-ihp-sg13g2,diagram,exchange,lsp,mcp,rlvr-core,rlvr-py,webgpu-slm,ml-trainer,sdk}`.
+- **Directories:** `languages/*` (173 documented domain formats across `Beta` [0], `Alpha` [19], and `Pre-Alpha` [154] tiers), `packages/{dsl,runtime,solve,simulate,native,cad,eda,pdk,diagram,exchange,lsp,mcp,rlvr-core,webgpu-slm,sdk}`, and `python/{ml-trainer,rlvr-py,python-sdk}`.
 - **Rule:** Pure computation, formal theory, parsers, PDK manifests, RLVR rubrics, ML kernels, and solvers. Zero UI dependencies, zero database dependencies, and zero Express/HTTP servers.
 - **Independence:** Can be compiled and embedded in any JavaScript, Node.js, Python, WebAssembly, or native runtime.
 
@@ -7205,7 +7205,7 @@ msx ci verify-dossier <dossier.json> [--public-key <pem>] [--print-html <out.htm
 | `aerospace`  | Aerospace, Autonomy & Digital Thread | `simulink`, `opendrive`, `openscenario`, `step`, `qif` | `DO-178C`, `IEEE-2846-RSS`, `ISO-23952-QIF`                   | `true`  |
 | `medical`    | Medical Devices, Radiotherapy & QSP  | `dicom-rt`, `three-mf`, `sbml`                         | `FDA-21-CFR-Part-11`, `QUANTEC`                               | `true`  |
 
-**Air-Gap Bundle Preset (`--preset stdlib-core` for `msx ci airgap-bundle`)**: packages `packages/pdk-sky130/assets`, `packages/pdk-gf180mcu/assets`, `packages/pdk-ihp-sg13g2/assets`, `languages/sysml2`, and `languages/modelica` into `<out>/bundle-manifest.json`.
+**Air-Gap Bundle Preset (`--preset stdlib-core` for `msx ci airgap-bundle`)**: packages `packages/pdk/assets`, `languages/sysml2`, and `languages/modelica` into `<out>/bundle-manifest.json`.
 
 **Exit Codes**:
 
@@ -8815,6 +8815,8 @@ Options:
   - `--vendor-first, --prefer-vendor <boolean>`: Prefer locally vendored dependencies before making remote registry network requests (default: false)
   - `--vendor-dir <string>`: Path to the local vendor directory (defaults to ./vendor) (default: "vendor")
   - `--allow-yanked <boolean>`: Allow installation of yanked (tombstoned) package releases (default: false)
+  - `--require-signature <boolean>`: Require cryptographic Ed25519 signature verification (X-Package-Signature) for installed packages (default: false)
+  - `--allow-key-rotation <boolean>`: Allow signing key rotation when a package's public key fingerprint differs from modelscript.lock (default: false)
 
 ---
 
@@ -9781,13 +9783,13 @@ ModelScript is not a single-language compiler—it is a **polyglot systems engin
 
 ## Language Maturity Tiers
 
-Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **19 Alpha**, **154 Pre-Alpha** across **174 total workspace packages**):
+Every language package under `languages/<slug>/` declares an explicit maturity tier in `package.json#modelscript.tier`, continuously audited in CI by `scripts/lint/lint-package-manifests.ts` and `scripts/lint/audit-language-maturity.ts` (**0 Beta**, **19 Alpha**, **154 Pre-Alpha** across **173 documented formats**):
 
 | Tier          |    Badge    | Criteria & Guarantees                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | :------------ | :---------: | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Beta**      |   `Beta`    | Production-ready (**0 visible documented formats**) requiring external conformance certification (`modelscript.betaCertified: true`), $\ge 100$ test files, $\ge 500$ test cases, Ahead-of-Time WASM GLR parser, static domain linter, and `DAEBuilder` / solver lowering.                                                                                                                                                                                                                                                                                                           |
 | **Alpha**     |   `Alpha`   | Domain-complete (**19 documented formats**: Modelica, SysML v2, KiCad, OWL 2, Verilog, PSS/E, PSCAD, C, Fortran, AMPL, OLGA, OpenSCAD, GDSII, URDF, STEP, SPICE, USD, QIF, and ReqIF) with native WASM GLR parser, static domain linter, `DAEBuilder` / domain solver lowering, cross-language projections, $\ge 10\text{k}$ LOC implementation depth (or curated priority coverage), and $\ge 8$–$10$ unit and integration test suites (`audit-language-maturity.ts`).                                                                                                              |
-| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**154 documented formats**, including Simulink, VHDL, SSP, ModelScript, OpenDSS, DIgSILENT PowerFactory, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, RELAP5, EPANET, SWMM, Cantera, ADAMS, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha promotion. |
+| **Pre-Alpha** | `Pre-Alpha` | Early-access tier (**154 documented formats**, including Simulink, VHDL, SSP, OpenDSS, DIgSILENT PowerFactory, MATPOWER, CYME, GridLAB-D, PowerWorld, PyPSA, RTDS, PLS-CADD, IEEE C37.118, IEC 60870-5-104, IEEE 1815 DNP3, OCPP, OpenADR, Optical/DWDM, 5G/6G RAN, RELAP5, EPANET, SWMM, Cantera, ADAMS, HEC-RAS, MODFLOW 6, LandGEM, GTFS, AUTOSAR, PLCopen, AutomationML, NIST OSCAL, CFD, FEA, and the Radiology / Oncology / Surgical CAS suite) providing native parsing, dataset conversion, Modelica export, and structural linting prior to Alpha promotion. |
 
 ---
 
@@ -13376,7 +13378,7 @@ CANONICAL URL: https://modelscript.org/languages/twentysim
 
 # 20-sim (`.emx`, `.emxz`, `.sid`)
 
-ModelScript provides **Alpha**-tier native support for Controllab **20-sim** multi-domain Bond Graph and SIDOPS / SIDOPS+ simulation models via `@modelscript/twentysim`.
+ModelScript provides **Pre-Alpha**-tier native support for Controllab **20-sim** multi-domain Bond Graph and SIDOPS / SIDOPS+ simulation models via `@modelscript/twentysim`.
 
 ## Capabilities
 
@@ -24196,9 +24198,9 @@ CANONICAL URL: https://modelscript.org/languages/acsl
 
 # ACSL (`.csl`)
 
-**Package:** `@modelscript/acsl` · **Maturity:** `Alpha` · **Extensions:** `.csl`
+**Package:** `@modelscript/acsl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.csl`
 
-ModelScript Alpha-tier language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
+ModelScript Pre-Alpha language package for **ACSL** (Advanced Continuous Simulation Language, 1975).
 
 ## Features
 
@@ -24259,9 +24261,9 @@ CANONICAL URL: https://modelscript.org/languages/csmp
 
 # CSMP / CSSL-67 (`.csmp`)
 
-**Package:** `@modelscript/csmp` · **Maturity:** `Alpha` · **Extensions:** `.csmp`
+**Package:** `@modelscript/csmp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.csmp`
 
-ModelScript Alpha-tier language package for **CSMP/360 & CSSL-67** (IBM Continuous System Modeling Program, 1967).
+ModelScript Pre-Alpha language package for **CSMP/360 & CSSL-67** (IBM Continuous System Modeling Program, 1967).
 
 ## Features
 
@@ -24323,9 +24325,9 @@ CANONICAL URL: https://modelscript.org/languages/dynamo
 
 # DYNAMO (`.dyn`)
 
-**Package:** `@modelscript/dynamo` · **Maturity:** `Alpha` · **Extensions:** `.dyn`
+**Package:** `@modelscript/dynamo` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dyn`
 
-ModelScript Alpha-tier language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).
+ModelScript Pre-Alpha language package for **DYNAMO** (MIT System Dynamics Language, 1959–1960s).
 
 ## Features
 
@@ -24379,9 +24381,9 @@ CANONICAL URL: https://modelscript.org/languages/esl
 
 # ESL (`.esl`)
 
-**Package:** `@modelscript/esl` · **Maturity:** `Alpha` · **Extensions:** `.esl`
+**Package:** `@modelscript/esl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.esl`
 
-ModelScript Alpha-tier language package for **ESL** (European Space Agency Simulation Language, 1980s).
+ModelScript Pre-Alpha language package for **ESL** (European Space Agency Simulation Language, 1980s).
 
 ## Features
 
@@ -24435,9 +24437,9 @@ CANONICAL URL: https://modelscript.org/languages/gpss
 
 # GPSS (`.gps`)
 
-**Package:** `@modelscript/gpss` · **Maturity:** `Alpha` · **Extensions:** `.gps`
+**Package:** `@modelscript/gpss` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gps`
 
-ModelScript Alpha-tier language package for **GPSS** (General Purpose Simulation System, 1961).
+ModelScript Pre-Alpha language package for **GPSS** (General Purpose Simulation System, 1961).
 
 ## Features
 
@@ -24501,9 +24503,9 @@ CANONICAL URL: https://modelscript.org/languages/simscript
 
 # SIMSCRIPT II.5 (`.sim`)
 
-**Package:** `@modelscript/simscript` · **Maturity:** `Alpha` · **Extensions:** `.sim`
+**Package:** `@modelscript/simscript` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sim`
 
-ModelScript Alpha-tier language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
+ModelScript Pre-Alpha language package for **SIMSCRIPT II.5** (RAND Discrete-Event Simulation Language, 1962–1968).
 
 ## Features
 
@@ -24563,9 +24565,9 @@ CANONICAL URL: https://modelscript.org/languages/slam
 
 # SLAM II (`.slam`)
 
-**Package:** `@modelscript/slam` · **Maturity:** `Alpha` · **Extensions:** `.slam`
+**Package:** `@modelscript/slam` · **Maturity:** `Pre-Alpha` · **Extensions:** `.slam`
 
-ModelScript Alpha-tier language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
+ModelScript Pre-Alpha language package for **SLAM II** (Simulation Language for Alternative Modeling, 1979).
 
 ## Features
 
@@ -24626,9 +24628,9 @@ CANONICAL URL: https://modelscript.org/languages/vhdl
 
 # VHDL (IEEE 1076) (`.vhd`)
 
-**Package:** `@modelscript/vhdl` · **Maturity:** `Alpha` · **Extensions:** `.vhd`
+**Package:** `@modelscript/vhdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.vhd`
 
-VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Alpha** tier).
+VHDL (IEEE Std 1076-1987 / 1076-1993 — VHSIC Hardware Description Language) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 
@@ -24762,13 +24764,13 @@ CANONICAL URL: https://modelscript.org/languages/lustre
 
 # Lustre (`.lus`)
 
-**Package:** `@modelscript/lustre` · **Maturity:** `Alpha` · **Extensions:** `.lus`
+**Package:** `@modelscript/lustre` · **Maturity:** `Pre-Alpha` · **Extensions:** `.lus`
 
 Lustre (Synchronous Dataflow Language, Caspi, Pilaud, Halbwachs & Plaice, 1984) compiler, clock calculus analyzer, clocked DAE lowering, cycle-accurate synchronous stepper, Modelica 3.3+ synchronous clock projection, cleanroom temporal operator standard library, and LSP support for ModelScript.
 
 ## Maturity Tier
 
-**Alpha** (`modelscript.tier = "alpha"`, `fileExtensions: [".lus", ".ec"]`).
+**Pre-Alpha** (`modelscript.tier = "pre-alpha"`, `fileExtensions: [".lus", ".ec"]`).
 
 ## Features
 
@@ -24842,9 +24844,9 @@ CANONICAL URL: https://modelscript.org/languages/esterel
 
 # Esterel (`.strl`)
 
-**Package:** `@modelscript/esterel` · **Maturity:** `Alpha` · **Extensions:** `.strl`
+**Package:** `@modelscript/esterel` · **Maturity:** `Pre-Alpha` · **Extensions:** `.strl`
 
-ModelScript **Alpha**-tier implementation of **Esterel** (Gérard Berry, 1984) — the synchronous imperative reactive language for deterministic real-time control systems.
+ModelScript **Pre-Alpha**-tier implementation of **Esterel** (Gérard Berry, 1984) — the synchronous imperative reactive language for deterministic real-time control systems.
 
 ## Features
 
@@ -24939,9 +24941,9 @@ CANONICAL URL: https://modelscript.org/languages/sdl
 
 # SDL-88 (`.sdl`)
 
-**Package:** `@modelscript/sdl` · **Maturity:** `Alpha` · **Extensions:** `.sdl`
+**Package:** `@modelscript/sdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sdl`
 
-**Maturity:** Alpha · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)
+**Maturity:** Pre-Alpha · **Extensions:** `.sdl`, `.pr`, `.sdl88` · **Standard:** ITU-T Z.100 (SDL-88, 1976–1988)
 
 Native **SDL-88 (Specification and Description Language — ITU-T Recommendation Z.100)** compiler, Extended Finite State Machine (EFSM) communicating discrete-event simulator, static reachability/deadlock verifier, direct `DAEBuilder` lowering, and Modelica state-machine projection package for ModelScript.
 
@@ -25008,13 +25010,13 @@ CANONICAL URL: https://modelscript.org/languages/edif
 
 # EDIF 2.0.0 (`.edf`)
 
-**Package:** `@modelscript/edif` · **Maturity:** `Alpha` · **Extensions:** `.edf`
+**Package:** `@modelscript/edif` · **Maturity:** `Pre-Alpha` · **Extensions:** `.edf`
 
 **EDIF 2.0.0 (Electronic Design Interchange Format, EIA-548 / IEC 61690-1, 1983)** compiler, linter, hierarchical netlist flattener, DC/logic solver, DAE lowering engine, and LSP support for ModelScript.
 
 ## Maturity Tier
 
-**Alpha** (`modelscript.tier = "alpha"`).
+**Pre-Alpha** (`modelscript.tier = "pre-alpha"`).
 
 ## Capabilities
 
@@ -25171,9 +25173,9 @@ CANONICAL URL: https://modelscript.org/languages/cif
 
 # CIF 2.0 (`.cif`)
 
-**Package:** `@modelscript/cif` · **Maturity:** `Alpha` · **Extensions:** `.cif`
+**Package:** `@modelscript/cif` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cif`
 
-Caltech Intermediate Form 2.0 (CIF, 1979) IC Mask Layout language package for ModelScript (**Alpha** tier).
+Caltech Intermediate Form 2.0 (CIF, 1979) IC Mask Layout language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 
@@ -25247,7 +25249,7 @@ CANONICAL URL: https://modelscript.org/languages/gerber
 
 # Gerber RS-274-D/X (`.gbr`)
 
-**Package:** `@modelscript/gerber` · **Maturity:** `Alpha` · **Extensions:** `.gbr`
+**Package:** `@modelscript/gerber` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gbr`
 
 Gerber **RS-274-D** & **RS-274X** (Extended Gerber) PCB photoplotter language support for ModelScript (1960s–1970s legacy and modern extended Gerber X2).
 
@@ -25312,9 +25314,9 @@ CANONICAL URL: https://modelscript.org/languages/mcnp
 
 # MCNP (`.mcnp`)
 
-**Package:** `@modelscript/mcnp` · **Maturity:** `Alpha` · **Extensions:** `.mcnp`
+**Package:** `@modelscript/mcnp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mcnp`
 
-ModelScript **Alpha**-tier language frontend, CSG geometry engine, cleanroom Monte Carlo neutron transport solver, DAE lowering pipeline, and LSP services for **MCNP** (Los Alamos Monte Carlo N-Particle Transport Deck).
+ModelScript **Pre-Alpha**-tier language frontend, CSG geometry engine, cleanroom Monte Carlo neutron transport solver, DAE lowering pipeline, and LSP services for **MCNP** (Los Alamos Monte Carlo N-Particle Transport Deck).
 
 ## Features
 
@@ -25383,7 +25385,7 @@ CANONICAL URL: https://modelscript.org/languages/melcor
 
 # MELCOR (`.mel`)
 
-**Package:** `@modelscript/melcor` · **Maturity:** `Alpha` · **Extensions:** `.mel`
+**Package:** `@modelscript/melcor` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mel`
 
 **MELCOR** (Sandia National Laboratories Nuclear Severe Accident Analysis Deck, 1982) language frontend, WebAssembly GLR parser, static linter, linear-memory DAE lowering, severe-accident thermal-hydraulic/core-heatup/oxidation solver, cleanroom standard library, and Modelica/RELAP5 projections for ModelScript.
 
@@ -25480,9 +25482,9 @@ CANONICAL URL: https://modelscript.org/languages/scale
 
 # SCALE / KENO / ORIGEN (`.scale`)
 
-**Package:** `@modelscript/scale` · **Maturity:** `Alpha` · **Extensions:** `.scale`
+**Package:** `@modelscript/scale` · **Maturity:** `Pre-Alpha` · **Extensions:** `.scale`
 
-ModelScript **Alpha**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).
+ModelScript **Pre-Alpha**-tier language implementation for **ORNL SCALE / KENO V.a–VI / ORIGEN** nuclear criticality safety and isotope depletion decks (1960s–1980s heritage).
 
 ## Capabilities
 
@@ -25556,9 +25558,9 @@ CANONICAL URL: https://modelscript.org/languages/sinda
 
 # SINDA / FLUINT (`.sin`)
 
-**Package:** `@modelscript/sinda` · **Maturity:** `Alpha` · **Extensions:** `.sin`
+**Package:** `@modelscript/sinda` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sin`
 
-ModelScript **Alpha** language support for **SINDA / SINDA-FLUINT** (NASA Systems Improved Numerical Differencing Analyzer — Lumped-Parameter Thermal Network Analyzer).
+ModelScript **Pre-Alpha** language support for **SINDA / SINDA-FLUINT** (NASA Systems Improved Numerical Differencing Analyzer — Lumped-Parameter Thermal Network Analyzer).
 
 ## Features
 
@@ -25624,9 +25626,9 @@ CANONICAL URL: https://modelscript.org/languages/trasys
 
 # TRASYS (`.tra`)
 
-**Package:** `@modelscript/trasys` · **Maturity:** `Alpha` · **Extensions:** `.tra`
+**Package:** `@modelscript/trasys` · **Maturity:** `Pre-Alpha` · **Extensions:** `.tra`
 
-Cleanroom **TRASYS** (NASA Thermal Radiation Analyzer System) language package for ModelScript (**Alpha** tier).
+Cleanroom **TRASYS** (NASA Thermal Radiation Analyzer System) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -25699,9 +25701,9 @@ CANONICAL URL: https://modelscript.org/languages/nec2
 
 # NEC-2 (`.nec`)
 
-**Package:** `@modelscript/nec2` · **Maturity:** `Alpha` · **Extensions:** `.nec`
+**Package:** `@modelscript/nec2` · **Maturity:** `Pre-Alpha` · **Extensions:** `.nec`
 
-LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Alpha** tier).
+LLNL **NEC-2** (Numerical Electromagnetics Code, 1977–1981) Wire Antenna Deck language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 
@@ -25766,9 +25768,9 @@ CANONICAL URL: https://modelscript.org/languages/datcom
 
 # USAF Digital DATCOM (`.dcm`)
 
-**Package:** `@modelscript/datcom` · **Maturity:** `Alpha` · **Extensions:** `.dcm`
+**Package:** `@modelscript/datcom` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dcm`
 
-USAF Stability and Control Digital DATCOM (1970s) language package for ModelScript (**Alpha** tier).
+USAF Stability and Control Digital DATCOM (1970s) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -25835,7 +25837,7 @@ CANONICAL URL: https://modelscript.org/languages/cea
 
 # NASA CEA (`.cea`)
 
-**Package:** `@modelscript/cea` · **Maturity:** `Alpha` · **Extensions:** `.cea`
+**Package:** `@modelscript/cea` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cea`
 
 NASA **CEA** (_Chemical Equilibrium with Applications_, Gordon & McBride / NASA RP-1311) language frontend, WebAssembly GLR parser, Gibbs free-energy minimization solver, 1D isentropic rocket nozzle & CJ detonation analyzer, linear-memory DAE lowering, cleanroom NASA-7/NASA-9 standard library, and polyglot projections for ModelScript.
 
@@ -25918,9 +25920,9 @@ CANONICAL URL: https://modelscript.org/languages/gams
 
 # GAMS (`.gms`)
 
-**Package:** `@modelscript/gams` · **Maturity:** `Alpha` · **Extensions:** `.gms`
+**Package:** `@modelscript/gams` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gms`
 
-General Algebraic Modeling System (**GAMS**, 1978–1987) language package for ModelScript (**Alpha** tier).
+General Algebraic Modeling System (**GAMS**, 1978–1987) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 
@@ -26028,9 +26030,9 @@ CANONICAL URL: https://modelscript.org/languages/mps
 
 # IBM MPS (`.mps`)
 
-**Package:** `@modelscript/mps` · **Maturity:** `Alpha` · **Extensions:** `.mps`
+**Package:** `@modelscript/mps` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mps`
 
-IBM **MPS (Mathematical Programming System)** language package for ModelScript (**Alpha** tier).
+IBM **MPS (Mathematical Programming System)** language package for ModelScript (**Pre-Alpha** tier).
 
 Supports classic 80-column fixed-format punch-card MPS (1960s–1970s IBM MPSX/370) and modern Free MPS for Linear Programming (LP), Mixed-Integer Linear Programming (MILP), and Quadratic Programming (QP / MIQP).
 
@@ -26136,7 +26138,7 @@ CANONICAL URL: https://modelscript.org/languages/cplex-lp
 
 # CPLEX LP / LINDO (`.lp`)
 
-**Package:** `@modelscript/cplex-lp` · **Maturity:** `Alpha` · **Extensions:** `.lp`
+**Package:** `@modelscript/cplex-lp` · **Maturity:** `Pre-Alpha` · **Extensions:** `.lp`
 
 CPLEX LP & LINDO algebraic optimization format language package for ModelScript (Beta tier).
 
@@ -26238,9 +26240,9 @@ CANONICAL URL: https://modelscript.org/languages/iges
 
 # IGES 5.3 (`.igs`)
 
-**Package:** `@modelscript/iges` · **Maturity:** `Alpha` · **Extensions:** `.igs`
+**Package:** `@modelscript/iges` · **Maturity:** `Pre-Alpha` · **Extensions:** `.igs`
 
-**IGES 5.3 (Initial Graphics Exchange Specification, ANSI Y14.26M / USPRO 1980–1996)** language package for ModelScript (**Alpha** tier).
+**IGES 5.3 (Initial Graphics Exchange Specification, ANSI Y14.26M / USPRO 1980–1996)** language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -26326,9 +26328,9 @@ CANONICAL URL: https://modelscript.org/languages/dxf
 
 # AutoCAD DXF (`.dxf`)
 
-**Package:** `@modelscript/dxf` · **Maturity:** `Alpha` · **Extensions:** `.dxf`
+**Package:** `@modelscript/dxf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dxf`
 
-**AutoCAD DXF (Drawing Exchange Format, 1982)** compiler, linter, CAD/geometry lowering engine, SVG/STEP projector, cleanroom standard library, and LSP integration for ModelScript (**Alpha** tier).
+**AutoCAD DXF (Drawing Exchange Format, 1982)** compiler, linter, CAD/geometry lowering engine, SVG/STEP projector, cleanroom standard library, and LSP integration for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -26409,9 +26411,9 @@ CANONICAL URL: https://modelscript.org/languages/gcode
 
 # G-code / RS-274 (`.gcode`)
 
-**Package:** `@modelscript/gcode` · **Maturity:** `Alpha` · **Extensions:** `.gcode`
+**Package:** `@modelscript/gcode` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gcode`
 
-RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript (**Alpha** tier).
+RS-274 / ISO 6983 G-code CNC Numerical Control language package for ModelScript (**Pre-Alpha** tier).
 
 ## Features
 
@@ -26472,9 +26474,9 @@ CANONICAL URL: https://modelscript.org/languages/apt
 
 # APT (ISO 4342) (`.apt`)
 
-**Package:** `@modelscript/apt` · **Maturity:** `Alpha` · **Extensions:** `.apt`
+**Package:** `@modelscript/apt` · **Maturity:** `Pre-Alpha` · **Extensions:** `.apt`
 
-ModelScript **Alpha** language package for **APT** (_Automatically Programmed Tools_, MIT Servomechanisms Laboratory 1957–1960s / ISO 4342 CNC part programming language).
+ModelScript **Pre-Alpha** language package for **APT** (_Automatically Programmed Tools_, MIT Servomechanisms Laboratory 1957–1960s / ISO 4342 CNC part programming language).
 
 ## Features
 
@@ -26546,9 +26548,9 @@ CANONICAL URL: https://modelscript.org/languages/lsdyna
 
 # LS-DYNA / DYNA3D (`.k`)
 
-**Package:** `@modelscript/lsdyna` · **Maturity:** `Alpha` · **Extensions:** `.k`
+**Package:** `@modelscript/lsdyna` · **Maturity:** `Pre-Alpha` · **Extensions:** `.k`
 
-LS-DYNA / DYNA3D (`.k`, `.key`, `.dyn`) Explicit Dynamics Keyword Deck language package for ModelScript (**Alpha** tier).
+LS-DYNA / DYNA3D (`.k`, `.key`, `.dyn`) Explicit Dynamics Keyword Deck language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -26630,7 +26632,7 @@ CANONICAL URL: https://modelscript.org/languages/apdl
 
 # ANSYS APDL (`.apdl`)
 
-**Package:** `@modelscript/apdl` · **Maturity:** `Alpha` · **Extensions:** `.apdl`
+**Package:** `@modelscript/apdl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.apdl`
 
 ANSYS APDL (ANSYS Parametric Design Language, 1970) frontend, parametric macro expander, direct-stiffness finite element solver, DAE lowering, cleanroom standard library, and LSP services for ModelScript.
 
@@ -26707,9 +26709,9 @@ CANONICAL URL: https://modelscript.org/languages/plot3d
 
 # NASA PLOT3D (`.xyz`)
 
-**Package:** `@modelscript/plot3d` · **Maturity:** `Alpha` · **Extensions:** `.xyz`
+**Package:** `@modelscript/plot3d` · **Maturity:** `Pre-Alpha` · **Extensions:** `.xyz`
 
-NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Alpha** tier).
+NASA Ames **PLOT3D** Multi-Block Structured CFD Grid & Solution Format (1982) language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -26772,9 +26774,9 @@ CANONICAL URL: https://modelscript.org/languages/trnsys
 
 # TRNSYS (`.dck`)
 
-**Package:** `@modelscript/trnsys` · **Maturity:** `Alpha` · **Extensions:** `.dck`
+**Package:** `@modelscript/trnsys` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dck`
 
-ModelScript **Alpha**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).
+ModelScript **Pre-Alpha**-tier language package for **TRNSYS** (Transient System Simulation Tool `.dck` Deck, 1975).
 
 ## Features
 
@@ -26836,7 +26838,7 @@ CANONICAL URL: https://modelscript.org/languages/doe2
 
 # DOE-2 BDL (`.bdl`)
 
-**Package:** `@modelscript/doe2` · **Maturity:** `Alpha` · **Extensions:** `.bdl`
+**Package:** `@modelscript/doe2` · **Maturity:** `Pre-Alpha` · **Extensions:** `.bdl`
 
 DOE-2.1E / DOE-2.2 Building Description Language (BDL — LBNL, 1979) compiler, thermal envelope DAE lowering, ASHRAE heat-balance load solver, cleanroom standard library, and polyglot projections for ModelScript.
 
@@ -26902,9 +26904,9 @@ CANONICAL URL: https://modelscript.org/languages/chemkin
 
 # CHEMKIN (`.ck`)
 
-**Package:** `@modelscript/chemkin` · **Maturity:** `Alpha` · **Extensions:** `.ck`
+**Package:** `@modelscript/chemkin` · **Maturity:** `Pre-Alpha` · **Extensions:** `.ck`
 
-ModelScript **Alpha**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).
+ModelScript **Pre-Alpha**-tier language package for **CHEMKIN** (Sandia National Laboratories Gas-Phase & Surface Chemical Kinetics Deck format, `.inp`, `.ck`, `.therm`).
 
 ## Capabilities
 
@@ -26974,7 +26976,7 @@ CANONICAL URL: https://modelscript.org/languages/molfile
 
 # MDL Molfile / SDF (`.mol`)
 
-**Package:** `@modelscript/molfile` · **Maturity:** `Alpha` · **Extensions:** `.mol`
+**Package:** `@modelscript/molfile` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mol`
 
 MDL Molfile (V2000 / V3000) & Structure-Data File (SDF) Chemical Structure Format (1979–1980s) for ModelScript.
 
@@ -27038,9 +27040,9 @@ CANONICAL URL: https://modelscript.org/languages/gaussian
 
 # Gaussian Input (`.gjf`)
 
-**Package:** `@modelscript/gaussian` · **Maturity:** `Alpha` · **Extensions:** `.gjf`
+**Package:** `@modelscript/gaussian` · **Maturity:** `Pre-Alpha` · **Extensions:** `.gjf`
 
-ModelScript **Alpha**-tier language package for **Gaussian Input** (`.gjf` / `.com`) and **Internal Z-Matrix** quantum chemistry specifications (1970–present).
+ModelScript **Pre-Alpha**-tier language package for **Gaussian Input** (`.gjf` / `.com`) and **Internal Z-Matrix** quantum chemistry specifications (1970–present).
 
 ## Capabilities
 
@@ -27108,9 +27110,9 @@ CANONICAL URL: https://modelscript.org/languages/ieee-cdf
 
 # IEEE CDF & BPA IPF (`.cdf`)
 
-**Package:** `@modelscript/ieee-cdf` · **Maturity:** `Alpha` · **Extensions:** `.cdf`
+**Package:** `@modelscript/ieee-cdf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cdf`
 
-Native ModelScript **Alpha** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.
+Native ModelScript **Pre-Alpha** language package for **IEEE Common Data Format (1973)** and **BPA IPF (Interactive Power Flow, 1970s)** power-flow network decks.
 
 ## Capabilities
 
@@ -27183,9 +27185,9 @@ CANONICAL URL: https://modelscript.org/languages/hec1
 
 # USACE HEC-1 (`.hc1`)
 
-**Package:** `@modelscript/hec1` · **Maturity:** `Alpha` · **Extensions:** `.hc1`
+**Package:** `@modelscript/hec1` · **Maturity:** `Pre-Alpha` · **Extensions:** `.hc1`
 
-USACE **HEC-1** (Flood Hydrograph Package, 1968) card-deck language implementation for ModelScript at **Alpha** tier.
+USACE **HEC-1** (Flood Hydrograph Package, 1968) card-deck language implementation for ModelScript at **Pre-Alpha** tier.
 
 ## Features
 
@@ -27254,9 +27256,9 @@ CANONICAL URL: https://modelscript.org/languages/hec2
 
 # USACE HEC-2 (`.hc2`)
 
-**Package:** `@modelscript/hec2` · **Maturity:** `Alpha` · **Extensions:** `.hc2`
+**Package:** `@modelscript/hec2` · **Maturity:** `Pre-Alpha` · **Extensions:** `.hc2`
 
-US Army Corps of Engineers **HEC-2** (_Water Surface Profiles_, Hydrologic Engineering Center, 1960s–1970s) open-channel hydraulics card-deck language package for ModelScript (**Alpha** tier).
+US Army Corps of Engineers **HEC-2** (_Water Surface Profiles_, Hydrologic Engineering Center, 1960s–1970s) open-channel hydraulics card-deck language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -27324,7 +27326,7 @@ CANONICAL URL: https://modelscript.org/languages/segy
 
 # SEG-Y (`.sgy`)
 
-**Package:** `@modelscript/segy` · **Maturity:** `Alpha` · **Extensions:** `.sgy`
+**Package:** `@modelscript/segy` · **Maturity:** `Pre-Alpha` · **Extensions:** `.sgy`
 
 SEG-Y Rev 0 / Rev 1 (Society of Exploration Geophysicists Seismic Data Format, 1975 / 2002) compiler, binary/textual codec, seismic signal processing solver, DAE lowering engine, cleanroom standard library, and LSP services for ModelScript.
 
@@ -27391,9 +27393,9 @@ CANONICAL URL: https://modelscript.org/languages/fits
 
 # FITS 4.0 (`.fits`)
 
-**Package:** `@modelscript/fits` · **Maturity:** `Alpha` · **Extensions:** `.fits`
+**Package:** `@modelscript/fits` · **Maturity:** `Pre-Alpha` · **Extensions:** `.fits`
 
-NASA/IAU **Flexible Image Transport System (FITS 4.0)** language package for ModelScript (**Alpha** tier).
+NASA/IAU **Flexible Image Transport System (FITS 4.0)** language package for ModelScript (**Pre-Alpha** tier).
 
 ## Capabilities
 
@@ -27468,9 +27470,9 @@ CANONICAL URL: https://modelscript.org/languages/netcdf
 
 # NetCDF Classic / CDL (`.cdl`)
 
-**Package:** `@modelscript/netcdf` · **Maturity:** `Alpha` · **Extensions:** `.cdl`
+**Package:** `@modelscript/netcdf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.cdl`
 
-**Maturity:** Alpha · **Extensions:** `.cdl`, `.nc`, `.cdf` · **Docs:** [modelscript.org/languages/netcdf](https://modelscript.org/languages/netcdf)
+**Maturity:** Pre-Alpha · **Extensions:** `.cdl`, `.nc`, `.cdf` · **Docs:** [modelscript.org/languages/netcdf](https://modelscript.org/languages/netcdf)
 
 Native **Unidata NetCDF Classic v1/v2 (CDF1 / CDF2) & CDL (Common Data form Language, 1988)** multidimensional array dataset compiler, binary codec, CF-1.x validator, field statistics & bilinear interpolation engine, direct `DAEBuilder` lowering, and interactive React + SVG 2D heatmap/contour viewer panel for ModelScript.
 
@@ -27572,9 +27574,9 @@ CANONICAL URL: https://modelscript.org/languages/nasa-cdf
 
 # NASA CDF (`.skt`)
 
-**Package:** `@modelscript/nasa-cdf` · **Maturity:** `Alpha` · **Extensions:** `.skt`
+**Package:** `@modelscript/nasa-cdf` · **Maturity:** `Pre-Alpha` · **Extensions:** `.skt`
 
-**Maturity:** Alpha · **Extensions:** `.skt`, `.cdf` · **Docs:** [modelscript.org/languages/nasa-cdf](https://modelscript.org/languages/nasa-cdf)
+**Maturity:** Pre-Alpha · **Extensions:** `.skt`, `.cdf` · **Docs:** [modelscript.org/languages/nasa-cdf](https://modelscript.org/languages/nasa-cdf)
 
 Native **NASA Common Data Format (CDF v2/v3 & Skeleton Table `.skt`, 1985)** space-physics telemetry parser, binary record codec, ISTP/SPDF metadata linter, `CDF_EPOCH`/`CDF_TIME_TT2000` time-conversion & vector-field solver, linear-memory `DAEBuilder` lowering, polyglot CSV/FITS/CCSDS projections, and interactive multi-channel SVG strip-chart React panel for ModelScript.
 
@@ -27734,9 +27736,9 @@ CANONICAL URL: https://modelscript.org/languages/grib
 
 # WMO GRIB Ed. 1 (`.grb`)
 
-**Package:** `@modelscript/grib` · **Maturity:** `Alpha` · **Extensions:** `.grb`
+**Package:** `@modelscript/grib` · **Maturity:** `Pre-Alpha` · **Extensions:** `.grb`
 
-**Maturity:** Alpha · **Extensions:** `.grb`, `.grib`, `.grib1` · **Docs:** [modelscript.org/languages/grib](https://modelscript.org/languages/grib)
+**Maturity:** Pre-Alpha · **Extensions:** `.grb`, `.grib`, `.grib1` · **Docs:** [modelscript.org/languages/grib](https://modelscript.org/languages/grib)
 
 Native **WMO GRIB Edition 1 (FM 92-VIII Ext. GRIB, 1985)** Gridded Binary Meteorological Format package for ModelScript. Features a native WebAssembly GLR parser for textual GRIB1 descriptor dumps, a full binary GRIB Edition 1 stream encoder/decoder (Section 0 Indicator, Section 1 PDS, Section 2 Lat/Lon GDS, Section 3 BMS bitmap, Section 4 BDS with IBM System/360 32-bit floating-point reference value and arbitrary-width bit-packing, and Section 5 `7777` trailer), meteorological diagnostics (geostrophic wind, hypsometric barometric thickness, area-weighted global mean), direct `DAEBuilder` atmospheric primitive-equation lowering, NetCDF CDL & CSV projections, WMO Table 2/3 cleanroom standard library, LSP services, and an interactive React + SVG geographic heatmap/isobar/wind-barb viewer (`GribPanel`).
 
@@ -27862,9 +27864,9 @@ CANONICAL URL: https://modelscript.org/languages/bufr
 
 # WMO BUFR (`.bufr`)
 
-**Package:** `@modelscript/bufr` · **Maturity:** `Alpha` · **Extensions:** `.bufr`
+**Package:** `@modelscript/bufr` · **Maturity:** `Pre-Alpha` · **Extensions:** `.bufr`
 
-**Maturity:** Alpha · **Extensions:** `.bufr`, `.bfr`, `.bufr.txt` · **Docs:** [modelscript.org/languages/bufr](https://modelscript.org/languages/bufr)
+**Maturity:** Pre-Alpha · **Extensions:** `.bufr`, `.bfr`, `.bufr.txt` · **Docs:** [modelscript.org/languages/bufr](https://modelscript.org/languages/bufr)
 
 Native **WMO FM 94 BUFR (Binary Universal Form for the Representation of Meteorological Data, 1988)** parser, binary Edition 3/4 bit-stream codec, descriptor tree expander, atmospheric thermodynamic & ISA hypsometric QA solver, linear-memory `DAEBuilder` lowering, meteorological linter (`BUFR1001`–`BUFR5006`), CSV/EPW projections, and interactive SVG/React upper-air sounding & WMO station-plot viewer for ModelScript.
 
@@ -27958,9 +27960,9 @@ CANONICAL URL: https://modelscript.org/languages/usgs-dem
 
 # USGS DEM (`.dem`)
 
-**Package:** `@modelscript/usgs-dem` · **Maturity:** `Alpha` · **Extensions:** `.dem`
+**Package:** `@modelscript/usgs-dem` · **Maturity:** `Pre-Alpha` · **Extensions:** `.dem`
 
-**Maturity:** Alpha · **Extensions:** `.dem`, `.usgs-dem` · **Docs:** [modelscript.org/languages/usgs-dem](https://modelscript.org/languages/usgs-dem)
+**Maturity:** Pre-Alpha · **Extensions:** `.dem`, `.usgs-dem` · **Docs:** [modelscript.org/languages/usgs-dem](https://modelscript.org/languages/usgs-dem)
 
 Native **USGS Digital Elevation Model (DEM)** ASCII Terrain Format (1970s–1980s, USGS Data Users Guide 5) parser, WASM GLR grammar, geomorphometric solver, `@modelscript/cad` solid terrain lowerer, Manning kinematic-wave overland runoff DAE lowerer, and interactive React + SVG elevation map viewer for ModelScript.
 
@@ -28053,9 +28055,9 @@ CANONICAL URL: https://modelscript.org/languages/hdf4
 
 # NCSA HDF4 (`.hdf`)
 
-**Package:** `@modelscript/hdf4` · **Maturity:** `Alpha` · **Extensions:** `.hdf`
+**Package:** `@modelscript/hdf4` · **Maturity:** `Pre-Alpha` · **Extensions:** `.hdf`
 
-**Maturity:** Alpha · **Extensions:** `.hdf`, `.h4`, `.hdf4`, `.eos` · **Docs:** [modelscript.org/languages/hdf4](https://modelscript.org/languages/hdf4)
+**Maturity:** Pre-Alpha · **Extensions:** `.hdf`, `.h4`, `.hdf4`, `.eos` · **Docs:** [modelscript.org/languages/hdf4](https://modelscript.org/languages/hdf4)
 
 Native **NCSA HDF4 (Hierarchical Data Format v4, 1987)** scientific data container, DDL schema language, binary DDH/DD codec, NASA EOS-HDF swath/grid standard library, and interactive SVG/React visualization package for ModelScript. Features full big-endian HDF4 binary encoding/decoding (4-byte magic `0x0e031301`, DDH/DD tag-ref-offset-length descriptor blocks, `DFTAG_NDG`/`DFTAG_SD`/`DFTAG_VG`/`DFTAG_VH`/`DFTAG_VS`), WASM GLR parser for HDF4 DDL/SDS textual schemas, Vgroup hierarchy traversal, N-D SDS slicing & statistics, direct linear-memory `DAEBuilder` lowering, 17 domain lint rules (`HDF1001`–`HDF5006`), NetCDF CDL & CSV projections, and an interactive React + SVG viewer/editor panel (`Hdf4Panel`).
 
@@ -28155,9 +28157,9 @@ CANONICAL URL: https://modelscript.org/languages/arinc429
 
 # ARINC 429 (`.a429`)
 
-**Package:** `@modelscript/arinc429` · **Maturity:** `Alpha` · **Extensions:** `.a429`
+**Package:** `@modelscript/arinc429` · **Maturity:** `Pre-Alpha` · **Extensions:** `.a429`
 
-**Maturity:** Alpha · **Extensions:** `.a429`, `.arinc429`, `.429` · **Docs:** [modelscript.org/languages/arinc429](https://modelscript.org/languages/arinc429)
+**Maturity:** Pre-Alpha · **Extensions:** `.a429`, `.arinc429`, `.429` · **Docs:** [modelscript.org/languages/arinc429](https://modelscript.org/languages/arinc429)
 
 Native **ARINC 429 (Mark 33 Digital Information Transfer System, 1977)** commercial avionics data bus schema, 32-bit binary word codec, flight-state kinematic DAE lowering, and Primary Flight Display (PFD) visualization package for ModelScript.
 
@@ -28290,9 +28292,9 @@ CANONICAL URL: https://modelscript.org/languages/nmea0183
 
 # NMEA 0183 (`.nmea`)
 
-**Package:** `@modelscript/nmea0183` · **Maturity:** `Alpha` · **Extensions:** `.nmea`
+**Package:** `@modelscript/nmea0183` · **Maturity:** `Pre-Alpha` · **Extensions:** `.nmea`
 
-**Maturity:** Alpha · **Extensions:** `.nmea`, `.nme`, `.gps`, `.log` · **Docs:** [modelscript.org/languages/nmea0183](https://modelscript.org/languages/nmea0183)
+**Maturity:** Pre-Alpha · **Extensions:** `.nmea`, `.nme`, `.gps`, `.log` · **Docs:** [modelscript.org/languages/nmea0183](https://modelscript.org/languages/nmea0183)
 
 Native **NMEA 0183 (National Marine Electronics Association 0183, 1983)** ASCII marine navigation & GNSS telemetry parser, WGS-84 geodesic solver, continuous DAE trajectory kinematics lowering, telemetry linter, polyglot projections (CSV, GPX 1.1, OpenDRIVE), and interactive 2D GPS ground-track + polar satellite skyplot viewer for ModelScript.
 
@@ -28401,9 +28403,9 @@ CANONICAL URL: https://modelscript.org/languages/rinex
 
 # RINEX v2 (`.obs`)
 
-**Package:** `@modelscript/rinex` · **Maturity:** `Alpha` · **Extensions:** `.obs`
+**Package:** `@modelscript/rinex` · **Maturity:** `Pre-Alpha` · **Extensions:** `.obs`
 
-**Maturity:** Alpha · **Extensions:** `.obs`, `.nav`, `.rnx`, `.24o`, `.24n`, `.25o`, `.25n`, `.o`, `.n` · **Docs:** [modelscript.org/languages/rinex](https://modelscript.org/languages/rinex)
+**Maturity:** Pre-Alpha · **Extensions:** `.obs`, `.nav`, `.rnx`, `.24o`, `.24n`, `.25o`, `.25n`, `.o`, `.n` · **Docs:** [modelscript.org/languages/rinex](https://modelscript.org/languages/rinex)
 
 Native **RINEX v2 (Receiver Independent Exchange Format, Gurtner et al. 1989)** GNSS/GPS observation (`OBS`) and navigation (`NAV`) compiler, ICD-GPS-200 broadcast Keplerian orbit propagator, Gauss-Newton weighted least-squares 3D receiver position & DOP solver, direct linear-memory `DAEBuilder` lowering, domain linter (`RNX1001`–`RNX5006`), polyglot projections (NMEA 0183, CCSDS OEM, CSV), and interactive SVG polar skyplot & residual viewer for ModelScript.
 
@@ -28499,9 +28501,9 @@ CANONICAL URL: https://modelscript.org/languages/irig106
 
 # IRIG 106 / TMATS (`.tmats`)
 
-**Package:** `@modelscript/irig106` · **Maturity:** `Alpha` · **Extensions:** `.tmats`
+**Package:** `@modelscript/irig106` · **Maturity:** `Pre-Alpha` · **Extensions:** `.tmats`
 
-**Maturity:** Alpha · **Extensions:** `.tmats`, `.tmt`, `.tma` · **Docs:** [modelscript.org/languages/irig106](https://modelscript.org/languages/irig106)
+**Maturity:** Pre-Alpha · **Extensions:** `.tmats`, `.tmt`, `.tma` · **Docs:** [modelscript.org/languages/irig106](https://modelscript.org/languages/irig106)
 
 Native **IRIG 106 Chapter 9 TMATS (Telemetry Attributes Transfer Standard)** compiler, PCM major/minor frame commutator solver, polynomial engineering-unit calibration engine, DAE lowering pipeline, CCSDS XTCE / CSV projections, and interactive React + SVG commutator viewer/editor for ModelScript.
 
@@ -28652,9 +28654,9 @@ CANONICAL URL: https://modelscript.org/languages/endf6
 
 # ENDF-6 (`.endf`)
 
-**Package:** `@modelscript/endf6` · **Maturity:** `Alpha` · **Extensions:** `.endf`
+**Package:** `@modelscript/endf6` · **Maturity:** `Pre-Alpha` · **Extensions:** `.endf`
 
-**Maturity:** Alpha · **Extensions:** `.endf`, `.endf6`, `.enf`, `.pendf`, `.gendf`, `.tape` · **Docs:** [modelscript.org/languages/endf6](https://modelscript.org/languages/endf6)
+**Maturity:** Pre-Alpha · **Extensions:** `.endf`, `.endf6`, `.enf`, `.pendf`, `.gendf`, `.tape` · **Docs:** [modelscript.org/languages/endf6](https://modelscript.org/languages/endf6)
 
 Native **ENDF-6 (Evaluated Nuclear Data File Format, BNL/NNDC 1968–1980s+)** evaluated nuclear cross-section tape parser, resonance evaluator, multigroup collapse solver, linear-memory `DAEBuilder` lowering, and interactive log-log cross-section viewer/editor for ModelScript.
 
@@ -28754,9 +28756,9 @@ CANONICAL URL: https://modelscript.org/languages/jcamp-dx
 
 # JCAMP-DX (`.jdx`)
 
-**Package:** `@modelscript/jcamp-dx` · **Maturity:** `Alpha` · **Extensions:** `.jdx`
+**Package:** `@modelscript/jcamp-dx` · **Maturity:** `Pre-Alpha` · **Extensions:** `.jdx`
 
-**Maturity:** Alpha · **Extensions:** `.jdx`, `.dx`, `.jcamp` · **Docs:** [modelscript.org/languages/jcamp-dx](https://modelscript.org/languages/jcamp-dx)
+**Maturity:** Pre-Alpha · **Extensions:** `.jdx`, `.dx`, `.jcamp` · **Docs:** [modelscript.org/languages/jcamp-dx](https://modelscript.org/languages/jcamp-dx)
 
 Native **JCAMP-DX (Joint Committee on Atomic and Molecular Physical Data — Data Exchange, IUPAC 1988)** analytical spectroscopy language package (`.jdx`, `.dx`, `.jcamp`) for ModelScript. Features a WebAssembly GLR parser, full ASDF/DIFDUP compression codec (AFFN, PAC, SQZ, DIF, DUP, and DIFDUP checkpoint verification), Beer-Lambert & Savitzky-Golay spectroscopy solver, direct linear-memory `DAEBuilder` lowering of Lorentzian/Gaussian absorption line shapes, domain diagnostics (`JDX1001`–`JDX5006`), cleanroom IUPAC spectroscopy standard library, pure SVG spectrum renderer, and an interactive React viewer/editor panel.
 
@@ -28844,9 +28846,9 @@ CANONICAL URL: https://modelscript.org/languages/iucr-cif
 
 # IUCr Crystallographic CIF (`.mcif`)
 
-**Package:** `@modelscript/iucr-cif` · **Maturity:** `Alpha` · **Extensions:** `.mcif`
+**Package:** `@modelscript/iucr-cif` · **Maturity:** `Pre-Alpha` · **Extensions:** `.mcif`
 
-**Maturity:** Alpha · **Extensions:** `.cif`, `.mcif`, `.star` · **Docs:** [modelscript.org/languages/iucr-cif](https://modelscript.org/languages/iucr-cif)
+**Maturity:** Pre-Alpha · **Extensions:** `.cif`, `.mcif`, `.star` · **Docs:** [modelscript.org/languages/iucr-cif](https://modelscript.org/languages/iucr-cif)
 
 Native **IUCr Crystallographic Information File (CIF / STAR 1.1)** crystal-structure modeling, crystallography solver, powder X-ray diffraction (XRD) simulator, and interactive 3D-projected lattice viewer package for ModelScript. Supports full STAR/CIF 1.1 syntax (`data_`, `loop_`, `_tag value`, single/double-quoted strings, `;...;` multiline semicolon blocks, `?`/`.` missing/inapplicable tokens, standard uncertainties such as `5.4310(2)`, and `#` comments), triclinic-to-cubic metric tensor geometry, Wyckoff symmetry expansion, Cu-$K\alpha$ Bragg powder XRD simulation, direct linear-memory `DAEBuilder` lowering, PDB/XYZ/MDL Molfile projections, 14 crystallographic lint rules (`ICIF1001`–`ICIF5006`), and a React + SVG crystal lattice & powder XRD viewer panel.
 
@@ -28939,9 +28941,9 @@ CANONICAL URL: https://modelscript.org/languages/stl
 
 # 3D Systems STL (`.stl`)
 
-**Package:** `@modelscript/stl` · **Maturity:** `Alpha` · **Extensions:** `.stl`
+**Package:** `@modelscript/stl` · **Maturity:** `Pre-Alpha` · **Extensions:** `.stl`
 
-**Maturity:** Alpha · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
+**Maturity:** Pre-Alpha · **Extensions:** `.stl` · **Docs:** [modelscript.org/languages/stl](https://modelscript.org/languages/stl)
 
 Native **3D Systems STL (Stereolithography ASCII & Binary Mesh Format, 1987)** compiler, manifold analyzer, mass-property solver, CAD/DAE lowering engine, polyglot projector, and interactive 3D orthographic/isometric SVG mesh viewer for ModelScript.
 
@@ -29035,9 +29037,9 @@ CANONICAL URL: https://modelscript.org/languages/obj
 
 # Wavefront OBJ / MTL (`.obj`)
 
-**Package:** `@modelscript/obj` · **Maturity:** `Alpha` · **Extensions:** `.obj`
+**Package:** `@modelscript/obj` · **Maturity:** `Pre-Alpha` · **Extensions:** `.obj`
 
-**Maturity:** Alpha · **Extensions:** `.obj`, `.mtl` · **Docs:** [modelscript.org/languages/obj](https://modelscript.org/languages/obj)
+**Maturity:** Pre-Alpha · **Extensions:** `.obj`, `.mtl` · **Docs:** [modelscript.org/languages/obj](https://modelscript.org/languages/obj)
 
 Native **Wavefront OBJ & MTL** (1980s Wavefront Technologies Advanced Visualizer 3D geometry & material library format) compiler, mesh analyzer, CAD/DAE lowering engine, polyglot exporter, and interactive SVG 3D viewer for ModelScript.
 
@@ -29150,9 +29152,9 @@ CANONICAL URL: https://modelscript.org/languages/ihex
 
 # Intel HEX (`.hex`)
 
-**Package:** `@modelscript/ihex` · **Maturity:** `Alpha` · **Extensions:** `.hex`
+**Package:** `@modelscript/ihex` · **Maturity:** `Pre-Alpha` · **Extensions:** `.hex`
 
-**Maturity:** Alpha · **Extensions:** `.hex`, `.ihx`, `.ihex`, `.h86`, `.mcs` · **Docs:** [modelscript.org/languages/ihex](https://modelscript.org/languages/ihex)
+**Maturity:** Pre-Alpha · **Extensions:** `.hex`, `.ihx`, `.ihex`, `.h86`, `.mcs` · **Docs:** [modelscript.org/languages/ihex](https://modelscript.org/languages/ihex)
 
 Native **Intel HEX (I8HEX / I16HEX / I32HEX)** microcontroller & EPROM firmware memory image format (1973) package for ModelScript. Features a WebAssembly GLR parser, full I8HEX/I16HEX/I32HEX codec (`parseIhex`, `encodeIhex`), 32-bit linear/segmented memory segment coalescing, flat ROM binary generation (`0xFF` erase fill), IEEE 802.3 CRC-32 & Fletcher-16 integrity verification, 17 domain lint rules (`IHEX1001`–`IHEX5006`), direct linear-memory `DAEBuilder` lowering, projections to Motorola S-Record / Verilog `$readmemh` / C byte arrays, pure SVG memory-map diagrams, and an interactive React `IhexPanel` viewer.
 
@@ -29289,9 +29291,9 @@ CANONICAL URL: https://modelscript.org/languages/srec
 
 # Motorola S-Record (`.srec`)
 
-**Package:** `@modelscript/srec` · **Maturity:** `Alpha` · **Extensions:** `.srec`
+**Package:** `@modelscript/srec` · **Maturity:** `Pre-Alpha` · **Extensions:** `.srec`
 
-**Maturity:** Alpha · **Extensions:** `.srec`, `.s19`, `.s28`, `.s37`, `.mot`, `.sre`, `.sx` · **Docs:** [modelscript.org/languages/srec](https://modelscript.org/languages/srec)
+**Maturity:** Pre-Alpha · **Extensions:** `.srec`, `.s19`, `.s28`, `.s37`, `.mot`, `.sre`, `.sx` · **Docs:** [modelscript.org/languages/srec](https://modelscript.org/languages/srec)
 
 Native **Motorola S-Record (SREC)** firmware memory image format parser, encoder, verifier, DAE footprint lowerer, and interactive memory-map/hex viewer (`.srec`, `.s19`, `.s28`, `.s37`, `.mot`) for ModelScript. Supports all standard Motorola S-Record types (`S0` header, `S1`/`S2`/`S3` 16/24/32-bit data, `S5`/`S6` 16/24-bit record counts, `S7`/`S8`/`S9` 32/24/16-bit start address termination), 1's-complement checksum validation, contiguous memory-region coalescing, IEEE 802.3 CRC-32 verification, direct linear-memory `DAEBuilder` lowering, polyglot projections (Intel HEX, Verilog `$readmemh`, C `uint8_t[]`), and an interactive React + SVG memory-region & hex dump viewer (`SrecPanel`).
 
@@ -29374,9 +29376,9 @@ CANONICAL URL: https://modelscript.org/languages/jedec
 
 # JEDEC JESD3 (`.jed`)
 
-**Package:** `@modelscript/jedec` · **Maturity:** `Alpha` · **Extensions:** `.jed`
+**Package:** `@modelscript/jedec` · **Maturity:** `Pre-Alpha` · **Extensions:** `.jed`
 
-**Maturity:** Alpha · **Extensions:** `.jed`, `.jedec`, `.pld` · **Docs:** [modelscript.org/languages/jedec](https://modelscript.org/languages/jedec)
+**Maturity:** Pre-Alpha · **Extensions:** `.jed`, `.jedec`, `.pld` · **Docs:** [modelscript.org/languages/jedec](https://modelscript.org/languages/jedec)
 
 Native **JEDEC Standard 3 (JESD3)** Programmable Logic Device (PLD) fuse-map and test-vector compiler, PAL/GAL sum-of-products Boolean extractor, logic simulator, HDL projector, and interactive fuse-matrix visualizer for ModelScript. Supports classic 1980s bipolar and electrically erasable PLDs (`PAL16L8`, `PAL16R8`, `GAL16V8`, `GAL22V10`), exact 16-bit JESD3 fuse (`C`) and ETX transmission checksum verification, direct linear-memory `DAEBuilder` lowering, synthesizable Verilog-2001 / VHDL-93 projections, and a React + SVG PAL/GAL fuse-matrix panel (`JedecPanel`).
 
@@ -29465,9 +29467,9 @@ CANONICAL URL: https://modelscript.org/languages/asn1
 
 # ASN.1 (X.208 / X.680) (`.asn1`)
 
-**Package:** `@modelscript/asn1` · **Maturity:** `Alpha` · **Extensions:** `.asn1`
+**Package:** `@modelscript/asn1` · **Maturity:** `Pre-Alpha` · **Extensions:** `.asn1`
 
-**Maturity:** Alpha · **Extensions:** `.asn`, `.asn1`, `.mib` · **Docs:** [modelscript.org/languages/asn1](https://modelscript.org/languages/asn1)
+**Maturity:** Pre-Alpha · **Extensions:** `.asn`, `.asn1`, `.mib` · **Docs:** [modelscript.org/languages/asn1](https://modelscript.org/languages/asn1)
 
 Native **ASN.1 (ISO/ITU-T X.208 / X.680 Abstract Syntax Notation One + X.690 BER/DER TLV Codec, 1984)** compiler, binary wire codec, schema analyzer, and interactive visualizer for ModelScript. Features a native WebAssembly GLR parser (`parser.wasm`), canonical BER/DER Tag-Length-Value binary encoder & decoder (including base-128 VLQ `OBJECT IDENTIFIER`, minimal two's-complement `INTEGER`, definite short/long length, and lexicographic `SET` sorting), 17 schema & wire diagnostics (`ASN11001`–`ASN15006`), wire-size byte bounds & DAE bandwidth lowering, projections to ITU-T Z.100 SDL-88 `NEWTYPE`, C99 structs, and JSON Schema, plus an interactive React + SVG Type Graph & BER/DER TLV Inspector panel.
 

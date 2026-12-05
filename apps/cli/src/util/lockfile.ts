@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { LockfileRemoteState } from "@modelscript/runtime";
+import type { LockfileRemoteState } from "@modelscript/exchange";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -14,6 +14,10 @@ export interface LockfilePackageEntry {
   version: string;
   resolved: string;
   integrity: string; // sha256:...
+  /** TOFU-pinned canonical SHA-256 fingerprint of the package signing public key. */
+  publicKeyFingerprint?: string | undefined;
+  /** Expected SHA-256 integrity of the pre-compiled binary package index (index.msidx / salsa-index.db). */
+  indexIntegrity?: string | undefined;
   domains?: Record<string, LockfileDomainSummary> | undefined;
   dependencies?: Record<string, string> | undefined;
   peerDependencies?: Record<string, string> | undefined;
@@ -55,16 +59,53 @@ export function readLockfile(cwd: string): ModelScriptLockfile | null {
   return null;
 }
 
+function sortStringRecord(record: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (!record) return undefined;
+  const sorted: Record<string, string> = {};
+  for (const key of Object.keys(record).sort()) {
+    sorted[key] = record[key]!;
+  }
+  return sorted;
+}
+
+function sortDomainsRecord(
+  domains: Record<string, LockfileDomainSummary> | undefined,
+): Record<string, LockfileDomainSummary> | undefined {
+  if (!domains) return undefined;
+  const sorted: Record<string, LockfileDomainSummary> = {};
+  for (const domainKey of Object.keys(domains).sort()) {
+    const summary = domains[domainKey]!;
+    sorted[domainKey] = {
+      ...summary,
+      files: [...(summary.files ?? [])].sort(),
+    };
+  }
+  return sorted;
+}
+
+function sortLockfileEntry(entry: LockfilePackageEntry): LockfilePackageEntry {
+  const sortedDomains = sortDomainsRecord(entry.domains);
+  const sortedDeps = sortStringRecord(entry.dependencies);
+  const sortedPeerDeps = sortStringRecord(entry.peerDependencies);
+
+  return {
+    ...entry,
+    ...(sortedDomains !== undefined ? { domains: sortedDomains } : {}),
+    ...(sortedDeps !== undefined ? { dependencies: sortedDeps } : {}),
+    ...(sortedPeerDeps !== undefined ? { peerDependencies: sortedPeerDeps } : {}),
+  };
+}
+
 /**
  * Writes `modelscript.lock` to the given directory deterministically with sorted package keys.
  */
 export function writeLockfile(cwd: string, lockfile: ModelScriptLockfile): void {
   const lockPath = path.join(cwd, LOCKFILE_NAME);
 
-  // Sort package keys for deterministic diffs
+  // Sort package keys and nested maps/arrays for deterministic diffs
   const sortedPackages: Record<string, LockfilePackageEntry> = {};
   for (const key of Object.keys(lockfile.packages).sort()) {
-    sortedPackages[key] = lockfile.packages[key]!;
+    sortedPackages[key] = sortLockfileEntry(lockfile.packages[key]!);
   }
 
   const payload: ModelScriptLockfile = {

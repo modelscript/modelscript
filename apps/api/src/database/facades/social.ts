@@ -213,8 +213,14 @@ export abstract class LibraryDatabaseSocialFacade extends LibraryDatabaseIdentit
     return this.social.getFederatedTimeline(currentUserId, limit, offset, artifactType, tag);
   }
 
-  getUserTimeline(username: string, currentUserId?: number, limit: number = 20, type?: string): PostRow[] {
-    return this.social.getUserTimeline(username, currentUserId, limit, type);
+  getUserTimeline(
+    username: string,
+    currentUserId?: number,
+    limit: number = 20,
+    type?: string,
+    offset: number = 0,
+  ): PostRow[] {
+    return this.social.getUserTimeline(username, currentUserId, limit, type, offset);
   }
 
   blockUser(blockerId: number, blockedId: number): void {
@@ -261,8 +267,8 @@ export abstract class LibraryDatabaseSocialFacade extends LibraryDatabaseIdentit
     return this.social.toggleRepost(userId, postId);
   }
 
-  getBookmarks(userId: number, limit: number = 20): PostRow[] {
-    return this.social.getBookmarks(userId, limit);
+  getBookmarks(userId: number, limit: number = 20, offset: number = 0): PostRow[] {
+    return this.social.getBookmarks(userId, limit, offset);
   }
 
   createNotification(
@@ -283,8 +289,8 @@ export abstract class LibraryDatabaseSocialFacade extends LibraryDatabaseIdentit
     return this.social.dispatchEmailDigests(frequencyFilter);
   }
 
-  getNotifications(userId: number, limit: number = 20, category?: string): NotificationRow[] {
-    return this.social.getNotifications(userId, limit, category);
+  getNotifications(userId: number, limit: number = 20, category?: string, offset: number = 0): NotificationRow[] {
+    return this.social.getNotifications(userId, limit, category, offset);
   }
 
   markNotificationsRead(userId: number, category?: string, ids?: number[]): void {

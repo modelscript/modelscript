@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { OWL2Axiom } from "@modelscript/runtime";
+import type { OWL2Axiom } from "@modelscript/ontology";
 import { lowerCstToAxioms, type CstNodeLike } from "../cst-lowering.js";
 import { parseOwlXmlToAxioms } from "./owl-xml.js";
 import { parseTurtleToOwl2Axioms, type RdfTriple } from "./turtle.js";

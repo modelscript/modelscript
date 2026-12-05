@@ -41,6 +41,7 @@
   },
   "files": [
     "dist/**",
+    "!dist/**/*.tsbuildinfo",
     "src-gen/**"
   ],
   "scripts": {
@@ -55,6 +56,7 @@
   "dependencies": {
     "@modelscript/dsl": "workspace:*",
     "@modelscript/exchange": "workspace:*",
+    "@modelscript/ml": "workspace:*",
     "@modelscript/psse": "workspace:*",
     "@modelscript/runtime": "workspace:*"
   },

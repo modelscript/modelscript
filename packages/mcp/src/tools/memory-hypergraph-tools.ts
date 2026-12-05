@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import {
-  bucketHypergraphExamples,
-  compileRelationalHypergraph,
-  type HypergraphTokenOverride,
-  type RelTypeId,
-} from "@modelscript/runtime";
+import { bucketHypergraphExamples, compileRelationalHypergraph } from "@modelscript/ml";
+import { type HypergraphTokenOverride, type RelTypeId } from "@modelscript/runtime";
 import { z } from "zod";
 import type { ServerContext } from "../types.js";
 
