@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { BinOp, ExprKind, UnaryOp } from "../wasm_dae.js";
+import { BinOp, Causality, type DAEBuilder, ExprKind, UnaryOp } from "../wasm_dae.js";
 import { printBinaryExpr } from "./binary_expr_printer.js";
+import { normalizeOmcFunctionName, printOmcRealValue } from "./expr_helpers.js";
 import { type PrinterState, unaryOpStr } from "./types.js";
 
 /**
@@ -30,31 +31,9 @@ export function printExpr(state: PrinterState, id: number): void {
       state.out.write(String(a.getExprData1(id)));
       break;
 
-    case ExprKind.RealLiteral: {
-      const v = a.getExprRealValue(id);
-      if (v === 0) {
-        state.out.write("0.0");
-        break;
-      }
-      if (
-        Number.isInteger(v) &&
-        (Math.abs(v) < 1e4 ||
-          (Math.abs(v) < 1e5 && Math.abs(v) % 10000 !== 0) ||
-          (Math.abs(v) >= 1e5 && Math.abs(v) < 1e6 && Math.abs(v) % 100000 !== 0))
-      ) {
-        state.out.write(v.toFixed(1));
-        break;
-      }
-      let s: string;
-      if (Number.isInteger(v) && (Math.abs(v) >= 1e5 || (Math.abs(v) >= 1e4 && Math.abs(v) % 10000 === 0))) {
-        s = v.toExponential();
-      } else if (!Number.isInteger(v) && Math.abs(v) >= 1e6) s = v.toExponential();
-      else if (Math.abs(v) < 0.001 && Math.abs(v) > 0)
-        s = v.toExponential().replace(/^(-?\d)\.((\d)\3{14})\3e/, "$1.$2e");
-      else s = v.toString();
-      state.out.write(s.replace(/e\+/g, "e"));
+    case ExprKind.RealLiteral:
+      printOmcRealValue(state.out, a.getExprRealValue(id));
       break;
-    }
 
     case ExprKind.BoolLiteral:
       state.out.write(a.getExprData1(id) !== 0 ? "true" : "false");
@@ -143,7 +122,8 @@ export function printExpr(state: PrinterState, id: number): void {
     }
 
     case ExprKind.Call: {
-      const fname = a.interner.resolve(a.getExprData1(id));
+      const rawFname = a.interner.resolve(a.getExprData1(id));
+      const fname = rawFname ? normalizeOmcFunctionName(state, rawFname) : rawFname;
       const argCount = a.getExprRight(id);
       if (fname === "/*Real*/" && argCount === 1) {
         const innerId = a.getExprLeft(id);
@@ -163,8 +143,40 @@ export function printExpr(state: PrinterState, id: number): void {
           }
         }
       }
+      const targetFn: DAEBuilder | undefined =
+        state.omcCompatibility && !state.isOldFrontend && rawFname
+          ? (a.getFunction(rawFname) ?? (fname ? a.getFunction(fname) : undefined))
+          : undefined;
+      const fnInputIndices: number[] = [];
+      if (targetFn) {
+        for (let v = 0; v < targetFn.varCount; v++) {
+          if (!targetFn.isVarRemoved(v) && targetFn.getVarCausality(v) === Causality.Input) {
+            fnInputIndices.push(v);
+          }
+        }
+      }
+      const isZeroLengthArrayArg = (argExprId: number, argIdx: number): boolean => {
+        if (!targetFn || argIdx >= fnInputIndices.length) return false;
+        const inIdx = fnInputIndices[argIdx]!;
+        const inShape = targetFn.getVarShape(inIdx);
+        const inShapeExprs = targetFn.getVarShapeExprs(inIdx);
+        if ((!inShape || inShape.length === 0) && (!inShapeExprs || inShapeExprs.length === 0)) return false;
+        if (argExprId < 0 || a.getExprKind(argExprId) !== ExprKind.Name) return false;
+        const argName = a.interner.resolve(a.getExprData1(argExprId));
+        if (!argName || argName.startsWith("\0loop\0") || argName === "time") return false;
+        const vIdx = a.getVarIdxByName(argName);
+        if (vIdx >= 0) {
+          return a.getVarShape(vIdx).includes(0);
+        }
+        if (a.hasArrayElements(argName)) return false;
+        const recPrefix = argName + ".";
+        for (let v = 0; v < a.varCount; v++) {
+          if (!a.isVarRemoved(v) && a.getVarName(v).startsWith(recPrefix)) return false;
+        }
+        return true;
+      };
       state.out.write(fname + "(");
-      const printCallArg = (argExprId: number) => {
+      const printCallArg = (argExprId: number, argIdx: number) => {
         if (
           state.omcCompatibility &&
           state.isOldFrontend &&
@@ -183,12 +195,16 @@ export function printExpr(state: PrinterState, id: number): void {
             }
           }
         }
+        if (isZeroLengthArrayArg(argExprId, argIdx)) {
+          state.out.write("{}");
+          return;
+        }
         printExpr(state, argExprId);
       };
-      if (argCount > 0) printCallArg(a.getExprLeft(id));
+      if (argCount > 0) printCallArg(a.getExprLeft(id), 0);
       for (let i = 1; i < argCount; i++) {
         state.out.write(", ");
-        printCallArg(a.getExprLeft(id + i));
+        printCallArg(a.getExprLeft(id + i), i);
       }
       state.out.write(")");
       break;
@@ -323,7 +339,8 @@ export function printExpr(state: PrinterState, id: number): void {
     }
 
     case ExprKind.PartialFunc: {
-      const pfn = a.interner.resolve(a.getExprData1(id));
+      const rawPfn = a.interner.resolve(a.getExprData1(id));
+      const pfn = rawPfn ? normalizeOmcFunctionName(state, rawPfn) : rawPfn;
       const pcount = a.getExprRight(id);
       state.out.write("function " + pfn + "(");
       for (let i = 0; i < pcount; i++) {

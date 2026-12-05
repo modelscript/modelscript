@@ -1,0 +1,210 @@
+name: "Deploy & Publish Docker Images"
+
+on:
+  workflow_run:
+    workflows: ["CI/CD"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Existing GHCR image tag to deploy directly for 1-click rollback (skips Docker build), e.g. 0.1.0 or sha-abc1234"
+        type: string
+        required: false
+        default: ""
+      push_images:
+        description: "Push built Docker images to GHCR and promote :latest"
+        type: boolean
+        required: false
+        default: true
+      deploy:
+        description: "Deploy updated images to production"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docker_build:
+    name: Build Docker Images
+    if: >-
+      github.actor != 'nektos/act' &&
+      !(github.event_name == 'workflow_dispatch' && inputs.image_tag != '') &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      !startsWith(github.event.workflow_run.head_commit.message, 'chore(release):')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      target_sha: ${{ steps.meta.outputs.target_sha }}
+    permissions:
+      packages: write
+      contents: read
+    steps:
+      - name: Resolve Target SHA
+        id: meta
+        run: |
+          TARGET_SHA="${{ github.event.workflow_run.head_sha || github.sha }}"
+          echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.meta.outputs.target_sha }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-workspace
+        with:
+          cxxflags: "-std=c++20"
+          nx-cache-prefix: "docker"
+          nx-cache-save: "false"
+          cache-wasm: "true"
+          cache-wasm-save: "false"
+          build-dsl-templates: "false"
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-prereqs-full-
+      - name: Restore Top-Level App Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            apps/web/dist
+            apps/cli/dist
+            apps/api/dist
+            apps/ide/dist
+            packages/mcp/dist
+            dist/extension
+          key: ${{ runner.os }}-apps-${{ steps.meta.outputs.target_sha }}
+      - name: Ensure Standard Library Assets Exist
+        run: npx tsx scripts/build/sync-stdlibs.ts --pack=core
+      - name: Build Missing Deployment Packages
+        run: |
+          pnpm --filter @modelscript/dsl run build:templates
+          npx nx run-many -t build --parallel=4 --projects=@modelscript/api,@modelscript/web,@modelscript/cli,@modelscript/ide,@modelscript/ee
+          if [ ! -d "apps/ide/dist/extension" ]; then
+            pnpm --filter @modelscript/ide-packager run build
+            npx tsx apps/ide/scripts/build-extension.ts --outdir apps/ide/dist/extension
+          fi
+          if [ ! -d "dist/extension" ]; then
+            npx tsx apps/cli/src/main.ts generate extension --outdir dist/extension
+          fi
+      - name: Build PDF Reference Manual for Web & Appliance Images
+        run: |
+          if [ ! -f "apps/docs/docs/public/modelscript-reference-manual.pdf" ]; then
+            pnpm --filter @modelscript/docs run build:pdf
+          fi
+      - name: Build Unified Site & Docs with PDF Manual
+        run: pnpm --filter @modelscript/docs run build
+      - name: Verify Prebuilt Deployment Artifacts (Local / Federated / Corporate / Flagship)
+        run: |
+          for required in \
+            apps/api/dist/main.js \
+            ee/dist/index.js \
+            apps/web/dist/index.html \
+            apps/docs/docs/.vitepress/dist/index.html \
+            apps/ide/dist/extension \
+            apps/cli/dist/main.js; do
+            if [ ! -e "$required" ]; then
+              echo "::error::Missing required prebuilt deployment artifact: $required"
+              exit 1
+            fi
+          done
+          echo "✓ All prebuilt deployment artifacts verified for CE (local/federated) and EE (corporate/flagship) Docker images."
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to GHCR
+        if: github.event_name == 'workflow_run' || inputs.push_images == true
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push EE & CE Docker images
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
+        with:
+          source: .
+          files: docker-compose.yml
+          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance,sim-runner
+          push: ${{ github.event_name == 'workflow_run' || inputs.push_images == true }}
+          set: |
+            *.cache-from=type=gha
+            *.args.PREBUILT=true
+            api.tags=ghcr.io/modelscript/api-ee:sha-${{ steps.meta.outputs.target_sha }}
+            api-ce.tags=ghcr.io/modelscript/api-ce:sha-${{ steps.meta.outputs.target_sha }}
+            web.tags=ghcr.io/modelscript/web:sha-${{ steps.meta.outputs.target_sha }}
+            web-flagship.tags=ghcr.io/modelscript/web-flagship:sha-${{ steps.meta.outputs.target_sha }}
+            cli.tags=ghcr.io/modelscript/cli-ee:sha-${{ steps.meta.outputs.target_sha }}
+            cli-ce.tags=ghcr.io/modelscript/cli-ce:sha-${{ steps.meta.outputs.target_sha }}
+            appliance.tags=ghcr.io/modelscript/appliance:sha-${{ steps.meta.outputs.target_sha }}
+            sim-runner.tags=ghcr.io/modelscript/sim-runner:sha-${{ steps.meta.outputs.target_sha }}
+      - name: Verify Zero-Egress Appliance Manifests & Container Smoke
+        env:
+          MSX_APPLIANCE_IMAGE: ghcr.io/modelscript/appliance:sha-${{ steps.meta.outputs.target_sha }}
+        run: npx tsx scripts/ops/verify-airgap-zero-egress.ts --json --docker
+
+  promote_latest_images:
+    name: Promote Latest Docker Tags (GHCR)
+    needs: [docker_build]
+    if: >-
+      !cancelled() &&
+      !(github.event_name == 'workflow_dispatch' && inputs.image_tag != '') &&
+      needs.docker_build.result == 'success' &&
+      github.actor != 'nektos/act' &&
+      (github.event_name == 'workflow_run' || inputs.push_images == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Promote :latest tags from sha-${{ needs.docker_build.outputs.target_sha }}
+        run: |
+          for img in api-ee api-ce web web-flagship cli-ee cli-ce appliance sim-runner; do
+            docker buildx imagetools create -t "ghcr.io/modelscript/${img}:latest" "ghcr.io/modelscript/${img}:sha-${{ needs.docker_build.outputs.target_sha }}"
+          done
+
+  deploy_production:
+    name: Deploy Stack to modelscript.org & modelscript.net
+    needs: [docker_build, promote_latest_images]
+    if: >-
+      always() &&
+      !cancelled() &&
+      github.actor != 'nektos/act' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.image_tag != '') ||
+      (needs.docker_build.result == 'success' &&
+      needs.promote_latest_images.result == 'success' &&
+      (github.event_name == 'workflow_run' ||
+      (inputs.push_images == true && inputs.deploy == true))))
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/_deploy-production.yml
+    with:
+      image_tag: ${{ inputs.image_tag != '' && inputs.image_tag || format('sha-{0}', needs.docker_build.outputs.target_sha) }}
+      ref: ${{ needs.docker_build.outputs.target_sha || github.sha }}
+    secrets: inherit

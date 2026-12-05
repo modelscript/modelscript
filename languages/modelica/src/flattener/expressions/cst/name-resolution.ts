@@ -163,12 +163,39 @@ export function resolveScopedName(
   if (!prefix) return name;
   const basePrefixedCandidate = stripArraySubscripts(prefixedCandidate);
   const initialPrefixSet = getVarPrefixSet(dae);
+  let prefixedArrayCompExists = false;
+  if (name.includes(".") || name.includes("[")) {
+    const firstSeg = name.split(".")[0]!.split("[")[0]!;
+    const restSeg = name.slice(firstSeg.length);
+    const prefixedFirstSeg = `${prefix}.${firstSeg}`;
+    if (dae.hasArrayElements(prefixedFirstSeg)) {
+      const elemIndices = dae.getArrayElementIndices?.(prefixedFirstSeg);
+      if (elemIndices && elemIndices.length > 0) {
+        const sampleVn = dae.getVarName(elemIndices[0]!);
+        if (sampleVn.startsWith(prefixedFirstSeg + "[")) {
+          const closeIdx = sampleVn.indexOf("]", prefixedFirstSeg.length);
+          if (closeIdx >= 0) {
+            const subPart = sampleVn.slice(prefixedFirstSeg.length, closeIdx + 1);
+            const probe = `${prefixedFirstSeg}${subPart}${restSeg}`;
+            const baseProbe = stripArraySubscripts(probe);
+            prefixedArrayCompExists =
+              dae.getVarIdxByName(probe) >= 0 ||
+              dae.getVarIdxByName(baseProbe) >= 0 ||
+              initialPrefixSet.has(probe) ||
+              initialPrefixSet.has(baseProbe) ||
+              dae.hasArrayElements(probe);
+          }
+        }
+      }
+    }
+  }
   const prefixedExistsInDae =
     dae.getVarIdxByName(prefixedCandidate) >= 0 ||
     dae.getVarIdxByName(basePrefixedCandidate) >= 0 ||
     initialPrefixSet.has(prefixedCandidate) ||
     initialPrefixSet.has(basePrefixedCandidate) ||
-    dae.hasArrayElements(prefixedCandidate);
+    dae.hasArrayElements(prefixedCandidate) ||
+    prefixedArrayCompExists;
   if (!prefixedExistsInDae) {
     if (name.startsWith(prefix + ".")) return name;
 
@@ -195,7 +222,11 @@ export function resolveScopedName(
   let resolvedName: string | null = null;
   if (!isInnerOuter) {
     const basePrefix = stripArraySubscripts(prefix);
-    if (scopeDeclaredNames?.get(prefix)?.has(rootComp) || scopeDeclaredNames?.get(basePrefix)?.has(rootComp)) {
+    if (
+      scopeDeclaredNames?.get(prefix)?.has(rootComp) ||
+      scopeDeclaredNames?.get(basePrefix)?.has(rootComp) ||
+      prefixedArrayCompExists
+    ) {
       resolvedName = `${prefix}.${name}`;
     } else {
       const prefixed = `${prefix}.${name}`;

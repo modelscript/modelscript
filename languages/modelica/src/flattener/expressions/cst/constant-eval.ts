@@ -217,6 +217,32 @@ function evaluateCSTNumberInner(
       const inner = cleanB.slice(1, -1).trim();
       return inner === "" ? 0 : parseArrayLiteralElements(cleanB).length;
     }
+    if (dim === 1 && cleanB.includes(":") && !cleanB.startsWith("{") && !cleanB.startsWith("[")) {
+      let depth = 0;
+      let inStr = false;
+      const colons: number[] = [];
+      for (let i = 0; i < cleanB.length; i++) {
+        const ch = cleanB[i]!;
+        if (inStr) {
+          if (ch === "\\") i++;
+          else if (ch === '"') inStr = false;
+        } else if (ch === '"') inStr = true;
+        else if (ch === "(" || ch === "[" || ch === "{") depth++;
+        else if (ch === ")" || ch === "]" || ch === "}") depth--;
+        else if (ch === ":" && depth === 0) colons.push(i);
+      }
+      if (colons.length === 1) {
+        const sPart = cleanB.slice(0, colons[0]).trim();
+        const ePart = cleanB.slice(colons[0]! + 1).trim();
+        if (sPart && ePart) {
+          const sv = evaluateCSTNumber(sPart, subs, evalSid, db, dae, prefix);
+          const ev = evaluateCSTNumber(ePart, subs, evalSid, db, dae, prefix);
+          if (typeof sv === "number" && typeof ev === "number" && Number.isFinite(sv) && Number.isFinite(ev)) {
+            return Math.max(0, Math.floor(ev - sv + 1));
+          }
+        }
+      }
+    }
     const fillNode = unwrapParenExprCst(parseStandaloneExpressionCst(cleanB));
     if (fillNode?.type === "primary" && fillNode.childForFieldName("callee")?.text?.trim() === "fill") {
       const fillArgs = extractFunctionCallArgExprNodesCst(fillNode);
@@ -320,10 +346,14 @@ function evaluateCSTNumberInner(
         if (typeof pv === "boolean") return pv ? 1 : 0;
       }
       const pendingExprs = daeExt.pendingModExprs;
+      const pendingOrigins = daeExt.pendingModExprOrigins;
       if (pendingExprs) {
-        const pe = pendingExprs.get(resolved) ?? pendingExprs.get(fullKey);
-        if (pe && pe !== ident && pe !== text) {
-          const evalVal = evaluateCSTNumber(pe, subs, scopeId, db, dae, prefix);
+        const peKey = pendingExprs.has(resolved) ? resolved : pendingExprs.has(fullKey) ? fullKey : null;
+        const pe = peKey ? pendingExprs.get(peKey) : undefined;
+        const peOrigin = peKey ? pendingOrigins?.get(peKey) : undefined;
+        const targetPrefix = peOrigin !== undefined ? peOrigin : prefix;
+        if (pe && ((peOrigin !== undefined && peOrigin !== prefix) || (pe !== ident && pe !== text))) {
+          const evalVal = evaluateCSTNumber(pe, subs, scopeId, db, dae, targetPrefix);
           if (evalVal !== null) return evalVal;
         }
       }

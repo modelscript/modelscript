@@ -87,6 +87,7 @@ export function instantiateElements(
   if (parentMods?.args && Array.isArray(parentMods.args)) {
     const pendingVals: Map<string, number | boolean> = (extDae.pendingModValues ??= new Map());
     const pendingExprs: Map<string, string> = (extDae.pendingModExprs ??= new Map());
+    const pendingOrigins: Map<string, string> = (extDae.pendingModExprOrigins ??= new Map());
     for (const arg of parentMods.args) {
       if (!arg || arg.isBreak || !arg.name) continue;
       const valObj = arg.value ?? arg.bindingExpression;
@@ -95,16 +96,24 @@ export function instantiateElements(
       if (valObj.kind === "literal" && (typeof valObj.value === "number" || typeof valObj.value === "boolean")) {
         pendingVals.set(fullKey, valObj.value);
         pendingExprs.delete(fullKey);
+        pendingOrigins.delete(fullKey);
       } else if (typeof valObj.text === "string") {
         const t = valObj.text.trim();
         if (t === "true" || t === "false") {
           pendingVals.set(fullKey, t === "true");
           pendingExprs.delete(fullKey);
+          pendingOrigins.delete(fullKey);
         } else if (t !== "" && !isNaN(Number(t))) {
           pendingVals.set(fullKey, Number(t));
           pendingExprs.delete(fullKey);
+          pendingOrigins.delete(fullKey);
         } else if (t !== "") {
           pendingExprs.set(fullKey, t);
+          if (arg.originPrefix !== undefined) {
+            pendingOrigins.set(fullKey, arg.originPrefix);
+          } else {
+            pendingOrigins.delete(fullKey);
+          }
         }
       }
     }

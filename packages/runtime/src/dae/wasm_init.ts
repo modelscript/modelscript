@@ -19,11 +19,14 @@ export {
   ResidualHomotopy,
   SymbolicHomotopy,
   resolveStrategies,
+  runArenaHomotopyFallback,
+  runOperatorHomotopy,
   solveWithAutoHomotopy,
 } from "./wasm_init/homotopy_strategies.js";
 export { solveImplicitBlock, solveInitialEquationsArena } from "./wasm_init/solver.js";
 export {
   diagnoseInitializationSystem,
+  type AlgorithmInitBlock,
   type ArenaInitSolverResult,
   type ExplicitInitBlock,
   type HomotopyMode,

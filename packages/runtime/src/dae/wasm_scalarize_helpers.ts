@@ -5,6 +5,7 @@
  * helpers supporting {@link scalarizeArena}.
  */
 
+import { matchVarPath } from "./path_index.js";
 import { evaluateConstantArenaExpression } from "./wasm_const_eval.js";
 import { BinOp, Causality, DAEBuilder, EqKind, ExprKind, VarType } from "./wasm_dae.js";
 import {
@@ -187,6 +188,26 @@ export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | nu
           }
         }
         if (elements.length > 0) return elements;
+        if (name.includes(".")) {
+          const matched: { idxs: number[]; vName: string }[] = [];
+          for (const v of indexed) {
+            if (dae.isVarRemoved(v)) continue;
+            const vName = dae.getVarName(v);
+            const idxs = matchVarPath(vName, name);
+            if (idxs && idxs.length > 0) {
+              matched.push({ idxs, vName });
+            }
+          }
+          if (matched.length > 0) {
+            matched.sort((a, b) => {
+              for (let d = 0; d < Math.min(a.idxs.length, b.idxs.length); d++) {
+                if (a.idxs[d] !== b.idxs[d]) return a.idxs[d]! - b.idxs[d]!;
+              }
+              return a.vName.localeCompare(b.vName);
+            });
+            return matched.map((m) => dae.addExpression(ExprKind.Name, dae.interner.intern(m.vName)));
+          }
+        }
       }
     }
   }
@@ -321,10 +342,24 @@ export function getArrayElements(dae: DAEBuilder, exprId: number): number[] | nu
   return null;
 }
 
+function normalizeComplexSubtypeFn(fnName: string): string | null {
+  const opIdx = fnName.indexOf(".'");
+  if (opIdx > 0) {
+    const prefix = fnName.slice(0, opIdx);
+    const leaf = prefix.includes(".") ? prefix.slice(prefix.lastIndexOf(".") + 1) : prefix;
+    if (leaf === "Complex" || leaf.startsWith("Complex")) {
+      return `Complex${fnName.slice(opIdx)}`;
+    }
+  }
+  return null;
+}
+
 function isComplexRecordCall(dae: DAEBuilder, exprId: number): boolean {
   if (exprId < 0 || dae.getExprKind(exprId) !== ExprKind.Call) return false;
   const fnName = dae.interner.resolve(dae.getExprData1(exprId)) || "";
   if (fnName.startsWith("Complex.'=='") || fnName.startsWith("Complex.'<>'")) return false;
+  const norm = normalizeComplexSubtypeFn(fnName);
+  if (norm && !norm.startsWith("Complex.'=='") && !norm.startsWith("Complex.'<>'")) return true;
   return (
     fnName === "Complex" ||
     fnName.startsWith("Complex.") ||
@@ -517,37 +552,44 @@ export function getFieldExpr(
     }
     case ExprKind.Call: {
       const rawFnName = dae.interner.resolve(dae.getExprData1(exprId)) || "";
+      const normFnName = normalizeComplexSubtypeFn(rawFnName) ?? rawFnName;
       if (expandOperatorRecords && (field === "re" || field === "im")) {
         const argCount = dae.getExprRight(exprId);
         const getArg = (idx: number) => (idx === 0 ? dae.getExprLeft(exprId) : dae.getExprLeft(exprId + idx));
         const cloneScalar = (id: number) => (cloneExpr ? cloneExpr(id, "", null) : id);
         const getRe = (id: number) => getFieldExpr(dae, out, id, "re", cloneExpr, true);
         const getIm = (id: number) => getFieldExpr(dae, out, id, "im", cloneExpr, true);
-        if (rawFnName === "Complex" || rawFnName === "Complex.'constructor'.fromReal") {
+        if (normFnName === "Complex" || normFnName === "Complex.'constructor'.fromReal") {
           if (field === "re") return argCount >= 1 ? cloneScalar(getArg(0)) : out.addRealLiteral(0);
           return argCount >= 2 ? cloneScalar(getArg(1)) : out.addRealLiteral(0);
         }
-        if (rawFnName === "Complex.'0'") {
+        if (normFnName === "Complex.'0'") {
           return out.addRealLiteral(0);
         }
-        if ((rawFnName === "Complex.'+'.add" || rawFnName === "Complex.'+'") && argCount >= 2) {
+        if ((normFnName === "Complex.'+'.add" || normFnName === "Complex.'+'") && argCount >= 2) {
           return out.addBinaryExpr(
             BinOp.Add,
             getFieldExpr(dae, out, getArg(0), field, cloneExpr, true),
             getFieldExpr(dae, out, getArg(1), field, cloneExpr, true),
           );
         }
-        if ((rawFnName === "Complex.'-'.subtract" || (rawFnName === "Complex.'-'" && argCount >= 2)) && argCount >= 2) {
+        if (
+          (normFnName === "Complex.'-'.subtract" || (normFnName === "Complex.'-'" && argCount >= 2)) &&
+          argCount >= 2
+        ) {
           return out.addBinaryExpr(
             BinOp.Sub,
             getFieldExpr(dae, out, getArg(0), field, cloneExpr, true),
             getFieldExpr(dae, out, getArg(1), field, cloneExpr, true),
           );
         }
-        if ((rawFnName === "Complex.'-'.negate" || (rawFnName === "Complex.'-'" && argCount === 1)) && argCount >= 1) {
+        if (
+          (normFnName === "Complex.'-'.negate" || (normFnName === "Complex.'-'" && argCount === 1)) &&
+          argCount >= 1
+        ) {
           return out.addExpression(ExprKind.Negate, 0, getFieldExpr(dae, out, getArg(0), field, cloneExpr, true));
         }
-        if ((rawFnName === "Complex.'*'.multiply" || rawFnName === "Complex.'*'") && argCount >= 2) {
+        if ((normFnName === "Complex.'*'.multiply" || normFnName === "Complex.'*'") && argCount >= 2) {
           const aRe = getRe(getArg(0));
           const aIm = getIm(getArg(0));
           const bRe = getRe(getArg(1));
@@ -565,7 +607,7 @@ export function getFieldExpr(
             out.addBinaryExpr(BinOp.Mul, aIm, bRe),
           );
         }
-        if ((rawFnName === "Complex.'/'.divide" || rawFnName === "Complex.'/'") && argCount >= 2) {
+        if ((normFnName === "Complex.'/'.divide" || normFnName === "Complex.'/'") && argCount >= 2) {
           const aRe = getRe(getArg(0));
           const aIm = getIm(getArg(0));
           const bRe = getRe(getArg(1));

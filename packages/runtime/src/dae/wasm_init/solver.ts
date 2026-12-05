@@ -23,14 +23,96 @@ import {
   resolveConstSubscriptName,
   safeEvalInitRuntime,
 } from "./helpers.js";
+import { runArenaHomotopyFallback, runOperatorHomotopy } from "./homotopy_strategies.js";
 import {
   runArcLengthHomotopy,
   runNewton,
-  runOperatorHomotopy,
   runPseudoTransientRelaxation,
   runSbbFallback,
 } from "./newton_and_fallbacks.js";
-import type { ArenaInitSolverResult, ImplicitInitBlock } from "./types.js";
+import type { ArenaInitSolverResult, ImplicitInitBlock, VariableBoundsAndNominal } from "./types.js";
+
+/**
+ * Ensure all residual expressions evaluate finitely before entering Newton/homotopy solvers.
+ * Handles explicit assignment chains and breaks 0/0 or log(0)/sqrt(negative) singularities at
+ * zero-initialized guesses using deterministic, distinct nominal-scaled perturbations.
+ */
+function seedNonFiniteInitResiduals(
+  arena: DAEBuilder,
+  eqPairs: { lhs: number; rhs: number }[],
+  residualExprIds: number[],
+  unknownList: number[],
+  nSolve: number,
+  valuesByStringId: Float64Array,
+  varBounds: VariableBoundsAndNominal[],
+): void {
+  const areAllFinite = (): boolean => {
+    for (let i = 0; i < nSolve; i++) {
+      const exprId = residualExprIds[i] ?? -1;
+      if (!Number.isFinite(safeEvalInitRuntime(arena, exprId, valuesByStringId))) {
+        return false;
+      }
+    }
+    return true;
+  };
+  if (areAllFinite()) return;
+
+  const unknownSet = new Set(unknownList.slice(0, nSolve));
+  const maxSeedPasses = Math.min(Math.max(eqPairs.length, 3), 10);
+  for (let pass = 0; pass < maxSeedPasses; pass++) {
+    let progress = false;
+    for (const eq of eqPairs) {
+      const lhsKind = eq.lhs >= 0 ? arena.getExprKind(eq.lhs) : -1;
+      const rhsKind = eq.rhs >= 0 ? arena.getExprKind(eq.rhs) : -1;
+      if (lhsKind === ExprKind.Name) {
+        const id = arena.getExprData1(eq.lhs);
+        if (unknownSet.has(id)) {
+          const val = safeEvalInitRuntime(arena, eq.rhs, valuesByStringId);
+          if (Number.isFinite(val) && valuesByStringId[id] !== val) {
+            valuesByStringId[id] = val;
+            progress = true;
+          }
+          continue;
+        }
+      }
+      if (rhsKind === ExprKind.Name) {
+        const id = arena.getExprData1(eq.rhs);
+        if (unknownSet.has(id)) {
+          const val = safeEvalInitRuntime(arena, eq.lhs, valuesByStringId);
+          if (Number.isFinite(val) && valuesByStringId[id] !== val) {
+            valuesByStringId[id] = val;
+            progress = true;
+          }
+        }
+      }
+    }
+    if (areAllFinite() || !progress) break;
+  }
+  if (areAllFinite()) return;
+
+  // Break zero-division / domain singularities (e.g., p_s / (vps - vns) when vps=vns=0)
+  // by assigning distinct positive nominal-scaled guesses to zero-valued unknowns.
+  const scales = [1.0, 1e-2, 1e-4, -1e-2];
+  for (const s of scales) {
+    let touched = false;
+    for (let j = 0; j < nSolve; j++) {
+      const id = unknownList[j]!;
+      const cur = valuesByStringId[id] ?? 0;
+      if (cur === 0) {
+        const b = varBounds[j];
+        const nom = b?.nominal ?? 1.0;
+        const distinct = 1.0 + ((j % 11) + 1) * 0.137;
+        const raw = s * distinct * nom;
+        const clamped = b ? Math.max(b.min, Math.min(b.max, raw)) : raw;
+        if (Number.isFinite(clamped) && clamped !== 0) {
+          valuesByStringId[id] = clamped;
+          touched = true;
+        }
+      }
+    }
+    if (areAllFinite() || !touched) break;
+  }
+}
 
 /**
  * Solve an implicit algebraic loop block using sparse Newton with Armijo line search,
@@ -90,54 +172,13 @@ export function solveImplicitBlock(
   );
 
   let converged = false;
-  const areAllResidualsFinite = (): boolean => {
-    for (let i = 0; i < nSolve; i++) {
-      const exprId = residualExprIds[i] ?? -1;
-      if (!Number.isFinite(safeEvalInitRuntime(arena, exprId, result.valuesByStringId))) {
-        return false;
-      }
-    }
-    return true;
-  };
   const restoreSnapshot = (): void => {
     for (let i = 0; i < nSolve; i++) {
       valuesByStringId[unknownList[i]!] = initialValuesSnapshot[i]!;
     }
   };
 
-  if (!areAllResidualsFinite()) {
-    const unknownSet = new Set(unknownList.slice(0, nSolve));
-    const maxSeedPasses = Math.min(Math.max(block.equations.length, 3), 10);
-    for (let pass = 0; pass < maxSeedPasses; pass++) {
-      let progress = false;
-      for (const eq of block.equations) {
-        const lhsKind = eq.lhs >= 0 ? arena.getExprKind(eq.lhs) : -1;
-        const rhsKind = eq.rhs >= 0 ? arena.getExprKind(eq.rhs) : -1;
-        if (lhsKind === ExprKind.Name) {
-          const id = arena.getExprData1(eq.lhs);
-          if (unknownSet.has(id)) {
-            const val = safeEvalInitRuntime(arena, eq.rhs, result.valuesByStringId);
-            if (Number.isFinite(val) && result.valuesByStringId[id] !== val) {
-              result.valuesByStringId[id] = val;
-              progress = true;
-            }
-            continue;
-          }
-        }
-        if (rhsKind === ExprKind.Name) {
-          const id = arena.getExprData1(eq.rhs);
-          if (unknownSet.has(id)) {
-            const val = safeEvalInitRuntime(arena, eq.lhs, result.valuesByStringId);
-            if (Number.isFinite(val) && result.valuesByStringId[id] !== val) {
-              result.valuesByStringId[id] = val;
-              progress = true;
-            }
-          }
-        }
-      }
-      if (areAllResidualsFinite() || !progress) break;
-    }
-  }
+  seedNonFiniteInitResiduals(arena, block.equations, residualExprIds, unknownList, nSolve, valuesByStringId, varBounds);
 
   const seededSnapshot = new Float64Array(nSolve);
   for (let i = 0; i < nSolve; i++) {
@@ -188,6 +229,21 @@ export function solveImplicitBlock(
       unknownList,
       nSolve,
       50,
+      tol,
+      varBounds,
+    );
+  }
+
+  if (!converged) {
+    restoreSeeded();
+    converged = runArenaHomotopyFallback(
+      arena,
+      result,
+      residualExprIds,
+      jacobianExprIds,
+      sparsityPattern,
+      unknownList,
+      nSolve,
       tol,
       varBounds,
     );
@@ -333,7 +389,7 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
         (variability === Variability.Parameter && arena.hasExplicitVarExpression(i))
       ) {
         isLocked[uId] = 1;
-        hasExplicitStart[uId] = 1;
+        hasExplicitStart[uId] = 2;
       } else if (
         arena.getVarAttrExprId(i, "start") !== undefined ||
         (typeof arena.getVarAttrExpr === "function" && arena.getVarAttrExpr(i, VarAttrKind.Start) > 0) ||
@@ -382,13 +438,13 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
       if (uExp > vExp && !isLocked[vId]) {
         if (vVal !== uVal || vExp === 0) {
           result.valuesByStringId[vId] = uVal;
-          hasExplicitStart[vId] = 1;
+          hasExplicitStart[vId] = uExp;
           changed = true;
         }
       } else if (vExp > uExp && !isLocked[uId]) {
         if (uVal !== vVal || uExp === 0) {
           result.valuesByStringId[uId] = vVal;
-          hasExplicitStart[uId] = 1;
+          hasExplicitStart[uId] = vExp;
           changed = true;
         }
       } else if (uVal !== 0 && vVal === 0 && !isLocked[vId]) {
@@ -416,6 +472,9 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
           } else {
             allConverged = false;
           }
+        } else if (block.type === "algorithm") {
+          matchedCount += block.targets.length;
+          executeArenaStatements(arena, block.sectionStart, block.sectionCount, result.valuesByStringId);
         } else if (block.type === "implicit") {
           matchedCount += block.unknowns.length;
           const blockRes = solveImplicitBlock(arena, block, result.valuesByStringId, 1e-10);
@@ -580,26 +639,25 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
   }
 
   const varBounds = extractVariableBoundsAndNominal(arena, unknownList, result.valuesByStringId);
+  seedNonFiniteInitResiduals(
+    arena,
+    initialEqPairs.slice(0, nSolve),
+    residualExprIds,
+    unknownList,
+    nSolve,
+    result.valuesByStringId,
+    varBounds,
+  );
   const postBltValues = new Float64Array(result.valuesByStringId);
+  result.residualNorm = 0;
 
   const maxIter = 50;
   const tol = 1e-10;
+  const hasHomotopy = residualExprIds.some((exprId) => containsHomotopyCall(arena, exprId));
 
-  let converged = runNewton(
-    arena,
-    result,
-    residualExprIds,
-    jacobianExprIds,
-    sparsityPattern,
-    unknownList,
-    nSolve,
-    maxIter,
-    tol,
-    varBounds,
-  );
+  let converged = false;
 
-  if (!converged && residualExprIds.some((exprId) => containsHomotopyCall(arena, exprId))) {
-    result.valuesByStringId.set(postBltValues);
+  if (hasHomotopy) {
     converged = runOperatorHomotopy(
       arena,
       result,
@@ -609,21 +667,39 @@ function solveInitialEquationsArenaInner(arena: DAEBuilder, initialValues: Float
       unknownList,
       nSolve,
       tol,
+      varBounds,
     );
-    if (converged) {
-      runNewton(
-        arena,
-        result,
-        residualExprIds,
-        jacobianExprIds,
-        sparsityPattern,
-        unknownList,
-        nSolve,
-        5,
-        tol,
-        varBounds,
-      );
-    }
+  }
+
+  if (!converged) {
+    result.valuesByStringId.set(postBltValues);
+    converged = runNewton(
+      arena,
+      result,
+      residualExprIds,
+      jacobianExprIds,
+      sparsityPattern,
+      unknownList,
+      nSolve,
+      maxIter,
+      tol,
+      varBounds,
+    );
+  }
+
+  if (!converged) {
+    result.valuesByStringId.set(postBltValues);
+    converged = runArenaHomotopyFallback(
+      arena,
+      result,
+      residualExprIds,
+      jacobianExprIds,
+      sparsityPattern,
+      unknownList,
+      nSolve,
+      tol,
+      varBounds,
+    );
   }
 
   if (!converged) {

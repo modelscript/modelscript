@@ -98,7 +98,7 @@ flowchart LR
 ### [`fetch-benchmarks.ts`](./fetch-benchmarks.ts)
 
 - **Purpose:** On-demand ingestion and integrity verification for external third-party engineering benchmark suites declared in `packages/exchange/src/catalog/benchmarks.catalog.json` (51 catalog entries).
-- **When to use:** Run `npm run fetch:benchmarks` before running `npm run test:benchmarks` locally, or pass `--synthetic` in offline/air-gapped environments. Runs automatically in GitHub Actions' `polyglot_benchmarks` job.
+- **When to use:** Run `npm run fetch:benchmarks` before running `npm run test:benchmarks` locally, or pass `--synthetic` in offline/air-gapped environments. Runs automatically in GitHub Actions' nightly `polyglot_benchmarks` job (and on-demand via the `ci:benchmarks` PR label).
 - **How it works:**
   - Downloads upstream archives (with fallback/mirror URLs), optionally verifies SHA-256 checksums, unpacks into `.cache/benchmarks/<language>/<id>/`, normalizes entry filenames (e.g., OpenSim, OpenDSS), and writes `.cache/benchmarks/manifest.json`.
   - When `--synthetic` is set (or on network failure in non-strict mode), generates deterministic reference fixtures for 20+ languages.
@@ -107,4 +107,4 @@ flowchart LR
   - `--outDir=<path>` (default `.cache/benchmarks/`).
   - `--verify` (enforce SHA-256 checks), `--force` (bypass cache), `--synthetic` (offline fixtures), `--ci` (fail non-zero if any suite fails).
 - **Exit codes:** `0` on success; `1` if zero suites match or if any suite fails under `--ci` / `--verify`.
-- **Callers:** Root `package.json` (`fetch:benchmarks`) and `.github/workflows/ci.yml` (`polyglot_benchmarks` job).
+- **Callers:** Root `package.json` (`fetch:benchmarks`), `.github/workflows/nightly.yml` (`polyglot_benchmarks` job), and `.github/workflows/ci.yml` (on-demand via `ci:benchmarks` / `ci:full` PR labels).

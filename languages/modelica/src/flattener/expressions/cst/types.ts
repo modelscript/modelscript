@@ -72,5 +72,6 @@ export type RawDimEntry = number | { kind?: string | undefined; value?: unknown 
 export type CstDaeExt = DAEBuilder & {
   pendingModValues?: Map<string, number | boolean> | undefined;
   pendingModExprs?: Map<string, string> | undefined;
+  pendingModExprOrigins?: Map<string, string> | undefined;
   flattener?: FlattenerHostLike | undefined;
 };

@@ -75,11 +75,12 @@ export function lowerComponentRefCSTExpression(
     (node.childCount === 0 && isAsciiIdentifier(node.text?.trim() ?? ""))
   ) {
     let rawName = node.text.trim();
+    let alreadyScoped = false;
     // 1. Check active loop/comprehension/function-inlining substitution bindings first
     if (substitutions && substitutions.has(rawName)) {
       const sVal = substitutions.get(rawName)!;
       if (typeof sVal === "number") {
-        return dae.addIntLiteral(sVal);
+        return Number.isInteger(sVal) ? dae.addIntLiteral(sVal) : dae.addRealLiteral(sVal);
       }
       if (typeof sVal === "string" && sVal.startsWith("expr:")) {
         return Number(sVal.slice(5));
@@ -213,6 +214,17 @@ export function lowerComponentRefCSTExpression(
                       prefix.includes(".") ? `${prefix.split(".").slice(0, -1).join(".")}.${idm}` : idm,
                       idm,
                     ];
+                    const candidateClassIds = [flattener?.currentClassId, flattener?.currentRootClassId].filter(
+                      (id, idx, arr): id is SymbolId => id != null && arr.indexOf(id) === idx,
+                    );
+                    let curPre = prefix;
+                    while (curPre) {
+                      const pCandidate = `${curPre}.${idm}`;
+                      if (!candidates.includes(pCandidate)) candidates.push(pCandidate);
+                      const dotIdx = curPre.lastIndexOf(".");
+                      if (dotIdx < 0) break;
+                      curPre = curPre.slice(0, dotIdx);
+                    }
                     let foundVarIdx = -1;
                     for (const c of candidates) {
                       const vi = dae.lookupVariable(c);
@@ -235,14 +247,18 @@ export function lowerComponentRefCSTExpression(
                         }
                       }
                     } else if (db) {
-                      const classId = flattener?.currentRootClassId;
-                      if (classId) {
+                      for (const classId of candidateClassIds) {
+                        const els = db.query<SymbolId[]>("instantiate", classId);
+                        const instSym = els
+                          ?.map((eid) => db.symbol(eid))
+                          .find((s) => s?.name === idm && s.kind === "Component");
                         const resolver = db.query<(n: string) => SymbolEntry | null>("resolveSimpleName", classId);
-                        const sym = resolver ? resolver(idm) : null;
+                        const sym = instSym ?? (resolver ? resolver(idm) : null);
                         if (sym) {
                           const symVari = db.query<string | null>("variability", sym.id);
                           if (symVari === "parameter" || symVari === "constant") {
                             isParam = true;
+                            break;
                           }
                         }
                       }
@@ -415,9 +431,35 @@ export function lowerComponentRefCSTExpression(
               let isRealSub = false;
               const checkSubNode = expr ?? sub;
               const subWalkStack: SyntaxNode[] = checkSubNode ? [checkSubNode] : [];
+              const INT_RETURNING_BUILTINS = new Set([
+                "integer",
+                "Integer",
+                "floor",
+                "ceil",
+                "round",
+                "div",
+                "mod",
+                "rem",
+                "sign",
+                "size",
+                "ndims",
+                "cardinality",
+              ]);
               while (subWalkStack.length > 0) {
                 const curNode = subWalkStack.pop();
                 if (!curNode) continue;
+                const cType = curNode.type;
+                if (
+                  cType === "function_call" ||
+                  ((cType === "primary" || cType === "lhs_primary") &&
+                    (curNode.child(1)?.type === "function_call_args" || curNode.child(1)?.type === "("))
+                ) {
+                  const calleeText = curNode.child(0)?.text?.trim() ?? "";
+                  const calleeShort = calleeText.includes(".") ? calleeText.split(".").pop()! : calleeText;
+                  if (INT_RETURNING_BUILTINS.has(calleeShort)) {
+                    continue;
+                  }
+                }
                 if (
                   flattener?.activeLoopVars &&
                   flattener.activeLoopVars.size > 0 &&
@@ -1065,7 +1107,8 @@ export function lowerComponentRefCSTExpression(
         substitutions.has(rawParts[0]!.ident)
       ) {
         const sVal = substitutions.get(rawParts[0]!.ident)!;
-        if (typeof sVal === "number") return dae.addIntLiteral(sVal);
+        if (typeof sVal === "number")
+          return Number.isInteger(sVal) ? dae.addIntLiteral(sVal) : dae.addRealLiteral(sVal);
         if (typeof sVal === "string" && sVal.startsWith("expr:")) return Number(sVal.slice(5));
         if (sVal === "true" || sVal === "false") {
           return dae.addExpression(ExprKind.BoolLiteral, sVal === "true" ? 1 : 0);
@@ -1722,6 +1765,7 @@ export function lowerComponentRefCSTExpression(
           }
         }
         rawName = candidate;
+        alreadyScoped = true;
       }
     }
 
@@ -1912,7 +1956,7 @@ export function lowerComponentRefCSTExpression(
       }
     }
 
-    rawName = resolveScopedName(rawName, prefix, dae, state.innerOuterComponents);
+    rawName = resolveScopedName(rawName, alreadyScoped ? "" : prefix, dae, state.innerOuterComponents);
 
     // Check if rawName is an array variable like e, which has elements e[1] .. e[N] or multi-dim e[1,1] ..
     // Only expand if rawName is NOT already subscripted (does not contain '['), noArrayExpand is false, and not assignment LHS

@@ -9,73 +9,11 @@ import {
   extractVariableBoundsAndNominal,
   getAttrValue,
   safeEvalInitRuntime,
-  solveLU,
+  solveLinearOrTikhonov,
 } from "./helpers.js";
 import type { ArenaInitSolverResult, VariableBoundsAndNominal } from "./types.js";
 
-export function runOperatorHomotopy(
-  arena: DAEBuilder,
-  result: ArenaInitSolverResult,
-  residualExprIds: number[],
-  jacobianExprIds: (number | -1)[][],
-  sparsityPattern: Set<number>[],
-  unknownList: number[],
-  nSolve: number,
-  tol: number,
-  bounds?: VariableBoundsAndNominal[],
-): boolean {
-  let lambda = 0.0;
-  let lambdaStep = 0.25;
-  const maxTotalIter = 100;
-  let totalIter = 0;
-
-  try {
-    arena.homotopyLambda = 0.0;
-    let convergedAtLambda = runNewton(
-      arena,
-      result,
-      residualExprIds,
-      jacobianExprIds,
-      sparsityPattern,
-      unknownList,
-      nSolve,
-      25,
-      tol * 10,
-      bounds,
-    );
-
-    while (lambda < 1.0 && totalIter < maxTotalIter) {
-      const targetLambda = Math.min(lambda + lambdaStep, 1.0);
-      arena.homotopyLambda = targetLambda;
-      totalIter++;
-
-      convergedAtLambda = runNewton(
-        arena,
-        result,
-        residualExprIds,
-        jacobianExprIds,
-        sparsityPattern,
-        unknownList,
-        nSolve,
-        20,
-        tol,
-        bounds,
-      );
-
-      if (convergedAtLambda) {
-        lambda = targetLambda;
-        lambdaStep = Math.min(lambdaStep * 1.5, 0.5);
-      } else {
-        lambdaStep *= 0.5;
-        if (lambdaStep < 1e-4) break;
-      }
-    }
-  } finally {
-    arena.homotopyLambda = undefined;
-  }
-
-  return lambda >= 1.0 - 1e-6;
-}
+const MAX_SCALED_STEP = 50.0;
 
 export function runSbbFallback(
   arena: DAEBuilder,
@@ -152,6 +90,11 @@ export function runSbbFallback(
   return false;
 }
 
+/**
+ * Damped Newton-Raphson solver with nominal variable scaling, row equilibration,
+ * safe step clamping, Armijo backtracking line search, and Levenberg-Marquardt / Tikhonov
+ * singular-Jacobian regularization (for all block sizes `nSolve >= 1`).
+ */
 export function runNewton(
   arena: DAEBuilder,
   result: ArenaInitSolverResult,
@@ -165,7 +108,8 @@ export function runNewton(
   bounds?: VariableBoundsAndNominal[],
 ): boolean {
   const varBounds = bounds ?? extractVariableBoundsAndNominal(arena, unknownList, result.valuesByStringId);
-  let lmLambda = 1e-3;
+  let lmLambda = 1e-4;
+  let lastStepAccepted = false;
 
   for (let iter = 0; iter < maxIter; iter++) {
     result.iterations = iter + 1;
@@ -199,10 +143,12 @@ export function runNewton(
     }
 
     const flatJ = new Float64Array(nSolve * nSolve);
+    const rowScale = new Float64Array(nSolve);
     for (let i = 0; i < nSolve; i++) {
       const pattern = sparsityPattern[i] as Set<number>;
       const jRow = jacobianExprIds[i];
       const rowOffset = i * nSolve;
+      let rowMax = 0;
       if (jRow) {
         for (const j of pattern) {
           const jExprId = jRow[j] ?? -1;
@@ -215,35 +161,47 @@ export function runNewton(
             result.valuesByStringId,
           );
           const nom = varBounds[j]?.nominal ?? 1.0;
-          flatJ[rowOffset + j] = val * nom;
+          const scaled = val * nom;
+          const safeVal = Number.isFinite(scaled) ? scaled : 0;
+          flatJ[rowOffset + j] = safeVal;
+          const av = Math.abs(safeVal);
+          if (av > rowMax) rowMax = av;
         }
       }
-      if (nSolve === 1 && Math.abs(flatJ[rowOffset + i] ?? 0) < 1e-12) {
-        flatJ[rowOffset + i] = (flatJ[rowOffset + i] ?? 0) + 1e-8;
-      }
+      rowScale[i] = rowMax > 1e-12 ? 1.0 / rowMax : 1.0;
     }
 
-    const du = new Float64Array(nSolve);
+    let scaledNorm = 0;
     for (let i = 0; i < nSolve; i++) {
-      du[i] = -(R[i] ?? 0);
+      scaledNorm += Math.abs((R[i] ?? 0) * (rowScale[i] ?? 1.0));
     }
-    const fact = luFactorFlat(new Float64Array(flatJ), nSolve);
-    luSolveFlat(fact, du);
+
+    const negR = new Float64Array(nSolve);
+    for (let i = 0; i < nSolve; i++) negR[i] = -(R[i] ?? 0);
+
+    const linSol = solveLinearOrTikhonov(flatJ, negR, nSolve, lmLambda);
+    const du = linSol.solution;
 
     const dz = new Float64Array(nSolve);
     let dzFinite = true;
+    let maxAbsDu = 0;
     for (let j = 0; j < nSolve; j++) {
+      const uStep = du[j] ?? 0;
+      if (!Number.isFinite(uStep)) {
+        dzFinite = false;
+        break;
+      }
+      if (Math.abs(uStep) > maxAbsDu) maxAbsDu = Math.abs(uStep);
       const nom = varBounds[j]?.nominal ?? 1.0;
-      const step = (du[j] ?? 0) * nom;
+      const step = uStep * nom;
       dz[j] = step;
       if (!Number.isFinite(step)) {
         dzFinite = false;
+        break;
       }
     }
 
-    const minAlpha = 1e-4;
     const c1 = 1e-4;
-    const currentNorm = norm;
     let stepAccepted = false;
 
     const origZ = new Float64Array(nSolve);
@@ -261,10 +219,13 @@ export function runNewton(
       }
     };
 
-    const tryLineSearch = (stepDz: Float64Array): boolean => {
-      let a = 1.0;
+    const tryLineSearch = (stepDz: Float64Array, stepMaxAbsDu: number): boolean => {
+      const aInit = stepMaxAbsDu > MAX_SCALED_STEP ? MAX_SCALED_STEP / stepMaxAbsDu : 1.0;
+      const minAlpha = Math.min(1e-6, aInit * 1e-4);
+      let a = aInit;
       while (a >= minAlpha) {
         let valid = true;
+        let moved = false;
         for (let i = 0; i < nSolve; i++) {
           const zj = unknownList[i] ?? -1;
           if (zj !== -1) {
@@ -279,12 +240,14 @@ export function runNewton(
               valid = false;
               break;
             }
+            if (clampedNext !== (origZ[i] ?? 0)) moved = true;
             result.valuesByStringId[zj] = clampedNext;
           }
         }
 
-        let trialNorm = 0;
-        if (valid) {
+        if (valid && moved) {
+          let trialNorm = 0;
+          let trialScaledNorm = 0;
           for (let i = 0; i < nSolve; i++) {
             const exprId = residualExprIds[i] ?? -1;
             if (exprId !== -1) {
@@ -293,13 +256,20 @@ export function runNewton(
                 valid = false;
                 break;
               }
-              trialNorm += Math.abs(resVal);
+              const absRes = Math.abs(resVal);
+              trialNorm += absRes;
+              trialScaledNorm += absRes * (rowScale[i] ?? 1.0);
             }
           }
-        }
 
-        if (valid && (trialNorm <= currentNorm * (1 - c1 * a) || trialNorm < tol)) {
-          return true;
+          if (
+            valid &&
+            (trialNorm < tol ||
+              trialNorm <= norm * (1 - c1 * a) ||
+              (trialScaledNorm <= scaledNorm * (1 - c1 * a) && trialNorm <= norm * 1.05))
+          ) {
+            return true;
+          }
         }
         a *= 0.5;
       }
@@ -307,27 +277,30 @@ export function runNewton(
       return false;
     };
 
-    stepAccepted = dzFinite && tryLineSearch(dz);
+    stepAccepted = dzFinite && !linSol.singular && tryLineSearch(dz, maxAbsDu);
 
-    if (!stepAccepted && nSolve > 1) {
+    if (!stepAccepted) {
+      // Levenberg-Marquardt / Tikhonov on row-equilibrated Jacobian for any nSolve >= 1
       const JTJ = new Float64Array(nSolve * nSolve);
       const JTR = new Float64Array(nSolve);
       for (let k = 0; k < nSolve; k++) {
         const pattern = sparsityPattern[k] as Set<number>;
         const kOffset = k * nSolve;
-        const r_k = R[k] ?? 0;
+        const sk = rowScale[k] ?? 1.0;
+        const rkScaled = (R[k] ?? 0) * sk;
         for (const i of pattern) {
-          const J_ki = flatJ[kOffset + i] ?? 0;
-          if (J_ki === 0) continue;
-          JTR[i] = (JTR[i] ?? 0) + J_ki * r_k;
+          const Jki = (flatJ[kOffset + i] ?? 0) * sk;
+          if (Jki === 0) continue;
+          JTR[i] = (JTR[i] ?? 0) + Jki * rkScaled;
           const iOffset = i * nSolve;
           for (const j of pattern) {
-            JTJ[iOffset + j] = (JTJ[iOffset + j] ?? 0) + J_ki * (flatJ[kOffset + j] ?? 0);
+            const Jkj = (flatJ[kOffset + j] ?? 0) * sk;
+            JTJ[iOffset + j] = (JTJ[iOffset + j] ?? 0) + Jki * Jkj;
           }
         }
       }
 
-      for (let lmTry = 0; lmTry < 6 && !stepAccepted; lmTry++) {
+      for (let lmTry = 0; lmTry < 8 && !stepAccepted; lmTry++) {
         const A = new Float64Array(JTJ);
         for (let i = 0; i < nSolve; i++) {
           const diag = JTJ[i * nSolve + i] ?? 0;
@@ -340,34 +313,63 @@ export function runNewton(
 
         const lmDz = new Float64Array(nSolve);
         let lmFinite = true;
+        let lmMaxDu = 0;
         for (let j = 0; j < nSolve; j++) {
+          const uStep = lmDu[j] ?? 0;
+          if (!Number.isFinite(uStep)) {
+            lmFinite = false;
+            break;
+          }
+          if (Math.abs(uStep) > lmMaxDu) lmMaxDu = Math.abs(uStep);
           const nom = varBounds[j]?.nominal ?? 1.0;
-          const step = (lmDu[j] ?? 0) * nom;
+          const step = uStep * nom;
           lmDz[j] = step;
           if (!Number.isFinite(step)) {
             lmFinite = false;
+            break;
           }
         }
 
-        if (lmFinite && tryLineSearch(lmDz)) {
+        if (lmFinite && tryLineSearch(lmDz, lmMaxDu)) {
           stepAccepted = true;
           lmLambda = Math.max(lmLambda * 0.2, 1e-9);
         } else {
-          lmLambda *= 5.0;
+          lmLambda = Math.min(lmLambda * 5.0, 1e8);
         }
       }
     }
 
+    lastStepAccepted = stepAccepted;
     if (!stepAccepted) {
       restoreOrigZ();
       break;
     }
+  }
 
-    if (iter === maxIter - 1) {
-      result.converged = false;
+  if (lastStepAccepted) {
+    let finalNorm = 0;
+    let finite = true;
+    for (let i = 0; i < nSolve; i++) {
+      const exprId = residualExprIds[i] ?? -1;
+      if (exprId !== -1) {
+        const val = safeEvalInitRuntime(arena, exprId, result.valuesByStringId);
+        if (!Number.isFinite(val)) {
+          finite = false;
+          break;
+        }
+        finalNorm += Math.abs(val);
+      }
+    }
+    if (finite) {
+      result.residualNorm = finalNorm;
+      if (finalNorm < tol) {
+        result.converged = true;
+        return true;
+      }
     }
   }
 
+  result.converged = false;
   return false;
 }
 
@@ -446,14 +448,15 @@ export function runArcLengthHomotopy(
     const zPred = new Float64Array(nSolve);
     let predFinite = true;
     for (let i = 0; i < nSolve; i++) {
-      const val = z[i]! + ds * v[i]!;
-      if (!Number.isFinite(val)) {
+      const b = varBounds[i];
+      const rawVal = z[i]! + ds * v[i]!;
+      if (!Number.isFinite(rawVal)) {
         predFinite = false;
         break;
       }
-      zPred[i] = val;
+      zPred[i] = b ? Math.max(b.min, Math.min(b.max, rawVal)) : rawVal;
     }
-    const lambdaPred = lambda + ds * v[nSolve]!;
+    const lambdaPred = Math.max(-0.5, Math.min(1.1, lambda + ds * v[nSolve]!));
     if (!predFinite || !Number.isFinite(lambdaPred)) {
       ds *= 0.5;
       if (ds < dsMin) break;
@@ -508,10 +511,11 @@ export function runArcLengthHomotopy(
         break;
       }
 
-      const augJ: number[][] = [];
+      const augDim = nSolve + 1;
+      const augFlat = new Float64Array(augDim * augDim);
       for (let i = 0; i < nSolve; i++) {
-        const row = new Array(nSolve + 1).fill(0) as number[];
-        row[i] = 1.0 - lambdaCurr;
+        const rOff = i * augDim;
+        augFlat[rOff + i] = 1.0 - lambdaCurr;
         const pattern = sparsityPattern[i] as Set<number>;
         const jRow = jacobianExprIds[i];
         if (jRow) {
@@ -525,49 +529,103 @@ export function runArcLengthHomotopy(
               F[i] ?? 0,
               result.valuesByStringId,
             );
-            row[j] = (row[j] ?? 0) + lambdaCurr * dVal;
+            augFlat[rOff + j] = (augFlat[rOff + j] ?? 0) + lambdaCurr * dVal;
           }
         }
-        row[nSolve] = F[i]! - (zCurr[i]! - z0[i]!);
-        augJ.push(row);
+        augFlat[rOff + nSolve] = F[i]! - (zCurr[i]! - z0[i]!);
       }
 
-      const arcRow = new Array(nSolve + 1).fill(0) as number[];
+      const arcOff = nSolve * augDim;
       for (let j = 0; j <= nSolve; j++) {
-        arcRow[j] = v[j]!;
+        augFlat[arcOff + j] = v[j]!;
       }
-      augJ.push(arcRow);
 
-      const rhs = new Array(nSolve + 1).fill(0) as number[];
+      const rhs = new Float64Array(augDim);
       for (let i = 0; i < nSolve; i++) rhs[i] = -H[i]!;
       rhs[nSolve] = -N_arc;
 
-      const dSol = solveLU(augJ, rhs, nSolve + 1);
-      let dSolFinite = Number.isFinite(dSol[nSolve] ?? NaN);
-      for (let i = 0; i < nSolve && dSolFinite; i++) {
-        if (!Number.isFinite(dSol[i] ?? NaN) || !Number.isFinite(zCurr[i]! + dSol[i]!)) {
-          dSolFinite = false;
+      const dSol = solveLinearOrTikhonov(augFlat, rhs, augDim, 1e-6).solution;
+      let stepScale = 1.0;
+      for (let i = 0; i < nSolve; i++) {
+        const dsVal = dSol[i] ?? NaN;
+        if (!Number.isFinite(dsVal)) {
+          stepScale = 0;
+          break;
+        }
+        const nom = varBounds[i]?.nominal ?? 1.0;
+        const maxZStep = MAX_SCALED_STEP * nom;
+        if (Math.abs(dsVal) > maxZStep) {
+          stepScale = Math.min(stepScale, maxZStep / Math.abs(dsVal));
         }
       }
-      if (!dSolFinite) {
+      const dLamRaw = dSol[nSolve] ?? NaN;
+      if (!Number.isFinite(dLamRaw) || stepScale === 0) {
         correctorConverged = false;
         break;
       }
+      if (Math.abs(dLamRaw) > 0.35) {
+        stepScale = Math.min(stepScale, 0.35 / Math.abs(dLamRaw));
+      }
 
+      let stepOk = true;
       for (let i = 0; i < nSolve; i++) {
-        const raw = zCurr[i]! + dSol[i]!;
+        const raw = zCurr[i]! + stepScale * dSol[i]!;
         const b = varBounds[i];
         const nextVal = b ? Math.max(b.min, Math.min(b.max, raw)) : raw;
         if (!Number.isFinite(nextVal)) {
-          correctorConverged = false;
+          stepOk = false;
           break;
         }
         zCurr[i] = nextVal;
       }
-      lambdaCurr += dSol[nSolve]!;
+      if (!stepOk) {
+        correctorConverged = false;
+        break;
+      }
+      lambdaCurr += stepScale * dLamRaw;
     }
 
     if (correctorConverged) {
+      // If we crossed lambda = 1.0, linearly interpolate back to lambda = 1.0 and polish
+      if (lambdaCurr >= 1.0 - 1e-4) {
+        if (lambdaCurr > 1.0 + 1e-6 && lambda < 1.0) {
+          const frac = (1.0 - lambda) / (lambdaCurr - lambda);
+          for (let i = 0; i < nSolve; i++) {
+            const zj = unknownList[i]!;
+            const interp = z[i]! + frac * (zCurr[i]! - z[i]!);
+            const b = varBounds[i];
+            result.valuesByStringId[zj] = b ? Math.max(b.min, Math.min(b.max, interp)) : interp;
+          }
+        } else {
+          for (let i = 0; i < nSolve; i++) {
+            const zj = unknownList[i]!;
+            result.valuesByStringId[zj] = zCurr[i]!;
+          }
+        }
+        const polished = runNewton(
+          arena,
+          result,
+          residualExprIds,
+          jacobianExprIds,
+          sparsityPattern,
+          unknownList,
+          nSolve,
+          15,
+          tol,
+          varBounds,
+        );
+        if (polished) {
+          result.converged = true;
+          return true;
+        }
+        if (lambdaCurr > 1.0) {
+          // Overshot lambda=1 without polishing cleanly; shrink ds and retry before lambda=1
+          ds *= 0.5;
+          if (ds < dsMin) break;
+          continue;
+        }
+      }
+
       const newV = new Float64Array(nSolve + 1);
       let normSq = 0;
       for (let i = 0; i < nSolve; i++) {
@@ -581,29 +639,6 @@ export function runArcLengthHomotopy(
 
       for (let i = 0; i < nSolve; i++) z[i] = zCurr[i]!;
       lambda = lambdaCurr;
-
-      if (lambda >= 1.0 - 1e-4) {
-        for (let i = 0; i < nSolve; i++) {
-          const zj = unknownList[i]!;
-          result.valuesByStringId[zj] = z[i]!;
-        }
-        const polished = runNewton(
-          arena,
-          result,
-          residualExprIds,
-          jacobianExprIds,
-          sparsityPattern,
-          unknownList,
-          nSolve,
-          10,
-          tol,
-          varBounds,
-        );
-        if (polished) {
-          result.converged = true;
-          return true;
-        }
-      }
 
       if (normSq > 1e-24) {
         const invNorm = 1.0 / Math.sqrt(normSq);
@@ -637,7 +672,7 @@ export function runArcLengthHomotopy(
 }
 
 /**
- * Switched Evolution Pseudo-Transient Relaxation (SER).
+ * Switched Evolution Pseudo-Transient Relaxation (SER) with singular-system SPD fallback.
  */
 export function runPseudoTransientRelaxation(
   arena: DAEBuilder,
@@ -703,15 +738,15 @@ export function runPseudoTransientRelaxation(
       return true;
     }
 
-    const J: number[][] = [];
+    const AFlat = new Float64Array(nSolve * nSolve);
     for (let i = 0; i < nSolve; i++) {
-      const row = new Array(nSolve).fill(0) as number[];
+      const rowOffset = i * nSolve;
       const pattern = sparsityPattern[i] as Set<number>;
       const jRow = jacobianExprIds[i];
       if (jRow) {
         for (const j of pattern) {
           const jExprId = jRow[j] ?? -1;
-          row[j] = evaluateInitJacobianEntry(
+          const v = evaluateInitJacobianEntry(
             arena,
             residualExprIds[i] ?? -1,
             jExprId,
@@ -719,25 +754,19 @@ export function runPseudoTransientRelaxation(
             R[i] ?? 0,
             result.valuesByStringId,
           );
+          AFlat[rowOffset + j] = Number.isFinite(v) ? v : 0;
         }
       }
-      J.push(row);
-    }
-
-    const A: number[][] = [];
-    for (let i = 0; i < nSolve; i++) {
-      const row = new Array(nSolve).fill(0) as number[];
       const cap = bounds[i]?.nominal ?? 1.0;
-      for (let j = 0; j < nSolve; j++) {
-        row[j] = (J[i]?.[j] ?? 0) + (i === j ? (1.0 / deltaTau) * cap : 0);
-      }
-      A.push(row);
+      AFlat[rowOffset + i] = (AFlat[rowOffset + i] ?? 0) + (1.0 / deltaTau) * cap;
     }
 
-    const negR = R.map((r) => -r);
-    const dz = solveLU(A, negR, nSolve);
+    const negR = new Float64Array(nSolve);
+    for (let i = 0; i < nSolve; i++) negR[i] = -(R[i] ?? 0);
 
-    const trialZ = new Float64Array(nSolve);
+    const dz = solveLinearOrTikhonov(AFlat, negR, nSolve, 1.0 / Math.max(deltaTau, 1e-6)).solution;
+
+    let stepScale = 1.0;
     let isFiniteStep = true;
     for (let i = 0; i < nSolve; i++) {
       const stepVal = dz[i] ?? NaN;
@@ -745,8 +774,17 @@ export function runPseudoTransientRelaxation(
         isFiniteStep = false;
         break;
       }
+      const nom = bounds[i]?.nominal ?? 1.0;
+      const maxStep = MAX_SCALED_STEP * nom;
+      if (Math.abs(stepVal) > maxStep) {
+        stepScale = Math.min(stepScale, maxStep / Math.abs(stepVal));
+      }
+    }
+
+    const trialZ = new Float64Array(nSolve);
+    for (let i = 0; i < nSolve && isFiniteStep; i++) {
       const b = bounds[i];
-      const raw = (currentZ[i] ?? 0) + stepVal;
+      const raw = (currentZ[i] ?? 0) + stepScale * (dz[i] ?? 0);
       const nextVal = b ? Math.max(b.min, Math.min(b.max, raw)) : raw;
       if (!Number.isFinite(nextVal)) {
         isFiniteStep = false;

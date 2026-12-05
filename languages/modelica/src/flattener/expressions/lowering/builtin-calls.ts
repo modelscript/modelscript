@@ -34,7 +34,7 @@ import {
   isDottedIdentifierChain,
   resolveScopedName,
 } from "../cst-utils.js";
-import { castToRealExpr, evalDaeExpr, getExprDims, isRealExpr } from "../eval.js";
+import { castToRealExpr, evalDaeExpr, exprContainsNonConstantRef, getExprDims, isRealExpr } from "../eval.js";
 import { vectorizeFunctionCall } from "../functions.js";
 
 import { asStateExt, collectCstIdentifiers, cstHasTokenText, getDaeExtMeta } from "./helpers.js";
@@ -1786,24 +1786,29 @@ export function lowerBuiltinFunctionCall(params: BuiltinCallParams): number | nu
         if (xElems.length === 3 && yElems.length === 3) {
           const [x1, x2, x3] = xElems;
           const [y1, y2, y3] = yElems;
-          const xv1 = evalDaeExpr(x1!, dae);
-          const xv2 = evalDaeExpr(x2!, dae);
-          const xv3 = evalDaeExpr(x3!, dae);
-          const yv1 = evalDaeExpr(y1!, dae);
-          const yv2 = evalDaeExpr(y2!, dae);
-          const yv3 = evalDaeExpr(y3!, dae);
-          if (
-            typeof xv1 === "number" &&
-            typeof xv2 === "number" &&
-            typeof xv3 === "number" &&
-            typeof yv1 === "number" &&
-            typeof yv2 === "number" &&
-            typeof yv3 === "number"
-          ) {
-            const z1 = dae.addRealLiteral(xv2 * yv3 - xv3 * yv2);
-            const z2 = dae.addRealLiteral(xv3 * yv1 - xv1 * yv3);
-            const z3 = dae.addRealLiteral(xv1 * yv2 - xv2 * yv1);
-            return dae.addArrayCtorExpr([z1, z2, z3]);
+          const canFoldCross =
+            !(dae.extensionMetadata?.["omcCompatibility"] && !dae.extensionMetadata?.["isOldFrontend"]) ||
+            (!exprContainsNonConstantRef(xId, dae) && !exprContainsNonConstantRef(yId, dae));
+          if (canFoldCross) {
+            const xv1 = evalDaeExpr(x1!, dae);
+            const xv2 = evalDaeExpr(x2!, dae);
+            const xv3 = evalDaeExpr(x3!, dae);
+            const yv1 = evalDaeExpr(y1!, dae);
+            const yv2 = evalDaeExpr(y2!, dae);
+            const yv3 = evalDaeExpr(y3!, dae);
+            if (
+              typeof xv1 === "number" &&
+              typeof xv2 === "number" &&
+              typeof xv3 === "number" &&
+              typeof yv1 === "number" &&
+              typeof yv2 === "number" &&
+              typeof yv3 === "number"
+            ) {
+              const z1 = dae.addRealLiteral(xv2 * yv3 - xv3 * yv2);
+              const z2 = dae.addRealLiteral(xv3 * yv1 - xv1 * yv3);
+              const z3 = dae.addRealLiteral(xv1 * yv2 - xv2 * yv1);
+              return dae.addArrayCtorExpr([z1, z2, z3]);
+            }
           }
           const cx1 = castToRealExpr(x1!, dae);
           const cx2 = castToRealExpr(x2!, dae);

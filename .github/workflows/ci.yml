@@ -5,8 +5,14 @@ on:
     branches:
       - main
   pull_request:
-  schedule:
-    - cron: "0 3 * * *" # Daily exhaustive sweep at 03:00 UTC
+  merge_group:
+  workflow_call:
+    inputs:
+      full_sweep:
+        description: "Run full-repository lint, typecheck, build, test, coverage, and E2E sweep"
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -14,15 +20,59 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 env:
   PREREQ_PROJECTS: "@modelscript/dsl,@modelscript/runtime,@modelscript/solve,@modelscript/simulate,@modelscript/cad,@modelscript/diagram,@modelscript/exchange,@modelscript/lsp,@modelscript/modelica,@modelscript/psse,@modelscript/mps"
   TOP_LEVEL_APPS: "@modelscript/cli,@modelscript/api,@modelscript/mcp,@modelscript/ide,@modelscript/web,@modelscript/docs"
 
 jobs:
+  changes:
+    name: Detect Change Scope
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.scope.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Classify Changed Files
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] || \
+             [ "${{ inputs.full_sweep }}" = "true" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}" = "true" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:docker') }}" = "true" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:omc') }}" = "true" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:e2e') }}" = "true" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:benchmarks') }}" = "true" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:cross-os') }}" = "true" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE_REF="${{ github.event.pull_request.base.sha }}"
+          if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+            BASE_REF="HEAD~1"
+          fi
+          CHANGED=$(git diff --name-only "$BASE_REF" HEAD || true)
+          if [ -z "$CHANGED" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_DOCS=$(echo "$CHANGED" | grep -Ev '^(docs/|.*\.md$|LICENSE.*|\.github/(ISSUE_TEMPLATE|PULL_REQUEST_TEMPLATE)/)' || true)
+          APPS_DOCS=$(echo "$CHANGED" | grep -E '^apps/docs/' || true)
+          if [ -z "$NON_DOCS" ] && [ -z "$APPS_DOCS" ]; then
+            echo "Documentation/markdown-only PR detected; skipping build/test jobs."
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
     name: Lint & Manifest Checks
+    needs: [changes]
     if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -36,7 +86,7 @@ jobs:
           cache-wasm: "true"
           cache-wasm-save: "false"
       - name: Calculate Affected Bounds
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
         with:
           error-on-no-successful-workflow: false
@@ -53,11 +103,13 @@ jobs:
         run: npm run lint:scripts
       - name: Run Lint
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${{ inputs.full_sweep }}" = "true" ]; then
             npx nx run-many -t lint --parallel=4
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
               export NX_BASE="${{ github.event.pull_request.base.sha }}"
+            elif [ "${{ github.event_name }}" = "merge_group" ]; then
+              export NX_BASE="${{ github.event.merge_group.base_sha }}"
             fi
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
@@ -66,11 +118,13 @@ jobs:
           fi
       - name: Run Typecheck
         run: |
-          if [ "${{ github.event_name }}" = "schedule" ]; then
+          if [ "${{ inputs.full_sweep }}" = "true" ]; then
             npx nx run-many -t typecheck --parallel=4
           else
             if [ "${{ github.event_name }}" = "pull_request" ]; then
               export NX_BASE="${{ github.event.pull_request.base.sha }}"
+            elif [ "${{ github.event_name }}" = "merge_group" ]; then
+              export NX_BASE="${{ github.event.merge_group.base_sha }}"
             fi
             if [ -z "$NX_BASE" ] || ! git rev-parse --verify "$NX_BASE" >/dev/null 2>&1; then
               export NX_BASE="HEAD~1"
@@ -80,7 +134,8 @@ jobs:
 
   build_prereqs:
     name: Build Prerequisites & Plan Shards
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    needs: [changes]
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true'"
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
@@ -95,10 +150,12 @@ jobs:
       run_docs: ${{ steps.plan.outputs.run_docs }}
       web_affected: ${{ steps.plan.outputs.web_affected }}
       cli_affected: ${{ steps.plan.outputs.cli_affected }}
+      ide_affected: ${{ steps.plan.outputs.ide_affected }}
       run_webgpu_slm: ${{ steps.plan.outputs.run_webgpu_slm }}
       run_ml_trainer: ${{ steps.plan.outputs.run_ml_trainer }}
+      prereqs_cache_key: ${{ steps.prereqs-key.outputs.key }}
     env:
-      MS_WASM_OPT: ${{ github.event_name == 'pull_request' && 'fast' || 'full' }}
+      MS_WASM_OPT: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'fast' || 'full' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,41 +167,70 @@ jobs:
           cache-wasm-save: "false"
           build-dsl-templates: "true"
       - name: Calculate Affected Bounds
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
         with:
           error-on-no-successful-workflow: false
           last-successful-event: push
+      - name: Compute Prerequisite Cache Key
+        id: prereqs-key
+        run: |
+          echo "key=${{ runner.os }}-prereqs-${{ env.MS_WASM_OPT }}-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**') }}" >> "$GITHUB_OUTPUT"
+      - name: Restore Prerequisite Build Cache
+        id: restore-prereqs
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ steps.prereqs-key.outputs.key }}
       - name: Build Shared Prerequisites & WASM
+        if: steps.restore-prereqs.outputs.cache-hit != 'true'
         run: |
           npx nx run-many -t build --parallel=4 --projects="$PREREQ_PROJECTS"
           pnpm --filter @modelscript/dsl run build:core-wasm
+      - name: Save Prerequisite Build Cache
+        if: steps.restore-prereqs.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ steps.prereqs-key.outputs.key }}
       - name: Plan Downstream Shards
         id: plan
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE_REF="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.event_name }}" = "merge_group" ]; then
+            BASE_REF="${{ github.event.merge_group.base_sha }}"
           else
             BASE_REF="${NX_BASE:-HEAD~1}"
           fi
           node scripts/ci/plan-ci-shards.mjs \
-            --event="${{ github.event_name }}" \
+            --event="${{ inputs.full_sweep && 'schedule' || github.event_name }}" \
             --base="$BASE_REF" \
             --prereqs="$PREREQ_PROJECTS" \
             --top-level-apps="$TOP_LEVEL_APPS" \
             --github-output="$GITHUB_OUTPUT"
-      - name: Package Built Dist & WASM
-        run: |
-          FILES=()
-          for p in packages/*/dist packages/*/src/src-gen packages/*/build/src-gen languages/*/dist languages/*/src-gen languages/*/assets packages/runtime/build packages/simulate/src/wasm; do
-            [ -e "$p" ] && FILES+=("$p")
-          done
-          tar -cf prereqs-build.tar "${FILES[@]}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: prereqs-build
-          path: prereqs-build.tar
-          retention-days: 1
 
   build_shards:
     name: Build Packages (Shard ${{ matrix.shard }}/${{ needs.build_prereqs.outputs.build_shards_count }})
@@ -153,7 +239,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      MS_WASM_OPT: ${{ github.event_name == 'pull_request' && 'fast' || 'full' }}
+      MS_WASM_OPT: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'fast' || 'full' }}
     strategy:
       fail-fast: false
       matrix:
@@ -169,12 +255,22 @@ jobs:
           cache-wasm: "true"
           cache-wasm-save: "false"
           build-dsl-templates: "false"
-      - name: Download Pre-built Prerequisites
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: prereqs-build
-      - name: Extract Pre-built Dist & WASM
-        run: tar -xf prereqs-build.tar && rm prereqs-build.tar
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Run Sharded Package Build
         run: |
           export NX_BASE="${{ needs.build_prereqs.outputs.nx_base }}"
@@ -210,8 +306,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      MS_WASM_OPT: ${{ github.event_name == 'pull_request' && 'fast' || 'full' }}
-      TEST_COVERAGE: ${{ github.event_name != 'pull_request' && 'true' || 'false' }}
+      MS_WASM_OPT: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'fast' || 'full' }}
+      TEST_COVERAGE: ${{ inputs.full_sweep == true && 'true' || 'false' }}
+      CI_SKIP_NIGHTLY_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && !contains(github.event.pull_request.labels.*.name, 'ci:full') && 'true' || 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -227,10 +324,22 @@ jobs:
           install-binaryen: "false"
           cache-wasm: "false"
           build-dsl-templates: "false"
-      - name: Download Pre-built Prerequisites
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: prereqs-build
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Download Pre-built Package Shards
         if: needs.build_prereqs.outputs.build_shards_count != '0'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -238,9 +347,9 @@ jobs:
           pattern: built-shard-*
           merge-multiple: true
           path: built-shards
-      - name: Extract Pre-built Dist & WASM
+      - name: Extract Pre-built Package Shards
+        if: needs.build_prereqs.outputs.build_shards_count != '0'
         run: |
-          tar -xf prereqs-build.tar && rm prereqs-build.tar
           if [ -d built-shards ]; then
             for f in built-shards/built-shard-*.tar; do
               [ -f "$f" ] && tar -xf "$f"
@@ -333,11 +442,12 @@ jobs:
             ee/coverage/*lcov*.info
           if-no-files-found: ignore
           retention-days: 7
-        if: always()
+        if: always() && inputs.full_sweep == true
 
   modelica_testsuite:
-    name: Modelica OMC Testsuite (WASM vs JS)
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    name: Modelica OMC Testsuite (JS)
+    needs: [changes, build_prereqs]
+    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -348,26 +458,25 @@ jobs:
         with:
           nx-cache-prefix: "omc"
           cache-wasm: "false"
-          build-dsl-templates: "true"
-      - name: Calculate Affected Bounds
-        if: github.event_name != 'pull_request'
-        uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
-        with:
-          error-on-no-successful-workflow: false
-          last-successful-event: push
+          build-dsl-templates: "false"
       - name: Check If Modelica Affected
         id: check-affected
         run: |
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE_REF="${{ github.event.pull_request.base.sha }}"
+          elif [ "${{ github.event_name }}" = "merge_group" ]; then
+            BASE_REF="${{ github.event.merge_group.base_sha }}"
           else
-            BASE_REF="${NX_BASE:-HEAD~1}"
+            BASE_REF="${{ needs.build_prereqs.outputs.nx_base }}"
           fi
-          if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+          if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
             BASE_REF="HEAD~1"
           fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event_name }}" = "schedule" ]; then
-            echo "Manual or scheduled trigger: running full testsuite."
+          if [ "${{ inputs.full_sweep }}" = "true" ]; then
+            echo "Nightly full sweep: full dual-backend OMC suite is covered by nightly.yml. Skipping."
+            echo "run_suite=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual trigger: running full testsuite."
             echo "run_suite=true" >> "$GITHUB_OUTPUT"
           else
             AFFECTED=$(npx nx show projects --affected --base="$BASE_REF" --head=HEAD --projects=@modelscript/modelica,@modelscript/dsl,@modelscript/runtime,@modelscript/simulate || true)
@@ -381,37 +490,46 @@ jobs:
               echo "run_suite=false" >> "$GITHUB_OUTPUT"
             fi
           fi
-      - name: Cache WASM Parsers
+      - name: Restore Prerequisite Build Cache
+        id: restore-prereqs
         if: steps.check-affected.outputs.run_suite == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .cache/asc-tests
-            languages/*/.cache
-            languages/*/dist/*.wasm
-            packages/runtime/build/*.wasm
-            packages/simulate/src/wasm/*.wasm
-            packages/simulate/.cache/**
-            packages/dsl/.cache/**
-          key: ${{ runner.os }}-wasm-${{ hashFiles('packages/dsl/src/**', 'packages/runtime/src/wasm/**', 'packages/runtime/assembly/**', 'languages/*/assembly/**') }}
-          restore-keys: |
-            ${{ runner.os }}-wasm-
-      - name: Build Prerequisites
-        if: steps.check-affected.outputs.run_suite == 'true'
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
+      - name: Build Prerequisites (Cache Fallback)
+        if: steps.check-affected.outputs.run_suite == 'true' && steps.restore-prereqs.outputs.cache-hit != 'true'
         run: |
+          pnpm --filter @modelscript/dsl run build:templates
           npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica
           pnpm --filter @modelscript/dsl run build:core-wasm
-      - name: Run Modelica Dual Testsuite (WASM vs JS)
+      - name: Run Modelica OMC Testsuite
         if: steps.check-affected.outputs.run_suite == 'true'
         env:
           NODE_OPTIONS: "--max-old-space-size=6144"
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ]; then
-            mkdir -p .v8-coverage languages/modelica/coverage/omc
-            NODE_V8_COVERAGE=$(pwd)/.v8-coverage npm run test:modelica:both:allow-wasm
-            NODE_OPTIONS="--max-old-space-size=12288" npx c8 report --temp-directory=.v8-coverage --reporter=lcov --reports-dir=languages/modelica/coverage/omc --include="languages/modelica/src/**" --include="packages/dsl/src/**" --include="packages/runtime/src/**" || echo "Notice: c8 coverage report skipped (likely OOM on large .v8-coverage); continuing"
-          else
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}" = "true" ]; then
             npm run test:modelica:both:allow-wasm
+          elif [ "${{ github.event_name }}" = "pull_request" ] && [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:omc') }}" != "true" ]; then
+            npm run test:modelica:js -- \
+              OpenModelica/flattening/modelica/types \
+              OpenModelica/flattening/modelica/packages \
+              OpenModelica/flattening/modelica/extends \
+              OpenModelica/flattening/modelica/equations \
+              OpenModelica/flattening/modelica/connectors
+          else
+            npm run test:modelica:js
           fi
       - name: Upload CTRF Artifacts
         if: always() && steps.check-affected.outputs.run_suite == 'true'
@@ -432,14 +550,6 @@ jobs:
             languages/modelica/ctrf/*.html
           if-no-files-found: ignore
           retention-days: 7
-      - name: Upload Coverage Artifacts
-        if: always() && steps.check-affected.outputs.run_suite == 'true' && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: coverage-omc-testsuite
-          path: "languages/modelica/coverage/omc/*lcov*.info"
-          if-no-files-found: ignore
-          retention-days: 7
 
   polyglot_benchmarks:
     name: Polyglot Industrial Benchmarks
@@ -449,9 +559,10 @@ jobs:
       !startsWith(github.event.head_commit.message, 'chore(release):') &&
       needs.build_prereqs.result == 'success' &&
       (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') &&
-      (github.event_name != 'pull_request' ||
-      contains(github.event.pull_request.labels.*.name, 'ci:benchmarks') ||
-      contains(github.event.pull_request.labels.*.name, 'ci:full'))
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      (contains(github.event.pull_request.labels.*.name, 'ci:benchmarks') ||
+      contains(github.event.pull_request.labels.*.name, 'ci:full'))))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -462,10 +573,22 @@ jobs:
           cache-wasm: "true"
           cache-wasm-save: "false"
           build-dsl-templates: "false"
-      - name: Download Pre-built Prerequisites
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: prereqs-build
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Download Pre-built Package Shards
         if: needs.build_prereqs.outputs.build_shards_count != '0'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -473,9 +596,9 @@ jobs:
           pattern: built-shard-*
           merge-multiple: true
           path: built-shards
-      - name: Extract Pre-built Dist & WASM
+      - name: Extract Pre-built Package Shards
+        if: needs.build_prereqs.outputs.build_shards_count != '0'
         run: |
-          tar -xf prereqs-build.tar && rm prereqs-build.tar
           if [ -d built-shards ]; then
             for f in built-shards/built-shard-*.tar; do
               [ -f "$f" ] && tar -xf "$f"
@@ -499,9 +622,9 @@ jobs:
 
   publish_reports:
     name: Publish CI Reports
-    needs: [test, modelica_testsuite]
+    needs: [changes, test, modelica_testsuite]
     runs-on: ubuntu-latest
-    if: always() && !startsWith(github.event.head_commit.message, 'chore(release):')
+    if: always() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true'
     timeout-minutes: 10
     permissions:
       contents: read
@@ -554,9 +677,9 @@ jobs:
           path: coverage-artifacts
           pattern: coverage-*
           merge-multiple: false
-        if: always()
+        if: always() && inputs.full_sweep == true
       - name: Consolidate Code Coverage Reports
-        if: always()
+        if: always() && inputs.full_sweep == true
         run: |
           node --experimental-strip-types scripts/ci/consolidate-coverage.ts \
             --dir=coverage-artifacts \
@@ -565,7 +688,7 @@ jobs:
             --output-json=coverage/coverage-summary.json \
             --threshold=55
       - name: Upload Consolidated Coverage Artifacts
-        if: always()
+        if: always() && inputs.full_sweep == true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: consolidated-coverage
@@ -582,7 +705,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
-      MS_WASM_OPT: ${{ github.event_name == 'pull_request' && 'fast' || 'full' }}
+      MS_WASM_OPT: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'fast' || 'full' }}
     permissions:
       contents: read
     steps:
@@ -595,10 +718,22 @@ jobs:
           cache-wasm: "true"
           cache-wasm-save: "true"
           build-dsl-templates: "false"
-      - name: Download Pre-built Prerequisites
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: prereqs-build
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Download Pre-built Package Shards
         if: needs.build_prereqs.outputs.build_shards_count != '0'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -606,9 +741,9 @@ jobs:
           pattern: built-shard-*
           merge-multiple: true
           path: built-shards
-      - name: Extract Pre-built Dist & WASM
+      - name: Extract Pre-built Package Shards
+        if: needs.build_prereqs.outputs.build_shards_count != '0'
         run: |
-          tar -xf prereqs-build.tar && rm prereqs-build.tar
           if [ -d built-shards ]; then
             for f in built-shards/built-shard-*.tar; do
               [ -f "$f" ] && tar -xf "$f"
@@ -632,6 +767,7 @@ jobs:
             fi
           fi
       - name: Build VS Code Extension
+        if: needs.build_prereqs.outputs.ide_affected == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
         run: |
           pnpm --filter @modelscript/ide-packager run build
           npx tsx apps/ide/scripts/build-extension.ts --outdir apps/ide/dist/extension
@@ -646,6 +782,11 @@ jobs:
         run: npm run verify:dist
       - name: Verify Package Tarballs & Overrides
         run: npm run verify:pack
+      - name: Run Compliance & OpenAPI Type Checks
+        run: |
+          npm run audit:export-compliance
+          npm run audit:pqc-compliance
+          npm run check:api-types
       - name: Check Docs Generated Data & Links
         if: needs.build_prereqs.outputs.run_docs == 'true'
         run: |
@@ -654,7 +795,7 @@ jobs:
           fi
           pnpm --filter @modelscript/docs run check
       - name: Build Docs VitePress Bundle
-        if: needs.build_prereqs.outputs.run_docs == 'true'
+        if: needs.build_prereqs.outputs.run_docs == 'true' && (github.event_name != 'push' || github.ref != 'refs/heads/main' || github.actor == 'nektos/act')
         env:
           DOCS_SKIP_BUILD_END: "1"
           NODE_OPTIONS: "--max-old-space-size=8192"
@@ -664,26 +805,20 @@ jobs:
           else
             pnpm --filter @modelscript/docs run build
           fi
-      - name: Package & Upload Top-Level App Artifacts
-        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
-        run: |
-          FILES=()
-          for p in apps/web/dist apps/cli/dist apps/api/dist apps/ide/dist packages/mcp/dist dist/extension; do
-            [ -e "$p" ] && FILES+=("$p")
-          done
-          if [ ${#FILES[@]} -gt 0 ]; then
-            tar -cf apps-build.tar "${FILES[@]}"
-          else
-            tar -cf apps-build.tar -T /dev/null
-          fi
-      - name: Upload Top-Level App Artifacts
-        if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Save Top-Level App Build Cache
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'nektos/act'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: apps-build
-          path: apps-build.tar
-          retention-days: 1
+          path: |
+            apps/web/dist
+            apps/cli/dist
+            apps/api/dist
+            apps/ide/dist
+            packages/mcp/dist
+            dist/extension
+          key: ${{ runner.os }}-apps-${{ github.sha }}
       - name: Package VS Code Extension
+        if: needs.build_prereqs.outputs.ide_affected == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
         run: |
           test -f server/dist/modelica.wasm
           test -f server/dist/sysml2.wasm
@@ -700,6 +835,7 @@ jobs:
           fi
         working-directory: apps/ide/dist/extension
       - name: Upload VSIX Artifact
+        if: needs.build_prereqs.outputs.ide_affected == 'true' || contains(github.event.pull_request.labels.*.name, 'ci:docker') || contains(github.event.pull_request.labels.*.name, 'ci:full')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: modelscript-vsix
@@ -709,7 +845,11 @@ jobs:
   cross_os_smoke:
     name: Cross-OS Smoke (${{ matrix.os }})
     needs: [build_prereqs]
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+      (contains(github.event.pull_request.labels.*.name, 'ci:cross-os') ||
+      contains(github.event.pull_request.labels.*.name, 'ci:full')))
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -723,13 +863,22 @@ jobs:
           ignore-scripts: "true"
           cache-wasm: "false"
           install-binaryen: "false"
-      - name: Download Pre-built Prerequisites
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: prereqs-build
-      - name: Extract Pre-built Dist & WASM
-        shell: bash
-        run: tar -xf prereqs-build.tar && rm prereqs-build.tar
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Verify Cross-Platform Hygiene & Dist Integrity
         run: |
           npm run lint:filenames
@@ -743,8 +892,8 @@ jobs:
 
   e2e_smoke:
     name: E2E & CLI Roundtrip Smoke Tests
-    needs: [build_prereqs]
-    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    needs: [changes, build_prereqs]
+    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -754,12 +903,19 @@ jobs:
       - name: Check If E2E Affected
         id: check-e2e
         run: |
-          if [ "${{ github.event_name }}" != "pull_request" ] || \
+          if [ "${{ inputs.full_sweep }}" = "true" ] || \
+             [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
              [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:e2e') }}" = "true" ] || \
              [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}" = "true" ]; then
             echo "run_e2e=true" >> "$GITHUB_OUTPUT"
           else
-            BASE_REF="${{ github.event.pull_request.base.sha }}"
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              BASE_REF="${{ github.event.pull_request.base.sha }}"
+            elif [ "${{ github.event_name }}" = "merge_group" ]; then
+              BASE_REF="${{ github.event.merge_group.base_sha }}"
+            else
+              BASE_REF="${{ needs.build_prereqs.outputs.nx_base }}"
+            fi
             if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
               BASE_REF="HEAD~1"
             fi
@@ -768,7 +924,7 @@ jobs:
               echo "E2E-relevant files changed: $E2E_CHANGED"
               echo "run_e2e=true" >> "$GITHUB_OUTPUT"
             else
-              echo "No E2E-relevant files changed on PR. Skipping E2E smoke tests."
+              echo "No E2E-relevant files changed. Skipping E2E smoke tests."
               echo "run_e2e=false" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -779,14 +935,23 @@ jobs:
           cache-wasm: "true"
           cache-wasm-save: "false"
           build-dsl-templates: "false"
-      - name: Download Pre-built Prerequisites
+      - name: Restore Prerequisite Build Cache
         if: steps.check-e2e.outputs.run_e2e == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          name: prereqs-build
-      - name: Extract Pre-built Dist & WASM
-        if: steps.check-e2e.outputs.run_e2e == 'true'
-        run: tar -xf prereqs-build.tar && rm prereqs-build.tar
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/modelica/dist
+            languages/modelica/src-gen
+            languages/modelica/assets
+            languages/psse/dist
+            languages/psse/src-gen
+            languages/mps/dist
+            languages/mps/src-gen
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Build CLI, API, Editor & Embed Prerequisites
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx nx run-many -t build --projects=@modelscript/cli,@modelscript/api,@modelscript/editor,@modelscript/embed --parallel=4
@@ -815,157 +980,11 @@ jobs:
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx tsx --test apps/web/tests/editor-launch-smoke.e2e.test.ts
 
-  docker_build:
-    name: Build Docker Images
-    needs: [build_prereqs, build_shards, build, lint]
-    if: >-
-      !cancelled() &&
-      needs.build_prereqs.result == 'success' &&
-      (needs.build_shards.result == 'success' || needs.build_shards.result == 'skipped') &&
-      needs.build.result == 'success' &&
-      needs.lint.result == 'success' &&
-      github.actor != 'nektos/act' &&
-      github.event_name != 'schedule' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):') &&
-      (github.event_name != 'pull_request' ||
-      contains(github.event.pull_request.labels.*.name, 'ci:docker') ||
-      contains(github.event.pull_request.labels.*.name, 'ci:full'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      packages: write
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: ./.github/actions/setup-workspace
-        with:
-          cxxflags: "-std=c++20"
-          nx-cache-prefix: "docker"
-          nx-cache-save: "false"
-          cache-wasm: "false"
-          install-binaryen: "false"
-          build-dsl-templates: "false"
-      - name: Check If Docker Services Affected
-        id: check-affected
-        run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            BASE_REF="${{ needs.build_prereqs.outputs.nx_base }}"
-            AFFECTED=$(npx nx show projects --affected --base="$BASE_REF" --head=HEAD --projects=@modelscript/api,@modelscript/web,@modelscript/cli,@modelscript/docs,@modelscript/ide,@modelscript/ee || true)
-            DOCKER_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '(^Dockerfile|^docker-compose|\.dockerignore|^ee/deploy/)' || true)
-            if [ -n "$AFFECTED" ] || [ -n "$DOCKER_CHANGED" ]; then
-              echo "Docker targets affected: $AFFECTED $DOCKER_CHANGED"
-              echo "run_docker=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "No Docker service packages affected on PR. Skipping image build."
-              echo "run_docker=false" >> "$GITHUB_OUTPUT"
-            fi
-          else
-            echo "Push to main: running full Docker image bake."
-            echo "run_docker=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Download Pre-built Prerequisites
-        if: steps.check-affected.outputs.run_docker == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: prereqs-build
-      - name: Download Pre-built Package Shards
-        if: steps.check-affected.outputs.run_docker == 'true' && needs.build_prereqs.outputs.build_shards_count != '0'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: built-shard-*
-          merge-multiple: true
-          path: built-shards
-      - name: Download Pre-built Top-Level Apps
-        if: steps.check-affected.outputs.run_docker == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: apps-build
-      - name: Extract Pre-built Dist, WASM & Apps
-        if: steps.check-affected.outputs.run_docker == 'true'
-        run: |
-          tar -xf prereqs-build.tar && rm prereqs-build.tar
-          if [ -d built-shards ]; then
-            for f in built-shards/built-shard-*.tar; do
-              [ -f "$f" ] && tar -xf "$f"
-            done
-            rm -rf built-shards
-          fi
-          if [ -f apps-build.tar ]; then
-            tar -xf apps-build.tar && rm apps-build.tar
-          fi
-      - name: Ensure Standard Library Assets Exist
-        if: steps.check-affected.outputs.run_docker == 'true'
-        run: npx tsx scripts/build/sync-stdlibs.ts --pack=core
-      - name: Build Remaining Deployment Packages (Affected PR)
-        if: steps.check-affected.outputs.run_docker == 'true' && needs.build_prereqs.outputs.build_mode != 'run-many'
-        run: |
-          npx nx run-many -t build --parallel=3 --projects=@modelscript/api,@modelscript/web,@modelscript/cli,@modelscript/ide,@modelscript/ee
-          npx tsx apps/cli/src/main.ts generate extension --outdir dist/extension
-      - name: Build PDF Reference Manual for Web & Appliance Images
-        if: steps.check-affected.outputs.run_docker == 'true'
-        run: |
-          if [ ! -f "apps/docs/docs/public/modelscript-reference-manual.pdf" ]; then
-            pnpm --filter @modelscript/docs run build:pdf
-          fi
-      - name: Build Unified Site & Docs with PDF Manual
-        if: steps.check-affected.outputs.run_docker == 'true'
-        run: pnpm --filter @modelscript/docs run build
-      - name: Verify Prebuilt Deployment Artifacts (Local / Federated / Corporate / Flagship)
-        if: steps.check-affected.outputs.run_docker == 'true'
-        run: |
-          for required in \
-            apps/api/dist/main.js \
-            ee/dist/index.js \
-            apps/web/dist/index.html \
-            apps/docs/docs/.vitepress/dist/index.html \
-            apps/ide/dist/extension \
-            apps/cli/dist/main.js; do
-            if [ ! -e "$required" ]; then
-              echo "::error::Missing required prebuilt deployment artifact: $required"
-              exit 1
-            fi
-          done
-          echo "✓ All prebuilt deployment artifacts verified for CE (local/federated) and EE (corporate/flagship) Docker images."
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        if: steps.check-affected.outputs.run_docker == 'true'
-      - name: Log in to GHCR
-        if: steps.check-affected.outputs.run_docker == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push EE & CE Docker images
-        if: steps.check-affected.outputs.run_docker == 'true'
-        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
-        with:
-          source: .
-          files: docker-compose.yml
-          targets: api,api-ce,web,web-flagship,cli,cli-ce,appliance,sim-runner
-          push: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
-          set: |
-            *.cache-from=type=gha
-            *.args.PREBUILT=true
-            api.tags=ghcr.io/modelscript/api-ee:sha-${{ github.sha }}
-            api-ce.tags=ghcr.io/modelscript/api-ce:sha-${{ github.sha }}
-            web.tags=ghcr.io/modelscript/web:sha-${{ github.sha }}
-            web-flagship.tags=ghcr.io/modelscript/web-flagship:sha-${{ github.sha }}
-            cli.tags=ghcr.io/modelscript/cli-ee:sha-${{ github.sha }}
-            cli-ce.tags=ghcr.io/modelscript/cli-ce:sha-${{ github.sha }}
-            appliance.tags=ghcr.io/modelscript/appliance:sha-${{ github.sha }}
-            sim-runner.tags=ghcr.io/modelscript/sim-runner:sha-${{ github.sha }}
-      - name: Verify Zero-Egress Appliance Manifests & Container Smoke
-        if: steps.check-affected.outputs.run_docker == 'true'
-        env:
-          MSX_APPLIANCE_IMAGE: ghcr.io/modelscript/appliance:sha-${{ github.sha }}
-        run: npx tsx scripts/ops/verify-airgap-zero-egress.ts --json --docker
-
   ci_status_gate:
     name: CI Status Gate
     if: always()
     needs:
+      - changes
       - lint
       - build_prereqs
       - build_shards
@@ -976,7 +995,6 @@ jobs:
       - e2e_smoke
       - polyglot_benchmarks
       - publish_reports
-      - docker_build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -984,10 +1002,12 @@ jobs:
         env:
           HEAD_COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
           IS_TRUSTED_RELEASE_ACTOR: ${{ github.actor == 'github-actions[bot]' || github.actor == github.repository_owner }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           BUILD_SHARDS_COUNT: ${{ needs.build_prereqs.outputs.build_shards_count }}
           TEST_SHARDS_COUNT: ${{ needs.build_prereqs.outputs.test_shards_count }}
         run: |
           echo "Checking status of required CI jobs..."
+          echo "  changes: ${{ needs.changes.result }} (docs_only=$DOCS_ONLY)"
           echo "  lint: ${{ needs.lint.result }}"
           echo "  build_prereqs: ${{ needs.build_prereqs.result }}"
           echo "  build_shards: ${{ needs.build_shards.result }} (count=$BUILD_SHARDS_COUNT)"
@@ -998,158 +1018,45 @@ jobs:
           echo "  e2e_smoke: ${{ needs.e2e_smoke.result }}"
           echo "  polyglot_benchmarks: ${{ needs.polyglot_benchmarks.result }}"
           echo "  publish_reports: ${{ needs.publish_reports.result }}"
-          echo "  docker_build: ${{ needs.docker_build.result }}"
           IS_RELEASE_COMMIT=false
           if [ "$IS_TRUSTED_RELEASE_ACTOR" = "true" ]; then
             case "$HEAD_COMMIT_MESSAGE" in
               "chore(release):"*) IS_RELEASE_COMMIT=true ;;
             esac
           fi
-          for res in "${{ needs.lint.result }}" "${{ needs.build_prereqs.result }}" "${{ needs.build.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.publish_reports.result }}"; do
-            if [ "$res" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "$res" != "skipped" ]; }; then
+          ALLOW_SKIP_BUILD_TESTS=false
+          if [ "$IS_RELEASE_COMMIT" = "true" ] || [ "$DOCS_ONLY" = "true" ]; then
+            ALLOW_SKIP_BUILD_TESTS=true
+          fi
+          if [ "${{ needs.changes.result }}" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "${{ needs.changes.result }}" != "skipped" ]; }; then
+            echo "Error: Required job changes finished with status '${{ needs.changes.result }}'"
+            exit 1
+          fi
+          if [ "${{ needs.lint.result }}" != "success" ] && { [ "$IS_RELEASE_COMMIT" != "true" ] || [ "${{ needs.lint.result }}" != "skipped" ]; }; then
+            echo "Error: Required job lint finished with status '${{ needs.lint.result }}'"
+            exit 1
+          fi
+          for res in "${{ needs.build_prereqs.result }}" "${{ needs.build.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.publish_reports.result }}"; do
+            if [ "$res" != "success" ] && { [ "$ALLOW_SKIP_BUILD_TESTS" != "true" ] || [ "$res" != "skipped" ]; }; then
               echo "Error: Required job finished with status '$res'"
               exit 1
             fi
           done
-          if [ "${{ needs.build_shards.result }}" != "success" ] && { [ "${{ needs.build_shards.result }}" != "skipped" ] || { [ "$IS_RELEASE_COMMIT" != "true" ] && [ "$BUILD_SHARDS_COUNT" != "0" ]; }; }; then
+          if [ "${{ needs.build_shards.result }}" != "success" ] && { [ "${{ needs.build_shards.result }}" != "skipped" ] || { [ "$ALLOW_SKIP_BUILD_TESTS" != "true" ] && [ "$BUILD_SHARDS_COUNT" != "0" ]; }; }; then
             echo "Error: Required job build_shards finished with status '${{ needs.build_shards.result }}' (count=$BUILD_SHARDS_COUNT)"
             exit 1
           fi
-          if [ "${{ needs.test.result }}" != "success" ] && { [ "${{ needs.test.result }}" != "skipped" ] || { [ "$IS_RELEASE_COMMIT" != "true" ] && [ "$TEST_SHARDS_COUNT" != "0" ]; }; }; then
+          if [ "${{ needs.test.result }}" != "success" ] && { [ "${{ needs.test.result }}" != "skipped" ] || { [ "$ALLOW_SKIP_BUILD_TESTS" != "true" ] && [ "$TEST_SHARDS_COUNT" != "0" ]; }; }; then
             echo "Error: Required job test finished with status '${{ needs.test.result }}' (count=$TEST_SHARDS_COUNT)"
             exit 1
           fi
-          for res in "${{ needs.cross_os_smoke.result }}" "${{ needs.docker_build.result }}" "${{ needs.polyglot_benchmarks.result }}"; do
+          for res in "${{ needs.cross_os_smoke.result }}" "${{ needs.polyglot_benchmarks.result }}"; do
             if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
               echo "Error: Conditional job finished with status '$res'"
               exit 1
             fi
           done
           echo "All required CI jobs succeeded."
-
-  promote_latest_images:
-    name: Promote Latest Docker Tags (GHCR)
-    needs: [docker_build, ci_status_gate]
-    if: >-
-      !cancelled() &&
-      needs.docker_build.result == 'success' &&
-      needs.ci_status_gate.result == 'success' &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name != 'pull_request' &&
-      github.actor != 'nektos/act' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - name: Log in to GHCR
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Promote :latest tags from sha-${{ github.sha }}
-        run: |
-          for img in api-ee api-ce web web-flagship cli-ee cli-ce appliance sim-runner; do
-            docker buildx imagetools create -t "ghcr.io/modelscript/${img}:latest" "ghcr.io/modelscript/${img}:sha-${{ github.sha }}"
-          done
-
-  deploy_production:
-    name: Deploy Stack to modelscript.org & modelscript.net
-    environment: production
-    needs: [docker_build, ci_status_gate, promote_latest_images]
-    if: >-
-      !cancelled() &&
-      needs.docker_build.result == 'success' &&
-      needs.ci_status_gate.result == 'success' &&
-      needs.promote_latest_images.result == 'success' &&
-      github.ref == 'refs/heads/main' &&
-      github.event_name != 'pull_request' &&
-      github.actor != 'nektos/act' &&
-      !startsWith(github.event.head_commit.message, 'chore(release):')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    concurrency:
-      group: production-deploy
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: read
-    env:
-      PROD_DEPLOY_WEBHOOK_URL: ${{ secrets.PROD_DEPLOY_WEBHOOK_URL }}
-      PROD_DEPLOY_TOKEN: ${{ secrets.PROD_DEPLOY_TOKEN }}
-      PROD_SSH_HOST: ${{ secrets.PROD_SSH_HOST }}
-      PROD_SSH_USER: ${{ secrets.PROD_SSH_USER }}
-      PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
-      PROD_SSH_KNOWN_HOSTS: ${{ secrets.PROD_SSH_KNOWN_HOSTS }}
-      PROD_DEPLOY_PATH: ${{ secrets.PROD_DEPLOY_PATH }}
-      PUBLIC_DOMAIN: ${{ vars.PUBLIC_DOMAIN }}
-      DOCS_DOMAIN: ${{ vars.DOCS_DOMAIN }}
-      PUBLIC_URL: ${{ vars.PUBLIC_URL }}
-      CORS_ALLOWED_ORIGINS: ${{ vars.CORS_ALLOWED_ORIGINS }}
-      DEPLOYMENT_PRESET: ${{ vars.DEPLOYMENT_PRESET }}
-      MSX_EDITION: ${{ vars.MSX_EDITION }}
-      DEPLOY_PROFILE: ${{ vars.DEPLOY_PROFILE }}
-      HPC_BACKEND: ${{ vars.HPC_BACKEND }}
-      SIM_SIDECAR_URL: ${{ vars.SIM_SIDECAR_URL }}
-      SIM_SIDECAR_TOKEN: ${{ secrets.SIM_SIDECAR_TOKEN }}
-      SIDECAR_ALLOWED_COMMANDS: ${{ vars.SIDECAR_ALLOWED_COMMANDS }}
-      JWT_SECRET: ${{ secrets.JWT_SECRET }}
-      TOTP_ENCRYPTION_KEY: ${{ secrets.TOTP_ENCRYPTION_KEY }}
-      BOT_SECRET_ENCRYPTION_KEY: ${{ secrets.BOT_SECRET_ENCRYPTION_KEY }}
-      AUDIT_HMAC_SECRET: ${{ secrets.AUDIT_HMAC_SECRET }}
-      METRICS_TOKEN: ${{ secrets.METRICS_TOKEN }}
-      MSX_SETUP_TOKEN: ${{ secrets.MSX_SETUP_TOKEN }}
-      REDIS_URL: ${{ secrets.REDIS_URL }}
-      MSX_LICENSE_KEY: ${{ secrets.MSX_LICENSE_KEY }}
-      MSX_MASTER_KEY: ${{ secrets.MSX_MASTER_KEY }}
-      MSX_FEDERATION_RSA_PRIVATE_KEY: ${{ secrets.MSX_FEDERATION_RSA_PRIVATE_KEY }}
-      S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
-      S3_REGION: ${{ vars.S3_REGION }}
-      S3_BUCKET: ${{ vars.S3_BUCKET }}
-      S3_PREFIX: ${{ vars.S3_PREFIX }}
-      S3_FORCE_PATH_STYLE: ${{ vars.S3_FORCE_PATH_STYLE }}
-      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
-      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
-      MSX_PUBLIC_DB_STRICT: ${{ vars.MSX_PUBLIC_DB_STRICT }}
-      MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT: ${{ vars.MSX_PUBLIC_DB_SNAPSHOT_ON_BOOT }}
-      MSX_PUBLIC_DB_RETENTION_DAYS: ${{ vars.MSX_PUBLIC_DB_RETENTION_DAYS }}
-      MSX_PUBLIC_DB_INTERVAL_HOURS: ${{ vars.MSX_PUBLIC_DB_INTERVAL_HOURS }}
-      MSX_PUBLIC_DB_CDN_BASE_URL: ${{ vars.MSX_PUBLIC_DB_CDN_BASE_URL }}
-      MSX_PUBLIC_DB_S3_PREFIX: ${{ vars.MSX_PUBLIC_DB_S3_PREFIX }}
-      MSX_AUDIT_STDOUT: ${{ vars.MSX_AUDIT_STDOUT }}
-      GITHUB_SPONSORS_TOKEN: ${{ secrets.GITHUB_SPONSORS_TOKEN }}
-      GITHUB_SPONSORS_LOGIN: ${{ vars.GITHUB_SPONSORS_LOGIN }}
-      GITHUB_SPONSORS_WEBHOOK_SECRET: ${{ secrets.GITHUB_SPONSORS_WEBHOOK_SECRET }}
-      MSX_SPONSORS_URL: ${{ vars.MSX_SPONSORS_URL }}
-      MSX_SPONSOR_TIERS_JSON: ${{ vars.MSX_SPONSOR_TIERS_JSON }}
-      CLOUDFLARE_TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
-      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
-      ADMIN_INIT_PASSWORD: ${{ secrets.ADMIN_INIT_PASSWORD }}
-      OAUTH_GITHUB_CLIENT_ID: ${{ secrets.OAUTH_GITHUB_CLIENT_ID }}
-      OAUTH_GITHUB_CLIENT_SECRET: ${{ secrets.OAUTH_GITHUB_CLIENT_SECRET }}
-      GITLAB_CLIENT_ID: ${{ secrets.GITLAB_CLIENT_ID || secrets.OAUTH_GITLAB_CLIENT_ID }}
-      GITLAB_CLIENT_SECRET: ${{ secrets.GITLAB_CLIENT_SECRET || secrets.OAUTH_GITLAB_CLIENT_SECRET }}
-      STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
-      STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
-      STRIPE_PRICE_PRO_MONTHLY: ${{ secrets.STRIPE_PRICE_PRO_MONTHLY }}
-      STRIPE_PRICE_PRO_ANNUAL: ${{ secrets.STRIPE_PRICE_PRO_ANNUAL }}
-      STRIPE_PRICE_TEAM_MONTHLY: ${{ secrets.STRIPE_PRICE_TEAM_MONTHLY || secrets.STRIPE_PRICE_TEAM_SEAT_MONTHLY }}
-      STRIPE_PRICE_TEAM_ANNUAL: ${{ secrets.STRIPE_PRICE_TEAM_ANNUAL }}
-      VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
-      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
-      TURNSTILE_SITE_KEY: ${{ secrets.TURNSTILE_SITE_KEY }}
-      TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
-      LEAD_INQUIRY_EMAIL: ${{ secrets.LEAD_INQUIRY_EMAIL }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/deploy-production
-        with:
-          image-tag: sha-${{ github.sha }}
-          prune-docker: "false"
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
   native_matrix:
     name: Native Binaries & Platform VSIX Matrix

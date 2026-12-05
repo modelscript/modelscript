@@ -8,9 +8,14 @@ import {
   evaluateArenaExpression,
   type ArenaExecutionBlock,
 } from "@modelscript/runtime";
-import { bdf } from "@modelscript/runtime/wasm_bdf.js";
+import { bdf, type BdfOptions } from "@modelscript/runtime/wasm_bdf.js";
 import { dopri5 } from "@modelscript/runtime/wasm_dopri5.js";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
+import {
+  buildSparseAdJacobian,
+  colorJacobianColumns,
+  type SparseJacobian,
+} from "@modelscript/runtime/wasm_sparse_jacobian.js";
 import { buildAdJacobian } from "@modelscript/runtime/wasm_tape.js";
 import { kencarp4 } from "../solvers/imex-kencarp4.js";
 import { qssSolve } from "../solvers/qss-solver.js";
@@ -22,6 +27,7 @@ import { trbdf2 } from "../solvers/trbdf2.js";
 import { tsit5 } from "../solvers/tsit5.js";
 import { vern7, vern9 } from "../solvers/verner.js";
 import type { ArenaClockedRuntime } from "./arena-clocked-runtime.js";
+import type { ArenaDigitalRuntime } from "./arena-digital-runtime.js";
 import {
   buildArenaEventCallback,
   buildArenaEventFunctions,
@@ -36,7 +42,11 @@ import type {
   SafetyViolationRecord,
   VectorStateDescriptor,
 } from "./arena-sim-types.js";
-import { computeArenaStateJacobianBandwidth, resolveArenaOutputs } from "./arena-structural-reduction.js";
+import {
+  computeArenaStateJacobianBandwidth,
+  computeArenaStateJacobianPattern,
+  resolveArenaOutputs,
+} from "./arena-structural-reduction.js";
 import type { ArenaAssertion } from "./simulation.js";
 import type { OnlineSTLMonitor, STLStepResult } from "./stl_monitor.js";
 
@@ -48,6 +58,7 @@ export interface ArenaAdaptiveSolverHost extends ArenaHybridEventsHost {
   safetyViolations: SafetyViolationRecord[];
   intervalIssues: string[];
   clockedRuntime?: ArenaClockedRuntime | null | undefined;
+  digitalRuntime?: ArenaDigitalRuntime | null | undefined;
   canRunWasmSimulationLoop(): boolean;
   runWasmSimulationLoop(
     steps: number,
@@ -416,6 +427,7 @@ export function runArenaAdaptiveSimulation(
   const needsFullEnvReconstruction =
     Boolean(options?.intervalBarrierCheck) ||
     Boolean(host.clockedRuntime?.hasClocks) ||
+    Boolean(host.digitalRuntime?.hasDigitalEvents) ||
     (outIds !== stateStringIds && outIds.some((oid) => !stateIdToIdx.has(oid)));
 
   const initEnvSnapshot = new Float64Array(valuesByStringId);
@@ -423,6 +435,7 @@ export function runArenaAdaptiveSimulation(
   const initWhenWasActive = host.whenClauses.map((c) => c.wasActive);
   const initEiPrevValue = host.eventIndicators.map((ei) => ei.prevValue);
   const initClockedSnap = host.clockedRuntime?.saveSnapshot();
+  const initDigitalSnap = host.digitalRuntime?.saveSnapshot();
 
   const envSnapshots: { t: number; env: Float64Array; preEnv: Float64Array }[] = needsFullEnvReconstruction
     ? [
@@ -447,6 +460,9 @@ export function runArenaAdaptiveSimulation(
     host.sampleNextTimeByIdx.clear();
     if (initClockedSnap) {
       host.clockedRuntime?.restoreSnapshot(initClockedSnap);
+    }
+    if (initDigitalSnap) {
+      host.digitalRuntime?.restoreSnapshot(initDigitalSnap);
     }
     if (needsFullEnvReconstruction) {
       envSnapshots.length = 1;
@@ -485,6 +501,7 @@ export function runArenaAdaptiveSimulation(
     (!options?.stlMonitors || options.stlMonitors.length === 0) &&
     !options?.intervalBarrierCheck &&
     !host.clockedRuntime?.hasClocks &&
+    !host.digitalRuntime?.hasDigitalEvents &&
     host.whenClauses.length === 0 &&
     host.stateMachineRuntimes.length === 0 &&
     host.fmuMappings.length === 0 &&
@@ -523,15 +540,118 @@ export function runArenaAdaptiveSimulation(
   const solverMaxStep = Math.min(Math.abs(stopTime - startTime), clockIntervalCap);
   const adaptiveMaxStep = Math.min(eventFns.length > 0 ? step : Math.abs(stopTime - startTime), clockIntervalCap);
 
+  const buildSparseColoredFdJacobian = (): ((t: number, y: number[]) => SparseJacobian) | null => {
+    if (
+      host.fmuMappings.length > 0 ||
+      host.arena.algorithmSections.length > 0 ||
+      host.frictionStateMappings.length > 0 ||
+      host.clockedRuntime?.hasClocks
+    ) {
+      return null;
+    }
+    const pattern = computeArenaStateJacobianPattern(host.arena, host.executionBlocks, stateStringIds, derivStringIds);
+    if (!pattern.complete || pattern.nnz === 0 || pattern.nnz > Math.floor(0.45 * n * n)) {
+      return null;
+    }
+    const coloring = colorJacobianColumns(pattern.ccs, n);
+    if (coloring.numColors >= n) {
+      return null;
+    }
+
+    const { rowPtr, colIdx, ccs, nnz } = pattern;
+    const ccsToCsrIdx = new Int32Array(nnz);
+    for (let col = 0; col < n; col++) {
+      const colStart = ccs.col_ptr[col] ?? 0;
+      const colEnd = ccs.col_ptr[col + 1] ?? 0;
+      for (let p = colStart; p < colEnd; p++) {
+        const row = ccs.row_indices[p]!;
+        let rStart = rowPtr[row]!;
+        let rEnd = rowPtr[row + 1]! - 1;
+        while (rStart <= rEnd) {
+          const mid = (rStart + rEnd) >> 1;
+          const midCol = colIdx[mid]!;
+          if (midCol === col) {
+            ccsToCsrIdx[p] = mid;
+            break;
+          }
+          if (midCol < col) rStart = mid + 1;
+          else rEnd = mid - 1;
+        }
+      }
+    }
+
+    const values = new Float64Array(nnz);
+    const yPert = new Array<number>(n);
+    const sparseJ: SparseJacobian = { n, rowPtr, colIdx, values, nnz };
+    const sqrtEps = 1.4901161193847656e-8;
+
+    return (t: number, y: number[]): SparseJacobian => {
+      values.fill(0);
+      const f0 = rhsFn(t, y);
+      for (let i = 0; i < n; i++) yPert[i] = y[i] ?? 0;
+
+      for (let c = 0; c < coloring.numColors; c++) {
+        const group = coloring.colorGroups[c];
+        if (!group || group.length === 0) continue;
+
+        for (let gi = 0; gi < group.length; gi++) {
+          const col = group[gi]!;
+          const yj = y[col] ?? 0;
+          yPert[col] = yj + sqrtEps * Math.max(1, Math.abs(yj));
+        }
+
+        const fPert = rhsFn(t, yPert);
+
+        for (let gi = 0; gi < group.length; gi++) {
+          const col = group[gi]!;
+          const yj = y[col] ?? 0;
+          const h = sqrtEps * Math.max(1, Math.abs(yj));
+          const invH = 1 / h;
+          const colStart = ccs.col_ptr[col] ?? 0;
+          const colEnd = ccs.col_ptr[col + 1] ?? 0;
+          for (let p = colStart; p < colEnd; p++) {
+            const row = ccs.row_indices[p]!;
+            values[ccsToCsrIdx[p]!] = ((fPert[row] ?? 0) - (f0[row] ?? 0)) * invH;
+          }
+          yPert[col] = yj;
+        }
+      }
+      return sparseJ;
+    };
+  };
+
+  const buildBdfJacobianOption = (): Pick<BdfOptions, "jacobian" | "sparseJacobian"> => {
+    const adJacobian = buildAdJacobian(host.arena);
+    if (n >= 24) {
+      if (
+        adJacobian !== null &&
+        host.whenClauses.length === 0 &&
+        host.stateMachineRuntimes.length === 0 &&
+        host.fmuMappings.length === 0 &&
+        host.arena.algorithmSections.length === 0 &&
+        host.frictionStateMappings.length === 0 &&
+        !host.clockedRuntime?.hasClocks
+      ) {
+        const stateNames = stateStringIds.map((sid) => host.arena.interner.resolve(sid) ?? "");
+        const sparseAd = buildSparseAdJacobian(host.arena, stateNames);
+        if (sparseAd) {
+          return { sparseJacobian: sparseAd.evaluator };
+        }
+      }
+      const sparseFd = buildSparseColoredFdJacobian();
+      if (sparseFd) {
+        return { sparseJacobian: sparseFd };
+      }
+    }
+    return adJacobian ? { jacobian: adJacobian } : {};
+  };
+
   let rawResult: { times: number[]; states: number[][]; converged?: boolean; rejectedSteps?: number };
 
   if (solver === "bdf") {
     if (canUseWasmBytecodeLoop()) {
       return runWasmBytecodeSolver("bdf", 3);
     }
-    // Build analytical Jacobian via reverse-mode AD (if available).
-    // This avoids O(n) finite-difference RHS evaluations per Jacobian update.
-    const adJacobian = buildAdJacobian(host.arena);
     rawResult = bdf(
       rhsFn,
       startTime,
@@ -544,7 +664,7 @@ export function runArenaAdaptiveSimulation(
         initialStep: step,
         maxStep: solverMaxStep,
         eventDirections: eventDirs,
-        ...(adJacobian ? { jacobian: adJacobian } : {}),
+        ...buildBdfJacobianOption(),
       },
       eventFns.length > 0 ? eventFns : undefined,
       eventCb,
@@ -754,14 +874,13 @@ export function runArenaAdaptiveSimulation(
       });
       if (isResultBad(rawResult)) {
         resetAdaptiveState();
-        const adJacobian = buildAdJacobian(host.arena);
         rawResult = bdf(
           rhsFn,
           startTime,
           y0,
           stopTime,
           outputTimes,
-          { atol, rtol, ...(adJacobian ? { jacobian: adJacobian } : {}) },
+          { atol, rtol, ...buildBdfJacobianOption() },
           eventFns.length > 0 ? eventFns : undefined,
           eventCb,
         );
@@ -1038,14 +1157,34 @@ export async function runArenaCvodeWasm(
     };
   }
 
-  const { mu: structuralMu, ml: structuralMl } = computeArenaStateJacobianBandwidth(
-    host.arena,
-    host.executionBlocks,
-    stateStringIds,
-    derivStringIds,
-  );
+  const pattern =
+    n >= 24 && options?.nnz === undefined
+      ? computeArenaStateJacobianPattern(host.arena, host.executionBlocks, stateStringIds, derivStringIds)
+      : null;
+  let structuralMu = 0;
+  let structuralMl = 0;
+  if (pattern) {
+    for (let i = 0; i < n; i++) {
+      const start = pattern.rowPtr[i]!;
+      const end = pattern.rowPtr[i + 1]!;
+      for (let p = start; p < end; p++) {
+        const j = pattern.colIdx[p]!;
+        if (j > i && j - i > structuralMu) structuralMu = j - i;
+        if (i > j && i - j > structuralMl) structuralMl = i - j;
+      }
+    }
+  } else {
+    const bw = computeArenaStateJacobianBandwidth(host.arena, host.executionBlocks, stateStringIds, derivStringIds);
+    structuralMu = bw.mu;
+    structuralMl = bw.ml;
+  }
   const isBanded = n > 50 && structuralMu + structuralMl > 0 && structuralMu + structuralMl < Math.floor(n / 3);
-  const chosenLinearSolver = options?.linearSolver ?? (isBanded ? "band" : "auto");
+  const chosenLinearSolver = options?.linearSolver ?? (isBanded ? "band" : n >= 24 ? "klu" : "auto");
+  const estimatedNnz =
+    options?.nnz ??
+    (pattern && pattern.complete && pattern.nnz > 0
+      ? Math.max(n, pattern.nnz)
+      : Math.max(n, Math.min(n * n, (structuralMu + structuralMl + 1) * n)));
 
   const solver = new CvodeSolverClass(wasmMod, n, t, y0, rhsFn, nEvents, eventFn, {
     atol: options?.atol,
@@ -1053,7 +1192,7 @@ export async function runArenaCvodeWasm(
     linearSolver: chosenLinearSolver,
     mu: options?.mu ?? structuralMu,
     ml: options?.ml ?? structuralMl,
-    nnz: options?.nnz,
+    nnz: estimatedNnz,
   });
 
   let resultT = new Float64Array(steps + 1);

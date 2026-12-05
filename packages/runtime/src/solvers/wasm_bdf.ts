@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import {
+  sparseLuAnalyze,
+  sparseLuFactor,
+  sparseLuRefactorize,
+  sparseLuSolve,
+  type SparseCCSMatrix,
+  type SparseLU,
+} from "./sparse_lu.js";
 import type { SparseJacobian } from "./wasm_sparse_jacobian.js";
-import { sparseJacobianToDense } from "./wasm_sparse_jacobian.js";
 
 /**
  * @fileoverview WebAssembly-backed Variable-Order BDF (Backward Differentiation Formula) Stiff DAE Solver.
@@ -75,7 +82,7 @@ export interface BdfOptions {
   /**
    * Sparse Jacobian function using graph-coloring-compressed AD.
    * Takes priority over `jacobian` if both are provided.
-   * The sparse result is converted to dense for the LU factorization.
+   * Assembled directly into a CSC iteration matrix and factorized via `sparseLuFactor`/`sparseLuSolve`.
    */
   sparseJacobian?: ((t: number, y: number[]) => SparseJacobian) | undefined;
   /** Optional event crossing directions per event (-1, +1, 0). */
@@ -234,8 +241,14 @@ export function bdf(
   h = Math.min(h, maxStep);
 
   // ── Jacobian state ──
+  const useSparseJac = typeof options.sparseJacobian === "function";
   let jacobianMatrix: number[][] | null = null;
   let luMatrix: { L: number[][]; U: number[][]; P: number[] } | null = null;
+  let sparseJValues: Float64Array | null = null;
+  let sparseCcsTemplate: SparseIterationCcsTemplate | null = null;
+  let sparseLu: SparseLU | null = null;
+  let sparseNegResidual: Float64Array | null = null;
+  let sparseDelta: Float64Array | null = null;
   let lastJacobianH = 0;
   let lastJacEvalH = 0;
   let lastAlpha0 = 0;
@@ -360,17 +373,26 @@ export function bdf(
 
     // ── Compute/reuse Jacobian ──
     const hChangeRatio = lastJacEvalH > 0 ? Math.abs(h - lastJacEvalH) / lastJacEvalH : 1.0;
+    const hasJacobian = useSparseJac ? sparseJValues !== null : jacobianMatrix !== null;
     const needNewJacobian =
-      jacobianMatrix === null ||
-      newtonFailCount > 2 ||
-      hChangeRatio > 0.3 ||
-      lastStepNewtonIters > 3 ||
-      stepsSinceJac >= 10;
+      !hasJacobian || newtonFailCount > 2 || hChangeRatio > 0.3 || lastStepNewtonIters > 3 || stepsSinceJac >= 10;
 
     if (needNewJacobian) {
       if (options.sparseJacobian) {
         const sj = options.sparseJacobian(t, y);
-        jacobianMatrix = sparseJacobianToDense(sj);
+        if (!sparseJValues || sparseJValues.length !== sj.nnz) {
+          sparseJValues = new Float64Array(sj.nnz);
+        }
+        sparseJValues.set(sj.values.subarray(0, sj.nnz));
+        if (
+          !sparseCcsTemplate ||
+          sparseCcsTemplate.ccs.nCols !== n ||
+          sparseCcsTemplate.srcRowPtr !== sj.rowPtr ||
+          sparseCcsTemplate.srcColIdx !== sj.colIdx
+        ) {
+          sparseCcsTemplate = buildSparseIterationCcsTemplate(sj, n);
+          sparseLu = null;
+        }
       } else if (options.jacobian) {
         jacobianMatrix = options.jacobian(t, y);
       } else {
@@ -383,24 +405,53 @@ export function bdf(
     }
 
     // Form the iteration matrix: M = alpha_0*I - h*J and compute LU
-    if (
-      luMatrix === null ||
-      needNewJacobian ||
-      Math.abs(h - lastJacobianH) > 1e-15 ||
-      Math.abs(alpha0 - lastAlpha0) > 1e-15
-    ) {
-      const iterMatrix = new Array(n) as number[][];
-      for (let i = 0; i < n; i++) {
-        const iterRow = new Array(n) as number[];
-        iterMatrix[i] = iterRow;
-        const jRow = jacobianMatrix?.[i];
-        if (!jRow) continue;
-        for (let j = 0; j < n; j++) {
-          const jVal = jRow[j] ?? 0;
-          iterRow[j] = (i === j ? alpha0 : 0) - h * jVal;
+    const needNewLu = useSparseJac
+      ? sparseLu === null ||
+        needNewJacobian ||
+        Math.abs(h - lastJacobianH) > 1e-15 ||
+        Math.abs(alpha0 - lastAlpha0) > 1e-15
+      : luMatrix === null ||
+        needNewJacobian ||
+        Math.abs(h - lastJacobianH) > 1e-15 ||
+        Math.abs(alpha0 - lastAlpha0) > 1e-15;
+
+    if (needNewLu) {
+      if (useSparseJac && sparseCcsTemplate && sparseJValues) {
+        const ccs = sparseCcsTemplate.ccs;
+        const mVals = ccs.values;
+        mVals.fill(0);
+        const sjToCcs = sparseCcsTemplate.sjToCcsPos;
+        const sjLen = Math.min(sparseJValues.length, sjToCcs.length);
+        for (let p = 0; p < sjLen; p++) {
+          const dest = sjToCcs[p]!;
+          if (dest >= 0) {
+            mVals[dest] = mVals[dest]! - h * sparseJValues[p]!;
+          }
         }
+        const diagPos = sparseCcsTemplate.diagCcsPos;
+        for (let i = 0; i < n; i++) {
+          const dp = diagPos[i]!;
+          mVals[dp] = mVals[dp]! + alpha0;
+        }
+        if (sparseLu && sparseLuRefactorize(ccs, sparseLu, { allowPerturbation: false })) {
+          // Reused symbolic analysis and L/U slots in-place
+        } else {
+          sparseLu = sparseLuAnalyze(ccs, { allowPerturbation: true }) ?? sparseLuFactor(ccs, true);
+        }
+      } else {
+        const iterMatrix = new Array(n) as number[][];
+        for (let i = 0; i < n; i++) {
+          const iterRow = new Array(n) as number[];
+          iterMatrix[i] = iterRow;
+          const jRow = jacobianMatrix?.[i];
+          if (!jRow) continue;
+          for (let j = 0; j < n; j++) {
+            const jVal = jRow[j] ?? 0;
+            iterRow[j] = (i === j ? alpha0 : 0) - h * jVal;
+          }
+        }
+        luMatrix = luDecompose(iterMatrix, n);
       }
-      luMatrix = luDecompose(iterMatrix, n);
       lastJacobianH = h;
       lastAlpha0 = alpha0;
     }
@@ -456,10 +507,20 @@ export function bdf(
         break;
       }
 
-      // Solve M * Δy = -residual (using LU factors)
-      if (!luMatrix) break;
-      const negResidual = residual.map((r) => -(r ?? 0));
-      const delta = luSolve(luMatrix, negResidual, n);
+      // Solve M * Δy = -residual (using Sparse LU or dense LU factors)
+      let delta: ArrayLike<number>;
+      if (useSparseJac) {
+        if (!sparseLu) break;
+        if (!sparseNegResidual || sparseNegResidual.length !== n) sparseNegResidual = new Float64Array(n);
+        if (!sparseDelta || sparseDelta.length !== n) sparseDelta = new Float64Array(n);
+        for (let i = 0; i < n; i++) sparseNegResidual[i] = -(residual[i] ?? 0);
+        sparseLuSolve(sparseLu, sparseNegResidual, sparseDelta);
+        delta = sparseDelta;
+      } else {
+        if (!luMatrix) break;
+        const negResidual = residual.map((r) => -(r ?? 0));
+        delta = luSolve(luMatrix, negResidual, n);
+      }
 
       // Update Newton iterate
       let deltaFinite = true;
@@ -488,6 +549,8 @@ export function bdf(
       if (newtonFailCount > 3) {
         jacobianMatrix = null;
         luMatrix = null;
+        sparseJValues = null;
+        sparseLu = null;
       }
       continue;
     }
@@ -625,6 +688,8 @@ export function bdf(
         order = 1;
         jacobianMatrix = null;
         luMatrix = null;
+        sparseJValues = null;
+        sparseLu = null;
         stepsSinceJac = 0;
         prevEventValues = eventFunctions.map((g) => g(t, y));
         if (
@@ -701,6 +766,95 @@ export function bdf(
 }
 
 // ── Helper functions ──
+
+interface SparseIterationCcsTemplate {
+  ccs: SparseCCSMatrix;
+  sjToCcsPos: Int32Array;
+  diagCcsPos: Int32Array;
+  srcRowPtr: Int32Array;
+  srcColIdx: Int32Array;
+}
+
+/**
+ * Transposes a CSR `SparseJacobian` directly into a canonical CSC template for `M = alpha_0 * I - h * J`
+ * (ensuring every diagonal slot `(i, i)` is present and row indices per column are sorted ascending)
+ * in `O(n + nnz)` time without any dense `n x n` matrix allocation.
+ */
+function buildSparseIterationCcsTemplate(sj: SparseJacobian, n: number): SparseIterationCcsTemplate {
+  const colPtr = new Int32Array(n + 1);
+  const lastRowVisited = new Int32Array(n).fill(-1);
+
+  for (let r = 0; r < n; r++) {
+    const start = sj.rowPtr[r] ?? 0;
+    const end = sj.rowPtr[r + 1] ?? 0;
+    for (let p = start; p < end; p++) {
+      const c = sj.colIdx[p] ?? -1;
+      if (c >= 0 && c < n && lastRowVisited[c] !== r) {
+        lastRowVisited[c] = r;
+        colPtr[c + 1]!++;
+      }
+    }
+    if (lastRowVisited[r] !== r) {
+      colPtr[r + 1]!++;
+    }
+  }
+
+  for (let c = 0; c < n; c++) {
+    colPtr[c + 1] = colPtr[c + 1]! + colPtr[c]!;
+  }
+
+  const mNnz = colPtr[n]!;
+  const rowIndices = new Int32Array(mNnz);
+  const values = new Float64Array(mNnz);
+  const sjToCcsPos = new Int32Array(sj.nnz).fill(-1);
+  const diagCcsPos = new Int32Array(n);
+  const cursor = new Int32Array(colPtr);
+  const rowToCcsPosInRow = new Int32Array(n);
+  lastRowVisited.fill(-1);
+
+  for (let r = 0; r < n; r++) {
+    const start = sj.rowPtr[r] ?? 0;
+    const end = sj.rowPtr[r + 1] ?? 0;
+    for (let p = start; p < end; p++) {
+      const c = sj.colIdx[p] ?? -1;
+      if (c >= 0 && c < n) {
+        if (lastRowVisited[c] !== r) {
+          lastRowVisited[c] = r;
+          const pos = cursor[c]!;
+          cursor[c] = pos + 1;
+          rowIndices[pos] = r;
+          rowToCcsPosInRow[c] = pos;
+        }
+        if (p < sjToCcsPos.length) {
+          sjToCcsPos[p] = rowToCcsPosInRow[c]!;
+        }
+      }
+    }
+    if (lastRowVisited[r] === r) {
+      diagCcsPos[r] = rowToCcsPosInRow[r]!;
+    } else {
+      const pos = cursor[r]!;
+      cursor[r] = pos + 1;
+      rowIndices[pos] = r;
+      diagCcsPos[r] = pos;
+    }
+  }
+
+  return {
+    ccs: {
+      nRows: n,
+      nCols: n,
+      colPtr,
+      rowIndices,
+      values,
+      nnz: mNnz,
+    },
+    sjToCcsPos,
+    diagCcsPos,
+    srcRowPtr: sj.rowPtr,
+    srcColIdx: sj.colIdx,
+  };
+}
 
 function estimateInitialStep(
   f: BdfRhsFunction,

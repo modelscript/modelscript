@@ -22,6 +22,7 @@ import {
   evalDaeExpr,
   evaluateCSTNumber,
   expandColonToArrayCtor,
+  exprContainsNameRef,
   exprReferencesRuntimeParameter,
   extractAsciiIdentifiers,
   extractCallTargetsFromExpr,
@@ -380,21 +381,35 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
             }
           }
           const prefixedDim = prefix ? `${prefix}.${dimName}` : dimName;
+          const arg = parentMods?.args?.find((a) => !a.isBreak && a.name === dimName);
+          const hasLocalDimDecl =
+            !dimName.includes(".") && elements.some((id) => flattener.db.symbol(id)?.name === dimName);
           let varIdx = dae.getVarIdxByName(prefixedDim);
-          if (varIdx < 0) varIdx = dae.getVarIdxByName(dimName);
+          if (varIdx < 0 && !arg && !hasLocalDimDecl) {
+            varIdx = dae.getVarIdxByName(dimName);
+          }
           let evalVal: unknown = null;
           if (varIdx >= 0) {
             const exprId = dae.getVarExpression(varIdx);
             if (exprId !== undefined) evalVal = evalDaeExpr(exprId, dae);
           }
           if (typeof evalVal !== "number" || evalVal < 0) {
-            const arg = parentMods?.args?.find((a) => a.name === dimName);
             if (arg?.value) {
               if (arg.value.kind === "literal" && typeof arg.value.value === "number") {
                 evalVal = arg.value.value;
               } else if (arg.value.kind === "expression" && arg.value.text) {
-                const num = Number(arg.value.text.trim());
-                if (!isNaN(num)) evalVal = num;
+                const argText = arg.value.text.trim();
+                const num = Number(argText);
+                if (!isNaN(num)) {
+                  evalVal = num;
+                } else {
+                  const argPrefix =
+                    arg.originPrefix ?? (prefix.includes(".") ? prefix.split(".").slice(0, -1).join(".") : "");
+                  const argScopeId =
+                    arg.evaluationScopeId ?? arg.ownerClassId ?? parentMods?.ownerClassId ?? flattener.currentClassId;
+                  const evArg = evaluateCSTNumber(argText, undefined, argScopeId, flattener.db, dae, argPrefix);
+                  if (typeof evArg === "number" && evArg >= 0) evalVal = evArg;
+                }
               }
             }
             if (typeof evalVal !== "number" || evalVal < 0) {
@@ -638,16 +653,19 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
             const prevClassId = flattener.currentClassId;
             if (scopeClassId) flattener.currentClassId = scopeClassId;
             let loweredId = -1;
+            let deducedDims: number[] | null = null;
             try {
               const exprCst = findBindingExprFromCst(bindCst);
               if (exprCst) {
                 loweredId = flattener.lowerExpr(exprCst, dae, bindingPrefix);
+                if (loweredId >= 0) {
+                  deducedDims = getExprDims(loweredId, dae, flattener.db);
+                }
               }
             } finally {
               flattener.currentClassId = prevClassId;
             }
             if (loweredId >= 0) {
-              const deducedDims = getExprDims(loweredId, dae, flattener.db);
               if (deducedDims) {
                 const targetDims =
                   deducedDims.length > resolvedDims.length
@@ -1189,7 +1207,76 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
       }
     }
 
-    if (dae.classKind === "function" || flattener.options.arrayMode === "preserve") {
+    const shouldPreserveParamArrayCall = (() => {
+      if (
+        !flattener.options.omcCompatibility ||
+        dae.extensionMetadata?.["isOldFrontend"] ||
+        variability !== Variability.Parameter ||
+        isEvaluated ||
+        !arrayDims ||
+        arrayDims.length === 0 ||
+        !effectiveBinding?.text
+      ) {
+        return false;
+      }
+      const cleanB = stripLeadingEquals(effectiveBinding.text.trim()).trim();
+      if (!cleanB || cleanB.startsWith("{") || cleanB.startsWith("[") || !cleanB.endsWith(")")) {
+        return false;
+      }
+      const parsed = parseNamedCallArgsFromText(cleanB);
+      if (!parsed || !isDottedIdentifierChain(parsed.callee)) return false;
+      const leafFn = parsed.callee.includes(".") ? parsed.callee.split(".").pop()! : parsed.callee;
+      if (
+        leafFn === "zeros" ||
+        leafFn === "ones" ||
+        leafFn === "fill" ||
+        leafFn === "identity" ||
+        leafFn === "diagonal" ||
+        leafFn === "linspace" ||
+        leafFn === "scalar" ||
+        leafFn === "vector" ||
+        leafFn === "matrix" ||
+        leafFn === "symmetric" ||
+        leafFn === "transpose" ||
+        leafFn === "skew" ||
+        leafFn === "cross" ||
+        leafFn === "array"
+      ) {
+        return false;
+      }
+      const modChildForPres = elemCst?.children?.find((c) => c.type === "modification");
+      let bindCstForPres: FlattenerCstNode | SyntaxNode | null = findBindingExprFromCst(modChildForPres ?? elemCst);
+      if (!bindCstForPres && effectiveBinding.cstBytes) {
+        const scopeSym = flattener.db.symbol(effectiveBinding.evaluationScopeId ?? elemId);
+        const rNode = getCstNodeRange(
+          flattener.db,
+          effectiveBinding.cstBytes[0],
+          effectiveBinding.cstBytes[1],
+          scopeSym ?? undefined,
+        );
+        bindCstForPres = findBindingExprFromCst(rNode) ?? rNode;
+      }
+      if (!bindCstForPres) {
+        bindCstForPres = parseStandaloneExpressionCst(cleanB);
+      }
+      if (bindCstForPres) {
+        const bindingPfx =
+          parentMods?.bindingScope !== undefined && isParentBoundField
+            ? parentMods.bindingScope
+            : effectiveParentArg?.value &&
+                (!effectiveParentArg?.isExtendsMod || effectiveParentArg?.isFromParentExtends)
+              ? prefix.includes(".")
+                ? prefix.split(".").slice(0, -1).join(".")
+                : ""
+              : prefix;
+        const lowered = flattener.lowerExpr(bindCstForPres, dae, bindingPfx);
+        if (lowered >= 0 && !exprContainsNameRef(lowered, dae)) {
+          return false;
+        }
+      }
+      return true;
+    })();
+    if (dae.classKind === "function" || flattener.options.arrayMode === "preserve" || shouldPreserveParamArrayCall) {
       const rawDims = flattener.db.query<ArrayDimRawEntry[] | null>("arrayDimensions", elemId);
       const hasColon =
         rawDims && rawDims.some((d) => d.kind === "colon" || d.text?.trim() === ":" || d.kind === "flexible");
@@ -1566,6 +1653,16 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
         ) {
           dae.setVarFinal(varIdx, true);
         }
+        if (
+          isEvaluated &&
+          variability === Variability.Parameter &&
+          !dae.extensionMetadata?.["isOldFrontend"] &&
+          !flattener.isOldFrontend
+        ) {
+          (state.evaluatedParams ??= new Set<string>()).add(arrVarName);
+          const extMeta = (dae.extensionMetadata ??= {});
+          ((extMeta["evaluatedParams"] ??= new Set<string>()) as Set<string>).add(arrVarName);
+        }
         applyModifiers(varIdx, tuple, dimLabels);
       }
     } else {
@@ -1615,13 +1712,34 @@ export function resolveArrayDimsAndEmit(input: ArrayEmissionInput): "handled" | 
         ) {
           dae.setVarFinal(varIdx, true);
         }
+        if (
+          isEvaluated &&
+          variability === Variability.Parameter &&
+          !dae.extensionMetadata?.["isOldFrontend"] &&
+          !flattener.isOldFrontend
+        ) {
+          (state.evaluatedParams ??= new Set<string>()).add(arrVarName);
+          const extMeta = (dae.extensionMetadata ??= {});
+          ((extMeta["evaluatedParams"] ??= new Set<string>()) as Set<string>).add(arrVarName);
+        }
         applyModifiers(varIdx, tuple, dimLabels);
       }
     }
+    const isContinuousOmcRecord =
+      Boolean(parentMods?.isRecord) &&
+      flattener.options.omcCompatibility &&
+      !dae.extensionMetadata?.["isOldFrontend"] &&
+      dae.classKind !== "function" &&
+      dae.classKind !== "record" &&
+      parentMods?.parentVariability !== Variability.Parameter &&
+      parentMods?.parentVariability !== Variability.Constant &&
+      (variability === Variability.Continuous || variability === Variability.Discrete);
     const isRecordParamOrConst =
-      Boolean(
-        parentMods?.isRecord && (varType !== VarType.Real || isParentBoundField || effectiveParentArg?.isRecordCtorArg),
-      ) ||
+      (!isContinuousOmcRecord &&
+        Boolean(
+          parentMods?.isRecord &&
+          (varType !== VarType.Real || isParentBoundField || effectiveParentArg?.isRecordCtorArg),
+        )) ||
       dae.classKind === "function" ||
       dae.classKind === "record" ||
       parentMods?.parentVariability === Variability.Parameter ||

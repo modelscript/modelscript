@@ -7,12 +7,24 @@ on:
 
 permissions:
   contents: read
+  checks: write
+  pull-requests: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  full_ci_sweep:
+    name: Nightly Full Repo CI Sweep (Lint, Build, Tests, Coverage, E2E)
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      full_sweep: true
+
   omc_full_suite:
     name: Full OMC Testsuite (All 2,734 Tests)
     runs-on: ubuntu-latest
@@ -25,9 +37,12 @@ jobs:
       - name: Build Prerequisites
         run: npx nx run-many -t build --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/modelica
       - name: Run Full Dual Backend Testsuite (WASM vs JS)
+        env:
+          NODE_OPTIONS: "--max-old-space-size=6144"
         run: |
           mkdir -p .v8-coverage languages/modelica/coverage/omc
           NODE_V8_COVERAGE=$(pwd)/.v8-coverage npm run test:modelica:both:allow-wasm
+          NODE_OPTIONS="--max-old-space-size=12288" npx c8 report --temp-directory=.v8-coverage --reporter=lcov --reports-dir=languages/modelica/coverage/omc --include="languages/modelica/src/**" --include="packages/dsl/src/**" --include="packages/runtime/src/**" || echo "Notice: c8 coverage report skipped (likely OOM on large .v8-coverage); continuing"
       - name: Upload CTRF Reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -41,6 +56,14 @@ jobs:
         with:
           name: nightly-omc-html-reports
           path: languages/modelica/ctrf/*.html
+          retention-days: 14
+      - name: Upload Coverage Artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-coverage-omc-testsuite
+          path: "languages/modelica/coverage/omc/*lcov*.info"
+          if-no-files-found: ignore
           retention-days: 14
 
   msl_conformance:
@@ -135,6 +158,32 @@ jobs:
           path: reports/${{ matrix.library }}-*
           retention-days: 14
 
+  polyglot_benchmarks:
+    name: Polyglot Industrial Benchmarks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup-workspace
+        with:
+          cache-wasm: "true"
+          build-dsl-templates: "true"
+      - name: Build Prerequisites
+        run: |
+          npx nx run-many -t build --parallel=4 --projects=@modelscript/dsl,@modelscript/runtime,@modelscript/simulate,@modelscript/antimony,@modelscript/aspen,@modelscript/bngl,@modelscript/cantera,@modelscript/ccsds,@modelscript/cfd,@modelscript/cgmes,@modelscript/eclipse,@modelscript/epanet,@modelscript/fea,@modelscript/febio,@modelscript/fiber,@modelscript/fortran,@modelscript/genbank,@modelscript/gproms,@modelscript/gtfs,@modelscript/hec-ras,@modelscript/ibis,@modelscript/jsbsim,@modelscript/landgem,@modelscript/modflow,@modelscript/nmtran,@modelscript/ocpp,@modelscript/openadr,@modelscript/opendss,@modelscript/openscenario,@modelscript/opensim,@modelscript/optical,@modelscript/pdb,@modelscript/phreeqc,@modelscript/ran,@modelscript/relap5,@modelscript/rocets,@modelscript/sbml,@modelscript/sbol,@modelscript/sedml,@modelscript/sima,@modelscript/smiles,@modelscript/swmm,@modelscript/touchstone,@modelscript/tough,@modelscript/usd,@modelscript/verilog-a
+          pnpm --filter @modelscript/dsl run build:core-wasm
+      - name: Cache Benchmarks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/benchmarks
+          key: ${{ runner.os }}-benchmarks-${{ hashFiles('scripts/bench/fetch-benchmarks.ts', 'packages/exchange/src/catalog/benchmarks.catalog.json') }}
+          restore-keys: |
+            ${{ runner.os }}-benchmarks-
+      - name: Fetch Benchmarks
+        run: npm run fetch:benchmarks
+      - name: Run Industrial Benchmark Matrix
+        run: npm run test:benchmarks
+
   cross_platform_audit:
     name: Cross-Platform Build (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -155,6 +204,9 @@ jobs:
         run: |
           npm run lint:filenames
           npm run lint:manifests
+          npm run audit:export-compliance
+          npm run audit:pqc-compliance
+          npm run lint:types-ratchet
           npm run verify:dist
           npm run verify:pack
 

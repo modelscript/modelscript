@@ -9,6 +9,7 @@ import { computeOptimalAllocation } from "./test-coordinator.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const NIGHTLY_TEST_FILE_RE = /(?:^|[-.])(nightly|benchmark|benchmarks|scalability|stress|fuzz|soak|e2e)\.test\.ts$/;
 
 function getDefaultConcurrency() {
   if (process.env.TEST_CONCURRENCY) return process.env.TEST_CONCURRENCY;
@@ -173,32 +174,43 @@ export function runTests(argv = process.argv.slice(2)) {
   }
 
   // 5. Default test discovery pattern if no files specified
+  const skipNightly = process.env.CI_SKIP_NIGHTLY_TESTS === "true";
+  const walkDirTests = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith("scratch")) out.push(...walkDirTests(full));
+      } else if (
+        entry.name.endsWith(".test.ts") &&
+        !entry.name.endsWith(".e2e.test.ts") &&
+        !entry.name.endsWith("-browser.test.ts") &&
+        !(skipNightly && NIGHTLY_TEST_FILE_RE.test(entry.name))
+      ) {
+        out.push(path.relative(cwd, full).replace(/\\/g, "/"));
+      }
+    }
+    return out;
+  };
+
   if (testFiles.length === 0) {
     if (fs.existsSync(path.join(cwd, "tests"))) {
       if (process.env.RUN_E2E === "true") {
         testFiles.push("tests/**/*.test.ts");
       } else {
         // Discover tests excluding *.e2e.test.ts (which require Playwright/Chromium and run in e2e_smoke)
-        const walk = (dir) => {
-          const out = [];
-          for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) {
-              if (!entry.name.startsWith("scratch")) out.push(...walk(full));
-            } else if (
-              entry.name.endsWith(".test.ts") &&
-              !entry.name.endsWith(".e2e.test.ts") &&
-              !entry.name.endsWith("-browser.test.ts")
-            ) {
-              out.push(path.relative(cwd, full).replace(/\\/g, "/"));
-            }
-          }
-          return out;
-        };
-        testFiles.push(...walk(path.join(cwd, "tests")));
+        testFiles.push(...walkDirTests(path.join(cwd, "tests")));
       }
     } else if (fs.existsSync(path.join(cwd, "validation"))) {
-      testFiles.push("validation/**/*.test.ts");
+      if (skipNightly) {
+        testFiles.push(...walkDirTests(path.join(cwd, "validation")));
+      } else {
+        testFiles.push("validation/**/*.test.ts");
+      }
+    }
+    if (testFiles.length === 0) {
+      console.log("No matching tests to run (filtered by CI_SKIP_NIGHTLY_TESTS).");
+      return;
     }
   }
 

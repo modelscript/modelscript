@@ -9,6 +9,7 @@ import {
   eliminateVectorArenaAliases,
   evaluateArenaExpression,
   expandSetBasedConnectionsArena,
+  getArenaRuntimeState,
   type ArenaBltBlock,
 } from "@modelscript/runtime";
 import type {
@@ -17,6 +18,11 @@ import type {
   FmuSubsystemRegistry,
 } from "@modelscript/runtime/wasm_fmu_subsystem.js";
 import { solveInitialEquationsArena } from "@modelscript/runtime/wasm_init.js";
+import {
+  collectDiscreteEventVarIds,
+  runInitialArenaEventIteration,
+  type ArenaHybridEventsHost,
+} from "./arena-hybrid-events.js";
 import {
   isAdaptiveArenaSolver,
   type ArenaCpuSolver,
@@ -46,6 +52,7 @@ export interface ArenaSimulatorRunnerTarget {
   debuggerHook?: SimulationDebugger | undefined;
   hasDynamicDummySelector?: (() => boolean) | undefined;
   reselectDummyDerivativesIfNeeded?: ((valuesByStringId: Float64Array) => boolean) | undefined;
+  evaluateBlocks?(valuesByStringId: Float64Array): void;
   prepare(): void;
   simulateVector(options?: ArenaSimulateOptions): ArenaSimulationResult;
   initializeFmuSubsystems(startTime: number, stopTime: number, stepSize: number): void;
@@ -228,6 +235,17 @@ function populateAndSolveInitialArenaEnv(
     }
   }
 
+  // Run fixed-point discrete event iteration at initialization with `initial() = true`
+  // so `pre()`/mode-initialized blocks (e.g. PartialFriction, IdealThyristor, StateMachines,
+  // `when initial()`) settle to their consistent initial mode before time integration starts.
+  const host = (sim as { internalHost?: ArenaHybridEventsHost | undefined }).internalHost;
+  if (host) {
+    const runtimeState = getArenaRuntimeState(arena);
+    runInitialArenaEventIteration(host, valuesByStringId, (active) => {
+      runtimeState.isInitialPhase = active;
+    });
+  }
+
   // Ensure initial dummy-derivative selection is well-conditioned at the start state
   if (typeof sim.reselectDummyDerivativesIfNeeded === "function") {
     sim.reselectDummyDerivativesIfNeeded(valuesByStringId);
@@ -235,6 +253,65 @@ function populateAndSolveInitialArenaEnv(
 
   // Identify state/derivative StringIds (excluding dummy derivatives)
   return collectDynamicStateIds(arena, sim.stateVars, sim.dummyDerivatives);
+}
+
+/**
+ * Guards `sim.evaluateBlocks` against post-simulation trajectory reconstruction or solver retries
+ * rewinding time back to `startTime` with contaminated late-time `pre()` / algebraic warm-starts.
+ */
+function installStartTimeSnapshotGuard(
+  sim: ArenaSimulatorRunnerTarget,
+  arena: DAEBuilder,
+  valuesByStringId: Float64Array,
+  stateStringIds: number[],
+  startTime: number,
+): void {
+  if (typeof sim.evaluateBlocks !== "function") return;
+  const host = (sim as { internalHost?: ArenaHybridEventsHost | undefined }).internalHost;
+  if (!host) return;
+  const timeId = arena.interner.intern("time");
+  const discreteIds = collectDiscreteEventVarIds(arena);
+  const initEnvSnap = new Float64Array(valuesByStringId);
+  const initPreSnap = new Float64Array(host.preValuesByStringId ?? valuesByStringId);
+  let maxSeenTime = startTime;
+  const origEvaluateBlocks = sim.evaluateBlocks.bind(sim);
+
+  sim.evaluateBlocks = (env: Float64Array): void => {
+    const curT = env[timeId]!;
+    if (curT > maxSeenTime + 1e-12) {
+      maxSeenTime = curT;
+    } else if (maxSeenTime > startTime + 1e-12 && Math.abs(curT - startTime) <= 1e-12) {
+      let sameInitialStates = true;
+      for (let i = 0; i < stateStringIds.length; i++) {
+        const sid = stateStringIds[i]!;
+        if (sid >= 0 && Math.abs((env[sid] ?? 0) - (initEnvSnap[sid] ?? 0)) > 1e-11) {
+          sameInitialStates = false;
+          break;
+        }
+      }
+      if (sameInitialStates) {
+        if (host.preValuesByStringId && host.preValuesByStringId.length >= initPreSnap.length) {
+          host.preValuesByStringId.set(initPreSnap);
+        }
+        maxSeenTime = startTime;
+        if (!host.clockedRuntime?.hasClocks) {
+          if (env.length >= initEnvSnap.length) {
+            env.set(initEnvSnap);
+          } else {
+            env.set(initEnvSnap.subarray(0, env.length));
+          }
+          return;
+        }
+        for (let i = 0; i < discreteIds.length; i++) {
+          const dId = discreteIds[i]!;
+          if (dId >= 0 && dId < env.length && dId < initEnvSnap.length) {
+            env[dId] = initEnvSnap[dId]!;
+          }
+        }
+      }
+    }
+    origEvaluateBlocks(env);
+  };
 }
 
 function resolveEffectiveOutputIds(
@@ -417,6 +494,7 @@ export function executeArenaSimulation(
 
   // ── Step 5.5: Initialize FMU subsystems (if any) ──
   sim.initializeFmuSubsystems(startTime, stopTime, step);
+  installStartTimeSnapshotGuard(sim, arena, valuesByStringId, stateNameIds, startTime);
 
   const defaultSolver: ArenaCpuSolver =
     exp.algorithm?.toLowerCase() === "cvode" ? "bdf" : ((exp.algorithm as ArenaCpuSolver | undefined) ?? "rk4");
@@ -614,6 +692,7 @@ export async function executeArenaSimulationAsync(
   const steps = Math.max(Math.round((stopTime - startTime) / step), 1);
 
   sim.initializeFmuSubsystems(startTime, stopTime, step);
+  installStartTimeSnapshotGuard(sim, arena, valuesByStringId, stateNameIds, startTime);
 
   if (options?.solver === "webgpu") {
     // ── Phase 5: WebGPU Execution with Fallback ──

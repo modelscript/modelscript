@@ -4,6 +4,7 @@ import {
   type ArenaStateMachine,
   type ArenaStateMachineState,
   BinOp,
+  type DAEBuilder,
   EqKind,
   ExprKind,
   StmtKind,
@@ -13,11 +14,102 @@ import { printExpr } from "./expr_printer.js";
 import { indent, type InlineEqBody, type PrinterState } from "./types.js";
 import { printVar } from "./var_printer.js";
 
+function evalStaticIfNum(a: DAEBuilder, id: number): number | null {
+  if (id < 0) return null;
+  const k = a.getExprKind(id);
+  if (k === ExprKind.IntLiteral) return a.getExprData1(id);
+  if (k === ExprKind.RealLiteral) return a.getExprRealValue(id);
+  if (k === ExprKind.Negate || (k === ExprKind.Unary && (a.getExprData1(id) as UnaryOp) === UnaryOp.Negate)) {
+    const inner = evalStaticIfNum(a, a.getExprLeft(id));
+    return inner === null ? null : -inner;
+  }
+  return null;
+}
+
+function evalStaticIfBool(a: DAEBuilder, id: number): boolean | null {
+  if (id < 0) return null;
+  const k = a.getExprKind(id);
+  if (k === ExprKind.BoolLiteral) return a.getExprData1(id) !== 0;
+  if (k === ExprKind.Call) {
+    const fn = a.interner.resolve(a.getExprData1(id));
+    if (fn === "noEvent" && a.getExprRight(id) === 1) {
+      return evalStaticIfBool(a, a.getExprLeft(id));
+    }
+  }
+  if (k === ExprKind.Unary && (a.getExprData1(id) as UnaryOp) === UnaryOp.Not) {
+    const inner = evalStaticIfBool(a, a.getExprLeft(id));
+    return inner === null ? null : !inner;
+  }
+  if (k === ExprKind.Binary) {
+    const op = a.getExprData1(id) as BinOp;
+    if (op === BinOp.And) {
+      const l = evalStaticIfBool(a, a.getExprLeft(id));
+      if (l === false) return false;
+      const r = evalStaticIfBool(a, a.getExprRight(id));
+      if (r === false) return false;
+      return l === true && r === true ? true : null;
+    }
+    if (op === BinOp.Or) {
+      const l = evalStaticIfBool(a, a.getExprLeft(id));
+      if (l === true) return true;
+      const r = evalStaticIfBool(a, a.getExprRight(id));
+      if (r === true) return true;
+      return l === false && r === false ? false : null;
+    }
+    const ln = evalStaticIfNum(a, a.getExprLeft(id));
+    const rn = evalStaticIfNum(a, a.getExprRight(id));
+    if (ln !== null && rn !== null) {
+      if (op === BinOp.Eq) return ln === rn;
+      if (op === BinOp.Neq) return ln !== rn;
+      if (op === BinOp.Lt) return ln < rn;
+      if (op === BinOp.Lte) return ln <= rn;
+      if (op === BinOp.Gt) return ln > rn;
+      if (op === BinOp.Gte) return ln >= rn;
+    }
+  }
+  return null;
+}
+
 /**
  * Print an inline body equation (from when/for/if side-tables).
  */
 export function printInlineEq(state: PrinterState, body: InlineEqBody): void {
   if (body.kind === EqKind.If && Array.isArray(body.thenEquations)) {
+    const a = state.arena;
+    if (!state.isOldFrontend && state.omcCompatibility) {
+      const firstCond = evalStaticIfBool(a, body.lhsExprId);
+      if (firstCond === true) {
+        for (const sub of body.thenEquations) printInlineEq(state, sub);
+        return;
+      }
+      if (firstCond === false) {
+        let handled = false;
+        let unknown = false;
+        for (const clause of body.elseIfClauses || []) {
+          const cCond = evalStaticIfBool(a, clause.conditionExprId);
+          if (cCond === null) {
+            unknown = true;
+            break;
+          }
+          if (cCond === true) {
+            for (const sub of clause.bodyEquations) printInlineEq(state, sub);
+            handled = true;
+            break;
+          }
+        }
+        if (!unknown) {
+          if (!handled && body.elseEquations) {
+            for (const sub of body.elseEquations) printInlineEq(state, sub);
+          }
+          return;
+        }
+      }
+    }
+    const hasAnyBodyEq =
+      body.thenEquations.length > 0 ||
+      (body.elseIfClauses || []).some((c) => c.bodyEquations.length > 0) ||
+      Boolean(body.elseEquations && body.elseEquations.length > 0);
+    if (!hasAnyBodyEq) return;
     state.out.write(indent(state) + "if ");
     printExpr(state, body.lhsExprId);
     state.out.write(" then\n");
@@ -152,52 +244,8 @@ export function printEq(state: PrinterState, idx: number): void {
     case EqKind.If: {
       const meta = a.getIfEquationMeta(idx);
       if (meta) {
-        if (meta.hasResolvedConnectionQuery) {
-          const evalConstNum = (id: number): number | null => {
-            if (id < 0) return null;
-            const k = a.getExprKind(id);
-            if (k === ExprKind.IntLiteral) return a.getExprData1(id);
-            if (k === ExprKind.RealLiteral) return a.getExprRealValue(id);
-            return null;
-          };
-          const evalConstBool = (id: number): boolean | null => {
-            if (id < 0) return null;
-            const k = a.getExprKind(id);
-            if (k === ExprKind.BoolLiteral) return a.getExprData1(id) !== 0;
-            if (k === ExprKind.Unary && (a.getExprData1(id) as UnaryOp) === UnaryOp.Not) {
-              const inner = evalConstBool(a.getExprLeft(id));
-              return inner === null ? null : !inner;
-            }
-            if (k === ExprKind.Binary) {
-              const op = a.getExprData1(id) as BinOp;
-              if (op === BinOp.And) {
-                const l = evalConstBool(a.getExprLeft(id));
-                if (l === false) return false;
-                const r = evalConstBool(a.getExprRight(id));
-                if (r === false) return false;
-                return l === true && r === true ? true : null;
-              }
-              if (op === BinOp.Or) {
-                const l = evalConstBool(a.getExprLeft(id));
-                if (l === true) return true;
-                const r = evalConstBool(a.getExprRight(id));
-                if (r === true) return true;
-                return l === false && r === false ? false : null;
-              }
-              const ln = evalConstNum(a.getExprLeft(id));
-              const rn = evalConstNum(a.getExprRight(id));
-              if (ln !== null && rn !== null) {
-                if (op === BinOp.Eq) return ln === rn;
-                if (op === BinOp.Neq) return ln !== rn;
-                if (op === BinOp.Lt) return ln < rn;
-                if (op === BinOp.Lte) return ln <= rn;
-                if (op === BinOp.Gt) return ln > rn;
-                if (op === BinOp.Gte) return ln >= rn;
-              }
-            }
-            return null;
-          };
-          const firstCond = evalConstBool(meta.conditionExprId);
+        if (meta.hasResolvedConnectionQuery || (!state.isOldFrontend && state.omcCompatibility)) {
+          const firstCond = evalStaticIfBool(a, meta.conditionExprId);
           if (firstCond === true) {
             for (const body of meta.thenEquations) {
               printInlineEq(state, body);
@@ -207,7 +255,7 @@ export function printEq(state: PrinterState, idx: number): void {
             let handled = false;
             let unknown = false;
             for (const clause of meta.elseIfClauses) {
-              const cCond = evalConstBool(clause.conditionExprId);
+              const cCond = evalStaticIfBool(a, clause.conditionExprId);
               if (cCond === null) {
                 unknown = true;
                 break;
@@ -230,6 +278,11 @@ export function printEq(state: PrinterState, idx: number): void {
             }
           }
         }
+        const hasAnyBodyEq =
+          meta.thenEquations.length > 0 ||
+          meta.elseIfClauses.some((c) => c.bodyEquations.length > 0) ||
+          Boolean(meta.elseEquations && meta.elseEquations.length > 0);
+        if (!hasAnyBodyEq) break;
         state.out.write(indent(state) + "if ");
         printExpr(state, meta.conditionExprId);
         state.out.write(" then\n");
@@ -408,6 +461,21 @@ export function doPrintStmt(state: PrinterState, idx: number): number {
     case StmtKind.If: {
       const thenCount = a.getStmtLeft(idx);
       const branchCount = a.getStmtRight(idx);
+      if (!state.isOldFrontend && state.omcCompatibility && thenCount === 0) {
+        let probe = idx + 1;
+        let allEmpty = true;
+        for (let b = 0; b < branchCount; b++) {
+          const bCount = a.getStmtLeft(probe);
+          if (bCount > 0) {
+            allEmpty = false;
+            break;
+          }
+          probe++;
+        }
+        if (allEmpty) {
+          return idx + 1 + branchCount;
+        }
+      }
       state.out.write(indent(state) + "if ");
       printExpr(state, a.getStmtData1(idx));
       state.out.write(" then\n");

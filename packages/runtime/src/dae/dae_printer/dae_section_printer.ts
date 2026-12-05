@@ -10,6 +10,7 @@ import {
   Variability,
 } from "../wasm_dae.js";
 import { printEq, printStateMachine, printStmt } from "./eq_stmt_printer.js";
+import { normalizeOmcFunctionName } from "./expr_helpers.js";
 import { indent, type PrinterState } from "./types.js";
 import { printVar } from "./var_printer.js";
 
@@ -56,7 +57,8 @@ export function printFunction(state: PrinterState, fn: DAEBuilder): void {
   if (isExplicitImpure || (fn.isImpure && !state.isOldFrontend)) {
     state.out.write("impure ");
   }
-  state.out.write(fn.classKind + " " + fn.name);
+  const fnDisplayName = normalizeOmcFunctionName(state, fn.name);
+  state.out.write(fn.classKind + " " + fnDisplayName);
   if (fn.description) state.out.write(' "' + fn.description + '"');
   state.out.write("\n");
 
@@ -184,7 +186,8 @@ export function printFunction(state: PrinterState, fn: DAEBuilder): void {
     if (!decl.endsWith(";")) decl += ";";
     state.out.write("\n  " + decl + "\n");
   }
-  state.out.write("end " + fn.name + ";");
+  const fnDisplayNameEnd = normalizeOmcFunctionName(state, fn.name);
+  state.out.write("end " + fnDisplayNameEnd + ";");
 
   if (!state.omcCompatibility) {
     const uniqueNested = Array.from(new Set(fn.functions.values())).filter(
@@ -653,8 +656,9 @@ export function printDAE(
   const seenFnNames = new Set<string>();
   for (const fn of sortedFns) {
     if (fn.aliasTo) continue;
-    if (state.visitedFunctions.has(fn) || seenFnNames.has(fn.name)) continue;
-    seenFnNames.add(fn.name);
+    const normFnName = normalizeOmcFunctionName(state, fn.name);
+    if (state.visitedFunctions.has(fn) || seenFnNames.has(normFnName)) continue;
+    seenFnNames.add(normFnName);
     printFnCb(fn);
     state.out.write("\n\n");
   }
@@ -754,10 +758,24 @@ export function printDAE(
 
   for (const sec of dae.initialAlgorithmSections) {
     if (sec.count > 0) {
-      state.out.write("initial algorithm\n");
-      let idx = sec.start;
-      const end = sec.start + sec.count;
-      while (idx < end) idx = printStmt(state, idx);
+      if (!isOldFrontend && state.omcCompatibility) {
+        const prev = state.out;
+        let buf = "";
+        state.out = { write: (s: string) => (buf += s) };
+        let idx = sec.start;
+        const end = sec.start + sec.count;
+        while (idx < end) idx = printStmt(state, idx);
+        state.out = prev;
+        if (buf.length > 0) {
+          state.out.write("initial algorithm\n");
+          state.out.write(buf);
+        }
+      } else {
+        state.out.write("initial algorithm\n");
+        let idx = sec.start;
+        const end = sec.start + sec.count;
+        while (idx < end) idx = printStmt(state, idx);
+      }
     }
   }
 
@@ -807,18 +825,35 @@ export function printDAE(
     state.out.write(indent(state) + "annotation(" + dae.equationAnnotations.join(", ") + ");\n");
   }
 
+  let hasPrintedAlgSec = false;
   for (const sec of dae.algorithmSections) {
-    state.out.write("algorithm\n");
-    let idx = sec.start;
-    const end = sec.start + sec.count;
-    while (idx < end) idx = printStmt(state, idx);
+    if (!isOldFrontend && state.omcCompatibility) {
+      const prev = state.out;
+      let buf = "";
+      state.out = { write: (s: string) => (buf += s) };
+      let idx = sec.start;
+      const end = sec.start + sec.count;
+      while (idx < end) idx = printStmt(state, idx);
+      state.out = prev;
+      if (buf.length > 0) {
+        state.out.write("algorithm\n");
+        state.out.write(buf);
+        hasPrintedAlgSec = true;
+      }
+    } else {
+      state.out.write("algorithm\n");
+      let idx = sec.start;
+      const end = sec.start + sec.count;
+      while (idx < end) idx = printStmt(state, idx);
+      hasPrintedAlgSec = true;
+    }
   }
-  if (dae.algorithmSections.length === 0 && dae.hasAlgorithmSection) {
+  if (!hasPrintedAlgSec && dae.algorithmSections.length === 0 && dae.hasAlgorithmSection) {
     state.out.write("algorithm\n");
   }
 
   if (dae.algorithmAnnotations.length > 0) {
-    if (dae.algorithmSections.length === 0) {
+    if (!hasPrintedAlgSec) {
       state.out.write("algorithm\n");
     }
     state.out.write(indent(state) + "annotation(" + dae.algorithmAnnotations.join(", ") + ");\n");

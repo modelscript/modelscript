@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import assert from "node:assert";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { computeBuildShardCount, computeTestShardCount, makeShardMatrix } from "./plan-ci-shards.mjs";
+import { computeEffectiveProjectWeight } from "./test-coordinator.js";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 // 1. computeBuildShardCount
 assert.strictEqual(computeBuildShardCount(0), 0);
@@ -41,5 +46,12 @@ assert.strictEqual(computeTestShardCount({ projectCount: 200, totalWeight: 2000,
 assert.deepStrictEqual(makeShardMatrix(0), [1]);
 assert.deepStrictEqual(makeShardMatrix(1), [1]);
 assert.deepStrictEqual(makeShardMatrix(4), [1, 2, 3, 4]);
+
+// 4. computeEffectiveProjectWeight discounts weights when skipNightly=true
+const apiDir = path.join(repoRoot, "apps/api");
+const lspDir = path.join(repoRoot, "packages/lsp");
+assert.strictEqual(computeEffectiveProjectWeight("@modelscript/api", 600, apiDir, { skipNightly: false }), 600);
+assert.ok(computeEffectiveProjectWeight("@modelscript/api", 600, apiDir, { skipNightly: true }) < 600);
+assert.ok(computeEffectiveProjectWeight("@modelscript/lsp", 450, lspDir, { skipNightly: true }) < 450);
 
 console.log("All plan-ci-shards unit tests passed!");

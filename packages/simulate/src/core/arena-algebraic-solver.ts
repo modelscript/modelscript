@@ -7,6 +7,8 @@ import {
   ExprKind,
   VarType,
   isolateSymbolicallyArena,
+  sparseLuAnalyze,
+  sparseLuRefactorize,
   type ArenaExecutionBlock,
 } from "@modelscript/runtime";
 import {
@@ -16,6 +18,7 @@ import {
   evaluateArenaRuntime,
 } from "@modelscript/runtime/wasm_evaluator.js";
 import { luFactorFlat, luSolveFlat, type LUFactorizationFlat } from "@modelscript/runtime/wasm_gaussian.js";
+import { sparseLuFactor, sparseLuSolve, type SparseCCSMatrix, type SparseLU } from "../solvers/sparse-solver-bridge.js";
 import { compileArenaTornPlan } from "./arena-block-compiler.js";
 import {
   NEWTON_MAX_ITER,
@@ -25,6 +28,150 @@ import {
   type SystemExecutionBlock,
   type TornExecutionPlan,
 } from "./arena-sim-types.js";
+
+/** Block dimension threshold above which untorn SCCs bypass dense `m x m` LU for CSC Sparse LU. */
+const SPARSE_SCC_THRESHOLD = 24;
+
+interface SparseBlockCache {
+  m: number;
+  ccs: SparseCCSMatrix;
+  lu?: SparseLU | undefined;
+  luEpoch?: number | undefined;
+  hasSymbolic?: boolean | undefined;
+  rhsScratch: Float64Array;
+  solScratch: Float64Array;
+}
+
+const sparseBlockCacheMap = new WeakMap<SystemExecutionBlock, SparseBlockCache>();
+
+function collectExprVarNameIds(arena: DAEBuilder, rootExprId: number, out: Set<number>): void {
+  if (rootExprId < 0) return;
+  const stack: number[] = [rootExprId];
+  const visited = new Set<number>();
+  while (stack.length > 0) {
+    const exprId = stack.pop()!;
+    if (exprId < 0 || visited.has(exprId)) continue;
+    visited.add(exprId);
+    const kind = arena.getExprKind(exprId);
+    switch (kind) {
+      case ExprKind.Name:
+        out.add(arena.getExprData1(exprId));
+        break;
+      case ExprKind.Der: {
+        const inner = arena.getExprData1(exprId);
+        if (inner >= 0 && arena.getExprKind(inner) === ExprKind.Name) {
+          const innerName = arena.interner.resolve(arena.getExprData1(inner));
+          if (innerName) {
+            out.add(arena.interner.intern(`der(${innerName})`));
+          }
+        }
+        if (inner >= 0) stack.push(inner);
+        break;
+      }
+      case ExprKind.Negate:
+      case ExprKind.Unary: {
+        const left = arena.getExprLeft(exprId);
+        stack.push(left >= 0 ? left : arena.getExprData1(exprId));
+        break;
+      }
+      case ExprKind.Binary:
+        stack.push(arena.getExprLeft(exprId), arena.getExprRight(exprId));
+        break;
+      case ExprKind.IfElse:
+      case ExprKind.Range:
+        stack.push(arena.getExprData1(exprId), arena.getExprLeft(exprId), arena.getExprRight(exprId));
+        break;
+      case ExprKind.Call: {
+        const argCount = arena.getExprRight(exprId);
+        const firstArg = arena.getExprLeft(exprId);
+        for (let a = 0; a < argCount; a++) {
+          stack.push(a === 0 ? firstArg : arena.getExprLeft(exprId + a));
+        }
+        break;
+      }
+      case ExprKind.Subscript: {
+        stack.push(arena.getExprData1(exprId));
+        const subCount = Math.max(1, arena.getExprRight(exprId));
+        const firstSub = arena.getExprLeft(exprId);
+        for (let a = 0; a < subCount; a++) {
+          stack.push(a === 0 ? firstSub : arena.getExprLeft(exprId + a));
+        }
+        break;
+      }
+      case ExprKind.ArrayCtor:
+      case ExprKind.Tuple: {
+        const count = arena.getExprData1(exprId);
+        const firstElem = arena.getExprLeft(exprId);
+        for (let a = 0; a < count; a++) {
+          stack.push(a === 0 ? firstElem : arena.getExprLeft(exprId + a));
+        }
+        break;
+      }
+    }
+  }
+}
+
+function getOrCreateSparseBlockCache(
+  arena: DAEBuilder,
+  sysBlock: SystemExecutionBlock,
+  varNameIds: Int32Array,
+  resExprIds: Int32Array,
+  m: number,
+): SparseBlockCache {
+  const existing = sparseBlockCacheMap.get(sysBlock);
+  if (existing && existing.m === m) {
+    return existing;
+  }
+
+  const varNameIdToCol = new Map<number, number>();
+  for (let j = 0; j < m; j++) {
+    varNameIdToCol.set(varNameIds[j]!, j);
+  }
+
+  const colRows: number[][] = Array.from({ length: m }, () => []);
+  const rowDeps = new Set<number>();
+  for (let i = 0; i < m; i++) {
+    rowDeps.clear();
+    collectExprVarNameIds(arena, resExprIds[i]!, rowDeps);
+    for (const nid of rowDeps) {
+      const col = varNameIdToCol.get(nid);
+      if (col !== undefined) {
+        colRows[col]!.push(i);
+      }
+    }
+  }
+
+  const colPtr = new Int32Array(m + 1);
+  for (let j = 0; j < m; j++) {
+    colPtr[j + 1] = colPtr[j]! + colRows[j]!.length;
+  }
+  const nnz = colPtr[m]!;
+  const rowIndices = new Int32Array(nnz);
+  const values = new Float64Array(nnz);
+  let pos = 0;
+  for (let j = 0; j < m; j++) {
+    const rows = colRows[j]!;
+    for (let k = 0; k < rows.length; k++) {
+      rowIndices[pos++] = rows[k]!;
+    }
+  }
+
+  const cache: SparseBlockCache = {
+    m,
+    ccs: {
+      nRows: m,
+      nCols: m,
+      colPtr,
+      rowIndices,
+      values,
+      nnz,
+    },
+    rhsScratch: new Float64Array(m),
+    solScratch: new Float64Array(m),
+  };
+  sparseBlockCacheMap.set(sysBlock, cache);
+  return cache;
+}
 
 export interface ArenaAlgebraicSolverHost {
   arena: DAEBuilder;
@@ -103,10 +250,12 @@ export class ArenaAlgebraicSolver {
 
   /**
    * Ensures pre-allocated Newton-Raphson scratch buffers have capacity for an $m \times m$ algebraic block.
+   * Skips dense $m \times m$ matrix allocation when `allocateDenseMat` is false (e.g. sparse SCCs with $m \ge 24$).
    *
    * @param m - Number of algebraic unknowns in the block.
+   * @param allocateDenseMat - Whether to ensure dense $m \times m$ scratch matrix capacity (default: `m < SPARSE_SCC_THRESHOLD`).
    */
-  public ensureNewtonCapacity(m: number): void {
+  public ensureNewtonCapacity(m: number, allocateDenseMat = m < SPARSE_SCC_THRESHOLD): void {
     if (this.newtonScratchX.length < m) {
       const cap = Math.max(m, this.newtonScratchX.length * 2);
       this.newtonScratchX = new Float64Array(cap);
@@ -116,10 +265,79 @@ export class ArenaAlgebraicSolver {
       this.newtonScratchTrialX = new Float64Array(cap);
       this.newtonScratchTrialR = new Float64Array(cap);
       this.newtonScratchVarIds = new Int32Array(cap);
-      this.newtonScratchMat = new Float64Array(cap * cap);
+      if (allocateDenseMat) {
+        this.newtonScratchMat = new Float64Array(cap * cap);
+      }
       this.newtonScratchPiv = new Int32Array(cap);
       this.newtonScratchScale = new Float64Array(cap);
+    } else if (allocateDenseMat && this.newtonScratchMat.length < m * m) {
+      const cap = Math.max(m, this.newtonScratchX.length);
+      this.newtonScratchMat = new Float64Array(cap * cap);
     }
+  }
+
+  /**
+   * Assembles the sparse CSC Jacobian `cache.ccs` using flat dual-number AD with FD fallback
+   * over only the structural nonzero entries `(colPtr, rowIndices)`.
+   */
+  private assembleSparseBlockJacobian(
+    arena: DAEBuilder,
+    cache: SparseBlockCache,
+    varNameIds: Int32Array,
+    resExprIds: Int32Array,
+    valuesByStringId: Float64Array,
+    R: Float64Array | null,
+  ): void {
+    const m = cache.m;
+    const { colPtr, rowIndices, values } = cache.ccs;
+    const dualStack = this.newtonScratchDualStack;
+    for (let j = 0; j < m; j++) {
+      const nid = varNameIds[j] as number;
+      const cStart = colPtr[j]!;
+      const cEnd = colPtr[j + 1]!;
+      for (let p = cStart; p < cEnd; p++) {
+        const i = rowIndices[p]!;
+        const resId = resExprIds[i] as number;
+        const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
+        if (ok && Number.isFinite(dualStack[1] as number)) {
+          values[p] = dualStack[1] as number;
+        } else {
+          const xj = valuesByStringId[nid] ?? 0;
+          const baseR = R
+            ? (R[i] as number)
+            : evaluateArenaRuntime(arena, resId, valuesByStringId, this.host.preValuesByStringId);
+          const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+          valuesByStringId[nid] = xj + eps;
+          const perturbedVal = evaluateArenaRuntime(arena, resId, valuesByStringId, this.host.preValuesByStringId);
+          const rPerturbed = Number.isFinite(perturbedVal) ? perturbedVal : Number.isFinite(baseR) ? baseR : 0;
+          values[p] = (rPerturbed - (Number.isFinite(baseR) ? baseR : 0)) / eps;
+          valuesByStringId[nid] = xj;
+        }
+      }
+    }
+  }
+
+  /**
+   * Factorizes (or refactorizes in-place when the sparsity pattern is unchanged in the same epoch)
+   * the cached sparse CSC matrix and solves $J \cdot \text{sol} = \text{rhs}$.
+   */
+  private factorAndSolveSparseBlock(cache: SparseBlockCache, discreteEventEpoch: number, reuseCache: boolean): void {
+    let lu: SparseLU;
+    if (reuseCache) {
+      if (cache.lu && cache.luEpoch === discreteEventEpoch && cache.hasSymbolic) {
+        if (!sparseLuRefactorize(cache.ccs, cache.lu, { allowPerturbation: false })) {
+          cache.lu = sparseLuAnalyze(cache.ccs, { allowPerturbation: true }) ?? sparseLuFactor(cache.ccs);
+        }
+      } else {
+        cache.lu = sparseLuAnalyze(cache.ccs, { allowPerturbation: true }) ?? sparseLuFactor(cache.ccs);
+        cache.luEpoch = discreteEventEpoch;
+        cache.hasSymbolic = true;
+      }
+      lu = cache.lu;
+    } else {
+      lu = sparseLuFactor(cache.ccs);
+    }
+    sparseLuSolve(lu, cache.rhsScratch, cache.solScratch);
   }
 
   /**
@@ -515,7 +733,8 @@ export class ArenaAlgebraicSolver {
       }
     }
 
-    this.ensureNewtonCapacity(m);
+    const useSparse = m >= SPARSE_SCC_THRESHOLD;
+    this.ensureNewtonCapacity(m, !useSparse);
     this.ensureWarmStartCapacity(valuesByStringId.length);
     const wsVals = this.algWarmStartVals;
     const wsValid = this.algWarmStartValid;
@@ -590,8 +809,9 @@ export class ArenaAlgebraicSolver {
     }
 
     const compiledRes = sysBlock._compiledResiduals;
-    const compiledJac = sysBlock._compiledJacobian;
+    const compiledJac = useSparse ? undefined : sysBlock._compiledJacobian;
     const isLinearSystem = sysBlock._isLinearSystem === true && !hasBoolVars;
+    const sparseCache = useSparse ? getOrCreateSparseBlockCache(arena, sysBlock, cachedVarIds, cachedResIds, m) : null;
 
     const evalBlockResiduals = (xVec: Float64Array, RVec: Float64Array): number => {
       for (let i = 0; i < m; i++) valuesByStringId[varNameIds[i] as number] = xVec[i] as number;
@@ -615,13 +835,11 @@ export class ArenaAlgebraicSolver {
     };
 
     // Fast path for affine linear blocks whose Jacobian is invariant between discrete events:
-    // Reuse pre-factored LU in O(m^2) without recomputing J or running O(m^3) LU decomposition.
-    if (
-      isLinearSystem &&
-      sysBlock._isJacInvariantBetweenEvents === true &&
-      sysBlock._cachedLuFact !== undefined &&
-      sysBlock._luEpoch === discreteEventEpoch
-    ) {
+    // Reuse pre-factored LU in O(m^2) / O(nnz) without recomputing J or re-factorizing.
+    const hasInvariantCachedLu = useSparse
+      ? sparseCache?.lu !== undefined && sparseCache.luEpoch === discreteEventEpoch
+      : sysBlock._cachedLuFact !== undefined && sysBlock._luEpoch === discreteEventEpoch;
+    if (isLinearSystem && sysBlock._isJacInvariantBetweenEvents === true && hasInvariantCachedLu) {
       const initMaxR = evalBlockResiduals(x, R);
       if (initMaxR < NEWTON_TOL) {
         for (let i = 0; i < m; i++) {
@@ -632,8 +850,14 @@ export class ArenaAlgebraicSolver {
         return;
       }
       if (Number.isFinite(initMaxR)) {
-        for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
-        luSolveFlat(sysBlock._cachedLuFact, negR);
+        if (useSparse && sparseCache?.lu) {
+          for (let i = 0; i < m; i++) sparseCache.rhsScratch[i] = -(R[i] as number);
+          sparseLuSolve(sparseCache.lu, sparseCache.rhsScratch, sparseCache.solScratch);
+          for (let i = 0; i < m; i++) negR[i] = sparseCache.solScratch[i]!;
+        } else {
+          for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
+          luSolveFlat(sysBlock._cachedLuFact!, negR);
+        }
         let stepFinite = true;
         for (let i = 0; i < m; i++) {
           if (!Number.isFinite(negR[i] as number)) {
@@ -713,18 +937,26 @@ export class ArenaAlgebraicSolver {
         break;
       }
 
-      // Chord-Newton reuse for smooth nonlinear blocks (O(m^2) triangular solve)
+      // Chord-Newton reuse for smooth nonlinear blocks (O(m^2) / O(nnz) triangular solve)
+      const hasChordCachedLu = useSparse
+        ? sparseCache?.lu !== undefined && sparseCache.luEpoch === discreteEventEpoch
+        : sysBlock._cachedLuFact !== undefined && sysBlock._luEpoch === discreteEventEpoch;
       if (
         !hasBoolVars &&
         !isLinearSystem &&
         (chordSteps > 0 || chordSkip === 0) &&
         chordSteps < 3 &&
         maxR < 1e-2 &&
-        sysBlock._cachedLuFact !== undefined &&
-        sysBlock._luEpoch === discreteEventEpoch
+        hasChordCachedLu
       ) {
-        for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
-        luSolveFlat(sysBlock._cachedLuFact, negR);
+        if (useSparse && sparseCache?.lu) {
+          for (let i = 0; i < m; i++) sparseCache.rhsScratch[i] = -(R[i] as number);
+          sparseLuSolve(sparseCache.lu, sparseCache.rhsScratch, sparseCache.solScratch);
+          for (let i = 0; i < m; i++) negR[i] = sparseCache.solScratch[i]!;
+        } else {
+          for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
+          luSolveFlat(sysBlock._cachedLuFact!, negR);
+        }
         let chordFinite = true;
         for (let i = 0; i < m; i++) {
           if (!Number.isFinite(negR[i] as number)) {
@@ -774,68 +1006,79 @@ export class ArenaAlgebraicSolver {
 
       chordSteps = 0;
 
-      // Compute Jacobian
-      if (compiledJac) {
-        compiledJac(valuesByStringId, x, R, J);
-      } else {
-        for (let j = 0; j < m; j++) {
-          const nid = varNameIds[j] as number;
-
-          for (let i = 0; i < m; i++) {
-            const resId = cachedResIds[i] as number;
-            const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
-            if (ok && Number.isFinite(dualStack[1] as number)) {
-              J[i * m + j] = dualStack[1] as number;
-            } else {
-              const xj = x[j] as number;
-              const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
-              valuesByStringId[nid] = xj + eps;
-              const perturbedVal = evaluateArenaRuntime(arena, resId, valuesByStringId, this.host.preValuesByStringId);
-              const R_perturbed = Number.isFinite(perturbedVal) ? perturbedVal : (R[i] as number);
-              J[i * m + j] = (R_perturbed - (R[i] as number)) / eps;
-              valuesByStringId[nid] = xj;
-            }
-          }
-        }
-      }
-
-      // Solve J · Δx = -R via closed-form 1x1 / 2x2 or flat LU factorization
+      // Compute Jacobian & solve J · Δx = -R
       try {
-        if (m === 1 && !hasBoolVars && sysBlock._isJacInvariantBetweenEvents !== true) {
-          const d0 = J[0] as number;
-          if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) throw new Error("Singular 1x1");
-          negR[0] = -(R[0] as number) / d0;
-        } else if (m === 2 && !hasBoolVars && sysBlock._isJacInvariantBetweenEvents !== true) {
-          const j00 = J[0] as number,
-            j01 = J[1] as number,
-            j10 = J[2] as number,
-            j11 = J[3] as number;
-          const det = j00 * j11 - j01 * j10;
-          if (!Number.isFinite(det) || Math.abs(det) < 1e-15) throw new Error("Singular 2x2");
-          const invDet = 1.0 / det;
-          const r0 = R[0] as number,
-            r1 = R[1] as number;
-          negR[0] = (-r0 * j11 + r1 * j01) * invDet;
-          negR[1] = (-r1 * j00 + r0 * j10) * invDet;
+        if (useSparse && sparseCache) {
+          this.assembleSparseBlockJacobian(arena, sparseCache, cachedVarIds, cachedResIds, valuesByStringId, R);
+          for (let i = 0; i < m; i++) sparseCache.rhsScratch[i] = -(R[i] as number);
+          this.factorAndSolveSparseBlock(sparseCache, discreteEventEpoch, !hasBoolVars);
+          for (let i = 0; i < m; i++) negR[i] = sparseCache.solScratch[i]!;
         } else {
-          let fact: LUFactorizationFlat;
-          if (!hasBoolVars) {
-            if (!sysBlock._cachedFactJ || sysBlock._cachedFactJ.length !== m * m) {
-              sysBlock._cachedFactJ = new Float64Array(m * m);
-              sysBlock._cachedPiv = new Int32Array(m);
-              sysBlock._cachedScale = new Float64Array(m);
-            }
-            const factJ = sysBlock._cachedFactJ;
-            for (let k = 0; k < m * m; k++) factJ[k] = J[k] as number;
-            fact = luFactorFlat(factJ, m, sysBlock._cachedPiv!, sysBlock._cachedScale!);
-            sysBlock._cachedLuFact = fact;
-            sysBlock._luEpoch = discreteEventEpoch;
+          if (compiledJac) {
+            compiledJac(valuesByStringId, x, R, J);
           } else {
-            fact = luFactorFlat(J, m, piv, scale);
+            for (let j = 0; j < m; j++) {
+              const nid = varNameIds[j] as number;
+
+              for (let i = 0; i < m; i++) {
+                const resId = cachedResIds[i] as number;
+                const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
+                if (ok && Number.isFinite(dualStack[1] as number)) {
+                  J[i * m + j] = dualStack[1] as number;
+                } else {
+                  const xj = x[j] as number;
+                  const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+                  valuesByStringId[nid] = xj + eps;
+                  const perturbedVal = evaluateArenaRuntime(
+                    arena,
+                    resId,
+                    valuesByStringId,
+                    this.host.preValuesByStringId,
+                  );
+                  const R_perturbed = Number.isFinite(perturbedVal) ? perturbedVal : (R[i] as number);
+                  J[i * m + j] = (R_perturbed - (R[i] as number)) / eps;
+                  valuesByStringId[nid] = xj;
+                }
+              }
+            }
           }
 
-          for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
-          luSolveFlat(fact, negR);
+          if (m === 1 && !hasBoolVars && sysBlock._isJacInvariantBetweenEvents !== true) {
+            const d0 = J[0] as number;
+            if (!Number.isFinite(d0) || Math.abs(d0) < 1e-15) throw new Error("Singular 1x1");
+            negR[0] = -(R[0] as number) / d0;
+          } else if (m === 2 && !hasBoolVars && sysBlock._isJacInvariantBetweenEvents !== true) {
+            const j00 = J[0] as number,
+              j01 = J[1] as number,
+              j10 = J[2] as number,
+              j11 = J[3] as number;
+            const det = j00 * j11 - j01 * j10;
+            if (!Number.isFinite(det) || Math.abs(det) < 1e-15) throw new Error("Singular 2x2");
+            const invDet = 1.0 / det;
+            const r0 = R[0] as number,
+              r1 = R[1] as number;
+            negR[0] = (-r0 * j11 + r1 * j01) * invDet;
+            negR[1] = (-r1 * j00 + r0 * j10) * invDet;
+          } else {
+            let fact: LUFactorizationFlat;
+            if (!hasBoolVars) {
+              if (!sysBlock._cachedFactJ || sysBlock._cachedFactJ.length !== m * m) {
+                sysBlock._cachedFactJ = new Float64Array(m * m);
+                sysBlock._cachedPiv = new Int32Array(m);
+                sysBlock._cachedScale = new Float64Array(m);
+              }
+              const factJ = sysBlock._cachedFactJ;
+              for (let k = 0; k < m * m; k++) factJ[k] = J[k] as number;
+              fact = luFactorFlat(factJ, m, sysBlock._cachedPiv!, sysBlock._cachedScale!);
+              sysBlock._cachedLuFact = fact;
+              sysBlock._luEpoch = discreteEventEpoch;
+            } else {
+              fact = luFactorFlat(J, m, piv, scale);
+            }
+
+            for (let i = 0; i < m; i++) negR[i] = -(R[i] as number);
+            luSolveFlat(fact, negR);
+          }
         }
         let stepFinite = true;
         for (let i = 0; i < m; i++) {
@@ -944,6 +1187,11 @@ export class ArenaAlgebraicSolver {
         }
       } catch {
         sysBlock._cachedLuFact = undefined;
+        if (sparseCache) {
+          sparseCache.lu = undefined;
+          sparseCache.luEpoch = undefined;
+          sparseCache.hasSymbolic = false;
+        }
         // Singular Jacobian — restore best finite iterate
         for (let i = 0; i < m; i++) {
           x[i] = bestX[i]!;
@@ -986,7 +1234,8 @@ export class ArenaAlgebraicSolver {
     if (m === 0) return;
 
     const arena = this.host.arena;
-    this.ensureNewtonCapacity(m);
+    const useSparse = m >= SPARSE_SCC_THRESHOLD;
+    this.ensureNewtonCapacity(m, !useSparse);
 
     const J = this.newtonScratchMat;
     const rhsVec = this.newtonScratchNegR;
@@ -1023,34 +1272,45 @@ export class ArenaAlgebraicSolver {
       rhsVec[i] = -(resDual ? resDual.dot : 0);
     }
 
-    // 2. Assemble block Jacobian J[i, j] = d(lhs_i - rhs_i) / d(z_j)
-    for (let j = 0; j < m; j++) {
-      const nid = cachedVarIds[j] as number;
-      const xj = valuesByStringId[nid] ?? 0;
-      for (let i = 0; i < m; i++) {
-        const resId = cachedResIds[i] as number;
-        const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
-        if (ok) {
-          J[i * m + j] = dualStack[1] as number;
-        } else {
-          const baseVal = evaluateArenaRuntime(arena, resId, valuesByStringId);
-          const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
-          valuesByStringId[nid] = xj + eps;
-          const pertVal = evaluateArenaRuntime(arena, resId, valuesByStringId);
-          valuesByStringId[nid] = xj;
-          J[i * m + j] = ((isFinite(pertVal) ? pertVal : 0) - (isFinite(baseVal) ? baseVal : 0)) / eps;
-        }
-      }
-    }
-
-    // 3. Solve J * z_dot = -dF/ds
+    // 2. Assemble & solve J * z_dot = -dF/ds
     try {
-      const fact = luFactorFlat(J, m, piv, scale);
-      luSolveFlat(fact, rhsVec);
-      for (let j = 0; j < m; j++) {
-        const nid = cachedVarIds[j] as number;
-        const dotVal = rhsVec[j] as number;
-        dualEnv[nid] = new Dual(valuesByStringId[nid] ?? 0, isFinite(dotVal) ? dotVal : 0);
+      if (useSparse) {
+        const sparseCache = getOrCreateSparseBlockCache(arena, sysBlock, cachedVarIds, cachedResIds, m);
+        this.assembleSparseBlockJacobian(arena, sparseCache, cachedVarIds, cachedResIds, valuesByStringId, null);
+        for (let i = 0; i < m; i++) sparseCache.rhsScratch[i] = rhsVec[i] as number;
+        this.factorAndSolveSparseBlock(sparseCache, this.host.getDiscreteEventEpoch(), true);
+        for (let j = 0; j < m; j++) {
+          const nid = cachedVarIds[j] as number;
+          const dotVal = sparseCache.solScratch[j] as number;
+          dualEnv[nid] = new Dual(valuesByStringId[nid] ?? 0, isFinite(dotVal) ? dotVal : 0);
+        }
+      } else {
+        for (let j = 0; j < m; j++) {
+          const nid = cachedVarIds[j] as number;
+          const xj = valuesByStringId[nid] ?? 0;
+          for (let i = 0; i < m; i++) {
+            const resId = cachedResIds[i] as number;
+            const ok = evaluateArenaDualFlat(arena, resId, valuesByStringId, nid, dualStack, 0);
+            if (ok) {
+              J[i * m + j] = dualStack[1] as number;
+            } else {
+              const baseVal = evaluateArenaRuntime(arena, resId, valuesByStringId);
+              const eps = SQRT_EPS * Math.max(Math.abs(xj), 1.0);
+              valuesByStringId[nid] = xj + eps;
+              const pertVal = evaluateArenaRuntime(arena, resId, valuesByStringId);
+              valuesByStringId[nid] = xj;
+              J[i * m + j] = ((isFinite(pertVal) ? pertVal : 0) - (isFinite(baseVal) ? baseVal : 0)) / eps;
+            }
+          }
+        }
+
+        const fact = luFactorFlat(J, m, piv, scale);
+        luSolveFlat(fact, rhsVec);
+        for (let j = 0; j < m; j++) {
+          const nid = cachedVarIds[j] as number;
+          const dotVal = rhsVec[j] as number;
+          dualEnv[nid] = new Dual(valuesByStringId[nid] ?? 0, isFinite(dotVal) ? dotVal : 0);
+        }
       }
     } catch {
       // Fallback if block Jacobian is singular: fixed-point dual propagation on RHS

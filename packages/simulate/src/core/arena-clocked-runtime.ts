@@ -11,8 +11,13 @@ import {
   VarAttrKind,
   VarType,
   Variability,
+  evalTimeTableNextEvent,
+  evalTimeTableValue,
   evaluateArenaExpression,
+  getOrCreateCachedTable,
+  getTableTimeEventInstants,
   isolateSymbolicallyArena,
+  type CachedTable1D,
 } from "@modelscript/runtime";
 import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 import { luFactorFlat, luSolveFlat } from "@modelscript/runtime/wasm_gaussian.js";
@@ -277,6 +282,18 @@ export interface ClockPartition {
   prevCondActive: boolean;
 }
 
+export interface ClockedTimeTableBinding {
+  tablePrefix: string;
+  cached: CachedTable1D;
+  colOutputTargetIds: number[][];
+  outerBooleanIds: number[];
+  outerIntegerIds: number[];
+  nextEventIds: number[];
+  nextEventScaledIds: number[];
+  threshold: number;
+  nextBreakpointTime: number;
+}
+
 export interface ClockedRuntimeSnapshot {
   tickCounts: Int32Array;
   lastTickTimes: Float64Array;
@@ -286,6 +303,7 @@ export interface ClockedRuntimeSnapshot {
   prevValues: Float64Array[];
   latestValues: Float64Array[];
   prevDerValues: Float64Array[];
+  tableNextBreakpoints?: Float64Array;
 }
 
 export interface ClockedEventHostCallbacks {
@@ -374,6 +392,7 @@ export class ArenaClockedRuntime {
   private readonly eventCondBoolDefs = new Map<number, number[]>();
   private readonly zeroInitVarIdxs: Set<number>;
   private readonly contStateDerPairs: Array<{ stateNameId: number; derNameId: number }> = [];
+  private readonly timeTables: ClockedTimeTableBinding[] = [];
   private readonly parameters: Map<string, number>;
   private readonly timeId: number;
   private startTime = 0;
@@ -393,6 +412,7 @@ export class ArenaClockedRuntime {
     preInitialEqs: Array<{ nameId: number; exprId: number }>,
     eventCondBoolDefs: Map<number, number[]>,
     zeroInitVarIdxs: Set<number>,
+    timeTables: ClockedTimeTableBinding[],
   ) {
     this.arena = arena;
     this.parameters = parameters;
@@ -408,6 +428,7 @@ export class ArenaClockedRuntime {
     this.preInitialEqs = preInitialEqs;
     this.eventCondBoolDefs = eventCondBoolDefs;
     this.zeroInitVarIdxs = zeroInitVarIdxs;
+    this.timeTables = timeTables;
     this.timeId = arena.interner.intern("time");
     this.hasClocks = clockedVarIndices.size > 0 || clockedEqIndices.size > 0;
   }
@@ -1321,6 +1342,8 @@ export class ArenaClockedRuntime {
       checkAliasZero(bIdx, aIdx);
     }
 
+    const timeTables = collectClockedTimeTables(arena, parameters);
+
     // Initialize per-partition start/prev/latest buffers and causal execution steps
     const runtime = new ArenaClockedRuntime(
       arena,
@@ -1333,6 +1356,7 @@ export class ArenaClockedRuntime {
       preInitialEqs,
       eventCondBoolDefs,
       zeroInitVarIdxs,
+      timeTables,
     );
 
     for (const sIdx of stateVars) {
@@ -1497,6 +1521,52 @@ export class ArenaClockedRuntime {
       const val = evaluateArenaRuntime(this.arena, peq.exprId, valuesByStringId, preValuesByStringId);
       preValuesByStringId[peq.nameId] = Number.isFinite(val) ? val : 0;
     }
+
+    // 4. Initialize time-table breakpoints & outputs at startTime
+    for (const tbl of this.timeTables) {
+      tbl.nextBreakpointTime = evalTimeTableNextEvent(tbl.cached, startTime, false);
+    }
+    this.syncTimeTablesAtTime(startTime, valuesByStringId, false);
+  }
+
+  /** Synchronizes `CombiTimeTable`, `BooleanTable`, and `IntegerTable` outputs & `nextTimeEvent` at time `t`. */
+  private syncTimeTablesAtTime(t: number, valuesByStringId: Float64Array, advanceBreakpoints: boolean): void {
+    if (this.timeTables.length === 0) return;
+    for (const tbl of this.timeTables) {
+      const nCols = tbl.colOutputTargetIds.length;
+      for (let c = 0; c < nCols; c++) {
+        const val = evalTimeTableValue(tbl.cached, c + 1, t, false, false);
+        const ids = tbl.colOutputTargetIds[c]!;
+        for (const id of ids) {
+          valuesByStringId[id] = val;
+        }
+        if (c === 0) {
+          if (tbl.outerBooleanIds.length > 0) {
+            const bVal = val >= tbl.threshold ? 1 : 0;
+            for (const id of tbl.outerBooleanIds) valuesByStringId[id] = bVal;
+          }
+          if (tbl.outerIntegerIds.length > 0) {
+            const iVal = Math.round(val);
+            for (const id of tbl.outerIntegerIds) valuesByStringId[id] = iVal;
+          }
+        }
+      }
+      if (advanceBreakpoints) {
+        while (
+          t >= tbl.nextBreakpointTime - 1e-9 &&
+          Number.isFinite(tbl.nextBreakpointTime) &&
+          tbl.nextBreakpointTime < 1e90
+        ) {
+          const nextEv = evalTimeTableNextEvent(tbl.cached, Math.max(t, tbl.nextBreakpointTime) + 1e-11, false);
+          if (nextEv <= tbl.nextBreakpointTime + 1e-12) break;
+          tbl.nextBreakpointTime = nextEv;
+        }
+      }
+      const nextEv = tbl.nextBreakpointTime < 1e90 ? tbl.nextBreakpointTime : 1e100;
+      const nextEvScaled = nextEv < 1e90 ? nextEv / (tbl.cached.timeScale || 1.0) : 1e100;
+      for (const id of tbl.nextEventIds) valuesByStringId[id] = nextEv;
+      for (const id of tbl.nextEventScaledIds) valuesByStringId[id] = nextEvScaled;
+    }
   }
 
   /** Evaluates continuous-time `hold(expr)` expressions if invoked outside JIT-compiled blocks. */
@@ -1523,6 +1593,7 @@ export class ArenaClockedRuntime {
       prevValues: this.partitions.map((p) => new Float64Array(p.prevValues)),
       latestValues: this.partitions.map((p) => new Float64Array(p.latestValues)),
       prevDerValues: this.partitions.map((p) => new Float64Array(p.prevDerValues)),
+      tableNextBreakpoints: Float64Array.from(this.timeTables, (tbl) => tbl.nextBreakpointTime),
     };
   }
 
@@ -1539,13 +1610,18 @@ export class ArenaClockedRuntime {
       p.latestValues.set(snap.latestValues[i]!);
       p.prevDerValues.set(snap.prevDerValues[i]!);
     }
+    if (snap.tableNextBreakpoints) {
+      for (let i = 0; i < this.timeTables.length && i < snap.tableNextBreakpoints.length; i++) {
+        this.timeTables[i]!.nextBreakpointTime = snap.tableNextBreakpoints[i]!;
+      }
+    }
   }
 
   // ───────────────────────────────────────────────────────────────────────
   // Scheduling & Event Detection
   // ───────────────────────────────────────────────────────────────────────
 
-  /** Returns the earliest next scheduled periodic/derived clock tick time, or `Infinity`. */
+  /** Returns the earliest next scheduled periodic/derived clock tick or table breakpoint time, or `Infinity`. */
   public getNextScheduledTickTime(): number {
     let minT = Infinity;
     for (const p of this.partitions) {
@@ -1553,10 +1629,15 @@ export class ArenaClockedRuntime {
         if (p.nextTickTime < minT) minT = p.nextTickTime;
       }
     }
+    for (const tbl of this.timeTables) {
+      if (Number.isFinite(tbl.nextBreakpointTime) && tbl.nextBreakpointTime < 1e90 && tbl.nextBreakpointTime < minT) {
+        minT = tbl.nextBreakpointTime;
+      }
+    }
     return minT;
   }
 
-  /** Returns all distinct scheduled tick times strictly in `(tStart, tEnd]` sorted ascending. */
+  /** Returns all distinct scheduled tick and table breakpoint times strictly in `(tStart, tEnd]` sorted ascending. */
   public getScheduledTicksInInterval(tStart: number, tEnd: number): number[] {
     const raw: number[] = [];
     for (const p of this.partitions) {
@@ -1572,6 +1653,14 @@ export class ArenaClockedRuntime {
         k++;
         tTick = this.computePeriodicTickTime(p, k);
         if (!Number.isFinite(p.period) || p.period <= 0) break;
+      }
+    }
+    for (const tbl of this.timeTables) {
+      const pts = getTableTimeEventInstants(tbl.cached, tStart, tEnd);
+      for (const pt of pts) {
+        if (pt > tStart + 1e-11 && pt <= tEnd + 1e-11) {
+          raw.push(pt);
+        }
       }
     }
     if (raw.length === 0) return raw;
@@ -1661,6 +1750,16 @@ export class ArenaClockedRuntime {
     }
 
     for (let iter = 0; iter < 10; iter++) {
+      let tableUpdatedOnBreak = false;
+      if (iter === 0 && this.timeTables.length > 0) {
+        const hadDueTable = this.timeTables.some((tbl) => t >= tbl.nextBreakpointTime - 1e-9);
+        this.syncTimeTablesAtTime(t, valuesByStringId, true);
+        if (hadDueTable) {
+          callbacks.evaluateBlocks(valuesByStringId);
+          tableUpdatedOnBreak = true;
+        }
+      }
+
       // Snapshot continuous state BEFORE any clocked hold updates in this event iteration
       this.preTickContinuousEnv.set(valuesByStringId);
 
@@ -1711,8 +1810,13 @@ export class ArenaClockedRuntime {
 
       if (duePartitionIds.size === 0) {
         if (iter === 0) {
-          // Even if no clock ticked, process continuous when-clauses if any
+          // Even if no clock ticked, process continuous when-clauses (and propagate any table breakpoint)
           callbacks.processWhenClauses(valuesByStringId);
+          if (tableUpdatedOnBreak) {
+            callbacks.evaluateBlocks(valuesByStringId);
+            callbacks.evaluateDerivativeEquations(valuesByStringId);
+            callbacks.bumpDiscreteEventEpoch();
+          }
         }
         break;
       }
@@ -3647,4 +3751,80 @@ function isolateClockedEq(
   const iso = isolateSymbolicallyArena(arena, eqIdx, targetVarIdx);
   if (iso >= 0) return iso;
   return -1;
+}
+
+function addTargetNameAndRoot(arena: DAEBuilder, name: string, out: number[]): void {
+  const vIdx = arena.getVarIdxByName(name);
+  if (vIdx < 0) return;
+  const directId = arena.interner.intern(name);
+  if (!out.includes(directId)) out.push(directId);
+  const rootIdx = resolveRootVarIdx(arena, directId);
+  if (rootIdx >= 0) {
+    const rootId = arena.getVarNameId(rootIdx);
+    if (!out.includes(rootId)) out.push(rootId);
+  }
+}
+
+function collectClockedTimeTables(arena: DAEBuilder, parameters: Map<string, number>): ClockedTimeTableBinding[] {
+  const result: ClockedTimeTableBinding[] = [];
+  const seenPrefixes = new Set<string>();
+  const vc = arena.varCount;
+  for (let v = 0; v < vc; v++) {
+    const name = arena.getVarName(v);
+    if (!name.endsWith(".tableID")) continue;
+    const tablePrefix = name.slice(0, -".tableID".length);
+    if (seenPrefixes.has(tablePrefix)) continue;
+    seenPrefixes.add(tablePrefix);
+
+    const cached = getOrCreateCachedTable(arena, arena.getVarNameId(v));
+    if (!cached || cached.is2D) continue;
+
+    let maxCols = Math.max(1, cached.columns.length);
+    while (arena.getVarIdxByName(`${tablePrefix}.y[${maxCols + 1}]`) >= 0) {
+      maxCols++;
+    }
+    const colOutputTargetIds: number[][] = [];
+    for (let c = 1; c <= maxCols; c++) {
+      const targets: number[] = [];
+      addTargetNameAndRoot(arena, `${tablePrefix}.y[${c}]`, targets);
+      if (c === 1) addTargetNameAndRoot(arena, `${tablePrefix}.y`, targets);
+      colOutputTargetIds.push(targets);
+    }
+
+    const outerBooleanIds: number[] = [];
+    const outerIntegerIds: number[] = [];
+    let threshold = 0.5;
+    if (tablePrefix.endsWith(".combiTimeTable")) {
+      const outerPrefix = tablePrefix.slice(0, -".combiTimeTable".length);
+      const thr = parameters.get(`${outerPrefix}.realToBoolean.threshold`);
+      if (thr !== undefined && Number.isFinite(thr)) threshold = thr;
+
+      if (arena.getVarIdxByName(`${outerPrefix}.realToBoolean.y`) >= 0) {
+        addTargetNameAndRoot(arena, `${outerPrefix}.realToBoolean.y`, outerBooleanIds);
+        addTargetNameAndRoot(arena, `${outerPrefix}.y`, outerBooleanIds);
+      }
+      if (arena.getVarIdxByName(`${outerPrefix}.realToInteger.y`) >= 0) {
+        addTargetNameAndRoot(arena, `${outerPrefix}.realToInteger.y`, outerIntegerIds);
+        addTargetNameAndRoot(arena, `${outerPrefix}.y`, outerIntegerIds);
+      }
+    }
+
+    const nextEventIds: number[] = [];
+    const nextEventScaledIds: number[] = [];
+    addTargetNameAndRoot(arena, `${tablePrefix}.nextTimeEvent`, nextEventIds);
+    addTargetNameAndRoot(arena, `${tablePrefix}.nextTimeEventScaled`, nextEventScaledIds);
+
+    result.push({
+      tablePrefix,
+      cached,
+      colOutputTargetIds,
+      outerBooleanIds,
+      outerIntegerIds,
+      nextEventIds,
+      nextEventScaledIds,
+      threshold,
+      nextBreakpointTime: 1e100,
+    });
+  }
+  return result;
 }

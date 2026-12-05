@@ -13,6 +13,7 @@ import {
   VarType,
   varTypeName,
   type ArenaValue,
+  type SymbolId,
 } from "@modelscript/runtime";
 import type { SyntaxNode } from "../../../../../src-gen/bindings.js";
 import { ModelicaErrorCode } from "../../../../errors.js";
@@ -266,10 +267,40 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
             ? (flattener.db.query<NameResolver | null>("resolveName", scopeId) ??
               flattener.db.query<NameResolver | null>("resolveSimpleName", scopeId))
             : null;
-          const sym =
-            resolver?.(vName) ??
-            resolver?.(simpleName) ??
-            flattener.db.byName(simpleName)?.find((s) => s.kind === "Component");
+          let sym = resolver?.(vName);
+          if (!sym && vName.includes(".") && scopeId) {
+            const fDb = flattener.db;
+            const walkSegments = (startClsId: SymbolId, segs: string[]) => {
+              let clsId: SymbolId | undefined = startClsId;
+              let found: ReturnType<NameResolver> | undefined;
+              for (let si = 0; si < segs.length && clsId !== undefined; si++) {
+                const segName = segs[si]!.replace(/\[.*$/, "");
+                const els: SymbolId[] = fDb.query<SymbolId[]>("instantiate", clsId) ?? [];
+                const compId = els.find((eid) => fDb.symbol(eid)?.name === segName);
+                if (compId === undefined) return undefined;
+                if (si === segs.length - 1) {
+                  found = fDb.symbol(compId) ?? undefined;
+                  break;
+                }
+                const nextCls = fDb.query<SymbolId | { id?: SymbolId | null } | null>("classInstance", compId);
+                clsId = typeof nextCls === "number" ? nextCls : (nextCls?.id ?? undefined);
+              }
+              return found;
+            };
+            const rawSegs = vName.split(".");
+            const roots = [scopeId, flattener.currentRootClassId].filter(
+              (r, idx, arr): r is SymbolId => r !== undefined && arr.indexOf(r) === idx,
+            );
+            for (const rId of roots) {
+              for (let drop = 0; drop < rawSegs.length - 1 && !sym; drop++) {
+                sym = walkSegments(rId, rawSegs.slice(drop));
+              }
+              if (sym) break;
+            }
+          }
+          if (!sym && !vName.includes(".")) {
+            sym = resolver?.(simpleName) ?? flattener.db.byName(simpleName)?.find((s) => s.kind === "Component");
+          }
           if (sym && sym.kind === "Component") {
             const rawDims = flattener.db.query<unknown[] | null>("arrayDimensions", sym.id);
             if (Array.isArray(rawDims) && rawDims.length === expectedShape.length) {
@@ -606,10 +637,7 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
         const expanded = vName ? expandVarToArrayCtor(vName, dae) : null;
         if (expanded !== null) evalAid = expanded;
       }
-      if (
-        exprContainsNonConstantRef(evalAid, dae) &&
-        !(fnDae.name.endsWith("Vectors.normalize") && dae.getExprKind(evalAid) === ExprKind.ArrayCtor)
-      ) {
+      if (exprContainsNonConstantRef(evalAid, dae)) {
         allConstant = false;
         break;
       }
@@ -664,7 +692,6 @@ export function lowerResolvedUserFunctionCall(params: UserFunctionLoweringParams
       allConstant &&
       !asDaeExt(fnDae).isExplicitImpure &&
       !asDaeExt(fnDae).isBeingFlattened &&
-      !asDaeExt(fnDae).isRecursive &&
       (!asDaeExt(fnDae).symId || !flattener?.activeFlatteningFunctionIds?.has(asDaeExt(fnDae).symId!))
     ) {
       try {

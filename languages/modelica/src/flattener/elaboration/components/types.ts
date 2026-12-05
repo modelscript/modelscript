@@ -218,6 +218,7 @@ export type ExtendedDaeBuilder = DAEBuilder & {
   hasVariablesWithPrefix?: (prefix: string) => boolean;
   pendingModValues?: Map<string, number | boolean> | undefined;
   pendingModExprs?: Map<string, string> | undefined;
+  pendingModExprOrigins?: Map<string, string> | undefined;
   specializedPrefix?: string | undefined;
   enclosingScopeId?: SymbolId | undefined;
   wasCalled?: boolean | undefined;

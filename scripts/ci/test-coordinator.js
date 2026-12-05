@@ -22,6 +22,8 @@ import { fileURLToPath } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+export const NIGHTLY_TEST_FILE_RE =
+  /(?:^|[-.])(nightly|benchmark|benchmarks|scalability|stress|fuzz|soak|e2e)\.test\.ts$/;
 const repoRoot = path.resolve(__dirname, "../..");
 const nxBin = fs.existsSync(path.resolve(repoRoot, "node_modules", "nx", "bin", "nx.js"))
   ? path.resolve(repoRoot, "node_modules", "nx", "bin", "nx.js")
@@ -99,7 +101,7 @@ export function computeOptimalAllocation(options = {}) {
   };
 }
 
-function buildWorkspaceTestProjectMap() {
+export function buildWorkspaceTestProjectMap() {
   const map = new Map();
   const pnpmWorkspacePath = path.join(repoRoot, "pnpm-workspace.yaml");
   let patterns = ["apps/*", "apps/ide/github-fs", "ee", "packages/*", "packages/examples/*", "languages/*"];
@@ -159,7 +161,7 @@ function buildWorkspaceTestProjectMap() {
   return map;
 }
 
-function countTestFiles(dir) {
+function countTestFiles(dir, { skipNightly = false } = {}) {
   if (!fs.existsSync(dir)) return 0;
   let count = 0;
   try {
@@ -169,13 +171,33 @@ function countTestFiles(dir) {
       }
       const fullPath = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        count += countTestFiles(fullPath);
+        count += countTestFiles(fullPath, { skipNightly });
       } else if (entry.isFile() && (entry.name.endsWith(".test.ts") || entry.name.startsWith("test-"))) {
+        if (
+          skipNightly &&
+          (NIGHTLY_TEST_FILE_RE.test(entry.name) ||
+            entry.name.endsWith(".e2e.test.ts") ||
+            entry.name.endsWith("-browser.test.ts"))
+        ) {
+          continue;
+        }
         count++;
       }
     }
   } catch {}
   return count;
+}
+
+export function computeEffectiveProjectWeight(name, baseWeight, pkgDir, { skipNightly = false } = {}) {
+  if (!skipNightly || !pkgDir) return baseWeight;
+  const testsDir = path.join(pkgDir, "tests");
+  const valDir = path.join(pkgDir, "validation");
+  const total = countTestFiles(testsDir) + countTestFiles(valDir);
+  const active = countTestFiles(testsDir, { skipNightly: true }) + countTestFiles(valDir, { skipNightly: true });
+  if (total > 0 && active < total) {
+    return Math.max(1, Math.round(baseWeight * Math.max(0.25, (active / total) * 0.75)));
+  }
+  return baseWeight;
 }
 
 let cachedDurations = null;
@@ -199,17 +221,22 @@ export function partitionProjectsIntoShards(
   options = {},
 ) {
   const splitHeavy = Boolean(options.splitHeavy) && totalShards > 1;
+  const skipNightly = options.skipNightly ?? process.env.CI_SKIP_NIGHTLY_TESTS === "true";
   const weighted = projects.map((name) => {
     let weight = durationsMap ? durationsMap[name] : undefined;
     const pkgDir = projectDirMap.get(name);
     if (typeof weight !== "number" || weight <= 0) {
       if (pkgDir) {
-        const testsCount = countTestFiles(path.join(pkgDir, "tests")) + countTestFiles(path.join(pkgDir, "validation"));
+        const testsCount =
+          countTestFiles(path.join(pkgDir, "tests"), { skipNightly }) +
+          countTestFiles(path.join(pkgDir, "validation"), { skipNightly });
         // Fallback: estimate 4s per test file when empirical baseline duration is not recorded
         weight = Math.max(1, Math.round(testsCount * 4));
       } else {
         weight = 1;
       }
+    } else {
+      weight = computeEffectiveProjectWeight(name, weight, pkgDir, { skipNightly });
     }
     return { name, weight: Math.round(weight), pkgDir };
   });
@@ -222,7 +249,8 @@ export function partitionProjectsIntoShards(
   for (const entry of weighted) {
     if (splitHeavy && entry.weight > heavyThreshold && entry.pkgDir) {
       const testsCount =
-        countTestFiles(path.join(entry.pkgDir, "tests")) + countTestFiles(path.join(entry.pkgDir, "validation"));
+        countTestFiles(path.join(entry.pkgDir, "tests"), { skipNightly }) +
+        countTestFiles(path.join(entry.pkgDir, "validation"), { skipNightly });
       if (testsCount >= 4) {
         const chunkCount = Math.min(
           totalShards,

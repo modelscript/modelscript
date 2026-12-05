@@ -334,6 +334,21 @@ export function findBindingExprFromCst(
     modNode = findMod(bindNode);
   }
   if (modNode) {
+    const count = modNode.childCount ?? modNode.children?.length ?? 0;
+    let sawEq = false;
+    for (let i = 0; i < count; i++) {
+      const c = modNode.child ? modNode.child(i) : modNode.children?.[i];
+      if (!c) continue;
+      if (c.text === "=" || c.type === "=") {
+        sawEq = true;
+        continue;
+      }
+      if (sawEq && c.type !== "class_modification") {
+        if (c.type && EXPR_CST_NODE_TYPES.has(c.type)) return c;
+        const inner = findFirstExpressionCst(c);
+        if (inner) return inner;
+      }
+    }
     return findFirstExpressionCst(modNode) ?? modNode;
   }
   if (

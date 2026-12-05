@@ -2186,24 +2186,26 @@ export function elaborateCompositeClass(
                 const sliced = sliceCompModifier(arrCompMatch, argText);
                 if (sliced) return sliced;
               }
-            } else if (
-              argText &&
-              !arg.each &&
-              isDottedIdentifierChain(argText) &&
-              (dae.getVarIdxByName(`${argText}[1]`) >= 0 ||
-                dae.hasArrayElements(argText) ||
-                (!hasFieldVariablesInDae(dae, argText) && getNamedArrayShape(dae, argText) !== undefined))
-            ) {
-              const itemText = `${argText}${indexStr}`;
-              return {
-                ...arg,
-                value: {
-                  ...arg.value,
-                  text: itemText,
-                  kind: "expression",
-                  cstBytes: undefined,
-                },
-              };
+            } else if (argText && !arg.each && !arg.isEach && isDottedIdentifierChain(argText)) {
+              const argOrigin = arg.originPrefix ?? prefix;
+              const scopedArg = argOrigin && !argText.startsWith(`${argOrigin}.`) ? `${argOrigin}.${argText}` : argText;
+              const isArrInDae = (cand: string) =>
+                dae.getVarIdxByName(`${cand}[1]`) >= 0 ||
+                dae.hasArrayElements(cand) ||
+                (!hasFieldVariablesInDae(dae, cand) && getNamedArrayShape(dae, cand) !== undefined);
+              const matchedCand = isArrInDae(argText) ? argText : isArrInDae(scopedArg) ? scopedArg : null;
+              if (matchedCand) {
+                const itemText = `${matchedCand}${indexStr}`;
+                return {
+                  ...arg,
+                  value: {
+                    ...arg.value,
+                    text: itemText,
+                    kind: "expression",
+                    cstBytes: undefined,
+                  },
+                };
+              }
             }
             return arg;
           });
@@ -2513,6 +2515,9 @@ export function elaborateCompositeClass(
                     if (nm === "Modelica.ComplexMath.j" || nm === "ComplexMath.j" || nm.endsWith(".ComplexMath.j")) {
                       return [dae.addRealLiteral(0.0), dae.addRealLiteral(1.0)];
                     }
+                    if (dae.getVarIdxByName(`${nm}.re`) < 0 && dae.getVarIdxByName(nm) >= 0) {
+                      return [id, dae.addRealLiteral(0.0)];
+                    }
                     return [dae.addNameExpr(`${nm}.re`), dae.addNameExpr(`${nm}.im`)];
                   }
                   if (k === ExprKind.Negate) {
@@ -2602,13 +2607,8 @@ export function elaborateCompositeClass(
                     const fnName = dae.interner.resolve(dae.getExprData1(id)) || "";
                     const argCount = dae.getExprRight(id);
                     const getArg = (idx: number) => (idx === 0 ? dae.getExprLeft(id) : dae.getExprLeft(id + idx));
-                    // OMC does not scalarize function-call bindings of Complex parameters into field
-                    // bindings (`Complex S = Complex(p0, q0)`, fromPolar, conj, '/', '*', ...): they stay
-                    // as a whole-record equation with `fixed = false` fields. Only field modifications
-                    // (`Complex S(re = p0, im = -q0)`) become field bindings, and those don't come here.
-                    if (flattener.options.omcCompatibility) {
-                      return null;
-                    }
+                    // Only decompose function-call bindings of Complex parameters under omcCompatibility
+                    // when both components fold to concrete constants (e.g. `final parameter Complex N = ...`).
                     if (fnName === "Complex" || fnName === "Complex.'constructor'.fromReal") {
                       if (argCount >= 2) return [getArg(0), getArg(1)];
                       if (argCount === 1) return [getArg(0), dae.addRealLiteral(0.0)];
@@ -2736,16 +2736,100 @@ export function elaborateCompositeClass(
                 const pair = decomposeComplexExpr(rhsExprId);
                 const reIdx = dae.getVarIdxByName(`${name}.re`);
                 const imIdx = dae.getVarIdxByName(`${name}.im`);
-                if (pair && reIdx >= 0 && imIdx >= 0) {
-                  dae.setVarExpression(reIdx, pair[0]);
-                  dae.setVarExpression(imIdx, pair[1]);
+                let acceptedPair = pair;
+                if (pair && flattener.options.omcCompatibility) {
+                  const isFinalOrEval = Boolean(
+                    compInst.isFinal || parentMods?.isFinal || matchingParentArg?.final || matchingClassArg?.final,
+                  );
+                  const reVal = evalDaeExpr(pair[0], dae);
+                  const imVal = evalDaeExpr(pair[1], dae);
+                  if (
+                    isFinalOrEval &&
+                    typeof reVal === "number" &&
+                    Number.isFinite(reVal) &&
+                    typeof imVal === "number" &&
+                    Number.isFinite(imVal)
+                  ) {
+                    acceptedPair = [dae.addRealLiteral(reVal), dae.addRealLiteral(imVal)];
+                  } else {
+                    acceptedPair = null;
+                  }
+                }
+                if (acceptedPair && reIdx >= 0 && imIdx >= 0) {
+                  dae.setVarExpression(reIdx, acceptedPair[0]);
+                  dae.setVarExpression(imIdx, acceptedPair[1]);
                   decomposedComplex = true;
                 } else {
                   if (reIdx >= 0) dae.setVarAttr(reIdx, "fixed", dae.addBoolLiteral(false));
                   if (imIdx >= 0) dae.setVarAttr(imIdx, "fixed", dae.addBoolLiteral(false));
                 }
               }
-              if (!decomposedComplex) {
+              let decomposedFinalRecord = false;
+              if (
+                isParameterRecordInitEq &&
+                !decomposedComplex &&
+                flattener.options.omcCompatibility &&
+                (compInst.isFinal || parentMods?.isFinal || matchingParentArg?.final || matchingClassArg?.final)
+              ) {
+                const subSyms = subElements
+                  .map((id) => flattener.db.symbol(id))
+                  .filter((s): s is SymbolEntry =>
+                    Boolean(
+                      s &&
+                      s.kind === "Component" &&
+                      !flattener.isCstNodeProtected(flattener.db.cstNode(s.id)) &&
+                      getSymMeta(s).variability !== "constant",
+                    ),
+                  );
+                const evalVal = evalDaeExpr(rhsExprId, dae);
+                if (Array.isArray(evalVal) && evalVal.length === subSyms.length && subSyms.length > 0) {
+                  const pendingBinds: [number, number][] = [];
+                  let allOk = true;
+                  const collectLeaf = (baseName: string, val: unknown, idxPath: number[]): void => {
+                    if (!allOk) return;
+                    if (Array.isArray(val)) {
+                      for (let i = 0; i < val.length; i++) {
+                        collectLeaf(baseName, val[i], [...idxPath, i + 1]);
+                      }
+                      return;
+                    }
+                    const leafName = idxPath.length > 0 ? `${baseName}[${idxPath.join(",")}]` : baseName;
+                    const vIdx = dae.getVarIdxByName(leafName);
+                    if (vIdx < 0) {
+                      allOk = false;
+                      return;
+                    }
+                    const vType = dae.getVarType(vIdx);
+                    let litId = -1;
+                    if (typeof val === "number" && Number.isFinite(val)) {
+                      litId =
+                        vType === VarType.Integer && Number.isInteger(val)
+                          ? dae.addIntLiteral(val)
+                          : dae.addRealLiteral(Math.abs(val) === 0 ? 0 : val);
+                    } else if (typeof val === "boolean") {
+                      litId = dae.addBoolLiteral(val);
+                    } else if (typeof val === "string") {
+                      litId = dae.addStringLiteral(val);
+                    }
+                    if (litId < 0) {
+                      allOk = false;
+                      return;
+                    }
+                    pendingBinds.push([vIdx, litId]);
+                  };
+                  for (let fi = 0; fi < subSyms.length && allOk; fi++) {
+                    collectLeaf(`${name}.${subSyms[fi]!.name}`, evalVal[fi], []);
+                  }
+                  if (allOk && pendingBinds.length > 0) {
+                    for (const [vIdx, litId] of pendingBinds) {
+                      dae.setVarExpression(vIdx, litId);
+                      dae.removeVarAttr(vIdx, "fixed");
+                    }
+                    decomposedFinalRecord = true;
+                  }
+                }
+              }
+              if (!decomposedComplex && !decomposedFinalRecord) {
                 dae.addEquation(
                   isParameterRecordInitEq ? EqKind.InitialSimple : EqKind.Simple,
                   dae.addNameExpr(name),

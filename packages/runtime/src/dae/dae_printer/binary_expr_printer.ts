@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { BinOp, ExprKind, UnaryOp, Variability } from "../wasm_dae.js";
-import { getNumericValue, isNegatedLiteral, isNumericLiteral, printRealValue } from "./expr_helpers.js";
+import {
+  getNumericValue,
+  isNegatedLiteral,
+  isNumericLiteral,
+  printOmcRealValue,
+  printRealValue,
+} from "./expr_helpers.js";
 import { ASSOCIATIVE_OPS, binOpStr, HIGH_PREC_OPS, LOW_PREC_OPS, type PrinterState } from "./types.js";
 
 /**
@@ -121,6 +127,8 @@ export function printBinaryExpr(
       const k = a.getExprKind(cur);
       if (k === ExprKind.Negate) return true;
       if (k === ExprKind.Unary && (a.getExprData1(cur) as UnaryOp) === UnaryOp.Negate) return true;
+      if (k === ExprKind.RealLiteral && a.getExprRealValue(cur) < 0) return true;
+      if (k === ExprKind.IntLiteral && a.getExprData1(cur) < 0) return true;
       if (k === ExprKind.Binary) {
         const bop = a.getExprData1(cur) as BinOp;
         if (bop === BinOp.Mul || bop === BinOp.Div || bop === BinOp.ElemMul || bop === BinOp.ElemDiv) {
@@ -135,6 +143,16 @@ export function printBinaryExpr(
 
   const printUnnegatedExpr = (nid: number, inMul = false): void => {
     const k = a.getExprKind(nid);
+    if (k === ExprKind.RealLiteral) {
+      const v = a.getExprRealValue(nid);
+      printOmcRealValue(state.out, v < 0 ? -v : v);
+      return;
+    }
+    if (k === ExprKind.IntLiteral) {
+      const v = a.getExprData1(nid);
+      state.out.write(String(v < 0 ? -v : v));
+      return;
+    }
     if (k === ExprKind.Negate || (k === ExprKind.Unary && (a.getExprData1(nid) as UnaryOp) === UnaryOp.Negate)) {
       const inner = a.getExprLeft(nid);
       const ik = inner >= 0 ? a.getExprKind(inner) : -1;
@@ -185,6 +203,42 @@ export function printBinaryExpr(
 
   // ── OMC newInst canonicalization: -(a + b) - c → -(a + b + c) ──
   if (state.omcCompatibility && !state.isOldFrontend && op === BinOp.Sub) {
+    const subLhs = a.getExprLeft(id);
+    const subRhs = a.getExprRight(id);
+    if (
+      subLhs >= 0 &&
+      subRhs >= 0 &&
+      a.getExprKind(subLhs) === ExprKind.Der &&
+      a.getExprKind(subRhs) === ExprKind.Der
+    ) {
+      const argL = a.getExprData1(subLhs);
+      const argR = a.getExprData1(subRhs);
+      const isCompound = (eid: number): boolean =>
+        eid >= 0 &&
+        (a.getExprKind(eid) === ExprKind.Binary ||
+          a.getExprKind(eid) === ExprKind.Unary ||
+          a.getExprKind(eid) === ExprKind.Negate);
+      if (isCompound(argL) || isCompound(argR)) {
+        state.out.write("der(");
+        if (needsParens(argL, false)) {
+          state.out.write("(");
+          printExprFn(state, argL);
+          state.out.write(")");
+        } else {
+          printExprFn(state, argL);
+        }
+        state.out.write(" - ");
+        if (needsParens(argR, true)) {
+          state.out.write("(");
+          printExprFn(state, argR);
+          state.out.write(")");
+        } else {
+          printExprFn(state, argR);
+        }
+        state.out.write(")");
+        return;
+      }
+    }
     const subTerms: number[] = [];
     let cur = id;
     while (cur >= 0 && a.getExprKind(cur) === ExprKind.Binary && a.getExprData1(cur) === BinOp.Sub) {
@@ -535,7 +589,109 @@ export function printBinaryExpr(
       }
     }
 
+    if (
+      state.omcCompatibility &&
+      !state.isOldFrontend &&
+      !state.isInsideAlgorithm &&
+      op === BinOp.Mul &&
+      operands.length === 2
+    ) {
+      const op0 = operands[0]!;
+      const op1 = operands[1]!;
+      const isHalfReal = (nid: number): boolean =>
+        nid >= 0 && a.getExprKind(nid) === ExprKind.RealLiteral && a.getExprRealValue(nid) === 0.5;
+      const sumNode = isHalfReal(op0) ? op1 : isHalfReal(op1) ? op0 : -1;
+      if (sumNode >= 0 && a.getExprKind(sumNode) === ExprKind.Binary) {
+        const sumOp = a.getExprData1(sumNode) as BinOp;
+        if (sumOp === BinOp.Add || sumOp === BinOp.Sub) {
+          const innerL = a.getExprLeft(sumNode);
+          const innerR = a.getExprRight(sumNode);
+          if (
+            innerL >= 0 &&
+            innerR >= 0 &&
+            a.getExprKind(innerL) === ExprKind.Binary &&
+            a.getExprKind(innerR) === ExprKind.Binary
+          ) {
+            const termNeedsParens = (tid: number): boolean => {
+              const tk = a.getExprKind(tid);
+              if (tk === ExprKind.Binary) return LOW_PREC_OPS.has(a.getExprData1(tid) as BinOp) || startsWithMinus(tid);
+              return tk === ExprKind.IfElse || tk === ExprKind.Range || startsWithMinus(tid);
+            };
+            state.out.write("0.5 * ");
+            if (termNeedsParens(innerL)) {
+              state.out.write("(");
+              printExprFn(state, innerL);
+              state.out.write(")");
+            } else {
+              printExprFn(state, innerL);
+            }
+            state.out.write(sumOp === BinOp.Add ? " + 0.5 * " : " - 0.5 * ");
+            if (termNeedsParens(innerR)) {
+              state.out.write("(");
+              printExprFn(state, innerR);
+              state.out.write(")");
+            } else {
+              printExprFn(state, innerR);
+            }
+            return;
+          }
+        }
+      }
+    }
+
     if (state.omcCompatibility && !state.isOldFrontend && op === BinOp.Add) {
+      if (operands.length === 2) {
+        const op0 = operands[0]!;
+        const op1 = operands[1]!;
+        const isCompound = (eid: number): boolean =>
+          eid >= 0 &&
+          (a.getExprKind(eid) === ExprKind.Binary ||
+            a.getExprKind(eid) === ExprKind.Unary ||
+            a.getExprKind(eid) === ExprKind.Negate);
+        const getNegDerArg = (nid: number): number => {
+          if (nid < 0) return -1;
+          const k = a.getExprKind(nid);
+          if (k === ExprKind.Negate || (k === ExprKind.Unary && (a.getExprData1(nid) as UnaryOp) === UnaryOp.Negate)) {
+            const inner = a.getExprLeft(nid);
+            if (inner >= 0 && a.getExprKind(inner) === ExprKind.Der) return a.getExprData1(inner);
+          }
+          return -1;
+        };
+        const d0 = op0 >= 0 && a.getExprKind(op0) === ExprKind.Der ? a.getExprData1(op0) : -1;
+        const d1 = op1 >= 0 && a.getExprKind(op1) === ExprKind.Der ? a.getExprData1(op1) : -1;
+        const nd0 = getNegDerArg(op0);
+        const nd1 = getNegDerArg(op1);
+        if (d0 >= 0 && nd1 >= 0 && (isCompound(d0) || isCompound(nd1))) {
+          state.out.write("der(");
+          printExprFn(state, d0);
+          state.out.write(" - ");
+          const rNeedP = a.getExprKind(nd1) === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(nd1) as BinOp);
+          if (rNeedP) state.out.write("(");
+          printExprFn(state, nd1);
+          if (rNeedP) state.out.write(")");
+          state.out.write(")");
+          return;
+        }
+        if (nd0 >= 0 && d1 >= 0 && (isCompound(nd0) || isCompound(d1))) {
+          state.out.write("der(");
+          printExprFn(state, d1);
+          state.out.write(" - ");
+          const rNeedP = a.getExprKind(nd0) === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(nd0) as BinOp);
+          if (rNeedP) state.out.write("(");
+          printExprFn(state, nd0);
+          if (rNeedP) state.out.write(")");
+          state.out.write(")");
+          return;
+        }
+        if (d0 >= 0 && d1 >= 0 && (isCompound(d0) || isCompound(d1))) {
+          state.out.write("der(");
+          printExprFn(state, d0);
+          state.out.write(" + ");
+          printExprFn(state, d1);
+          state.out.write(")");
+          return;
+        }
+      }
       const unnegNeedsParens = (negNode: number): boolean => {
         const nk = a.getExprKind(negNode);
         if (
@@ -626,11 +782,33 @@ export function printBinaryExpr(
       }
     }
 
+    const printAddSubOperands = state.omcCompatibility && !state.isOldFrontend && op === BinOp.Add && !isStringConcat;
     for (let i = 0; i < operands.length; i++) {
+      const childId = operands[i]!;
       if (i > 0) {
+        if (printAddSubOperands && isNegatedExpr(childId)) {
+          state.out.write(" - ");
+          const nk = a.getExprKind(childId);
+          const inner =
+            nk === ExprKind.Negate || (nk === ExprKind.Unary && (a.getExprData1(childId) as UnaryOp) === UnaryOp.Negate)
+              ? a.getExprLeft(childId)
+              : -1;
+          const ik = inner >= 0 ? a.getExprKind(inner) : -1;
+          const uNeedP =
+            (ik === ExprKind.Binary && LOW_PREC_OPS.has(a.getExprData1(inner) as BinOp)) ||
+            ik === ExprKind.IfElse ||
+            ik === ExprKind.Range;
+          if (uNeedP) {
+            state.out.write("(");
+            printUnnegatedExpr(childId);
+            state.out.write(")");
+          } else {
+            printUnnegatedExpr(childId);
+          }
+          continue;
+        }
         state.out.write(" " + (binOpStr[op] ?? "+") + " ");
       }
-      const childId = operands[i]!;
       if (needsParens(childId, i > 0)) {
         state.out.write("(");
         printExprFn(state, childId);
@@ -763,11 +941,39 @@ export function printBinaryExpr(
     state.out.write(" " + (binOpStr[op] ?? "+") + " ");
   }
 
-  if (needsParens(finalRhs, true)) {
-    state.out.write("(");
-    printExprFn(state, finalRhs);
-    state.out.write(")");
-  } else {
-    printExprFn(state, finalRhs);
+  let printedPowHalf = false;
+  if (
+    state.omcCompatibility &&
+    !state.isOldFrontend &&
+    !state.isInsideAlgorithm &&
+    (op === BinOp.Pow || op === BinOp.ElemPow) &&
+    finalRhs >= 0 &&
+    a.getExprKind(finalRhs) === ExprKind.Binary &&
+    a.getExprData1(finalRhs) === BinOp.Mul
+  ) {
+    const pL = a.getExprLeft(finalRhs);
+    const pR = a.getExprRight(finalRhs);
+    const isHalf = (nid: number) =>
+      nid >= 0 && a.getExprKind(nid) === ExprKind.RealLiteral && a.getExprRealValue(nid) === 0.5;
+    const innerSum = isHalf(pL) ? pR : isHalf(pR) ? pL : -1;
+    if (
+      innerSum >= 0 &&
+      a.getExprKind(innerSum) === ExprKind.Binary &&
+      (a.getExprData1(innerSum) === BinOp.Add || a.getExprData1(innerSum) === BinOp.Sub)
+    ) {
+      state.out.write("((");
+      printExprFn(state, innerSum);
+      state.out.write(") / 2.0)");
+      printedPowHalf = true;
+    }
+  }
+  if (!printedPowHalf) {
+    if (needsParens(finalRhs, true)) {
+      state.out.write("(");
+      printExprFn(state, finalRhs);
+      state.out.write(")");
+    } else {
+      printExprFn(state, finalRhs);
+    }
   }
 }

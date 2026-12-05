@@ -1,6 +1,9 @@
 name: Prepare Release PR
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version:
@@ -14,9 +17,6 @@ on:
           - minor
           - major
           - current
-  # Uncomment to run an automated biweekly/weekly Monday release-prep PR train:
-  # schedule:
-  #   - cron: "0 14 * * 1"
 
 permissions:
   contents: write
@@ -29,6 +29,7 @@ concurrency:
 jobs:
   prepare-release-pr:
     name: Prepare Release PR
+    if: "(github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'chore(release):')) && github.actor != 'nektos/act'"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -85,8 +86,8 @@ jobs:
             echo ""
             echo "### Next Steps"
             echo "1. Review the version bump and synthesized \`CHANGELOG.md\` below."
-            echo "2. Wait for sharded \`CI/CD\` checks to pass and **Squash/Merge** into \`main\`."
-            echo "3. Trigger **Actions -> Release -> Run workflow** with \`version: current\` and \`skip_verify: true\` to tag \`v${VERSION}\` and publish npm, VSIXs, and GHCR release tags."
+            echo "2. **Squash/Merge** (or enqueue) this PR into \`main\` — \`release.yml\` will automatically tag \`v${VERSION}\`, create the GitHub Release, publish npm + VSIXs, fast-promote GHCR images, and deploy production."
+            echo "3. *(Optional)* For a custom bump or dry-run, trigger **Actions -> Release -> Run workflow** manually."
             echo ""
             echo "---"
             echo ""

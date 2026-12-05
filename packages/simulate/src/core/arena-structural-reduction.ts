@@ -18,6 +18,35 @@ import { evaluateArenaRuntime } from "@modelscript/runtime/wasm_evaluator.js";
 import { areArenaExprsEqual } from "./arena-hybrid-events.js";
 import type { FrictionStateMapping, SimDAEBuilder } from "./arena-sim-types.js";
 
+/**
+ * Scores a differential variable for dummy-derivative / kinematic-elimination priority.
+ * Higher score means more eager to demote as dummy/secondary (`never` > `avoid` > `default` > `prefer` > `always`),
+ * and unfixed variables score higher than fixed variables.
+ */
+export function getStateDummyPriorityScore(arena: DAEBuilder, varIdx: number): number {
+  let score = 0;
+  const ssAttr = arena.getVarAttr(varIdx, "stateSelect");
+  if (ssAttr !== undefined && ssAttr >= 0) {
+    const ssKind = arena.getExprKind(ssAttr);
+    if (ssKind === ExprKind.IntLiteral) {
+      const ssVal = arena.getExprData1(ssAttr);
+      // 1=never, 2=avoid, 3=default, 4=prefer, 5=always
+      if (ssVal === 1) score += 2000;
+      else if (ssVal === 2) score += 1000;
+      else if (ssVal === 4) score -= 1000;
+      else if (ssVal === 5) score -= 2000;
+    } else if (ssKind === ExprKind.Name || ssKind === ExprKind.EnumLiteral) {
+      const ssText = arena.interner.resolve(arena.getExprData1(ssAttr)) ?? "";
+      if (ssText.endsWith(".never") || ssText === "never") score += 2000;
+      else if (ssText.endsWith(".avoid") || ssText === "avoid") score += 1000;
+      else if (ssText.endsWith(".prefer") || ssText === "prefer") score -= 1000;
+      else if (ssText.endsWith(".always") || ssText === "always") score -= 2000;
+    }
+  }
+  score += !arena.isVarFixed(varIdx) ? 500 : -500;
+  return score;
+}
+
 function exprHasPowOnVar(arena: DAEBuilder, exprId: number, targetVarIdx: number): boolean {
   if (exprId < 0) return false;
   const kind = arena.getExprKind(exprId);
@@ -793,6 +822,17 @@ export function resolveArenaKinematicVelocities(
   }
 
   const coupledMasses = new Map<number, number>();
+  const coupledMassPos = new Map<number, number>();
+  for (const [pIdx, vIdx] of derVarOf) {
+    if (!isDerTarget.has(pIdx)) coupledMassPos.set(vIdx, pIdx);
+  }
+  const resolveCoupledRoot = (v: number): number => {
+    let cur = v;
+    for (let hop = 0; hop < 64 && coupledMasses.has(cur); hop++) {
+      cur = coupledMasses.get(cur)!;
+    }
+    return cur;
+  };
 
   // 2. Propagate driving velocities across position equality and constant-offset equations
   let changed = true;
@@ -815,13 +855,26 @@ export function resolveArenaKinematicVelocities(
             velOfPos.set(id1, v2);
             changed = true;
           } else if (v1 !== undefined && v2 !== undefined && v1 !== v2) {
-            const primary = Math.min(v1, v2);
-            const secondary = Math.max(v1, v2);
-            coupledMasses.set(secondary, primary);
+            const root1 = resolveCoupledRoot(v1);
+            const root2 = resolveCoupledRoot(v2);
+            if (root1 !== root2) {
+              const p1 = coupledMassPos.get(root1) ?? id1;
+              const p2 = coupledMassPos.get(root2) ?? id2;
+              const score1 = getStateDummyPriorityScore(arena, p1) + getStateDummyPriorityScore(arena, root1);
+              const score2 = getStateDummyPriorityScore(arena, p2) + getStateDummyPriorityScore(arena, root2);
+              const pickFirstAsPrimary = score1 !== score2 ? score1 < score2 : root1 < root2;
+              const primary = pickFirstAsPrimary ? root1 : root2;
+              const secondary = pickFirstAsPrimary ? root2 : root1;
+              coupledMasses.set(secondary, primary);
+              changed = true;
+            }
           }
         }
       }
     }
+  }
+  for (const [sec] of coupledMasses) {
+    coupledMasses.set(sec, resolveCoupledRoot(sec));
   }
 
   // 3. Rewrite dependent kinematic velocity (and coupled acceleration) equations
@@ -1593,30 +1646,11 @@ export function reduceArenaAffineStateConstraints(
           for (const [s, cs] of diff.coeffs) {
             if (Math.abs(cs) <= 1e-12) continue;
             const sName = arena.getVarName(s);
-            let score = 0;
-            const ssAttr = arena.getVarAttr(s, "stateSelect");
-            if (ssAttr !== undefined && ssAttr >= 0) {
-              const ssKind = arena.getExprKind(ssAttr);
-              if (ssKind === ExprKind.IntLiteral) {
-                const ssVal = arena.getExprData1(ssAttr);
-                // 1=never, 2=avoid, 3=default, 4=prefer, 5=always
-                if (ssVal === 1) score += 2000;
-                else if (ssVal === 2) score += 1000;
-                else if (ssVal === 4) score -= 1000;
-                else if (ssVal === 5) score -= 2000;
-              } else if (ssKind === ExprKind.Name || ssKind === ExprKind.EnumLiteral) {
-                const ssText = arena.interner.resolve(arena.getExprData1(ssAttr)) ?? "";
-                if (ssText.endsWith(".never") || ssText === "never") score += 2000;
-                else if (ssText.endsWith(".avoid") || ssText === "avoid") score += 1000;
-                else if (ssText.endsWith(".prefer") || ssText === "prefer") score -= 1000;
-                else if (ssText.endsWith(".always") || ssText === "always") score -= 2000;
-              }
-            }
+            let score = getStateDummyPriorityScore(arena, s);
             const isRelativeCoordinate = (s === lhsVarIdx && diff.coeffs.size >= 3) || sName.endsWith("_rel");
             if (isRelativeCoordinate) {
               score += 1000;
             }
-            score += !arena.isVarFixed(s) ? 500 : -500;
             if (s === lhsVarIdx) score += 50;
             score += s * 1e-4;
             if (score > bestScore) {
@@ -2219,26 +2253,21 @@ export function projectArenaFrictionRestStates(
   }
 }
 
-/**
- * Computes the structural upper (`mu`) and lower (`ml`) bandwidths of the ODE state Jacobian
- * by propagating state dependencies through `executionBlocks`.
- */
-export function computeArenaStateJacobianBandwidth(
+function traceArenaStateJacobianDeps(
   arena: DAEBuilder,
   executionBlocks: ArenaExecutionBlock[],
   stateStringIds: number[],
-  derivStringIds: number[],
-): { mu: number; ml: number } {
+): Map<number, Set<number>> {
   const n = stateStringIds.length;
-  if (n <= 1) return { mu: 0, ml: 0 };
-
   const stateDeps = new Map<number, Set<number>>();
   for (let j = 0; j < n; j++) {
     stateDeps.set(stateStringIds[j] as number, new Set([j]));
   }
 
+  const visitedExprs = new Set<number>();
   const collectExprDeps = (exprId: number, out: Set<number>): void => {
-    if (exprId < 0) return;
+    if (exprId < 0 || visitedExprs.has(exprId)) return;
+    visitedExprs.add(exprId);
     const kind = arena.getExprKind(exprId);
     if (kind === ExprKind.Name) {
       const nid = arena.getExprData1(exprId);
@@ -2288,10 +2317,12 @@ export function computeArenaStateJacobianBandwidth(
 
   for (const block of executionBlocks) {
     if (block.type === "single") {
+      visitedExprs.clear();
       const deps = new Set<number>();
       collectExprDeps(block.exprId, deps);
       stateDeps.set(arena.getVarNameId(block.varIdx), deps);
     } else if (block.type === "system") {
+      visitedExprs.clear();
       const deps = new Set<number>();
       for (const eqIdx of block.eqIdxs) {
         collectExprDeps(arena.getEqLhs(eqIdx), deps);
@@ -2302,6 +2333,104 @@ export function computeArenaStateJacobianBandwidth(
       }
     }
   }
+
+  const eliminatedDerExprs = (arena as SimDAEBuilder)._eliminatedDerExprs;
+  if (eliminatedDerExprs) {
+    for (const [derNameId, exprId] of eliminatedDerExprs) {
+      visitedExprs.clear();
+      const deps = new Set<number>();
+      collectExprDeps(exprId, deps);
+      stateDeps.set(derNameId, deps);
+    }
+  }
+
+  return stateDeps;
+}
+
+/** Structural sparsity pattern of the ODE state Jacobian `df/dy` in both CSR and CCS form. */
+export interface ArenaStateJacobianPattern {
+  n: number;
+  rowPtr: Int32Array;
+  colIdx: Int32Array;
+  ccs: { row_indices: number[]; col_ptr: number[] };
+  nnz: number;
+  complete: boolean;
+}
+
+/**
+ * Computes the structural sparsity pattern of the ODE state Jacobian `df/dy`
+ * by propagating state dependencies through `executionBlocks` and `_eliminatedDerExprs`.
+ */
+export function computeArenaStateJacobianPattern(
+  arena: DAEBuilder,
+  executionBlocks: ArenaExecutionBlock[],
+  stateStringIds: number[],
+  derivStringIds: number[],
+): ArenaStateJacobianPattern {
+  const n = stateStringIds.length;
+  const rowPtr = new Int32Array(n + 1);
+  if (n === 0) {
+    return { n: 0, rowPtr, colIdx: new Int32Array(0), ccs: { row_indices: [], col_ptr: [0] }, nnz: 0, complete: true };
+  }
+
+  const stateDeps = traceArenaStateJacobianDeps(arena, executionBlocks, stateStringIds);
+  const colsByCol: number[][] = Array.from({ length: n }, () => []);
+  const rowLists: number[][] = new Array(n);
+  let complete = true;
+  let nnz = 0;
+
+  for (let i = 0; i < n; i++) {
+    const dDeps = stateDeps.get(derivStringIds[i] as number);
+    if (!dDeps) {
+      complete = false;
+      rowLists[i] = [];
+      rowPtr[i + 1] = nnz;
+      continue;
+    }
+    const cols = Array.from(dDeps).sort((a, b) => a - b);
+    rowLists[i] = cols;
+    nnz += cols.length;
+    rowPtr[i + 1] = nnz;
+    for (const j of cols) {
+      colsByCol[j]!.push(i);
+    }
+  }
+
+  const colIdx = new Int32Array(nnz);
+  let pos = 0;
+  for (let i = 0; i < n; i++) {
+    for (const j of rowLists[i]!) {
+      colIdx[pos++] = j;
+    }
+  }
+
+  const col_ptr: number[] = [0];
+  const row_indices: number[] = [];
+  for (let j = 0; j < n; j++) {
+    const rows = colsByCol[j]!;
+    for (let k = 0; k < rows.length; k++) {
+      row_indices.push(rows[k]!);
+    }
+    col_ptr.push(row_indices.length);
+  }
+
+  return { n, rowPtr, colIdx, ccs: { row_indices, col_ptr }, nnz, complete };
+}
+
+/**
+ * Computes the structural upper (`mu`) and lower (`ml`) bandwidths of the ODE state Jacobian
+ * by propagating state dependencies through `executionBlocks`.
+ */
+export function computeArenaStateJacobianBandwidth(
+  arena: DAEBuilder,
+  executionBlocks: ArenaExecutionBlock[],
+  stateStringIds: number[],
+  derivStringIds: number[],
+): { mu: number; ml: number } {
+  const n = stateStringIds.length;
+  if (n <= 1) return { mu: 0, ml: 0 };
+
+  const stateDeps = traceArenaStateJacobianDeps(arena, executionBlocks, stateStringIds);
 
   let mu = 0;
   let ml = 0;

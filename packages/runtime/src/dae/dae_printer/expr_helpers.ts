@@ -109,6 +109,49 @@ export function printRealValue(out: Writer, v: number): void {
 }
 
 /**
+ * Print a real literal in OMC canonical format matching `ExprKind.RealLiteral` output.
+ */
+export function printOmcRealValue(out: Writer, v: number): void {
+  if (v === 0) {
+    out.write("0.0");
+    return;
+  }
+  if (
+    Number.isInteger(v) &&
+    (Math.abs(v) < 1e4 ||
+      (Math.abs(v) < 1e5 && Math.abs(v) % 10000 !== 0) ||
+      (Math.abs(v) >= 1e5 && Math.abs(v) < 1e6 && Math.abs(v) % 100000 !== 0))
+  ) {
+    out.write(v.toFixed(1));
+    return;
+  }
+  let s: string;
+  if (Number.isInteger(v) && (Math.abs(v) >= 1e5 || (Math.abs(v) >= 1e4 && Math.abs(v) % 10000 === 0))) {
+    s = v.toExponential();
+  } else if (!Number.isInteger(v) && Math.abs(v) >= 1e6) s = v.toExponential();
+  else if (Math.abs(v) < 0.001 && Math.abs(v) > 0) s = v.toExponential().replace(/^(-?\d)\.((\d)\3{14})\3e/, "$1.$2e");
+  else s = v.toString();
+  out.write(s.replace(/e\+/g, "e"));
+}
+
+/**
+ * Normalizes internal Modelica function FQN prefixes to match OpenModelica's canonical
+ * package paths (e.g. `Modelica.Electrical.Analog.Examples.*.Semiconductors.*` ->
+ * `Modelica.Electrical.Analog.Semiconductors.*`).
+ */
+export function normalizeOmcFunctionName(state: PrinterState, fname: string): string {
+  if (!state.omcCompatibility || state.isOldFrontend || !fname) return fname;
+  const semiMatch = fname.match(/^Modelica\.Electrical\.Analog\.(?:[^.]+\.)+Semiconductors\.([A-Za-z_][A-Za-z0-9_]*)$/);
+  if (semiMatch) {
+    return `Modelica.Electrical.Analog.Semiconductors.${semiMatch[1]}`;
+  }
+  if (fname === "Utilities.checkBoundary" && state.arena.name.startsWith("Modelica.Fluid.")) {
+    return "Modelica.Fluid.Utilities.checkBoundary";
+  }
+  return fname;
+}
+
+/**
  * Formats an expression node into a standalone string without writing to the primary output stream.
  */
 export function printExprToString(

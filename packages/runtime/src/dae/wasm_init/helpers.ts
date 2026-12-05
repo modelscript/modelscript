@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { luFactorFlat, luSolveFlat } from "../../solvers/wasm_gaussian.js";
-import { DAEBuilder, ExprKind, substituteArenaExpr } from "../wasm_dae.js";
+import { DAEBuilder, ExprKind, StmtKind, substituteArenaExpr } from "../wasm_dae.js";
 import { evaluateArenaRuntime } from "../wasm_evaluator.js";
 import type { VariableBoundsAndNominal } from "./types.js";
 
@@ -576,8 +576,8 @@ export function collectExprNameIds(arena: DAEBuilder, exprId: number, nameIds: S
   }
 }
 
-export function containsHomotopyCall(arena: DAEBuilder, exprId: number): boolean {
-  if (exprId < 0) return false;
+export function containsHomotopyCall(arena: DAEBuilder, exprId: number, depth = 0): boolean {
+  if (exprId < 0 || depth > 128) return false;
   const kind = arena.getExprKind(exprId);
   if (kind === ExprKind.Call) {
     const nameId = arena.getExprData1(exprId);
@@ -586,29 +586,424 @@ export function containsHomotopyCall(arena: DAEBuilder, exprId: number): boolean
     const argCount = arena.getExprRight(exprId);
     for (let i = 0; i < argCount; i++) {
       const argId = i === 0 ? firstArgId : arena.getExprLeft(exprId + i);
-      if (containsHomotopyCall(arena, argId)) return true;
+      if (containsHomotopyCall(arena, argId, depth + 1)) return true;
     }
     return false;
   }
   if (kind === ExprKind.Binary) {
     return (
-      containsHomotopyCall(arena, arena.getExprLeft(exprId)) || containsHomotopyCall(arena, arena.getExprRight(exprId))
+      containsHomotopyCall(arena, arena.getExprLeft(exprId), depth + 1) ||
+      containsHomotopyCall(arena, arena.getExprRight(exprId), depth + 1)
     );
   }
   if (kind === ExprKind.Negate || kind === ExprKind.Unary) {
-    return containsHomotopyCall(arena, arena.getExprLeft(exprId));
+    return containsHomotopyCall(arena, arena.getExprLeft(exprId), depth + 1);
   }
   if (kind === ExprKind.Der || kind === ExprKind.Pre) {
-    return containsHomotopyCall(arena, arena.getExprData1(exprId));
+    return containsHomotopyCall(arena, arena.getExprData1(exprId), depth + 1);
   }
   if (kind === ExprKind.IfElse) {
     return (
-      containsHomotopyCall(arena, arena.getExprData1(exprId)) ||
-      containsHomotopyCall(arena, arena.getExprLeft(exprId)) ||
-      containsHomotopyCall(arena, arena.getExprRight(exprId))
+      containsHomotopyCall(arena, arena.getExprData1(exprId), depth + 1) ||
+      containsHomotopyCall(arena, arena.getExprLeft(exprId), depth + 1) ||
+      containsHomotopyCall(arena, arena.getExprRight(exprId), depth + 1)
     );
   }
+  if (kind === ExprKind.ArrayCtor || kind === ExprKind.Tuple || kind === ExprKind.Object) {
+    const count = arena.getExprData1(exprId);
+    const firstId = arena.getExprLeft(exprId);
+    for (let i = 0; i < count; i++) {
+      const childId = i === 0 ? firstId : arena.getExprLeft(exprId + i);
+      if (containsHomotopyCall(arena, childId, depth + 1)) return true;
+    }
+    return false;
+  }
+  if (kind === ExprKind.Subscript) {
+    if (containsHomotopyCall(arena, arena.getExprData1(exprId), depth + 1)) return true;
+    const firstSub = arena.getExprLeft(exprId);
+    const subCount = arena.getExprRight(exprId);
+    for (let i = 0; i < subCount; i++) {
+      const slotIdx = exprId + i;
+      const subId =
+        i === 0
+          ? firstSub
+          : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+            ? arena.getExprLeft(slotIdx)
+            : firstSub + i;
+      if (containsHomotopyCall(arena, subId, depth + 1)) return true;
+    }
+    return false;
+  }
+  if (kind === ExprKind.Range) {
+    return (
+      containsHomotopyCall(arena, arena.getExprData1(exprId), depth + 1) ||
+      containsHomotopyCall(arena, arena.getExprLeft(exprId), depth + 1) ||
+      containsHomotopyCall(arena, arena.getExprRight(exprId), depth + 1)
+    );
+  }
+  if (kind === ExprKind.Comprehension) {
+    return containsHomotopyCall(arena, arena.getExprLeft(exprId), depth + 1);
+  }
   return false;
+}
+
+/** Structural key for deduplicating identical arena expressions without allocating AST wrappers. */
+export function exprStructuralKey(arena: DAEBuilder, exprId: number, depth = 0): string {
+  if (exprId < 0) return "_";
+  if (depth > 64) return `@${exprId}`;
+  const kind = arena.getExprKind(exprId);
+  const d1 = arena.getExprData1(exprId);
+  const l = arena.getExprLeft(exprId);
+  const r = arena.getExprRight(exprId);
+  switch (kind) {
+    case ExprKind.Name:
+      return `N(${arena.interner.resolve(d1) ?? d1})`;
+    case ExprKind.RealLiteral:
+      return `R(${arena.getExprRealValue(exprId)})`;
+    case ExprKind.IntLiteral:
+      return `I(${d1})`;
+    case ExprKind.BoolLiteral:
+      return `B(${d1})`;
+    case ExprKind.StringLiteral:
+      return `S(${arena.interner.resolve(d1) ?? d1})`;
+    case ExprKind.EnumLiteral:
+      return `E(${d1},${l})`;
+    case ExprKind.Colon:
+      return ":";
+    case ExprKind.Negate:
+      return `(-${exprStructuralKey(arena, l, depth + 1)})`;
+    case ExprKind.Unary:
+      return `U${d1}(${exprStructuralKey(arena, l, depth + 1)})`;
+    case ExprKind.Binary:
+      return `(${exprStructuralKey(arena, l, depth + 1)}@${d1}@${exprStructuralKey(arena, r, depth + 1)})`;
+    case ExprKind.Der:
+      return `der(${exprStructuralKey(arena, d1, depth + 1)})`;
+    case ExprKind.Pre:
+      return `pre(${exprStructuralKey(arena, d1, depth + 1)})`;
+    case ExprKind.IfElse:
+      return `if(${exprStructuralKey(arena, d1, depth + 1)},${exprStructuralKey(arena, l, depth + 1)},${exprStructuralKey(arena, r, depth + 1)})`;
+    case ExprKind.Call: {
+      const fn = arena.interner.resolve(d1) ?? String(d1);
+      const args: string[] = [];
+      for (let i = 0; i < r; i++) {
+        const argId = i === 0 ? l : arena.getExprLeft(exprId + i);
+        args.push(exprStructuralKey(arena, argId, depth + 1));
+      }
+      return `${fn}(${args.join(",")})`;
+    }
+    case ExprKind.Subscript: {
+      const subs: string[] = [];
+      for (let i = 0; i < r; i++) {
+        const slotIdx = exprId + i;
+        const subId =
+          i === 0
+            ? l
+            : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+              ? arena.getExprLeft(slotIdx)
+              : l + i;
+        subs.push(exprStructuralKey(arena, subId, depth + 1));
+      }
+      return `${exprStructuralKey(arena, d1, depth + 1)}[${subs.join(",")}]`;
+    }
+    case ExprKind.ArrayCtor:
+    case ExprKind.Tuple: {
+      const elems: string[] = [];
+      for (let i = 0; i < d1; i++) {
+        const elemId = i === 0 ? l : arena.getExprLeft(exprId + i);
+        elems.push(exprStructuralKey(arena, elemId, depth + 1));
+      }
+      return `${kind === ExprKind.ArrayCtor ? "{" : "("}${elems.join(",")}${kind === ExprKind.ArrayCtor ? "}" : ")"}`;
+    }
+    case ExprKind.Range:
+      return `rng(${exprStructuralKey(arena, d1, depth + 1)},${exprStructuralKey(arena, l, depth + 1)},${exprStructuralKey(arena, r, depth + 1)})`;
+    default:
+      return `K${kind}(${d1},${l},${r})`;
+  }
+}
+
+export interface LinearSolveResult {
+  solution: Float64Array;
+  singular: boolean;
+}
+
+/**
+ * Solves `flatJ * x = rhs` via row-equilibrated LU with singularity detection,
+ * falling back to row-equilibrated Tikhonov/Levenberg-Marquardt `(J_eq^T J_eq + lambda D) x = J_eq^T rhs_eq`.
+ */
+export function solveLinearOrTikhonov(
+  flatJ: Float64Array,
+  rhs: ArrayLike<number>,
+  n: number,
+  tikLambda = 1e-6,
+): LinearSolveResult {
+  const rowScale = new Float64Array(n);
+  const scaledJ = new Float64Array(n * n);
+  const scaledRhs = new Float64Array(n);
+
+  let rhsInf = 0;
+  for (let i = 0; i < n; i++) {
+    const offset = i * n;
+    let rowMax = 0;
+    for (let j = 0; j < n; j++) {
+      const v = flatJ[offset + j] ?? 0;
+      const av = Number.isFinite(v) ? Math.abs(v) : 0;
+      if (av > rowMax) rowMax = av;
+    }
+    const s = rowMax > 1e-12 ? 1.0 / rowMax : 1.0;
+    rowScale[i] = s;
+    for (let j = 0; j < n; j++) {
+      const v = flatJ[offset + j] ?? 0;
+      scaledJ[offset + j] = Number.isFinite(v) ? v * s : 0;
+    }
+    const ri = rhs[i] ?? 0;
+    const sri = Number.isFinite(ri) ? ri * s : 0;
+    scaledRhs[i] = sri;
+    if (Math.abs(sri) > rhsInf) rhsInf = Math.abs(sri);
+  }
+
+  const fact = luFactorFlat(new Float64Array(scaledJ), n);
+  let hasZeroPivot = false;
+  for (let i = 0; i < n; i++) {
+    const diag = Math.abs(fact.mat[i * n + i] ?? 0);
+    if (!Number.isFinite(diag) || diag < 1e-13) {
+      hasZeroPivot = true;
+      break;
+    }
+  }
+
+  const luSol = new Float64Array(scaledRhs);
+  luSolveFlat(fact, luSol);
+
+  let luValid = !hasZeroPivot;
+  let maxSol = 0;
+  for (let i = 0; i < n && luValid; i++) {
+    const v = luSol[i] ?? NaN;
+    if (!Number.isFinite(v)) {
+      luValid = false;
+      break;
+    }
+    if (Math.abs(v) > maxSol) maxSol = Math.abs(v);
+  }
+
+  if (luValid && maxSol <= 1e10 * Math.max(1.0, rhsInf)) {
+    let maxLinRes = 0;
+    for (let i = 0; i < n; i++) {
+      const offset = i * n;
+      let rowVal = 0;
+      for (let j = 0; j < n; j++) {
+        rowVal += (scaledJ[offset + j] ?? 0) * (luSol[j] ?? 0);
+      }
+      const err = Math.abs(rowVal - (scaledRhs[i] ?? 0));
+      if (err > maxLinRes) maxLinRes = err;
+    }
+    if (Number.isFinite(maxLinRes) && maxLinRes <= 1e-4 * Math.max(1.0, rhsInf)) {
+      return { solution: luSol, singular: false };
+    }
+  }
+
+  // Tikhonov-regularized normal equations on row-equilibrated system
+  const A = new Float64Array(n * n);
+  const b = new Float64Array(n);
+  for (let k = 0; k < n; k++) {
+    const kOff = k * n;
+    const rk = scaledRhs[k] ?? 0;
+    for (let i = 0; i < n; i++) {
+      const Jki = scaledJ[kOff + i] ?? 0;
+      if (Jki === 0) continue;
+      b[i] = (b[i] ?? 0) + Jki * rk;
+      const iOff = i * n;
+      for (let j = 0; j < n; j++) {
+        A[iOff + j] = (A[iOff + j] ?? 0) + Jki * (scaledJ[kOff + j] ?? 0);
+      }
+    }
+  }
+  const lam = Math.max(tikLambda, 1e-8);
+  for (let i = 0; i < n; i++) {
+    const diag = A[i * n + i] ?? 0;
+    A[i * n + i] = diag + lam * Math.max(diag, 1.0);
+  }
+  const regFact = luFactorFlat(A, n);
+  luSolveFlat(regFact, b);
+  for (let i = 0; i < n; i++) {
+    if (!Number.isFinite(b[i] ?? NaN)) b[i] = 0;
+  }
+  return { solution: b, singular: true };
+}
+
+export interface StmtSectionAnalysis {
+  targets: string[];
+  inputs: string[];
+  simpleAssignments: { lhs: number; rhs: number }[];
+  hasControlFlowOrMultiAssign: boolean;
+}
+
+/** Collect assigned target variables and read input variables for a statement section. */
+export function analyzeAlgorithmSection(
+  arena: DAEBuilder,
+  start: number,
+  count: number,
+  isInitial: boolean,
+): StmtSectionAnalysis {
+  const targetSet = new Set<string>();
+  const inputSet = new Set<string>();
+  const loopIters = new Set<string>();
+  const simpleAssignments: { lhs: number; rhs: number }[] = [];
+  let hasControlFlowOrMultiAssign = false;
+  const end = Math.min(arena.stmtCount, start + count);
+
+  const addTargetExpr = (exprId: number): void => {
+    if (exprId < 0) return;
+    const kind = arena.getExprKind(exprId);
+    if (kind === ExprKind.Name) {
+      const name = arena.interner.resolve(arena.getExprData1(exprId));
+      if (name) {
+        if (targetSet.has(name)) hasControlFlowOrMultiAssign = true;
+        targetSet.add(name);
+      }
+    } else if (kind === ExprKind.Subscript) {
+      const subName = resolveConstSubscriptName(exprId, arena);
+      if (subName) {
+        if (targetSet.has(subName)) hasControlFlowOrMultiAssign = true;
+        targetSet.add(subName);
+      } else {
+        hasControlFlowOrMultiAssign = true;
+        const base = arena.getExprData1(exprId);
+        if (base >= 0 && arena.getExprKind(base) === ExprKind.Name) {
+          const baseName = arena.interner.resolve(arena.getExprData1(base));
+          if (baseName) targetSet.add(baseName);
+        }
+      }
+      const firstSub = arena.getExprLeft(exprId);
+      const subCount = arena.getExprRight(exprId);
+      for (let j = 0; j < subCount; j++) {
+        const slotIdx = exprId + j;
+        const subId =
+          j === 0
+            ? firstSub
+            : slotIdx < arena.exprCount && arena.getExprKind(slotIdx) === ExprKind.Tuple
+              ? arena.getExprLeft(slotIdx)
+              : firstSub + j;
+        collectExprVarNames(subId, arena, inputSet);
+      }
+    } else if (kind === ExprKind.Tuple || kind === ExprKind.ArrayCtor) {
+      hasControlFlowOrMultiAssign = true;
+      const cnt = arena.getExprData1(exprId);
+      const firstId = arena.getExprLeft(exprId);
+      for (let j = 0; j < cnt; j++) {
+        addTargetExpr(j === 0 ? firstId : arena.getExprLeft(exprId + j));
+      }
+    } else {
+      hasControlFlowOrMultiAssign = true;
+    }
+  };
+
+  for (let s = start; s < end; s++) {
+    const kind = arena.getStmtKind(s);
+    switch (kind) {
+      case StmtKind.Assignment: {
+        const lhs = arena.getStmtData1(s);
+        const rhs = arena.getStmtLeft(s);
+        addTargetExpr(lhs);
+        if (rhs >= 0) collectExprVarNames(rhs, arena, inputSet);
+        if (!hasControlFlowOrMultiAssign && lhs >= 0 && rhs >= 0) {
+          simpleAssignments.push({ lhs, rhs });
+        }
+        break;
+      }
+      case StmtKind.ComplexAssignment: {
+        hasControlFlowOrMultiAssign = true;
+        const numTargets = arena.getStmtData1(s);
+        const rhs = arena.getStmtLeft(s);
+        if (rhs >= 0) collectExprVarNames(rhs, arena, inputSet);
+        for (let k = 1; k <= numTargets && s + k < end; k++) {
+          const tExpr = arena.getStmtData1(s + k);
+          addTargetExpr(tExpr);
+        }
+        s += numTargets;
+        break;
+      }
+      case StmtKind.For: {
+        hasControlFlowOrMultiAssign = true;
+        const iterName = arena.interner.resolve(arena.getStmtData1(s));
+        if (iterName) loopIters.add(iterName);
+        const rangeExpr = arena.getStmtLeft(s);
+        if (rangeExpr >= 0) collectExprVarNames(rangeExpr, arena, inputSet);
+        break;
+      }
+      case StmtKind.While: {
+        hasControlFlowOrMultiAssign = true;
+        const condExpr = arena.getStmtData1(s);
+        if (condExpr >= 0) collectExprVarNames(condExpr, arena, inputSet);
+        break;
+      }
+      case StmtKind.If: {
+        hasControlFlowOrMultiAssign = true;
+        const condExpr = arena.getStmtData1(s);
+        if (condExpr >= 0) collectExprVarNames(condExpr, arena, inputSet);
+        break;
+      }
+      case StmtKind.Block: {
+        hasControlFlowOrMultiAssign = true;
+        const condExpr = arena.getStmtData1(s);
+        if (condExpr >= 0) collectExprVarNames(condExpr, arena, inputSet);
+        break;
+      }
+      case StmtKind.When: {
+        hasControlFlowOrMultiAssign = true;
+        if (!isInitial) {
+          // Regular `when` inside `algorithm` only executes at events, not t=0
+          const bodyCount = arena.getStmtLeft(s);
+          const elseCount = arena.getStmtRight(s);
+          let skipRemaining = bodyCount;
+          let idx = s + 1;
+          while (skipRemaining > 0 && idx < end) {
+            const sk = arena.getStmtKind(idx);
+            if (sk === StmtKind.ComplexAssignment) idx += arena.getStmtData1(idx);
+            skipRemaining--;
+            idx++;
+          }
+          for (let b = 0; b < elseCount && idx < end; b++) {
+            const bCount = arena.getStmtLeft(idx);
+            idx++;
+            let rem = bCount;
+            while (rem > 0 && idx < end) {
+              const sk = arena.getStmtKind(idx);
+              if (sk === StmtKind.ComplexAssignment) idx += arena.getStmtData1(idx);
+              rem--;
+              idx++;
+            }
+          }
+          s = idx - 1;
+        }
+        break;
+      }
+      case StmtKind.ProcedureCall: {
+        const callExpr = arena.getStmtData1(s);
+        if (callExpr >= 0) collectExprVarNames(callExpr, arena, inputSet);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  for (const it of loopIters) {
+    inputSet.delete(it);
+    targetSet.delete(it);
+  }
+  for (const t of targetSet) {
+    if (inputSet.has(t)) {
+      hasControlFlowOrMultiAssign = true;
+    }
+    inputSet.delete(t);
+  }
+
+  return {
+    targets: Array.from(targetSet),
+    inputs: Array.from(inputSet),
+    simpleAssignments,
+    hasControlFlowOrMultiAssign,
+  };
 }
 
 export function safeEvalInitRuntime(arena: DAEBuilder, exprId: number, valuesByStringId: Float64Array): number {

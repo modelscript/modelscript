@@ -722,7 +722,38 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
 
     const vRange = dae.getVarSourceRange(i);
 
-    if (shape.length > 0) {
+    const isUnscalarizedParamCall = (() => {
+      if (
+        !dae.extensionMetadata?.["omcCompatibility"] ||
+        dae.extensionMetadata?.["isOldFrontend"] ||
+        variability !== Variability.Parameter ||
+        shape.length === 0 ||
+        expr == null ||
+        expr < 0 ||
+        dae.getExprKind(expr) !== ExprKind.Call
+      ) {
+        return false;
+      }
+      const fnName = dae.interner.resolve(dae.getExprData1(expr)) || "";
+      const leafFn = fnName.includes(".") ? fnName.slice(fnName.lastIndexOf(".") + 1) : fnName;
+      return (
+        !fnName.startsWith("/*") &&
+        leafFn !== "zeros" &&
+        leafFn !== "ones" &&
+        leafFn !== "fill" &&
+        leafFn !== "identity" &&
+        leafFn !== "diagonal" &&
+        leafFn !== "linspace" &&
+        leafFn !== "scalar" &&
+        leafFn !== "vector" &&
+        leafFn !== "matrix" &&
+        leafFn !== "symmetric" &&
+        leafFn !== "transpose" &&
+        leafFn !== "skew" &&
+        leafFn !== "cross"
+      );
+    })();
+    if (shape.length > 0 && !isUnscalarizedParamCall) {
       if (shape.some((d) => d <= 0)) {
         if (arrayShapes.has(name) && arrayShapes.get(name)!.every((d) => d > 0)) {
           shape = arrayShapes.get(name)!;
@@ -820,6 +851,7 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
       }
     } else {
       const scalarIdx = out.addVariable(name, type, variability, causality, start, flags);
+      if (shape.length > 0) out.setVarShape(scalarIdx, shape);
       if (desc) out.setVarDescription(scalarIdx, desc);
       if (customType) out.setVarCustomType(scalarIdx, customType);
       if (enumLits) out.setVarEnumerationLiterals(scalarIdx, enumLits);
@@ -881,7 +913,10 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
       if (
         Boolean((dae.extensionMetadata as Record<string, unknown> | undefined)?.["omcCompatibility"]) &&
         rhsId >= 0 &&
-        dae.getExprKind(rhsId) === ExprKind.Binary
+        (dae.getExprKind(rhsId) === ExprKind.Binary ||
+          dae.getExprKind(rhsId) === ExprKind.Name ||
+          dae.getExprKind(rhsId) === ExprKind.Negate ||
+          dae.getExprKind(rhsId) === ExprKind.Unary)
       ) {
         const isOutZero = (eid: number): boolean => {
           const ek = out.getExprKind(eid);
@@ -945,6 +980,18 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
               res.push(cloneExpr(el, "", null));
             }
             return res;
+          }
+          if (ek === ExprKind.Name) {
+            const elems = getArrayElements(dae, eid);
+            if (elems && elems.length > 0 && elems.every((el) => dae.getExprKind(el) === ExprKind.Name)) {
+              return elems.map((el) => cloneExpr(el, "", null));
+            }
+            return null;
+          }
+          if (ek === ExprKind.Negate) {
+            const sub = evalOut1D(dae.getExprLeft(eid));
+            if (sub) return sub.map((el) => out.addExpression(ExprKind.Negate, 0, el));
+            return null;
           }
           if (ek === ExprKind.Binary) {
             const bop = dae.getExprData1(eid) as BinOp;
@@ -1375,7 +1422,22 @@ export function scalarizeArena(dae: DAEBuilder, expandArrayEquations = false): D
         recFields.length === 2 &&
         recFields[0] === "re" &&
         recFields[1] === "im";
-      if (isWholeComplexRec) {
+      const isRefExpr = (id: number) => {
+        const k = dae.getExprKind(id);
+        return k === ExprKind.Name || k === ExprKind.Subscript;
+      };
+      const isWholeOrientationRec =
+        !expandArrayEquations &&
+        kind === EqKind.Simple &&
+        Boolean(dae.extensionMetadata?.["omcCompatibility"]) &&
+        !dae.extensionMetadata?.["isOldFrontend"] &&
+        Boolean(lhsRec && rhsRec) &&
+        isRefExpr(lhsId) &&
+        isRefExpr(rhsId) &&
+        recFields.length === 12 &&
+        recFields[0] === "T[1,1]" &&
+        recFields[9] === "w[1]";
+      if (isWholeComplexRec || isWholeOrientationRec) {
         const newLhs = cloneExpr(lhsId, "", null);
         const newRhs = cloneExpr(rhsId, "", null);
         if (targetList) {

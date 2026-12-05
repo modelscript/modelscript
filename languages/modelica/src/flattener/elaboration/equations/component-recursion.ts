@@ -7,6 +7,7 @@ import { isPredefinedType } from "../../../predefined-types.js";
 import { getShortClassSpecifierNode } from "../../../queries.js";
 import type { ModelicaFlattener } from "../../class-flattener.js";
 import { generateArrayIndices, getSymbolQualifiedName } from "../../expressions/index.js";
+import { getNamedArrayShape } from "../../support/state.js";
 import type { ComponentInstanceData } from "../../types.js";
 import { collectExtendsMods } from "../component-inst.js";
 import type {
@@ -381,7 +382,11 @@ export function extractComponentSubEquations(
             specializedPkgPrefix: childSpecPkgPrefix,
             specializedPkgInstPrefix: resolvedChildPkgScopeId ? prefix : parentMods?.specializedPkgInstPrefix,
           };
-          const arrayDims = db.query<number[] | null>("resolvedArrayDimensions", child.id);
+          const arrayDims =
+            getNamedArrayShape(dae, childPrefix) ?? db.query<number[] | null>("resolvedArrayDimensions", child.id);
+          if (arrayDims && arrayDims.some((d) => d === 0)) {
+            continue;
+          }
           if (curVisited.has(resolvedCompClassId)) {
             continue;
           }

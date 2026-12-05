@@ -13,7 +13,11 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadProjectDurations } from "./test-coordinator.js";
+import {
+  buildWorkspaceTestProjectMap,
+  computeEffectiveProjectWeight,
+  loadProjectDurations,
+} from "./test-coordinator.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -158,15 +162,16 @@ function nxShowProjects({ affected, baseRef, target, exclude }) {
 }
 
 export function planCiShards(opts) {
-  const isPR = opts.event === "pull_request";
+  const isPRLike = opts.event === "pull_request" || opts.event === "merge_group";
+  const isFullSweep = opts.event === "schedule" || opts.event === "workflow_dispatch";
   const baseRef = resolveBaseRef(opts.base);
   const changedFiles = getChangedFiles(baseRef);
 
   const docsChanged = changedFiles.some((f) => DOCS_CHANGED_RE.test(f));
   const infraChanged = changedFiles.some((f) => INFRA_CHANGED_RE.test(f));
 
-  const buildMode = !isPR || docsChanged || infraChanged ? "run-many" : "affected";
-  const testMode = opts.event === "schedule" || (isPR && infraChanged) ? "run-many" : "affected";
+  const buildMode = isFullSweep || infraChanged ? "run-many" : "affected";
+  const testMode = isFullSweep || (isPRLike && infraChanged) ? "run-many" : "affected";
 
   const prereqList = opts.prereqs
     .split(",")
@@ -204,13 +209,15 @@ export function planCiShards(opts) {
   });
 
   const durations = loadProjectDurations();
+  const projectDirMap = buildWorkspaceTestProjectMap();
   const totalWeight = (testProjects ?? []).reduce((sum, name) => {
-    const d = typeof durations[name] === "number" && durations[name] > 0 ? durations[name] : 4;
-    return sum + d;
+    const base = typeof durations[name] === "number" && durations[name] > 0 ? durations[name] : 4;
+    const effective = computeEffectiveProjectWeight(name, base, projectDirMap.get(name), { skipNightly: isPRLike });
+    return sum + effective;
   }, 0);
 
-  const runWebgpuSlm = !isPR || changedFiles.some((f) => WEBGPU_SLM_RE.test(f));
-  const runMlTrainer = !isPR || changedFiles.some((f) => ML_TRAINER_RE.test(f));
+  const runWebgpuSlm = isFullSweep || changedFiles.some((f) => WEBGPU_SLM_RE.test(f));
+  const runMlTrainer = isFullSweep || changedFiles.some((f) => ML_TRAINER_RE.test(f));
 
   const testShardsCount =
     testProjects === null
@@ -223,9 +230,10 @@ export function planCiShards(opts) {
           maxShards: opts.maxTestShards,
         });
 
-  let webAffected = !isPR;
-  let cliAffected = !isPR;
-  if (isPR) {
+  let webAffected = !isPRLike;
+  let cliAffected = !isPRLike;
+  let ideAffected = !isPRLike;
+  if (isPRLike) {
     const affectedBuildProjects = nxShowProjects({
       affected: true,
       baseRef,
@@ -235,10 +243,16 @@ export function planCiShards(opts) {
     if (affectedBuildProjects === null) {
       webAffected = true;
       cliAffected = true;
+      ideAffected = true;
     } else {
       const affectedSet = new Set(affectedBuildProjects);
       webAffected = affectedSet.has("@modelscript/web");
       cliAffected = affectedSet.has("@modelscript/cli");
+      ideAffected =
+        affectedSet.has("@modelscript/ide") ||
+        affectedSet.has("@modelscript/ide-client") ||
+        affectedSet.has("@modelscript/ide-packager") ||
+        affectedSet.has("@modelscript/lsp");
     }
   }
 
@@ -254,9 +268,10 @@ export function planCiShards(opts) {
     test_total_weight: Math.round(totalWeight),
     test_shards_count: String(testShardsCount),
     test_shards_matrix: JSON.stringify(makeShardMatrix(testShardsCount)),
-    run_docs: String(!isPR || docsChanged),
+    run_docs: String(!isPRLike || docsChanged),
     web_affected: String(webAffected),
     cli_affected: String(cliAffected),
+    ide_affected: String(ideAffected),
     run_webgpu_slm: String(runWebgpuSlm),
     run_ml_trainer: String(runMlTrainer),
   };
@@ -275,6 +290,7 @@ function writeGithubOutput(filePath, plan) {
     "run_docs",
     "web_affected",
     "cli_affected",
+    "ide_affected",
     "run_webgpu_slm",
     "run_ml_trainer",
   ];

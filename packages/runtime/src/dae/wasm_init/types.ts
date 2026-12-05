@@ -22,7 +22,20 @@ export interface ImplicitInitBlock {
   hasDiscreteVars: boolean;
 }
 
-export type InitBlock = ExplicitInitBlock | ImplicitInitBlock;
+/** An algorithm section block executed procedurally during initialization. */
+export interface AlgorithmInitBlock {
+  type: "algorithm";
+  /** Start statement index in DAEBuilder. */
+  sectionStart: number;
+  /** Number of statements in this section. */
+  sectionCount: number;
+  /** Variables assigned by this algorithm section. */
+  targets: string[];
+  /** Whether this block comes from an `initial algorithm` section. */
+  isInitial: boolean;
+}
+
+export type InitBlock = ExplicitInitBlock | ImplicitInitBlock | AlgorithmInitBlock;
 
 /** Result of the initialization BLT transformation. */
 export interface InitBLTResult {
@@ -60,6 +73,9 @@ export function diagnoseInitializationSystem(initBlt: InitBLTResult): InitSystem
     if (blk.type === "explicit") {
       solved.add(blk.target);
       blockEqCount += 1;
+    } else if (blk.type === "algorithm") {
+      for (const t of blk.targets) solved.add(t);
+      blockEqCount += blk.targets.length;
     } else {
       for (const u of blk.unknowns) solved.add(u);
       blockEqCount += blk.equations.length;

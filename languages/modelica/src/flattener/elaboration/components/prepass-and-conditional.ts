@@ -25,6 +25,7 @@ import {
 import { getElementDiagRange } from "../../support/range-utils.js";
 import { getNamedArrayShape, setNamedArrayShape } from "../../support/state.js";
 import { type ComponentInstanceData, type ComponentModArgData } from "../../types.js";
+import { parseStandaloneExpressionCst } from "./cst-helpers.js";
 import { resolveExtendsBase } from "./modifications.js";
 import {
   getCstNode,
@@ -967,6 +968,30 @@ export function evaluateInnerOuterAndCondition(
                 } else if (typeof resolved === "number") {
                   condSubs ??= new Map();
                   condSubs.set(a.name, resolved);
+                } else {
+                  const argCst = effectiveArg.value.cstBytes
+                    ? getCstNodeRange(
+                        flattener.db,
+                        effectiveArg.value.cstBytes[0],
+                        effectiveArg.value.cstBytes[1],
+                        flattener.db.symbol(effectiveArg.evaluationScopeId ?? effectiveArg.ownerClassId ?? 0) ??
+                          undefined,
+                      )
+                    : parseStandaloneExpressionCst(effectiveArg.value.text);
+                  if (argCst) {
+                    const prevCls = flattener.currentClassId;
+                    const argScope = effectiveArg.evaluationScopeId ?? effectiveArg.ownerClassId;
+                    if (argScope) flattener.currentClassId = argScope;
+                    try {
+                      const argLowered = flattener.lowerExpr(argCst, dae, a.originPrefix ?? fallbackParentPrefix);
+                      if (argLowered >= 0 && dae.getExprKind(argLowered) === ExprKind.EnumLiteral) {
+                        condSubs ??= new Map();
+                        condSubs.set(a.name, `expr:${argLowered}`);
+                      }
+                    } finally {
+                      flattener.currentClassId = prevCls;
+                    }
+                  }
                 }
               }
             }
