@@ -1,24 +1,22 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # SU2_CFD Solver Container with OpenMPI Parallelization
-FROM ubuntu:24.04
+FROM mambaorg/micromamba:ubuntu24.04
 
-ENV DEBIAN_FRONTEND=noninteractive
+USER root
+RUN mkdir -p /workspace && chown ${MAMBA_USER}:${MAMBA_USER} /workspace
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    openmpi-bin \
-    libopenmpi-dev \
-    python3 \
-    python3-numpy \
+USER ${MAMBA_USER}
+RUN micromamba install -y -n base -c conda-forge \
     su2 \
+    openmpi \
+    numpy \
     ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
+    && micromamba clean --all --yes
 
-ENV SU2_RUN=/usr/bin
+ENV SU2_RUN=/opt/conda/bin
 ENV PATH="${SU2_RUN}:${PATH}"
 
-RUN mkdir -p /workspace && chown 1000:1000 /workspace
 WORKDIR /workspace
-USER 1000:1000
 
 ENTRYPOINT ["SU2_CFD"]
 CMD ["config.cfg"]
