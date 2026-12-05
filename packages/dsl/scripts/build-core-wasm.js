@@ -122,6 +122,8 @@ if (
   includeModelicaHooks = true;
 }
 if (
+  includeModelicaHooks &&
+  fs.existsSync(path.join(modelicaStage, "types.ts")) &&
   fs.existsSync(path.join(modelicaAsmDir, "flattener.ts")) &&
   fs.existsSync(path.join(modelicaAsmDir, "annotation.ts"))
 ) {
