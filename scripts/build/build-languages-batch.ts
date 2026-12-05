@@ -168,8 +168,15 @@ function resolveStdlibTiming(absDir: string): "none" | "pre" | "post" {
   try {
     const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf-8")) as { scripts?: { build?: string } };
     const buildScript = String(pkg.scripts?.build ?? "").trim();
-    if (!buildScript.includes("scripts/build-stdlib.js")) return "none";
-    if (buildScript.startsWith("node scripts/build-stdlib.js")) return "pre";
+    if (!buildScript.includes("scripts/build-stdlib.js") && !buildScript.includes("build-cleanroom-stdlib.js")) {
+      return "none";
+    }
+    if (
+      buildScript.startsWith("node scripts/build-stdlib.js") ||
+      buildScript.startsWith("node ../../scripts/build/build-cleanroom-stdlib.js")
+    ) {
+      return "pre";
+    }
     return "post";
   } catch {
     return "none";
@@ -177,7 +184,10 @@ function resolveStdlibTiming(absDir: string): "none" | "pre" | "post" {
 }
 
 async function runStdlibStep(entry: LangEntry): Promise<void> {
-  const scriptPath = path.join(entry.absDir, "scripts", "build-stdlib.js");
+  const localScriptPath = path.join(entry.absDir, "scripts", "build-stdlib.js");
+  const scriptPath = fs.existsSync(localScriptPath)
+    ? localScriptPath
+    : path.resolve(repoRoot, "scripts", "build", "build-cleanroom-stdlib.js");
   if (!fs.existsSync(scriptPath)) return;
   await execFileAsync(process.execPath, [scriptPath], { cwd: entry.absDir });
 }

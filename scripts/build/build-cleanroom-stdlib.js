@@ -3,7 +3,7 @@
 import { cleanroomSchemasToLibraryPayloads } from "@modelscript/runtime";
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { runLanguageWasmBuild } from "./build-language-wasm.js";
 
 /**
@@ -323,5 +323,64 @@ export async function runCleanroomStdLibBuild(options) {
     version,
     license,
   });
+}
+
+async function runCliFromCwd() {
+  const langDir = process.cwd();
+  const langName = path.basename(langDir);
+  const catalogDir = path.join(langDir, "src", "catalog");
+  if (!fs.existsSync(catalogDir)) {
+    throw new Error(`Missing src/catalog directory in ${langDir}`);
+  }
+  const schemaFile = fs
+    .readdirSync(catalogDir)
+    .filter((f) => f.endsWith("-std-schemas.ts"))
+    .sort()[0];
+  if (!schemaFile) {
+    throw new Error(`No *-std-schemas.ts file found in ${catalogDir}`);
+  }
+
+  const schemaMod = await import(pathToFileURL(path.join(catalogDir, schemaFile)).href);
+  const builderEntry = Object.entries(schemaMod).find(
+    ([key, val]) => typeof val === "function" && /^build.*Schemas$/.test(key),
+  );
+  if (!builderEntry) {
+    throw new Error(`No exported build*Schemas function found in ${path.join(catalogDir, schemaFile)}`);
+  }
+
+  let existingDescription = "";
+  const yamlPath = path.join(langDir, "assets", `${langName}-std-lib`, "modelscript.yaml");
+  if (fs.existsSync(yamlPath)) {
+    const m = /^description:\s*(.+)$/m.exec(fs.readFileSync(yamlPath, "utf-8"));
+    if (m) {
+      try {
+        existingDescription = String(JSON.parse(m[1].trim()));
+      } catch {
+        existingDescription = m[1].trim().replace(/^["']|["']$/g, "");
+      }
+    }
+  }
+
+  let pkgDescription = "";
+  const pkgPath = path.join(langDir, "package.json");
+  if (fs.existsSync(pkgPath)) {
+    try {
+      const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
+      if (typeof pkg.description === "string") pkgDescription = pkg.description.trim();
+    } catch {}
+  }
+
+  const fallbackPrefix = pkgDescription || `Cleanroom ${langName.toUpperCase()} standard library`;
+  await runCleanroomStdLibBuild({
+    langName,
+    importMetaUrl: pathToFileURL(path.join(langDir, "scripts", "build-stdlib.js")).href,
+    buildSchemas: builderEntry[1],
+    description: (count) =>
+      existingDescription || `${fallbackPrefix} (${count} schemas, cleanroom SVG block icons, AssemblyScript WASM runtime)`,
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await runCliFromCwd();
 }
 

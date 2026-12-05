@@ -32,10 +32,10 @@ jobs:
         run: |
           echo "Checking CLA status for PR author: ${PR_AUTHOR}"
 
-          # 1. Core maintainer / bot accounts with standing CLA on file
+          # 1. Core maintainer account with standing CLA on file
           case "${PR_AUTHOR}" in
-            nachawati|omarnachawati|modelscript-bot|dependabot\[bot\]|github-actions\[bot\])
-              echo "✓ Standing CLA verified for core maintainer/automation account (${PR_AUTHOR})."
+            nachawati)
+              echo "✓ Standing CLA verified for core maintainer account (${PR_AUTHOR})."
               exit 0
               ;;
           esac

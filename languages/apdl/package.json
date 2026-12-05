@@ -66,9 +66,9 @@
     "assets/**"
   ],
   "scripts": {
-    "build": "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && tsc",
+    "build": "node ../../scripts/build/build-language-parser.js && node ../../scripts/build/build-cleanroom-stdlib.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
-    "build:stdlib": "node scripts/build-stdlib.js --force",
+    "build:stdlib": "node ../../scripts/build/build-cleanroom-stdlib.js --force",
     "clean": "rimraf dist",
     "lint": "eslint src tests --no-warn-ignored",
     "test": "node ../../scripts/ci/test-runner.js",

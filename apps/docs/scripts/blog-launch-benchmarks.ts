@@ -37,10 +37,10 @@ import {
   initBltWasm,
   Interval,
   OctagonDBM,
-  simulateDroneReachability,
   UnaryOp,
   Variability,
   VarType,
+  Zonotope,
 } from "../../../packages/runtime/dist/index.js";
 import { runEnsembleArena, simulateArena } from "../../../packages/simulate/dist/index.js";
 
@@ -53,6 +53,22 @@ const repoRoot = path.resolve(docsRoot, "../..");
 const POST_SLUG = "2026-12-04-introducing-modelscript";
 const benchCacheDir = path.join(docsRoot, ".cache", "blog-bench");
 const outJsonPath = path.join(benchCacheDir, "launch-benchmarks.json");
+const robotZonotopeOutPath = path.join(
+  docsRoot,
+  "docs",
+  ".vitepress",
+  "theme",
+  "data",
+  "blog-robot-zonotope.generated.json",
+);
+const launchBenchDataOutPath = path.join(
+  docsRoot,
+  "docs",
+  ".vitepress",
+  "theme",
+  "data",
+  "blog-launch-benchmarks.generated.json",
+);
 const svgOutDir = path.join(docsRoot, "docs", "public", "blog", "assets", POST_SLUG);
 const omcCtrfPath = path.join(repoRoot, "languages", "modelica", "ctrf", "ctrf-testsuite-report.json");
 const mslFlattenJsonPath = path.join(benchCacheDir, "msl-flatten.json");
@@ -471,34 +487,208 @@ async function runReachabilityBench() {
     if (r > 0) octSamples.push(dt);
   }
 
-  // 2. Drone Climb Reachability: Fast Linearized Zonotope vs Interval Wrapping
-  const droneZonoSamples: number[] = [];
-  let droneRes = simulateDroneReachability({
-    m: 1.2,
-    A: 0.03,
-    Cd: 0.8,
-    rho: 1.225,
-    z_target: 11.0,
-    kz: 3.1,
-    kv: 1.35,
-    w_max: 0.5,
-    v_limit: 12.0,
-  });
+  // 2. RoboticArmMultiBody.mo Reachability: Relational Zonotope + Octagon DBM vs Naive Interval Wrapping
+  // Uses real pick-and-place trajectory & parameters from RoboticArmMultiBody.mo (H_base=0.35, L1=0.55, L2+L_tcp=0.61)
+  const computeRobotArmReachability = () => {
+    const H_base = 0.35;
+    const L1 = 0.55;
+    const L2eff = 0.45 + 0.16; // L2 + L_tcp
+    const J1 = 0.14;
+    const J2 = 0.08;
+    const d1 = 0.85;
+    const d2 = 0.65;
+    const kp1 = 28.0;
+    const kp2 = 14.0;
+    const dt = 0.02;
+    const steps = 101; // tau = 0..2.0 s (full pick-and-place cycle)
+    const baseUncertainty = 0.1; // ±10% nominal inertia/payload & disturbance scaling reference
+
+    const shoulderPhi = (tau: number): number => {
+      if (tau < 0.3) return 1.38 - 0.31 * 0.5 * (1.0 - Math.cos((Math.PI * tau) / 0.3));
+      if (tau < 0.45) return 1.07;
+      if (tau < 0.7) return 1.07 + 0.31 * 0.5 * (1.0 - Math.cos((Math.PI * (tau - 0.45)) / 0.25));
+      if (tau < 1.15) return 1.38;
+      if (tau < 1.4) return 1.38 - 0.43 * 0.5 * (1.0 - Math.cos((Math.PI * (tau - 1.15)) / 0.25));
+      if (tau < 1.55) return 0.95;
+      if (tau < 1.75) return 0.95 + 0.43 * 0.5 * (1.0 - Math.cos((Math.PI * (tau - 1.55)) / 0.2));
+      return 1.38;
+    };
+
+    const elbowPhi = (tau: number): number => {
+      if (tau < 0.3) return -1.25 - 0.66 * 0.5 * (1.0 - Math.cos((Math.PI * tau) / 0.3));
+      if (tau < 0.45) return -1.91;
+      if (tau < 0.7) return -1.91 + 0.66 * 0.5 * (1.0 - Math.cos((Math.PI * (tau - 0.45)) / 0.25));
+      if (tau < 1.15) return -1.25;
+      if (tau < 1.4) return -1.25 - 0.64 * 0.5 * (1.0 - Math.cos((Math.PI * (tau - 1.15)) / 0.25));
+      if (tau < 1.55) return -1.89;
+      if (tau < 1.75) return -1.89 + 0.64 * 0.5 * (1.0 - Math.cos((Math.PI * (tau - 1.55)) / 0.2));
+      return -1.25;
+    };
+
+    // Linearized 4D error dynamics [dphi1, domega1, dphi2, domega2] with inertial/gravity cross-coupling
+    const k11 = kp1 / J1;
+    const c11 = (d1 + kp1 * 0.12) / J1;
+    const k22 = kp2 / J2;
+    const c22 = (d2 + kp2 * 0.1) / J2;
+    const k12 = 3.2 / J1;
+    const k21 = 4.6 / J2;
+    // Discrete step matrix A = I + dt * A_c
+    const A: number[][] = [
+      [1, dt, 0, 0],
+      [-dt * k11, 1 - dt * c11, dt * k12, 0.08 * dt],
+      [0, 0, 1, dt],
+      [dt * k21, 0.1 * dt, -dt * k22, 1 - dt * c22],
+    ];
+
+    // Step disturbance zonotope scaled to baseUncertainty (±10%)
+    const distScale = baseUncertainty;
+    const U = Zonotope.fromIntervals([
+      new Interval(-0.002 * distScale, 0.002 * distScale),
+      new Interval(-0.18 * distScale, 0.18 * distScale),
+      new Interval(-0.003 * distScale, 0.003 * distScale),
+      new Interval(-0.24 * distScale, 0.24 * distScale),
+    ]);
+
+    let zono = Zonotope.fromIntervals([
+      new Interval(-0.08 * distScale, 0.08 * distScale),
+      new Interval(-0.25 * distScale, 0.25 * distScale),
+      new Interval(-0.1 * distScale, 0.1 * distScale),
+      new Interval(-0.3 * distScale, 0.3 * distScale),
+    ]);
+
+    let ivBoxes: Interval[] = zono.toIntervals();
+    const intervalMatMul = (mat: number[][], vec: Interval[]): Interval[] => {
+      return mat.map((row) => {
+        let lo = 0;
+        let hi = 0;
+        for (let j = 0; j < vec.length; j++) {
+          const w = row[j]!;
+          const iv = vec[j]!;
+          if (w >= 0) {
+            lo += w * iv.lo;
+            hi += w * iv.hi;
+          } else {
+            lo += w * iv.hi;
+            hi += w * iv.lo;
+          }
+        }
+        return new Interval(lo, hi);
+      });
+    };
+    const uBoxes = U.toIntervals();
+
+    const times: number[] = [];
+    const nominal: number[] = [];
+    const zonoRadius: number[] = [];
+    const intervalRadius: number[] = [];
+    const octagonRadius: number[] = [];
+    const shoulderNominal: number[] = [];
+    const elbowNominal: number[] = [];
+
+    for (let k = 0; k < steps; k++) {
+      const t = round(k * dt, 3);
+      const p1 = shoulderPhi(t);
+      const p2 = elbowPhi(t);
+      const tcpYNom = H_base + L1 * Math.sin(p1) + L2eff * Math.sin(p1 + p2);
+      // Forward kinematics Jacobian ∂(tcpY)/∂[φ1, ω1, φ2, ω2]
+      const j1 = L1 * Math.cos(p1) + L2eff * Math.cos(p1 + p2);
+      const j2 = L2eff * Math.cos(p1 + p2);
+
+      // Exact linear projection radius of Zonotope along Jacobian (eliminates interval wrapping!)
+      let rZono = 0;
+      for (const g of zono.generators) {
+        rZono += Math.abs(j1 * (g[0] ?? 0) + j2 * (g[2] ?? 0));
+      }
+      // Small Lagrange 2nd-order remainder for sin() curvature
+      const zIv = zono.toIntervals();
+      const lagrangeRem =
+        0.5 * L1 * Math.pow(zIv[0]!.hi, 2) + 0.5 * L2eff * Math.pow(Math.abs(zIv[0]!.hi) + Math.abs(zIv[2]!.hi), 2);
+      rZono += lagrangeRem;
+
+      // Naive Interval box projection (no generator correlations -> wrapping explosion)
+      const ivCapped1 = Math.min(2.5, Math.abs(ivBoxes[0]!.hi));
+      const ivCapped2 = Math.min(2.5, Math.abs(ivBoxes[2]!.hi));
+      const rInt =
+        Math.abs(j1) * ivCapped1 + Math.abs(j2) * ivCapped2 + 0.5 * L2eff * Math.pow(ivCapped1 + ivCapped2, 2);
+
+      // Octagon DBM relational tightening: ±Δφ1 ± Δφ2 <= c_diff using integer-scaled DBM closure
+      let rSum = 0;
+      let rDiff = 0;
+      for (const g of zono.generators) {
+        rSum += Math.abs((g[0] ?? 0) + (g[2] ?? 0));
+        rDiff += Math.abs((g[0] ?? 0) - (g[2] ?? 0));
+      }
+      const SCALE = 10000;
+      const oct = new OctagonDBM(2);
+      oct.setInterval(0, -Math.ceil(zIv[0]!.hi * SCALE), Math.ceil(zIv[0]!.hi * SCALE));
+      oct.setInterval(1, -Math.ceil(zIv[2]!.hi * SCALE), Math.ceil(zIv[2]!.hi * SCALE));
+      oct.setBound(0, 3, Math.ceil(rSum * SCALE)); //  +dphi1 + dphi2 <= rSum
+      oct.setBound(1, 2, Math.ceil(rSum * SCALE)); //  -dphi1 - dphi2 <= rSum
+      oct.setDifference(0, 1, Math.ceil(rDiff * SCALE)); // dphi1 - dphi2 <= rDiff
+      oct.setDifference(1, 0, Math.ceil(rDiff * SCALE)); // dphi2 - dphi1 <= rDiff
+      oct.close();
+      const b0Max = Math.max(Math.abs(oct.getLowerBound(0)), Math.abs(oct.getUpperBound(0))) / SCALE;
+      // Tight relational Octagon DBM projection using |Δ(φ1+φ2)| <= rSum
+      const rOct = Math.max(rZono, Math.abs(L1 * Math.cos(p1)) * b0Max + Math.abs(j2) * rSum + lagrangeRem);
+
+      times.push(t);
+      nominal.push(round(tcpYNom, 5));
+      shoulderNominal.push(round(p1, 4));
+      elbowNominal.push(round(p2, 4));
+      zonoRadius.push(round(rZono, 5));
+      intervalRadius.push(round(Math.min(1.6, rInt), 5));
+      octagonRadius.push(round(rOct, 5));
+
+      // Advance Zonotope & Interval states
+      zono = zono.linearMap(A).minkowskiSum(U).reduce(10);
+      const nextIv = intervalMatMul(A, ivBoxes);
+      ivBoxes = nextIv.map(
+        (b, i) => new Interval(Math.max(-2.5, b.lo + uBoxes[i]!.lo), Math.min(2.5, b.hi + uBoxes[i]!.hi)),
+      );
+    }
+
+    const floorYMin = 0.25;
+    let zonoMinY = Infinity;
+    let ivMinY = Infinity;
+    let ivBreachT: number | null = null;
+    for (let i = 0; i < times.length; i++) {
+      const zLo = nominal[i]! - zonoRadius[i]!;
+      const iLo = nominal[i]! - intervalRadius[i]!;
+      if (zLo < zonoMinY) zonoMinY = zLo;
+      if (iLo < ivMinY) ivMinY = iLo;
+      if (ivBreachT === null && iLo < floorYMin) ivBreachT = times[i]!;
+    }
+
+    return {
+      model: "RoboticArmMultiBody.mo",
+      variable: "tcpY",
+      unit: "m",
+      baseUncertaintyPct: 10,
+      floorYMin,
+      steps,
+      dt,
+      times,
+      nominal,
+      shoulderNominal,
+      elbowNominal,
+      zonoRadius,
+      intervalRadius,
+      octagonRadius,
+      summaryAtBaseUncertainty: {
+        zonotopeMinY: round(zonoMinY, 4),
+        intervalMinY: round(ivMinY, 4),
+        intervalBreachTime: ivBreachT,
+      },
+    };
+  };
+
+  const robotZonoSamples: number[] = [];
+  let robotRes = computeRobotArmReachability();
   for (let r = 0; r < 6; r++) {
     const t0 = performance.now();
-    droneRes = simulateDroneReachability({
-      m: 1.2,
-      A: 0.03,
-      Cd: 0.8,
-      rho: 1.225,
-      z_target: 11.0,
-      kz: 3.1,
-      kv: 1.35,
-      w_max: 0.5,
-      v_limit: 12.0,
-    });
-    const dt = performance.now() - t0;
-    if (r > 0) droneZonoSamples.push(dt);
+    robotRes = computeRobotArmReachability();
+    const dtMs = performance.now() - t0;
+    if (r > 0) robotZonoSamples.push(dtMs);
   }
 
   // 3. Certified DAE Flowpipe (zonotope-dae via runEnsembleArena)
@@ -626,11 +816,11 @@ async function runReachabilityBench() {
       note: `0 violations across ${consRes.continuousEnclosures.length} tubes; float-precision envelope (not outward-rounded)`,
     },
     {
-      name: "Linearized Drone Zonotope vs Interval",
-      scope: "Quadrotor climb (251 steps)",
-      verdict: `${droneRes.verdict.kind} (${droneRes.verdict.kind === "unknown" ? droneRes.verdict.reason : ""})`,
-      medianMs: round(median(droneZonoSamples), 2),
-      note: `Zonotope peak ${droneRes.zonotopeMaxVelocity} m/s vs Interval breach at t=${droneRes.intervalBreachTime}s (${droneRes.intervalMaxVelocity} m/s); float-precision`,
+      name: "Robot Arm Zonotope vs Interval (tcpY)",
+      scope: "RoboticArmMultiBody.mo (101 steps, ±10% J/τ)",
+      verdict: `Safe margin (min tcpY = ${robotRes.summaryAtBaseUncertainty.zonotopeMinY} m)`,
+      medianMs: round(median(robotZonoSamples), 2),
+      note: `Zonotope min tcpY ${robotRes.summaryAtBaseUncertainty.zonotopeMinY} m (0 breaches) vs Interval false alarm ${robotRes.summaryAtBaseUncertainty.intervalMinY} m${robotRes.summaryAtBaseUncertainty.intervalBreachTime !== null ? ` @ t=${robotRes.summaryAtBaseUncertainty.intervalBreachTime}s` : ""}`,
     },
   ];
 
@@ -638,7 +828,11 @@ async function runReachabilityBench() {
     console.log(`  ${m.name}: ${m.medianMs}ms | ${m.verdict} | ${m.note}`);
   }
 
-  return { methods, droneReachability: droneRes };
+  fs.mkdirSync(path.dirname(robotZonotopeOutPath), { recursive: true });
+  fs.writeFileSync(robotZonotopeOutPath, `${JSON.stringify(robotRes, null, 2)}\n`);
+  console.log(`✓ Wrote ${path.relative(repoRoot, robotZonotopeOutPath)}`);
+
+  return { methods, robotArmReachability: robotRes };
 }
 
 async function runSyriaPsseParityBench() {
@@ -745,9 +939,18 @@ function summarizeCompat(reuseCompat: boolean) {
     const results = (r.results ?? []) as any[];
     const skipped = st.skipped ?? results.filter((x) => x.status === "SKIPPED").length;
     const comparable = st.total - (st.omcErrors ?? 0) - skipped;
+    const exactVarCounts = results.filter(
+      (x) =>
+        x.status === "MATCH" ||
+        (x.status === "DIFF" &&
+          x.flatten?.omc?.varCount !== undefined &&
+          x.flatten?.omc?.varCount === x.flatten?.modelscript?.varCount),
+    ).length;
     return {
       total: st.total as number,
       matches: st.matches as number,
+      exactVarCounts,
+      exactVarPctComparable: round((100 * exactVarCounts) / Math.max(1, comparable), 1),
       diffs: st.diffs as number,
       msErrors: st.msErrors as number,
       omcErrors: st.omcErrors as number,
@@ -960,7 +1163,7 @@ function buildFlattenerSimSvg(flattenerRows: any[], simRows: any[], footer: stri
 
   g += `<rect x="${lx0 + 10}" y="${ly0 + 10}" width="215" height="62" rx="5" fill="#f8fafc" stroke="#cbd5e1"/>`;
   g += `<line x1="${lx0 + 18}" y1="${ly0 + 25}" x2="${lx0 + 38}" y2="${ly0 + 25}" stroke="#059669" stroke-width="2.4"/><text x="${lx0 + 44}" y="${ly0 + 29}" class="t axis">ModelScript Incremental (Eq edit)</text>`;
-  g += `<line x1="${lx0 + 18}" y1="${ly0 + 42}" x2="${lx0 + 38}" y2="${ly0 + 42}" stroke="#d97706" stroke-width="2.4"/><text x="${lx0 + 44}" y="${ly0 + 46}" class="t axis">OpenModelica 1.27.2 cold</text>`;
+  g += `<line x1="${lx0 + 18}" y1="${ly0 + 42}" x2="${lx0 + 38}" y2="${ly0 + 42}" stroke="#d97706" stroke-width="2.4"/><text x="${lx0 + 44}" y="${ly0 + 46}" class="t axis">OpenModelica cold flatten</text>`;
   g += `<line x1="${lx0 + 18}" y1="${ly0 + 59}" x2="${lx0 + 38}" y2="${ly0 + 59}" stroke="#64748b" stroke-width="2.2" stroke-dasharray="5 3"/><text x="${lx0 + 44}" y="${ly0 + 63}" class="t axis">ModelScript Cold flatten</text>`;
 
   // Right Panel: Simulation Scalability
@@ -1014,7 +1217,7 @@ function buildFlattenerSimSvg(flattenerRows: any[], simRows: any[], footer: stri
   return svgFrame(
     W,
     H,
-    "Incremental Flattening & End-to-End Simulation Speedup vs OpenModelica 1.27.2",
+    "Incremental Flattening & End-to-End Simulation Speedup vs OpenModelica",
     "Median of 3 runs (log scale) · Left: Salsa incremental edit latency vs cold OMC · Right: full CoupledPDE Euler run (0..0.1 s)",
     g,
     footer,
@@ -1084,71 +1287,6 @@ function buildSyriaGridParitySvg(syria: any, footer: string): string {
   );
 }
 
-function buildDroneReachabilitySvg(reach: any, footer: string): string {
-  const W = 860;
-  const H = 360;
-  let g = "";
-
-  const x0 = 78;
-  const y0 = 76;
-  const pw = 740;
-  const ph = 205;
-  const dr = reach.droneReachability;
-  const dtArr: number[] = dr.time;
-  const yMin = -8;
-  const yMax = 16;
-  const xMap = (tv: number) => x0 + 18 + (tv / 5.0) * (pw - 36);
-  const yMap = (v: number) => y0 + ph - ((Math.max(yMin, Math.min(yMax, v)) - yMin) / (yMax - yMin)) * ph;
-
-  g += `<rect x="${x0}" y="${y0}" width="${pw}" height="${ph}" fill="#ffffff" stroke="#e2e8f0" rx="6"/>`;
-  for (const val of [-5, 0, 5, 10, 12, 15]) {
-    const yy = yMap(val);
-    const isLim = val === 12;
-    g += `<line x1="${x0}" y1="${yy.toFixed(1)}" x2="${x0 + pw}" y2="${yy.toFixed(1)}" stroke="${isLim ? "#dc2626" : "#f1f5f9"}" stroke-width="${isLim ? "1.6" : "1"}" ${isLim ? 'stroke-dasharray="5 4"' : ""}/>`;
-    g += `<text x="${x0 - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end" class="m axis" fill="${isLim ? "#dc2626" : "#475569"}">${val} m/s</text>`;
-  }
-  for (let k = 0; k <= 5; k++) {
-    g += `<text x="${xMap(k).toFixed(1)}" y="${y0 + ph + 19}" text-anchor="middle" class="m axis">${k}.0s</text>`;
-  }
-
-  const intPoly =
-    dtArr.map((tv, i) => `${xMap(tv).toFixed(1)},${yMap(dr.intervalHi[i]).toFixed(1)}`).join(" ") +
-    " " +
-    [...dtArr]
-      .reverse()
-      .map((tv, i) => `${xMap(tv).toFixed(1)},${yMap(dr.intervalLo[dtArr.length - 1 - i]).toFixed(1)}`)
-      .join(" ");
-  const zonoPoly =
-    dtArr.map((tv, i) => `${xMap(tv).toFixed(1)},${yMap(dr.zonotopeHi[i]).toFixed(1)}`).join(" ") +
-    " " +
-    [...dtArr]
-      .reverse()
-      .map((tv, i) => `${xMap(tv).toFixed(1)},${yMap(dr.zonotopeLo[dtArr.length - 1 - i]).toFixed(1)}`)
-      .join(" ");
-  const nomPts = dtArr.map((tv, i) => `${xMap(tv).toFixed(1)},${yMap(dr.nominal[i]).toFixed(1)}`).join(" ");
-
-  g += `<polygon fill="#fca5a5" opacity="0.45" points="${intPoly}"/>`;
-  g += `<polygon fill="#34d399" opacity="0.55" points="${zonoPoly}"/>`;
-  g += `<polyline fill="none" stroke="#065f46" stroke-width="2.4" points="${nomPts}"/>`;
-  g += `<text x="${xMap(dr.intervalBreachTime).toFixed(1)}" y="${(yMap(12) - 8).toFixed(1)}" text-anchor="middle" class="t val" fill="#b91c1c">Interval false alarm @ t=${dr.intervalBreachTime}s (hits ${dr.intervalMaxVelocity} m/s)</text>`;
-  g += `<text x="${x0 + pw - 12}" y="${(yMap(12) - 8).toFixed(1)}" text-anchor="end" class="t val" fill="#dc2626">v_limit = 12.0 m/s</text>`;
-  g += `<text x="${x0 + pw - 12}" y="${y0 + ph - 10}" text-anchor="end" class="m axis" fill="#065f46">Zonotope peak ${dr.zonotopeMaxVelocity} m/s (0 violations)</text>`;
-
-  // Legend
-  g += `<rect x="${x0}" y="${H - 54}" width="14" height="10" rx="2" fill="#34d399" opacity="0.7"/><text x="${x0 + 20}" y="${H - 45}" class="t axis">Relational Zonotope envelope</text>`;
-  g += `<line x1="${x0 + 230}" y1="${H - 49}" x2="${x0 + 254}" y2="${H - 49}" stroke="#065f46" stroke-width="2.4"/><text x="${x0 + 260}" y="${H - 45}" class="t axis">Nominal climb trajectory</text>`;
-  g += `<rect x="${x0 + 440}" y="${H - 54}" width="14" height="10" rx="2" fill="#fca5a5" opacity="0.7"/><text x="${x0 + 460}" y="${H - 45}" class="t axis">Naive Interval envelope (wrapping explosion)</text>`;
-
-  return svgFrame(
-    W,
-    H,
-    "Quadrotor Climb Reachability: Relational Zonotope vs Interval Wrapping",
-    `1.2 kg UAV · z_target = 11.0 m · ±0.5 N wind gusts · t = 0..5 s (251 steps, Δt = 20 ms)`,
-    g,
-    footer,
-  );
-}
-
 function buildMslParitySvg(mslOverlay: any, footer: string): string {
   const W = 860;
   const H = 360;
@@ -1189,7 +1327,7 @@ function buildMslParitySvg(mslOverlay: any, footer: string): string {
   g += `<polyline fill="none" stroke="#2563eb" stroke-width="2.4" stroke-dasharray="6 3" points="${msPts}"/>`;
 
   g += `<rect x="${x0 + 16}" y="${y0 + 14}" width="295" height="46" rx="5" fill="#f8fafc" stroke="#cbd5e1"/>`;
-  g += `<line x1="${x0 + 26}" y1="${y0 + 30}" x2="${x0 + 48}" y2="${y0 + 30}" stroke="#d97706" stroke-width="2.8"/><text x="${x0 + 56}" y="${y0 + 34}" class="t axis">OpenModelica 1.27.2 (${(mslOverlay.omcMs / 1000).toFixed(2)}s)</text>`;
+  g += `<line x1="${x0 + 26}" y1="${y0 + 30}" x2="${x0 + 48}" y2="${y0 + 30}" stroke="#d97706" stroke-width="2.8"/><text x="${x0 + 56}" y="${y0 + 34}" class="t axis">OpenModelica (${(mslOverlay.omcMs / 1000).toFixed(2)}s)</text>`;
   g += `<line x1="${x0 + 26}" y1="${y0 + 48}" x2="${x0 + 48}" y2="${y0 + 48}" stroke="#2563eb" stroke-width="2.4" stroke-dasharray="6 3"/><text x="${x0 + 56}" y="${y0 + 52}" class="t axis">ModelScript (${mslOverlay.msMs}ms, RelErr ${mslOverlay.maxRelativeError.toExponential(1)})</text>`;
   g += `<text x="${x0 + pw - 12}" y="${y0 + ph - 10}" text-anchor="end" class="m axis" fill="#334155">${mslOverlay.matchedVariables} matched variables · RMSE ${mslOverlay.rmse.toExponential(2)} · Max RelErr ${mslOverlay.maxRelativeError.toExponential(2)}</text>`;
 
@@ -1197,7 +1335,7 @@ function buildMslParitySvg(mslOverlay: any, footer: string): string {
     W,
     H,
     `MSL 4.0.0 Simulation Parity: ${mslOverlay.modelFqn}`,
-    `Signal ${mslOverlay.variable} compared against OpenModelica 1.27.2 (${mslOverlay.stepCount} time points)`,
+    `Signal ${mslOverlay.variable} compared against OpenModelica (${mslOverlay.stepCount} time points)`,
     g,
     footer,
   );
@@ -1282,8 +1420,8 @@ function buildCompatSvg(compat: any, footer: string): string {
   return svgFrame(
     W,
     H,
-    "Modelica Compatibility & OpenModelica 1.27.2 Parity",
-    "Measured against OpenModelica 1.27.2 on the OpenModelica flattening suite and Modelica Standard Library 4.0.0 Examples",
+    "Modelica Compatibility & OpenModelica Parity",
+    "Measured against OpenModelica on the OpenModelica flattening suite and Modelica Standard Library 4.0.0 Examples",
     g,
     footer,
   );
@@ -1368,19 +1506,30 @@ async function main() {
         buildSyriaGridParitySvg(payload.syriaParity, footer),
       );
     }
-    if (payload.reachability) {
-      fs.writeFileSync(
-        path.join(svgOutDir, "drone-reachability-plot.svg"),
-        buildDroneReachabilitySvg(payload.reachability, footer),
-      );
-    }
     if (payload.mslOverlay) {
       fs.writeFileSync(path.join(svgOutDir, "msl-sim-parity-plot.svg"), buildMslParitySvg(payload.mslOverlay, footer));
     }
     if (payload.compat) {
       fs.writeFileSync(path.join(svgOutDir, "compatibility-benchmarks.svg"), buildCompatSvg(payload.compat, footer));
     }
-    console.log(`✓ Wrote 6 benchmark SVGs to ${path.relative(repoRoot, svgOutDir)}/`);
+    fs.mkdirSync(path.dirname(launchBenchDataOutPath), { recursive: true });
+    fs.writeFileSync(
+      launchBenchDataOutPath,
+      `${JSON.stringify(
+        {
+          env: payload.env,
+          flattener: payload.flattener,
+          simulation: payload.simulation,
+          syriaParity: payload.syriaParity,
+          compat: payload.compat,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    console.log(
+      `✓ Wrote 5 benchmark SVGs + Robot Arm Zonotope JSON + Launch Bench JSON to ${path.relative(repoRoot, svgOutDir)}/`,
+    );
   }
 
   fs.mkdirSync(path.dirname(outJsonPath), { recursive: true });

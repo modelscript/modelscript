@@ -68,9 +68,9 @@
     "assets/**"
   ],
   "scripts": {
-    "build": "node scripts/build-stdlib.js && node ../../scripts/build/build-language-parser.js && tsc",
+    "build": "node ../../scripts/build/build-cleanroom-stdlib.js && node ../../scripts/build/build-language-parser.js && tsc",
     "build:parser": "node ../../scripts/build/build-language-parser.js --force",
-    "build:stdlib": "node scripts/build-stdlib.js --force",
+    "build:stdlib": "node ../../scripts/build/build-cleanroom-stdlib.js --force",
     "clean": "rimraf dist",
     "editor": "npx tsx ../../scripts/tools/language-editor.ts .",
     "lint": "eslint src tests --no-warn-ignored",

@@ -1,61 +1,39 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# scripts/ci/ci-local.sh - Local simulation of GitHub Actions CI pipeline
+# scripts/ci/ci-local.sh - Compatibility wrapper delegating to scripts/ci/run-ci.mjs
 set -eo pipefail
-export NX_TUI=false
-export CI=true
 
-# Text colors
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-BOLD='\033[1m'
-NC='\033[0m' # No Color
-
-log_info() { echo -e "${BLUE}${BOLD}[CI:LOCAL]${NC} $1"; }
-log_success() { echo -e "${GREEN}${BOLD}[CI:LOCAL ✓]${NC} $1"; }
-log_warn() { echo -e "${YELLOW}${BOLD}[CI:LOCAL ⚠]${NC} $1"; }
-log_error() { echo -e "${RED}${BOLD}[CI:LOCAL ✗]${NC} $1"; }
-
-# Flags
-MODE_LINT=false
-MODE_TEST=false
-MODE_BUILD=false
-MODE_FULL=false
-RUN_ALL=false
+MODE="pr"
+STAGES=()
 BASE_REF=""
+EXTRA_ARGS=()
 
-# Parse arguments
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --quick)
-      MODE_LINT=true
-      MODE_TEST=true
+      MODE="pr"
+      STAGES=("hygiene" "lint" "test")
       shift
       ;;
     --lint)
-      MODE_LINT=true
+      STAGES+=("hygiene" "lint")
       shift
       ;;
     --test)
-      MODE_TEST=true
+      STAGES+=("test")
       shift
       ;;
     --build)
-      MODE_BUILD=true
+      STAGES+=("build")
       shift
       ;;
     --full)
-      MODE_FULL=true
-      MODE_LINT=true
-      MODE_TEST=true
-      MODE_BUILD=true
+      MODE="full"
       shift
       ;;
     --all)
-      RUN_ALL=true
+      MODE="full"
       shift
       ;;
     --base=*)
@@ -66,132 +44,27 @@ while [[ $# -gt 0 ]]; do
       BASE_REF="$2"
       shift 2
       ;;
+    --clean|--skip-e2e|--dry-run)
+      EXTRA_ARGS+=("$1")
+      shift
+      ;;
     -h|--help)
-      echo "Usage: bash scripts/ci/ci-local.sh [options]"
-      echo ""
-      echo "Options:"
-      echo "  --quick       Run affected lint and test (default)"
-      echo "  --lint        Run lint only"
-      echo "  --test        Run tests only"
-      echo "  --build       Run build only"
-      echo "  --full        Run full CI suite (lint, test, exchange validation, build, extension packaging)"
-      echo "  --all         Run against ALL packages instead of only affected packages"
-      echo "  --base <ref>  Override base git reference (default: auto-detected)"
-      echo "  -h, --help    Show this help message"
-      exit 0
+      exec node scripts/ci/run-ci.mjs --help
       ;;
     *)
-      log_warn "Unknown option '$1'. Ignoring."
+      echo "[ci-local] Ignoring unknown option '$1'." >&2
       shift
       ;;
   esac
 done
 
-# Default to --quick if no specific target mode was selected
-if [ "$MODE_LINT" = false ] && [ "$MODE_TEST" = false ] && [ "$MODE_BUILD" = false ] && [ "$MODE_FULL" = false ]; then
-  MODE_LINT=true
-  MODE_TEST=true
+CMD_ARGS=(--mode="$MODE")
+if [[ ${#STAGES[@]} -gt 0 ]]; then
+  STAGE_CSV=$(IFS=,; echo "${STAGES[*]}")
+  CMD_ARGS+=(--stage="$STAGE_CSV")
+fi
+if [[ -n "$BASE_REF" ]]; then
+  CMD_ARGS+=(--base="$BASE_REF")
 fi
 
-# Detect base reference if not explicitly specified
-CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'HEAD')"
-
-if [ -z "$BASE_REF" ]; then
-  if [ "$CURRENT_BRANCH" = "main" ] || [ "$CURRENT_BRANCH" = "master" ]; then
-    # On main branch: compare against previous commit
-    BASE_REF="HEAD~1"
-  elif git rev-parse --verify origin/main >/dev/null 2>&1; then
-    BASE_REF="origin/main"
-  elif git rev-parse --verify main >/dev/null 2>&1; then
-    BASE_REF="main"
-  else
-    BASE_REF="HEAD~1"
-  fi
-fi
-
-log_info "Branch: ${BOLD}${CURRENT_BRANCH}${NC} | Comparison Base: ${BOLD}${BASE_REF}${NC}"
-
-run_task() {
-  local target="$1"
-  local description="$2"
-  log_info "Starting: ${description}..."
-  if [ "$RUN_ALL" = true ]; then
-    node scripts/ci/nx-coordinator.js run-many -t "$target"
-  else
-    node scripts/ci/nx-coordinator.js affected -t "$target" --base="$BASE_REF"
-  fi
-  log_success "Completed: ${description}"
-}
-
-# 1. Lint Step
-if [ "$MODE_LINT" = true ]; then
-  echo ""
-  log_info "Running repository hygiene doctor (lockfile, cycles, headers, filenames, manifests, types-ratchet)..."
-  pnpm run lint:repo
-  pnpm run lint:scripts
-  pnpm run check:api-types
-  pnpm --filter @modelscript/docs run check
-  npx tsc --noEmit
-  run_task "lint" "ESLint checking"
-  run_task "typecheck" "TypeScript type checking"
-fi
-
-# 2. Test Step
-if [ "$MODE_TEST" = true ]; then
-  echo ""
-  # Download MSL if missing (same as CI)
-  if [ ! -f "scripts/ModelicaStandardLibrary_v4.1.0.zip" ] && [ -f "scripts/build/download-msl.cjs" ]; then
-    log_info "Ensuring Modelica Standard Library is present..."
-    node scripts/build/download-msl.cjs
-  fi
-
-  log_info "Starting: Unit and integration tests..."
-  if [ "$RUN_ALL" = true ]; then
-    node scripts/ci/test-coordinator.js run-many
-  else
-    node scripts/ci/test-coordinator.js affected --base="$BASE_REF"
-  fi
-  log_success "Completed: Unit and integration tests"
-
-  if [ -f "scripts/ci/consolidate-test-reports.ts" ]; then
-    npx tsx scripts/ci/consolidate-test-reports.ts --output-json=ctrf/ctrf-consolidated.json --output-html=ctrf/test-report-unified.html || true
-  fi
-
-  log_info "Consolidating test code coverage..."
-  pnpm run coverage:consolidate || true
-
-  # If full mode is active, run FMI validation
-  if [ "$MODE_FULL" = true ]; then
-    echo ""
-    log_info "Validating FMI Exchange..."
-    pnpm --filter @modelscript/exchange run validate || log_warn "FMI validate had warnings/failures"
-    pnpm --filter @modelscript/exchange run test:fmusim || log_warn "FMI test:fmusim had warnings/failures"
-    log_success "FMI Exchange checks finished"
-  fi
-fi
-
-# 3. Build Step
-if [ "$MODE_BUILD" = true ]; then
-  echo ""
-  log_info "Starting: Package builds..."
-  if [ "$RUN_ALL" = true ] || [ "$MODE_FULL" = true ]; then
-    node scripts/ci/nx-coordinator.js run-many -t build
-  else
-    node scripts/ci/nx-coordinator.js affected -t build --base="$BASE_REF"
-  fi
-  log_success "Completed: Package builds"
-
-  if [ "$MODE_FULL" = true ]; then
-    echo ""
-    log_info "Building VS Code extension..."
-    pnpm run build:extension
-    if [ -d "dist/extension" ]; then
-      log_info "Packaging VS Code extension (.vsix)..."
-      (cd dist/extension && npx --yes @vscode/vsce package --no-dependencies --allow-star-activation)
-      log_success "VS Code extension packaged successfully"
-    fi
-  fi
-fi
-
-echo ""
-log_success "All requested CI checks passed successfully! 🎉"
+exec node scripts/ci/run-ci.mjs "${CMD_ARGS[@]}" "${EXTRA_ARGS[@]}"

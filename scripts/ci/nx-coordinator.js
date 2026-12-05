@@ -183,6 +183,8 @@ const STANDARD_BATCH_BUILD_SCRIPTS = new Set([
   "node ../../scripts/build/build-language-parser.js && tsc",
   "node ../../scripts/build/build-language-parser.js && node scripts/build-stdlib.js && tsc",
   "node scripts/build-stdlib.js && node ../../scripts/build/build-language-parser.js && tsc",
+  "node ../../scripts/build/build-language-parser.js && node ../../scripts/build/build-cleanroom-stdlib.js && tsc",
+  "node ../../scripts/build/build-cleanroom-stdlib.js && node ../../scripts/build/build-language-parser.js && tsc",
 ]);
 
 export function isBatchableLanguageDir(relDir) {

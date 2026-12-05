@@ -33,6 +33,7 @@ on:
 
 permissions:
   contents: read
+  packages: read
 
 jobs:
   verify-and-version:
@@ -138,14 +139,10 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
-          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**') }}
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
+          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
           restore-keys: |
             ${{ runner.os }}-prereqs-full-
       - name: Build
@@ -572,7 +569,7 @@ jobs:
     if: needs.verify-and-version.outputs.dry_run != 'true'
     permissions:
       contents: read
-    uses: ./.github/workflows/build-native.yml
+    uses: ./.github/workflows/_build-native.yml
     with:
       version: ${{ needs.verify-and-version.outputs.version }}
       ref: v${{ needs.verify-and-version.outputs.version }}

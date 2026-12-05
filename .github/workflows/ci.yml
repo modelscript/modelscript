@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'merge_group' }}
 
 env:
-  PREREQ_PROJECTS: "@modelscript/dsl,@modelscript/runtime,@modelscript/solve,@modelscript/simulate,@modelscript/cad,@modelscript/diagram,@modelscript/exchange,@modelscript/lsp,@modelscript/modelica,@modelscript/psse,@modelscript/mps"
+  PREREQ_PROJECTS: "@modelscript/dsl,@modelscript/runtime,@modelscript/solve,@modelscript/simulate,@modelscript/cad,@modelscript/diagram,@modelscript/exchange,@modelscript/lsp,@modelscript/csv,@modelscript/las,@modelscript/modelica,@modelscript/psse,@modelscript/mps,@modelscript/sparql,@modelscript/c,@modelscript/fortran,@modelscript/step,@modelscript/sysml2,@modelscript/simpack,@modelscript/adams,@modelscript/urdf,@modelscript/opendrive,@modelscript/openscenario,@modelscript/plcopen,@modelscript/hec-ras,@modelscript/can-dbc"
   TOP_LEVEL_APPS: "@modelscript/cli,@modelscript/api,@modelscript/mcp,@modelscript/ide,@modelscript/web,@modelscript/docs"
 
 jobs:
@@ -85,6 +85,20 @@ jobs:
           nx-cache-prefix: "lint"
           cache-wasm: "true"
           cache-wasm-save: "false"
+      - name: Restore Prerequisite Build Cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
+          key: ${{ runner.os }}-prereqs-full-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-prereqs-
       - name: Calculate Affected Bounds
         if: github.event_name != 'pull_request' && github.event_name != 'merge_group'
         uses: nrwl/nx-set-shas@e602fada7ad5987b0f7b1905e7a99ea1c661514c # v5.1.0
@@ -175,7 +189,7 @@ jobs:
       - name: Compute Prerequisite Cache Key
         id: prereqs-key
         run: |
-          echo "key=${{ runner.os }}-prereqs-${{ env.MS_WASM_OPT }}-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**') }}" >> "$GITHUB_OUTPUT"
+          echo "key=${{ runner.os }}-prereqs-${{ env.MS_WASM_OPT }}-${{ hashFiles('pnpm-lock.yaml', 'packages/dsl/**', 'packages/runtime/**', 'packages/solve/**', 'packages/simulate/**', 'packages/cad/**', 'packages/diagram/**', 'packages/exchange/**', 'packages/lsp/**', 'languages/modelica/src/**', 'languages/modelica/assembly/**', 'languages/psse/src/**', 'languages/mps/src/**', 'languages/sparql/src/**', 'languages/c/src/**', 'languages/fortran/src/**', 'languages/step/src/**', 'languages/sysml2/src/**', 'languages/simpack/src/**', 'languages/adams/src/**', 'languages/urdf/src/**', 'languages/opendrive/src/**', 'languages/openscenario/src/**', 'languages/plcopen/src/**', 'languages/hec-ras/src/**', 'languages/can-dbc/src/**', 'languages/csv/src/**', 'languages/las/src/**') }}" >> "$GITHUB_OUTPUT"
       - name: Restore Prerequisite Build Cache
         id: restore-prereqs
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -185,13 +199,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ steps.prereqs-key.outputs.key }}
       - name: Build Shared Prerequisites & WASM
         if: steps.restore-prereqs.outputs.cache-hit != 'true'
@@ -207,13 +217,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ steps.prereqs-key.outputs.key }}
       - name: Plan Downstream Shards
         id: plan
@@ -263,13 +269,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Run Sharded Package Build
         run: |
@@ -332,13 +334,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Download Pre-built Package Shards
         if: needs.build_prereqs.outputs.build_shards_count != '0'
@@ -500,13 +498,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Build Prerequisites (Cache Fallback)
         if: steps.check-affected.outputs.run_suite == 'true' && steps.restore-prereqs.outputs.cache-hit != 'true'
@@ -581,13 +575,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Download Pre-built Package Shards
         if: needs.build_prereqs.outputs.build_shards_count != '0'
@@ -726,13 +716,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Download Pre-built Package Shards
         if: needs.build_prereqs.outputs.build_shards_count != '0'
@@ -871,13 +857,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Verify Cross-Platform Hygiene & Dist Integrity
         run: |
@@ -896,6 +878,8 @@ jobs:
     if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
     runs-on: ubuntu-latest
     timeout-minutes: 75
+    env:
+      NODE_ENV: test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -944,13 +928,9 @@ jobs:
             packages/*/src/src-gen
             packages/*/build
             packages/simulate/src/wasm
-            languages/modelica/dist
-            languages/modelica/src-gen
-            languages/modelica/assets
-            languages/psse/dist
-            languages/psse/src-gen
-            languages/mps/dist
-            languages/mps/src-gen
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
           key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
       - name: Build CLI, API, Editor & Embed Prerequisites
         if: steps.check-e2e.outputs.run_e2e == 'true'
@@ -980,6 +960,106 @@ jobs:
         if: steps.check-e2e.outputs.run_e2e == 'true'
         run: npx tsx --test apps/web/tests/editor-launch-smoke.e2e.test.ts
 
+  rlvr_ci:
+    name: RLVR Verification & SDK Suite
+    needs: [changes, build_prereqs]
+    if: "!cancelled() && !startsWith(github.event.head_commit.message, 'chore(release):') && needs.changes.outputs.docs_only != 'true' && needs.build_prereqs.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MS_WASM_OPT: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'fast' || 'full' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Check If RLVR Affected
+        id: check-rlvr
+        run: |
+          if [ "${{ inputs.full_sweep }}" = "true" ] || \
+             [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
+             [ "${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}" = "true" ]; then
+            echo "run_rlvr=true" >> "$GITHUB_OUTPUT"
+          else
+            if [ "${{ github.event_name }}" = "pull_request" ]; then
+              BASE_REF="${{ github.event.pull_request.base.sha }}"
+            elif [ "${{ github.event_name }}" = "merge_group" ]; then
+              BASE_REF="${{ github.event.merge_group.base_sha }}"
+            else
+              BASE_REF="${{ needs.build_prereqs.outputs.nx_base }}"
+            fi
+            if [ -z "$BASE_REF" ] || ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+              BASE_REF="HEAD~1"
+            fi
+            RLVR_CHANGED=$(git diff --name-only "$BASE_REF" HEAD | grep -E '^(packages/rlvr-core/|packages/runtime/src/ml/rlvr-|python/rlvr-py/|packages/examples/rlvr-|packages/editor/src/workbench/panels/ModelScriptRlvrSandboxPanel\.tsx$|apps/cli/src/commands/rlvr|apps/api/src/routes/rlvr\.ts$|apps/api/src/services/rlvr-publish-ci\.ts$|apps/web/src/pages/RlvrEnvsHubPage\.tsx$)' || true)
+            if [ -n "$RLVR_CHANGED" ]; then
+              echo "RLVR-relevant files changed: $RLVR_CHANGED"
+              echo "run_rlvr=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "No RLVR-relevant files changed. Skipping RLVR suite."
+              echo "run_rlvr=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - uses: ./.github/actions/setup-workspace
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        with:
+          nx-cache-prefix: "rlvr"
+          cache-wasm: "true"
+          cache-wasm-save: "false"
+          build-dsl-templates: "false"
+      - name: Setup Python 3.11
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Restore Prerequisite Build Cache
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            packages/*/dist
+            packages/*/src/src-gen
+            packages/*/build
+            packages/simulate/src/wasm
+            languages/*/dist
+            languages/*/src-gen
+            languages/*/assets
+          key: ${{ needs.build_prereqs.outputs.prereqs_cache_key }}
+      - name: Build Remaining RLVR Workspace Packages
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: npx nx run-many -t build --parallel=4 --projects=@modelscript/spice,@modelscript/acsl,@modelscript/editor,@modelscript/cli
+      - name: Run RLVR TypeScript Unit & Integration Tests (runtime, editor, cli, api)
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: |
+          set -euo pipefail
+          (cd packages/runtime && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)
+          (cd packages/editor && node ../../scripts/ci/test-runner.js --tsconfig tsconfig.json tests/rlvr-*.test.ts)
+          (cd apps/cli && node ../../scripts/ci/test-runner.js --timeout=120000 tests/rlvr-*.test.ts)
+          (cd apps/api && node ../../scripts/ci/test-runner.js tests/rlvr-*.test.ts)
+      - name: Run msx rlvr ci Across All 5 Flagship Environments
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: |
+          set -euo pipefail
+          for env_dir in \
+            packages/examples/rlvr-buck-controller \
+            packages/examples/rlvr-sensor-bracket \
+            packages/examples/rlvr-active-filter \
+            packages/examples/rlvr-grid-redispatch \
+            packages/examples/rlvr-acsl-migration; do
+            echo "=== Running msx rlvr ci on ${env_dir} ==="
+            node apps/cli/dist/main.js rlvr ci "${env_dir}"
+          done
+      - name: Run Python RLVR SDK Unittest Suite
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        env:
+          PYTHONPATH: python/rlvr-py
+        run: python3 -m unittest python/rlvr-py/tests/test_rlvr_sdk.py -v
+      - name: Verify RLVR Daemon Binary Build Plan (--dry-run)
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: node python/rlvr-py/scripts/build_daemon_binary.mjs --dry-run
+      - name: Run Live Pure-Python GRPO Smoke Trainer
+        if: steps.check-rlvr.outputs.run_rlvr == 'true'
+        run: python3 python/rlvr-py/examples/grpo_smoke_train.py --steps 3 --group-size 4
+
   ci_status_gate:
     name: CI Status Gate
     if: always()
@@ -993,6 +1073,7 @@ jobs:
       - modelica_testsuite
       - cross_os_smoke
       - e2e_smoke
+      - rlvr_ci
       - polyglot_benchmarks
       - publish_reports
     runs-on: ubuntu-latest
@@ -1016,6 +1097,7 @@ jobs:
           echo "  modelica_testsuite: ${{ needs.modelica_testsuite.result }}"
           echo "  cross_os_smoke: ${{ needs.cross_os_smoke.result }}"
           echo "  e2e_smoke: ${{ needs.e2e_smoke.result }}"
+          echo "  rlvr_ci: ${{ needs.rlvr_ci.result }}"
           echo "  polyglot_benchmarks: ${{ needs.polyglot_benchmarks.result }}"
           echo "  publish_reports: ${{ needs.publish_reports.result }}"
           IS_RELEASE_COMMIT=false
@@ -1036,7 +1118,7 @@ jobs:
             echo "Error: Required job lint finished with status '${{ needs.lint.result }}'"
             exit 1
           fi
-          for res in "${{ needs.build_prereqs.result }}" "${{ needs.build.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.publish_reports.result }}"; do
+          for res in "${{ needs.build_prereqs.result }}" "${{ needs.build.result }}" "${{ needs.modelica_testsuite.result }}" "${{ needs.e2e_smoke.result }}" "${{ needs.rlvr_ci.result }}" "${{ needs.publish_reports.result }}"; do
             if [ "$res" != "success" ] && { [ "$ALLOW_SKIP_BUILD_TESTS" != "true" ] || [ "$res" != "skipped" ]; }; then
               echo "Error: Required job finished with status '$res'"
               exit 1
@@ -1067,4 +1149,4 @@ jobs:
       !startsWith(github.event.head_commit.message, 'chore(release):') &&
       github.actor != 'nektos/act' &&
       github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/build-native.yml
+    uses: ./.github/workflows/_build-native.yml

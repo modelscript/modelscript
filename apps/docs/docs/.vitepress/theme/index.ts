@@ -65,6 +65,34 @@ export default {
       "BlogLiveEditor",
       defineAsyncComponent(() => import("./components/BlogLiveEditor.vue")),
     );
+    app.component(
+      "BlogRobotZonotope",
+      defineAsyncComponent(() => import("./components/BlogRobotZonotope.vue")),
+    );
+    app.component(
+      "BlogBltMatrix",
+      defineAsyncComponent(() => import("./components/BlogBltMatrix.vue")),
+    );
+    app.component(
+      "BlogDigitalThreadDiagram",
+      defineAsyncComponent(() => import("./components/BlogDigitalThreadDiagram.vue")),
+    );
+    app.component(
+      "BlogRlvrRollout",
+      defineAsyncComponent(() => import("./components/BlogRlvrRollout.vue")),
+    );
+    app.component(
+      "BlogSyriaGridParity",
+      defineAsyncComponent(() => import("./components/BlogSyriaGridParity.vue")),
+    );
+    app.component(
+      "BlogScalabilityChart",
+      defineAsyncComponent(() => import("./components/BlogScalabilityChart.vue")),
+    );
+    app.component(
+      "BlogCompatibilityMatrix",
+      defineAsyncComponent(() => import("./components/BlogCompatibilityMatrix.vue")),
+    );
     if (__FEATURE_FLAG_BENCHMARKS__) {
       app.component(
         "LanguageBenchmarks",

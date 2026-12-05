@@ -2,6 +2,19 @@
 
 This directory contains ModelScript's build/test coordinators, standardized package test runner, CTRF and LCOV report aggregators, local CI emulators, and CodeQL security scanning helpers.
 
+## Newcomer Quickstart (Exact CI Parity)
+
+```bash
+pnpm setup                 # 1. Enable Corepack, install deps, run dev-doctor, unpack core stdlibs
+pnpm dev                   # 2. Start local API + Web dev servers
+pnpm check                 # 3. Fast hygiene, lint & typecheck (affected)
+pnpm ci:pr                 # 4. Run the exact PR CI pipeline locally (mirrors .github/workflows/ci.yml)
+pnpm ci:pr -- --clean      # 5. Same as ci:pr with --skip-nx-cache (catches stale local dist/ bugs)
+pnpm ci:main               # 6. Run the full main-branch CI pipeline locally
+```
+
+Use [`run-ci.mjs`](./run-ci.mjs) (`--mode=pr|main|full`, `--stage=hygiene,lint,build,test,modelica,e2e,rlvr`, `--skip-e2e`, `--dry-run`) when you want to reproduce a specific GitHub Actions job locally.
+
 ## Architecture Overview
 
 ModelScript's CI and local verification pipeline is organized into four layers:

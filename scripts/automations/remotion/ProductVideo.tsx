@@ -654,10 +654,17 @@ const ExplainerCard: React.FC<{
   });
 
   const zonotopeRows = [
-    { method: "Zonotopes", status: "✓ Proven safe", metric: "3.90 m/s", time: "1.89 ms", safe: true },
-    { method: "Octagon DBM", status: "✓ Proven safe", metric: "3.92 m/s", time: "0.19 ms", safe: true },
-    { method: "Affine forms", status: "✓ Proven safe", metric: "3.97 m/s", time: "4.66 ms", safe: true },
-    { method: "Intervals", status: "✗ False alarm", metric: "diverges", time: "0.21 ms", safe: false },
+    { method: "Zonotopes", status: "✓ Proven safe", metric: "min 0.294 m", time: "4.02 ms", safe: true },
+    { method: "Octagon DBM", status: "✓ Proven safe", metric: "±Δφ₁±Δφ₂ ≤ c", time: "1.12 ms", safe: true },
+    { method: "Zonotope-DAE", status: "✓ Proven safe", metric: "x(t) ≤ 1.05", time: "4.98 ms", safe: true },
+    { method: "Intervals", status: "✗ False alarm", metric: "-1.295 m (0.36s)", time: "0.21 ms", safe: false },
+  ];
+
+  const pipelineStages = [
+    { step: "1. WASM GLR Parser", sub: "SoA CST in shared linear memory · no Tree-sitter", color: "#38bdf8" },
+    { step: "2. Pantelides Index-3 → 1", sub: "Dummy derivatives recover λ for MultiBody loops", color: "#22d3ee" },
+    { step: "3. BLT + Tearing + Sparse LU", sub: "Tarjan SCC blocks & Gilbert–Peierls CSC LU", color: "#818cf8" },
+    { step: "4. Dual & Adjoint Autodiff", sub: "Forward dual Newton + graph-colored BDF", color: "#34d399" },
   ];
 
   const tggNodes = [
@@ -726,10 +733,12 @@ const ExplainerCard: React.FC<{
           }}
         >
           {template === "zonotope"
-            ? "AMC 2026 Formal Verification Engine"
+            ? "Robot Arm Reachability & Abstract Interpretation"
             : template === "digital-thread"
-              ? "Polyglot Digital Thread Architecture"
-              : "AI Agents & Enterprise Scale"}
+              ? "Code-Native Digital Thread Architecture"
+              : template === "compiler-pipeline"
+                ? "WASM Systems Compiler Pipeline"
+                : "Physical AI & RLVR Across Hundreds of Formats"}
         </div>
 
         <div
@@ -770,7 +779,7 @@ const ExplainerCard: React.FC<{
               }}
             >
               <div style={{ fontSize: 18, fontWeight: 700, color: "#e4e4e7", marginBottom: 16 }}>
-                Set-Based Reachability in WebAssembly (350 steps · Δt = 20 ms)
+                RoboticArmMultiBody.mo Reachability (101 steps · ±10% J/τ · Δt = 20 ms)
               </div>
               {zonotopeRows.map((row, idx) => {
                 const rowFade = interpolate(frame, [10 + idx * 9, 22 + idx * 9], [0, 1], {
@@ -896,11 +905,11 @@ const ExplainerCard: React.FC<{
                 }}
               >
                 <div style={{ fontSize: 20, fontWeight: 700, color: "#a5b4fc", marginBottom: 8 }}>
-                  Abstract Interpretation for C &amp; Fortran
+                  Abstract Interpretation for Modelica &amp; C
                 </div>
                 <div style={{ fontSize: 18, color: "#d4d4d8", lineHeight: 1.44 }}>
-                  Verifies not just acausal equations, but imperative algorithmic code—including embedded C and Fortran
-                  routines—inside one polyglot proof pipeline.
+                  Verifies not just acausal MultiBody equations, but imperative Modelica algorithms (M7801/M7804) and
+                  embedded C firmware with Interval + Octagon DBM proofs.
                 </div>
               </div>
             </div>
@@ -998,9 +1007,36 @@ const ExplainerCard: React.FC<{
                 lineHeight: 1.45,
               }}
             >
-              <strong style={{ color: "#38bdf8" }}>Triple Graph Grammars (TGGs):</strong> Live bidirectional
-              correspondence hyperedges in one shared WASM index—zero destructive one-shot translation scripts.
+              <strong style={{ color: "#38bdf8" }}>Merkle Trees → TGGs → Nelson-Oppen:</strong> 64-bit CST hashes
+              invalidate only edited subtrees, synchronizing cross-domain oracles live in Git—no passive PLM databases.
             </div>
+          </div>
+        ) : null}
+
+        {template === "compiler-pipeline" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 22, width: "100%" }}>
+            {pipelineStages.map((st, idx) => {
+              const cardFade = interpolate(frame, [6 + idx * 9, 20 + idx * 9], [0, 1], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+              });
+              return (
+                <div
+                  key={st.step}
+                  style={{
+                    background: "rgba(39, 39, 42, 0.72)",
+                    border: `1.5px solid ${st.color}`,
+                    borderRadius: 16,
+                    padding: "24px 28px",
+                    opacity: cardFade,
+                    transform: `translateY(${(1 - cardFade) * 14}px)`,
+                  }}
+                >
+                  <div style={{ fontSize: 24, fontWeight: 800, color: st.color, marginBottom: 8 }}>{st.step}</div>
+                  <div style={{ fontSize: 19, color: "#e4e4e7", lineHeight: 1.45 }}>{st.sub}</div>
+                </div>
+              );
+            })}
           </div>
         ) : null}
 
@@ -1022,7 +1058,7 @@ const ExplainerCard: React.FC<{
                 same WASM engine—returning real diagnostics and SARIF reports before proposing edits.
               </div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                {["191 MCP Tools", "SARIF Diagnostics", "Deterministic RL Rewards"].map((badge, idx) => {
+                {["Deterministic RLVR Rewards", "SARIF Counterexamples", "Hundreds of Formats"].map((badge, idx) => {
                   const pop = interpolate(frame, [12 + idx * 8, 24 + idx * 8], [0, 1], {
                     extrapolateLeft: "clamp",
                     extrapolateRight: "clamp",
@@ -1222,7 +1258,7 @@ const CATALOG_PARTS = [
   { name: "GridBESS_400kV", tag: "PSS/E · EMT", color: "#818cf8" },
   { name: "PidCascadeLoop", tag: "Control · Block", color: "#22d3ee" },
   { name: "SiC_MOSFET_1200V", tag: "SPICE · Power", color: "#a78bfa" },
-  { name: "ZonotopeGuard", tag: "Verify · AMC", color: "#38bdf8" },
+  { name: "ZonotopeGuard", tag: "Verify · Formal", color: "#38bdf8" },
   { name: "SysML_Contract", tag: "SysML v2 · KerML", color: "#60a5fa" },
   { name: "PlanetaryGear", tag: "MultiBody · 3D", color: "#34d399" },
   { name: "MovSurgeArrester", tag: "PSCAD · IEEE", color: "#818cf8" },

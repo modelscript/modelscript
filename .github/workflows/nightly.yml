@@ -228,4 +228,4 @@ jobs:
     name: Nightly Native Binaries & Platform VSIX Matrix
     permissions:
       contents: read
-    uses: ./.github/workflows/build-native.yml
+    uses: ./.github/workflows/_build-native.yml

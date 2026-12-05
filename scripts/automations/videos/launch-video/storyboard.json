@@ -20,14 +20,14 @@
       },
       {
         "title": "Clean-Room Polyglot",
-        "subtitle": "173 compatible engineering languages"
+        "subtitle": "Hundreds of engineering formats"
       },
       {
         "title": "Built for Physical AI",
-        "subtitle": "Formal proofs & verified RL rewards"
+        "subtitle": "Formal proofs & verified RLVR rewards"
       }
     ],
-    "narration": "Meet ModelScript — the web-native compiler and formal verification runtime built for Physical AI."
+    "narration": "Meet ModelScript — the web-native compiler and formal verification runtime unlocking Physical AI across hundreds of engineering formats."
   },
   "outro": {
     "durationMs": 4200,
@@ -45,14 +45,14 @@
       },
       {
         "title": "Clean-Room Polyglot",
-        "subtitle": "173 compatible engineering languages"
+        "subtitle": "Hundreds of engineering formats"
       },
       {
         "title": "Built for Physical AI",
-        "subtitle": "Formal proofs & verified RL rewards"
+        "subtitle": "Formal proofs & verified RLVR rewards"
       }
     ],
-    "narration": "Try all 173 engineering languages in your browser at modelscript dot org."
+    "narration": "Try hundreds of engineering formats in your browser at modelscript dot org."
   },
   "speedRampWaits": {
     "enabled": false
@@ -95,24 +95,34 @@
       "headline": "Zero Room for Hallucinations"
     },
     {
+      "id": "explainer-compiler-pipeline",
+      "beforeScene": "simulate",
+      "template": "compiler-pipeline",
+      "durationMs": 5800,
+      "bgPixabayId": 71287,
+      "headline": "Built Like a Systems Compiler",
+      "subheadline": "WASM GLR (No Tree-sitter) · Pantelides Index Reduction · BLT & Tearing · Sparse LU",
+      "narration": "A custom WebAssembly GLR parser shares linear memory directly with index reduction, BLT tearing, sparse LU, and automatic differentiation."
+    },
+    {
       "id": "explainer-zonotope",
       "beforeScene": "verification-tubes",
       "template": "zonotope",
       "durationMs": 6800,
       "bgPixabayId": 159021,
       "headline": "Proofs Over Point Runs",
-      "subheadline": "Zonotopes, Affine Arithmetic & Abstract Interpretation across Equations and Algorithmic Code",
-      "narration": "Physical AI can't ship on lucky point runs. Zonotopes track shared noise symbols in 1.9 milliseconds, while abstract interpretation verifies embedded C and Fortran."
+      "subheadline": "Robot Arm Zonotopes (tcpY), Octagon DBM & Abstract Interpretation across Modelica & C",
+      "narration": "Physical AI can't ship on lucky point runs. Robot Arm zonotopes prove conveyor clearance in four milliseconds, while Octagon abstract interpretation verifies Modelica algorithms and C firmware."
     },
     {
       "id": "explainer-digital-thread",
       "beforeScene": "syria-grid-psse",
       "template": "digital-thread",
-      "durationMs": 6200,
+      "durationMs": 6400,
       "bgPixabayId": 205625,
-      "headline": "One Live Digital Thread via TGGs",
-      "subheadline": "Bidirectional Correspondences Across Domain Languages in One Shared Index",
-      "narration": "AI agents break when specs, equations, and code drift apart. Triple Graph Grammars synchronize every domain live in one index."
+      "headline": "Code-Native Digital Thread",
+      "subheadline": "64-Bit Merkle CSTs → TGG Hyperedges → Nelson-Oppen Theory Oracles",
+      "narration": "Passive PLM databases go stale. ModelScript links formats in Git via 64-bit Merkle trees, Triple Graph Grammars, and Nelson-Oppen theory oracles."
     },
     {
       "id": "broll-syria-grid",
@@ -141,9 +151,9 @@
       "template": "ai-mcp",
       "durationMs": 6400,
       "bgPixabayId": 47217,
-      "headline": "AI Proposes, Physics Proves",
-      "subheadline": "191 MCP Tools · Verifiable RL Rewards · Air-Gapped Enterprise Appliance",
-      "narration": "With 191 MCP tools, agents compile, verify, and train against deterministic physics rewards—open source under AGPL, or air-gapped on premise."
+      "headline": "Unlocking RLVR for Physical AI",
+      "subheadline": "Hundreds of Formats · 191 MCP Tools · Deterministic Rewards · Air-Gapped Enterprise",
+      "narration": "With hundreds of formats wired to deterministic physics proofs and MCP tools, agents train with real RLVR rewards—open source under AGPL, or air-gapped on premise."
     }
   ],
   "scenes": {
@@ -169,17 +179,17 @@
     "frame-editor": {
       "kicker": "WASM ENGINE",
       "callout": {
-        "title": "173 Languages in WebAssembly",
+        "title": "Hundreds of Formats in WebAssembly",
         "subtitle": "Clean-Room · Zero Proprietary Licenses"
       },
       "bgPixabayId": 71287,
       "bullets": [
-        "173 engineering languages unified over one data-oriented WASM kernel.",
-        "Clean-room compatibility with Modelica, SysML v2, PSS/E, SPICE, and KiCad.",
+        "Hundreds of engineering languages and formats unified over one data-oriented WASM kernel.",
+        "Clean-room compatibility with Modelica, SysML v2, PSS/E, URDF, STEP, SPICE, C, and KiCad.",
         "AGPL-3.0 open-source core runs air-gapped with zero license walls."
       ],
-      "caption": "Every engineering language runs client-side in WebAssembly—right inside a browser tab.",
-      "narration": "Every engineering language runs client-side in WebAssembly, right inside a browser tab.",
+      "caption": "Hundreds of engineering formats compiled client-side in WebAssembly—right inside a browser tab.",
+      "narration": "Hundreds of engineering formats run client-side in WebAssembly, right inside a browser tab.",
       "zoom": {
         "scale": 1.0,
         "focus": "center"
@@ -371,6 +381,25 @@
       ],
       "caption": "Live Markdown reports combine solved metrics, the embedded schematic diagram, and verification matrices.",
       "narration": "Scroll the polished Markdown report to inspect bound solver metrics, the embedded schematic diagram, and verification matrix.",
+      "zoom": {
+        "scale": 1.0,
+        "focus": "center"
+      }
+    },
+    "semantic-coordinator": {
+      "kicker": "POLYGLOT NELSON-OPPEN",
+      "callout": {
+        "title": "Surgical Robot · TGG → Merkle → Nelson-Oppen",
+        "subtitle": "SysML v2 ↔ URDF ↔ Modelica RNEA ↔ STEP AP242"
+      },
+      "bgPixabayId": 159021,
+      "bullets": [
+        "Live 4-pane coordinator propagates tolerances from STEP #12 into SysML v2 and URDF.",
+        "64-bit Merkle CST digests invalidate only affected TGG hyperedges on edit.",
+        "Nelson-Oppen theory oracles return instant SAT / UNSAT verdicts across all 4 formats."
+      ],
+      "caption": "Live Nelson-Oppen theory combination across SysML v2, URDF, Modelica RNEA, and STEP AP242 GD&T.",
+      "narration": "In the multi-language coordinator, widening a STEP tolerance updates Merkle hashes and TGG links to flag an instant Nelson-Oppen conflict across all four domains.",
       "zoom": {
         "scale": 1.0,
         "focus": "center"

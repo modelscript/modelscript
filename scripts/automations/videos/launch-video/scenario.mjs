@@ -758,6 +758,35 @@ export default {
       await actor.pause(1600);
     }
 
+    // Example 2b: Polyglot Semantic Coordinator (Surgical Robot Harmonic Drive — TGG -> Merkle -> Nelson-Oppen)
+    actor.scene("semantic-coordinator", {
+      label: "Polyglot Nelson-Oppen Verification",
+      narration:
+        "In the multi-language coordinator, widening a STEP tolerance updates Merkle hashes and TGG links to flag an instant Nelson-Oppen conflict across all four domains.",
+    });
+    const coordTab = page.locator("#coord-tab-robotics-gdt-tolerance").first();
+    if (await coordTab.isVisible().catch(() => false)) {
+      await actor.cutSpan("coordinator-init", async () => {
+        await coordTab.scrollIntoViewIfNeeded().catch(() => {});
+        await coordTab.click().catch(() => {});
+        await setCursorVisible(page, true);
+        await actor.pause(600);
+      });
+      await actor.pause(1800);
+      const looseBtn = page.locator("button.preset-btn", { hasText: /Loosen STEP Bore Tolerance/i }).first();
+      if (await looseBtn.isVisible().catch(() => false)) {
+        await looseBtn.click().catch(() => {});
+        await actor.pause(2200);
+      }
+      const nomBtn = page.locator("button.preset-btn", { hasText: /Nominal H7\/g6/i }).first();
+      if (await nomBtn.isVisible().catch(() => false)) {
+        await nomBtn.click().catch(() => {});
+        await actor.pause(1200);
+      }
+      await sandboxCard.scrollIntoViewIfNeeded().catch(() => {});
+      await actor.pause(400);
+    }
+
     // Example 3: KiCad PCB & 3D Board View
     actor.scene("kicad-pcb", {
       label: "KiCad PCB Layout & Checks",
